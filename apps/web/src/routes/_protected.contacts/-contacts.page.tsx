@@ -53,6 +53,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -211,6 +212,8 @@ export function ContactsPage() {
     setSelectedIds([]);
   };
 
+  // The search that ran: what the request sends and the empty state names.
+  const query = toSearchQuery(debouncedQuery);
   const typeFilter = filter === "all" ? undefined : filter;
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
@@ -219,7 +222,7 @@ export function ContactsPage() {
   const contactsQuery = useInfiniteQuery(
     contactsOptions(activeOrganizationId, {
       type: typeFilter,
-      q: debouncedQuery || undefined,
+      q: query || undefined,
     }),
   );
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = contactsQuery;
@@ -358,10 +361,8 @@ export function ContactsPage() {
               tContacts("noContactsFound")
             )
           }
-          // The query the empty result answers, not keystrokes still waiting
-          // out the debounce.
           search={{
-            query: debouncedQuery,
+            query,
             onClear: () => {
               changeSearch("");
               setDebouncedQuery("");

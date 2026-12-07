@@ -1,9 +1,14 @@
 import { expect, test } from "bun:test";
 
-import { collectionEmptyReason } from "./collection-empty.logic";
+import { collectionEmptyReason, toSearchQuery } from "./collection-empty.logic";
 
-const search = (query: string) => ({ query });
+const search = (typed: string) => ({ query: toSearchQuery(typed) });
 const filters = (active: boolean) => ({ active });
+
+test("a search query is the box's text without surrounding whitespace", () => {
+  expect<string>(toSearchQuery("  Kroupa a Hejl \t")).toBe("Kroupa a Hejl");
+  expect<string>(toSearchQuery(" \n ")).toBe("");
+});
 
 test("any non-blank query makes an empty list a miss that names the trimmed query", () => {
   for (const query of ["a", " a", "a ", "\tSmith\n", "Empty"]) {

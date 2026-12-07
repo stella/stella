@@ -8,6 +8,7 @@ GlobalRegistrator.register();
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { CollectionEmpty } = await import("./collection-empty");
+const { toSearchQuery } = await import("./collection-empty.logic");
 const { EmptyScreen } = await import("./empty-screen");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
@@ -44,7 +45,7 @@ const renderPage = ({
         filters={{ active: filtersActive, onClear: clearFilters }}
         layout="page"
         noRecords={firstUseScreen}
-        search={{ query, onClear: clearSearch }}
+        search={{ query: toSearchQuery(query), onClear: clearSearch }}
       />
     </IntlProvider>,
   );
@@ -102,7 +103,7 @@ test("an empty list row says the same things inside a list", () => {
             filters={null}
             layout="list"
             noRecords={messages.settings.organization.dictation.empty}
-            search={{ query, onClear: clearSearch }}
+            search={{ query: toSearchQuery(query), onClear: clearSearch }}
           />
         </ul>
       </IntlProvider>,

@@ -16,6 +16,7 @@ import { EntityActions } from "@stll/ui/entity-actions";
 import { PlusIcon } from "@stll/ui/icons";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { EmptyScreen } from "@/components/empty-screen";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
@@ -150,7 +151,8 @@ const MattersContent = ({
   const canOpenCreateMatter =
     canCreateMatter && data.creationCapacity.canCreate;
 
-  const searched = filterWorkspacesBySearch(workspaces, search);
+  const query = toSearchQuery(search);
+  const searched = filterWorkspacesBySearch(workspaces, query);
 
   const filtered = applyMattersFilters(searched, filters);
 
@@ -307,7 +309,7 @@ const MattersContent = ({
                 )
               }
               search={{
-                query: search,
+                query,
                 onClear: () => {
                   setSearch("");
                   searchRef.current?.focus();

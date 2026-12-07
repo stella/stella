@@ -56,6 +56,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import type { CollectionSearch } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -831,9 +832,9 @@ const SitesList = ({
   const t = useTranslations();
   const viewer = useSharepointViewer();
   const [draft, setDraft] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(toSearchQuery(""));
   const commitSearch = useDebouncedCallback(
-    (value: string) => setSearch(value.trim()),
+    (value: string) => setSearch(toSearchQuery(value)),
     SITE_SEARCH_DEBOUNCE_MS,
   );
   const list = pagedList(
@@ -871,7 +872,7 @@ const SitesList = ({
           onClear: () => {
             setDraft("");
             commitSearch.cancel();
-            setSearch("");
+            setSearch(toSearchQuery(""));
           },
         }}
       >

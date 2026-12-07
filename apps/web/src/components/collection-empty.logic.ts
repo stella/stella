@@ -1,6 +1,29 @@
-/** What narrows a collection: the search box as typed, or null without one. */
+import { panic } from "better-result";
+
+declare const searchQueryBrand: unique symbol;
+
+/**
+ * The query a collection is searched with: the search box's text with its
+ * surrounding whitespace dropped, so a box holding only spaces is no search.
+ * The same value goes to the request (or the local filter) and to
+ * `CollectionEmpty`, so the empty state always describes the search that ran.
+ */
+export type SearchQuery = string & { readonly [searchQueryBrand]: true };
+
+const isSearchQuery = (value: string): value is SearchQuery =>
+  value === value.trim();
+
+/** The one way to turn the search box's text into a `SearchQuery`. */
+export const toSearchQuery = (typed: string): SearchQuery => {
+  const trimmed = typed.trim();
+  return isSearchQuery(trimmed)
+    ? trimmed
+    : panic("A trimmed query is always trimmed");
+};
+
+/** What narrows a collection: its search, or null without one. */
 export type CollectionSearchState = {
-  readonly query: string;
+  readonly query: SearchQuery;
 };
 
 /** Filters beyond the search, or null when the collection has none. */
@@ -32,9 +55,8 @@ export const collectionEmptyReason = <
   search: TSearch | null,
   filters: TFilters | null,
 ): CollectionEmptyReason<TSearch, TFilters> => {
-  const query = search?.query.trim() ?? "";
-  if (search !== null && query !== "") {
-    return { kind: "no-matches", query, search };
+  if (search !== null && search.query !== "") {
+    return { kind: "no-matches", query: search.query, search };
   }
   if (filters?.active === true) {
     return { kind: "filtered", filters };

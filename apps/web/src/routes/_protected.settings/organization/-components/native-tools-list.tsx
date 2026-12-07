@@ -22,6 +22,7 @@ import {
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
 import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
@@ -56,6 +57,7 @@ export const NativeToolsList = () => {
   const t = useTranslations();
   const nativeToolCopy = useNativeToolCopy();
   const [search, setSearch] = useState("");
+  const query = toSearchQuery(search);
   const { activeOrganizationId } = useAuthenticatedUser();
   const view = queryView(useQuery(mcpConnectorsOptions(activeOrganizationId)));
   const canEdit = usePermissions({ organizationSettings: ["update"] });
@@ -63,7 +65,7 @@ export const NativeToolsList = () => {
     view.type === "items"
       ? view.items.nativeTools.filter((tool) => {
           const { description, displayName } = nativeToolCopy(tool);
-          return matchesConnectionQuery(search, [
+          return matchesConnectionQuery(query, [
             displayName,
             description,
             tool.description,
@@ -101,7 +103,7 @@ export const NativeToolsList = () => {
               filters={null}
               layout="list"
               noRecords={t("common.noResults")}
-              search={{ query: search, onClear: () => setSearch("") }}
+              search={{ query, onClear: () => setSearch("") }}
             />
           )}
         </List>

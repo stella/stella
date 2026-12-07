@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
-import { useDebounce } from "use-debounce";
+import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -37,6 +37,7 @@ import { SearchField } from "@stll/ui/search-field";
 import { stellaToast } from "@stll/ui/toast";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -68,7 +69,15 @@ export const DictationVocabularyCard = () => {
   const { activeOrganizationId } = useAuthenticatedUser();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const [search, setSearch] = useState("");
-  const [serverSearch] = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
+  // The search the list was read with: the typed text once it settles.
+  const [serverSearch, setServerSearch] = useState(toSearchQuery(""));
+  const settleSearch = useDebouncedCallback((value: string) => {
+    setServerSearch(toSearchQuery(value));
+  }, SEARCH_DEBOUNCE_MS);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    settleSearch(value);
+  };
   const [selected, setSelected] = useState<
     ReadonlySet<DictationVocabularyTerm["id"]>
   >(new Set());
@@ -204,7 +213,7 @@ export const DictationVocabularyCard = () => {
           aria-label={t("settings.organization.dictation.searchPlaceholder")}
           clearLabel={t("common.clearSearch")}
           groupClassName="min-w-0 flex-1"
-          onValueChange={setSearch}
+          onValueChange={changeSearch}
           placeholder={t("settings.organization.dictation.searchPlaceholder")}
           value={search}
         />
@@ -280,9 +289,14 @@ export const DictationVocabularyCard = () => {
             filters={null}
             layout="list"
             noRecords={t("settings.organization.dictation.empty")}
-            // The query the empty result answers, not keystrokes still
-            // waiting out the debounce.
-            search={{ query: serverSearch, onClear: () => setSearch("") }}
+            search={{
+              query: serverSearch,
+              onClear: () => {
+                setSearch("");
+                settleSearch.cancel();
+                setServerSearch(toSearchQuery(""));
+              },
+            }}
           />
         )}
       </List>

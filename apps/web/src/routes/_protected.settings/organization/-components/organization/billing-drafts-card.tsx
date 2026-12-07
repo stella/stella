@@ -19,6 +19,8 @@ import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
+import type { SearchQuery } from "@/components/collection-empty.logic";
 import { ContactPicker } from "@/components/contact-picker";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -75,7 +77,7 @@ const useBillingDraftsQueries = ({
   activeOrganizationId: string;
   userId: string;
   clientId: NonNullable<BillingConfigurationUpdate["clientId"]> | undefined;
-  search: string;
+  search: SearchQuery;
   cursor: string | undefined;
   editingId: KnowledgeFile["id"] | undefined;
 }) => {
@@ -175,6 +177,7 @@ export const BillingDraftsCard = () => {
     displayName: string;
   } | null>(null);
   const [search, setSearch] = useState("");
+  const query = toSearchQuery(search);
   const [cursor, setCursor] = useState<string | undefined>();
   const [editing, setEditing] = useState<KnowledgeFile | null>(null);
   const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
@@ -184,7 +187,7 @@ export const BillingDraftsCard = () => {
     activeOrganizationId,
     userId,
     clientId: client?.id,
-    search,
+    search: query,
     cursor,
     editingId: editing?.id,
   });
@@ -362,7 +365,7 @@ export const BillingDraftsCard = () => {
               layout="list"
               noRecords={t("workspaces.filesystem.noFilesYet")}
               search={{
-                query: search,
+                query,
                 onClear: () => {
                   setSearch("");
                   setCursor(undefined);
