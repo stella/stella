@@ -150,7 +150,7 @@ export const FAILURE_REASON_GRADE = {
   // parser-output-unchanged: new outbound-action failure codes that no parser emits
   outbound_action_storage_failed: "defect",
   outbound_action_preview_unreadable: "defect",
-  // parser-output-unchanged: invoice renderer failures grade telemetry only.
+  // parser-output-unchanged: invoice renderer rejection causes grade telemetry only.
   // The Typst session rejected the render for a cause of its own: the render
   // outlived its time limit, grew past its memory limit, or the worker exited.
   invoice_renderer_timeout: "defect",
