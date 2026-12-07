@@ -1121,7 +1121,7 @@ export type ReplayRowReport = {
   outcome: ReplayRowOutcome;
   /** Raw generation actually read, independent of later decision updates. */
   replayedSourceRawS3Key?: string;
-  /** Present on `rejected`, `retryable` and `missing-payload`. */
+  /** Present on `rejected`, `retryable`, `missing-payload` and `failed`. */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
   /** Present on a `rejected` row whose text a shared text rule refused. */
@@ -2401,25 +2401,16 @@ const refusedTextRow = (
   detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
 });
 
-/**
- * One row's replay. A failure of the row's own is its recorded `failed` row,
- * and the walk goes on; any other failure is returned and stops the run.
- */
+/** One row's replay, with anything it throws as its error. */
 const attemptReplayRow = async (
   options: Parameters<typeof completeReplayRow>[0],
-): Promise<Result<ReplayRowReport, unknown>> => {
-  const attempt = (
+): Promise<Result<ReplayRowReport, unknown>> =>
+  (
     await Result.tryPromise({
       try: async () => await completeReplayRow(options),
       catch: (cause) => cause,
     })
   ).andThen((result) => result);
-  if (Result.isOk(attempt)) {
-    return attempt;
-  }
-  const failed = rowOwnFailure(options.row, attempt.error);
-  return failed === null ? attempt : Result.ok(failed);
-};
 
 /**
  * The `failed` row a row-scoped failure records, with that failure's class;
@@ -2438,7 +2429,7 @@ const rowOwnFailure = (
         language: row.language,
         outcome: REPLAY_ROW_OUTCOME.FAILED,
         failure,
-        detail: failureDetail(error).slice(0, FAILURE_DETAIL_LIMIT),
+        detail: failureDetail(error),
       }
     : null;
 };
@@ -2584,9 +2575,17 @@ const replayRow = async ({
   if (reading.isErr()) {
     // The same refusal can first surface in the projection of the composed
     // decision, after sanitizing or with the stored supplements.
+    // The reading returns only what validating the re-parsed result
+    // refused (a database failure throws), so the failure is the row's.
     return reading.error instanceof PlainTextError
       ? plainTextRefusalResult(row, reading.error)
-      : reading;
+      : Result.err(
+          new ReplayStageError({
+            message: "Stored replay result is no valid decision",
+            cause: reading.error,
+            failure: replayFailure("adapter-exception"),
+          }),
+        );
   }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row
@@ -2770,10 +2769,10 @@ type ReplayOneRowOptions = {
  * The whole per-row sequence: read the stored payload, re-parse it, replay
  * the result.
  *
- * Rejects only on a failure that says nothing about the row. A reader
- * returning `null` is the opposite: it means the store confirmed it holds no
- * such object, which is a durable fact about that decision and is reported
- * as one.
+ * Rejects on any failure; {@link completeReplayRow} records one that is the
+ * row's own as a `failed` row. A reader returning `null` is no failure: the
+ * store confirmed it holds no such object, which is a durable fact about that
+ * decision and is reported as one.
  */
 const replayOneRow = async ({
   resolveSourceContract,
@@ -2879,11 +2878,19 @@ const replayOneRow = async ({
 };
 
 // Every row outcome completes under the source lease, including paths that
-// report without writing. A lost lease rejects before recording or advancing.
+// report without writing and a row's own failure. A lost lease rejects
+// before recording or advancing.
 const completeReplayRow = async (
   options: ReplayOneRowOptions,
 ): Promise<Result<ReplayRowReport, unknown>> => {
-  const report = await replayOneRow(options);
+  const replayed = await replayOneRow(options);
+  // A failure of the row's own is its recorded `failed` row, and the walk
+  // goes on; a run that was told to stop records nothing for it.
+  const failed =
+    replayed.isErr() && options.signal?.aborted !== true
+      ? rowOwnFailure(options.row, replayed.error)
+      : null;
+  const report = failed === null ? replayed : Result.ok(failed);
   if (report.isErr()) {
     return report;
   }

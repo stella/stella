@@ -5,7 +5,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  EMPTY_AST,
+  StoredRawReadError,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   SourceAdapter,
   StoredRawReader,
@@ -1666,6 +1669,95 @@ describe("replay of a source", () => {
       outcome: "failed",
       failure: "adapter-exception",
     });
+  });
+
+  test("an adapter's read that got no answer stops the walk; a result that fails validation is the row's", async () => {
+    const sourceId = await createSource();
+    const rows = [111, 112, 113].map((n) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sub: n,
+      caseNumber: `C-${n}/26`,
+    }));
+    for (const row of rows) {
+      await insertDecision({
+        sourceId,
+        ...row,
+        storedRaw: true,
+        sourceHash: `stored-hash-${row.sub}`,
+      });
+    }
+    const [first, middle, last] = rows;
+    if (first === undefined || middle === undefined || last === undefined) {
+      throw new TypeError("Expected three fixture rows");
+    }
+    const walk = async (fault: "unanswered-read" | "invalid-result") =>
+      await replayCaseLawSource({
+        fieldPreview: false,
+        adapter: stubAdapter({
+          reparse: (stored) => {
+            const isMiddle = stored.caseNumber === middle.caseNumber;
+            if (isMiddle && fault === "unanswered-read") {
+              throw new StoredRawReadError({
+                message: "document object read failed",
+                key: "fixture/document",
+                cause: new Error("service unavailable"),
+                permanent: false,
+              });
+            }
+            return {
+              type: "parsed",
+              result: plainTextIngestionResult({
+                caseNumber: stored.caseNumber,
+                // A printed court name the directory cannot place.
+                court: isMiddle ? "No court this source knows" : stored.court,
+                country: isMiddle ? "CZE" : "EU",
+                language: stored.language,
+                metadata: reparsedMetadata(stored.metadata),
+                textFields: absentDecisionTextFields(
+                  TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+                ),
+                rawHash: `new-${stored.caseNumber}`,
+                documentAst: EMPTY_AST,
+              }),
+            };
+          },
+        }),
+        scopedDb,
+        sourceId,
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        readStoredRaw: storedRawReader([]),
+        sourceLease: null,
+        bound: { type: "all" },
+        pageSize: 10,
+      });
+
+    // The store did not answer: nothing is known about the row, so the run
+    // stops with the cursor behind it.
+    const unanswered = await walk("unanswered-read");
+    if (unanswered.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(unanswered.report.failure).toEqual(replayFailure("stored-raw-read"));
+    expect(unanswered.report.haltReason).toContain(middle.caseNumber);
+    expect(unanswered.report.resumeAfter).toBe(first.id);
+    expect(unanswered.report.outcomes[REPLAY_ROW_OUTCOME.FAILED]).toBe(0);
+
+    // A re-parsed result the writer cannot accept is the row's own failure.
+    const invalid = await walk("invalid-result");
+    if (invalid.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(invalid.report.haltReason).toBeNull();
+    expect(invalid.report.resumeAfter).toBe(last.id);
+    expect(invalid.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(2);
+    expect(invalid.report.problems).toEqual([
+      expect.objectContaining({
+        id: middle.id,
+        outcome: REPLAY_ROW_OUTCOME.FAILED,
+        failure: replayFailure("adapter-exception"),
+        detail: expect.stringContaining("unknown-name"),
+      }),
+    ]);
   });
 
   test("a quarantined text is recorded as the row's before the identity check", async () => {

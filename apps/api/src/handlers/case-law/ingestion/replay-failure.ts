@@ -81,6 +81,29 @@ export const replayFailure = (code: ReplayFailure["code"]): ReplayFailure => ({
   messageClass: failureClasses[code],
 });
 
+/**
+ * The class of a storage read in the cause chain that got no answer: a
+ * timeout, or a read error the store did not mark permanent. A permanent one
+ * (an object past the payload ceiling) is a fact about the row.
+ */
+const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
+  let current = cause;
+  for (let depth = 0; depth < 6 && isRecord(current); depth++) {
+    const tag = current["_tag"] ?? current["name"];
+    if (tag === "TimeoutError") {
+      return replayFailure("stored-raw-timeout");
+    }
+    if (tag === "StoredRawReadError" && current["permanent"] === false) {
+      return (
+        unansweredStoreRead(current["cause"]) ??
+        replayFailure("stored-raw-read")
+      );
+    }
+    current = current["cause"];
+  }
+  return null;
+};
+
 /** Persist classes, never object keys, decision text or exception messages. */
 export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   // Adapter re-parsing may read metadata: a driver failure is an outage,
@@ -90,6 +113,13 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
     getPgDriverErrorCode(cause) !== undefined
   ) {
     return replayFailure("unexpected");
+  }
+  // A store that did not answer is an outage wherever the read was made: an
+  // adapter that reads a document object of its own reports it as an
+  // adapter exception, and the row is not at fault.
+  const unanswered = unansweredStoreRead(cause);
+  if (unanswered !== null) {
+    return unanswered;
   }
   let current = cause;
   for (let depth = 0; depth < 6; depth++) {

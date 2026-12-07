@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
+
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
 
@@ -62,4 +64,47 @@ test("database outages inside an adapter stage never consume poison-row attempts
     }),
   );
   expect(failure.scope).toBe("systemic");
+});
+
+test("a storage read inside an adapter that got no answer is an outage, not the row's failure", () => {
+  const inAdapter = (cause: unknown) =>
+    classifyReplayFailure(
+      new ReplayStageError({
+        message: "fixture adapter detail",
+        failure: replayFailure("adapter-exception"),
+        cause,
+      }),
+    );
+  const unanswered = new StoredRawReadError({
+    message: "fixture document object read failed",
+    key: "fixture/document",
+    cause: new Error("fixture 503"),
+    permanent: false,
+  });
+  expect(inAdapter(unanswered)).toEqual(replayFailure("stored-raw-read"));
+  expect(
+    inAdapter(
+      new StoredRawReadError({
+        message: "fixture document object read timed out",
+        key: "fixture/document",
+        cause: new TimeoutError({
+          message: "fixture object read timed out",
+          label: "fixture/document",
+          timeoutMs: 10, // timeout under test
+        }),
+        permanent: false,
+      }),
+    ),
+  ).toEqual(replayFailure("stored-raw-timeout"));
+  // An object the store holds but can never serve as a payload is the row's.
+  expect(
+    inAdapter(
+      new StoredRawReadError({
+        message: "fixture document object past the ceiling",
+        key: "fixture/document",
+        cause: new Error("fixture ceiling"),
+        permanent: true,
+      }),
+    ),
+  ).toEqual(replayFailure("adapter-exception"));
 });
