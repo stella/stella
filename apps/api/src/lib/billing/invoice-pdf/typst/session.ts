@@ -295,8 +295,8 @@ const startRenderer = (
 
 /**
  * The outcome of a render whose renderer exited before answering. The stderr
- * tail is whole only once the pipe closed; until then the render stays
- * bounded by its own timeout.
+ * tail is whole only once the pipe closed, which `exitDiagnostics` waits for
+ * within STDERR_CLOSE_WAIT_MS.
  */
 const renderExitOutcome = async (
   renderer: Renderer,
@@ -439,6 +439,10 @@ export const openTypstSession = (
         }
       });
       current.watchExit(() => {
+        // The renderer already ended this render: waiting for its stderr
+        // (bounded by STDERR_CLOSE_WAIT_MS) must not turn the exit into a
+        // timeout.
+        clearTimeout(state.timer);
         state.exited = (async () => {
           finish(await renderExitOutcome(current, limits));
         })();
