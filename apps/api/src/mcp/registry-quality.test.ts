@@ -1259,7 +1259,7 @@ describe("MCP wire schemas under an independent validator", () => {
       let accepted = 0;
       let rejected = 0;
       assertProperty(
-        `${tool} output schema accepts exactly what its uncompacted projection accepts`,
+        "%s output schema accepts exactly what its uncompacted projection accepts",
         fc.property(
           schemaComparisonArbitrary([uncompacted, outputSchema]),
           (value) => {
