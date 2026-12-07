@@ -23,7 +23,7 @@
   "dependencies": {
     "@neftaly/editcontext-polyfill": "^0.1.1",
     "@stll/ui": "workspace:*",
-    "@vscode/markdown-editor": "0.0.2-184",
+    "@vscode/markdown-editor": "0.0.2-189",
     "@vscode/observables": "0.1.1-0",
     "better-result": "catalog:",
     "katex": "^0.16.47",

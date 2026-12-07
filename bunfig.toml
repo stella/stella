@@ -20,6 +20,8 @@ minimumReleaseAgeExcludes = [
   # A "cargo:<crate>" entry exempts a crates.io crate in a tracked Cargo.lock
   # from scripts/check-lockfile-release-ages.ts on the same terms; Bun never
   # matches it, as npm names cannot contain a colon.
+  # serde_json 1.0.157 is taken ahead of the quarantine for the desktop app.
+  "cargo:serde_json", # quarantine-expires: 2026-12-12T03:08:15.108Z
   # First-party @stll packages are on public npm (open source). They share a
   # release cadence and would otherwise be blocked on every publish cycle.
   # Permanent exclusions record their original introduction for auditability.
@@ -89,6 +91,9 @@ minimumReleaseAgeExcludes = [
   # Taken early for the transcribe-cpp 0.5.1 speech engine in the desktop
   # Cargo.lock (vocabulary for Parakeet); -sys and -types ship with it and
   # are required by it.
+  # pin-project-lite 0.2.19 is taken early in the desktop and pst-reader
+  # Cargo.lock files to replace the yanked 0.2.18.
+  "cargo:pin-project-lite", # quarantine-expires: 2026-12-07T16:29:14.589Z
 ]
 
 [fmt]

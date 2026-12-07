@@ -68,7 +68,7 @@ const base64url = (value: object): string =>
 
 /** A JWT-shaped access token carrying the given granted scopes. */
 const makeToken = (scopes: readonly string[]): string => {
-  const header = base64url({ alg: "none", typ: "JWT" });
+  const header = base64url({ alg: "EdDSA", typ: "JWT" });
   const payload = base64url({
     sub: "user-1",
     exp: Math.floor(Date.now() / 1000) + 3600,
