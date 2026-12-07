@@ -1,12 +1,17 @@
 import { panic, Result } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { getColumns, getTableName } from "drizzle-orm";
+import type { Column } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { systemClock } from "@stll/test-kit";
 
+import { sellerProfiles } from "@/api/db/schema";
+import { toSafeId } from "@/api/lib/branded-types";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
 import { contendSession } from "../../../../scripts/migration-rehearsal-contender";
@@ -56,6 +61,13 @@ const FIXTURE_ORGANIZATION =
 const FIXTURE_USER = `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`;
 const FIXTURE_WORKSPACE = `INSERT INTO workspaces (id, organization_id, name, reference) VALUES ('${WORKSPACE_ID}', 'org', 'Matter', 'M-1')`;
 const FIXTURE_MEMBER = `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('member', 'org', 'user', 'owner', now())`;
+/** The fixture organization's issuer profile, every required column set. */
+const FIXTURE_SELLER_PROFILE = {
+  id: ID,
+  organizationId: toSafeId<"organization">("org"),
+  legalName: "Example Law Office",
+  defaultCurrency: "EUR",
+} satisfies typeof sellerProfiles.$inferInsert;
 const FIXTURE_CONTACT = `INSERT INTO contacts (id, organization_id, type, display_name) VALUES ('${CONTACT_ID}', 'org', 'organization', 'Client')`;
 /** A draft invoice billed to the fixture client, outside any matter. */
 const FIXTURE_CLIENT_INVOICE = `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
@@ -232,10 +244,12 @@ type NoRowOptions = {
   scoped?: boolean;
 };
 
+type SeedInsert = string | ((writer: SQL) => Promise<unknown>);
+
 const noRowSeed = (
   table: string,
   constraint: string,
-  insert: string,
+  insert: SeedInsert,
   { parents, rows, scoped = false }: NoRowOptions = {},
 ): NoRowSeed => {
   const inScope = async <T>(client: SQL, work: (reader: SQL) => Promise<T>) =>
@@ -251,12 +265,43 @@ const noRowSeed = (
       await invalidateConstraint(client, table, constraint, async () => {
         await withoutFixtureGuards(client, [table], async () => {
           await inScope(client, async (writer) => {
-            await writer.unsafe(insert);
+            await (typeof insert === "string"
+              ? writer.unsafe(insert)
+              : insert(writer));
           });
         });
       });
     },
   };
+};
+
+/**
+ * A no-row seed whose row is typed by the table's insert shape: a required
+ * column the table gains fails the typecheck here instead of the writer
+ * seed's NOT NULL at run time. Written under the table's own column names.
+ */
+const typedNoRowSeed = <TTable extends PgTable>(
+  table: TTable,
+  constraint: string,
+  row: TTable["$inferInsert"],
+  options?: NoRowOptions,
+): NoRowSeed => {
+  const columns: Record<string, Column> = getColumns(table);
+  const record = Object.fromEntries(
+    Object.entries(row).map(([key, value]) => {
+      const column = columns[key];
+      return column === undefined
+        ? panic(`${getTableName(table)} has no column ${key}`)
+        : [column.name, value];
+    }),
+  );
+  return noRowSeed(
+    getTableName(table),
+    constraint,
+    async (writer) =>
+      await writer`INSERT INTO ${writer(getTableName(table))} ${writer(record)}`,
+    options,
+  );
 };
 
 const contactNoRowSeed = (constraint: string, insert?: string) =>
@@ -897,10 +942,10 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
-  seller_profiles_invoice_layout_check: noRowSeed(
-    "seller_profiles",
+  seller_profiles_invoice_layout_check: typedNoRowSeed(
+    sellerProfiles,
     "seller_profiles_invoice_layout_check",
-    `INSERT INTO seller_profiles (id, organization_id, legal_name) VALUES ('${ID}', 'org', 'Example Law Office')`,
+    FIXTURE_SELLER_PROFILE,
     { scoped: true },
   ),
   organization_access_states_origin_domain: noRowSeed(
