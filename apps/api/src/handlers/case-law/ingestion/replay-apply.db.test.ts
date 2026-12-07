@@ -39,6 +39,7 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { approveMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -771,6 +772,169 @@ test("a row that re-parses to no document keeps its text unless asked", async ()
   expect((await storedDocumentOf(id))?.fulltext).toBe(STORED_PAGE_TEXT);
 
   await sourceLease.release();
+});
+
+test("an adapter's text-rule refusal keeps the stored text even when rejected-document withdrawal is enabled", async () => {
+  const { id, sourceId } = await insertRowHoldingAPage({
+    label: "rule-refused",
+  });
+  const before = await storedDocumentOf(id);
+  const sourceLease = await acquireCaseLawSourceIngestionLease({
+    scopedDb,
+    sourceId,
+  });
+  if (sourceLease === null) {
+    panic("Expected the source ingestion lease to be free");
+  }
+  try {
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: stubAdapter(() => ({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+        detail: "the text layer carries residue the text rules refuse",
+      })),
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease,
+      bound: { type: "at-most", limit: 10 },
+      pageSize: 10,
+      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+    });
+    if (run.type !== "ran") {
+      panic("Expected the capable adapter to run");
+    }
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(0);
+    expect(run.report.problems).toEqual([
+      expect.objectContaining({
+        id,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+      }),
+    ]);
+    expect(await storedDocumentOf(id)).toEqual(before);
+  } finally {
+    await sourceLease.release();
+  }
+});
+
+test("a writing replay records a row whose text layer is refused, keeps its document, and applies the rows after it", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `replay-refused-text-${sourceId}`,
+    name: "replay refused text fixture",
+  });
+  const rows = [71, 72, 73].map((n) => ({
+    id: createSafeId<"caseLawDecision">(),
+    caseNumber: `C-${n}/26`,
+    sourceDocumentId: `https://publisher.example/decisions/${n}`,
+  }));
+  for (const row of rows) {
+    await db.insert(caseLawDecisions).values({
+      ...row,
+      sourceId,
+      court: "Court of Justice",
+      country: "EU",
+      language: "ga",
+      fulltext: STORED_PAGE_TEXT,
+      sections: [
+        { index: 0, type: "unknown", title: null, text: STORED_PAGE_TEXT },
+      ],
+      sourceRawS3Key: STORED_KEY_PLACEHOLDER,
+      sourceRawContentType: "application/xhtml+xml",
+      sourceHash: "hash-of-the-page-that-was-stored",
+      metadata: { celex: `62026CJ00${row.caseNumber.slice(2, 4)}` },
+    });
+  }
+  const [first, refused, last] = rows;
+  if (first === undefined || refused === undefined || last === undefined) {
+    panic("Expected three fixture rows");
+  }
+  const before = await storedDocumentOf(refused.id);
+
+  // The middle row's stored document yields a text layer carrying control
+  // characters; the adapter quarantines it under a placeholder docket and
+  // vouches for the stored one, as a source keyed by its publisher document
+  // does.
+  const adapter = stubAdapter((stored) => {
+    const result = plainTextIngestionResult({
+      caseNumber: stored.caseNumber,
+      court: stored.court,
+      country: "EU",
+      language: stored.language,
+      ...(stored.sourceDocumentId === null
+        ? {}
+        : { sourceDocumentId: stored.sourceDocumentId }),
+      ...splitStoredDecisionTextMetadata(stored.metadata),
+      rawHash: `hash-from-the-new-parser-${stored.caseNumber}`,
+      parserVersion: 5,
+      fulltext:
+        stored.caseNumber === refused.caseNumber
+          ? "Breith\u0001 \u0002 from an encoded text layer"
+          : NEW_PARSER_TEXT,
+      documentAst: EMPTY_AST,
+    });
+    return {
+      type: "parsed",
+      result,
+      ...(result.caseNumber === stored.caseNumber
+        ? {}
+        : { legacyCaseNumber: stored.caseNumber }),
+    };
+  });
+  const sourceLease = await acquireCaseLawSourceIngestionLease({
+    scopedDb,
+    sourceId,
+  });
+  if (sourceLease === null) {
+    panic("Expected the source ingestion lease to be free");
+  }
+  try {
+    const recorded: ReplayRowReport[] = [];
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter,
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease,
+      bound: { type: "all" },
+      pageSize: 10,
+      // Withdrawal is asked for: the refusal must still keep the document.
+      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+      recordRow: async (row) => {
+        recorded.push(row);
+        await Promise.resolve();
+      },
+    });
+    if (run.type !== "ran") {
+      panic("Expected the capable adapter to run");
+    }
+    expect(run.report.haltReason).toBeNull();
+    expect(run.report.visited).toBe(3);
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(2);
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(0);
+    expect(recorded.find(({ id }) => id === refused.id)).toMatchObject({
+      outcome: REPLAY_ROW_OUTCOME.REJECTED,
+      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      refusedTextRule: RTF_RESIDUE_RULE_ID,
+    });
+    expect(await storedDocumentOf(refused.id)).toEqual(before);
+    expect((await storedDocumentOf(first.id))?.fulltext).toBe(NEW_PARSER_TEXT);
+    expect((await storedDocumentOf(last.id))?.fulltext).toBe(NEW_PARSER_TEXT);
+  } finally {
+    await sourceLease.release();
+  }
 });
 
 test("a re-parse its parsing budget refuses keeps the stored text and records the refusal", async () => {

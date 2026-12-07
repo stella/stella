@@ -11,6 +11,7 @@ import type {
   StoredRawReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   decodeSourceRawEnvelopeObjects,
   encodeSourceRawEnvelope,
@@ -31,8 +32,10 @@ import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
   REPLAY_LISTED_PROBLEMS_PER_OUTCOME,
+  REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
+  replayResultLine,
   selectReplayPage,
   selectScopeEnd,
 } from "@/api/handlers/case-law/ingestion/replay";
@@ -101,6 +104,8 @@ type InsertDecisionOptions = {
   court?: string | undefined;
   storedRaw: boolean;
   sourceHash: string;
+  /** The publisher document the row is keyed by, where it has one. */
+  sourceDocumentId?: string | undefined;
 };
 
 /**
@@ -115,6 +120,7 @@ const insertDecision = async ({
   court = "Court of Justice",
   storedRaw,
   sourceHash,
+  sourceDocumentId,
 }: InsertDecisionOptions): Promise<void> => {
   // `document_ast` is the empty AST rather than SQL NULL, which is what an
   // ingest writes for a source whose parser produced no structure. A null
@@ -128,10 +134,12 @@ const insertDecision = async ({
   await db.execute(sql`
     insert into case_law_decisions
       (id, source_id, case_number, court, country, language,
+       source_document_id,
        source_raw_s3_key, source_raw_content_type, source_hash,
        document_ast, metadata, created_at)
     values (
       ${id}, ${sourceId}, ${caseNumber}, ${court}, 'EU', 'en',
+      ${sourceDocumentId ?? null},
       ${storedRaw ? `case-law/raw/${sourceId}/${id}` : null},
       ${storedRaw ? "application/xhtml+xml" : null},
       ${sourceHash},
@@ -1358,6 +1366,110 @@ describe("replay of a source", () => {
         });
       }
     }
+  });
+
+  test("a row whose text layer the text rules refuse is recorded, and the walk goes on past it", async () => {
+    const sourceId = await createSource();
+    const rows = [61, 62, 63].map((n) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sub: n,
+      caseNumber: `C-${n}/26`,
+      sourceDocumentId: `https://publisher.example/decisions/${n}`,
+    }));
+    for (const row of rows) {
+      await insertDecision({
+        sourceId,
+        ...row,
+        storedRaw: true,
+        sourceHash: `stored-hash-${row.sub}`,
+      });
+    }
+    const [first, refused, last] = rows;
+    if (first === undefined || refused === undefined || last === undefined) {
+      throw new TypeError("Expected three fixture rows");
+    }
+
+    const recorded: ReplayRowReport[] = [];
+    const ran = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: stubAdapter({
+        // The middle row's stored document yields a text layer carrying a
+        // control character. The adapter quarantines it under a placeholder
+        // docket and vouches for the stored one, as a source keyed by its
+        // publisher document does; the refusal surfaces where the write
+        // reads the observation.
+        reparse: (stored) => {
+          const result = plainTextIngestionResult({
+            caseNumber: stored.caseNumber,
+            court: stored.court,
+            country: "EU",
+            language: stored.language,
+            ...(stored.sourceDocumentId === null
+              ? {}
+              : { sourceDocumentId: stored.sourceDocumentId }),
+            metadata: reparsedMetadata(stored.metadata),
+            textFields: absentDecisionTextFields(
+              TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+            ),
+            rawHash: `new-${stored.caseNumber}`,
+            documentAst: EMPTY_AST,
+            fulltext:
+              stored.caseNumber === refused.caseNumber
+                ? "Rozhodnut\u0001 \u0002 from an encoded text layer"
+                : "",
+          });
+          return {
+            type: "parsed",
+            result,
+            ...(result.caseNumber === stored.caseNumber
+              ? {}
+              : { legacyCaseNumber: stored.caseNumber }),
+          };
+        },
+      }),
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: storedRawReader([]),
+      sourceLease: null,
+      bound: { type: "all" },
+      pageSize: 10,
+      // Withdrawal is asked for: the refusal must still keep the document.
+      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+      recordRow: async (row) => {
+        recorded.push(row);
+        await Promise.resolve();
+      },
+    });
+
+    if (ran.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(ran.report.haltReason).toBeNull();
+    expect(ran.report.visited).toBe(3);
+    expect(ran.report.resumeAfter).toBe(last.id);
+    expect(recorded.map(({ id }) => id)).toEqual(rows.map(({ id }) => id));
+    expect(ran.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(2);
+    expect(ran.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+    expect(ran.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(0);
+    expect(ran.report.rejections["no-document"]).toBe(1);
+    const refusal = recorded.find(({ id }) => id === refused.id);
+    expect(refusal).toMatchObject({
+      outcome: REPLAY_ROW_OUTCOME.REJECTED,
+      rejection: "no-document",
+      refusedTextRule: RTF_RESIDUE_RULE_ID,
+      detail:
+        "Plain text contains a control character from an encoded text layer",
+    });
+    if (refusal === undefined) {
+      throw new TypeError("Expected the refused row to be recorded");
+    }
+    expect(JSON.parse(replayResultLine(refusal))).toMatchObject({
+      id: refused.id,
+      outcome: REPLAY_ROW_OUTCOME.REJECTED,
+      rejection: "no-document",
+      refusedTextRule: RTF_RESIDUE_RULE_ID,
+    });
   });
 
   test("a row the sink cannot record halts the run with its result, and a resume continues after it", async () => {

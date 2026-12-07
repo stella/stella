@@ -46,10 +46,12 @@ import {
   storedFeaturesForParserReparseScope,
 } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
 import type { ParserReparseScope } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
+import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
   sharedTextRuleEpoch,
+  type SharedTextRuleId,
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
@@ -107,6 +109,10 @@ import {
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import {
+  type PlainTextRefusal,
+  plainTextRefusalOf,
+} from "@/api/handlers/case-law/ingestion/plain-text-refusal";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
   REPLAY_ROW_OUTCOME,
@@ -1119,6 +1125,11 @@ export type ReplayRowReport = {
   /** Present on `rejected`, `retryable` and `missing-payload`. */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
+  /**
+   * Present on a `rejected` row whose text a shared text rule refused: the
+   * rule whose next version readmits it.
+   */
+  refusedTextRule?: SharedTextRuleId | undefined;
   /** Present on a dry run's `would-apply`: what the write would change. */
   fieldPreview?: ReplayFieldPreview | undefined;
   /** Present on every dry-run row, whatever its outcome. */
@@ -1227,6 +1238,9 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     language: row.language,
     outcome: row.outcome,
     rejection: row.rejection ?? null,
+    ...(row.refusedTextRule === undefined
+      ? {}
+      : { refusedTextRule: row.refusedTextRule }),
     detail: row.detail ?? null,
     fieldPreview: row.fieldPreview ?? null,
     ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
@@ -2334,6 +2348,39 @@ const rowStillAsWalked = async ({
   return still !== undefined;
 };
 
+/** Bounded, printable context for a row's refusal or a failure that halted the run. */
+const FAILURE_DETAIL_LIMIT = 300;
+
+/**
+ * A row whose text the text rules refused, recorded as every path that
+ * re-derives a decision records it ({@link plainTextRefusalOf}). A fact about
+ * the row's own input, so the walk records it and goes on: halting would hold
+ * the cursor behind it, and every resume would stop there again. The stored
+ * document stays, whatever the rejection policy: a refusal is no reading that
+ * the source holds no document, and the refusing rule's next version
+ * readmits the row.
+ */
+const refusedTextRow = (
+  row: ReplayDecisionRow,
+  { reason, refusedTextRule }: PlainTextRefusal,
+  detail: string,
+): ReplayRowReport => ({
+  id: row.id,
+  caseNumber: row.caseNumber,
+  language: row.language,
+  replayedSourceRawS3Key: row.sourceRawS3Key,
+  outcome: REPLAY_ROW_OUTCOME.REJECTED,
+  rejection: reason,
+  ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
+  detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
+});
+
+const refusedPlainTextRow = (
+  row: ReplayDecisionRow,
+  error: PlainTextError,
+): ReplayRowReport =>
+  refusedTextRow(row, plainTextRefusalOf(error), error.message);
+
 /**
  * Apply one re-parsed result, or say what applying it would do.
  *
@@ -2380,6 +2427,17 @@ const replayRow = async ({
   }
 
   if (reparsed.type === "rejected") {
+    const refusedTextRule =
+      reparsed.status === undefined ? reparsed.refusedTextRule : undefined;
+    if (refusedTextRule !== undefined) {
+      return Result.ok(
+        refusedTextRow(
+          row,
+          { reason: reparsed.rejection, refusedTextRule },
+          reparsed.detail,
+        ),
+      );
+    }
     return Result.ok(
       await withdrawRejectedRow({
         row,
@@ -2432,7 +2490,9 @@ const replayRow = async ({
     sourceId,
   });
   if (reading.isErr()) {
-    return reading;
+    return reading.error instanceof PlainTextError
+      ? Result.ok(refusedPlainTextRow(row, reading.error))
+      : reading;
   }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row
@@ -2694,7 +2754,9 @@ const replayOneRow = async ({
       }),
   });
   if (parsed.isErr()) {
-    return parsed;
+    return parsed.error.cause instanceof PlainTextError
+      ? Result.ok(refusedPlainTextRow(row, parsed.error.cause))
+      : parsed;
   }
   signal?.throwIfAborted();
   return (
@@ -2826,9 +2888,6 @@ const openReplayPagePack = ({
     },
   };
 };
-
-/** Bounded, printable context for a failure that halted the run. */
-const FAILURE_DETAIL_LIMIT = 300;
 
 const failureDetail = (error: unknown): string => {
   let underlying = error;
