@@ -465,15 +465,23 @@ const LABELLED_DATE = new RegExp(
   "u",
 );
 /**
+ * What may stand between a letterhead reference and its place: numbers,
+ * marks and an officer's name ("2R 11/02 – Hr", "…/02-če", "…/ŠMr Mrňová"),
+ * never a word in lower case after a space, which is running text
+ * ("účastník").
+ */
+const REFERENCE_REST = String.raw`(?:(?!(?<=${H})\p{Ll}\p{L})[^\n]){0,80}?`;
+/**
  * The place opens its line, or follows the reference that opens it, labelled
  * or not ("Č. j.: ÚOHS-R0003/2018/HS-31751/310/MHf Brno 1. listopadu 2018",
- * "Spisová značka: ÚOHS-R0145/2024/VZ Číslo jednací: … Brno 1. 10. 2024").
- * Text layers drop the gaps between this line's words ("V Brnědne2. srpna
- * 2012", "Brno21.ledna2013"), so none is required. A place in running text
- * ("Citované rozhodnutí … V Brně dne …") is not the letterhead's.
+ * "Spisová značka: ÚOHS-R0145/2024/VZ Číslo jednací: … Brno 1. 10. 2024"),
+ * with only the reference's own words between. Text layers drop the gaps between this
+ * line's words ("V Brnědne2. srpna 2012", "Brno21.ledna2013"), so none is
+ * required. A place in running text ("Citované rozhodnutí … V Brně dne …",
+ * "Č. j.: S 12/01 účastník …, Praha 4. 5. 2001") is not the letterhead's.
  */
 const PLACED_DATE = new RegExp(
-  String.raw`^${H}*(?:(?:${LABEL}:?|${OFFICE_PREFIX}|(?=${REFERENCE_OPENING}))[^\n]{0,80}?)?${PLACE}${H}*(?::${H}*)?${DATE}`,
+  String.raw`^${H}*(?:(?:${LABEL}:?|${OFFICE_PREFIX}|(?=${REFERENCE_OPENING}))${REFERENCE_REST})?${PLACE}${H}*(?::${H}*)?${DATE}`,
   "mu",
 );
 /**

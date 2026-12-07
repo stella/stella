@@ -1008,6 +1008,10 @@ describe("ÚOHS JSON-LD", () => {
     "V Brně dne 31. 2. 2001",
     // A lowercase "v" before the city is running text.
     "sp. zn. S 12/01 vydanému v Brně dne 3. 1. 2001",
+    // Constructed (the cached corpus prints no such line): a city and a date
+    // after running text on a line a reference opens.
+    "Č. j.: S 12/01 účastník ABC, Praha 4. 5. 2001 a další",
+    "ÚOHS-S12/2001/VZ-1/2001 se sídlem Brno 4. 5. 2001 a další",
     // A reference line's date after a word or after "dne" is a cited one.
     "S 40/99 z 19. května 1999",
     "S 40/99 ze d ne 19. května 1999",
@@ -1017,6 +1021,8 @@ describe("ÚOHS JSON-LD", () => {
 
   test.each([
     `Č.j.${" ".repeat(1496)}`,
+    `Č. j.: ${"A ".repeat(740)}`,
+    `Č. j.: ${"1 ".repeat(740)}`,
     `V Brně${" ".repeat(1494)}`,
     `S1${"1".repeat(1498)}`,
     `Č. j.: ${"S1/2001-".repeat(186)}`,
