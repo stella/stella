@@ -2,11 +2,15 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { deferred } from "@stll/test-kit";
 
 GlobalRegistrator.register();
 
-const { createRef } = await import("react");
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { createRef, useRef, useState } = await import("react");
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { Menu, MenuItem, MenuPopup, MenuTrigger } =
+  await import("@stll/ui/menu");
 const { IntlProvider } = await import("use-intl");
 const { CollectionEmpty } = await import("./collection-empty");
 const { toSearchQuery } = await import("./collection-empty.logic");
@@ -137,4 +141,83 @@ test("an empty list row says the same things inside a list", () => {
     messages.settings.organization.dictation.empty,
   );
   expect(none.queryByRole("button")).toBeNull();
+});
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      resolve();
+    });
+  });
+
+// A row that shows whatever the search, ahead of the ones it narrows (as a
+// picker's "all" choice does), so the cleared list moves the rows under the
+// menu's highlight.
+const STANDING_ROW = "All rows";
+const MENU_ROWS = ["Row A", "Row B", "Row C"];
+
+// The cleared list commits only once the test releases it, as a deferred or
+// transitioned search does: after the click, past any timer or frame a clear
+// could wait out.
+const DeferredMenu = ({ listCleared }: { listCleared: Promise<void> }) => {
+  const field = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState(MISS_QUERY);
+  return (
+    <Menu open>
+      <MenuTrigger aria-label="Open" />
+      <MenuPopup
+        header={
+          <input aria-label="Search" dir="ltr" ref={field} type="search" />
+        }
+      >
+        <MenuItem>{STANDING_ROW}</MenuItem>
+        {query === "" ? (
+          MENU_ROWS.map((row) => <MenuItem key={row}>{row}</MenuItem>)
+        ) : (
+          <CollectionEmpty
+            filters={null}
+            layout="menu"
+            noRecords="No rows"
+            search={{
+              query: toSearchQuery(query),
+              onClear: async () => {
+                await listCleared;
+                setQuery("");
+              },
+              field,
+            }}
+          />
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+};
+
+test("a menu's Clear search keeps focus in the field while the cleared list commits later", async () => {
+  const listCleared = deferred();
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <DeferredMenu listCleared={listCleared.promise} />
+    </IntlProvider>,
+  );
+  const clear = await waitFor(() =>
+    view.getByRole("menuitem", { name: messages.common.clearSearch }),
+  );
+  const field = view.getByRole("searchbox", { name: "Search" });
+  field.focus();
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  const standing = view.getByRole("menuitem", { name: STANDING_ROW });
+  await waitFor(() => expect(document.activeElement === standing).toBe(true));
+  fireEvent.keyDown(standing, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement === clear).toBe(true));
+  fireEvent.keyDown(clear, { key: "Enter" });
+  await nextFrame();
+  expect(document.activeElement === field).toBe(true);
+
+  listCleared.resolve();
+  await waitFor(() => expect(view.queryByText("Row A") === null).toBe(false));
+  // A row would take focus on the next frame.
+  await nextFrame();
+  expect(document.activeElement === field).toBe(true);
+  expect(view.queryByRole("menu") === null).toBe(false);
 });

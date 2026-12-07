@@ -113,12 +113,6 @@ export const CollectionEmpty = ({
             reason.search.onClear();
             const { field } = reason.search;
             field?.current?.focus();
-            // Inside a menu, focus moves twice more as the cleared list
-            // renders: off the unmounted Clear item (which would close the
-            // menu), then onto the row the menu highlights. Take it back
-            // after each.
-            queueMicrotask(() => field?.current?.focus());
-            setTimeout(() => field?.current?.focus(), 0);
           },
         },
       };
@@ -157,7 +151,16 @@ export const CollectionEmpty = ({
         <p className="text-muted-foreground px-2 py-1.5 text-sm" role="status">
           {miss.line}
         </p>
-        <MenuItem closeOnClick={false} onClick={miss.clear.onClear}>
+        <MenuItem
+          closeOnClick={false}
+          onClick={(event) => {
+            // The menu's own click handling focuses the activated item; the
+            // clear hands focus to the search field instead, and the item it
+            // would focus is about to unmount with the miss.
+            event.preventBaseUIHandler();
+            miss.clear.onClear();
+          }}
+        >
           {miss.clear.label}
         </MenuItem>
       </div>
