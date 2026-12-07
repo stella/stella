@@ -1,12 +1,13 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { nonEvictingRedis } from "@/api/lib/non-evicting-redis";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { chargeMcpReadBytes } from "@/api/lib/rate-limit/mcp-read-fence";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 

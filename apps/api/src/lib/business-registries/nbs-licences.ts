@@ -5,15 +5,15 @@ import { apiDateSchema } from "@stll/api-contract/api-date";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
+import {
+  coordinationKey,
+  coordinationSetArguments,
+} from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
 import { safeOutboundFetchStreamWithHeadersTimeout } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import {
-  coordinationKey,
-  coordinationSetArguments,
-} from "@/api/lib/redis-keys";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 const SOURCE = {

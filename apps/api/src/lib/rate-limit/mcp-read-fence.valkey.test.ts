@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
@@ -10,7 +11,6 @@ import {
   type McpReadFencePolicy,
 } from "@/api/lib/rate-limit/mcp-read-fence";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import type { McpReadClass } from "@/api/mcp/tool-types";
 
 const policy = {

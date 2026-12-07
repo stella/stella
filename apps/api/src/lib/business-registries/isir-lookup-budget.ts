@@ -13,6 +13,7 @@
 import { Result, TaggedError } from "better-result";
 
 import { declareFingerprintFields } from "@stll/errors";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS, todayFor } from "@stll/time";
 
 import {
@@ -21,7 +22,6 @@ import {
   type PublisherGateClient,
   publisherGateReserves,
 } from "@/api/lib/rate-limit/publisher-request-gate";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 /** The least gap between two lookup requests: 30 a minute at most. */

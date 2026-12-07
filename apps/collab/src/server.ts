@@ -17,7 +17,6 @@ import {
   FOLIO_COLLAB_FLUSH_RESPONSE_TYPE,
   FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE,
   FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE,
-  FOLIO_COLLAB_REDIS_SCOPE,
   FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME,
   folioCollabSnapshotLoadResponseSchema,
   parseFolioCollabRoomName,
@@ -32,6 +31,7 @@ import {
   CANONICAL_YJS_AWARENESS_FIELD,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
 import type { RedisConnectionSettings } from "@stll/redis-config";
+import { FOLIO_COLLAB_REDIS_SCOPE } from "@stll/redis-config/keys";
 import type { StorePolicyStatus } from "@stll/redis-config/store-policy";
 import { Temporal } from "@stll/time";
 
@@ -542,6 +542,8 @@ export const createCollabServer = async (
               "Collaboration extension requested an undeclared Redis client",
             ),
           lockTimeout: REDIS_LOCK_TIMEOUT_MS,
+          // The extension names room channels, locks and its reply channel
+          // from this prefix; `@stll/redis-config/channels` records them.
           prefix: FOLIO_COLLAB_REDIS_SCOPE,
         })
       : null;
@@ -555,7 +557,6 @@ export const createCollabServer = async (
         : {
             type: "redis",
             redis: redisExtension.pub,
-            keyPrefix: FOLIO_COLLAB_REDIS_SCOPE,
             holder: crypto.randomUUID(),
           },
   });

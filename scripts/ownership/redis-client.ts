@@ -210,6 +210,11 @@ export default {
           "Workflow run locks and progress counters, rebuilt from the durable orphan reconciler when they are lost.",
       },
       {
+        path: "apps/api/src/lib/redis-client.type-test.ts",
+        reason:
+          "Type-only checks that the client's pub/sub methods accept only registry channels; it opens no connection.",
+      },
+      {
         path: "apps/api/src/lib/health/readiness.ts",
         reason: "Liveness probe: PINGs the connection it is reporting on.",
       },

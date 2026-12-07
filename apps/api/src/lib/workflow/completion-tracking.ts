@@ -5,7 +5,7 @@
 import {
   type CoordinationKey,
   coordinationSetArguments,
-} from "@/api/lib/redis-keys";
+} from "@stll/redis-config/keys";
 
 // Atomically verifies that a job still belongs to the active workflow, records
 // the entity once, and returns progress. Bundling the operations closes the

@@ -1,8 +1,8 @@
 // Keep Valkey key positions on the shared key builder.
 //
-// `lib/redis-keys.ts` is what makes a key cluster-legal: it puts a `{hashtag}`
-// on the colocation unit so a multi-key command or Lua script lands on one
-// slot, and it forces each scope to declare an expiry. A hand-written key
+// `@stll/redis-config/keys` is what makes a key cluster-legal: it puts a
+// `{hashtag}` on the colocation unit so a multi-key command or Lua script
+// lands on one slot, and it forces each scope to declare an expiry. A hand-written key
 // string bypasses both, and the failure only shows up on a cluster, long after
 // review. So a literal may not appear in the key position of a Valkey command.
 //
@@ -67,7 +67,7 @@ const SCRIPT_COMMANDS = new Set(["EVAL", "EVALSHA", "FCALL", "FCALL_RO"]);
 const SCRIPT_NUMKEYS_INDEX = 1;
 const SCRIPT_FIRST_KEY_INDEX = 2;
 
-const KEY_BUILDER_MODULE = "apps/api/src/lib/redis-keys.ts";
+const KEY_BUILDER_MODULE = "packages/redis-config/src/keys.ts";
 
 const commandName = (node: unknown): string | null =>
   isStringLiteral(node) ? node.value.toUpperCase() : null;
@@ -97,7 +97,7 @@ export default eslintCompatPlugin({
         type: "problem",
         messages: {
           literalKey:
-            "Build Valkey keys with coordinationKey() from '@/api/lib/redis-keys' instead of a literal. " +
+            "Build Valkey keys with coordinationKey() from '@stll/redis-config/keys' instead of a literal. " +
             "The builder places the {hashtag} that keeps a multi-key command on one cluster slot and forces the scope to declare an expiry.",
         },
         schema: [],

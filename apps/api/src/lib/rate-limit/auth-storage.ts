@@ -1,3 +1,4 @@
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { errorTag } from "@/api/lib/errors/utils";
@@ -24,7 +25,6 @@ import {
   withCommandTimeout,
 } from "@/api/lib/rate-limit/redis-command-timeout";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 
 type AuthRateLimitStorage = {
   reserve: (

@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { coordinationKey } from "@stll/redis-config/keys";
+
 import { createLinkIconCache } from "@/api/handlers/chat/link-icons/cache";
 import getExactIcon, {
   createGetExactIconHandler,
@@ -10,7 +12,6 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 

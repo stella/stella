@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS } from "@stll/time";
 
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 import { createSbirkaRequestBudget } from "./sbirka-request-budget";
 

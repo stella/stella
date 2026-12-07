@@ -2,16 +2,16 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { declareFingerprintFields } from "@stll/errors";
-
-import { USAGE_SERVICE_TIERS } from "@/api/db/schema";
-import type { AIRequestServiceTier } from "@/api/lib/ai-config";
-import type { SafeId } from "@/api/lib/branded-types";
 import {
   coordinationExpireArguments,
   type CoordinationKey,
   coordinationKey,
   coordinationSetArguments,
-} from "@/api/lib/redis-keys";
+} from "@stll/redis-config/keys";
+
+import { USAGE_SERVICE_TIERS } from "@/api/db/schema";
+import type { AIRequestServiceTier } from "@/api/lib/ai-config";
+import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedPropertyId } from "@/api/lib/safe-id-boundaries";
 import {
   recordEntityCompletion,

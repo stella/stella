@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import { timingSafeEqual } from "node:crypto";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -15,7 +16,6 @@ import { logger } from "@/api/lib/observability/logger";
 import { getRequestId } from "@/api/lib/observability/request-context";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 const BEARER_SCHEME = "bearer";
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/u;

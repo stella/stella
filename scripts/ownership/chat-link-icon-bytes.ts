@@ -18,7 +18,7 @@ export default {
           "The API's icon cache names its own coordination scope, not a client path.",
       },
       {
-        path: "apps/api/src/lib/redis-keys.ts",
+        path: "packages/redis-config/src/keys.ts",
         reason: "The key registry lists the icon cache's scope.",
       },
     ],

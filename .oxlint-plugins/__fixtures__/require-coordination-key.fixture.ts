@@ -1,7 +1,7 @@
 // Passive regression fixture for
 // `require-coordination-key/require-coordination-key`.
 
-import { coordinationKey } from "@/api/lib/redis-keys";
+import { coordinationKey } from "@stll/redis-config/keys";
 
 // Synchronous stub: the rule inspects the call shape, not the client.
 const redis = {

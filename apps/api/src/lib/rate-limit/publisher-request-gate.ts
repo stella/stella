@@ -32,6 +32,7 @@ import {
   type PublisherRequestGateDependencies,
   registerPublisherRequestGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { publisherGateKeys } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import type * as RedisClientModule from "@/api/lib/admission-redis";
@@ -163,17 +164,7 @@ local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
 return untilAt > now and untilAt or 0
 `;
 
-export const publisherGateKeys = (slot: string) => {
-  const key = `case-law:publisher-gate:${slot}`;
-  // Preserve deployed gate keys so rolling workers share pacing. Redis hashes
-  // an unbraced key in full; bracing that full key colocates the cooldown.
-  // coordinationKey prefixes its hash tag, so it cannot preserve this format.
-  return {
-    key,
-    cooldownKey: `{${key}}:cooldown`,
-    dispatchKey: `{${key}}:dispatch`,
-  };
-};
+export { publisherGateKeys };
 
 const fixtureDependencies =
   new AsyncLocalStorage<PublisherRequestGateDependencies>();

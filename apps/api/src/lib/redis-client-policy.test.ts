@@ -3,6 +3,7 @@ import { RedisClient } from "bun";
 import { expect, spyOn, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
 
 import { createFeedbackIntakeGuards } from "@/api/handlers/feedback/intake-guards";
@@ -13,7 +14,6 @@ import {
   createBullMqConnection,
   createRedisClient,
 } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { createMcpGatewayRateLimiter } from "@/api/mcp/gateway/rate-limit";
 
 const expectStoreRefusal = async (command: Promise<unknown>) => {

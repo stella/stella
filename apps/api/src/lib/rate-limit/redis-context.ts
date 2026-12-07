@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -23,7 +24,6 @@ import {
 } from "@/api/lib/rate-limit/redis-command-timeout";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 import { isUnknownArray } from "@/api/lib/type-guards";
 
 const REQUEST_KEY_SEPARATOR = "\u001f";

@@ -7,6 +7,7 @@ import {
   serveCanonicalYjsRoom,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
+import { collabRoomAuthorityLeaseKey } from "@stll/redis-config/keys";
 
 import { logCollabEvent } from "./log";
 
@@ -85,8 +86,6 @@ type RoomAuthorityCoordination =
   | {
       type: "redis";
       redis: LeaseRedis;
-      /** Prefix of the lease keys; the room name keeps them in its slot. */
-      keyPrefix: string;
       /** This instance's identity as a lease holder. */
       holder: string;
     };
@@ -141,9 +140,6 @@ type LeaseTiming = {
   leaseTtlMs: number;
 };
 
-const leaseKey = (roomName: string, keyPrefix: string) =>
-  `${keyPrefix}:authority:${roomName}`;
-
 /** Give the room's lease back; one that cannot be given back expires. */
 const releaseLease = async (
   coordination: RedisCoordination,
@@ -155,7 +151,7 @@ const releaseLease = async (
       await coordination.redis.eval(
         RELEASE_LEASE,
         1,
-        leaseKey(roomName, coordination.keyPrefix),
+        collabRoomAuthorityLeaseKey(roomName),
         coordination.holder,
       ),
     catch: (cause) => cause,
@@ -211,7 +207,7 @@ const keepLease = async ({
   roomName,
   serve,
 }: KeepLeaseOptions) => {
-  const key = leaseKey(roomName, coordination.keyPrefix);
+  const key = collabRoomAuthorityLeaseKey(roomName);
   /** Stop serving: the lease can no longer be shown to be this instance's. */
   const relay = (
     event: "room_authority_lease_expired" | "room_authority_lease_lost",

@@ -1,6 +1,6 @@
 import { TaggedError } from "better-result";
 
-import { Temporal } from "@stll/time";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 /**
  * Abuse guards for the public, unauthenticated feedback intake
  * (`POST /public/feedback`). This is an unauthenticated write endpoint, so it
@@ -22,12 +22,12 @@ import { Temporal } from "@stll/time";
  * that limiter is hardwired to the gateway's single window/max and key shape,
  * whereas the intake needs several independent windows.
  */
+import { Temporal } from "@stll/time";
 
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 
 type RedisLike = {
   send: (command: string, args: string[]) => Promise<unknown>;

@@ -1,5 +1,11 @@
 import { Result } from "better-result";
 
+import {
+  type CoordinationKey,
+  coordinationKey,
+  coordinationSetArguments,
+} from "@stll/redis-config/keys";
+
 import type {
   ContinuationStore,
   ContinuationStoreError,
@@ -9,11 +15,6 @@ import {
   createLazyRedisClient,
   createRedisClient,
 } from "@/api/lib/redis-client";
-import {
-  type CoordinationKey,
-  coordinationKey,
-  coordinationSetArguments,
-} from "@/api/lib/redis-keys";
 
 /**
  * The Valkey half of the public-read continuation.

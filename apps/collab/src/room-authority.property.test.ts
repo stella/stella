@@ -213,8 +213,7 @@ const SEED_DOCX = new Uint8Array(
   await createDocx(createEmptyDocument({ initialText: "Seed." })),
 );
 const ROOM = { roomId: "room-1", roomName: "folio:room-1" };
-const KEY_PREFIX = "collab";
-const LEASE_KEY = `${KEY_PREFIX}:authority:${ROOM.roomName}`;
+const LEASE_KEY = `collab:authority:${ROOM.roomName}`;
 
 type Timing = {
   leaseTtlMs: number;
@@ -433,7 +432,6 @@ const createWorld = (count: number, timing: Timing) => {
       coordination: {
         type: "redis",
         redis: redisFor(index),
-        keyPrefix: KEY_PREFIX,
         holder: state.holder,
       },
       ...timing,

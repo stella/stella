@@ -45,7 +45,7 @@ test("exempts only the shared key-builder module", async () => {
     await lintSingleRule(
       "require-coordination-key",
       'redis.send("GET", ["raw"]);',
-      { sourcePath: "apps/api/src/lib/redis-keys.ts" },
+      { sourcePath: "packages/redis-config/src/keys.ts" },
     ),
   ).toEqual([]);
 });
@@ -55,7 +55,7 @@ test("does not exempt a key-builder basename in another directory", async () => 
     await lintSingleRule(
       "require-coordination-key",
       'redis.send("GET", ["raw"]);',
-      { sourcePath: "apps/api/src/other/redis-keys.ts" },
+      { sourcePath: "packages/other/src/keys.ts" },
     ),
   ).toEqual([1]);
 });

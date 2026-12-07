@@ -3,6 +3,7 @@ import { type BunRedisRawClient, createBunRedisClient } from "bullmq";
 import { RedisClient, type RedisOptions, sleep } from "bun";
 
 import { redisConnectionConfig } from "@stll/redis-config";
+import type { ValkeyChannel } from "@stll/redis-config/channels";
 import {
   createStorePolicy,
   STORE_POLICY_MESSAGE,
@@ -85,6 +86,11 @@ export const redisClientOptions = (
   ...redisConnectionOptions({ url }),
   maxRetries: RECONNECT_ATTEMPT_LIMIT,
 });
+
+/** The channel argument matching a base-class name or list of names. */
+type Channels<Names extends string | string[]> = Names extends string
+  ? ValkeyChannel
+  : ValkeyChannel[];
 
 // `duplicate` is left out of the claim: BullMQ types it `Promise<this>`, and
 // Bun's inherited `duplicate()` resolves to a plain `RedisClient`, which no
@@ -169,6 +175,45 @@ class ConfiguredRedisClient
     return () => {
       this.#connectHandlers.delete(handler);
     };
+  }
+
+  // Pub/sub takes only channels built from the channel registry, so every
+  // channel this client reaches is one the Valkey ACL manifest grants. Each
+  // override is one generic signature that the base class overloads still
+  // accept: `Channels` ties a single name to a channel and a list to a list.
+  override async publish(
+    channel: ValkeyChannel,
+    message: string,
+  ): Promise<number> {
+    return await super.publish(channel, message);
+  }
+
+  override async subscribe<Names extends string | string[]>(
+    names: Names & Channels<Names>,
+    listener: RedisClient.StringPubSubListener,
+  ): Promise<number> {
+    const channels: ValkeyChannel | ValkeyChannel[] = names;
+    return Array.isArray(channels)
+      ? await super.subscribe(channels, listener)
+      : await super.subscribe(channels, listener);
+  }
+
+  override async unsubscribe<Names extends string | string[]>(
+    names?: Names & Channels<Names>,
+    listener?: RedisClient.StringPubSubListener,
+  ): Promise<void> {
+    const channels: ValkeyChannel | ValkeyChannel[] | undefined = names;
+    if (channels === undefined) {
+      await super.unsubscribe();
+      return;
+    }
+    if (Array.isArray(channels)) {
+      await super.unsubscribe(channels);
+      return;
+    }
+    await (listener === undefined
+      ? super.unsubscribe(channels)
+      : super.unsubscribe(channels, listener));
   }
 }
 
@@ -503,17 +548,19 @@ const withColdStartConnectRetries = (
  *
  * Queue keys deliberately keep BullMQ's default `bull:` prefix, which carries
  * no hashtag and is therefore not cluster-legal. Every other key goes through
- * `redis-keys.ts` and already is (see `/conventions-scale`); the prefix is the
- * one documented exception, because a queue's keys ARE its jobs. Changing the
- * prefix mid-flight does not migrate them: the workers would start reading an
- * empty namespace and every queued, delayed, and retrying job under the old
- * prefix would be stranded with nothing to replay it. Deploying the change now
- * would therefore lose work silently, which no key-naming improvement is worth.
+ * `@stll/redis-config/keys` and already is (see `/conventions-scale`); the
+ * prefix is the one documented exception, because a queue's keys ARE its jobs.
+ * Changing the prefix mid-flight does not migrate them: the workers would
+ * start reading an empty namespace and every queued, delayed, and retrying job
+ * under the old prefix would be stranded with nothing to replay it. Deploying
+ * the change now would therefore lose work silently, which no key-naming
+ * improvement is worth.
  *
  * The prefix flips at the cluster migration itself, as part of that cutover:
  * stop producers, let every queue drain to empty (`getJobCounts` at zero for
  * waiting/active/delayed/paused across all queues), then deploy the connection
- * change with `prefix: "{stella}"` set here. Until that cutover, do not
+ * change with `prefix: "{stella}"` set here, together with the queues' ACL
+ * grants in `bullmq-queue-identities.ts`. Until that cutover, do not
  * introduce a prefix, and do not add unhashtagged keys anywhere else.
  */
 export const createBullMqConnection = ({

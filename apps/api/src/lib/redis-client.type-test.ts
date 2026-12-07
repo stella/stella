@@ -1,0 +1,57 @@
+import {
+  memberChannel,
+  type ValkeyChannel,
+  valkeyChannel,
+} from "@stll/redis-config/channels";
+import {
+  type CoordinationKey,
+  coordinationKey,
+  publisherGateKeys,
+} from "@stll/redis-config/keys";
+
+import { keyedBell } from "@/api/lib/queue/keyed-bell";
+import type { createRedisClient } from "@/api/lib/redis-client";
+
+type Client = ReturnType<typeof createRedisClient>;
+
+// Pub/sub reaches only channels the registry declares, which are the channels
+// the Valkey ACL manifest grants.
+export const channelsComeFromTheRegistry = async (
+  client: Client,
+  listener: (message: string, channel: string) => void,
+) => {
+  // @ts-expect-error A channel literal bypasses the registry and its grant.
+  await client.publish("sse:broadcast", "message");
+  // @ts-expect-error A hand-built channel bypasses the registry.
+  await client.subscribe(`desktop-runner:${listener.name}`, listener);
+  // @ts-expect-error Every channel in a list must come from the registry.
+  await client.subscribe(["document-description-runs"], listener);
+  // @ts-expect-error Unsubscribing names a registry channel too.
+  await client.unsubscribe("desktop-runner-run-events");
+  // @ts-expect-error A keyed bell rings on a registry channel.
+  keyedBell("document-description-runs");
+  // @ts-expect-error Only declared channels have a builder.
+  valkeyChannel("workflow-run");
+  // @ts-expect-error A per-member channel is not a fixed one.
+  valkeyChannel("desktop-runner-doorbell");
+  // @ts-expect-error A fixed channel takes no member.
+  memberChannel("sse-broadcast", "member");
+
+  const channel: ValkeyChannel = valkeyChannel("sse-broadcast");
+  await client.publish(channel, "message");
+  await client.subscribe([channel], listener);
+  await client.unsubscribe(memberChannel("desktop-runner-doorbell", "a"));
+  await client.unsubscribe();
+  keyedBell(valkeyChannel("document-description-runs"));
+};
+
+// Keys come from the key owner: a scope outside the registry has no builder,
+// and a plain string is not a key.
+export const keysComeFromTheRegistry = () => {
+  // @ts-expect-error A scope the registry does not declare cannot build a key.
+  coordinationKey({ scope: "worker-heartbeat", slot: "worker" });
+  // @ts-expect-error A plain string is not a built key.
+  const raw: CoordinationKey = "case-law:publisher-gate:ris-bka";
+  const built: CoordinationKey = publisherGateKeys("ris-bka").cooldownKey;
+  return [raw, built];
+};

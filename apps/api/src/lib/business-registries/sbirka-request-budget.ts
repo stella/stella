@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Hex } from "@stll/sha256/bun";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -7,7 +8,6 @@ import {
   deployedPublisherGateClient,
   type PublisherGateClient,
 } from "@/api/lib/rate-limit/publisher-request-gate";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const MINUTE_MS = 60_000;

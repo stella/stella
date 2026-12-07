@@ -8,7 +8,10 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/connection.ts",
-    "./store-policy": "./src/store-policy.ts"
+    "./channels": "./src/channels.ts",
+    "./keys": "./src/keys.ts",
+    "./store-policy": "./src/store-policy.ts",
+    "./valkey-identity": "./src/valkey-identity.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",

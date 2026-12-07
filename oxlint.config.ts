@@ -7804,9 +7804,9 @@ const config = defineConfig({
       },
     },
     {
-      // Valkey key positions belong to `lib/redis-keys.ts`, which owns the
-      // hashtag placement and the per-scope expiry policy. Tests are exempt so
-      // a fixture can pin a produced key shape as a literal.
+      // Valkey key positions belong to `@stll/redis-config/keys`, which owns
+      // the hashtag placement and the per-scope expiry policy. Tests are
+      // exempt so a fixture can pin a produced key shape as a literal.
       files: [
         "apps/api/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/require-coordination-key.fixture.ts",

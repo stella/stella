@@ -1,11 +1,11 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { env } from "@/api/env";
 import type { SafeId } from "@/api/lib/branded-types";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 
 export type ActionPeriodIdentity = {
   actionKind: string;

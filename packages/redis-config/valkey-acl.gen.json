@@ -1,0 +1,74 @@
+{
+  "api": {
+    "keys": [
+      "action-admission:*",
+      "api-ratelimit:*",
+      "auth-ratelimit:*",
+      "bull:account-deletion-cleanup:*",
+      "bull:account-exports:*",
+      "bull:bilingual-translation-runs:*",
+      "bull:document-deadline-scouts:*",
+      "bull:document-descriptions:*",
+      "bull:document-naming:*",
+      "bull:document-processing:*",
+      "bull:document-review-runs-v2:*",
+      "bull:document-translation-runs:*",
+      "bull:entity-deletion-cleanup:*",
+      "bull:file-derivatives:*",
+      "bull:flow-run:*",
+      "bull:legal-list-generation-runs:*",
+      "bull:legal-list-verification-runs:*",
+      "bull:organization-data-exports:*",
+      "bull:push-notifications:*",
+      "bull:recording-transcriptions:*",
+      "bull:report-exports:*",
+      "bull:style-set-package-cleanup:*",
+      "bull:timer-activity-updates:*",
+      "bull:uploaded-mail-correspondence:*",
+      "bull:workflow-flex:*",
+      "bull:workflow:*",
+      "case-law-publisher-gate:*",
+      "case-law:publisher-gate:*",
+      "feedback-intake:*",
+      "link-icons:*",
+      "mcp-gateway-ratelimit:*",
+      "mcp-read-fence:*",
+      "ocr-readiness:*",
+      "public-read-continuation:*",
+      "security-canary:*",
+      "sign-in-code-delivery:*",
+      "workflow-run:*",
+      "{case-law:publisher-gate:*}:*"
+    ],
+    "channels": [
+      "desktop-runner-run-events",
+      "desktop-runner:*",
+      "document-description-runs",
+      "sse:broadcast"
+    ]
+  },
+  "collaboration": {
+    "keys": [
+      "collab:*",
+      "collab:authority:*"
+    ],
+    "channels": [
+      "collab#reply:*",
+      "collab:*"
+    ]
+  },
+  "document-processing": {
+    "keys": [
+      "bull:document-deadline-scouts:*",
+      "bull:document-descriptions:*",
+      "bull:document-naming:*",
+      "bull:document-processing:*",
+      "bull:uploaded-mail-correspondence:*",
+      "ocr-readiness:*",
+      "ocr-repair-cursor:*"
+    ],
+    "channels": [
+      "sse:broadcast"
+    ]
+  }
+}

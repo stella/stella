@@ -6,6 +6,8 @@
 
 import { Result } from "better-result";
 
+import type { ValkeyChannel } from "@stll/redis-config/channels";
+
 import { envBase } from "@/api/env-base";
 import { detached } from "@/api/lib/analytics/capture";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -146,7 +148,7 @@ const createRedisKeyedBell = ({
   channel,
   createClient,
 }: {
-  channel: string;
+  channel: ValkeyChannel;
   createClient: (
     options: Parameters<typeof createRedisClient>[0],
   ) => RedisBellClient;
@@ -205,13 +207,13 @@ const createRedisKeyedBell = ({
   };
 };
 
-const bells = new Map<string, KeyedBell>();
+const bells = new Map<ValkeyChannel, KeyedBell>();
 
 /**
  * This process's bell on `channel`. Without Redis the API runs as one task,
  * so rings never leave the process.
  */
-export const keyedBell = (channel: string): KeyedBell => {
+export const keyedBell = (channel: ValkeyChannel): KeyedBell => {
   const existing = bells.get(channel);
   if (existing !== undefined) {
     return existing;

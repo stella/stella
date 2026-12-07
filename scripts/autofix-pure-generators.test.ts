@@ -43,6 +43,9 @@ const PURE_AUTOFIX = {
   "api-image-install-tooling": "scripts/docker-source-closure.ts",
   // Serializes package.json's packageManager pin.
   "bun-toolchain": "scripts/generate-bun-toolchain.ts",
+  // Serializes the committed key, channel and queue registries; no I/O but
+  // the one output file.
+  "valkey-acl-manifest": "scripts/valkey-acl-manifest.ts",
   // Parses the committed CI workflow and formats a deterministic JSON map.
   "main-heavy-infrastructure-steps":
     "scripts/generate-main-heavy-infrastructure-steps.ts",
