@@ -56,7 +56,9 @@ describe("recording reader", () => {
   test("hands out a recording's pieces in order, off the main thread", async () => {
     const read = await readAll(toneWav(60), "wav");
     if (Result.isError(read)) {
-      throw new TypeError(`refused: ${read.error}`);
+      throw new TypeError(
+        `refused: ${typeof read.error === "string" ? read.error : read.error.message}`,
+      );
     }
     expect(read.value.durationMs).toBe(60_000);
     expect(read.value.pieces.length).toBeGreaterThan(1);
