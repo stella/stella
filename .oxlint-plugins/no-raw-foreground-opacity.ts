@@ -21,6 +21,7 @@ import type { Context, Ranged } from "@oxlint/plugins";
 // Safe for the disabled attenuation:
 //   aria-disabled:text-foreground-disabled
 //   data-disabled:text-foreground-disabled
+//   group-data-[disabled]:text-foreground-disabled
 //
 // `foreground-subtle` (50%) and `foreground-disabled` (40%) attenuate the
 // foreground. Composited on the light page they stand near 3.4:1 and 2.6:1,
@@ -28,28 +29,61 @@ import type { Context, Ranged } from "@oxlint/plugins";
 // `bg-foreground-subtle`, a `border-foreground-disabled` rule) but never
 // colour text. The one exception WCAG makes is a disabled control, so
 // `text-foreground-disabled` is allowed only behind a disabled-state variant
-// (`disabled:`, `aria-disabled:`, `data-disabled:`, `group-disabled:`, ...).
+// (`disabled:`, `aria-disabled:`, `data-disabled:`, `data-[disabled]:`, and
+// their `group-`, `peer-` and `in-` forms).
 // Secondary text is `text-muted-foreground` or `text-foreground-muted`, which
 // `scripts/theme-text-contrast.test.ts` holds to 4.5:1 in every palette.
 
 const TEXT_FOREGROUND_OPACITY_PATTERN =
   /(?:^|:)(?:text|decoration|bg|border|ring)-(?:muted-foreground|foreground)\/(?:40|45|50|60|64|70|72|80)(?:\b|$)/;
 
-// Any variant (`hover:`, `md:`, `placeholder:`) and any opacity suffix.
-const SUBTLE_TEXT_PATTERN = /(?:^|:)text-foreground-subtle(?:\/\d+)?$/;
-const DISABLED_TEXT_PATTERN = /(?:^|:)text-foreground-disabled(?:\/\d+)?$/;
-// A variant that applies only while the element is disabled.
+// The two attenuations as a text colour, in every spelling Tailwind accepts:
+// the named utility, the `(--var)` shorthand and an arbitrary `[var()]`,
+// with or without an opacity suffix.
+const ATTENUATED_TEXT_UTILITY =
+  /^text-(?:foreground-(?<named>subtle|disabled)|\((?:color:)?--foreground-(?<short>subtle|disabled)\)|\[(?:color:)?var\(--foreground-(?<arbitrary>subtle|disabled)\)\])(?:\/\S+)?$/u;
+// A variant that applies only while the element, its group, its peer or an
+// ancestor is disabled. Anchored whole, so `not-disabled:` and
+// `group-not-disabled:` (which apply while enabled) never qualify.
 const DISABLED_VARIANT =
-  /^(?:[\w-]+-)?(?:disabled|aria-disabled|data-disabled)$/;
+  /^(?:(?:group|peer|in)-)?(?:disabled|aria-disabled|data-disabled|data-\[disabled(?:=true)?\]|aria-\[disabled=true\])(?:\/[\w-]+)?$/u;
 
-const isDisabledStateOnly = (token: string) =>
-  token
-    .split(":")
-    .slice(0, -1)
-    .some(
-      (variant) =>
-        !variant.startsWith("not-") && DISABLED_VARIANT.test(variant),
-    );
+/** A class's variants and utility, split on the colons outside brackets. */
+const splitVariants = (token: string): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let part = "";
+  for (const character of token) {
+    if (character === "[" || character === "(") {
+      depth += 1;
+    } else if (character === "]" || character === ")") {
+      depth -= 1;
+    }
+    if (character === ":" && depth === 0) {
+      parts.push(part);
+      part = "";
+    } else {
+      part += character;
+    }
+  }
+  return [...parts, part];
+};
+
+/** Which attenuation `token` colours text with, if any. */
+const attenuatedTextOf = (token: string) => {
+  const parts = splitVariants(token);
+  // Tailwind's important modifier, `!` before (v3) or after (v4) the utility.
+  const utility = (parts.at(-1) ?? "").replace(/^!|!$/gu, "");
+  const groups = ATTENUATED_TEXT_UTILITY.exec(utility)?.groups;
+  const attenuation = groups?.named ?? groups?.short ?? groups?.arbitrary;
+  if (
+    attenuation === "disabled" &&
+    parts.slice(0, -1).some((variant) => DISABLED_VARIANT.test(variant))
+  ) {
+    return undefined;
+  }
+  return attenuation;
+};
 
 type ReportContext = Pick<Context, "report">;
 
@@ -63,10 +97,7 @@ function checkValue(context: ReportContext, node: Ranged, value: string) {
       });
       return;
     }
-    if (
-      SUBTLE_TEXT_PATTERN.test(token) ||
-      (DISABLED_TEXT_PATTERN.test(token) && !isDisabledStateOnly(token))
-    ) {
+    if (attenuatedTextOf(token) !== undefined) {
       context.report({
         node,
         messageId: "attenuatedText",
@@ -93,7 +124,7 @@ export default eslintCompatPlugin({
             "'{{match}}' colours text below the 4.5:1 contrast text needs: " +
             "foreground-subtle and foreground-disabled are attenuations for " +
             "fills, and foreground-disabled colours text only behind a " +
-            "disabled-state variant (aria-disabled:, data-disabled:). Use " +
+            "disabled-state variant (aria-disabled:, data-[disabled]:). Use " +
             "text-muted-foreground or text-foreground-muted for secondary text.",
         },
       },

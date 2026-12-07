@@ -91,3 +91,39 @@ test("accepts the disabled attenuation behind a disabled-state variant", async (
     ),
   ).toEqual([]);
 });
+
+test("rejects the attenuations in important, shorthand, arbitrary and opacity forms", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        'const prefixed = "hover:!text-foreground-subtle";',
+        'const suffixed = "text-foreground-disabled!";',
+        'const shorthand = "text-(--foreground-subtle)";',
+        'const arbitrary = "text-[var(--foreground-disabled)]";',
+        'const typed = "text-[color:var(--foreground-subtle)]";',
+        'const translucent = "text-foreground-subtle/[0.9]";',
+        'const enabledGroup = "group-not-disabled:text-foreground-disabled";',
+        'const enabledPeer = "peer-not-disabled:text-foreground-disabled";',
+        'const containsDisabled = "has-disabled:text-foreground-disabled";',
+        'const subtleWhileDisabled = "disabled:text-foreground-subtle";',
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test("accepts the disabled attenuation behind bracketed and important disabled variants", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        'const bracketed = "data-[disabled]:text-foreground-disabled";',
+        'const grouped = "group-data-[disabled]:text-foreground-disabled";',
+        'const named = "group-aria-disabled/row:text-foreground-disabled";',
+        'const important = "aria-disabled:text-foreground-disabled!";',
+        'const chained = "not-aria-selected:aria-disabled:text-(--foreground-disabled)";',
+        'const muted = "!text-foreground-muted text-(--muted-foreground)";',
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
