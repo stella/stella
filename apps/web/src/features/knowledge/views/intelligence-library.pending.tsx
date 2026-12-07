@@ -95,8 +95,9 @@ export const LIBRARY_SORT_LABEL_KEYS = {
 export const LIBRARY_UPDATED_SLOT_CLASS =
   "flex w-24 shrink-0 justify-end max-sm:hidden";
 
-/** The avatar of the member who made that change. */
-export const LIBRARY_EDITOR_SLOT_CLASS = "flex size-6 shrink-0";
+/** The avatar of the member who made that change, which a phone's row
+ *  leaves out with the date. */
+export const LIBRARY_EDITOR_SLOT_CLASS = "flex size-6 shrink-0 max-sm:hidden";
 
 /** The library's toolbar row, for both phases. */
 export const LIBRARY_TOOLBAR_SLOT = "intelligence-library-toolbar";

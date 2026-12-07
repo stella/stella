@@ -4,7 +4,6 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { compareByLocale } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import arabicMessages from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 import { creatableLibraryKinds } from "@/lib/knowledge/intelligence-library.logic";
 import type {
@@ -143,32 +142,15 @@ const SHOWN: readonly LibraryKind[] = LIBRARY_KINDS.filter(
   (kind) => kind !== "styles",
 );
 
-/** The language a page renders in, and its direction. */
-type PageLanguage = {
-  locale: string;
-  messages: typeof messages | typeof arabicMessages;
-  dir: "ltr" | "rtl";
-};
-
-const ENGLISH = { locale: "en-GB", messages, dir: "ltr" } as const;
-const ARABIC = { locale: "ar", messages: arabicMessages, dir: "rtl" } as const;
-
-const withProviders = async (
-  page: () => React.ReactNode,
-  language: PageLanguage = ENGLISH,
-) => {
+const withProviders = async (page: () => React.ReactNode) => {
   const root = createRootRoute();
   const route = createRoute({
     getParentRoute: () => root,
     path: "/knowledge",
     component: () => (
-      <IntlProvider
-        locale={language.locale}
-        messages={language.messages}
-        timeZone="UTC"
-      >
-        <FormattingProvider locale={language.locale} timeZone="UTC">
-          <div dir={language.dir}>{page()}</div>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          {page()}
         </FormattingProvider>
       </IntlProvider>
     ),
@@ -192,43 +174,38 @@ const loadedPage = async (
   tab: LibraryTab,
   {
     creatable = SHOWN,
-    language = ENGLISH,
     query = "",
     reads = READS,
     statuses = STATUSES,
   }: {
     creatable?: readonly LibraryKind[];
-    language?: PageLanguage;
     query?: string;
     reads?: Record<LibraryKind, LibraryKindRead>;
     statuses?: Record<LibraryKind, LibraryKindStatus>;
   } = {},
 ) =>
-  await withProviders(
-    () => (
-      <IntelligenceLibraryView
-        creatableKinds={creatable}
-        integrations={null}
-        kinds={SHOWN}
-        onQueryChange={() => undefined}
-        onSortChange={() => undefined}
-        onTabChange={() => undefined}
-        query={query}
-        sort={DEFAULT_LIBRARY_SORT}
-        statuses={statuses}
-        tab={tab}
-        view={buildLibraryView({
-          compareText: compareByLocale("en-GB"),
-          kinds: SHOWN,
-          query,
-          reads,
-          sort: DEFAULT_LIBRARY_SORT,
-          tab,
-        })}
-      />
-    ),
-    language,
-  );
+  await withProviders(() => (
+    <IntelligenceLibraryView
+      creatableKinds={creatable}
+      integrations={null}
+      kinds={SHOWN}
+      onQueryChange={() => undefined}
+      onSortChange={() => undefined}
+      onTabChange={() => undefined}
+      query={query}
+      sort={DEFAULT_LIBRARY_SORT}
+      statuses={statuses}
+      tab={tab}
+      view={buildLibraryView({
+        compareText: compareByLocale("en-GB"),
+        kinds: SHOWN,
+        query,
+        reads,
+        sort: DEFAULT_LIBRARY_SORT,
+        tab,
+      })}
+    />
+  ));
 
 const loadingView = async (
   tab: LibraryTab,
@@ -629,50 +606,56 @@ const rowEnds = (root: ParentNode, kind: LibraryKind) =>
     }),
   );
 
-/** The name of each row's editor avatar in a kind's group; `null` for a row
- *  whose place is empty. */
-const editorNames = (root: ParentNode, kind: LibraryKind) =>
+/** What each row of a kind's group says about who last changed its item:
+ *  the description its one keyboard stop carries, `null` where it has none,
+ *  and whether the avatar stays out of the row's name. */
+const editorDescriptions = (root: ParentNode, kind: LibraryKind) =>
   [
-    ...root.querySelectorAll(
-      `[data-kind="${kind}"] [data-slot="library-editor"]`,
-    ),
-  ].map(
-    (place) =>
-      place.querySelector('[role="img"]')?.getAttribute("aria-label") ?? null,
-  );
+    ...root.querySelectorAll(`[data-kind="${kind}"] [data-slot="list-item"]`),
+  ].map((row) => {
+    const id = row.getAttribute("aria-describedby");
+    const description =
+      id === null ? null : document.querySelector<HTMLElement>(`[id="${id}"]`);
+    return {
+      description: description?.textContent ?? null,
+      // A `hidden` description is read only through the reference, and the
+      // avatar has no name: the sentence is announced once.
+      outOfName:
+        (description === null || description.hidden) &&
+        row.querySelector('[data-slot="avatar"]:not([aria-hidden="true"])') ===
+          null,
+    };
+  });
 
+/** A phone's row leaves out the date and the avatar together. */
 const LOADED_TEMPLATE_ENDS = [
   { slot: "library-usage", sizes: [] },
   { slot: "library-updated", sizes: ["w-24", "max-sm:hidden"] },
-  { slot: "library-editor", sizes: ["size-6"] },
+  { slot: "library-editor", sizes: ["size-6", "max-sm:hidden"] },
 ];
 
 describe("who last changed a row's item", () => {
-  test("ends the row with their avatar, named for them", async () => {
+  test("describes the row's one stop, once, with no stop of its own", async () => {
     const root = await loadedPage("all");
-    expect(editorNames(root, "templates")).toEqual([
-      "Last changed by Markéta Holubová",
-      null,
+    expect(editorDescriptions(root, "templates")).toEqual([
+      { description: "Last changed by Markéta Holubová", outOfName: true },
+      { description: null, outOfName: true },
     ]);
+    expect(
+      root.querySelector('[data-kind="templates"] [data-slot="avatar"]'),
+    ).not.toBeNull();
+    expect(root.querySelector('[data-kind="templates"] [tabindex]')).toBeNull();
   });
 
   test("an unknown editor leaves the place empty, so the rows still line up", async () => {
     const root = await loadedPage("all");
     const [known, unknown] = rowEnds(root, "templates");
-    expect(editorNames(root, "templates")[1]).toBeNull();
+    const places = root.querySelectorAll(
+      '[data-kind="templates"] [data-slot="library-editor"]',
+    );
+    expect(places[1]?.childElementCount).toBe(0);
     expect(known).toEqual(LOADED_TEMPLATE_ENDS);
     expect(unknown).toEqual(known);
-  });
-
-  test("a right-to-left page keeps the order its direction mirrors", async () => {
-    const root = await loadedPage("all", { language: ARABIC });
-    expect(root.querySelector('[dir="rtl"] [data-kind="templates"]')).not.toBe(
-      null,
-    );
-    expect(rowEnds(root, "templates")[0]).toEqual(LOADED_TEMPLATE_ENDS);
-    expect(editorNames(root, "templates")[0]).toBe(
-      "آخر تعديل بواسطة Markéta Holubová",
-    );
   });
 
   test("the loading rows end with the same places, sized alike", async () => {

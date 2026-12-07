@@ -868,7 +868,7 @@
           "loadFailed": "تعذّر تحميل القوالب."
         }
       },
-      "lastChangedBy": "آخر تعديل بواسطة {name}",
+      "lastChangedBy": "آخر تعديل: {name}",
       "mostUsed": "الأكثر استخدامًا",
       "new": "جديد",
       "newLabel": "عنصر جديد",

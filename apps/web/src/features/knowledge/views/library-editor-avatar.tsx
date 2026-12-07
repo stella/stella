@@ -8,14 +8,19 @@ import type { LibraryEditor } from "@/lib/knowledge/intelligence-library.logic";
 
 /**
  * The member who last changed a library item, as a small avatar at the end
- * of its row, named "Last changed by …" for assistive technology and on
- * hover. Where no member is known the place stays, empty, so the rows of a
- * list keep their columns. It takes no focus: the row it sits in is the
- * keyboard stop, and the avatar's name is part of that row's.
+ * of its row with "Last changed by …" on hover. Where no member is known the
+ * place stays, empty, so the rows of a list keep their columns; a phone's
+ * row leaves it out, as it does the date.
+ *
+ * It takes no focus and no name of its own: the row's one keyboard stop
+ * points `aria-describedby` at `descriptionId`, which holds the sentence, so
+ * it is announced once, on that stop, also where the avatar is not drawn.
  */
 export const LibraryEditorAvatar = ({
+  descriptionId,
   editor,
 }: {
+  descriptionId: string;
   editor: LibraryEditor | null;
 }) => {
   const t = useTranslations();
@@ -30,13 +35,15 @@ export const LibraryEditorAvatar = ({
     <span className={LIBRARY_EDITOR_SLOT_CLASS} data-slot="library-editor">
       <Tooltip content={label} render={<span className="flex" />}>
         <UserIdentityAvatar
-          aria-label={label}
+          aria-hidden="true"
           className="text-3xs size-6"
           image={editor.image}
           name={name}
-          role="img"
         />
       </Tooltip>
+      <span hidden id={descriptionId}>
+        {label}
+      </span>
     </span>
   );
 };

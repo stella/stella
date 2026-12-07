@@ -61,15 +61,37 @@ describe("template row", () => {
     expect(html).toContain('data-slot="sparkline"');
     expect(html).toContain("Updated");
     expect(html).toContain(EDITOR_PLACE);
-    expect(html).toContain('aria-label="Last changed by Markéta Holubová"');
-    expect(html).toContain('role="img"');
+    // A phone's row leaves the avatar out, as it does the Use action.
+    expect(html).toMatch(
+      /class="[^"]*\bmax-sm:hidden\b[^"]*" data-slot="library-editor"/u,
+    );
   });
 
-  // The sentence itself is the tooltip's popup, kept mounted in the
-  // document as the description target; a server render has no portal.
+  // The use sentence is the tooltip's popup, kept mounted in the document as
+  // a description target; a server render has no portal.
   test("the row's one keyboard stop is described by its use, where it has one", () => {
     expect(render(LIBRARY_TEMPLATE)).toMatch(/<button[^>]*aria-describedby="/u);
     expect(render(CONTENT_ONLY)).not.toContain("aria-describedby");
+  });
+
+  test("the row's one keyboard stop says who last changed it, the avatar nothing", () => {
+    const html = render(LIBRARY_TEMPLATE);
+    const ids =
+      /<button[^>]*aria-describedby="([^"]*)"/u.exec(html)?.[1]?.split(" ") ??
+      [];
+    const descriptions = ids.map((id) => {
+      const at = html.indexOf(`id="${id}"`);
+      if (at === -1) {
+        return null;
+      }
+      const start = html.indexOf(">", at) + 1;
+      return html.slice(start, html.indexOf("<", start));
+    });
+    expect(descriptions).toContain("Last changed by Markéta Holubová");
+    // The avatar stays out of the accessibility tree: no second name.
+    const avatar = /<span[^>]*data-slot="avatar"[^>]*>/u.exec(html)?.[0];
+    expect(avatar).toContain('aria-hidden="true"');
+    expect(avatar).not.toContain("aria-label");
   });
 
   // A source that does not know how a template was used must not be shown

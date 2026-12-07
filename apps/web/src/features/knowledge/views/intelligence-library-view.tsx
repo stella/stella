@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { Link, linkOptions } from "@tanstack/react-router";
@@ -240,10 +240,23 @@ const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
   // The row is the tooltip's trigger, so hovering or focusing it shows the
   // use sentence beside the mark, with no keyboard stop of the mark's own.
   const usageRef = useRef<HTMLSpanElement>(null);
+  // The avatar is drawn without a name of its own; the row says who.
+  const editorId = useId();
   return (
     <TooltipRoot>
       <ListItem
-        render={<TooltipTrigger render={<Link {...entryLink(entry)} />} />}
+        render={
+          <TooltipTrigger
+            render={
+              <Link
+                {...entryLink(entry)}
+                aria-describedby={
+                  entry.updatedBy === null ? undefined : editorId
+                }
+              />
+            }
+          />
+        }
       >
         <ListItemMedia>
           <Icon />
@@ -276,7 +289,10 @@ const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
                 <Timestamp value={entry.updatedAt} />
               )}
             </span>
-            <LibraryEditorAvatar editor={entry.updatedBy} />
+            <LibraryEditorAvatar
+              descriptionId={editorId}
+              editor={entry.updatedBy}
+            />
           </span>
         </ListItemActions>
       </ListItem>
