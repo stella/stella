@@ -57,6 +57,21 @@ const CONTROL_COMPONENTS = new Set([
 const CONTROL_COMPONENT_SUFFIX = /^[A-Z]\w*(?:Button|Link)$/u;
 
 /**
+ * Modules whose exports are never controls, whatever their names, each with
+ * the reason. A name taken from one of them is not read for its suffix.
+ */
+const NON_CONTROL_MODULES: ReadonlyMap<string, string> = new Map([
+  [
+    "lucide-react",
+    "icons: an svg picture, so `ExternalLink` draws a link and is none",
+  ],
+  ["@stll/ui/icons", "the icon set re-exported from lucide-react"],
+]);
+
+/** The local names this file imports from a `NON_CONTROL_MODULES` module. */
+const nonControlNames = new Set<string>();
+
+/**
  * A primitive's `…Trigger` renders a button (or a link) unless its `render`
  * hands it another element. A context menu's trigger is the region the menu
  * opens over, not a control.
@@ -220,7 +235,7 @@ const isFocusable = (opening: AstNode): boolean =>
 /** The name a control is reported by, or null when the element is none. */
 const controlName = (opening: AstNode): string | null => {
   const name = jsxName(opening.name);
-  if (name === null) {
+  if (name === null || nonControlNames.has(name)) {
     return null;
   }
   // A control keeps its role whatever element it renders.
@@ -343,6 +358,29 @@ export default eslintCompatPlugin({
       },
       createOnce(context) {
         return {
+          before() {
+            nonControlNames.clear();
+          },
+          ImportDeclaration(declaration) {
+            if (
+              !isAstNode(declaration) ||
+              !isAstNode(declaration.source) ||
+              typeof declaration.source.value !== "string" ||
+              !NON_CONTROL_MODULES.has(declaration.source.value) ||
+              !Array.isArray(declaration.specifiers)
+            ) {
+              return;
+            }
+            for (const specifier of declaration.specifiers) {
+              if (
+                isAstNode(specifier) &&
+                isAstNode(specifier.local) &&
+                typeof specifier.local.name === "string"
+              ) {
+                nonControlNames.add(specifier.local.name);
+              }
+            }
+          },
           JSXOpeningElement(opening) {
             if (!isAstNode(opening) || !isNestedTarget(opening)) {
               return;

@@ -50,6 +50,22 @@ describe("no-nested-interactive", () => {
     ).toEqual([2, 3]);
   });
 
+  test("an icon named for a link is no control when it comes from an icon module", async () => {
+    expect(
+      await lint(
+        [
+          'import { ExternalLink } from "lucide-react";',
+          'import { ArrowLink as Arrow, OpenButton } from "@stll/ui/icons";',
+          "const page = <Button>",
+          "  <ExternalLink />",
+          "  <OpenButton />",
+          "  <PlainLink />",
+          "</Button>;",
+        ].join("\n"),
+      ),
+    ).toEqual([6]);
+  });
+
   test("an owner that renders a control is a control", async () => {
     expect(
       await lint(
