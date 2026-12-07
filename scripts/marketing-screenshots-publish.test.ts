@@ -14,6 +14,7 @@ import { Script } from "node:vm";
 import * as v from "valibot";
 
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { stellaSharedRef } from "./stella-shared-ref";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const read = (name: string) =>
@@ -183,9 +184,11 @@ describe("screenshot regeneration trust boundary", () => {
         "Mint App token",
         "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
       ],
+      // The shared action's pin lives only in the workflow YAML, where the
+      // stella-shared Dependabot group moves it with every other caller.
       [
         "Push regenerated baselines",
-        "stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca",
+        stellaSharedRef(".github/actions/signed-commit"),
       ],
     ]);
     for (const step of publish) {

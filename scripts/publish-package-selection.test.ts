@@ -16,7 +16,7 @@ import * as v from "valibot";
 import { loadChangesetPolicy } from "./changeset-guard";
 import { publishedPackageNames } from "./check-published-package-lists";
 import {
-  NPM_RELEASE_WORKFLOW,
+  npmReleaseWorkflow,
   readNpmReleaseGraph,
 } from "./generate-npm-release-jobs";
 import {
@@ -193,7 +193,7 @@ describe("publish package selection", () => {
     expect(workflow).toContain(
       `artifact-run-id: ${String.fromCodePoint(36)}{{ inputs.artifact_run_id || '' }}`,
     );
-    expect(workflow).toContain(`uses: ${NPM_RELEASE_WORKFLOW}`);
+    expect(workflow).toContain(`uses: ${npmReleaseWorkflow()}`);
   });
 
   test("selects an explicit historical recovery package without requiring new tooling in old source", async () => {

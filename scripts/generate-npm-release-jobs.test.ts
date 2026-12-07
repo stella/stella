@@ -4,8 +4,8 @@ import path from "node:path";
 import * as v from "valibot";
 
 import {
-  NPM_RELEASE_WORKFLOW,
   npmReleaseGraphProblems,
+  npmReleaseWorkflow,
   readNpmReleaseGraph,
   renderNpmReleaseEventPolicy,
   renderNpmReleaseJobs,
@@ -193,7 +193,7 @@ describe("generated npm publishing dependency graph", () => {
         continue;
       }
       publishers += 1;
-      expect(job.uses).toBe(NPM_RELEASE_WORKFLOW);
+      expect(job.uses).toBe(npmReleaseWorkflow());
       expect(job.steps).toBeUndefined();
       expect(job["runs-on"]).toBeUndefined();
     }
@@ -298,7 +298,7 @@ describe("generated npm publishing dependency graph", () => {
     ).jobs;
     for (const { directory } of graph) {
       const job = jobs[npmReleaseJobId(directory)];
-      expect(job?.uses).toBe(NPM_RELEASE_WORKFLOW);
+      expect(job?.uses).toBe(npmReleaseWorkflow());
       expect(job?.steps).toBeUndefined();
       expect(job?.permissions).toEqual({
         actions: "read",
