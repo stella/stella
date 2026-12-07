@@ -21,6 +21,11 @@ export const toSearchQuery = (typed: string): SearchQuery => {
     : panic("A trimmed query is always trimmed");
 };
 
+/** The query as a request parameter: absent while the search is empty. */
+export const searchQueryParam = (
+  query: SearchQuery,
+): SearchQuery | undefined => (query === "" ? undefined : query);
+
 /** What narrows a collection: its search, or null without one. */
 export type CollectionSearchState = {
   readonly query: SearchQuery;

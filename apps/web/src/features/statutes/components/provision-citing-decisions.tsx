@@ -19,7 +19,10 @@ import {
 import { Skeleton } from "@stll/ui/skeleton";
 
 import { CollectionEmpty } from "@/components/collection-empty";
-import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  searchQueryParam,
+  toSearchQuery,
+} from "@/components/collection-empty.logic";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { CitingDecisionItem } from "@/features/statutes/components/citing-decision-item";
 import { orderCitingDecisions } from "@/features/statutes/components/provision-citing-decisions.logic";
@@ -113,14 +116,14 @@ const CitingDecisionsFilters = ({
           if (outOfRange) {
             return;
           }
+          // The court the list is read with is the one the empty state
+          // names: both trimmed by the search owner.
+          const court = toSearchQuery(
+            typeof courtField === "string" ? courtField : "",
+          );
           onFiltersChange(
             readProvisionCitingSearch({
-              // The court the list is read with is the one the empty state
-              // names: both trimmed by the search owner.
-              citingCourt:
-                toSearchQuery(
-                  typeof courtField === "string" ? courtField : "",
-                ) || undefined,
+              citingCourt: searchQueryParam(court),
               citingYear: yearValue,
               citingSort: filters.citingSort,
             }),
@@ -221,7 +224,7 @@ export const ProvisionCitingDecisions = ({
   const court = toSearchQuery(filters.citingCourt ?? "");
   const readFilters = readProvisionCitingSearch({
     ...filters,
-    citingCourt: court || undefined,
+    citingCourt: searchQueryParam(court),
   });
   const {
     data,

@@ -77,7 +77,10 @@ import type {
   CollectionFilters,
   CollectionSearch,
 } from "@/components/collection-empty";
-import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  searchQueryParam,
+  toSearchQuery,
+} from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import {
@@ -254,7 +257,7 @@ export const ChatHistoryPage = ({
     ...groupedChatThreadsOptions({
       activeOrganizationId,
       pinState: CHAT_THREAD_PIN_STATE.pinned,
-      search: query || undefined,
+      search: searchQueryParam(query),
       userId,
       workspaceId: search.matter,
     }),
@@ -267,7 +270,7 @@ export const ChatHistoryPage = ({
   const threadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
       activeOrganizationId,
-      search: query || undefined,
+      search: searchQueryParam(query),
       userId,
       workspaceId: search.matter,
     }),

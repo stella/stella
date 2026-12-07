@@ -53,7 +53,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { CollectionEmpty } from "@/components/collection-empty";
-import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  searchQueryParam,
+  toSearchQuery,
+} from "@/components/collection-empty.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -226,7 +229,7 @@ export function ContactsPage() {
   const contactsQuery = useInfiniteQuery(
     contactsOptions(activeOrganizationId, {
       type: typeFilter,
-      q: query || undefined,
+      q: searchQueryParam(query),
     }),
   );
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = contactsQuery;
