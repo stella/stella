@@ -24,6 +24,8 @@ type RenameStoredTemplateOptions = {
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
   name: string;
+  /** The person renaming it, recorded as its last editor. */
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -38,6 +40,7 @@ export const renameStoredTemplate = async function* ({
   organizationId,
   templateId,
   name,
+  editorId,
   recordAuditEvent,
 }: RenameStoredTemplateOptions): SafeHandlerGenerator<RenamedTemplate> {
   const updated = yield* Result.await(
@@ -54,7 +57,7 @@ export const renameStoredTemplate = async function* ({
       }
       const [row] = await tx
         .update(templates)
-        .set({ name, updatedAt: new Date() })
+        .set({ name, updatedAt: new Date(), updatedBy: editorId })
         .where(
           and(
             eq(templates.id, templateId),

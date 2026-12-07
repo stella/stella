@@ -4,31 +4,55 @@ import { isRecord } from "@/api/lib/type-guards";
 
 import { readConstraintCompletion } from "./online-constraint-completion";
 import {
-  installInvoiceTenantKey,
-  readInvoiceTenantKeyInstalled,
+  ensureTenantKey,
+  readTenantKeyState,
   validateOnlineConstraints,
 } from "./online-ddl";
-import type { OnlineConstraintValidation } from "./online-ddl";
+import type { OnlineConstraintValidation, TenantKey } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
+import { INVOICE_TENANT_UNIQUE_INDEX } from "./online-unique-indexes";
 
-/** Indexes are ready before repairs; startup refuses an unfinished installation. */
+/** A credit note's original invoice is in its own organization. */
+export const INVOICE_TENANT_KEY = {
+  tableName: "invoices",
+  index: INVOICE_TENANT_UNIQUE_INDEX,
+  attachUnique: true,
+  foreignKey: {
+    name: "invoices_original_organization_fk",
+    column: "original_invoice_id",
+    onDelete: "no_action",
+  },
+  // Finalized: the booting release reads these constraints.
+  whenBlocked: "refuse",
+} as const satisfies TenantKey;
+
+/** Indexes are ready before repairs; startup refuses a blocked installation. */
 export const CLIENT_INVOICE_TENANT_KEY = {
   introducedBy: "20261026220000_client_invoices",
   name: "client-invoice-tenant-key",
-  readCompletion: async (connection) =>
-    (await readInvoiceTenantKeyInstalled(connection))
-      ? { type: "complete" }
-      : {
+  readCompletion: async (connection) => {
+    const state = await readTenantKeyState(connection, INVOICE_TENANT_KEY);
+    switch (state.type) {
+      case "installed":
+        return { type: "complete" };
+      case "blocked":
+        return panic(state.reason);
+      case "missing":
+        return {
           type: "incomplete",
           reason: "Invoice tenant constraints are not installed",
-        },
-  repair: async (_connection, tables) =>
-    await tables.run({
-      target: { tableName: "invoices", name: "client-invoice-tenant-key" },
-      kind: "index_repair",
-      work: async (session) => {
-        await session.run(installInvoiceTenantKey());
-      },
+        };
+      default:
+        state satisfies never;
+        return panic("Unexpected invoice tenant key state");
+    }
+  },
+  repair: async (connection, tables) =>
+    await ensureTenantKey({
+      connection,
+      tables,
+      key: INVOICE_TENANT_KEY,
+      step: "client-invoice-tenant-key",
     }),
 } satisfies OnlineRepair;
 

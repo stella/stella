@@ -9,7 +9,11 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
-import { checkAllAdapters } from "@/api/handlers/case-law/ingestion/adapters/health-check";
+import { czIsirAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-isir";
+import {
+  checkAdapterHealth,
+  checkAllAdapters,
+} from "@/api/handlers/case-law/ingestion/adapters/health-check";
 import { pollActiveSourceTotals } from "@/api/handlers/case-law/ingestion/source-totals";
 import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import {
@@ -223,4 +227,25 @@ test("the fleet totals executable does not request HUDOC by default", async () =
     czech,
   ]);
   expect(poll.mock.calls).toEqual([[czech]]);
+});
+
+test("fleet health and fixture refresh never read an adapter with source controls", async () => {
+  const isir = ADAPTER_KEYS.CZ_ISIR;
+  const loadAdapter = mock(async (adapterKey: string) =>
+    adapterKey === isir ? czIsirAdapter : undefined,
+  );
+  const fetchPage = spyOn(czIsirAdapter, "fetchPage");
+  try {
+    const report = await checkAllAdapters(1000, { activation, loadAdapter });
+    expect(report.map((entry) => entry.key)).not.toContain(isir);
+    expect(loadAdapter).not.toHaveBeenCalledWith(isir);
+    expect(fixtureRefreshKeys(undefined, activation)).not.toContain(isir);
+
+    const direct = await checkAdapterHealth(czIsirAdapter, 1000, activation);
+    expect(direct.status).toBe("down");
+    expect(await updateAdapter(isir, activation)).toHaveProperty("error");
+    expect(fetchPage).not.toHaveBeenCalled();
+  } finally {
+    fetchPage.mockRestore();
+  }
 });

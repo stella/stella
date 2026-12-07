@@ -49,6 +49,10 @@ import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import type { AcquiredInvoiceMatterLocks } from "@/api/lib/db/aggregate-lock";
 import { lockedInvoiceTransitionSource } from "@/api/lib/db/aggregate-lock/invoice-transition-source";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  type NonLibraryTable,
+  nonLibraryTableSql,
+} from "@/api/lib/library/last-editor";
 import { isRecord } from "@/api/lib/type-guards";
 
 const TRANSITION_INSERT_BATCH_SIZE = 128;
@@ -95,7 +99,8 @@ export type ScopedTransitionSpec<
     Record<StateValue<TTable, TState>, readonly StateValue<TTable, TState>[]>
   >,
 > = ScopedTransitionDeclaration & {
-  readonly table: TTable;
+  /** A state table: a library item takes no transitions. */
+  readonly table: NonLibraryTable<TTable>;
   readonly key: TKey;
   readonly scope: TScope;
   readonly stateColumn: TState;
@@ -132,7 +137,7 @@ export const defineScopedTransitions = <
   initial,
   sameStateUpsert,
 }: {
-  table: TTable;
+  table: NonLibraryTable<TTable>;
   key: TKey;
   scope: TScope;
   stateColumn: TState;
@@ -356,7 +361,7 @@ const executeScopedUpsertWrites = async <
     spec.initial.length === 0
       ? []
       : await tx.execute(sql`
-          INSERT INTO ${spec.table} (${sql.join(
+          INSERT INTO ${nonLibraryTableSql<TTable>(spec.table)} (${sql.join(
             insertColumns.map((column) => sql.identifier(column.name)),
             sql`, `,
           )})
@@ -401,7 +406,7 @@ const executeScopedUpsertWrites = async <
     priorStates.length === 0
       ? []
       : await tx.execute(sql`
-          UPDATE ${spec.table} AS current
+          UPDATE ${nonLibraryTableSql<TTable>(spec.table)} AS current
           SET ${sql.join(
             updateColumns.map(
               (column) =>
@@ -432,7 +437,7 @@ const executeScopedUpsertWrites = async <
         `);
   if (spec.sameStateUpsert === "update" && updateColumns.length > 0) {
     await tx.execute(sql`
-      UPDATE ${spec.table} AS current
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)} AS current
       SET ${sql.join(
         updateColumns.map(
           (column) =>
@@ -577,7 +582,7 @@ export const transitionScopedCount = async <
   const { state, assignments } = scopedTransitionAssignments(spec, options);
   const rows = await tx.execute(sql`
     WITH changed AS (
-      UPDATE ${spec.table}
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)}
       SET ${sql.join(assignments, sql`, `)}
       WHERE ${where}
         AND ${state} IN (${sql.join(
@@ -667,7 +672,7 @@ export const transitionScopedBatch = async <
       )})`,
   );
   const rows = await tx.execute(sql`
-    UPDATE ${table}
+    UPDATE ${nonLibraryTableSql<TTable>(table)}
     SET ${sql.join(assignments, sql`, `)}
     WHERE (${sql.join(identityPredicates, sql` OR `)})
       AND ${state} IN (${sql.join(
@@ -923,7 +928,8 @@ type DefineKeyedTransitionsArgs<
   },
   TScope extends readonly (keyof TTable["_"]["columns"] & string)[] | undefined,
 > = {
-  table: TTable;
+  /** A state table: a library item takes no transitions. */
+  table: NonLibraryTable<TTable>;
   key: TKey;
   edges: TEdges;
   options: TOptions;
@@ -1015,7 +1021,7 @@ export const defineTransitions = <
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
   },
 >(
-  table: TTable,
+  table: NonLibraryTable<TTable>,
   edges: TEdges,
   options: TOptions,
 ) => defineKeyedTransitions({ table, key: "id", edges, options });
@@ -1024,7 +1030,11 @@ type DefinedTransitions<
   TTable extends LifecycleTable,
   TEdges extends Readonly<Record<string, readonly string[]>>,
   TOptions extends { terminal: readonly string[]; fence?: string },
-> = TransitionSpec & { table: TTable; options: TOptions; edges: TEdges };
+> = TransitionSpec & {
+  table: NonLibraryTable<TTable>;
+  options: TOptions;
+  edges: TEdges;
+};
 
 type Move<TEdges extends Readonly<Record<string, readonly string[]>>> = {
   [TTarget in keyof TEdges & string]: {
@@ -1300,10 +1310,11 @@ type LifecycleMove = {
 
 type LifecycleUpdateArgs<
   TTx extends TransitionTransaction = TransitionTransaction,
+  TTable extends PgTable = PgTable,
 > = {
   tx: TTx;
   invoiceEffect?: { context: InvoiceTransitionEffectContext<TTx> };
-  table: PgTable;
+  table: NonLibraryTable<TTable>;
   identity: { key: string; column: AnyPgColumn };
   ids: readonly unknown[];
   match: "one" | "many";
@@ -1362,7 +1373,10 @@ const lifecycleUpdatePredicate = ({
 };
 
 /** One conditional update; every moved column's expected sources join its predicate. */
-const lifecycleUpdate = async <TTx extends TransitionTransaction>({
+const lifecycleUpdate = async <
+  TTx extends TransitionTransaction,
+  TTable extends PgTable,
+>({
   tx,
   invoiceEffect,
   table,
@@ -1375,7 +1389,7 @@ const lifecycleUpdate = async <TTx extends TransitionTransaction>({
   fence: { key: fenceKey, value: expectedFence, nextValue: nextFence },
   guard,
   recordTransitionAuditEvent,
-}: LifecycleUpdateArgs<TTx>) => {
+}: LifecycleUpdateArgs<TTx, TTable>) => {
   if (
     moves.length === 0 ||
     moves.some(
@@ -1460,14 +1474,14 @@ const lifecycleUpdate = async <TTx extends TransitionTransaction>({
   const executed = await tx.execute(
     source === null
       ? sql`
-        UPDATE ${table}
+        UPDATE ${nonLibraryTableSql<TTable>(table)}
         SET ${sql.join(assignments, sql`, `)}
         WHERE ${predicate}
         RETURNING ${identity.column} AS "id"${sql.join(returned, sql``)}
       `
       : sql`
         WITH transition_source AS MATERIALIZED (${source})
-        UPDATE ${table}
+        UPDATE ${nonLibraryTableSql<TTable>(table)}
         SET ${sql.join(assignments, sql`, `)}
         FROM transition_source
         WHERE ${identity.column} = transition_source.source_id
@@ -1489,11 +1503,14 @@ const lifecycleUpdate = async <TTx extends TransitionTransaction>({
   return rows;
 };
 
-type StatusUpdateArgs<TTx extends TransitionTransaction> = Pick<
+type StatusUpdateArgs<
+  TTx extends TransitionTransaction,
+  TTable extends StatusTable,
+> = Pick<
   LifecycleUpdateArgs<TTx>,
   "tx" | "identity" | "ids" | "match" | "recordTransitionAuditEvent"
 > & {
-  spec: TransitionSpec & { table: StatusTable };
+  spec: TransitionSpec & { table: NonLibraryTable<TTable> };
   effectContext: InvoiceTransitionEffectContext<TTx> | undefined;
   scope?: TransitionScopeOptions;
   // Untyped callers still need fence validation when the generic excludes a fence.
@@ -1507,7 +1524,10 @@ type StatusUpdateArgs<TTx extends TransitionTransaction> = Pick<
   };
 };
 
-const statusUpdate = async <TTx extends TransitionTransaction>({
+const statusUpdate = async <
+  TTx extends TransitionTransaction,
+  TTable extends StatusTable,
+>({
   tx,
   spec,
   identity,
@@ -1517,8 +1537,8 @@ const statusUpdate = async <TTx extends TransitionTransaction>({
   scope,
   recordTransitionAuditEvent,
   effectContext,
-}: StatusUpdateArgs<TTx>) =>
-  await lifecycleUpdate({
+}: StatusUpdateArgs<TTx, TTable>) =>
+  await lifecycleUpdate<TTx, TTable>({
     tx,
     ...(spec.invoiceLinkAuthority === undefined
       ? {}
@@ -1580,7 +1600,7 @@ export const transition = async <
     id: idDecoder.mapFromDriverValue(row["id"]),
     status: statusDecoder.mapFromDriverValue(row["status"]),
   });
-  const rows = await statusUpdate({
+  const rows = await statusUpdate<TTx, TTable>({
     tx,
     spec,
     identity: { key: "id", column: spec.table.id },
@@ -1612,7 +1632,7 @@ type TransitionBatchArgs<
 > = {
   tx: TTx;
   spec: TransitionSpec & {
-    table: TTable;
+    table: NonLibraryTable<TTable>;
     key: TKey;
     idColumn: TTable["_"]["columns"][TKey];
     edges: TEdges;
@@ -1684,7 +1704,7 @@ export const transitionBatch = async <
       id: idDecoder.mapFromDriverValue(row["id"]),
       status: statusDecoder.mapFromDriverValue(row["status"]),
     }));
-  const rows = await statusUpdate({
+  const rows = await statusUpdate<TTx, TTable>({
     tx,
     spec,
     identity: { key: spec.key, column: spec.idColumn },
@@ -1740,7 +1760,12 @@ type DefineLifecycleArgs<
   TTable extends PgTable,
   TKey extends ColumnKey<TTable>,
   TGraphs extends LifecycleGraphs<TTable>,
-> = { table: TTable; key: TKey; graphs: TGraphs };
+> = {
+  /** A state table: a library item takes no transitions. */
+  table: NonLibraryTable<TTable>;
+  key: TKey;
+  graphs: TGraphs;
+};
 
 /**
  * Rows whose lifecycle spans several columns that move together. Each column
@@ -1807,7 +1832,7 @@ type DefinedLifecycle<
   TGraphs extends LifecycleGraphs<TTable>,
 > = {
   readonly kind: "lifecycle";
-  readonly table: TTable;
+  readonly table: NonLibraryTable<TTable>;
   readonly key: TKey;
   readonly idColumn: TTable["_"]["columns"][TKey];
   readonly graphs: TGraphs;

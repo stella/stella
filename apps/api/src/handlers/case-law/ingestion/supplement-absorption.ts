@@ -39,7 +39,6 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   reopenCitationsForKeys,
   reopenCitationsResolvedTo,
@@ -48,6 +47,7 @@ import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   decisionAbsorptionSql,
   metadataWithDecisionAbsorption,

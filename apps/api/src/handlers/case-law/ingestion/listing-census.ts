@@ -60,6 +60,7 @@ import {
   listReconciliationSlice,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
+import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
   setSourceReportedTotal,
   sourceTotalOriginOf,
@@ -297,7 +298,11 @@ export const inspectListingCensus = async ({
     await scopedDb(
       async (tx) =>
         await tx
-          .select({ id: caseLawSources.id, config: caseLawSources.config })
+          .select({
+            id: caseLawSources.id,
+            config: caseLawSources.config,
+            descriptor: caseLawSources.descriptor,
+          })
           .from(caseLawSources)
           .where(eq(caseLawSources.adapterKey, adapter.key))
           .limit(1),
@@ -310,6 +315,18 @@ export const inspectListingCensus = async ({
   // it in; replacing a config of another shape would drop what it holds.
   if (row.config !== null && !isRecord(row.config)) {
     return refuse(adapter.key, "the source's config is not a JSON object");
+  }
+  const controls = sourceControlRefusal({
+    adapterKey: adapter.key,
+    descriptor: row.descriptor,
+    config: row.config,
+    checkPublisherProceedings: "bound-by-entry",
+  });
+  if (controls !== null) {
+    return refuse(
+      adapter.key,
+      `the source row does not meet its controls: ${controls}`,
+    );
   }
 
   const floored = floorSliceWalk({

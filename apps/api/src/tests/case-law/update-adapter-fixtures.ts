@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
-import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  adapterSourceControls,
+  isOptInAdapterInactive,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
@@ -101,6 +104,11 @@ const updateAdapter = async (
     if (isOptInAdapterInactive(adapterKey, activation)) {
       return { error: `Adapter is inactive: ${adapterKey}` };
     }
+    if (adapterSourceControls(adapterKey) !== undefined) {
+      return {
+        error: `Adapter reads its publisher only through a controlled source cycle: ${adapterKey}`,
+      };
+    }
     // Generous budget: adapters that rate-limit per-decision detail
     // fetches (cz-us) need several minutes for a full first page, and a
     // truncated capture weakens the fixture-based parser coverage.
@@ -164,8 +172,11 @@ export const fixtureRefreshKeys = (
 ) =>
   listAdapterKeys().filter(
     (key) =>
-      (target === undefined || key === target) &&
-      !isOptInAdapterInactive(key, activation),
+      // A fleet refresh leaves out adapters read only through a controlled
+      // source row; naming one still reports why it is not captured.
+      (target === undefined
+        ? adapterSourceControls(key) === undefined
+        : key === target) && !isOptInAdapterInactive(key, activation),
   );
 
 // CLI entry point

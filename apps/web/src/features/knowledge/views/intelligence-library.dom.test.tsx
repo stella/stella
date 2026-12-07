@@ -7,6 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import messages from "@/i18n/langs/en.json";
 import { creatableLibraryKinds } from "@/lib/knowledge/intelligence-library.logic";
 import type {
+  LibraryEditor,
   LibraryEntry,
   LibraryKind,
   LibraryKindRead,
@@ -61,18 +62,28 @@ const entry = (
   description: `${title}, as the organization keeps it`,
   detail: null,
   updatedAt: `2026-11-${String(10 + index)}T09:00:00.000Z`,
+  updatedBy: null,
   usage,
   meta: null,
 });
 
+const EDITOR = {
+  id: "user-holubova",
+  name: "Markéta Holubová",
+  image: null,
+} as const satisfies LibraryEditor;
+
 const ENTRIES = {
   skills: [entry("skills", 1, "Summarize a lease")],
   templates: [
-    entry("templates", 1, "Engagement letter", {
-      uses: 54,
-      people: 8,
-      weekly: BUSY_WEEKS,
-    }),
+    {
+      ...entry("templates", 1, "Engagement letter", {
+        uses: 54,
+        people: 8,
+        weekly: BUSY_WEEKS,
+      }),
+      updatedBy: EDITOR,
+    },
     entry("templates", 2, "Non-disclosure agreement"),
   ],
   styles: [entry("styles", 1, "Firm letterhead")],
@@ -564,5 +575,102 @@ describe("a row's use over the last 90 days", () => {
     await waitFor(() => {
       expect(openTooltips()).toEqual([]);
     });
+  });
+});
+
+/** The places a row ends with, in document order, as each phase draws them;
+ *  the direction mirrors them, never the order. */
+const ROW_END_PLACES = new Set([
+  "library-usage",
+  "library-updated",
+  "library-editor",
+]);
+
+/** Each row of a kind's group: its end's places, each with the classes
+ *  that size it. */
+const rowEnds = (root: ParentNode, kind: LibraryKind) =>
+  [
+    ...root.querySelectorAll(
+      `[data-kind="${kind}"] [data-slot="library-editor"]`,
+    ),
+  ].map((editorPlace) =>
+    [...(editorPlace.parentElement?.children ?? [])].flatMap((place) => {
+      const slot = place instanceof HTMLElement ? place.dataset["slot"] : "";
+      if (slot === undefined || !ROW_END_PLACES.has(slot)) {
+        return [];
+      }
+      const sizes = place.className
+        .split(/\s+/u)
+        .filter((name) => /^(?:w-|size-|max-sm:hidden$)/u.test(name));
+      return [{ slot, sizes }];
+    }),
+  );
+
+/** What each row of a kind's group says about who last changed its item:
+ *  the description its one keyboard stop carries, `null` where it has none,
+ *  and whether the avatar stays out of the row's name. */
+const editorDescriptions = (root: ParentNode, kind: LibraryKind) =>
+  [
+    ...root.querySelectorAll(`[data-kind="${kind}"] [data-slot="list-item"]`),
+  ].map((row) => {
+    const id = row.getAttribute("aria-describedby");
+    const description =
+      id === null ? null : document.querySelector<HTMLElement>(`[id="${id}"]`);
+    return {
+      description: description?.textContent ?? null,
+      // A `hidden` description is read only through the reference, and the
+      // avatar has no name: the sentence is announced once.
+      outOfName:
+        (description === null || description.hidden) &&
+        row.querySelector('[data-slot="avatar"]:not([aria-hidden="true"])') ===
+          null,
+    };
+  });
+
+/** A phone's row leaves out the date and the avatar together. */
+const LOADED_TEMPLATE_ENDS = [
+  { slot: "library-usage", sizes: [] },
+  { slot: "library-updated", sizes: ["w-24", "max-sm:hidden"] },
+  { slot: "library-editor", sizes: ["size-6", "max-sm:hidden"] },
+];
+
+describe("who last changed a row's item", () => {
+  test("describes the row's one stop, once, with no stop of its own", async () => {
+    const root = await loadedPage("all");
+    expect(editorDescriptions(root, "templates")).toEqual([
+      { description: "Last changed by Markéta Holubová", outOfName: true },
+      { description: null, outOfName: true },
+    ]);
+    expect(
+      root.querySelector('[data-kind="templates"] [data-slot="avatar"]'),
+    ).not.toBeNull();
+    expect(root.querySelector('[data-kind="templates"] [tabindex]')).toBeNull();
+  });
+
+  test("an unknown editor leaves the place empty, so the rows still line up", async () => {
+    const root = await loadedPage("all");
+    const [known, unknown] = rowEnds(root, "templates");
+    const places = root.querySelectorAll(
+      '[data-kind="templates"] [data-slot="library-editor"]',
+    );
+    expect(places[1]?.childElementCount).toBe(0);
+    expect(known).toEqual(LOADED_TEMPLATE_ENDS);
+    expect(unknown).toEqual(known);
+  });
+
+  test("the loading rows end with the same places, sized alike", async () => {
+    const shapes = (root: ParentNode) =>
+      SHOWN.map((kind) => ({
+        kind,
+        ends: [
+          ...new Set(rowEnds(root, kind).map((ends) => JSON.stringify(ends))),
+        ],
+      }));
+    const loaded = shapes(await loadedPage("all"));
+    await act(async () => cleanup());
+    const loading = shapes(await loadingView("all"));
+    // Every row of a kind ends alike, in both phases.
+    expect(loaded.map(({ ends }) => ends.length)).toEqual(SHOWN.map(() => 1));
+    expect(loading).toEqual(loaded);
   });
 });

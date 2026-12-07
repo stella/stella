@@ -92,6 +92,7 @@ const titled = (kind: LibraryKind, count: number): LibraryEntry[] =>
     description: null,
     detail: null,
     updatedAt: null,
+    updatedBy: null,
     usage: kind === "clauses" ? null : usedTimes(0),
     meta: null,
   }));
@@ -239,6 +240,7 @@ const item = (
   updatedAt: builtIn
     ? null
     : `2026-11-${String(day).padStart(2, "0")}T09:00:00.000Z`,
+  updatedBy: null,
   usage: uses === null ? null : usedTimes(uses),
   meta: null,
   builtIn,

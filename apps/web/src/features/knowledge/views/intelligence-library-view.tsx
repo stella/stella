@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { Link, linkOptions } from "@tanstack/react-router";
@@ -67,8 +67,10 @@ import {
   LIBRARY_KIND_PRESENTATION,
   LIBRARY_SORT_LABEL_KEYS,
   LIBRARY_TOOLBAR_SLOT,
+  LIBRARY_UPDATED_SLOT_CLASS,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
+import { LibraryEditorAvatar } from "@/features/knowledge/views/library-editor-avatar";
 import {
   LibraryUsageMark,
   useLibraryUsageLabel,
@@ -238,10 +240,23 @@ const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
   // The row is the tooltip's trigger, so hovering or focusing it shows the
   // use sentence beside the mark, with no keyboard stop of the mark's own.
   const usageRef = useRef<HTMLSpanElement>(null);
+  // The avatar is drawn without a name of its own; the row says who.
+  const editorId = useId();
   return (
     <TooltipRoot>
       <ListItem
-        render={<TooltipTrigger render={<Link {...entryLink(entry)} />} />}
+        render={
+          <TooltipTrigger
+            render={
+              <Link
+                {...entryLink(entry)}
+                aria-describedby={
+                  entry.updatedBy === null ? undefined : editorId
+                }
+              />
+            }
+          />
+        }
       >
         <ListItemMedia>
           <Icon />
@@ -266,12 +281,18 @@ const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
                 usage={usage.value}
               />
             )}
-            {entry.updatedAt !== null && (
-              <Timestamp
-                className="w-24 text-end max-sm:hidden"
-                value={entry.updatedAt}
-              />
-            )}
+            <span
+              className={LIBRARY_UPDATED_SLOT_CLASS}
+              data-slot="library-updated"
+            >
+              {entry.updatedAt !== null && (
+                <Timestamp value={entry.updatedAt} />
+              )}
+            </span>
+            <LibraryEditorAvatar
+              descriptionId={editorId}
+              editor={entry.updatedBy}
+            />
           </span>
         </ListItemActions>
       </ListItem>

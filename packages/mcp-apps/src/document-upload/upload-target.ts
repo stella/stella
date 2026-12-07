@@ -1,4 +1,4 @@
-export type UploadTarget = { entityId: string; workspaceId: string };
+export type UploadTarget = { documentId: string; matterId: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -7,11 +7,11 @@ const parseTarget = (value: unknown): UploadTarget | undefined => {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { entityId, workspaceId } = value;
-  if (typeof entityId !== "string" || typeof workspaceId !== "string") {
+  const { documentId, matterId } = value;
+  if (typeof documentId !== "string" || typeof matterId !== "string") {
     return undefined;
   }
-  return { entityId, workspaceId };
+  return { documentId, matterId };
 };
 
 type UploadTargetControllerOptions = {
@@ -25,24 +25,25 @@ export const createUploadTargetController = ({
   setLabel,
   setTarget,
 }: UploadTargetControllerOptions) => {
-  let activeEntityId: string | undefined;
+  let activeDocumentId: string | undefined;
   let target: UploadTarget | undefined;
   return {
-    handleToolInput(entityId: unknown): void {
+    handleToolInput(documentId: unknown): void {
       target = undefined;
-      activeEntityId = typeof entityId === "string" ? entityId : undefined;
+      activeDocumentId =
+        typeof documentId === "string" ? documentId : undefined;
       setTarget(null);
-      if (activeEntityId !== undefined) {
-        setLabel(formatLabel(activeEntityId));
+      if (activeDocumentId !== undefined) {
+        setLabel(formatLabel(activeDocumentId));
       }
     },
     handleToolResult(value: unknown): void {
       const next = parseTarget(value);
-      if (next === undefined || next.entityId !== activeEntityId) {
+      if (next === undefined || next.documentId !== activeDocumentId) {
         return;
       }
       target = next;
-      setLabel(formatLabel(next.entityId));
+      setLabel(formatLabel(next.documentId));
       setTarget(next);
     },
     snapshot(): UploadTarget | undefined {

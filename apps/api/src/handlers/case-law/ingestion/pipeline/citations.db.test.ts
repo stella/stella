@@ -18,7 +18,6 @@ import {
   caseLawSources,
   systemAuditRuns,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import {
   citationContent,
@@ -39,6 +38,7 @@ import {
 import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import { parseCitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { CITED_PART } from "@/api/lib/case-law/citation-vocabulary";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

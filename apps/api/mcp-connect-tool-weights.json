@@ -552,10 +552,10 @@
     {
       "name": "save_document",
       "nameChars": 13,
-      "descriptionChars": 631,
+      "descriptionChars": 627,
       "inputSchemaChars": 1604,
-      "totalChars": 2248,
-      "estimatedTokens": 883
+      "totalChars": 2244,
+      "estimatedTokens": 882
     },
     {
       "name": "save_filled_template",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157439,
-    "estimatedTokens": 62679
+    "characters": 157435,
+    "estimatedTokens": 62678
   }
 }

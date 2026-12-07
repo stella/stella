@@ -10,6 +10,7 @@ import {
   isSideEffectImport,
   type MemberExpression,
   type ModuleExportName,
+  type NewExpression,
   type Node,
   type ParsedSource,
   type PrivateIdentifier,
@@ -288,6 +289,11 @@ type OutboundTransportReferencesOptions = {
    * transport.
    */
   transportFreeSubpaths?: ReadonlySet<string>;
+  /**
+   * Workspace package names by directory, which name a relative path into a
+   * package by its package specifier. Defaults to this repository's.
+   */
+  workspaceDirectories?: ReadonlyMap<string, string>;
 };
 type BindingScopes = {
   // oxc nodes carry no parent links.
@@ -542,34 +548,56 @@ const registerGlobal = ({
   }
 };
 
+// A relative path into another workspace package's source, named by the
+// package specifier it skips, so the package rules apply to it as well.
+// Undefined when the package has no name to read.
+const workspaceSpecifier = (
+  module: string,
+  { file, specifier, workspaceDirectories }: RegisterModuleOptions,
+): string | undefined => {
+  const match = /^(?<directory>packages\/[^/]+)(?<rest>\/.+)?$/u.exec(module);
+  const { directory, rest = "" } = match?.groups ?? {};
+  if (
+    !/^\.{1,2}\//u.test(specifier) ||
+    directory === undefined ||
+    file.startsWith(`${directory}/`)
+  ) {
+    return module;
+  }
+  const name = workspaceDirectories.get(directory);
+  return name === undefined ? undefined : `${name}${rest}`;
+};
+
 type RegisterModuleOptions = {
   capabilities: Set<string>;
   file: string;
   specifier: string;
   names: readonly string[] | null;
   transportFreeSubpaths: ReadonlySet<string>;
+  workspaceDirectories: ReadonlyMap<string, string>;
 };
 
-const registerModule = ({
-  capabilities,
-  file,
-  specifier,
-  names,
-  transportFreeSubpaths,
-}: RegisterModuleOptions): void => {
-  const module = canonicalModuleId(specifier, file);
+const registerModule = (options: RegisterModuleOptions): void => {
+  const { capabilities, file, specifier, names, transportFreeSubpaths } =
+    options;
+  const resolved = canonicalModuleId(specifier, file);
   if (
-    module === PERMIT_MODULE &&
+    resolved === PERMIT_MODULE &&
     (names === null || names.includes(PERMIT_GRANT))
   ) {
     capabilities.add("permit:grant");
   }
   if (
-    module === "@stll/start-runtime/local-module-loader" ||
-    module === canonicalModuleId(LOCAL_MODULE_LOADER_OWNER, file) ||
-    module.endsWith(`/${canonicalModuleId(LOCAL_MODULE_LOADER_OWNER, file)}`)
+    resolved === "@stll/start-runtime/local-module-loader" ||
+    resolved === canonicalModuleId(LOCAL_MODULE_LOADER_OWNER, file) ||
+    resolved.endsWith(`/${canonicalModuleId(LOCAL_MODULE_LOADER_OWNER, file)}`)
   ) {
     capabilities.add("local:module-loader");
+    return;
+  }
+  const module = workspaceSpecifier(resolved, options);
+  if (module === undefined) {
+    capabilities.add(INDIRECT_TRANSPORT);
     return;
   }
   const bunClientNames = ["S3Client", "SQL", "RedisClient", "connect", "fetch"];
@@ -710,6 +738,98 @@ const moduleNamesFromImport = (
   );
 };
 
+// `createRequire(...)` or `module.createRequire(...)`: a require of its own.
+const isCreateRequireCall = (node: Node): boolean => {
+  if (node.type !== "CallExpression") {
+    return false;
+  }
+  const callee = unwrap(node.callee);
+  return (
+    (callee.type === "Identifier" && callee.name === "createRequire") ||
+    (callee.type === "MemberExpression" &&
+      memberName(callee) === "createRequire")
+  );
+};
+
+// The global `require`, a `createRequire(...)` result, or a binding to one.
+const isRequireCallee = (scopes: BindingScopes, callee: Node): boolean => {
+  if (isCreateRequireCall(callee)) {
+    return true;
+  }
+  if (callee.type !== "Identifier") {
+    return false;
+  }
+  const initializer = lookupBinding({
+    scopes,
+    node: callee,
+    name: callee.name,
+  });
+  if (initializer === undefined) {
+    return callee.name === "require";
+  }
+  return initializer !== null && isCreateRequireCall(unwrap(initializer));
+};
+
+const isImportMetaUrl = (node: Node): boolean =>
+  node.type === "MemberExpression" &&
+  memberName(node) === "url" &&
+  node.object.type === "MetaProperty" &&
+  node.object.meta.name === "import";
+
+const URL_PATH_MEMBERS: ReadonlySet<string> = new Set(["href", "pathname"]);
+
+// The entry a worker starts from: `new Worker(new URL(entry, import.meta.url))`
+// or an absolute `new URL(entry)`, read through `.href`, `.pathname` and one
+// binding.
+const workerEntryUrl = (
+  scopes: BindingScopes,
+  node: NewExpression,
+): Node | undefined => {
+  const callee = unwrap(node.callee);
+  const url = node.arguments.at(0);
+  if (
+    !(
+      (callee.type === "Identifier" && callee.name === "Worker") ||
+      (callee.type === "MemberExpression" && memberName(callee) === "Worker")
+    ) ||
+    url === undefined
+  ) {
+    return undefined;
+  }
+  let target = unwrap(url);
+  if (
+    target.type === "MemberExpression" &&
+    URL_PATH_MEMBERS.has(memberName(target) ?? "")
+  ) {
+    target = unwrap(target.object);
+  }
+  if (target.type === "Identifier") {
+    const initializer = lookupBinding({
+      scopes,
+      node: target,
+      name: target.name,
+    });
+    if (initializer !== null && initializer !== undefined) {
+      target = unwrap(initializer);
+    }
+  }
+  if (target.type !== "NewExpression") {
+    return undefined;
+  }
+  const constructor = unwrap(target.callee);
+  const [entry, base] = target.arguments;
+  if (
+    constructor.type !== "Identifier" ||
+    constructor.name !== "URL" ||
+    entry === undefined
+  ) {
+    return undefined;
+  }
+  return base === undefined || isImportMetaUrl(unwrap(base))
+    ? entry
+    : undefined;
+};
+
 type VisitModuleLoadOptions = {
   node: Node;
   scopes: BindingScopes;
@@ -769,15 +889,24 @@ const visitModuleLoad = ({
   if (node.type === "ImportExpression") {
     specifier = node.source;
   } else if (node.type === "CallExpression") {
-    const callee = unwrap(node.callee);
-    if (
-      callee.type !== "Identifier" ||
-      callee.name !== "require" ||
-      lookupBinding({ scopes, node: callee, name: callee.name }) !== undefined
-    ) {
+    if (!isRequireCallee(scopes, unwrap(node.callee))) {
       return;
     }
     specifier = node.arguments.at(0);
+  } else if (node.type === "NewExpression") {
+    const entry = workerEntryUrl(scopes, node);
+    if (entry === undefined) {
+      return;
+    }
+    const value = literalText(unwrap(entry));
+    // A computed, absolute or other-scheme entry names no module in the tree.
+    if (value === undefined || value.startsWith("/") || value.includes(":")) {
+      capabilities.add(INDIRECT_TRANSPORT);
+      return;
+    }
+    // A URL resolves a bare path against the importer's directory.
+    register(/^\.{1,2}\//u.test(value) ? value : `./${value}`, null);
+    return;
   } else {
     return;
   }
@@ -980,6 +1109,7 @@ type VisitContext = {
   file: string;
   scopes: BindingScopes;
   transportFreeSubpaths: ReadonlySet<string>;
+  workspaceDirectories: ReadonlyMap<string, string>;
 };
 
 const visitSource = (source: ParsedSource, context: VisitContext): void => {
@@ -990,6 +1120,7 @@ const visitSource = (source: ParsedSource, context: VisitContext): void => {
       specifier,
       names,
       transportFreeSubpaths: context.transportFreeSubpaths,
+      workspaceDirectories: context.workspaceDirectories,
     });
   };
   // A class's `extends` expression is a heritage clause, a type position.
@@ -1026,11 +1157,18 @@ export const outboundTransportReferences = ({
   file,
   text,
   transportFreeSubpaths = repositoryTransportFreeSubpaths(),
+  workspaceDirectories = repositoryWorkspaceDirectories(),
 }: OutboundTransportReferencesOptions): string[] => {
   const source = parseSyntax({ fileName: file, text });
   const scopes = collectBindings(source);
   const capabilities = new Set<string>();
-  visitSource(source, { capabilities, file, scopes, transportFreeSubpaths });
+  visitSource(source, {
+    capabilities,
+    file,
+    scopes,
+    transportFreeSubpaths,
+    workspaceDirectories,
+  });
   return [...capabilities].toSorted();
 };
 
@@ -1043,6 +1181,7 @@ export type RepositoryReader = {
 };
 
 const NO_TRANSPORT_FREE_SUBPATHS: ReadonlySet<string> = new Set();
+const NO_WORKSPACE_DIRECTORIES: ReadonlyMap<string, string> = new Map();
 
 // Whether a file acquires a transport of its own: anything but the permit,
 // the local module owner, or its own package, whose subpaths the graph
@@ -1052,6 +1191,8 @@ const acquiresTransport = (file: string, text: string): boolean =>
     file,
     text,
     transportFreeSubpaths: NO_TRANSPORT_FREE_SUBPATHS,
+    // The graph reads a relative path out of its package as a transport.
+    workspaceDirectories: NO_WORKSPACE_DIRECTORIES,
   }).some(
     (capability) =>
       capability !== "permit:grant" &&
@@ -1588,6 +1729,18 @@ export const repositoryReader = (root: string): RepositoryReader => ({
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 let repositoryFreeSubpaths: ReadonlySet<string> | undefined;
+
+let repositoryDirectories: ReadonlyMap<string, string> | undefined;
+
+/** This repository's workspace package names by directory, read once. */
+const repositoryWorkspaceDirectories = (): ReadonlyMap<string, string> => {
+  repositoryDirectories ??= new Map(
+    [...workspacePackages(repositoryReader(REPOSITORY_ROOT))].map(
+      ([name, directory]) => [directory, name],
+    ),
+  );
+  return repositoryDirectories;
+};
 
 /** This repository's transport-free subpaths, read once per process. */
 export const repositoryTransportFreeSubpaths = (): ReadonlySet<string> => {

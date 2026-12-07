@@ -3048,7 +3048,7 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/citation-graph-transaction.test.ts": {
+    "src/lib/case-law/citation-graph-transaction.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
       "source": {

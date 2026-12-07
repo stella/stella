@@ -868,6 +868,7 @@
           "loadFailed": "Vorlagen konnten nicht geladen werden."
         }
       },
+      "lastChangedBy": "Zuletzt geändert von {name}",
       "mostUsed": "Am häufigsten verwendet",
       "new": "Neu",
       "newLabel": "Neues Element",

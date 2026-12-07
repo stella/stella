@@ -851,8 +851,8 @@ export const handleReformatIntoTemplateTool = async (
   }
   return toolDataResult(
     projectionPayload(REFORMAT_INTO_TEMPLATE_PROJECTION, {
-      entityId: saved.entityId,
-      entityVersionId: saved.entityVersionId,
+      documentId: saved.entityId,
+      versionId: saved.entityVersionId,
       fileName: saved.fileName,
       template: rendered.template,
       note: rendered.note,

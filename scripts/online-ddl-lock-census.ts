@@ -609,6 +609,9 @@ const expandTemplateInterpolation = (
         "policyExpressions",
         "createPolicyText",
         "dropPolicyText",
+        "tenantKeyStateSql",
+        "tenantKeyUniqueAttachment",
+        "tenantKeyLegacyDrop",
       ].includes(name) &&
       !visiting.has(name)
     ) {

@@ -116,11 +116,6 @@ import {
   CITATION_DECISION_TYPE_HINTS,
 } from "@/api/handlers/case-law/citation-decision-type-hint";
 import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-  tryCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
-import {
   citationIdentifierMatchKeyPendingSql,
   citationIdentifierMatchKeySql,
 } from "@/api/handlers/case-law/citation-identifier-match-key";
@@ -152,6 +147,11 @@ import {
   caseNumberKeysMatchSql,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+  tryCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";

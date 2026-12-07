@@ -37,10 +37,10 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 60249,
+      "modelVisibleTokens": 60248,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 157439
+      "totalConnectCharacters": 157435
     },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
@@ -593,7 +593,6 @@
     },
     "outputIdNameDebt": {
       "fetch.metadata.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
-      "link_matter_contact.workspaceContactId": "the id matter_contact_id takes, under its storage name, renamed with an alias row",
       "list_invoices.invoices.detail.expenses.entity.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
       "list_invoices.invoices.detail.expenses.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
       "list_invoices.invoices.detail.expenses.entityReference.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
@@ -604,8 +603,6 @@
       "list_invoices.invoices.detail.timeEntries.entityReference.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
       "list_invoices.invoices.detail.timeEntries.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
       "list_invoices.invoices.detail.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
-      "list_matters.matters.detail.contacts.workspaceContactId": "the id matter_contact_id takes, under its storage name, renamed with an alias row",
-      "list_matters.matters.detail.overview.recentEntities.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
       "list_playbooks.items.detail.positions.items.sources.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
       "list_playbooks.items.detail.positions.items.sources.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
       "list_playbooks.items.detail.positions.items.standard.passages.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
@@ -613,29 +610,15 @@
       "list_playbooks.items.detail.positions.items.standard.passages.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
       "list_time_entries.entries.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
       "list_time_entries.entries.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
-      "open_document_version_upload.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "open_document_version_upload.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
       "preview_cited_provision.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row",
-      "read_content_across_matters.attachments.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "read_content_across_matters.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "read_content_across_matters.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
-      "read_document.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
       "read_provision_history.items.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row",
       "read_statute.statute.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row",
       "read_statute.statute.versions.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row",
       "read_statute_provisions.items.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row",
-      "reformat_into_template.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "reformat_into_template.entityVersionId": "the id version_id takes, under its storage name, renamed to versionId with an alias row",
       "resolve_case_law_decision.document.documentId": "a public record's storage id under the name of a matter document, renamed with an alias row",
       "resolve_law_citation.document.documentId": "a public record's storage id under the name of a matter document, renamed with an alias row",
       "save_document.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "save_filled_template.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "save_filled_template.entityVersionId": "the id version_id takes, under its storage name, renamed to versionId with an alias row",
-      "search_across_matters.hits.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "search_across_matters.hits.workspaceId": "a matter's id under its storage name, renamed to matterId with an alias row",
-      "search_legislation.results.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row",
-      "upload_document_version.finalizedResult.entityId": "the id document_id takes, under the name the inputs replaced, renamed with an alias row",
-      "upload_document_version.finalizedResult.entityVersionId": "the id version_id takes, under its storage name, renamed to versionId with an alias row"
+      "search_legislation.results.documentId": "a statute consolidation's id under the name of a matter document, renamed to consolidationId with an alias row"
     },
     "snakeCaseOutputDebt": {
       "search_boe_legislation.data.diario_numero": "the publisher's own field name, renamed when this tool folds into search_legislation",

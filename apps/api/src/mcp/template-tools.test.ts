@@ -2652,6 +2652,9 @@ describe("MCP template tools", () => {
     // A receipt carries every diagnostic kind and the completion decision.
     expect(parseToolPayload(result)).toEqual({
       action: "create_document",
+      documentId: "entity_new",
+      versionId: "version_new",
+      // The wire carries each renamed id under its earlier key as well.
       entityId: "entity_new",
       entityVersionId: "version_new",
       fileName: "Example Lease.docx",
@@ -3183,6 +3186,9 @@ describe("MCP template tools", () => {
 
     expect(parseToolPayload(result)).toEqual({
       action: "create_document",
+      documentId: "entity_existing",
+      versionId: "version_existing",
+      // The wire carries each renamed id under its earlier key as well.
       entityId: "entity_existing",
       entityVersionId: "version_existing",
       fileName: "lease.docx",
@@ -3351,7 +3357,13 @@ describe("MCP template tools", () => {
       ],
       unrestoredFields: [],
     };
-    expect(parseToolPayload(result)).toEqual(expectedReceipt);
+    // The receipt keeps its storage names; the answer names ids as inputs
+    // do, and the wire carries the earlier keys beside them.
+    expect(parseToolPayload(result)).toEqual({
+      ...expectedReceipt,
+      documentId: expectedReceipt.entityId,
+      versionId: expectedReceipt.entityVersionId,
+    });
     expect(recordTemplatePersistenceReceiptMock).toHaveBeenCalledWith(
       expect.objectContaining({ result: expectedReceipt }),
     );
@@ -4047,7 +4059,8 @@ describe("MCP template tools", () => {
     expect(writeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         templateId: TEMPLATE_ID,
-        mode: { type: "new-version", userId: toSafeId<"user">("user_1") },
+        mode: { type: "new-version" },
+        editorId: toSafeId<"user">("user_1"),
       }),
     );
     expect(parseToolPayload(result)).toMatchObject({

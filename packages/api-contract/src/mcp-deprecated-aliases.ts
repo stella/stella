@@ -1,5 +1,10 @@
 import { panic } from "better-result";
 
+import {
+  MCP_LIST_DETAIL_INPUT,
+  MCP_LIST_IDS_INPUT,
+  MCP_LIST_ITEM_DETAIL,
+} from "./mcp-list-selection";
 import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
 
 /**
@@ -30,8 +35,17 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  * - folds the file-comparison staging tools into the fewest single-intent
  *   tools, and search_boe_legislation into search_legislation/read_statute;
  * - stops listing the generic `search`/`fetch` where the named tools serve;
- * - names an id in an output as it is named in an input (`entityId`, the
- *   statute `documentId`);
+ * - names the output ids `outputIdNameDebt` still lists as inputs name
+ *   them; an id renamed with a row below keeps only its new key once the
+ *   row goes;
+ * - drops fill_template `output_mode` (text|docx): fill_template returns a
+ *   FileDelivery, with its text only through `include_text`;
+ * - switches the REST handlers that spread `fileDeliveryOutputAliases`
+ *   (reports/exports/get, skills/export, style-sets/download, templates/get,
+ *   templates/versions) to FileDelivery, with their web, desktop and CLI
+ *   consumers in the same change: REST has no listed clients to wait for;
+ * - drops the chat's replay of earlier input names and output keys
+ *   (`withCurrentOutputNames`) with the rows they read;
  * - renames `document_id` to `consolidation_id` in the provision anchors
  *   read_case_law_decision_blocks serves and preview_cited_provision takes
  *   back: an open reader parses each page strictly and the page is packed
@@ -155,6 +169,63 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
     "items",
     "[]",
   ]),
+  // An output id is named as the input that takes it: a matter document
+  // `documentId`, its version `versionId`, a matter `matterId`, a matter's
+  // contact link `matterContactId`.
+  outputAlias("read_document", "entityId", "documentId"),
+  outputAlias("open_document_version_upload", "entityId", "documentId"),
+  outputAlias("open_document_version_upload", "workspaceId", "matterId"),
+  outputAlias("upload_document_version", "entityId", "documentId", [
+    "finalizedResult",
+  ]),
+  outputAlias("upload_document_version", "entityVersionId", "versionId", [
+    "finalizedResult",
+  ]),
+  outputAlias("reformat_into_template", "entityId", "documentId"),
+  outputAlias("reformat_into_template", "entityVersionId", "versionId"),
+  outputAlias("save_filled_template", "entityId", "documentId"),
+  outputAlias("save_filled_template", "entityVersionId", "versionId"),
+  outputAlias("read_content_across_matters", "entityId", "documentId"),
+  outputAlias("read_content_across_matters", "workspaceId", "matterId"),
+  outputAlias("read_content_across_matters", "entityId", "documentId", [
+    "attachments",
+    "[]",
+  ]),
+  outputAlias("search_across_matters", "entityId", "documentId", [
+    "hits",
+    "[]",
+  ]),
+  outputAlias("search_across_matters", "workspaceId", "matterId", [
+    "hits",
+    "[]",
+  ]),
+  outputAlias("link_matter_contact", "workspaceContactId", "matterContactId"),
+  // A full read's matter detail, and the earlier one-matter answer's own
+  // `contacts` and `overview`, which are copies of that detail.
+  outputAlias("list_matters", "workspaceContactId", "matterContactId", [
+    "matters",
+    "[]",
+    "detail",
+    "contacts",
+    "[]",
+  ]),
+  outputAlias("list_matters", "workspaceContactId", "matterContactId", [
+    "contacts",
+    "[]",
+  ]),
+  outputAlias("list_matters", "entityId", "documentId", [
+    "matters",
+    "[]",
+    "detail",
+    "overview",
+    "recentEntities",
+    "[]",
+  ]),
+  outputAlias("list_matters", "entityId", "documentId", [
+    "overview",
+    "recentEntities",
+    "[]",
+  ]),
   // A described field echoes its configure entry, so its condition is
   // `visible_when` on both sides.
   // Its `null` states a field under no condition, so it is a value.
@@ -209,14 +280,6 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   outputAlias("prepare_feedback", "next_step", "nextStep"),
   outputAlias("submit_feedback", "next_step", "nextStep"),
 ];
-
-/** The inputs every list tool selects records and their depth with. */
-export const MCP_LIST_IDS_INPUT = "ids";
-export const MCP_LIST_DETAIL_INPUT = "detail";
-export const MCP_LIST_DETAIL_LEVELS = ["summary", "full"] as const;
-export type McpListDetailLevel = (typeof MCP_LIST_DETAIL_LEVELS)[number];
-/** The key of a listed record that holds what `detail: "full"` adds. */
-export const MCP_LIST_ITEM_DETAIL = "detail";
 
 /** Where one key of the earlier one-record answer is read from the listed record. */
 export type McpSingleReadLegacyKey =
@@ -393,6 +456,50 @@ const locatedRecordsAt = (
         at === "" ? segment : `${at}.${segment}`,
       )
     : [];
+};
+
+/** A value with the row's old key renamed wherever the row's path reaches. */
+const renamedAt = (
+  value: unknown,
+  path: readonly string[],
+  alias: McpDeprecatedAlias,
+): unknown => {
+  const [segment, ...rest] = path;
+  if (segment === undefined) {
+    return isRecord(value) && alias.old in value && !(alias.new in value)
+      ? Object.fromEntries(
+          Object.entries(value).map(([key, entry]) => [
+            key === alias.old ? alias.new : key,
+            entry,
+          ]),
+        )
+      : value;
+  }
+  if (segment === MCP_ALIAS_ARRAY_ITEMS) {
+    return Array.isArray(value)
+      ? value.map((item: unknown) => renamedAt(item, rest, alias))
+      : value;
+  }
+  return isRecord(value) && segment in value
+    ? { ...value, [segment]: renamedAt(value[segment], rest, alias) }
+    : value;
+};
+
+/**
+ * A result stored before an output key was renamed, read under the names
+ * that replaced them: each old key whose replacement is absent is moved to
+ * it. A chat transcript keeps a tool's result as it was answered, so a reload
+ * reads an earlier answer through this. The input is left unchanged.
+ */
+export const withCurrentOutputNames = (
+  toolName: string,
+  output: unknown,
+): unknown => {
+  let current = output;
+  for (const alias of mcpDeprecatedAliasesFor(toolName, "output")) {
+    current = renamedAt(current, alias.within, alias);
+  }
+  return current;
 };
 
 /**

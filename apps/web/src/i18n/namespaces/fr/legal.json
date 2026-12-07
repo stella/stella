@@ -868,6 +868,7 @@
           "loadFailed": "Les modèles n’ont pas pu être chargés."
         }
       },
+      "lastChangedBy": "Dernière modification par {name}",
       "mostUsed": "Les plus utilisés",
       "new": "Nouveau",
       "newLabel": "Nouvel élément",

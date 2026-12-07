@@ -8,6 +8,7 @@ import {
 } from "../harness-process";
 import type { HarnessSpawnError } from "../process-tree";
 import type { Detached, HarnessExit } from "../turn-lifecycle";
+import { type ClaudeArg, claudeArgv } from "./argv";
 import {
   type ClaudeHostControlRequest,
   ClaudeOutputEnvelopeSchema,
@@ -54,7 +55,8 @@ export type ClaudeCliLaunch = {
 type StartClaudeCliOptions = {
   launch: ClaudeCliLaunch;
   protocolLog: ProtocolLog;
-  args: readonly string[];
+  /** The adapter's flags; `claudeArgv` writes them. */
+  args: readonly ClaudeArg[];
   detached: Detached;
   deadlines: HarnessProcessDeadlines;
   cwd: string;
@@ -167,7 +169,7 @@ export const startClaudeCli = ({
   };
 
   const started = startHarnessProcess<string, ClaudeCliRequestError>({
-    command: [launch.executable, ...launch.args, ...args],
+    command: [launch.executable, ...launch.args, ...claudeArgv(args)],
     cwd,
     env,
     detached,

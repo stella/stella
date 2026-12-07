@@ -113,7 +113,7 @@ const createSkillResource = createSafeRootHandler(
                 content: agentSkillResources.content,
                 sizeBytes: agentSkillResources.sizeBytes,
               });
-            await refreshSkillContentHash(innerTx, lockedSkill);
+            await refreshSkillContentHash(innerTx, lockedSkill, user.id);
 
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.CREATE,

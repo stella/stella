@@ -1206,6 +1206,66 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
     });
   });
 
+  test("an idle transaction on another table the work locks holds the work too", async () => {
+    await withFixture(async (fixture) => {
+      const referenced = `${fixture.table}_referenced`;
+      await fixture.owner.unsafe(
+        `CREATE TABLE public.${referenced} (id integer)`,
+      );
+      try {
+        await fixture.blocker`BEGIN`;
+        await fixture.blocker.unsafe(`SELECT 1 FROM public.${referenced}`);
+        const blockerPid = (
+          await fixture.blocker<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid`
+        ).at(0)?.pid;
+        await waitForExternalState({
+          description: "the reader is idle in its transaction",
+          intervalMs: 5,
+          read: async () =>
+            (
+              await fixture.observer<
+                { idle: boolean }[]
+              >`SELECT state = 'idle in transaction' AS idle FROM pg_stat_activity WHERE pid = ${blockerPid ?? 0}`
+            ).at(0)?.idle === true,
+        });
+        const attemptLocking = async (alsoLocks: readonly string[]) => {
+          const gate = createOnlineIndexGate({
+            connection: fixture.connection,
+            observer: fixture.observation,
+            tableName: fixture.table,
+            alsoLocks,
+            name: fixture.name,
+            kind: "index_repair",
+            ...fixture.gate,
+            config: { ...fixture.gate.config, idleHolderMs: 0 },
+          });
+          try {
+            return await gate.attempt(async () => undefined);
+          } finally {
+            await gate.close();
+          }
+        };
+        // Its own table is free; the holder is only on the referenced one.
+        expect(await attemptLocking([])).toBe("done");
+        expect(await attemptLocking([referenced])).toBe("wait");
+        expect(
+          fixture.records
+            .map((record) => JSON.stringify(record))
+            .some(
+              (record) =>
+                record.includes("Table lock holders") &&
+                record.includes(`"pid":${String(blockerPid)}`),
+            ),
+        ).toBe(true);
+      } finally {
+        await fixture.blocker`ROLLBACK`;
+        await fixture.owner.unsafe(`DROP TABLE public.${referenced}`);
+      }
+    });
+  });
+
   test("a lock request already queued on the table holds the work", async () => {
     await withFixture(async (fixture) => {
       await blockBuild(fixture);
@@ -1217,7 +1277,9 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       const queuedRequests = async () =>
         await countHeldLockWaiters(
           async (text) => await fixture.blocker.unsafe<unknown[]>(text),
-          { locktypes: ["relation"] },
+          {
+            locktypes: ["relation"],
+          },
         );
       await waitForExternalState({
         description: "a lock request queues on the table",

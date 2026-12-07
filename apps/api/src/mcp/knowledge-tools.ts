@@ -63,6 +63,7 @@ import {
 } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
+import { withoutLibraryEditor } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -410,13 +411,13 @@ const handleListClausesTool: TypedMcpToolHandler<
       "mcp.handleListClausesTool.listed_error",
     );
   }
-  let clauses: ListedClause[] = listed.value.items.map(
-    ({ createdAt, updatedAt, ...clause }) =>
-      Object.assign(clause, {
-        createdAt: createdAt.toISOString(),
-        updatedAt: updatedAt.toISOString(),
-      }),
-  );
+  let clauses: ListedClause[] = listed.value.items.map((item) => {
+    const { createdAt, updatedAt, ...clause } = withoutLibraryEditor(item);
+    return Object.assign(clause, {
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+    });
+  });
   if (full !== undefined && selection.full !== undefined) {
     // A full read answers the one clause it names, or says it is not there.
     const found = fullReadPage(clauses, selection.full);
@@ -830,6 +831,7 @@ const handleSaveClauseTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId,
       clauseId,
+      editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
         ...(input.title === undefined ? {} : { title: input.title }),
@@ -1068,9 +1070,7 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
       "mcp.handleListPlaybooksTool.listed_error",
     );
   }
-  let items: ListedPlaybook[] = listed.value.items.map((item) => ({
-    ...item,
-  }));
+  let items: ListedPlaybook[] = listed.value.items.map(withoutLibraryEditor);
   if (selection.full !== undefined) {
     // A full read answers the one playbook it names, or says it is not there.
     const found = fullReadPage(items, selection.full);
@@ -1509,6 +1509,7 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
         organizationId,
         accessibleWorkspaceIds: context.accessibleWorkspaceIds,
         ...orgSettings,
+        editorId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
         body: {
           name,
@@ -1629,6 +1630,7 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
       accessibleWorkspaceIds: context.accessibleWorkspaceIds,
       playbookId,
       ...orgSettings,
+      editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
         name,

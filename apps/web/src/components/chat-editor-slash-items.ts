@@ -13,11 +13,45 @@ import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
 
 type SkillListResponse = Awaited<ReturnType<typeof api.skills.get>>;
 
-/** Who wrote an installed skill's newest revision, as `skills.list` reports. */
-export type SkillLastEdit = Exclude<
+type InstalledSkillListRow = Exclude<
   NonNullable<Extract<SkillListResponse, { data: unknown }>["data"]>,
   Response
->["installed"][number]["lastEdit"];
+>["installed"][number];
+
+type SkillChangeFields = Pick<
+  InstalledSkillListRow,
+  "createdAt" | "origin" | "updatedAt" | "updatedBy"
+>;
+
+/**
+ * Who last changed an installed skill, read from its `updatedBy`: the member
+ * and when, stella for a starter skill no one has changed since it was seeded,
+ * or no one known (a system write, a former member).
+ */
+export type SkillLastChange =
+  | {
+      type: "member";
+      user: NonNullable<InstalledSkillListRow["updatedBy"]>;
+      at: InstalledSkillListRow["updatedAt"];
+    }
+  | { type: "stella" }
+  | { type: "unknown" };
+
+export const skillLastChange = ({
+  createdAt,
+  origin,
+  updatedAt,
+  updatedBy,
+}: SkillChangeFields): SkillLastChange => {
+  if (updatedBy !== null) {
+    return { type: "member", user: updatedBy, at: updatedAt };
+  }
+  // A seeded row carries one time in both columns until a change moves
+  // `updatedAt`; a system write leaves it alone.
+  return origin === "default" && updatedAt === createdAt
+    ? { type: "stella" }
+    : { type: "unknown" };
+};
 
 type SlashShortcutRow = Pick<
   ChatPrompt,
@@ -26,7 +60,7 @@ type SlashShortcutRow = Pick<
   prompt: string;
 };
 
-type CommandShortcutRow = SlashShortcutRow & { lastEdit: SkillLastEdit };
+type CommandShortcutRow = SlashShortcutRow & { lastChange: SkillLastChange };
 
 type SlashSkillRow = {
   body?: string | null;
@@ -53,7 +87,7 @@ type SlashSkillPage = {
 };
 
 type CommandSkillPage = {
-  installed: readonly (SlashSkillRow & { lastEdit: SkillLastEdit })[];
+  installed: readonly (SlashSkillRow & SkillChangeFields)[];
 };
 
 /**
@@ -205,7 +239,7 @@ export const commandShortcutRowsFromSkillPages = (
       name: row.name,
       command: row.command,
       prompt: row.body,
-      lastEdit: row.lastEdit,
+      lastChange: skillLastChange(row),
     });
   }
 

@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { withCurrentOutputNames } from "@stll/api-contract/mcp-deprecated-aliases";
+
 import {
   deriveRefMediationEntry,
   type EntityWorkspaceSource,
@@ -261,19 +263,21 @@ export const hydrateRegistryToolOutputRefs = ({
   refRegistry,
   toolName,
 }: HydrateRegistryToolOutputRefsProps): unknown => {
+  // A result stored before an id was renamed carries the earlier key.
+  const current = withCurrentOutputNames(toolName, output);
   const paths = OUTPUT_REF_PATHS_BY_TOOL.get(toolName);
   if (paths === undefined) {
-    return output;
+    return current;
   }
 
-  let hydrated = output;
+  let hydrated = current;
   for (const path of paths) {
     hydrated = transformAtPath({
       index: 0,
       path,
       rawContainer: undefined,
-      rawRoot: output,
-      rawValue: output,
+      rawRoot: current,
+      rawValue: current,
       transform: ({ path: refPath, rawContainer, rawRoot, value }) =>
         refRegistry.hydrateRefId({
           inputState,

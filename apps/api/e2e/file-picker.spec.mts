@@ -66,7 +66,10 @@ const mountPicker = async ({ page, app }: MountPickerOptions) => {
               method: "ui/notifications/tool-result",
               params: {
                 content: [],
+                // As served: each id under its name and its earlier key.
                 structuredContent: {
+                  documentId: "fixture-document",
+                  matterId: "fixture-matter",
                   entityId: "fixture-document",
                   workspaceId: "fixture-matter",
                 },

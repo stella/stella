@@ -69,8 +69,8 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  * an operator who reads the report first.
  */
 
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,

@@ -4,7 +4,10 @@ import {
   ONLINE_MIGRATIONS_LOCK_RETRY_MS,
   pendingOnlineUnitKey,
 } from "./online-migrations";
-import type { PendingOnlineUnitOutcome } from "./online-migrations";
+import type {
+  PendingOnlineUnitBlocked,
+  PendingOnlineUnitOutcome,
+} from "./online-migrations";
 
 /** How long to wait while a migrate run holds the online lock. */
 export const PENDING_ONLINE_RETRY_MS = 1000;
@@ -21,6 +24,12 @@ export const PENDING_ONLINE_YIELD_MS = 2 * ONLINE_MIGRATIONS_LOCK_RETRY_MS;
  */
 export const PENDING_ONLINE_HELD_RETRY_MS = 60_000;
 
+/** A unit the drain set aside until an operator corrects its rows. */
+export type PendingOnlineBlockedUnit = {
+  step: Extract<PendingOnlineUnitOutcome, { type: "ran" }>["step"];
+  outcome: PendingOnlineUnitBlocked;
+};
+
 type PendingOnlineDrainOptions = {
   /** One runner call, passing over the units in `skip`. */
   runUnit: (skip: ReadonlySet<string>) => Promise<PendingOnlineUnitOutcome>;
@@ -30,21 +39,30 @@ type PendingOnlineDrainOptions = {
 
 /**
  * Walks pending online units until none is left, and resolves with the
- * number of unit walks. It pauses after every unit so a deploy's migrate run
- * is never kept off the online lock, waits out a migrate run that holds it,
- * waits a deferred build's retry delay, and sets a held repair aside so the
- * units after it still build. Once only held repairs are left it waits and
- * tries them again; it ends when nothing is pending.
+ * number of unit walks and the units left blocked. It pauses after every
+ * unit so a deploy's migrate run is never kept off the online lock, waits out
+ * a migrate run that holds it, waits a deferred build's retry delay, and sets
+ * a held repair aside so the units after it still build. Once only held
+ * repairs are left it waits and tries them again.
+ *
+ * A blocked repair is set aside the same way, so the units after it build,
+ * but for the rest of the run: nothing it waits on changes without an
+ * operator, so trying it again would only repeat its scan. The next drain
+ * tries it once more.
  */
 export const drainPendingOnlineUnits = async ({
   runUnit,
   sleep,
   emit,
-}: PendingOnlineDrainOptions): Promise<number> => {
+}: PendingOnlineDrainOptions): Promise<{
+  units: number;
+  blocked: readonly PendingOnlineBlockedUnit[];
+}> => {
   let units = 0;
   let held = new Set<string>();
+  const blocked = new Map<string, PendingOnlineBlockedUnit>();
   for (;;) {
-    const outcome = await runUnit(held);
+    const outcome = await runUnit(new Set([...held, ...blocked.keys()]));
     emit(outcome);
     switch (outcome.type) {
       case "busy":
@@ -52,22 +70,28 @@ export const drainPendingOnlineUnits = async ({
         break;
       case "idle":
         if (held.size === 0) {
-          return units;
+          return { units, blocked: [...blocked.values()] };
         }
         await sleep(PENDING_ONLINE_HELD_RETRY_MS);
         held = new Set();
         break;
-      case "ran":
+      case "ran": {
         units += 1;
-        if (outcome.outcome.type === "held") {
-          held.add(pendingOnlineUnitKey(outcome.step));
+        const key = pendingOnlineUnitKey(outcome.step);
+        const ran = outcome.outcome;
+        if (ran.type === "held") {
+          held.add(key);
+        }
+        if (ran.type === "blocked") {
+          blocked.set(key, { step: outcome.step, outcome: ran });
         }
         await sleep(
-          outcome.outcome.type === "deferred"
-            ? Math.max(outcome.outcome.retryAfterMs, PENDING_ONLINE_YIELD_MS)
+          ran.type === "deferred"
+            ? Math.max(ran.retryAfterMs, PENDING_ONLINE_YIELD_MS)
             : PENDING_ONLINE_YIELD_MS,
         );
         break;
+      }
       default:
         outcome satisfies never;
         return panic("Unknown pending online unit outcome");

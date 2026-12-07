@@ -33,8 +33,6 @@ import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawCitationArrivals } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   drainCitationArrivalsIn,
   NOTHING_DRAINED,
@@ -48,6 +46,8 @@ import type {
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";

@@ -868,6 +868,7 @@
           "loadFailed": "Nie udało się wczytać szablonów."
         }
       },
+      "lastChangedBy": "Ostatnia zmiana: {name}",
       "mostUsed": "Najczęściej używane",
       "new": "Utwórz",
       "newLabel": "Utwórz element",

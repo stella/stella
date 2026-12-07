@@ -868,6 +868,7 @@
           "loadFailed": "Vzory sa nenačítali."
         }
       },
+      "lastChangedBy": "Posledná zmena: {name}",
       "mostUsed": "Najpoužívanejšie",
       "new": "Vytvoriť",
       "newLabel": "Vytvoriť položku",

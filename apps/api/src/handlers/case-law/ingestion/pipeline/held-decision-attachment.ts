@@ -17,12 +17,9 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
+  caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   declareDecisionIdentifiersTx,
   withdrawAttachmentIdentifiersTx,
@@ -50,6 +47,10 @@ import {
   RECONCILE_CONTENTION,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
   heldDecisionEcliIdentity,
@@ -74,6 +75,7 @@ import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { isirAttachmentRawWindow } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import {
   czIsirProceedingFromMetadata,
@@ -514,7 +516,28 @@ type AttachmentPlan =
       host: HostDecision;
       basis: HeldDecisionAttachingBasis;
       stored: StoredAttachment | undefined;
+      /** Whether the attaching source may declare identifiers on its host. */
+      declaresIdentifiers: boolean;
     };
+
+/**
+ * A source whose rows may not be served declares nothing on its host: the
+ * host's identifiers resolve and index publicly under the host. A missing
+ * source row declares nothing either.
+ */
+const sourceDeclaresIdentifiersTx = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+): Promise<boolean> => {
+  const source = (
+    await tx
+      .select({ descriptor: caseLawSources.descriptor })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId))
+      .limit(1)
+  ).at(0);
+  return source !== undefined && isRedistributable(source.descriptor);
+};
 
 const readTypedMetadata = (
   declaration: HeldDecisionAttachment<string>,
@@ -878,6 +901,7 @@ const planAttachmentTx = async (
         host: match.host,
         basis: match.basis,
         stored,
+        declaresIdentifiers: await sourceDeclaresIdentifiersTx(tx, sourceId),
       };
     }
     default:
@@ -999,8 +1023,13 @@ const writeAttachmentTx = async (
   ) {
     return { type: "contention" };
   }
+  // Read again under the write, which decides what is stored: callers pass
+  // every identifier the record declares.
+  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId))
+    ? declared
+    : [];
   const previous = current === undefined ? [] : current.declaredIdentifiers;
-  const incoming = new Set(declared.map(identifierKey));
+  const incoming = new Set(admitted.map(identifierKey));
   const withdrawn = previous.filter(
     (identifier) => !incoming.has(identifierKey(identifier)),
   );
@@ -1016,7 +1045,7 @@ const writeAttachmentTx = async (
       identifierKey({ ...identifier, value: "" }),
     ),
   );
-  const added = declared.filter(
+  const added = admitted.filter(
     (identifier) => !held.has(identifierKey(identifier)),
   );
   if (
@@ -1040,7 +1069,7 @@ const writeAttachmentTx = async (
       basis,
       ecliDiscrepancy: heldEcliDiscrepancy(basis, observation, host),
     } as const,
-    declaredIdentifiers: declared,
+    declaredIdentifiers: admitted,
     sourceUrl: observation.observed.sourceUrl ?? null,
     sourceHash: observation.observed.rawHash,
     sourceRawS3Key: raw.key,
@@ -1073,7 +1102,7 @@ const writeAttachmentTx = async (
   });
   await declareDecisionIdentifiersTx(tx, {
     decisionId: host.id,
-    identifiers: declared,
+    identifiers: admitted,
     claim: { type: "attachment", observedAt },
   });
   // The search document is built from the host's identifiers.
@@ -1473,7 +1502,7 @@ export const attachToHeldDecision = async (
   if (plan.type === "settled") {
     return Result.ok(plan.step);
   }
-  const { host, basis, stored, writeRoute } = plan;
+  const { host, basis, stored, writeRoute, declaresIdentifiers } = plan;
   if (
     stored?.documentBodyS3Key !== undefined &&
     stored.documentBodyS3Key !== null &&
@@ -1496,7 +1525,8 @@ export const attachToHeldDecision = async (
     sameAttachmentVersion({
       stored,
       rawHash: observed.rawHash,
-      declared,
+      // Compared as stored: a source that may not declare stores none.
+      declared: declaresIdentifiers ? declared : [],
       documentPart,
       encodedBody,
       metadata: metadata.value,
