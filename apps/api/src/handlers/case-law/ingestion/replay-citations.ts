@@ -5,9 +5,8 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawProvisionCitations } from "@/api/db/schema";
-import { proceduralKeysFromMetadata } from "@/api/handlers/case-law/citation-kind";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
-import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 
@@ -129,9 +128,7 @@ export const plannedReplayCitations = ({
     citingDecisionId,
     citingJurisdiction: input.country,
     citations: projection.citations,
-    proceduralKeys: proceduralKeysFromMetadata(input.metadata, (caseNumber) =>
-      bareCitationKey(caseNumber),
-    ),
+    proceduralKeys: decisionProceduralKeys(input.metadata),
     sections: projection.sections,
   });
   return {
