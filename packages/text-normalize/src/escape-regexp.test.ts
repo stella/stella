@@ -34,7 +34,7 @@ describe("regExpEscape", () => {
     expect(regExpEscape(value)).toBe(escaped);
   });
 
-  test("matches the literal text, also inside a character class", () => {
+  test("regExpEscape matches the literal text, also inside a character class", () => {
     assertProperty(
       "regExpEscape matches the literal text, also inside a character class",
       fc.property(fc.string({ unit: "binary" }), (value) => {
