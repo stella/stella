@@ -48,10 +48,20 @@ export type ValkeyCommandArgs = {
 
 export type ValkeyCommand = keyof ValkeyCommandArgs;
 
+/**
+ * One `send` call: a listed command with its own arguments. A union of
+ * tuples rather than a generic, so a call checks each command against its
+ * shape while an implementation still sees plain `ValkeyCommand` values (and
+ * narrows `args` by comparing `command`).
+ */
+export type ValkeySendCall = {
+  [Command in ValkeyCommand]: [
+    command: Command,
+    args: ValkeyCommandArgs[Command],
+  ];
+}[ValkeyCommand];
+
 /** A `send` over the listed commands; a wrapper names its own reply. */
-export type ValkeySendOf<Reply> = <Command extends ValkeyCommand>(
-  command: Command,
-  args: ValkeyCommandArgs[Command],
-) => Promise<Reply>;
+export type ValkeySendOf<Reply> = (...call: ValkeySendCall) => Promise<Reply>;
 
 export type ValkeySend = ValkeySendOf<unknown>;

@@ -2,10 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
-import type {
-  ValkeyCommand,
-  ValkeyCommandArgs,
-} from "@stll/redis-config/commands";
+import type { ValkeySendCall } from "@stll/redis-config/commands";
 import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { createTestState } from "@stll/test-state";
 
@@ -56,8 +53,7 @@ const withStore = async (
   await client.connect();
   try {
     await run({
-      send: async (command, args): Promise<unknown> =>
-        await client.send(command, args),
+      send: async (...call): Promise<unknown> => await client.send(...call),
     });
   } finally {
     client.close();
@@ -170,14 +166,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             const identity = caller();
             let releaseAttempts = 0;
             const redis = {
-              send: async <Command extends ValkeyCommand>(
-                command: Command,
-                args: ValkeyCommandArgs[Command],
-              ): Promise<unknown> => {
+              send: async (...call: ValkeySendCall): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0) === RELEASE_SCRIPT) {
                   releaseAttempts += 1;
                 }
-                return await client.send(command, args);
+                return await client.send(...call);
               },
             };
             const callbackSettled = Promise.withResolvers<undefined>();
@@ -262,11 +256,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             caller: identity,
             limit: 1,
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0) === RELEASE_SCRIPT) {
                   releases += 1;
                 }
-                return await redis.send(command, args);
+                return await redis.send(...call);
               },
             },
             run: async (signal) =>
@@ -405,10 +400,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         let requestSettledValue = false;
         let bodySettledValue = false;
         const redis = {
-          send: async <Command extends ValkeyCommand>(
-            command: Command,
-            args: ValkeyCommandArgs[Command],
-          ): Promise<unknown> => {
+          send: async (...call: ValkeySendCall): Promise<unknown> => {
+            const [, args] = call;
             const script = args.at(0);
             if (script === ACQUIRE_SCRIPT) {
               const key = args.at(2);
@@ -425,7 +418,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 requestSettled: requestSettledValue,
               });
             }
-            const result = await client.send(command, args);
+            const result = await client.send(...call);
             if (script === RENEW_SCRIPT) {
               renewed.resolve(result);
             }

@@ -122,12 +122,13 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               });
             },
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [command, args] = call;
                 if (args.at(0)?.includes("ZREMRANGEBYSCORE")) {
                   concurrencyAcquisitions += 1;
                 }
                 if (command !== "EVAL" || args.at(1) !== "3") {
-                  return await client.send(command, args);
+                  return await client.send(...call);
                 }
                 const script = args.at(0);
                 if (script === undefined) {
@@ -236,7 +237,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               logicalPhaseId: "expired-phase",
             },
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [command, args] = call;
                 const script = args.at(0);
                 if (script === undefined || command !== "EVAL") {
                   throw new Error("Missing acquisition script");
@@ -299,14 +301,15 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             policy,
             periodPolicy: { periodMs: 86_400_000, limit: 2 },
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0)?.includes("ZREMRANGEBYSCORE")) {
                   acquisitions += 1;
                 }
                 if (args.at(1) === "3") {
                   budgetKey = args.at(4);
                 }
-                return await client.send(command, args);
+                return await client.send(...call);
               },
             },
           });
@@ -373,14 +376,15 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             policy,
             periodPolicy: singleActionPeriod,
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0)?.includes("ZREMRANGEBYSCORE")) {
                   acquisitions += 1;
                 }
                 if (args.at(1) === "3") {
                   budgetKey ??= args.at(4);
                 }
-                return await client.send(command, args);
+                return await client.send(...call);
               },
             },
           });
@@ -606,9 +610,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             logicalPhaseId: "delayed-phase",
           },
           redis: {
-            send: async (command, args): Promise<unknown> => {
+            send: async (...call): Promise<unknown> => {
+              const [, args] = call;
               if (!args.at(0)?.includes("ZREMRANGEBYSCORE")) {
-                return await client.send(command, args);
+                return await client.send(...call);
               }
               if (acquisitions.length === 0) {
                 const clock = await client.send("TIME", []);
@@ -635,7 +640,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 args[10] = String(stale.value.endMs);
               }
               acquisitions.push([...args]);
-              const reply = await client.send(command, args);
+              const reply = await client.send(...call);
               if (acquisitions.length === 2) {
                 const key = args.at(4);
                 if (!key) {
@@ -703,11 +708,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             },
           },
           redis: {
-            send: async (command, args): Promise<unknown> => {
+            send: async (...call): Promise<unknown> => {
+              const [, args] = call;
               if (args.at(0)?.includes("ZREMRANGEBYSCORE")) {
                 budgetKey = args.at(4);
               }
-              const response = await client.send(command, args);
+              const response = await client.send(...call);
               if (args.at(0)?.includes("ZSCORE")) {
                 renewals += 1;
                 finishRenewal(undefined);
@@ -767,12 +773,13 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 },
               },
               redis: {
-                send: async (command, args): Promise<unknown> => {
+                send: async (...call): Promise<unknown> => {
+                  const [, args] = call;
                   if (args.at(1) === "3") {
                     endMs = Number(args.at(10));
                     budgetKey = args.at(4);
                   }
-                  const response = await client.send(command, args);
+                  const response = await client.send(...call);
                   if (
                     args.at(0)?.includes("ZSCORE") &&
                     !args.at(0)?.includes("HEXISTS")

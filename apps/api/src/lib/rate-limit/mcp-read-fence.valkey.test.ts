@@ -103,7 +103,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       policy,
       enabled: true,
       redis: {
-        send: async (command, args) => {
+        send: async (...call) => {
+          const [, args] = call;
           if (first) {
             first = false;
             sent.resolve(args);
@@ -111,7 +112,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           }
           const charge = await sent.promise;
           await beforeCancel?.(charge);
-          const reply: unknown = await client.send(command, args);
+          const reply: unknown = await client.send(...call);
           return reply;
         },
       },

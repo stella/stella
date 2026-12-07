@@ -1,10 +1,6 @@
 import { Result } from "better-result";
 
-import type {
-  ValkeyCommand,
-  ValkeyCommandArgs,
-  ValkeySend,
-} from "@stll/redis-config/commands";
+import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
 import {
   type CoordinationKey,
   coordinationKey,
@@ -96,9 +92,8 @@ export const createContinuationStore = ({
     })();
   let brokenUntil = 0;
 
-  const send = async <Command extends ValkeyCommand>(
-    command: Command,
-    args: ValkeyCommandArgs[Command],
+  const send = async (
+    ...call: ValkeySendCall
   ): Promise<Result<unknown, ContinuationStoreError>> => {
     if (now() < brokenUntil) {
       return Result.err({ type: "breaker_open" });
@@ -107,7 +102,7 @@ export const createContinuationStore = ({
       try: async () =>
         await withCommandTimeout({
           command: connection().then(
-            async (client) => await client.send(command, args),
+            async (client) => await client.send(...call),
           ),
           commandTimeoutMs,
           label: "public-read-continuation-store",

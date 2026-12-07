@@ -1,9 +1,5 @@
 import type { SignInCodeFailureReason } from "@stll/api-contract/email-delivery";
-import type {
-  ValkeyCommand,
-  ValkeyCommandArgs,
-  ValkeySend,
-} from "@stll/redis-config/commands";
+import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
 import {
   type CoordinationKey,
   coordinationKey,
@@ -101,14 +97,9 @@ export const createSignInCodeDeliveryStore = ({
       return async () => await lazy.ready();
     })();
 
-  const send = async <Command extends ValkeyCommand>(
-    command: Command,
-    args: ValkeyCommandArgs[Command],
-  ) =>
+  const send = async (...call: ValkeySendCall) =>
     await withCommandTimeout({
-      command: connection().then(
-        async (client) => await client.send(command, args),
-      ),
+      command: connection().then(async (client) => await client.send(...call)),
       commandTimeoutMs,
       label: "sign-in-code-delivery-store",
     });

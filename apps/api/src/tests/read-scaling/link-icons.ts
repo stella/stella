@@ -29,9 +29,9 @@ export const exactIconScalingScenario = {
           connect: async () => {
             await client.connect();
           },
-          send: async (command, args) => {
+          send: async (...call) => {
             redisRoundTrips += 1;
-            const response: unknown = await client.send(command, args);
+            const response: unknown = await client.send(...call);
             return response;
           },
           close: () => {

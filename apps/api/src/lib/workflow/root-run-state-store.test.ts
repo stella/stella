@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from "bun:test";
 
+import type { ValkeySendCall } from "@stll/redis-config/commands";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { deferred } from "@stll/test-kit";
 
@@ -25,7 +26,7 @@ describe("the root run-state command path", () => {
       const send = createRootRunStateSend(async () => {
         await connectGate.promise;
         return {
-          send: async (command: string) => {
+          send: async (...[command]: ValkeySendCall) => {
             sent.push(command);
             return await Promise.resolve("OK");
           },
@@ -56,7 +57,7 @@ describe("the root run-state command path", () => {
     const send = createRootRunStateSend(
       async () =>
         await Promise.resolve({
-          send: async (command: string) => {
+          send: async (...[command]: ValkeySendCall) => {
             sent.push(command);
             return await Promise.resolve("OK");
           },

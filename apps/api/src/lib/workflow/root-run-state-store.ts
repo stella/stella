@@ -1,8 +1,4 @@
-import type {
-  ValkeyCommand,
-  ValkeyCommandArgs,
-  ValkeySend,
-} from "@stll/redis-config/commands";
+import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
 
 import {
   createLazyRedisClient,
@@ -49,10 +45,7 @@ export const createRootRunStateSend =
     ready: () => Promise<RootRunStateRedis>,
     timeoutMs = ROOT_COMMAND_TIMEOUT_MS,
   ) =>
-  async <Command extends ValkeyCommand>(
-    command: Command,
-    args: ValkeyCommandArgs[Command],
-  ): Promise<unknown> =>
+  async (...call: ValkeySendCall): Promise<unknown> =>
     await withTimeout(
       async (signal): Promise<unknown> => {
         const client = await ready();
@@ -62,7 +55,7 @@ export const createRootRunStateSend =
         // connection is left to complete: it is the send, not the reply, that
         // decides whether the run state moved.
         signal.throwIfAborted();
-        return await client.send(command, args);
+        return await client.send(...call);
       },
       { label: "workflow run state command", timeoutMs },
     );

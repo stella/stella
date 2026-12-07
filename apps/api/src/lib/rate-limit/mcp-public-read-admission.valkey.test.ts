@@ -39,8 +39,7 @@ const withStore = async (
   await client.connect();
   try {
     await run({
-      send: async (command, args): Promise<unknown> =>
-        await client.send(command, args),
+      send: async (...call): Promise<unknown> => await client.send(...call),
     });
   } finally {
     client.close();
@@ -88,7 +87,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           caller: identity,
           limit: 1,
           redis: {
-            send: async (command, args): Promise<unknown> => {
+            send: async (...call): Promise<unknown> => {
+              const [, args] = call;
               const script = args.at(0);
               if (script === ACQUIRE_SCRIPT) {
                 const key = args.at(2);
@@ -96,7 +96,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 if (key === undefined || leaseId === undefined) {
                   panic("Expected the acquired lease identity");
                 }
-                expect(await client.send(command, args)).toBe(1);
+                expect(await client.send(...call)).toBe(1);
                 acquireLanded.resolve({ key, leaseId });
                 // The store accepted the command, but its reply never reaches the caller.
                 return await acquireReply.promise;
@@ -111,7 +111,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               cleanupAttempts += 1;
               cleanupStarted.resolve(leaseId);
               await allowCleanup.promise;
-              const result = await client.send(command, args);
+              const result = await client.send(...call);
               cleanupFinished = true;
               cleanupLanded.resolve(result);
               return result;
@@ -463,7 +463,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           caller: identity,
           limit: 1,
           redis: {
-            send: async (command, args): Promise<unknown> => {
+            send: async (...call): Promise<unknown> => {
+              const [, args] = call;
               if (args.at(0) === RENEW_SCRIPT) {
                 const key = args.at(2);
                 if (key === undefined) {
@@ -471,7 +472,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 }
                 await client.send("DEL", [observedCoordinationKey(key)]);
               }
-              return await client.send(command, args);
+              return await client.send(...call);
             },
           },
           timing: {
@@ -530,14 +531,15 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           limit: 1,
           leaseMs: 500,
           redis: {
-            send: async (command, args): Promise<unknown> => {
+            send: async (...call): Promise<unknown> => {
+              const [, args] = call;
               if (args.at(0) === ACQUIRE_SCRIPT) {
                 leaseKey = args.at(2);
                 leaseId = args.at(7);
               }
               return args.at(0) === RELEASE_SCRIPT
                 ? await Promise.reject(offline)
-                : await client.send(command, args);
+                : await client.send(...call);
             },
           },
           run: async () => "complete",

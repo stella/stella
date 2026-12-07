@@ -1,10 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type {
-  ValkeyCommand,
-  ValkeyCommandArgs,
-} from "@stll/redis-config/commands";
+import type { ValkeySendCall } from "@stll/redis-config/commands";
 import { coordinationKey } from "@stll/redis-config/keys";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -22,11 +19,9 @@ describe.skipIf(!runValkeyTests)("admission policy over Valkey", () => {
     let override: string | undefined;
     let refresh = () => {};
     const commands = {
-      send: async <Command extends ValkeyCommand>(
-        command: Command,
-        args: ValkeyCommandArgs[Command],
-      ) => {
-        const reply: unknown = await raw.send(command, args);
+      send: async (...call: ValkeySendCall) => {
+        const [command] = call;
+        const reply: unknown = await raw.send(...call);
         if (
           command !== "INFO" ||
           override === undefined ||

@@ -1,9 +1,8 @@
 import { panic, Result } from "better-result";
 
 import type {
-  ValkeyCommand,
-  ValkeyCommandArgs,
   ValkeySend,
+  ValkeySendCall,
   ValkeySendOf,
 } from "@stll/redis-config/commands";
 
@@ -161,10 +160,7 @@ export const nonEvictingRedis = ({
     }
     return Result.ok({
       type: "checked" as const,
-      send: async <Command extends ValkeyCommand>(
-        command: Command,
-        args: ValkeyCommandArgs[Command],
-      ) => {
+      send: async (...call: ValkeySendCall) => {
         await state.checking;
         const currentConnection = checkCurrent(state);
         if (Result.isError(currentConnection)) {
@@ -181,7 +177,7 @@ export const nonEvictingRedis = ({
           case "allowed":
           case "unknown":
             return await Result.tryPromise({
-              try: async () => await client.send(command, args),
+              try: async () => await client.send(...call),
               catch: (cause) =>
                 new ActionAdmissionError({
                   message: "Admission storage is unavailable",
