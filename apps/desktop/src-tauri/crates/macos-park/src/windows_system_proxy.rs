@@ -1,40 +1,57 @@
-//! The proxy Windows routes a URL through, in the order the system's own
-//! clients apply it: the user's Internet Options (auto-detection and an
+//! The proxies Windows routes a URL through, in the order the system's own
+//! clients apply them: the user's Internet Options (auto-detection and an
 //! auto-config script, run by WinHTTP for this URL; then a manual proxy and
 //! its bypass list), then the machine-wide WinHTTP proxy (`netsh winhttp`).
-//! An auto-config answer, including "connect directly", is final; a failed
-//! detection or script run falls through to the manual and machine proxies.
+//! An auto-config answer, including "connect directly", is final and keeps
+//! every entry in order; a failed detection or script run falls through to
+//! the manual and machine proxies.
 
 use std::{
+  collections::HashMap,
   ffi::c_void,
-  sync::{Mutex, PoisonError},
+  sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
   time::{Duration, Instant},
 };
 
 use windows_sys::{
   Win32::{
-    Foundation::{GetLastError, GlobalFree},
+    Foundation::{ERROR_IO_PENDING, GetLastError, GlobalFree},
     Networking::WinHttp::{
       ERROR_WINHTTP_AUTODETECTION_FAILED, ERROR_WINHTTP_LOGIN_FAILURE,
-      WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_ACCESS_TYPE_NO_PROXY,
+      ERROR_WINHTTP_TIMEOUT, WINHTTP_ACCESS_TYPE_NAMED_PROXY,
+      WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_ASYNC_RESULT,
       WINHTTP_AUTO_DETECT_TYPE_DHCP, WINHTTP_AUTO_DETECT_TYPE_DNS_A,
       WINHTTP_AUTOPROXY_AUTO_DETECT, WINHTTP_AUTOPROXY_CONFIG_URL,
-      WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_CURRENT_USER_IE_PROXY_CONFIG,
-      WINHTTP_PROXY_INFO, WinHttpCloseHandle, WinHttpGetDefaultProxyConfiguration,
-      WinHttpGetIEProxyConfigForCurrentUser, WinHttpGetProxyForUrl, WinHttpOpen,
-      WinHttpSetTimeouts,
+      WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_CALLBACK_FLAG_GETPROXYFORURL_COMPLETE,
+      WINHTTP_CALLBACK_FLAG_REQUEST_ERROR,
+      WINHTTP_CALLBACK_STATUS_GETPROXYFORURL_COMPLETE,
+      WINHTTP_CALLBACK_STATUS_REQUEST_ERROR, WINHTTP_CURRENT_USER_IE_PROXY_CONFIG,
+      WINHTTP_FLAG_ASYNC, WINHTTP_INTERNET_SCHEME_FTP, WINHTTP_INTERNET_SCHEME_HTTP,
+      WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_INTERNET_SCHEME_SOCKS, WINHTTP_PROXY_INFO,
+      WINHTTP_PROXY_RESULT, WinHttpCloseHandle, WinHttpCreateProxyResolver,
+      WinHttpFreeProxyResult, WinHttpGetDefaultProxyConfiguration,
+      WinHttpGetIEProxyConfigForCurrentUser, WinHttpGetProxyForUrlEx,
+      WinHttpGetProxyResult, WinHttpOpen, WinHttpSetStatusCallback, WinHttpSetTimeouts,
     },
   },
   core::PWSTR,
 };
 
 use crate::system_proxy::{
-  HttpProxy, SystemRoute, TargetScheme, bypassed, proxy_from_list,
+  Hop, Proxy, SystemRoute, TargetScheme, WinHttpScheme, bypassed, proxy_from_list,
+  winhttp_hop,
 };
 
 /// Each step of fetching an auto-config script (name lookup, connect, send,
 /// receive) gives up after this long.
 const AUTO_CONFIG_STEP_TIMEOUT_MS: i32 = 5_000;
+/// A whole auto-proxy lookup (detection, fetching and running the script)
+/// gives up after this long.
+const AUTO_PROXY_TIMEOUT: Duration = Duration::from_secs(10);
 /// After auto-detection finds no script on the network, later lookups skip it
 /// for this long instead of waiting for it again for every new host. Kept no
 /// longer than the lifetime callers give a route, so a network that starts
@@ -42,6 +59,15 @@ const AUTO_CONFIG_STEP_TIMEOUT_MS: i32 = 5_000;
 const AUTO_DETECT_RETRY: Duration = Duration::from_secs(60);
 
 static AUTO_DETECT_FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Lookups waiting for WinHTTP's answer, by the context number each passed;
+/// a lookup that gave up is gone, so a late answer reaches nobody.
+static WAITING_LOOKUPS: Mutex<Option<HashMap<usize, mpsc::SyncSender<LookupOutcome>>>> =
+  Mutex::new(None);
+static NEXT_LOOKUP: AtomicUsize = AtomicUsize::new(1);
+
+/// How a lookup ended: the script's entries, or a WinHTTP error code.
+type LookupOutcome = Result<Vec<Hop>, u32>;
 
 /// The user's Internet Options proxy settings.
 struct UserSettings {
@@ -53,8 +79,8 @@ struct UserSettings {
 
 /// What WinHTTP's auto-proxy lookup answered for one URL.
 enum AutoProxy {
-  Direct,
-  Proxies(String),
+  /// The script's entries, in its order.
+  Listed(Vec<Hop>),
   /// Nothing to run, or detection found no script on the network.
   NoAnswer,
   /// A script to run that could not be fetched or run.
@@ -64,16 +90,14 @@ enum AutoProxy {
 /// A failed auto-config script falls back to the manual proxy, then the
 /// machine-wide one; with neither, the route is undetermined.
 pub(crate) fn proxy_for(url: &url::Url, host: &str) -> SystemRoute {
-  let route =
-    |proxy: Option<HttpProxy>| proxy.map_or(SystemRoute::Direct, SystemRoute::Proxy);
+  let route = SystemRoute::of_proxy;
   let Some(scheme) = TargetScheme::of(url.scheme()) else {
     return SystemRoute::Direct;
   };
   let mut script_failed = false;
   if let Some(user) = user_settings() {
     match auto_proxy(url.as_str(), &user) {
-      AutoProxy::Direct => return SystemRoute::Direct,
-      AutoProxy::Proxies(list) => return route(proxy_from_list(&list, scheme)),
+      AutoProxy::Listed(hops) => return SystemRoute::of_hops(hops),
       AutoProxy::NoAnswer => {}
       AutoProxy::Failed => script_failed = true,
     }
@@ -96,7 +120,7 @@ fn listed_proxy(
   bypass: Option<&str>,
   host: &str,
   scheme: TargetScheme,
-) -> Option<HttpProxy> {
+) -> Option<Proxy> {
   if bypass.is_some_and(|bypass| bypassed(bypass, host)) {
     return None;
   }
@@ -165,23 +189,10 @@ fn auto_proxy(url: &str, user: &UserSettings) -> AutoProxy {
   // on a second try, as Microsoft recommends, never on the first.
   for auto_logon in [0, 1] {
     options.fAutoLogonIfChallenged = auto_logon;
-    let mut info = WINHTTP_PROXY_INFO::default();
-    // SAFETY: The session is open, `url` and the script URL are
-    // null-terminated UTF-16 strings that outlive the call, and both
-    // structures are live locals.
-    let found = unsafe {
-      WinHttpGetProxyForUrl(session.0, url.as_ptr(), &raw mut options, &raw mut info)
+    let error = match lookup(&session, &url, &options) {
+      Ok(hops) => return AutoProxy::Listed(hops),
+      Err(error) => error,
     };
-    if found != 0 {
-      let proxies = take_string(info.lpszProxy);
-      drop(take_string(info.lpszProxyBypass));
-      return match (info.dwAccessType, proxies) {
-        (WINHTTP_ACCESS_TYPE_NAMED_PROXY, Some(proxies)) => AutoProxy::Proxies(proxies),
-        _ => AutoProxy::Direct,
-      };
-    }
-    // SAFETY: Reads this thread's last error, set by the failed call above.
-    let error = unsafe { GetLastError() };
     // Detection alone that finds no script is an answer: there is none.
     if error == ERROR_WINHTTP_AUTODETECTION_FAILED && script_url.is_none() {
       remember_auto_detect_failed();
@@ -192,6 +203,146 @@ fn auto_proxy(url: &str, user: &UserSettings) -> AutoProxy {
     }
   }
   AutoProxy::Failed
+}
+
+/// Runs one auto-proxy lookup for `url` and returns the script's entries in
+/// order, or the WinHTTP error it failed with. WinHTTP copies `url` and
+/// `options` during the call; the answer arrives on its own thread.
+fn lookup(
+  session: &Session,
+  url: &[u16],
+  options: &WINHTTP_AUTOPROXY_OPTIONS,
+) -> Result<Vec<Hop>, u32> {
+  let mut resolver = std::ptr::null_mut();
+  // SAFETY: The session is open and asynchronous; the out-pointer is a live
+  // local the call fills.
+  let error = unsafe { WinHttpCreateProxyResolver(session.0, &raw mut resolver) };
+  if error != 0 {
+    return Err(error);
+  }
+  let resolver = Handle(resolver);
+  // SAFETY: The resolver is open; the callback is a plain function that
+  // touches only the resolver it is called for and process-wide state.
+  let previous = unsafe {
+    WinHttpSetStatusCallback(
+      resolver.0,
+      Some(lookup_finished),
+      WINHTTP_CALLBACK_FLAG_GETPROXYFORURL_COMPLETE
+        | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR,
+      0,
+    )
+  };
+  // WINHTTP_INVALID_STATUS_CALLBACK: the callback was not installed, so no
+  // answer would ever arrive.
+  if previous.is_some_and(|previous| previous as usize == usize::MAX) {
+    // SAFETY: Reads this thread's last error, set by the failed call above.
+    return Err(unsafe { GetLastError() });
+  }
+  let context = NEXT_LOOKUP.fetch_add(1, Ordering::Relaxed);
+  let (finished, outcome) = mpsc::sync_channel(1);
+  waiting_lookups(|waiting| waiting.insert(context, finished));
+  // SAFETY: The resolver is open, `url` is a null-terminated UTF-16 string
+  // and `options` a live structure whose script URL outlives the call.
+  let started =
+    unsafe { WinHttpGetProxyForUrlEx(resolver.0, url.as_ptr(), options, context) };
+  let outcome = if started == ERROR_IO_PENDING {
+    outcome
+      .recv_timeout(AUTO_PROXY_TIMEOUT)
+      .unwrap_or(Err(ERROR_WINHTTP_TIMEOUT))
+  } else {
+    Err(started)
+  };
+  waiting_lookups(|waiting| waiting.remove(&context));
+  // Closing the resolver cancels a lookup that is still running; its late
+  // answer finds nobody waiting.
+  drop(resolver);
+  outcome
+}
+
+fn waiting_lookups<T>(
+  change: impl FnOnce(&mut HashMap<usize, mpsc::SyncSender<LookupOutcome>>) -> T,
+) -> T {
+  let mut waiting = WAITING_LOOKUPS
+    .lock()
+    .unwrap_or_else(PoisonError::into_inner);
+  change(waiting.get_or_insert_with(HashMap::new))
+}
+
+/// WinHTTP's notice that a lookup finished or failed. A finished lookup's
+/// entries are read here, on the resolver it finished on, and handed with
+/// the outcome to the lookup waiting under `context`, if it still waits.
+unsafe extern "system" fn lookup_finished(
+  resolver: *mut c_void,
+  context: usize,
+  status: u32,
+  information: *mut c_void,
+  _information_length: u32,
+) {
+  let outcome = match status {
+    WINHTTP_CALLBACK_STATUS_GETPROXYFORURL_COMPLETE => proxy_result(resolver),
+    WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
+      let error = if information.is_null() {
+        ERROR_WINHTTP_TIMEOUT
+      } else {
+        // SAFETY: With a request error WinHTTP passes a WINHTTP_ASYNC_RESULT
+        // that lives for the duration of the callback.
+        unsafe { (*information.cast::<WINHTTP_ASYNC_RESULT>()).dwError }
+      };
+      Err(error)
+    }
+    _ => return,
+  };
+  if let Some(waiting) = waiting_lookups(|waiting| waiting.remove(&context)) {
+    // A lookup that gave up meanwhile no longer listens.
+    let _undelivered = waiting.try_send(outcome);
+  }
+}
+
+/// The entries of the lookup that finished on `resolver`, in order.
+fn proxy_result(resolver: *mut c_void) -> LookupOutcome {
+  let mut result = WINHTTP_PROXY_RESULT::default();
+  // SAFETY: WinHTTP reports a finished lookup on this resolver, which stays
+  // open for the callback; the out-pointer is a live local the call fills.
+  let error = unsafe { WinHttpGetProxyResult(resolver, &raw mut result) };
+  if error != 0 {
+    return Err(error);
+  }
+  let entries = if result.pEntries.is_null() {
+    &[][..]
+  } else {
+    // SAFETY: WinHTTP filled `cEntries` entries at `pEntries`, which stay
+    // valid until the result is freed below.
+    unsafe {
+      std::slice::from_raw_parts(
+        result.pEntries,
+        usize::try_from(result.cEntries).unwrap_or(0),
+      )
+    }
+  };
+  let hops = entries
+    .iter()
+    .filter_map(|entry| {
+      let scheme = match entry.ProxyScheme {
+        WINHTTP_INTERNET_SCHEME_HTTP => WinHttpScheme::Http,
+        WINHTTP_INTERNET_SCHEME_HTTPS => WinHttpScheme::Https,
+        WINHTTP_INTERNET_SCHEME_SOCKS => WinHttpScheme::Socks,
+        WINHTTP_INTERNET_SCHEME_FTP => WinHttpScheme::Ftp,
+        other => WinHttpScheme::Other(other),
+      };
+      let host = read_string(entry.pwszProxy).unwrap_or_default();
+      winhttp_hop(
+        entry.fProxy != 0,
+        entry.fBypass != 0,
+        scheme,
+        &host,
+        entry.ProxyPort,
+      )
+    })
+    .collect();
+  // SAFETY: The result was filled above and is freed once; nothing reads it
+  // after this.
+  unsafe { WinHttpFreeProxyResult(&raw mut result) };
+  Ok(hops)
 }
 
 fn auto_detect_recently_failed() -> bool {
@@ -207,7 +358,18 @@ fn remember_auto_detect_failed() {
     .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
 }
 
-/// A WinHTTP session that only runs auto-proxy lookups; closed on drop.
+/// A WinHTTP handle, closed on drop.
+struct Handle(*mut c_void);
+
+impl Drop for Handle {
+  fn drop(&mut self) {
+    // SAFETY: The handle is open and closed only here.
+    unsafe { WinHttpCloseHandle(self.0) };
+  }
+}
+
+/// An asynchronous WinHTTP session that only runs auto-proxy lookups;
+/// closed on drop.
 struct Session(*mut c_void);
 
 impl Session {
@@ -221,7 +383,7 @@ impl Session {
         WINHTTP_ACCESS_TYPE_NO_PROXY,
         std::ptr::null(),
         std::ptr::null(),
-        0,
+        WINHTTP_FLAG_ASYNC,
       )
     };
     if handle.is_null() {
@@ -246,6 +408,18 @@ impl Drop for Session {
 /// A string WinHTTP allocated for the caller, freed after it is copied.
 /// `None` for a null or blank string.
 fn take_string(value: PWSTR) -> Option<String> {
+  let text = read_string(value);
+  if !value.is_null() {
+    // SAFETY: WinHTTP allocated the string with GlobalAlloc for the caller to
+    // free once; nothing reads it after this.
+    unsafe { GlobalFree(value.cast()) };
+  }
+  text
+}
+
+/// A null-terminated string WinHTTP owns, copied. `None` for a null or
+/// blank string.
+fn read_string(value: PWSTR) -> Option<String> {
   if value.is_null() {
     return None;
   }
@@ -258,9 +432,6 @@ fn take_string(value: PWSTR) -> Option<String> {
   // SAFETY: The `length` units before the terminator were just read.
   let text =
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(value, length) });
-  // SAFETY: WinHTTP allocated the string with GlobalAlloc for the caller to
-  // free once; nothing reads it after this.
-  unsafe { GlobalFree(value.cast()) };
   Some(text).filter(|text| !text.trim().is_empty())
 }
 

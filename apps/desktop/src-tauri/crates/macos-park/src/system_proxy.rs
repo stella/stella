@@ -1,36 +1,119 @@
-//! The proxy the operating system routes a URL through: on macOS the network
-//! settings and the auto-config script they name, on Windows the Internet
-//! Options settings (auto-detection, an auto-config script, a manual proxy)
-//! and then the machine-wide WinHTTP proxy. Only HTTP proxies are returned;
-//! a SOCKS or FTP entry is skipped as if the system had not listed it.
+//! The proxies the operating system routes a URL through, in the order it
+//! lists them: on macOS the network settings, automatic proxy discovery and
+//! the auto-config script they name; on Windows the Internet Options
+//! settings (auto-detection, an auto-config script, a manual proxy) and then
+//! the machine-wide WinHTTP proxy.
+//!
+//! HTTP proxies (HTTPS destinations tunnelled with `CONNECT`), proxies
+//! reached over TLS and SOCKS 4 and 5 proxies are routes the desktop takes.
+//! FTP proxies and proxy types this code does not know are listed as
+//! [`UnsupportedProxy`] so the caller can say so; proxy credentials the system
+//! stores are not read, so a proxy that asks for them refuses the connection.
 
-/// A proxy spoken to over plain HTTP, which tunnels HTTPS with `CONNECT`.
+/// The protocol the desktop speaks to a proxy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProxyProtocol {
+  /// Plain HTTP; an HTTPS destination is tunnelled with `CONNECT`.
+  Http,
+  /// HTTP over TLS to the proxy itself.
+  Https,
+  /// SOCKS 4: the destination's address is looked up on this machine.
+  Socks4,
+  /// SOCKS 5: the proxy looks up the destination's name.
+  Socks5,
+}
+
+impl ProxyProtocol {
+  /// The port a proxy of this protocol listens on when none is named.
+  const fn default_port(self) -> u16 {
+    match self {
+      Self::Http => 80,
+      Self::Https => 443,
+      Self::Socks4 | Self::Socks5 => 1080,
+    }
+  }
+
+  /// The scheme an HTTP client names this protocol with in a proxy URL.
+  const fn url_scheme(self) -> &'static str {
+    match self {
+      Self::Http => "http",
+      Self::Https => "https",
+      Self::Socks4 => "socks4",
+      // The proxy resolves the name, as the system's own SOCKS 5 client does.
+      Self::Socks5 => "socks5h",
+    }
+  }
+}
+
+/// A proxy the desktop can connect through.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct HttpProxy {
+pub struct Proxy {
+  pub protocol: ProxyProtocol,
   pub host: String,
   pub port: u16,
 }
 
-impl HttpProxy {
+impl Proxy {
   /// The proxy as a URL an HTTP client connects to.
   pub fn url(&self) -> String {
-    let Self { host, port } = self;
+    let Self {
+      protocol,
+      host,
+      port,
+    } = self;
+    let scheme = protocol.url_scheme();
     if host.contains(':') {
-      format!("http://[{host}]:{port}")
+      format!("{scheme}://[{host}]:{port}")
     } else {
-      format!("http://{host}:{port}")
+      format!("{scheme}://{host}:{port}")
     }
   }
+}
+
+/// A proxy the system names that the desktop cannot connect through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnsupportedProxy {
+  /// An FTP proxy, which carries only `ftp://` URLs.
+  Ftp,
+  /// A proxy type this code does not know, as the system names it.
+  Other(String),
+}
+
+/// One entry of the list the system routes a destination through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hop {
+  /// Connect without a proxy.
+  Direct,
+  Proxy(Proxy),
+  Unsupported(UnsupportedProxy),
 }
 
 /// How the system routes a destination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SystemRoute {
   Direct,
-  Proxy(HttpProxy),
+  /// The entries to try in order: each proxy, and a direct connection only
+  /// where the list names one. A list that starts with a proxy.
+  Listed(Vec<Hop>),
   /// The system names an auto-config script that failed or ran out of time
   /// and nothing else answers: the route is not known.
   Undetermined,
+}
+
+impl SystemRoute {
+  /// The route a list gives: direct when it is empty or starts with a direct
+  /// connection.
+  pub(crate) fn of_hops(hops: Vec<Hop>) -> Self {
+    match hops.first() {
+      None | Some(Hop::Direct) => Self::Direct,
+      Some(Hop::Proxy(_) | Hop::Unsupported(_)) => Self::Listed(hops),
+    }
+  }
+
+  /// One proxy, or a direct connection.
+  pub(crate) fn of_proxy(proxy: Option<Proxy>) -> Self {
+    proxy.map_or(Self::Direct, |proxy| Self::Listed(vec![Hop::Proxy(proxy)]))
+  }
 }
 
 /// The scheme of a destination, which picks the proxy where the system names
@@ -58,9 +141,10 @@ impl TargetScheme {
   }
 }
 
-/// How the system routes `url`. Resolution can block for as long as fetching and running an auto-config
-/// script takes, bounded by a timeout; callers cache the answer per host and
-/// reach this machine directly without asking.
+/// How the system routes `url`. Resolution can block for as long as
+/// discovering, fetching and running an auto-config script takes, bounded by
+/// a timeout; callers cache the answer per host and reach this machine
+/// directly without asking.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn system_proxy_for(url: &url::Url) -> SystemRoute {
   // Only HTTP and HTTPS destinations with a host are routed.
@@ -78,41 +162,44 @@ pub fn system_proxy_for(url: &url::Url) -> SystemRoute {
   }
 }
 
-/// The proxy a WinHTTP proxy list names for `scheme`. The list holds entries
-/// separated by semicolons or whitespace, each either `host[:port]` for every
-/// scheme or `scheme=host[:port]` for one; a scheme's own entry wins over a
-/// shared one, and among equals the first wins.
-pub(crate) fn proxy_from_list(list: &str, scheme: TargetScheme) -> Option<HttpProxy> {
+/// The proxy a WinHTTP or Internet Options proxy list names for `scheme`.
+/// The list holds entries separated by semicolons or whitespace, each either
+/// `host[:port]` for every scheme or `scheme=host[:port]` for one. A
+/// scheme's own entry wins over a shared one, which wins over a `socks=`
+/// entry (SOCKS 4 unless it says `socks5://`); among equals the first wins.
+pub(crate) fn proxy_from_list(list: &str, scheme: TargetScheme) -> Option<Proxy> {
   let mut shared = None;
+  let mut socks = None;
   for entry in list
     .split(|character: char| character == ';' || character.is_whitespace())
     .filter(|entry| !entry.is_empty())
   {
     match entry.split_once('=') {
       Some((name, server)) => {
-        if name.eq_ignore_ascii_case(scheme.name())
-          && let Some(proxy) = parse_server(server)
-        {
-          return Some(proxy);
+        if name.eq_ignore_ascii_case(scheme.name()) {
+          if let Some(proxy) = parse_server(server, ProxyProtocol::Http) {
+            return Some(proxy);
+          }
+        } else if name.eq_ignore_ascii_case("socks") && socks.is_none() {
+          socks = parse_server(server, ProxyProtocol::Socks4);
         }
       }
       None => {
         if shared.is_none() {
-          shared = parse_server(entry);
+          shared = parse_server(entry, ProxyProtocol::Http);
         }
       }
     }
   }
-  shared
+  shared.or(socks)
 }
 
-/// One `[http://]host[:port]` server; port 80 when none is given. A server
-/// with another scheme (`socks://`, `https://`) is not an HTTP proxy.
-fn parse_server(server: &str) -> Option<HttpProxy> {
-  let server = match server.split_once("://") {
-    Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => rest,
-    Some(_) => return None,
-    None => server,
+/// One `[scheme://]host[:port]` server, speaking `protocol` unless its
+/// scheme names another; the protocol's usual port when none is given.
+fn parse_server(server: &str, protocol: ProxyProtocol) -> Option<Proxy> {
+  let (protocol, server) = match server.split_once("://") {
+    Some((scheme, rest)) => (protocol_named(scheme)?, rest),
+    None => (protocol, server),
   };
   let server = server.trim_end_matches('/');
   let (host, port) = if let Some(bracketed) = server.strip_prefix('[') {
@@ -129,16 +216,80 @@ fn parse_server(server: &str) -> Option<HttpProxy> {
   };
   let port = match port {
     Some(port) => port.parse::<u16>().ok().filter(|port| *port != 0)?,
-    None => 80,
+    None => protocol.default_port(),
   };
+  proxy_at(protocol, host, port)
+}
+
+fn protocol_named(scheme: &str) -> Option<ProxyProtocol> {
+  [
+    ("http", ProxyProtocol::Http),
+    ("https", ProxyProtocol::Https),
+    ("socks", ProxyProtocol::Socks4),
+    ("socks4", ProxyProtocol::Socks4),
+    ("socks5", ProxyProtocol::Socks5),
+  ]
+  .into_iter()
+  .find_map(|(name, protocol)| scheme.eq_ignore_ascii_case(name).then_some(protocol))
+}
+
+/// A proxy at `host` and `port`, when the host is a plausible name or
+/// address and the port is not zero.
+pub(crate) fn proxy_at(
+  protocol: ProxyProtocol,
+  host: &str,
+  port: u16,
+) -> Option<Proxy> {
   let valid = !host.is_empty()
+    && port != 0
     && host.chars().all(|character| {
       character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_' | ':')
     });
-  valid.then(|| HttpProxy {
+  valid.then(|| Proxy {
+    protocol,
     host: host.to_owned(),
     port,
   })
+}
+
+/// The protocol WinHTTP names a proxy of an auto-proxy answer with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WinHttpScheme {
+  Http,
+  Https,
+  Socks,
+  Ftp,
+  Other(i32),
+}
+
+/// One entry of a WinHTTP auto-proxy answer as the desktop takes it; `None`
+/// for an entry that names neither a direct connection nor a server.
+pub(crate) fn winhttp_hop(
+  proxy: bool,
+  bypass: bool,
+  scheme: WinHttpScheme,
+  host: &str,
+  port: u16,
+) -> Option<Hop> {
+  if bypass {
+    return Some(Hop::Direct);
+  }
+  if !proxy {
+    return None;
+  }
+  let protocol = match scheme {
+    WinHttpScheme::Http => ProxyProtocol::Http,
+    WinHttpScheme::Https => ProxyProtocol::Https,
+    // An auto-config `SOCKS` entry is version 4, as WinINet reads it.
+    WinHttpScheme::Socks => ProxyProtocol::Socks4,
+    WinHttpScheme::Ftp => return Some(Hop::Unsupported(UnsupportedProxy::Ftp)),
+    WinHttpScheme::Other(scheme) => {
+      return Some(Hop::Unsupported(UnsupportedProxy::Other(format!(
+        "WinHTTP scheme {scheme}"
+      ))));
+    }
+  };
+  proxy_at(protocol, host, port).map(Hop::Proxy)
 }
 
 /// Whether a WinHTTP bypass list sends `host` directly. Entries are separated
@@ -189,11 +340,16 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
 mod tests {
   use super::*;
 
-  fn proxy(host: &str, port: u16) -> Option<HttpProxy> {
-    Some(HttpProxy {
+  fn proxy(protocol: ProxyProtocol, host: &str, port: u16) -> Option<Proxy> {
+    Some(Proxy {
+      protocol,
       host: host.to_owned(),
       port,
     })
+  }
+
+  fn http(host: &str, port: u16) -> Option<Proxy> {
+    proxy(ProxyProtocol::Http, host, port)
   }
 
   #[test]
@@ -201,12 +357,12 @@ mod tests {
     for scheme in [TargetScheme::Http, TargetScheme::Https] {
       assert_eq!(
         proxy_from_list("proxy.corp.test:3128", scheme),
-        proxy("proxy.corp.test", 3128)
+        http("proxy.corp.test", 3128)
       );
     }
     assert_eq!(
       proxy_from_list("http://proxy.corp.test/", TargetScheme::Https),
-      proxy("proxy.corp.test", 80)
+      http("proxy.corp.test", 80)
     );
   }
 
@@ -215,34 +371,59 @@ mod tests {
     let list = "fallback.test:8000;https=secure.test:8443 http=plain.test:8080";
     assert_eq!(
       proxy_from_list(list, TargetScheme::Https),
-      proxy("secure.test", 8443)
+      http("secure.test", 8443)
     );
     assert_eq!(
       proxy_from_list(list, TargetScheme::Http),
-      proxy("plain.test", 8080)
+      http("plain.test", 8080)
     );
     assert_eq!(
-      proxy_from_list("ftp=ftp.test:21;socks=socks.test:1080", TargetScheme::Https),
+      proxy_from_list("ftp=ftp.test:21", TargetScheme::Https),
       None
     );
   }
 
   #[test]
-  fn an_auto_config_answer_takes_its_first_proxy() {
+  fn a_socks_entry_serves_schemes_without_their_own() {
+    let list = "ftp=ftp.test:21;socks=socks.test";
     assert_eq!(
-      proxy_from_list("first.test:8080; second.test:8080", TargetScheme::Https),
-      proxy("first.test", 8080)
+      proxy_from_list(list, TargetScheme::Https),
+      proxy(ProxyProtocol::Socks4, "socks.test", 1080)
+    );
+    assert_eq!(
+      proxy_from_list("socks=socks5://socks.test:9050", TargetScheme::Http),
+      proxy(ProxyProtocol::Socks5, "socks.test", 9050)
+    );
+    // The scheme's own entry and a shared one both win over it.
+    assert_eq!(
+      proxy_from_list(
+        "socks=socks.test:1080;https=secure.test:8443",
+        TargetScheme::Https
+      ),
+      http("secure.test", 8443)
+    );
+    assert_eq!(
+      proxy_from_list(
+        "socks=socks.test:1080 shared.test:3128",
+        TargetScheme::Https
+      ),
+      http("shared.test", 3128)
     );
   }
 
   #[test]
-  fn servers_that_are_not_http_proxies_are_skipped() {
+  fn a_server_scheme_picks_the_protocol_and_its_port() {
     assert_eq!(
-      proxy_from_list(
-        "socks5://socks.test:1080;http.test:8080",
-        TargetScheme::Https
-      ),
-      proxy("http.test", 8080)
+      proxy_from_list("socks5://socks.test;http.test:8080", TargetScheme::Https),
+      proxy(ProxyProtocol::Socks5, "socks.test", 1080)
+    );
+    assert_eq!(
+      proxy_from_list("https://tls.test", TargetScheme::Https),
+      proxy(ProxyProtocol::Https, "tls.test", 443)
+    );
+    assert_eq!(
+      proxy_from_list("gopher://old.test:70;http.test:8080", TargetScheme::Https),
+      http("http.test", 8080)
     );
     for list in ["", "  ;; ", "host.test:0", "host.test:http", "a/b:8080"] {
       assert_eq!(proxy_from_list(list, TargetScheme::Https), None, "{list}");
@@ -250,13 +431,74 @@ mod tests {
   }
 
   #[test]
-  fn bracketed_ipv6_proxies_keep_their_brackets_in_the_url() {
+  fn proxy_urls_name_the_protocol_and_bracket_ipv6_hosts() {
     let parsed = proxy_from_list("[fd00::1]:3128", TargetScheme::Https);
-    assert_eq!(parsed, proxy("fd00::1", 3128));
+    assert_eq!(parsed, http("fd00::1", 3128));
     assert_eq!(parsed.unwrap().url(), "http://[fd00::1]:3128");
+    for (protocol, url) in [
+      (ProxyProtocol::Http, "http://proxy.test:8080"),
+      (ProxyProtocol::Https, "https://proxy.test:8080"),
+      (ProxyProtocol::Socks4, "socks4://proxy.test:8080"),
+      (ProxyProtocol::Socks5, "socks5h://proxy.test:8080"),
+    ] {
+      assert_eq!(proxy(protocol, "proxy.test", 8080).unwrap().url(), url);
+    }
+  }
+
+  #[test]
+  fn auto_proxy_entries_keep_their_kind() {
+    let entry =
+      |proxy, bypass, scheme, host| winhttp_hop(proxy, bypass, scheme, host, 8080);
     assert_eq!(
-      proxy("proxy.test", 8080).unwrap().url(),
-      "http://proxy.test:8080"
+      entry(true, false, WinHttpScheme::Http, "first.test"),
+      http("first.test", 8080).map(Hop::Proxy)
+    );
+    assert_eq!(
+      entry(true, false, WinHttpScheme::Https, "tls.test"),
+      proxy(ProxyProtocol::Https, "tls.test", 8080).map(Hop::Proxy)
+    );
+    assert_eq!(
+      entry(true, false, WinHttpScheme::Socks, "socks.test"),
+      proxy(ProxyProtocol::Socks4, "socks.test", 8080).map(Hop::Proxy)
+    );
+    assert_eq!(
+      entry(false, true, WinHttpScheme::Http, ""),
+      Some(Hop::Direct)
+    );
+    assert_eq!(
+      entry(true, false, WinHttpScheme::Ftp, "ftp.test"),
+      Some(Hop::Unsupported(UnsupportedProxy::Ftp))
+    );
+    assert_eq!(
+      entry(true, false, WinHttpScheme::Other(9), "odd.test"),
+      Some(Hop::Unsupported(UnsupportedProxy::Other(
+        "WinHTTP scheme 9".to_owned()
+      )))
+    );
+    assert_eq!(entry(false, false, WinHttpScheme::Http, "none.test"), None);
+    assert_eq!(entry(true, false, WinHttpScheme::Http, ""), None);
+    assert_eq!(
+      winhttp_hop(true, false, WinHttpScheme::Http, "zero.test", 0),
+      None
+    );
+  }
+
+  #[test]
+  fn a_list_that_starts_direct_is_direct() {
+    let first = Hop::Proxy(http("first.test", 8080).unwrap());
+    assert_eq!(SystemRoute::of_hops(Vec::new()), SystemRoute::Direct);
+    assert_eq!(
+      SystemRoute::of_hops(vec![Hop::Direct, first.clone()]),
+      SystemRoute::Direct
+    );
+    assert_eq!(
+      SystemRoute::of_hops(vec![first.clone(), Hop::Direct]),
+      SystemRoute::Listed(vec![first.clone(), Hop::Direct])
+    );
+    assert_eq!(SystemRoute::of_proxy(None), SystemRoute::Direct);
+    assert_eq!(
+      SystemRoute::of_proxy(http("first.test", 8080)),
+      SystemRoute::Listed(vec![first])
     );
   }
 
