@@ -2017,10 +2017,18 @@ export const createChatRuntime = ({
       return Result.ok();
     }
     return await withBody(options, async () => {
-      if (interrupt?.kind === "generic") {
+      if (interrupt?.kind === "server-tool-approval") {
         // Stella's server tool catalog is dynamic, so the browser has no
-        // runtime tool definitions with which to specialize the binding.
-        // TanStack therefore exposes the native descriptor as a generic
+        // runtime tool definitions. TanStack binds a payloadless approval of
+        // such a tool as a server tool approval; the server checks the
+        // decision against its own tool definition.
+        await resolveNativeInterrupt(() => {
+          interrupt.resolveInterrupt(response.approved);
+        });
+        return Result.ok();
+      }
+      if (interrupt?.kind === "generic") {
+        // A server tool whose approval asks for a payload stays a generic
         // bound interrupt; its response schema is the strict authority.
         await resolveNativeInterrupt(() => {
           interrupt.resolveInterrupt({ approved: response.approved });
