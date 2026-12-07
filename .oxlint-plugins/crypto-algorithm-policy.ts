@@ -62,10 +62,15 @@
 // Scoped to touched lines while the rollout lasts
 // (scripts/guard-rollouts/crypto-algorithm-policy.json).
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import {
+  eslintCompatPlugin,
+  type ESTree,
+  type Variable,
+} from "@oxlint/plugins";
 import { panic, Result } from "better-result";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
+import { parseSync } from "oxc-parser";
 
 import {
   CRYPTO_ALGORITHM_OWNERS,
@@ -378,9 +383,12 @@ const enumConstant = (context: ScopeContext, node: AstNode): AstNode | null => {
 
 const moduleTexts = new Map<string, string | null>();
 
-// The text of the module a relative specifier names, trying the extensions
+// The module a relative specifier names and its text, trying the extensions
 // TypeScript resolves.
-const relativeModuleText = (from: string, source: string): string | null => {
+const relativeModule = (
+  from: string,
+  source: string,
+): { file: string; text: string } | null => {
   const base = nodePath.resolve(nodePath.dirname(from), source);
   const stem = base.replace(/\.[cm]?jsx?$/u, "");
   for (const candidate of [
@@ -397,10 +405,60 @@ const relativeModuleText = (from: string, source: string): string | null => {
     }
     const text = moduleTexts.get(candidate);
     if (typeof text === "string") {
-      return text;
+      return { file: candidate, text };
     }
   }
   return null;
+};
+
+const moduleConstants = new Map<string, ReadonlyMap<string, string> | null>();
+
+// The `export const NAME = "literal"` declarations of a module, read from its
+// parsed source (a comment or a string that spells one is not one); null when
+// the module does not parse.
+const exportedStringConstants = ({
+  file,
+  text,
+}: {
+  file: string;
+  text: string;
+}): ReadonlyMap<string, string> | null => {
+  const cached = moduleConstants.get(file);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const { program, errors } = parseSync(file, text, {
+    sourceType: "module",
+    range: true,
+  });
+  let constants: Map<string, string> | null = null;
+  if (errors.length === 0) {
+    constants = new Map();
+    for (const statement of program.body) {
+      const declaration =
+        statement.type === "ExportNamedDeclaration"
+          ? statement.declaration
+          : null;
+      if (
+        declaration?.type !== "VariableDeclaration" ||
+        declaration.kind !== "const"
+      ) {
+        continue;
+      }
+      for (const declarator of declaration.declarations) {
+        const init = unwrapExpression(declarator.init);
+        if (
+          declarator.id.type === "Identifier" &&
+          init?.type === "Literal" &&
+          typeof init.value === "string"
+        ) {
+          constants.set(declarator.id.name, init.value);
+        }
+      }
+    }
+  }
+  moduleConstants.set(file, constants);
+  return constants;
 };
 
 // `import { HASH } from "./constants"` where the module declares
@@ -427,16 +485,12 @@ const importedConstant = (
   if (imported === null || source === null || !source.startsWith(".")) {
     return null;
   }
-  const text = relativeModuleText(filenameForContext(context), source);
-  const name = imported.replaceAll("$", () => String.raw`\$`);
-  const match =
-    text === null
-      ? null
-      : new RegExp(
-          String.raw`export\s+const\s+${name}\s*(?::[^=]+)?=\s*(["'])([^"'\\\n]*)\1\s*(?:as\s+const\s*)?;`,
-          "u",
-        ).exec(text);
-  return match?.[2] === undefined ? null : derivedLiteral(reference, match[2]);
+  const module = relativeModule(filenameForContext(context), source);
+  const value =
+    module === null
+      ? undefined
+      : exportedStringConstants(module)?.get(imported);
+  return value === undefined ? null : derivedLiteral(reference, value);
 };
 
 // `undefined` the global, never a local of that name.
@@ -447,6 +501,55 @@ const isGlobalUndefined = (context: ScopeContext, node: AstNode) => {
   const variable = resolveVariable(context, node);
   return variable === null || variable.defs.length === 0;
 };
+
+// Whether a reference writes into the object it names: `x.a = v`, `x.a.b++`,
+// `delete x.a` or `Object.assign(x, ...)`.
+const writesInto = (identifier: unknown): boolean => {
+  if (!isAstNode(identifier)) {
+    return false;
+  }
+  let target: AstNode = identifier;
+  let parent: unknown = identifier.parent;
+  while (
+    isAstNode(parent) &&
+    parent.type === "MemberExpression" &&
+    parent.object === target
+  ) {
+    target = parent;
+    parent = parent.parent;
+  }
+  if (!isAstNode(parent)) {
+    return false;
+  }
+  if (target === identifier) {
+    return (
+      parent.type === "CallExpression" &&
+      Array.isArray(parent.arguments) &&
+      parent.arguments.at(0) === identifier &&
+      isAstNode(parent.callee) &&
+      parent.callee.type === "MemberExpression" &&
+      isIdentifier(parent.callee.object, "Object") &&
+      memberPropertyName(parent.callee) === "assign"
+    );
+  }
+  switch (parent.type) {
+    case "AssignmentExpression":
+      return parent.left === target;
+    case "UpdateExpression":
+      return parent.argument === target;
+    case "UnaryExpression":
+      return parent.operator === "delete" && parent.argument === target;
+    default:
+      return false;
+  }
+};
+
+// An object or array literal is read as declared only while nothing writes
+// into it.
+const isWrittenLiteral = (variable: Variable, initializer: AstNode) =>
+  (initializer.type === "ObjectExpression" ||
+    initializer.type === "ArrayExpression") &&
+  variable.references.some((reference) => writesInto(reference.identifier));
 
 // `path` holds the nodes on the way to this one, never a sibling branch's, so
 // `flag ? ALGORITHM : ALGORITHM` resolves on both sides while a cycle stops.
@@ -482,7 +585,9 @@ const resolve = (
     const variable = resolveVariable(context, node);
     const initializer = variable === null ? null : stableInitializer(variable);
     if (initializer !== null) {
-      return resolve(context, initializer, seen);
+      return variable !== null && isWrittenLiteral(variable, initializer)
+        ? UNKNOWN
+        : resolve(context, initializer, seen);
     }
     const constant =
       variable?.defs.length === 1
@@ -502,19 +607,20 @@ const resolve = (
     const objects = resolve(context, node.object, seen);
     return mergeResolutions([
       { nodes: [], complete: objects.complete },
-      ...objects.nodes.map((object) => {
-        const read = readProperty(context, object, key, seen);
-        return read.absent ? UNKNOWN : read;
-      }),
+      ...objects.nodes.map((object) =>
+        presentValues(readProperty(context, object, key, seen)),
+      ),
     ]);
   }
   return { nodes: [node], complete: true };
 };
 
 // The values `key` takes on an object literal, read through every spread the
-// rule can resolve; `absent` when no candidate defines it. An unresolved
-// spread or computed key leaves the read incomplete.
-type PropertyRead = Resolution & { absent: boolean };
+// rule can resolve; `absent` when no candidate defines it, `possiblyAbsent`
+// when a spread branch or the object itself may leave it undefined. An
+// unresolved spread or computed key leaves the read incomplete, and so does an
+// object reached again through its own spread.
+type PropertyRead = Resolution & { absent: boolean; possiblyAbsent: boolean };
 
 const readProperty = (
   context: CryptoContext,
@@ -522,17 +628,25 @@ const readProperty = (
   key: string,
   path: ReadonlySet<unknown> = new Set(),
 ): PropertyRead => {
-  if (object.type !== "ObjectExpression" || !Array.isArray(object.properties)) {
-    return { ...UNKNOWN, absent: false };
+  if (
+    object.type !== "ObjectExpression" ||
+    !Array.isArray(object.properties) ||
+    path.has(object)
+  ) {
+    return { ...UNKNOWN, absent: false, possiblyAbsent: false };
   }
+  const inside = new Set(path).add(object);
   const found: Resolution[] = [];
   let complete = true;
-  const finish = (): PropertyRead =>
+  const finish = (exhausted: boolean): PropertyRead =>
     found.length === 0 && complete
-      ? { nodes: [], complete: true, absent: true }
+      ? { nodes: [], complete: true, absent: true, possiblyAbsent: true }
       : {
           ...mergeResolutions([...found, { nodes: [], complete }]),
           absent: false,
+          // Only when every contribution is known; an unresolved one leaves
+          // the read incomplete instead.
+          possiblyAbsent: exhausted && complete,
         };
   for (const property of object.properties.toReversed()) {
     if (!isAstNode(property)) {
@@ -540,20 +654,20 @@ const readProperty = (
       continue;
     }
     if (property.type === "SpreadElement") {
-      const spread = resolve(context, property.argument, path);
+      const spread = resolve(context, property.argument, inside);
       complete &&= spread.complete;
       let defined = spread.complete && spread.nodes.length > 0;
       for (const source of spread.nodes) {
-        const inner = readProperty(context, source, key, path);
+        const inner = readProperty(context, source, key, inside);
         if (inner.absent) {
           defined = false;
           continue;
         }
         found.push(inner);
-        defined &&= inner.complete;
+        defined &&= inner.complete && !inner.possiblyAbsent;
       }
       if (defined) {
-        return finish();
+        return finish(false);
       }
       continue;
     }
@@ -566,11 +680,20 @@ const readProperty = (
       continue;
     }
     if (name === key) {
-      found.push(resolve(context, property.value, path));
-      return finish();
+      found.push(resolve(context, property.value, inside));
+      return finish(false);
     }
   }
-  return finish();
+  return finish(true);
+};
+
+// The values a read finds; an absent key is unknown, and one that may be
+// absent leaves them incomplete.
+const presentValues = (read: PropertyRead): Resolution => {
+  if (read.absent) {
+    return UNKNOWN;
+  }
+  return read.possiblyAbsent ? { nodes: read.nodes, complete: false } : read;
 };
 
 // The values of `key` on an object; an absent key is unknown.
@@ -578,10 +701,7 @@ const propertyValues = (
   context: CryptoContext,
   object: AstNode,
   key: string,
-): Resolution => {
-  const read = readProperty(context, object, key);
-  return read.absent ? UNKNOWN : read;
-};
+): Resolution => presentValues(readProperty(context, object, key));
 
 // Every expression a value can evaluate to, or null when one is unknown.
 const candidates = (
@@ -718,15 +838,28 @@ const algorithmNamesFrom = (
 const algorithmNamesOf = (context: CryptoContext, value: unknown) =>
   algorithmNamesFrom(context, resolve(context, value));
 
-const staticNumber = (resolution: Resolution): number | null => {
-  const node = resolution.complete ? resolution.nodes.at(0) : undefined;
-  return resolution.nodes.length === 1 &&
-    isAstNode(node) &&
-    node.type === "Literal" &&
-    typeof node.value === "number"
-    ? node.value
-    : null;
+// The numbers a resolution can be; incomplete when a candidate is not a
+// numeric literal.
+const staticNumbers = ({
+  nodes,
+  complete,
+}: Resolution): { values: number[]; complete: boolean } => {
+  const values: number[] = [];
+  let known = complete;
+  for (const node of nodes) {
+    if (node.type === "Literal" && typeof node.value === "number") {
+      values.push(node.value);
+    } else {
+      known = false;
+    }
+  }
+  return { values, complete: known };
 };
+
+// The smallest known candidate, so a short branch is never hidden by a long
+// one.
+const smallest = (values: readonly number[]): number | null =>
+  values.length === 0 ? null : Math.min(...values);
 
 const isTrueLiteral = (node: AstNode) =>
   node.type === "Literal" && node.value === true;
@@ -1128,31 +1261,27 @@ const builderCalls = (context: CryptoContext, node: AstNode): HeaderCalls => {
   return calls;
 };
 
-// The protected headers a JOSE builder sets, or null when one is unknown or a
-// signature has none.
+// The protected headers a JOSE builder sets that the rule can see, and
+// whether they are all of them (not when one is unknown or a signature has
+// none).
 const protectedHeaders = (
   context: CryptoContext,
   name: string,
   node: AstNode,
-): AstNode[] | null => {
+): { headers: AstNode[]; complete: boolean } => {
   const { headers: calls, signatures } = builderCalls(context, node);
-  if (
-    calls.length === 0 ||
-    (name === "GeneralSign" && signatures > calls.length)
-  ) {
-    return null;
-  }
+  let complete =
+    calls.length > 0 && !(name === "GeneralSign" && signatures > calls.length);
   const headers: AstNode[] = [];
   for (const call of calls) {
-    const header = Array.isArray(call.arguments)
-      ? candidates(context, call.arguments.at(0))
-      : null;
-    if (header === null) {
-      return null;
-    }
-    headers.push(...header);
+    const header = resolve(
+      context,
+      Array.isArray(call.arguments) ? call.arguments.at(0) : undefined,
+    );
+    headers.push(...header.nodes);
+    complete &&= header.complete;
   }
-  return headers;
+  return { headers, complete };
 };
 
 const propertyStrings = (
@@ -1222,17 +1351,14 @@ const joseAlgorithms = (
     name.endsWith("Sign") ||
     name.endsWith("Encrypt")
   ) {
-    const headers = protectedHeaders(context, name, node);
-    if (headers === null) {
-      return { algorithms: null, encryption: [] };
-    }
+    const { headers, complete } = protectedHeaders(context, name, node);
     const alg = propertyStrings(context, headers, "alg");
     const enc = propertyStrings(context, headers, "enc");
     const missing = headers.some(
-      (header) => readProperty(context, header, "alg").absent,
+      (header) => readProperty(context, header, "alg").possiblyAbsent,
     );
     return {
-      algorithms: alg.complete && !missing ? alg.values : null,
+      algorithms: complete && alg.complete && !missing ? alg.values : null,
       encryption: [...alg.values, ...enc.values],
     };
   }
@@ -1406,8 +1532,11 @@ type Checker = {
   context: CryptoContext;
   record: (finding: Finding) => void;
   importsPkijs: () => boolean;
-  // Algorithm objects whose `hash` member one check already read.
+  // Algorithm objects whose `hash` member one check already read in full.
   hashChecked: WeakSet<AstNode>;
+  // Algorithm objects whose `hash` member was checked for weak names only;
+  // the call that receives one still checks the rest.
+  hashWeakChecked: WeakSet<AstNode>;
 };
 
 const isOwnedFinding = (finding: Finding): finding is OwnedFinding =>
@@ -1559,10 +1688,10 @@ const checkNodeSecretKey = ({ checker, node, method, args }: CallCheck) => {
       continue;
     }
     for (const option of options.nodes) {
-      const bits = staticNumber(propertyValues(context, option, "length"));
-      if (bits === null) {
-        known = false;
-      } else if (bits < MINIMUM_SECRET_KEY_BITS) {
+      const lengths = staticNumbers(propertyValues(context, option, "length"));
+      known &&= lengths.complete && lengths.values.length > 0;
+      const bits = smallest(lengths.values);
+      if (bits !== null && bits < MINIMUM_SECRET_KEY_BITS) {
         record({
           type: "weak-key-size",
           node,
@@ -1623,8 +1752,10 @@ const checkOaepHash = ({ checker, node, method, args }: CallCheck) => {
       continue;
     }
     const read = readProperty(context, key, "oaepHash");
-    if (read.absent) {
+    if (read.possiblyAbsent) {
       names.push("sha1");
+    }
+    if (read.absent) {
       continue;
     }
     const strings = stringsFrom(context, read);
@@ -1706,17 +1837,28 @@ const checkCipherAlgorithm = (
       continue;
     }
     const names = stringsFrom(context, propertyValues(context, object, "name"));
-    const bits = staticNumber(propertyValues(context, object, "length"));
-    if (
-      names.values.some((item) => normalize(item).startsWith("aes")) &&
-      bits !== null &&
-      bits < MINIMUM_SECRET_KEY_BITS
-    ) {
-      record({
-        type: "weak-key-size",
-        node,
-        detail: secretKeyDetail("aes", bits),
-      });
+    const bits = smallest(
+      staticNumbers(propertyValues(context, object, "length")).values,
+    );
+    if (bits === null || bits >= MINIMUM_SECRET_KEY_BITS) {
+      continue;
+    }
+    for (const family of new Set(
+      names.values.map((item) => {
+        const normalized = normalize(item);
+        if (normalized.startsWith("aes")) {
+          return "aes";
+        }
+        return normalized === "hmac" ? "hmac" : null;
+      }),
+    )) {
+      if (family !== null) {
+        record({
+          type: "weak-key-size",
+          node,
+          detail: secretKeyDetail(family, bits),
+        });
+      }
     }
   }
 };
@@ -1745,11 +1887,18 @@ const checkAlgorithmHash = (
           getPropertyName(candidate.key) === "hash",
       )
     : undefined;
+  const names = algorithmNamesFrom(checker.context, hash);
   checkDigestNames({
     checker,
     node: isAstNode(property) ? property : node,
     api: "WebCrypto hash",
-    names: algorithmNamesFrom(checker.context, hash),
+    // Weak names a member check already reported are not reported twice.
+    names: checker.hashWeakChecked.has(object)
+      ? {
+          values: names.values.filter((item) => weakDigest(item) === null),
+          complete: names.complete,
+        }
+      : names,
   });
 };
 
@@ -2029,6 +2178,17 @@ const checkCall = (
 
 // ── Indirect uses ──────────────────────────────────────────────────────────
 
+// Whether the rule follows a declarator's binding to its calls: a name
+// declared once and never reassigned, or a destructuring pattern.
+const isFollowedDeclarator = (context: ScopeContext, declarator: AstNode) => {
+  const id = declarator.id;
+  if (!isIdentifierReference(id)) {
+    return isAstNode(id) && id.type === "ObjectPattern";
+  }
+  const variable = resolveVariable(context, id);
+  return variable?.defs.length === 1 && isSingleAssignment(variable);
+};
+
 const isExportedDeclarator = (declarator: AstNode) => {
   const declaration = declarator.parent;
   return (
@@ -2085,7 +2245,10 @@ const escapes = (context: ScopeContext, node: AstNode): boolean => {
     case "ArrowFunctionExpression":
       return parent.body === child;
     case "VariableDeclarator":
-      return parent.init === child && isExportedDeclarator(parent);
+      return (
+        parent.init === child &&
+        (isExportedDeclarator(parent) || !isFollowedDeclarator(context, parent))
+      );
     default:
       return false;
   }
@@ -2114,11 +2277,10 @@ const checkMember = (checker: Checker, node: AstNode) => {
     if (
       names === null ||
       names.length === 0 ||
-      names.some(
-        (name) =>
-          isCoveredApi(`${base}.${name}`) ||
-          NAMESPACE_PATHS.has(`${base}.${name}`),
-      )
+      names.some((name) => {
+        const path = joinPath(base, name);
+        return isCoveredApi(path) || NAMESPACE_PATHS.has(path);
+      })
     ) {
       checker.record({
         type: "indirect-use",
@@ -2296,11 +2458,22 @@ const checkHashMember = (checker: Checker, node: AstNode, object: AstNode) => {
         property.type === "Property" &&
         getPropertyName(property.key) === "name",
     );
-  if (!hashed && (name.complete || named)) {
+  if (
+    (!hashed && (name.complete || named)) ||
+    checker.hashWeakChecked.has(object)
+  ) {
     return;
   }
-  checker.hashChecked.add(object);
-  const hashes = algorithmNamesOf(context, node.value);
+  // The hash in effect, after any later spread.
+  const hashes = algorithmNamesFrom(
+    context,
+    presentValues(readProperty(context, object, "hash")),
+  );
+  if (hashed) {
+    checker.hashChecked.add(object);
+  } else {
+    checker.hashWeakChecked.add(object);
+  }
   checkDigestNames({
     checker,
     node,
@@ -2317,15 +2490,26 @@ const checkProperty = (checker: Checker, property: unknown) => {
   ) {
     return;
   }
-  const { context, record } = checker;
   const node: AstNode = property;
-  const key =
+  const named = getPropertyName(node.key);
+  const keys =
     node.computed === true
-      ? staticStringValue(node.key)
-      : getPropertyName(node.key);
-  if (key === null) {
-    return;
+      ? staticStrings(checker.context, node.key)
+      : named === null
+        ? null
+        : [named];
+  for (const key of new Set(keys)) {
+    checkPropertyKey(checker, node, key, property.parent);
   }
+};
+
+const checkPropertyKey = (
+  checker: Checker,
+  node: AstNode,
+  key: string,
+  object: AstNode,
+) => {
+  const { context, record } = checker;
   checkTlsSetting({ checker, key, node, value: node.value });
   if (ALGORITHM_SETTINGS.has(key)) {
     for (const algorithm of new Set(
@@ -2339,7 +2523,7 @@ const checkProperty = (checker: Checker, property: unknown) => {
   }
   switch (key) {
     case "modulusLength": {
-      const bits = staticNumber(resolve(context, node.value));
+      const bits = smallest(staticNumbers(resolve(context, node.value)).values);
       if (
         bits !== null &&
         bits < 3072 &&
@@ -2364,7 +2548,7 @@ const checkProperty = (checker: Checker, property: unknown) => {
       }
       return;
     case "hash":
-      checkHashMember(checker, node, property.parent);
+      checkHashMember(checker, node, object);
       return;
     default:
   }
@@ -2534,6 +2718,7 @@ export default eslintCompatPlugin({
           record,
           importsPkijs: () => false,
           hashChecked: new WeakSet(),
+          hashWeakChecked: new WeakSet(),
         };
         return {
           before() {
@@ -2554,6 +2739,7 @@ export default eslintCompatPlugin({
               record,
               importsPkijs: () => importsPkijs,
               hashChecked: new WeakSet(),
+              hashWeakChecked: new WeakSet(),
             };
             return true;
           },

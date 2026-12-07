@@ -447,3 +447,182 @@ test("checks signature-algorithm settings, OAEP hashes and expo-crypto digests",
     }),
   ).toEqual([3, 5, 6, 6, 8, 9]);
 });
+
+test("reads an imported constant from the module's parsed exports", async () => {
+  const caller = (module: string) =>
+    lines(
+      'import { createHash } from "node:crypto";',
+      `import { HASH } from "./${module}";`,
+      "createHash(HASH);",
+    );
+  expect(
+    await lintRuleAcrossFiles(RULE, {
+      "src/commented.ts": caller("commented-constants"),
+      "src/commented-constants.ts": lines(
+        '// export const HASH = "sha384";',
+        'export const HASH = "sha1";',
+      ),
+      "src/strong.ts": caller("strong-constants"),
+      "src/strong-constants.ts": 'export const HASH = "sha384" as const;\n',
+      "src/computed.ts": caller("computed-constants"),
+      "src/computed-constants.ts": "export const HASH = pick();\n",
+    }),
+  ).toEqual({
+    "src/commented-constants.ts": [],
+    "src/commented.ts": [3],
+    "src/computed-constants.ts": [],
+    "src/computed.ts": [3],
+    "src/strong-constants.ts": [],
+    "src/strong.ts": [],
+  });
+});
+
+test("does not read an algorithm object whose properties are written later", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'const written = { name: "SHA-384" }; written.name = runtime;',
+        "crypto.subtle.digest(written, bytes);",
+        'const assigned = { name: "SHA-384" }; Object.assign(assigned, update);',
+        "crypto.subtle.digest(assigned, bytes);",
+        'const kept = { name: "SHA-384" }; read(kept.name);',
+        "crypto.subtle.digest(kept, bytes);",
+      ),
+    ),
+  ).toEqual([2, 4]);
+});
+
+test("keeps a default that a conditional spread may leave in place", async () => {
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/owner.ts": lines(
+          'import { publicEncrypt } from "node:crypto";',
+          'publicEncrypt({ key, ...(flag ? { oaepHash: "sha384" } : {}) }, bytes);',
+          'publicEncrypt({ key, ...(flag ? { oaepHash: "sha384" } : { oaepHash: "sha512" }) }, bytes);',
+        ),
+      },
+      withOwners,
+    ),
+  ).toEqual({ "src/owner.ts": [2] });
+});
+
+test("stops at an object that spreads itself and fails closed", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'var params = { name: "HMAC", hash: "SHA-384", ...params };',
+        'crypto.subtle.importKey("raw", bytes, params, false, ["sign"]);',
+      ),
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("checks every known key length", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'import { generateKeySync } from "node:crypto";',
+        'crypto.subtle.generateKey({ name: "AES-GCM", length: flag ? 128 : 256 }, true, ["encrypt"]);',
+        'generateKeySync("aes", { length: flag ? 128 : 256 });',
+        "const rsa = { modulusLength: flag ? 2048 : 4096 };",
+        'crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-384", length: 128 }, true, ["sign"]);',
+        'crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-384", length: 256 }, true, ["sign"]);',
+        'crypto.subtle.generateKey({ name: "AES-GCM", length: flag ? 256 : 512 }, true, ["encrypt"]);',
+      ),
+    ),
+  ).toEqual([2, 3, 4, 5]);
+});
+
+test("keeps a known JOSE header when another candidate is unknown", async () => {
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/owner.ts": lines(
+          'import { EncryptJWT } from "jose";',
+          'const header = flag ? { alg: "dir", enc: "A128CBC-HS256" } : supplied;',
+          "new EncryptJWT({}).setProtectedHeader(header).encrypt(secret);",
+          'const strong = flag ? { alg: "dir", enc: "A256GCM" } : supplied;',
+          "new EncryptJWT({}).setProtectedHeader(strong).encrypt(secret);",
+        ),
+      },
+      withOwners,
+    ),
+  ).toEqual({ "src/owner.ts": [3] });
+});
+
+test("reports a covered function handed to a binding the rule cannot follow", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'import { createHash } from "node:crypto";',
+        "let digest = createHash;",
+        'digest("sha1");',
+        "digest = other;",
+        'const alias = createHash; alias("sha384");',
+      ),
+    ),
+  ).toEqual([2]);
+});
+
+test("resolves a computed namespace key to its canonical path", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'import * as nodeCrypto from "node:crypto";',
+        'const part = "webcrypto";',
+        'nodeCrypto[part].subtle.digest("SHA-1", bytes);',
+        'const unrelated = "randomUUID"; nodeCrypto[unrelated]();',
+      ),
+    ),
+  ).toEqual([3]);
+});
+
+test("a hash member checked only for weak names is still checked in full at the call", async () => {
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/owner.ts": lines(
+          "const base = { ...runtimeAlgorithm, hash: runtimeHash };",
+          "crypto.subtle.sign(base, key, bytes);",
+        ),
+      },
+      withOwners,
+    ),
+  ).toEqual({ "src/owner.ts": [1] });
+});
+
+test("checks the hash a later spread leaves in effect", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'const params = { name: "HMAC", hash: "SHA-384", ...(flag ? { hash: "SHA-1" } : {}) };',
+        'crypto.subtle.importKey("raw", bytes, params, false, ["sign"]);',
+        'const kept = { name: "HMAC", hash: "SHA-384", ...(flag ? { length: 512 } : {}) };',
+        'crypto.subtle.importKey("raw", bytes, kept, false, ["sign"]);',
+      ),
+    ),
+  ).toEqual([1]);
+});
+
+test("checks a TLS setting behind a constant computed key", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'const setting = "rejectUnauthorized";',
+        "const insecure = { [setting]: false };",
+        "const verified = { [setting]: true };",
+      ),
+    ),
+  ).toEqual([2]);
+});
