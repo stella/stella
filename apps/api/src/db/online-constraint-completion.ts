@@ -34,17 +34,16 @@ type ConstraintStateOptions = {
   reader: string;
 };
 
-/**
- * Whether the catalog reports the constraint validated. The schema migration
- * that adds it runs before the online phase, so a constraint that is not there
- * at all is a broken deploy, not work owed.
- */
-export const readConstraintValidated = async ({
+/** Where a constraint stands in the catalog. */
+export type ConstraintPresence = "absent" | "not_valid" | "valid";
+
+/** The one catalog read of a constraint's presence and validation. */
+export const readConstraintPresence = async ({
   connection,
   constraintName,
   tableName,
   reader,
-}: ConstraintStateOptions): Promise<boolean> => {
+}: ConstraintStateOptions): Promise<ConstraintPresence> => {
   const row = (
     await connection.query(READ_CONSTRAINT_STATE_SQL, [
       "public",
@@ -53,12 +52,29 @@ export const readConstraintValidated = async ({
     ])
   ).at(0);
   if (row === undefined) {
-    return panic(`${reader}: constraint ${constraintName} is missing`);
+    return "absent";
   }
   if (!isRecord(row) || typeof row["isValidated"] !== "boolean") {
     return panic(`${reader}: constraint state has an invalid shape`);
   }
-  return row["isValidated"];
+  return row["isValidated"] ? "valid" : "not_valid";
+};
+
+/**
+ * Whether the catalog reports the constraint validated. The schema migration
+ * that adds it runs before the online phase, so a constraint that is not there
+ * at all is a broken deploy, not work owed.
+ */
+export const readConstraintValidated = async (
+  options: ConstraintStateOptions,
+): Promise<boolean> => {
+  const presence = await readConstraintPresence(options);
+  if (presence === "absent") {
+    return panic(
+      `${options.reader}: constraint ${options.constraintName} is missing`,
+    );
+  }
+  return presence === "valid";
 };
 
 type ConstraintCompletionOptions = Omit<ConstraintStateOptions, "reader"> & {

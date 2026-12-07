@@ -7,20 +7,31 @@
  *
  * 1. clear any rule an unresolved row still carries, in bounded windows of
  *    the primary key, each under the citation graph lock and recorded with
- *    its count;
- * 2. after the full walk, install the CHECK as NOT VALID through
- *    the gate's writer-blocking ladder, so new writes are held to it;
- * 3. validate it, which proves every stored row satisfies it.
+ *    its count; a finished walk is marked on its checkpoint, so a later pass
+ *    resumes at the next phase instead of walking again;
+ * 2. after the full walk, install the CHECK as NOT VALID through the gate's
+ *    writer-blocking ladder, so new writes are held to it;
+ * 3. validate it, which proves every stored row satisfies it. A row the walk
+ *    could not have seen fails the validation once: with every new write now
+ *    held to the CHECK, one more walk is a fixed point, so the unit walks
+ *    again and validates again, and only a second failure blocks it.
  *
  * Nothing is enforced before the stored rows are clear, and no statement
- * waits on the table's ACCESS EXCLUSIVE lock past the ladder's bound.
+ * waits on the table's ACCESS EXCLUSIVE lock past the ladder's bound. A load
+ * hold or a lost lock wait during the walk defers the unit to its next pass.
  */
+import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
+import {
+  BackfillHeldError,
+  BackfillLockWaitError,
+  runBackfillPass,
+} from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
+import { Temporal } from "@stll/time";
 
 import { caseLawCitations } from "@/api/db/schema";
 import {
@@ -37,17 +48,19 @@ import { loadGateHealthConfig } from "../env-online-index";
 import { createBackfillRuntime } from "./backfill-runtime";
 import {
   readBackfillCheckpointCompletion,
-  readConstraintCompletion,
+  readConstraintPresence,
 } from "./online-constraint-completion";
 import {
   ensureCheckConstraintNotValid,
+  OnlineConstraintViolatedError,
   validateOnlineConstraints,
 } from "./online-ddl";
-import type { OnlineCheckConstraint } from "./online-ddl";
+import type { OnlineCheckConstraint, OnlineTableGate } from "./online-ddl";
 import { onlineMigrationParams } from "./online-migration-connection";
 import type {
   MigrationOwnedOnlineRepair,
   OnlineMigrationConnection,
+  OnlineMigrationOutcome,
   OnlineRepairCompletion,
 } from "./online-migration-connection";
 
@@ -55,11 +68,20 @@ const REPAIR_NAME = "case-law-citation-rule-state";
 const TABLE_NAME = "case_law_citations";
 /** Primary-key window per batch: the walk's cost per batch, cleared or not. */
 const WINDOW = 1000;
+/** The walk checkpoint's cursor once a full walk has finished. */
+const WALK_COMPLETE = "walked";
+/** The floor before a deferred walk is tried again. */
+const RETRY_FLOOR_MS = 1000;
 
 export const CITATION_RULE_STATE_CONSTRAINT = {
   tableName: TABLE_NAME,
   ...CITATION_RULE_REQUIRES_RESOLVED,
 } as const satisfies OnlineCheckConstraint;
+
+const READ_WALK_SQL =
+  "SELECT cursor FROM public.database_backfill_states WHERE name = $1";
+const SET_WALK_CURSOR_SQL =
+  "UPDATE public.database_backfill_states SET cursor = $1 WHERE name = $2";
 
 const dialect = new PgDialect();
 
@@ -71,27 +93,54 @@ const bindTo = (connection: Pick<OnlineMigrationConnection, "query">) => ({
   },
 });
 
-const countOf = (row: Record<string, unknown>, key: string): number => {
-  const value = Number(row[key]);
-  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
-};
-
 type RepairRuntimeOptions = {
   readVerdict?: () => Promise<Verdict>;
   sleep?: (milliseconds: number) => Promise<void>;
   clock?: () => number;
   log?: (record: unknown) => void;
+  /** Rows per window; tests walk several windows over a few rows. */
+  window?: number;
 };
 
-/** Phase 1: one full walk of the primary key; returns the rules it cleared. */
+const countOf = (row: Record<string, unknown>, key: string): number => {
+  const value = row[key];
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    return panic(`Online repair ${REPAIR_NAME}: invalid ${key} in a batch`);
+  }
+  return value;
+};
+
+/** One batch's summary; a miss is a bug, never an empty window. */
+const summaryOf = (rows: unknown) => {
+  const row = Array.isArray(rows) ? rows.at(0) : undefined;
+  if (
+    !isRecord(row) ||
+    !(row["last"] === null || typeof row["last"] === "string")
+  ) {
+    return panic(`Online repair ${REPAIR_NAME}: invalid batch summary`);
+  }
+  return {
+    scanned: countOf(row, "scanned"),
+    cleared: countOf(row, "cleared"),
+    last: row["last"],
+  };
+};
+
+/** Phase 1: one full walk of the primary key from its checkpoint. */
 const clearStrayRules = async (
   connection: OnlineMigrationConnection,
-  { readVerdict, sleep = Bun.sleep, clock, log }: RepairRuntimeOptions,
+  {
+    readVerdict,
+    sleep = Bun.sleep,
+    clock,
+    log,
+    window = WINDOW,
+  }: RepairRuntimeOptions,
 ) => {
   const runtime = createBackfillRuntime({
     name: REPAIR_NAME,
     tableName: TABLE_NAME,
-    initialSize: WINDOW,
+    initialSize: window,
     config: loadGateHealthConfig(),
     connection,
     readVerdict,
@@ -105,50 +154,44 @@ const clearStrayRules = async (
       sleep,
       step: async () =>
         await runtime.step(async ({ tx, size, cursor }) => {
-          const page = Math.min(size, WINDOW);
+          const page = Math.min(size, window);
           const batch = await runCitationGraphTransaction(
             async (run) => await run(bindTo(tx)),
             async (graphTx) => {
-              const rows = await replayRawWrite({
-                table: caseLawCitations,
-                values: { resolutionRuleId: null },
-                predicate: sql`${caseLawCitations.id} = "page".id
-                  AND ${caseLawCitations.resolutionStatus} <> ${CITATION_RESOLUTION_STATUS.RESOLVED}`,
-                operation: { kind: "update", from: sql`"page"` },
-                ctes: [
-                  {
-                    name: "page",
-                    query: sql`SELECT ${caseLawCitations.id} AS id
-                      FROM ${caseLawCitations}
-                      WHERE ${caseLawCitations.id} > coalesce(${cursor}::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
-                      ORDER BY ${caseLawCitations.id}
-                      LIMIT ${page}`,
+              const summary = summaryOf(
+                await replayRawWrite({
+                  table: caseLawCitations,
+                  values: { resolutionRuleId: null },
+                  predicate: sql`${caseLawCitations.id} = "page".id
+                    AND ${caseLawCitations.resolutionStatus} <> ${CITATION_RESOLUTION_STATUS.RESOLVED}`,
+                  operation: { kind: "update", from: sql`"page"` },
+                  ctes: [
+                    {
+                      name: "page",
+                      query: sql`SELECT ${caseLawCitations.id} AS id
+                        FROM ${caseLawCitations}
+                        WHERE ${caseLawCitations.id} > coalesce(${cursor}::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+                        ORDER BY ${caseLawCitations.id}
+                        LIMIT ${page}`,
+                    },
+                  ],
+                  result: {
+                    kind: "query",
+                    name: "cleared",
+                    columns: sql`1`,
+                    query: sql`SELECT
+                      (SELECT count(*) FROM "page")::int AS scanned,
+                      (SELECT id::text FROM "page" ORDER BY id DESC LIMIT 1) AS last,
+                      (SELECT count(*) FROM "cleared")::int AS cleared`,
                   },
-                ],
-                result: {
-                  kind: "query",
-                  name: "cleared",
-                  columns: sql`1`,
-                  query: sql`SELECT
-                    (SELECT count(*) FROM "page")::int AS scanned,
-                    (SELECT id::text FROM "page" ORDER BY id DESC LIMIT 1) AS last,
-                    (SELECT count(*) FROM "cleared")::int AS cleared`,
-                },
-              }).execute({ kind: "session", connection: tx });
-              const row = Array.isArray(rows) ? rows.at(0) : undefined;
-              const summary = isRecord(row) ? row : {};
-              const cleared = countOf(summary, "cleared");
+                }).execute({ kind: "session", connection: tx }),
+              );
               await recordSystemAudit(
                 graphTx,
                 "system:case-law-citation-rule-clear",
-                { subject, counts: { clearedRules: cleared } },
+                { subject, counts: { clearedRules: summary.cleared } },
               );
-              return {
-                scanned: countOf(summary, "scanned"),
-                last:
-                  typeof summary["last"] === "string" ? summary["last"] : null,
-                cleared,
-              };
+              return summary;
             },
           );
           return {
@@ -163,37 +206,95 @@ const clearStrayRules = async (
   }
 };
 
-const isInstalled = async (
+type WalkState = "none" | "partial" | "walked";
+
+const readWalk = async (
   connection: Pick<OnlineMigrationConnection, "query">,
-): Promise<boolean> =>
-  (
-    await connection.query(
-      `SELECT 1 FROM pg_catalog.pg_constraint WHERE conname = $1
-          AND conrelid = 'public.${TABLE_NAME}'::regclass`,
-      [CITATION_RULE_STATE_CONSTRAINT.constraintName],
-    )
-  ).length > 0;
+): Promise<WalkState> => {
+  const row = (await connection.query(READ_WALK_SQL, [REPAIR_NAME])).at(0);
+  if (row === undefined) {
+    return "none";
+  }
+  if (
+    !isRecord(row) ||
+    !(row["cursor"] === null || typeof row["cursor"] === "string")
+  ) {
+    return panic(`Online repair ${REPAIR_NAME}: invalid walk checkpoint`);
+  }
+  return row["cursor"] === WALK_COMPLETE ? "walked" : "partial";
+};
+
+/**
+ * Walks the rest of the table and marks the walk finished, or defers on a
+ * load hold or a lost lock wait; either leaves its checkpoint to resume from.
+ */
+const walk = async (
+  connection: OnlineMigrationConnection,
+  options: RepairRuntimeOptions,
+): Promise<OnlineMigrationOutcome | null> => {
+  const pass = await clearStrayRules(connection, options);
+  if (pass.isErr()) {
+    const { error } = pass;
+    if (error instanceof BackfillHeldError) {
+      return {
+        type: "deferred",
+        step: REPAIR_NAME,
+        retryAfterMs: Math.max(
+          RETRY_FLOOR_MS,
+          (error.holdUntil ?? 0) - (options.clock ?? nowMs)(),
+        ),
+      };
+    }
+    if (error instanceof BackfillLockWaitError) {
+      return {
+        type: "deferred",
+        step: REPAIR_NAME,
+        retryAfterMs: RETRY_FLOOR_MS,
+      };
+    }
+    throw error;
+  }
+  // A run stopped before this line walks again from its checkpoint.
+  await connection.execute(SET_WALK_CURSOR_SQL, [WALK_COMPLETE, REPAIR_NAME]);
+  return null;
+};
+
+const nowMs = () => Temporal.Now.instant().epochMilliseconds;
+
+const presenceOf = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  await readConstraintPresence({
+    connection,
+    constraintName: CITATION_RULE_STATE_CONSTRAINT.constraintName,
+    tableName: TABLE_NAME,
+    reader: `Online repair ${REPAIR_NAME}`,
+  });
 
 const readCompletion = async (
   connection: OnlineMigrationConnection,
 ): Promise<OnlineRepairCompletion> => {
-  if (!(await isInstalled(connection))) {
-    // The walk's checkpoint is the durable pending work before the CHECK.
-    return await readBackfillCheckpointCompletion({
-      connection,
-      repairName: REPAIR_NAME,
-      backfillName: REPAIR_NAME,
-      reason: `constraint ${CITATION_RULE_STATE_CONSTRAINT.constraintName} awaits its stored rows`,
-    });
+  if ((await presenceOf(connection)) === "valid") {
+    return { type: "complete" };
   }
-  return await readConstraintCompletion({
+  // The walk's checkpoint is the durable pending work until validation.
+  return await readBackfillCheckpointCompletion({
     connection,
-    constraintName: CITATION_RULE_STATE_CONSTRAINT.constraintName,
     repairName: REPAIR_NAME,
     backfillName: REPAIR_NAME,
-    tableName: TABLE_NAME,
+    reason: `constraint ${CITATION_RULE_STATE_CONSTRAINT.constraintName} is not validated`,
   });
 };
+
+const validate = async (
+  connection: OnlineMigrationConnection,
+  tables: OnlineTableGate,
+) =>
+  await validateOnlineConstraints({
+    connection,
+    tables,
+    constraints: [CITATION_RULE_STATE_CONSTRAINT],
+  });
 
 export const createCitationRuleStateRepair = (
   options: RepairRuntimeOptions = {},
@@ -202,17 +303,20 @@ export const createCitationRuleStateRepair = (
   name: REPAIR_NAME,
   readCompletion,
   repair: async (connection, tables) => {
-    // Phase 1, one walk of the stored rows, unless the CHECK already holds
-    // new writes (installed after an earlier walk). No writer adds a stray
-    // rule, so a full walk leaves none; if one did, the validation below
-    // names it and blocks only this unit. An empty table has nothing to walk.
+    if ((await presenceOf(connection)) === "valid") {
+      return { type: "complete" };
+    }
+    // Phase 1, unless a walk already finished. A database that never held a
+    // citation has nothing to walk (and no load source to gate a walk on).
+    const walkState = await readWalk(connection);
     const empty =
+      walkState === "none" &&
       (await connection.query(`SELECT 1 FROM public.${TABLE_NAME} LIMIT 1`))
         .length === 0;
-    if (!empty && !(await isInstalled(connection))) {
-      const pass = await clearStrayRules(connection, options);
-      if (pass.isErr()) {
-        throw pass.error;
+    if (walkState !== "walked" && !empty) {
+      const stopped = await walk(connection, options);
+      if (stopped !== null) {
+        return stopped;
       }
     }
     // Phase 2: only now are new writes held to the rule.
@@ -226,11 +330,24 @@ export const createCitationRuleStateRepair = (
       return installed;
     }
     // Phase 3: prove the stored rows.
-    return await validateOnlineConstraints({
-      connection,
-      tables,
-      constraints: [CITATION_RULE_STATE_CONSTRAINT],
+    const validated = await Result.tryPromise({
+      try: async () => await validate(connection, tables),
+      catch: (cause: unknown) => cause,
     });
+    if (Result.isOk(validated)) {
+      return validated.value;
+    }
+    if (!(validated.error instanceof OnlineConstraintViolatedError)) {
+      throw validated.error;
+    }
+    // A row no walk saw: every new write is now held to the CHECK, so one
+    // more walk clears what is left for good.
+    await connection.execute(SET_WALK_CURSOR_SQL, [null, REPAIR_NAME]);
+    const stopped = await walk(connection, options);
+    if (stopped !== null) {
+      return stopped;
+    }
+    return await validate(connection, tables);
   },
 });
 

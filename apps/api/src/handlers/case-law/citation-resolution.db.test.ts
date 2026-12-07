@@ -27,6 +27,7 @@ import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
 } from "@/api/handlers/case-law/citation-resolution-status";
+import type { CitationResolutionStatus } from "@/api/handlers/case-law/citation-resolution-status";
 import {
   citationKeyOf,
   decisionIdentifiersFromStoredMetadata,
@@ -1549,7 +1550,10 @@ test("every resolution transition keeps a rule only on a resolved citation", asy
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
   };
-  const answered = (status: string) => ({ status, rule: null });
+  const answered = (status: CitationResolutionStatus) => ({
+    status,
+    rule: null,
+  });
 
   // pending -> resolved | unmatched | ambiguous
   await resolve();

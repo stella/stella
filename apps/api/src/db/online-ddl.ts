@@ -32,7 +32,10 @@ import {
   createMigrationLockTelemetry,
   observeMigrationLockAttempt,
 } from "./migration-lock-observation";
-import { readConstraintValidated } from "./online-constraint-completion";
+import {
+  readConstraintPresence,
+  readConstraintValidated,
+} from "./online-constraint-completion";
 import { readDdlFunctionDeclaration } from "./online-ddl-functions";
 import type { OnlineDdlFunctionName } from "./online-ddl-functions";
 import { createOnlineIndexGate } from "./online-index-gate";
@@ -1100,18 +1103,13 @@ export const ensureCheckConstraintNotValid = async ({
   constraint: OnlineCheckConstraint;
   step: string;
 }): Promise<OnlineMigrationOutcome> => {
-  const present = await connection.query(
-    `SELECT 1 FROM pg_catalog.pg_constraint constraint_state
-       JOIN pg_catalog.pg_class table_relation
-         ON table_relation.oid = constraint_state.conrelid
-       JOIN pg_catalog.pg_namespace table_namespace
-         ON table_namespace.oid = table_relation.relnamespace
-      WHERE table_namespace.nspname = 'public'
-        AND table_relation.relname = $1
-        AND constraint_state.conname = $2`,
-    [constraint.tableName, constraint.constraintName],
-  );
-  if (present.length > 0) {
+  const presence = await readConstraintPresence({
+    connection,
+    constraintName: constraint.constraintName,
+    tableName: constraint.tableName,
+    reader: step,
+  });
+  if (presence !== "absent") {
     return { type: "complete" };
   }
   return await tables.run({

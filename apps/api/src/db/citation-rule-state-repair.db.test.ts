@@ -1,11 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+
+import type { Verdict } from "@stll/db-load-gate/health";
 
 import {
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
+  databaseBackfillStates,
   systemAuditRuns,
 } from "@/api/db/schema";
 import {
@@ -13,6 +16,11 @@ import {
   CITATION_RESOLUTION_STATUS,
   CITATION_RULE_REQUIRES_RESOLVED,
 } from "@/api/handlers/case-law/citation-resolution-status";
+import type {
+  CitationResolutionRule,
+  CitationResolutionStatus,
+} from "@/api/handlers/case-law/citation-resolution-status";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
@@ -20,26 +28,30 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { createCitationRuleStateRepair } from "./citation-rule-state-repair";
 import { createUngatedTableGateForTests } from "./online-ddl";
+import type { OnlineTableGate } from "./online-ddl";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 
-const REPAIR = createCitationRuleStateRepair({
-  sleep: async () => {},
-  readVerdict: async () => ({
-    kind: "normal",
-    signals: [
-      {
-        indicator: "ebs_balance",
-        kind: "normal",
-        value: 90,
-        threshold: 70,
-        observedAt: "2026-12-01T12:00:00.000Z",
-        reason: "Injected health for repair semantics",
-      },
-    ],
-  }),
+const REPAIR_NAME = "case-law-citation-rule-state";
+const CLEAR_ACTOR = "system:case-law-citation-rule-clear";
+/** Two rows a window, so a dozen rows take several windows and a short one. */
+const WINDOW = 2;
+
+const verdictOf = (kind: Verdict["kind"]): Verdict => ({
+  kind,
+  signals: [
+    {
+      indicator: "ebs_balance",
+      kind,
+      value: kind === "normal" ? 90 : 10,
+      threshold: 70,
+      observedAt: "2026-12-01T12:00:00.000Z",
+      reason: "Injected health for repair semantics",
+    },
+  ],
 });
 
 type PgliteClient = Awaited<ReturnType<typeof createTestPglite>>;
+type Db = ReturnType<typeof drizzle>;
 
 /** The migrate entrypoint's reserved connection, over the test database. */
 const connectionOver = (client: PgliteClient): OnlineMigrationConnection => ({
@@ -51,7 +63,7 @@ const connectionOver = (client: PgliteClient): OnlineMigrationConnection => ({
   release: () => {},
 });
 
-const constraintState = async (db: ReturnType<typeof drizzle>) => {
+const constraintState = async () => {
   const row = executedRows(
     await db.execute(sql`
       SELECT convalidated AS "isValidated" FROM pg_constraint
@@ -61,23 +73,58 @@ const constraintState = async (db: ReturnType<typeof drizzle>) => {
   return isRecord(row) ? { isValidated: row["isValidated"] } : null;
 };
 
+type Seeded = {
+  id: SafeId<"caseLawCitation">;
+  resolutionStatus: CitationResolutionStatus;
+  resolutionRuleId: CitationResolutionRule | null;
+};
+
+let client: PgliteClient;
+let db: Db;
+let connection: OnlineMigrationConnection;
+
+// timeout: building the test database from the full schema outlasts the default budget.
+beforeAll(
+  async () => {
+    client = await createTestPglite();
+    db = drizzle({ client });
+    connection = connectionOver(client);
+  },
+  { timeout: 120_000 },
+);
+
+afterAll(async () => {});
+
+/** Every third row resolved; the rest unmatched, ambiguous or pending. */
+const statusAt = (index: number): CitationResolutionStatus => {
+  if (index % 3 === 0) {
+    return CITATION_RESOLUTION_STATUS.RESOLVED;
+  }
+  if (index % 3 === 1) {
+    return CITATION_RESOLUTION_STATUS.UNMATCHED;
+  }
+  return index % 2 === 0
+    ? CITATION_RESOLUTION_STATUS.AMBIGUOUS
+    : CITATION_RESOLUTION_STATUS.PENDING;
+};
+
 /**
  * An upgraded database: the rows were written before the rule was bound to
- * the state, so an unresolved row may still carry one. The repair clears
- * them first, installs the CHECK only then, and validates it.
+ * the state, so an unresolved row may still carry one. Twelve citations,
+ * every third one resolved; of the rest, every other one carries a stray.
  */
-test("stray rules are cleared and recorded before the CHECK is installed and validated", async () => {
-  const client = await createTestPglite();
-  const db = drizzle({ client });
-  const connection = connectionOver(client);
-  // The schema the test database is built from already holds the CHECK.
-  await db.execute(
-    sql.raw(
-      `ALTER TABLE case_law_citations DROP CONSTRAINT "${CITATION_RULE_REQUIRES_RESOLVED.constraintName}"`,
-    ),
-  );
-  expect(await constraintState(db)).toBeNull();
-
+const setUp = async () => {
+  for (const statement of [
+    `ALTER TABLE case_law_citations DROP CONSTRAINT IF EXISTS "${CITATION_RULE_REQUIRES_RESOLVED.constraintName}"`,
+    "DELETE FROM case_law_citations",
+    "DELETE FROM case_law_decisions",
+    "DELETE FROM case_law_sources",
+    `DELETE FROM system_audit_runs WHERE actor = '${CLEAR_ACTOR}'`,
+    `DELETE FROM database_backfill_states WHERE name = '${REPAIR_NAME}'`,
+  ]) {
+    await db.execute(sql.raw(statement));
+  }
+  expect(await constraintState()).toBeNull();
   const sourceId = createSafeId<"caseLawSource">();
   await db
     .insert(caseLawSources)
@@ -91,80 +138,235 @@ test("stray rules are cleared and recorded before the CHECK is installed and val
     language: "cs",
     court: "Test court",
   });
-  const rows = (
-    [
-      [
-        CITATION_RESOLUTION_STATUS.RESOLVED,
-        CITATION_RESOLUTION_RULE.UNIQUE_KEY,
-      ],
-      [CITATION_RESOLUTION_STATUS.PENDING, CITATION_RESOLUTION_RULE.UNIQUE_KEY],
-      [
-        CITATION_RESOLUTION_STATUS.UNMATCHED,
-        CITATION_RESOLUTION_RULE.DECISION_DATE,
-      ],
-      [CITATION_RESOLUTION_STATUS.AMBIGUOUS, null],
-    ] as const
-  ).map(([resolutionStatus, resolutionRuleId], index) => ({
-    id: createSafeId<"caseLawCitation">(),
-    citingDecisionId: citing,
-    citationText: `sp. zn. ${index + 1} As 2/2026`,
-    resolutionStatus,
-    resolutionRuleId,
-  }));
-  await db.insert(caseLawCitations).values(rows);
+  const seeded: Seeded[] = Array.from({ length: 12 }, (_, index) => {
+    const resolved = index % 3 === 0;
+    return {
+      id: createSafeId<"caseLawCitation">(),
+      resolutionStatus: statusAt(index),
+      // Strays on every unresolved state: 2, 4, 8, 10 and the pending 5.
+      resolutionRuleId:
+        resolved || index % 2 === 0 || index === 5
+          ? CITATION_RESOLUTION_RULE.UNIQUE_KEY
+          : null,
+    };
+  });
+  await db.insert(caseLawCitations).values(
+    seeded.map((row, index) => ({
+      ...row,
+      citingDecisionId: citing,
+      citationText: `sp. zn. ${index + 1} As 2/2026`,
+    })),
+  );
+  return { citing, seeded };
+};
 
-  expect(await REPAIR.readCompletion(connection)).toMatchObject({
+const strays = (rows: readonly Seeded[]) =>
+  rows.filter(
+    ({ resolutionStatus, resolutionRuleId }) =>
+      resolutionStatus !== CITATION_RESOLUTION_STATUS.RESOLVED &&
+      resolutionRuleId !== null,
+  ).length;
+
+const storedRules = async () =>
+  new Map(
+    (
+      await db
+        .select({
+          id: caseLawCitations.id,
+          status: caseLawCitations.resolutionStatus,
+          rule: caseLawCitations.resolutionRuleId,
+        })
+        .from(caseLawCitations)
+    ).map(({ id, status, rule }) => [id, { status, rule }]),
+  );
+
+/** Resolved rows keep their rule; every other row has none. */
+const repairedRules = (rows: readonly Seeded[]) =>
+  new Map(
+    rows.map(({ id, resolutionStatus, resolutionRuleId }) => [
+      id,
+      {
+        status: resolutionStatus,
+        rule:
+          resolutionStatus === CITATION_RESOLUTION_STATUS.RESOLVED
+            ? resolutionRuleId
+            : null,
+      },
+    ]),
+  );
+
+const clearedTotal = async () =>
+  (
+    await db
+      .select({ counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(eq(systemAuditRuns.actor, CLEAR_ACTOR))
+  ).reduce(
+    (total, { counts }) =>
+      total +
+      (isRecord(counts) && typeof counts["clearedRules"] === "number"
+        ? counts["clearedRules"]
+        : 0),
+    0,
+  );
+
+const walkCursor = async () =>
+  (
+    await db
+      .select({ cursor: databaseBackfillStates.cursor })
+      .from(databaseBackfillStates)
+      .where(eq(databaseBackfillStates.name, REPAIR_NAME))
+  ).at(0)?.cursor;
+
+test("the walk clears every stray over several windows before the CHECK exists, then installs and validates it", async () => {
+  const { seeded } = await setUp();
+  // Each batch asks for a verdict first; the CHECK must not exist yet.
+  const presenceDuringWalk: (object | null)[] = [];
+  const repair = createCitationRuleStateRepair({
+    window: WINDOW,
+    sleep: async () => {},
+    readVerdict: async () => {
+      presenceDuringWalk.push(await constraintState());
+      return verdictOf("normal");
+    },
+  });
+  expect(await repair.readCompletion(connection)).toMatchObject({
     type: "incomplete",
   });
   expect(
-    await REPAIR.repair(connection, createUngatedTableGateForTests(connection)),
+    await repair.repair(connection, createUngatedTableGateForTests(connection)),
   ).toEqual({ type: "complete" });
+  // Twelve rows in windows of two: six full windows and the empty one.
+  expect(presenceDuringWalk.length).toBeGreaterThanOrEqual(7);
+  expect(presenceDuringWalk.every((state) => state === null)).toBe(true);
+  expect(await storedRules()).toEqual(repairedRules(seeded));
+  expect(await clearedTotal()).toBe(strays(seeded));
+  expect(strays(seeded)).toBeGreaterThan(2);
+  expect(await constraintState()).toEqual({ isValidated: true });
+  expect(await repair.readCompletion(connection)).toEqual({ type: "complete" });
 
-  const stored = await db
-    .select({
-      id: caseLawCitations.id,
-      status: caseLawCitations.resolutionStatus,
-      rule: caseLawCitations.resolutionRuleId,
-    })
-    .from(caseLawCitations)
-    .where(eq(caseLawCitations.citingDecisionId, citing));
-  // A resolved row keeps its rule; every other loses the one it carried.
+  // Fixed point: a second run walks nothing and records nothing.
+  const recorded = await clearedTotal();
+  const asked = presenceDuringWalk.length;
   expect(
-    new Map(stored.map(({ id, status, rule }) => [id, { status, rule }])),
-  ).toEqual(
-    new Map(
-      rows.map(({ id, resolutionStatus, resolutionRuleId }) => [
-        id,
-        {
-          status: resolutionStatus,
-          rule:
-            resolutionStatus === CITATION_RESOLUTION_STATUS.RESOLVED
-              ? resolutionRuleId
-              : null,
-        },
-      ]),
+    await repair.repair(connection, createUngatedTableGateForTests(connection)),
+  ).toEqual({ type: "complete" });
+  expect(presenceDuringWalk.length).toBe(asked);
+  expect(await clearedTotal()).toBe(recorded);
+});
+
+test("a load hold mid-walk defers with its checkpoint pending, and the next pass resumes there", async () => {
+  const { seeded } = await setUp();
+  // The hold is persisted against the gate's clock; the next pass comes
+  // after it ends.
+  const heldAt = 1_800_000_000_000;
+  let calls = 0;
+  const holding = createCitationRuleStateRepair({
+    window: WINDOW,
+    clock: () => heldAt,
+    sleep: async () => {},
+    readVerdict: async () => {
+      calls += 1;
+      return verdictOf(calls >= 3 ? "stop" : "normal");
+    },
+  });
+  expect(
+    await holding.repair(
+      connection,
+      createUngatedTableGateForTests(connection),
     ),
-  );
-  expect(
-    (
-      await db
-        .select({ counts: systemAuditRuns.counts })
-        .from(systemAuditRuns)
-        .where(eq(systemAuditRuns.actor, "system:case-law-citation-rule-clear"))
-    ).map(({ counts }) => counts),
-  ).toEqual([{ clearedRules: 2 }]);
-  expect(await constraintState(db)).toEqual({ isValidated: true });
-  expect(await REPAIR.readCompletion(connection)).toEqual({ type: "complete" });
+  ).toMatchObject({ type: "deferred", step: REPAIR_NAME });
+  expect(await constraintState()).toBeNull();
+  const held = await holding.readCompletion(connection);
+  expect(held).toMatchObject({ type: "pending" });
+  expect(held.type === "pending" && typeof held.cursor === "string").toBe(true);
+  // Only the windows before the hold were cleared.
+  expect(await clearedTotal()).toBeLessThan(strays(seeded));
 
-  // Fixed point: a second run changes nothing and records nothing.
+  const resumed = createCitationRuleStateRepair({
+    window: WINDOW,
+    clock: () => heldAt + 3_600_000,
+    sleep: async () => {},
+    readVerdict: async () => verdictOf("normal"),
+  });
   expect(
-    await REPAIR.repair(connection, createUngatedTableGateForTests(connection)),
+    await resumed.repair(
+      connection,
+      createUngatedTableGateForTests(connection),
+    ),
   ).toEqual({ type: "complete" });
+  expect(await storedRules()).toEqual(repairedRules(seeded));
+  expect(await clearedTotal()).toBe(strays(seeded));
+  expect(await constraintState()).toEqual({ isValidated: true });
+});
+
+test("an install deferred by the lock ladder retries on the next pass without walking again", async () => {
+  const { seeded } = await setUp();
+  let asked = 0;
+  const repair = createCitationRuleStateRepair({
+    window: WINDOW,
+    sleep: async () => {},
+    readVerdict: async () => {
+      asked += 1;
+      return verdictOf("normal");
+    },
+  });
+  const ungated = createUngatedTableGateForTests(connection);
+  // The ladder ran out behind a lock holder: the gate defers the ALTER.
+  const deferring: OnlineTableGate = {
+    run: async ({ target }) => ({
+      type: "deferred",
+      step: target.name,
+      retryAfterMs: 2,
+    }),
+  };
+  expect(await repair.repair(connection, deferring)).toMatchObject({
+    type: "deferred",
+  });
+  expect(await constraintState()).toBeNull();
+  expect(await walkCursor()).toBe("walked");
+  expect(await repair.readCompletion(connection)).toMatchObject({
+    type: "pending",
+  });
+  const walked = asked;
+  expect(await repair.repair(connection, ungated)).toEqual({
+    type: "complete",
+  });
+  expect(asked).toBe(walked);
+  expect(await storedRules()).toEqual(repairedRules(seeded));
+  expect(await clearedTotal()).toBe(strays(seeded));
+  expect(await constraintState()).toEqual({ isValidated: true });
+});
+
+test("a stray the walk could not see fails validation once, and the next walk clears it under the CHECK", async () => {
+  const { citing, seeded } = await setUp();
+  // Below every generated key, so it lands behind the walk's cursor.
+  const behind: Seeded = {
+    id: "00000000-0000-7000-8000-000000000001" as SafeId<"caseLawCitation">,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+  };
+  let calls = 0;
+  const repair = createCitationRuleStateRepair({
+    window: WINDOW,
+    sleep: async () => {},
+    readVerdict: async () => {
+      calls += 1;
+      if (calls === 3) {
+        await db.insert(caseLawCitations).values({
+          ...behind,
+          citingDecisionId: citing,
+          citationText: "sp. zn. 99 As 2/2026",
+        });
+      }
+      return verdictOf("normal");
+    },
+  });
   expect(
-    await db
-      .select({ id: systemAuditRuns.id })
-      .from(systemAuditRuns)
-      .where(eq(systemAuditRuns.actor, "system:case-law-citation-rule-clear")),
-  ).toHaveLength(1);
-  await client.close();
+    await repair.repair(connection, createUngatedTableGateForTests(connection)),
+  ).toEqual({ type: "complete" });
+  const all = [...seeded, behind];
+  expect(await storedRules()).toEqual(repairedRules(all));
+  expect(await clearedTotal()).toBe(strays(all));
+  expect(await constraintState()).toEqual({ isValidated: true });
 });
