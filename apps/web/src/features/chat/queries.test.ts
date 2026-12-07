@@ -58,6 +58,7 @@ import {
   mergeGroupedChatThreadPages,
   nextChatThreadTick,
 } from "@/features/chat/queries";
+import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -2530,6 +2531,85 @@ describe("chat runtime", () => {
         responseSchemaHash: "server-owned",
       },
     },
+  });
+
+  test("reports a refused interrupt answer with its TanStack code", async () => {
+    const threadId = toChatThreadId("thread-refused-interrupt");
+    const requests: unknown[] = [];
+    globalThis.fetch = createFetchMock(async (_input, init) => {
+      const runId = parseChatRequestRunId(init);
+      requests.push(parseJsonRequestBody(init));
+      if (requests.length === 1) {
+        return createSseResponse(
+          createPendingInterruptChunks({
+            interrupt: createApprovalInterrupt(runId),
+            runId,
+            threadId,
+            toolCall: {
+              id: "tool-save",
+              input: { name: "Employment terms" },
+              name: "save_playbook",
+            },
+          }),
+        );
+      }
+      return createSseResponse([
+        { type: "RUN_STARTED", threadId, runId },
+        {
+          type: "RUN_ERROR",
+          threadId,
+          runId,
+          message: "Private refusal text",
+          metadata: {
+            tanstack: {
+              interruptErrors: [
+                {
+                  scope: "item",
+                  code: "stale",
+                  message: "Private refusal text",
+                  source: "server",
+                  retryable: false,
+                  interruptId: "approval_tool-save",
+                  threadId,
+                  interruptedRunId: chatRequestRunId(requests.at(0)),
+                  generation: 0,
+                },
+              ],
+            },
+          },
+        },
+      ]);
+    });
+    const errors: Error[] = [];
+    const runtime = createChatRuntime({
+      activeTurnId: null,
+      context: undefined,
+      initialMessages: [],
+      key: { scope: "global", threadId },
+      onError: (error) => {
+        errors.push(error);
+      },
+      onFinish: () => {},
+      reloadThread: () => {},
+    });
+
+    await sendThreadChatMessage(
+      runtime,
+      createOutgoingMessage("22222222-2222-4222-8222-222222222206"),
+    );
+    await runtime.resolveToolApproval({
+      approved: true,
+      id: "approval_tool-save",
+    });
+
+    expect(
+      errors.map((error) => capturedExceptionIdentity(error)),
+    ).toContainEqual({
+      types: ["ChatInterruptSubmissionError"],
+      fields: { "cause0.ChatInterruptSubmissionError.reason": "stale" },
+      status: "complete",
+    });
+    runtime.leave();
   });
 
   const createClientToolInterrupt = (runId: string) => ({

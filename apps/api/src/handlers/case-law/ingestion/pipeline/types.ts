@@ -79,6 +79,11 @@ export const DECISION_ROW_WRITE_STATUS = {
   /** A changed publisher observation needs a worker with the row's rule epoch. */
   NEWER_RULE_EPOCH: "newer-rule-epoch",
   /**
+   * An observation the pipeline would write, or a row whose mirror is
+   * pending, needs a worker with at least the parser that read the row.
+   */
+  NEWER_PARSER_VERSION: "newer-parser-version",
+  /**
    * The row this attempt planned against changed its payload before the
    * write, while this observation still owns it: plan again from the row.
    */

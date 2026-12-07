@@ -323,6 +323,37 @@ const publisherInputChanged = (
   );
 };
 
+/**
+ * The parser a write records may not be older than the one that read the
+ * row; a row no parser version was recorded for takes any. The SQL fence and
+ * the status that explains a turned-away write read the same rule.
+ */
+const parserVersionFence = (incoming: number): SQL =>
+  or(
+    isNull(caseLawDecisions.parserVersion),
+    lte(caseLawDecisions.parserVersion, incoming),
+  ) ?? panic("A two-branch disjunction is never empty");
+
+/**
+ * The parser version a write is fenced on, or null when it is not fenced: a
+ * stored replay re-reads the row's own raw and is always fenced; a live
+ * write is fenced when it records which parser read it. A partial
+ * observation records none, and a result that states no version keeps the
+ * row's, so neither can lower it.
+ */
+const fencedParserVersion = ({
+  shape: { preservesExistingDetail },
+  inputProvenance,
+  result: { parserVersion },
+}: DecisionRowWrite): number | null => {
+  if (inputProvenance.type === "stored") {
+    return parserVersion ?? 0;
+  }
+  return preservesExistingDetail || parserVersion === undefined
+    ? null
+    : parserVersion;
+};
+
 // The status of a write that another writer's row state turned away. The
 // payload fence is this observation's only when it still owns the row.
 export const lostRowWriteStatus = async (
@@ -350,6 +381,7 @@ export const lostRowWriteStatus = async (
       sourceRawContentType: true,
       sourceRawS3Key: true,
       sharedTextRuleEpoch: true,
+      parserVersion: true,
     },
     extras: { hasStoredDocument: rowHoldsDocumentFor },
   });
@@ -373,7 +405,31 @@ export const lostRowWriteStatus = async (
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
     }
-    if (payloadFenced && winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH) {
+    // The same for the source's parser: an observation the pipeline would
+    // write (changed bytes, or the same bytes carrying detail the row lacks)
+    // and a row whose mirror is pending wait for a worker whose parser is at
+    // least the one that read the row; an unchanged one leaves the row as
+    // that parser stored it. A stored replay keeps its own answer: the row
+    // moved, so it is selected again.
+    const fenced = fencedParserVersion(write);
+    const observedByOlderParser =
+      inputProvenance.type !== "stored" &&
+      fenced !== null &&
+      winner.parserVersion !== null &&
+      winner.parserVersion > fenced;
+    if (
+      observedByOlderParser &&
+      inputProvenance.type === "observation" &&
+      (publisherInputChanged(write, winner) ||
+        winner.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING)
+    ) {
+      return DECISION_ROW_WRITE_STATUS.NEWER_PARSER_VERSION;
+    }
+    if (
+      payloadFenced &&
+      !observedByOlderParser &&
+      winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH
+    ) {
       return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
     }
   }
@@ -516,10 +572,12 @@ export const describeDecisionRow = ({
         documentUrl: result.documentUrl,
       };
   // Which parser read the observation: provenance, not what the decision
-  // says. Replay's input proof, not its comparison, answers for it.
-  const provenance = preservesExistingDetail
-    ? {}
-    : { parserVersion: result.parserVersion ?? 0 };
+  // says. Replay's input proof, not its comparison, answers for it. A
+  // result that states no version leaves the row's in place.
+  const provenance =
+    preservesExistingDetail || result.parserVersion === undefined
+      ? {}
+      : { parserVersion: result.parserVersion };
   const metadata = preservesExistingDetail
     ? undefined
     : preserveStoredTextAfterParseFailure({
@@ -659,6 +717,7 @@ export const describeRowUpdateTx = async (
     // refresh only when what it says changed.
     updatedAt: sql`CASE WHEN ${contentChanged} THEN now() ELSE ${caseLawDecisions.updatedAt} END`,
   };
+  const parserFence = fencedParserVersion(write);
   const where = and(
     eq(caseLawDecisions.id, existing.id),
     // Observation orders are per source: only the owner's own order can
@@ -669,16 +728,13 @@ export const describeRowUpdateTx = async (
       storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
       SHARED_TEXT_RULE_CURRENT_EPOCH,
     ),
+    // An older parser cannot replace what a newer parser of this source
+    // read, whichever path the input came by (see fencedParserVersion).
+    parserFence === null ? undefined : parserVersionFence(parserFence),
     write.inputProvenance.type === "stored"
-      ? and(
-          eq(
-            caseLawDecisions.sourceRawS3Key,
-            write.inputProvenance.sourceRawS3Key,
-          ),
-          or(
-            isNull(caseLawDecisions.parserVersion),
-            lte(caseLawDecisions.parserVersion, result.parserVersion ?? 0),
-          ),
+      ? eq(
+          caseLawDecisions.sourceRawS3Key,
+          write.inputProvenance.sourceRawS3Key,
         )
       : undefined,
     write.inputProvenance.type === "recovery"

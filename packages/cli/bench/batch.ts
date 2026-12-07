@@ -69,7 +69,7 @@ const spec = contactSpec();
 const fixtureToken = (label: string): string => {
   const encode = (value: Record<string, unknown>) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none", typ: "JWT" })}.${encode({
+  return `${encode({ alg: "EdDSA", typ: "JWT" })}.${encode({
     sub: label,
     org_id: "benchmark-organization",
     exp: 4_102_444_800,

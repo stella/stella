@@ -177,6 +177,7 @@
     "scripts/codemod-icons.ts",
     "scripts/crawl-posture.ts",
     "scripts/create-release-manifest.test.sh",
+    "scripts/crypto-inventory.ts",
     "scripts/dated-waiver-base.ts",
     "scripts/dated-waiver-changed-files.sh",
     "scripts/dated-waiver-core.ts",

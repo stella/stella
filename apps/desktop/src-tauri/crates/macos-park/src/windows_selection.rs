@@ -81,7 +81,7 @@ pub fn selected_text(process_id: u32, max_utf16_units: usize) -> Option<String> 
   // that fits exactly.
   let wanted = i32::try_from(max_utf16_units.saturating_add(1)).ok()?;
   // SAFETY: As above; the text is copied into an owned string.
-  let text = unsafe { range.GetText(wanted) }.ok()?.to_string();
+  let text = String::from_utf16_lossy(&unsafe { range.GetText(wanted) }.ok()?);
   let length = text.encode_utf16().count();
   (length > 0 && length <= max_utf16_units).then_some(text)
 }
@@ -162,7 +162,7 @@ impl WatchedField {
         .and_then(|pattern| pattern.DocumentRange())
         .and_then(|range| range.GetText(wanted))
     };
-    match text.map(|text| text.to_string()) {
+    match text.map(|text| String::from_utf16_lossy(&text)) {
       Ok(text) if text.encode_utf16().count() <= max_utf16_units => {
         FieldRead::Text(text)
       }
