@@ -11,6 +11,7 @@
     "./channels": "./src/channels.ts",
     "./keys": "./src/keys.ts",
     "./store-policy": "./src/store-policy.ts",
+    "./valkey-glob.test-support": "./src/valkey-glob.test-support.ts",
     "./valkey-identity": "./src/valkey-identity.ts"
   },
   "scripts": {
