@@ -27,7 +27,7 @@ import type {
 
 /** The sort a menu choice leads to: the open order again flips its
  *  direction; another order starts in its natural direction. */
-export const nextLibrarySort = (
+const nextLibrarySort = (
   current: LibrarySort,
   key: LibrarySortKey,
 ): LibrarySort =>
@@ -74,6 +74,9 @@ const compareUpdated = (
   return compareText(left.title, right.title);
 };
 
+/** The comparator factor of a direction: descending reverses. */
+const sortDirection = (desc: boolean): number => (desc ? -1 : 1);
+
 /** A group's order: built-in items first, then by the sort; items used
  *  equally often follow the newest change first, then the name. */
 const compareEntries =
@@ -83,7 +86,7 @@ const compareEntries =
     if (leftBuiltIn !== (right.builtIn === true)) {
       return leftBuiltIn ? -1 : 1;
     }
-    const direction = sort.desc ? -1 : 1;
+    const direction = sortDirection(sort.desc);
     switch (sort.key) {
       case "used": {
         const leftUses = left.usage?.uses ?? 0;
@@ -94,7 +97,7 @@ const compareEntries =
         return compareUpdated(
           left,
           right,
-          LIBRARY_SORT_DEFAULT_DESC.updated ? -1 : 1,
+          sortDirection(LIBRARY_SORT_DEFAULT_DESC.updated),
           compareText,
         );
       }

@@ -10,7 +10,7 @@ import type { SafeId } from "@/api/lib/branded-types";
  * people, and per week (oldest week first). Counts only: who used an item
  * never leaves the database.
  */
-export type LibraryItemUsage = {
+type LibraryItemUsage = {
   uses: number;
   people: number;
   weekly: number[];

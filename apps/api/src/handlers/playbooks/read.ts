@@ -146,7 +146,7 @@ type ListPlaybookDefinitionsProps = {
  * Reads one page, and `readBeside` over the page's ids in the same
  * transaction as its rows, so what it reads describes exactly those rows.
  */
-export const listPlaybookDefinitionsHandler = async function* <Beside>(
+const listPlaybookDefinitionsHandler = async function* <Beside>(
   { safeDb, organizationId, query, ids }: ListPlaybookDefinitionsProps,
   readBeside: (
     tx: Transaction,
