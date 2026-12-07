@@ -6,11 +6,13 @@
 // projects them into committed files (the tool reference, the agent skill);
 // shards exported before a merge or an edit would rewrite those files from the
 // old source. `--stamp`, run right after every export into the repository's
-// shard directory, records a hash of the export's tracked inputs; without it,
-// the script refuses unless the inputs still hash to the stamp. The input set
-// is the capability-catalog generator's own inputs minus every generator's outputs, which later generators rewrite
-// without changing what the export reads; the bytes hashed are the working
-// tree's, so an edit, a merge or a deleted handler all change the hash.
+// shard directory, records a hash of the export's tracked inputs and one of the
+// shards it wrote; without it, the script refuses unless both still match. The
+// input set is the capability-catalog generator's own inputs minus every
+// generator's outputs, which later generators rewrite without changing what
+// the export reads; the bytes hashed are the working tree's, so an edit, a
+// merge or a deleted handler all change the hash, and so does a shard edited,
+// removed or restored without the export.
 
 import { panic } from "better-result";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -32,6 +34,7 @@ import {
 
 const CATALOG_GENERATOR_ID = "capability-catalog";
 const [CATALOG_INPUT_STAMP] = CI_GENERATED_OUTPUTS.capabilityCatalog;
+const CATALOG_SHARDS = "packages/cli/capabilities";
 
 type CatalogInputHashOptions = {
   root: string;
@@ -71,7 +74,31 @@ export const CI_MARKDOWN_READER_INPUTS = [] as const;
 export type CatalogFreshness =
   { status: "fresh" } | { status: "unstamped" } | { status: "stale" };
 
-type CatalogFreshnessOptions = CatalogInputHashOptions & { stamp: string };
+type CatalogFreshnessOptions = CatalogInputHashOptions & {
+  stamp: string;
+  /** The shard directory, relative to the root. */
+  shards: string;
+};
+
+const shardDigest = (root: string, shards: string) => {
+  const directory = path.join(root, shards);
+  const hash = createSha256();
+  const files = existsSync(directory)
+    ? [...new Bun.Glob("**/*").scanSync({ cwd: directory, onlyFiles: true })]
+    : [];
+  for (const file of files.toSorted()) {
+    hash.update(
+      JSON.stringify([
+        file,
+        generatedFileHash(readFileSync(path.join(directory, file))),
+      ]),
+    );
+  }
+  return hash.digest("hex");
+};
+
+const catalogStamp = ({ shards, ...options }: CatalogFreshnessOptions) =>
+  `${catalogInputHash(options)} ${shardDigest(options.root, shards)}`;
 
 export const capabilityCatalogFreshness = ({
   stamp,
@@ -81,24 +108,29 @@ export const capabilityCatalogFreshness = ({
   if (!existsSync(stampPath)) {
     return { status: "unstamped" };
   }
-  return readFileSync(stampPath, "utf-8").trim() === catalogInputHash(options)
+  return readFileSync(stampPath, "utf-8").trim() ===
+    catalogStamp({ stamp, ...options })
     ? { status: "fresh" }
     : { status: "stale" };
 };
 
-export const writeCatalogInputStamp = ({
-  stamp,
-  ...options
-}: CatalogFreshnessOptions): void => {
-  const stampPath = path.join(options.root, stamp);
+export const writeCatalogInputStamp = (
+  options: CatalogFreshnessOptions,
+): void => {
+  const stampPath = path.join(options.root, options.stamp);
   mkdirSync(path.dirname(stampPath), { recursive: true });
-  writeFileSync(stampPath, `${catalogInputHash(options)}\n`);
+  writeFileSync(stampPath, `${catalogStamp(options)}\n`);
 };
 
 const repositoryCatalogOptions = (root: string): CatalogFreshnessOptions => {
   const catalog =
     GENERATORS.find(({ id }) => id === CATALOG_GENERATOR_ID) ??
     panic(`Generator ${CATALOG_GENERATOR_ID} is not registered`);
+  if (!catalog.outputs.includes(`${CATALOG_SHARDS}/**`)) {
+    panic(
+      `Generator ${CATALOG_GENERATOR_ID} no longer writes ${CATALOG_SHARDS}`,
+    );
+  }
   return {
     root,
     inputs: effectiveGeneratorInputs(catalog),
@@ -107,6 +139,7 @@ const repositoryCatalogOptions = (root: string): CatalogFreshnessOptions => {
       ...cacheOutputs,
     ]),
     stamp: CATALOG_INPUT_STAMP,
+    shards: CATALOG_SHARDS,
   };
 };
 

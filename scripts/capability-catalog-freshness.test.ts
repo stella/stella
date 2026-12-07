@@ -17,6 +17,7 @@ type Fixture = {
     inputs: string[];
     derivedOutputs: string[];
     stamp: string;
+    shards: string;
   };
   write: (file: string, contents: string) => Promise<void>;
   git: (...args: string[]) => void;
@@ -38,6 +39,8 @@ const withRepository = async (run: (fixture: Fixture) => Promise<void>) => {
     await write("api/handlers/gadgets.ts", "export const list = 2;\n");
     await write("api/generated/runtime.ts", "export const runtime = 1;\n");
     await write("web/page.tsx", "export const page = 1;\n");
+    await write("cli/capabilities/widgets.list.json", '{"id":1}\n');
+    await write("cli/capabilities/gadgets.list.json", '{"id":2}\n');
     git("add", ".");
     git(
       "-c",
@@ -53,6 +56,7 @@ const withRepository = async (run: (fixture: Fixture) => Promise<void>) => {
       inputs: ["api/**"],
       derivedOutputs: ["api/generated/**", "cli/capabilities/**"],
       stamp: STAMP,
+      shards: "cli/capabilities",
     };
     writeCatalogInputStamp(options);
     await run({ options, write, git });
@@ -89,6 +93,26 @@ test("other generators' outputs and files outside the inputs do not", async () =
   });
 });
 
+test("a shard edited or removed after the export is stale", async () => {
+  await withRepository(async ({ options, write }) => {
+    await write("cli/capabilities/widgets.list.json", '{"id":3}\n');
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+  await withRepository(async ({ options }) => {
+    await rm(path.join(options.root, "cli/capabilities/gadgets.list.json"));
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+});
+
+test("a stamp restored without its shards is stale", async () => {
+  await withRepository(async ({ options }) => {
+    await rm(path.join(options.root, "cli/capabilities"), {
+      recursive: true,
+    });
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+});
+
 test("shards with no stamp are refused, not assumed fresh", async () => {
   await withRepository(async ({ options }) => {
     await rm(path.join(options.root, STAMP));
@@ -96,6 +120,41 @@ test("shards with no stamp are refused, not assumed fresh", async () => {
       status: "unstamped",
     });
   });
+});
+
+// One export command runs from the script path to the end of its argument
+// list or shell command; `--out` sends its shards elsewhere.
+const shardExports = (source: string) =>
+  source
+    .split("export-capability-catalog.ts")
+    .slice(1)
+    .map((rest) => rest.split(/\]|&&|;|\n\s*\n/u).at(0) ?? "")
+    .some(
+      (command) =>
+        command.includes("--catalog-only") && !command.includes("--out"),
+    );
+
+test("an export command is told apart from one writing elsewhere", () => {
+  expect(
+    shardExports(
+      "bun apps/api/scripts/export-capability-catalog.ts --catalog-only && bun x",
+    ),
+  ).toBe(true);
+  expect(
+    shardExports(
+      '["bun", "apps/api/scripts/export-capability-catalog.ts", "--catalog-only"],',
+    ),
+  ).toBe(true);
+  expect(
+    shardExports(
+      '[\n "apps/api/scripts/export-capability-catalog.ts",\n "--catalog-only",\n "--out",\n output,\n],\n["bun", "apps/api/scripts/export-capability-catalog.ts", "--catalog-only"]',
+    ),
+  ).toBe(true);
+  expect(
+    shardExports(
+      '[\n "apps/api/scripts/export-capability-catalog.ts",\n "--catalog-only",\n "--out",\n output,\n]',
+    ),
+  ).toBe(false);
 });
 
 // Every command that exports into the repository's shard directory (no
@@ -113,14 +172,9 @@ test("every export into the repository's shard directory stamps", () => {
         !file.includes(".test.") &&
         file !== "apps/api/scripts/export-capability-catalog.ts",
     )
-    .filter((file) => {
-      const source = readFileSync(path.join(repoRoot, file), "utf-8");
-      return (
-        source.includes("export-capability-catalog.ts") &&
-        source.includes("--catalog-only") &&
-        !source.includes('"--out"')
-      );
-    });
+    .filter((file) =>
+      shardExports(readFileSync(path.join(repoRoot, file), "utf-8")),
+    );
   expect(exporters.length).toBeGreaterThan(0);
   const unstamped = exporters.filter(
     (file) =>
