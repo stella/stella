@@ -114,6 +114,10 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 
 import {
+  czUohsIdentity,
+  czUohsPlacedIssueDate,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-identity";
+import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
@@ -281,8 +285,29 @@ const publisherReadOptions = (
  * whole number at the head of the reference number
  * ("R0003/2018/HS-31751/310/MHf"). A serial alone repeats every year, so it
  * never stands for the file: two proceedings would share one identity.
+ *
+ * The decision's own letterhead is read first (`czUohsIdentity`): it prints
+ * the file number at the head of its reference, in the old agenda form
+ * ("VZ/S9/05") too. Only a decision whose readings all fail keeps the export's
+ * stated value.
  */
 export const czUohsFileNumber = (
+  record: Pick<CzUohsRecord, "spisová_značka" | "číslo_jednací">,
+  body?: string,
+): string => {
+  const { fileNumber } = czUohsIdentity(record, body);
+  // A joined file's full serial list can run past what an identifier holds;
+  // the export's shortened value then stays the file number.
+  return fileNumber !== undefined &&
+    isDecisionIdentifier({
+      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+      value: fileNumber,
+    })
+    ? fileNumber
+    : czUohsStatedFileNumber(record);
+};
+
+const czUohsStatedFileNumber = (
   record: Pick<CzUohsRecord, "spisová_značka" | "číslo_jednací">,
 ): string => {
   const stated = record.spisová_značka.replace(/^ÚOHS-/u, "");
@@ -320,17 +345,27 @@ const FILE_NUMBER_TAIL = /^\/\d{4}(?:\/\p{Lu}+)?/u;
  */
 export const czUohsDecisionIdentifiers = (
   record: Pick<CzUohsRecord, "spisová_značka" | "číslo_jednací">,
+  body?: string,
 ) => {
-  const reference = {
-    type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
-    value: `ÚOHS-${record.číslo_jednací.replace(/^ÚOHS-/u, "")}`,
-  } as const;
+  const identity = czUohsIdentity(record, body);
+  const fileNumber = czUohsFileNumber(record, body);
+  // The letterhead's reference is the decision's own number; the export's
+  // stay beside it where they differ.
+  const references = identity.referenceNumbers
+    .map(
+      (value) =>
+        ({
+          type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+          value: `ÚOHS-${value}`,
+        }) as const,
+    )
+    .filter((reference) => isDecisionIdentifier(reference));
   return [
     {
       type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-      value: czUohsFileNumber(record),
+      value: fileNumber,
     },
-    ...(isDecisionIdentifier(reference) ? [reference] : []),
+    ...references,
   ] as const;
 };
 
@@ -916,7 +951,7 @@ const LETTERHEAD_REFERENCE = String.raw`(?:Č\.\s?j\.|Číslo jednací|Spisová 
 const PLACE_AND_DAY = `V${HORIZONTAL_SPACE}+Brně${HORIZONTAL_SPACE}+dne(?:${HORIZONTAL_SPACE}*:${HORIZONTAL_SPACE}*|${HORIZONTAL_SPACE}+)`;
 // Each value must follow its own label: a date elsewhere in the head is not it.
 const LETTERHEAD_DATES = [
-  new RegExp(`Datum,\\s*místo\\s+${ISSUE_DATE},\\s*Brno`, "u"),
+  new RegExp(`Datum,\\s*místo\\s+${ISSUE_DATE}\\s*,\\s*Brno`, "u"),
   // The "V Brně dne" form shares the docket's own line in the letterhead.
   new RegExp(
     `(?:${LETTERHEAD_REFERENCE}\\s*Brno:?\\s*|^${HORIZONTAL_SPACE}*${LETTERHEAD_REFERENCE}${HORIZONTAL_SPACE}+${PLACE_AND_DAY})${ISSUE_DATE}`,
@@ -977,7 +1012,10 @@ export const czUohsLetterheadDate = (text: string): string | undefined => {
       return printedDateOf(groups, CZ_PROFILE.versionGrammar.monthNames);
     }
   }
-  return undefined;
+  // Older letterheads print the date beside the place alone ("V Brně dne 9.
+  // března 2005", "V Praze dne 14.2.2000") or at the end of the reference
+  // line.
+  return czUohsPlacedIssueDate(head);
 };
 
 /**
@@ -1355,9 +1393,11 @@ const assembleCzUohsDecision = async ({
   } else if (documentFailures.length === 0 && record.dokument.length === 0) {
     textAbsence = TEXT_ABSENCE_REASON.NOT_PUBLISHED;
   }
-  const identifiers = czUohsDecisionIdentifiers(record);
-  const caseNumber = czUohsFileNumber(record);
-  const { decisionDate, decisionType } = czUohsPrintedFacts(canonical?.body);
+  // What the decision prints about itself is read from its own text.
+  const ownText = canonical?.body;
+  const identifiers = czUohsDecisionIdentifiers(record, ownText);
+  const caseNumber = czUohsFileNumber(record, ownText);
+  const { decisionDate, decisionType } = czUohsPrintedFacts(ownText);
   const decision = plainTextIngestionResult({
     caseNumber,
     caseNumberType: "case-number",
