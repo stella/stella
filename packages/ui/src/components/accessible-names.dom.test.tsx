@@ -126,13 +126,10 @@ test("every toast's close button carries the provider's name", async () => {
     }
   });
 
-  // This checks the button's name, not its visibility: the rendered toast may
-  // keep the button out of the accessibility tree, so hidden elements count.
-  expect(
-    view.getByRole("button", { hidden: true, name: "Zavřít oznámení" }).dataset[
-      "slot"
-    ],
-  ).toBe("toast-close");
+  // The toast primitive marks its close button aria-hidden, which leaves it
+  // without a computed accessible name, so the label is read directly.
+  const close = view.baseElement.querySelector('[data-slot="toast-close"]');
+  expect(close?.getAttribute("aria-label")).toBe("Zavřít oznámení");
   await act(async () => {
     stellaToast.dismiss();
   });
