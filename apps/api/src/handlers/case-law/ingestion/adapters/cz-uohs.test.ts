@@ -40,6 +40,7 @@ import {
   parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
@@ -859,9 +860,17 @@ describe("ÚOHS JSON-LD", () => {
       sourceId: createSafeId<"caseLawSource">(),
     }).unwrap();
     const cited = planned.citations.map(({ citationText }) => citationText);
-    // The letterhead prints both own numbers beside the office's name.
-    expect(decision.fulltext).toContain("ÚOHS-R0145/2024/VZ");
-    expect(decision.fulltext).toContain("ÚOHS-37007/2024/163");
+    // The text cites both own numbers; the plan's identifiers drop them.
+    expect(
+      extractCitations(
+        planned.sections.map(({ index, text }) => ({ index, text })),
+      ).map(({ citationText }) => citationText),
+    ).toEqual(
+      expect.arrayContaining(["ÚOHS-R0145/2024/VZ", "ÚOHS-37007/2024/163"]),
+    );
+    expect(planned.identifierRows.map(({ value }) => value)).toEqual(
+      expect.arrayContaining(["ÚOHS-R0145/2024/VZ", "ÚOHS-37007/2024/163"]),
+    );
     expect(cited).not.toContain("ÚOHS-R0145/2024/VZ");
     expect(cited).not.toContain("ÚOHS-37007/2024/163");
     expect(cited).toEqual(
