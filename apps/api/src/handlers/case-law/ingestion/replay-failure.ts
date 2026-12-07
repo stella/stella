@@ -130,14 +130,17 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   ) {
     return replayFailure("unexpected");
   }
+  // The write wrapper only marks where the failure arose; its cause is
+  // classified, with the whole depth below to read.
+  const subject = cause instanceof ReplayWriteError ? cause.cause : cause;
   // A store that did not answer is an outage wherever the read was made: an
   // adapter that reads a document object of its own reports it as an
   // adapter exception, and the row is not at fault.
-  const unanswered = unansweredStoreRead(cause);
+  const unanswered = unansweredStoreRead(subject);
   if (unanswered !== null) {
     return unanswered;
   }
-  let current = cause;
+  let current = subject;
   for (let depth = 0; depth < 6; depth++) {
     if (current instanceof ReplayStageError) {
       return current.failure;

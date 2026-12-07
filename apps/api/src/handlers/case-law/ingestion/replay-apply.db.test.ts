@@ -108,6 +108,7 @@ import {
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { captureSkDocumentRaw } from "@/api/lib/legal-search/sk-document-raw";
+import { S3ObjectBudgetError } from "@/api/lib/s3";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -965,6 +966,122 @@ test.each([
     }
   },
 );
+
+test("a row whose write fails ends the walk behind it, whatever the failure's class", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `replay-write-fails-${sourceId}`,
+    name: "replay failing write fixture",
+  });
+  const rows = [81, 82, 83].map((n) => ({
+    id: createSafeId<"caseLawDecision">(),
+    caseNumber: `C-${n}/26`,
+    sourceDocumentId: `https://publisher.example/decisions/${n}`,
+  }));
+  for (const row of rows) {
+    await db.insert(caseLawDecisions).values({
+      ...row,
+      sourceId,
+      court: "Court of Justice",
+      country: "EU",
+      language: "ga",
+      fulltext: STORED_PAGE_TEXT,
+      sections: [
+        { index: 0, type: "unknown", title: null, text: STORED_PAGE_TEXT },
+      ],
+      sourceRawS3Key: STORED_KEY_PLACEHOLDER,
+      sourceRawContentType: "application/xhtml+xml",
+      sourceHash: "hash-of-the-page-that-was-stored",
+      metadata: { celex: `62026CJ00${row.caseNumber.slice(2, 4)}` },
+    });
+  }
+  const [first, failing, last] = rows;
+  if (first === undefined || failing === undefined || last === undefined) {
+    panic("Expected three fixture rows");
+  }
+  const before = await storedDocumentOf(failing.id);
+  let failNextMark = false;
+  const adapter = stubAdapter((stored) => {
+    // The next lease check is the one the middle row's write makes first.
+    failNextMark = stored.caseNumber === failing.caseNumber;
+    return {
+      type: "parsed",
+      result: plainTextIngestionResult({
+        caseNumber: stored.caseNumber,
+        court: stored.court,
+        country: "EU",
+        language: stored.language,
+        ...(stored.sourceDocumentId === null
+          ? {}
+          : { sourceDocumentId: stored.sourceDocumentId }),
+        ...splitStoredDecisionTextMetadata(stored.metadata),
+        rawHash: `hash-from-the-new-parser-${stored.caseNumber}`,
+        parserVersion: 5,
+        fulltext: NEW_PARSER_TEXT,
+        documentAst: EMPTY_AST,
+      }),
+    };
+  });
+  const lease = await acquireCaseLawSourceIngestionLease({
+    scopedDb,
+    sourceId,
+  });
+  if (lease === null) {
+    panic("Expected the source ingestion lease to be free");
+  }
+  // The write throws, carrying a class that is the row's when a read
+  // reports it: inside a write it still ends the walk.
+  const sourceLease = {
+    ...lease,
+    beforeDatabaseMark: async () => {
+      if (failNextMark) {
+        failNextMark = false;
+        throw new Error("write could not proceed", {
+          cause: new S3ObjectBudgetError({
+            message: "object past the ceiling",
+            key: "fixture/raw",
+            declaredBytes: 101,
+            maxBytes: 100,
+          }),
+        });
+      }
+      await lease.beforeDatabaseMark();
+    },
+  };
+  try {
+    const recorded: ReplayRowReport[] = [];
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter,
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease,
+      bound: { type: "all" },
+      pageSize: 10,
+      recordRow: async (row) => {
+        recorded.push(row);
+        await Promise.resolve();
+      },
+    });
+    if (run.type !== "ran") {
+      panic("Expected the capable adapter to run");
+    }
+    expect(run.report.haltReason).toContain(failing.caseNumber);
+    expect(run.report.failure).toEqual(replayFailure("stored-raw-too-large"));
+    expect(run.report.resumeAfter).toBe(first.id);
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.FAILED]).toBe(0);
+    expect(recorded.map(({ id }) => id)).toEqual([first.id]);
+    expect(await storedDocumentOf(failing.id)).toEqual(before);
+    expect((await storedDocumentOf(first.id))?.fulltext).toBe(NEW_PARSER_TEXT);
+    expect((await storedDocumentOf(last.id))?.fulltext).toBe(STORED_PAGE_TEXT);
+  } finally {
+    await lease.release();
+  }
+});
 
 test("a re-parse its parsing budget refuses keeps the stored text and records the refusal", async () => {
   // A real procurement ruling whose markup the adapter's DOM allocation

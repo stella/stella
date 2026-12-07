@@ -2641,17 +2641,24 @@ const replayRow = async ({
         : {}),
     });
   }
-  const written = await writeReplayCandidate({
-    ...(signal === undefined ? {} : { signal }),
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-    candidate,
-    sourceLease,
-    scopedDb,
-    sourceId,
-    resolveSourceContract,
-    corpus,
-    corpusBatch,
-  });
+  // A write that throws is as much the write's failure as one that returns.
+  const written = (
+    await Result.tryPromise({
+      try: async () =>
+        await writeReplayCandidate({
+          ...(signal === undefined ? {} : { signal }),
+          ...(s3Policy === undefined ? {} : { s3Policy }),
+          candidate,
+          sourceLease,
+          scopedDb,
+          sourceId,
+          resolveSourceContract,
+          corpus,
+          corpusBatch,
+        }),
+      catch: (cause) => cause,
+    })
+  ).andThen((result) => result);
   if (written.isErr()) {
     return Result.err(
       new ReplayWriteError({
