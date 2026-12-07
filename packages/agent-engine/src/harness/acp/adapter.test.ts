@@ -15,11 +15,13 @@ import path from "node:path";
 
 import {
   AGY_CLI_VERSION,
+  FAKE_ACP_CHILD_SESSION,
   FAKE_ACP_MODEL,
   FAKE_ACP_OTHER_MODEL,
   FAKE_ACP_REPLAYED_TEXT,
   FAKE_ACP_RESUMED_SESSION,
   FAKE_ACP_SESSION,
+  FAKE_ACP_STRAY_SESSION,
   FAKE_ACP_VERSION,
   type FakeAcpScenario,
 } from "../../../scripts/fake-acp-agent";
@@ -654,6 +656,62 @@ describe("ACP adapter over a stdio agent", () => {
     ]);
     expect(JSON.stringify(events)).not.toContain("Summary of the earlier");
     expect(JSON.stringify(events)).not.toContain("/home/member");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a subagent's child session shows under the subagent's step, and a session never announced is not the turn's", async () => {
+    const { events, received } = await run("subagents");
+    expect(
+      received().find(({ method }) => method === "initialize")?.params,
+    ).toMatchObject({ clientCapabilities: { subagents: {} } });
+    // The subagent's step sits in the call that started it.
+    const step = {
+      id: `${FAKE_ACP_CHILD_SESSION}:subagent:1`,
+      name: HARNESS_TOOL_NAMES.nativeTool,
+      input: {
+        tool: "subagent",
+        detail: { kind: "subagent", description: "Reads the leases." },
+      },
+      parentCallId: "task-1",
+    };
+    expect(
+      ofType(events, "tool.started").map(({ toolCall }) => toolCall),
+    ).toEqual([
+      expect.objectContaining({ id: "task-1" }),
+      step,
+      expect.objectContaining({
+        id: `${FAKE_ACP_CHILD_SESSION}:call-1`,
+        parentCallId: step.id,
+      }),
+    ]);
+    // The child's permission request is answered as the turn's own would be.
+    expect(
+      received()
+        .filter(({ id }) => id === "permission-1")
+        .map(({ result }) => result),
+    ).toEqual([{ outcome: { outcome: "selected", optionId: "allow" } }]);
+    const completed = ofType(events, "tool.completed");
+    expect(completed.map(({ toolCall }) => toolCall.id)).toEqual([
+      `${FAKE_ACP_CHILD_SESSION}:call-1`,
+      step.id,
+      "task-1",
+    ]);
+    expect(completed.at(1)?.result).toMatchObject({
+      status: "succeeded",
+      localOutput: {
+        type: "conversation",
+        entries: [
+          { role: "prompt", text: "Read both leases." },
+          { role: "message", text: "Both leases end in 2027." },
+        ],
+      },
+    });
+    // What the subagent wrote is its step's, never answer text.
+    expect(ofType(events, "text.completed").map(({ text }) => text)).toEqual([
+      "The leases end in 2027.",
+    ]);
+    expect(JSON.stringify(events)).not.toContain("stray");
+    expect(JSON.stringify(events)).not.toContain(FAKE_ACP_STRAY_SESSION);
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 
