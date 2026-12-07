@@ -444,6 +444,11 @@ const PROBED_WITHOUT_LLMS_TXT = [
     ["https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt"],
   ],
   [
+    // Built from the same repository as the native binding.
+    "@resvg/resvg-wasm",
+    ["https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt"],
+  ],
+  [
     "@shadcn/lint",
     ["https://raw.githubusercontent.com/shadcn-ui/lint/HEAD/llms.txt"],
   ],
