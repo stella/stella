@@ -89,6 +89,9 @@ minimumReleaseAgeExcludes = [
   # Taken early for the transcribe-cpp 0.5.1 speech engine in the desktop
   # Cargo.lock (vocabulary for Parakeet); -sys and -types ship with it and
   # are required by it.
+  # pin-project-lite 0.2.19 is taken early in the desktop and pst-reader
+  # Cargo.lock files to replace the yanked 0.2.18.
+  "cargo:pin-project-lite", # quarantine-expires: 2026-12-07T16:29:14.589Z
 ]
 
 [fmt]
