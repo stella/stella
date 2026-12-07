@@ -20,6 +20,10 @@ import {
   CASE_LAW_SITEMAP_PACKING_ENROLLMENT,
   CASE_LAW_SITEMAP_RANGE_ENROLLMENT,
 } from "./case-law-sitemap-packing-enrollment";
+import {
+  CLIENT_INVOICE_TENANT_KEY,
+  INVOICE_TENANT_KEY,
+} from "./client-invoice-backfill";
 import { CORPUS_PROJECTION_CLEANUP_STALL_REPAIR } from "./corpus-projection-cleanup-stall-repair";
 import { CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR } from "./corpus-projection-delete-receipt-repair";
 import {
@@ -28,8 +32,12 @@ import {
 } from "./decision-date-ceiling-repair";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
 import { IMPORT_PROVENANCE_CONSTRAINT_VALIDATIONS } from "./import-provenance-constraint-validation";
+import {
+  LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
+  LIBRARY_USAGE_ORGANIZATION_KEYS,
+} from "./library-usage-org-keys";
 import type { MigrationTimingRecord } from "./migration-timing";
-import type { OnlineIndexDeclaration } from "./online-ddl";
+import type { OnlineIndexDeclaration, TenantKey } from "./online-ddl";
 import { declaresOnlineBuild } from "./online-ddl";
 import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
@@ -160,6 +168,12 @@ const reportOnlineMigrations = async (
 };
 
 /** The repairs a startup report says regressed, none when it says nothing. */
+/** Every tenant key a registered repair installs. */
+const TENANT_KEYS: readonly TenantKey[] = [
+  INVOICE_TENANT_KEY,
+  ...LIBRARY_USAGE_ORGANIZATION_KEYS,
+];
+
 const regressedOf = (report: StartupReport): readonly RegressedOnlineRepair[] =>
   report.regressed ?? [];
 
@@ -970,6 +984,52 @@ describe("online migrations", () => {
           statement.includes(`VALIDATE CONSTRAINT "${name}"`),
         );
       expect(validations).toHaveLength(1);
+      expect(harness.released()).toBe(true);
+    },
+  );
+
+  test.each([
+    { repair: CLIENT_INVOICE_TENANT_KEY, key: INVOICE_TENANT_KEY },
+    ...LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS.map((repair, offset) => ({
+      repair,
+      key: LIBRARY_USAGE_ORGANIZATION_KEYS[offset],
+    })),
+  ])(
+    "installs tenant key $key.foreignKey.name once from its catalog state and reports startup incomplete until then",
+    async ({ repair, key }) => {
+      if (key === undefined) {
+        throw new TypeError("Every library usage repair has its key");
+      }
+      const { name } = key.foreignKey;
+      // The invoice key's references are validated by repairs of their own.
+      const validatesItself = repair !== CLIENT_INVOICE_TENANT_KEY;
+      const harness = createHarness({
+        uninstalledTenantKeys: [name],
+        unvalidatedConstraints: validatesItself ? [name] : [],
+      });
+      const reported = await reportOnlineMigrations(harness.pool, {
+        repairs: [repair],
+      });
+      expect(regressedOf(reported).map((regressed) => regressed.name)).toEqual([
+        repair.name,
+      ]);
+      await runOnlineMigrations(harness.pool, { repairs: [repair] });
+      await runOnlineMigrations(harness.pool, { repairs: [repair] });
+      expect(
+        harness.statements.filter((statement) =>
+          statement.includes(`ADD CONSTRAINT "${name}"`),
+        ),
+      ).toHaveLength(1);
+      expect(
+        harness.statements.filter((statement) =>
+          statement.includes(`VALIDATE CONSTRAINT "${name}"`),
+        ),
+      ).toHaveLength(validatesItself ? 1 : 0);
+      expect(
+        regressedOf(
+          await reportOnlineMigrations(harness.pool, { repairs: [repair] }),
+        ),
+      ).toEqual([]);
       expect(harness.released()).toBe(true);
     },
   );
@@ -2671,6 +2731,11 @@ type HarnessOptions = {
    * VALIDATE statement runs; the rest are validated from the start.
    */
   unvalidatedConstraints?: readonly string[];
+  /**
+   * Tenant keys (by foreign key name) the catalog reports missing, their
+   * replaced reference still there, until their installation runs.
+   */
+  uninstalledTenantKeys?: readonly string[];
   emptyRepairTables?: boolean;
   timeoutRepairBatch?: boolean;
   indexStates?: IndexStates;
@@ -2714,6 +2779,7 @@ const createHarness = ({
   newestAppliedMigration = "99999999999999_later_release",
   artifacts = {},
   unvalidatedConstraints = [],
+  uninstalledTenantKeys = [],
   indexStates = {},
   missingIndexes = [],
   emptyRepairTables = false,
@@ -2744,6 +2810,7 @@ const createHarness = ({
     ]),
   );
   const pendingConstraints = new Set(unvalidatedConstraints);
+  const uninstalledKeys = new Set(uninstalledTenantKeys);
   const indexOffsets = new Map<string, number>();
   const pendingIndexes = new Set(missingIndexes);
   const remainingArtifacts = new Map(
@@ -2755,6 +2822,35 @@ const createHarness = ({
    * has statistics unless a test injects some without. A freshly built
    * declared index is a plain column index here.
    */
+  /**
+   * A tenant key's catalog state: installed once its installation ran (or
+   * from the start), validated once its VALIDATE ran.
+   */
+  const answerTenantKeyRead = (query: string): unknown[] | undefined => {
+    if (!query.includes('AS "legacyPresent"')) {
+      return undefined;
+    }
+    const key = TENANT_KEYS.find(({ foreignKey }) =>
+      query.includes(`'${foreignKey.name}'`),
+    );
+    if (key === undefined) {
+      throw new TypeError("Unknown tenant key state query");
+    }
+    const installed = !uninstalledKeys.has(key.foreignKey.name);
+    return [
+      {
+        tablesPresent: true,
+        indexReady: true,
+        uniquePresent: installed && key.attachUnique,
+        uniqueReady: installed && key.attachUnique,
+        foreignPresent: installed,
+        foreignReady: installed,
+        foreignValidated:
+          installed && !pendingConstraints.has(key.foreignKey.name),
+        legacyPresent: !installed && key.replaces !== undefined,
+      },
+    ];
+  };
   const answerStatisticsRead = (query: string): unknown[] | undefined => {
     if (query.includes('AS "hasExpressions"')) {
       return [{ hasExpressions: false }];
@@ -2886,6 +2982,11 @@ const createHarness = ({
               pendingIndexes.delete(name);
             }
           }
+          for (const key of uninstalledKeys) {
+            if (query.includes(`ADD CONSTRAINT "${key}"`)) {
+              uninstalledKeys.delete(key);
+            }
+          }
           for (const constraint of pendingConstraints) {
             if (query.includes(`VALIDATE CONSTRAINT "${constraint}"`)) {
               pendingConstraints.delete(constraint);
@@ -2920,19 +3021,9 @@ const createHarness = ({
           if (query.includes("FROM drizzle.__drizzle_migrations")) {
             return [{ name: newestAppliedMigration }];
           }
-          if (
-            query.includes('AS "uniquePresent"') &&
-            query.includes('AS "foreignReady"')
-          ) {
-            return [
-              {
-                indexReady: true,
-                uniquePresent: true,
-                uniqueReady: true,
-                foreignPresent: true,
-                foreignReady: true,
-              },
-            ];
+          const tenantKeyRead = answerTenantKeyRead(query);
+          if (tenantKeyRead !== undefined) {
+            return tenantKeyRead;
           }
           if (query.includes("pg_backend_pid() AS pid")) {
             return [{ pid: 1, database: "test" }];
@@ -3013,24 +3104,6 @@ const createHarness = ({
           // No harness table forces row security.
           if (query.includes('"forcedTables"')) {
             return [{ forcedTables: "", public: true }];
-          }
-          // The usage counts' organization references: installed, the
-          // single-column ones gone, validated unless the test says not.
-          if (query.includes('AS "legacyPresent"')) {
-            const constraintName = params.at(1);
-            if (typeof constraintName !== "string") {
-              throw new TypeError("Expected constraint name query parameter");
-            }
-            return [
-              {
-                tablesPresent: true,
-                indexReady: true,
-                keyPresent: true,
-                keyReady: true,
-                keyValidated: !pendingConstraints.has(constraintName),
-                legacyPresent: false,
-              },
-            ];
           }
           if (query.includes("pg_constraint")) {
             const constraintName = params.at(2);

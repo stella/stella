@@ -43,6 +43,12 @@ type CheckSourceOptions = {
    * drain, so a release may run before they exist.
    */
   pendingIndexes?: ReadonlySet<string>;
+  /**
+   * The file runs only inside pending online steps of a phase after the
+   * indexes phase (`pendingStepModules`), which builds every pending and
+   * newest index first, so it may depend on them.
+   */
+  pendingStepModule?: boolean;
 };
 const snakeCase = (name: string) =>
   name.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`);
@@ -206,6 +212,7 @@ export const checkOnlineIndexDependencySource = ({
   indexes,
   newestMigration,
   pendingIndexes = new Set<string>(),
+  pendingStepModule = false,
 }: CheckSourceOptions): OnlineIndexDependency[] => {
   if (
     file === OWNER ||
@@ -325,6 +332,9 @@ export const checkOnlineIndexDependencySource = ({
     }
     const name = exportedNames.get(aliases.get(node.text) ?? node.text);
     const index = name === undefined ? undefined : byName.get(name);
+    if (pendingStepModule) {
+      return;
+    }
     if (index?.introducedBy === newestMigration) {
       add(node, index, `depends on newest migration ${newestMigration}`);
     }
@@ -386,6 +396,69 @@ export const checkOnlineIndexDependencySource = ({
   return findings;
 };
 
+const isTestFile = (file: string) => /\.(?:test|spec)\.tsx?$/u.test(file);
+
+/**
+ * The modules only pending online steps of a phase after the indexes phase
+ * run: those steps' entry modules, and every module whose importers outside
+ * tests are all such modules. The phase and its drain build every index
+ * before any later phase, so these may depend on a pending index.
+ */
+export const pendingStepModules = ({
+  imports,
+  pendingStepEntries,
+}: {
+  /** Each module's imports, resolved to repository paths. */
+  imports: ReadonlyMap<string, readonly string[]>;
+  pendingStepEntries: ReadonlySet<string>;
+}): ReadonlySet<string> => {
+  const importers = new Map<string, string[]>();
+  for (const [file, targets] of imports) {
+    if (isTestFile(file)) {
+      continue;
+    }
+    for (const target of targets) {
+      importers.set(target, [...(importers.get(target) ?? []), file]);
+    }
+  }
+  const modules = new Set(pendingStepEntries);
+  const grow = (): void => {
+    const added = [...importers].filter(
+      ([file, from]) =>
+        !modules.has(file) && from.every((importer) => modules.has(importer)),
+    );
+    for (const [file] of added) {
+      modules.add(file);
+    }
+    if (added.length > 0) {
+      grow();
+    }
+  };
+  grow();
+  return modules;
+};
+
+/** A module's relative and `@/api/` imports, resolved among `files`. */
+export const resolveModuleImports = (
+  file: string,
+  source: string,
+  files: ReadonlySet<string>,
+): string[] =>
+  ts
+    .preProcessFile(source, true, true)
+    .importedFiles.flatMap(({ fileName }) => {
+      const alias = "@/api/";
+      if (!fileName.startsWith(".") && !fileName.startsWith(alias)) {
+        return [];
+      }
+      const base = fileName.startsWith(alias)
+        ? `apps/api/src/${fileName.slice(alias.length)}`
+        : path.posix.join(path.posix.dirname(file), fileName);
+      return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]
+        .filter((candidate) => files.has(candidate))
+        .slice(0, 1);
+    });
+
 const sourceFiles = (directory: string): string[] =>
   readdirSync(path.resolve(ROOT, directory), { withFileTypes: true }).flatMap(
     (entry) => {
@@ -427,14 +500,37 @@ if (import.meta.main) {
         : [],
     ),
   );
-  const findings = sourceFiles("apps/api/src")
-    .flatMap((file) =>
+  const sources = new Map(
+    sourceFiles("apps/api/src").map((file) => [
+      file,
+      readFileSync(path.resolve(ROOT, file), "utf-8"),
+    ]),
+  );
+  const files = new Set(sources.keys());
+  const stepModules = pendingStepModules({
+    imports: new Map(
+      [...sources].map(([file, source]) => [
+        file,
+        resolveModuleImports(file, source, files),
+      ]),
+    ),
+    pendingStepEntries: new Set(
+      ONLINE_MIGRATION_ENTRIES.filter(
+        (entry) =>
+          entry.lifecycle === ONLINE_LIFECYCLE.pending &&
+          entry.type !== "indexes",
+      ).map(({ id }) => `apps/api/src/db/online-migration-entries/${id}.ts`),
+    ),
+  });
+  const findings = [...sources]
+    .flatMap(([file, source]) =>
       checkOnlineIndexDependencySource({
         file,
-        source: readFileSync(path.resolve(ROOT, file), "utf-8"),
+        source,
         indexes: ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS,
         newestMigration,
         pendingIndexes,
+        pendingStepModule: stepModules.has(file),
       }),
     )
     // The pending-index rule enforces changed lines only during its rollout.

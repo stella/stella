@@ -13,6 +13,10 @@ import {
   ENTITY_FEATURE_GATE_CONSTRAINT_NAMES,
 } from "./entity-feature-gate-repair";
 import {
+  LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
+  LIBRARY_USAGE_ORGANIZATION_KEYS,
+} from "./library-usage-org-keys";
+import {
   createOnlineTableGate,
   declaresOnlineBuild,
   validateConstraint,
@@ -34,6 +38,7 @@ import {
   replacementTableName,
   retireOnlineIndex,
 } from "./online-migrations";
+import { LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES } from "./online-unique-indexes";
 import { terminateReserved } from "./sql-close";
 
 /**
@@ -537,6 +542,56 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
     });
   }, 120_000);
 
+  // timeout: creating the scratch database and its fixture schema outlasts the default budget.
+  test("an INVALID leftover of a library item key blocks its reference until the indexes phase rebuilds it", async () => {
+    await withScratch(async (scratch) => {
+      for (const index of LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES) {
+        // A concurrent build that failed under a writer left it INVALID.
+        await contend(scratch, index.tableName, "writer");
+        try {
+          await failBuildUnderWriter(scratch, index);
+        } finally {
+          await scratch.blocker`COMMIT`;
+        }
+        const key = LIBRARY_USAGE_ORGANIZATION_KEYS.find(
+          (candidate) => candidate.index.name === index.name,
+        );
+        const repair = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS.find(
+          ({ name }) => name === key?.foreignKey.name,
+        );
+        if (repair === undefined) {
+          throw new TypeError(
+            `No library usage repair references ${index.name}`,
+          );
+        }
+        // Detected from the catalog, reported, not panicked on.
+        expect(await repair.readCompletion(scratch.connection)).toEqual({
+          type: "incomplete",
+          reason: expect.stringContaining(
+            `index ${index.name} is missing, stale or not ready`,
+          ),
+        });
+        expect(
+          await ensureOnlineIndexValid({
+            connection: scratch.connection,
+            index,
+            gate: healthyGate(scratch),
+            reserveObserver: scratch.reserveObserver,
+          }),
+        ).toEqual({ type: "complete" });
+        const states = await scratch.owner<
+          { valid: boolean; ready: boolean }[]
+        >`SELECT i.indisvalid AS valid, i.indisready AS ready FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = ${index.name}`;
+        expect([...states]).toEqual([{ valid: true, ready: true }]);
+        // The key now stands ready; only the reference is left to install.
+        expect(await repair.readCompletion(scratch.connection)).toEqual({
+          type: "incomplete",
+          reason: expect.stringContaining("has not replaced"),
+        });
+      }
+    });
+  }, 60_000);
+
   test("every declared cutover replaces a stale final index under a writer by deferring", async () => {
     await withScratch(async (scratch) => {
       expect(ONLINE_MIGRATION_INDEX_CUTOVERS.length).toBeGreaterThan(0);
@@ -656,7 +711,10 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
       // The migrating login neither is a superuser nor bypasses row security.
       expect(
         await validateConstraint(scratch.connection, constraint),
-      ).toMatchObject({ tableName: clients, lockQueue: "blocks_writers" });
+      ).toMatchObject({
+        tableName: clients,
+        lockQueue: "blocks_writers",
+      });
       const run = async (gate: OnlineIndexGateOptions) =>
         await validateOnlineConstraints({
           connection: scratch.connection,

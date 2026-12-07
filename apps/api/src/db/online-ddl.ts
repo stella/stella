@@ -20,7 +20,7 @@ import { declareFingerprintFields } from "@stll/errors";
 
 import { readOnlineIndexConfig } from "../env-online-index";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
-import { isPgError, PG_ERROR } from "../lib/pg-error";
+import { isPgConstraintError, isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import {
   DEFAULT_LOCK_RETRY_CONFIG,
@@ -41,7 +41,6 @@ import type {
   OnlineMigrationConnection,
   OnlineMigrationOutcome,
 } from "./online-migration-connection";
-import { INVOICE_TENANT_UNIQUE_INDEX } from "./online-unique-indexes";
 
 /** Module-private, so a statement is constructible and readable only here. */
 const LOCK_TAKING: unique symbol = Symbol("stella.lockTakingStatement");
@@ -195,82 +194,6 @@ export const renameIndex = ({
     lockQueue: "beside_writers",
   });
 };
-
-const INVOICE_TENANT_KEY_STATE_SQL = `
-WITH target AS (
-  SELECT 'public.invoices'::regclass AS table_id,
-    to_regclass('public.invoices_id_org_unique') AS index_id,
-    ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid='public.invoices'::regclass AND attname='id'),
-      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid='public.invoices'::regclass AND attname='organization_id')]::smallint[] AS referenced_columns,
-    ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid='public.invoices'::regclass AND attname='original_invoice_id'),
-      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid='public.invoices'::regclass AND attname='organization_id')]::smallint[] AS source_columns
-)
-SELECT
-  EXISTS (SELECT 1 FROM pg_catalog.pg_index i, target t WHERE i.indexrelid=t.index_id AND i.indrelid=t.table_id
-    AND i.indisunique AND i.indisvalid AND i.indisready AND i.indimmediate
-    AND pg_get_indexdef(i.indexrelid)=${quoteLiteral(`CREATE UNIQUE INDEX ${INVOICE_TENANT_UNIQUE_INDEX.name} ${INVOICE_TENANT_UNIQUE_INDEX.definitionBody}`)}) AS "indexReady",
-  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c, target t WHERE c.conrelid=t.table_id AND c.conname='invoices_id_org_unique') AS "uniquePresent",
-  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c, target t WHERE c.conrelid=t.table_id AND c.conname='invoices_id_org_unique'
-    AND c.contype='u' AND c.conindid=t.index_id AND c.conkey=t.referenced_columns AND NOT c.condeferrable AND NOT c.condeferred) AS "uniqueReady",
-  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c, target t WHERE c.conrelid=t.table_id AND c.conname='invoices_original_organization_fk') AS "foreignPresent",
-  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c, target t WHERE c.conrelid=t.table_id AND c.conname='invoices_original_organization_fk'
-    AND c.contype='f' AND c.confrelid=t.table_id AND c.conindid=t.index_id
-    AND c.conkey=t.source_columns AND c.confkey=t.referenced_columns
-    AND c.confupdtype='a' AND c.confdeltype='a' AND c.confmatchtype='s'
-    AND NOT c.condeferrable AND NOT c.condeferred) AS "foreignReady"
-FROM target`;
-
-/** Catalog identity, not a matching name, proves the online installation. */
-export const readInvoiceTenantKeyInstalled = async (
-  connection: Pick<OnlineMigrationConnection, "query">,
-): Promise<boolean> => {
-  const row = (await connection.query(INVOICE_TENANT_KEY_STATE_SQL)).at(0);
-  if (
-    !isRecord(row) ||
-    typeof row["indexReady"] !== "boolean" ||
-    typeof row["uniquePresent"] !== "boolean" ||
-    typeof row["uniqueReady"] !== "boolean" ||
-    typeof row["foreignPresent"] !== "boolean" ||
-    typeof row["foreignReady"] !== "boolean"
-  ) {
-    return panic("Invoice tenant key catalog state has an invalid shape");
-  }
-  if (!row["indexReady"]) {
-    return panic("Invoice tenant key index is missing, stale or not ready");
-  }
-  if (
-    (row["uniquePresent"] && !row["uniqueReady"]) ||
-    (row["foreignPresent"] && !row["foreignReady"])
-  ) {
-    return panic("Invoice tenant constraints have an unexpected identity");
-  }
-  return row["uniqueReady"] && row["foreignReady"];
-};
-
-/** One atomic catalog-only installation, gated as writer-blocking work. */
-export const installInvoiceTenantKey = (): LockTakingStatement =>
-  lockTaking({
-    tableName: INVOICE_TENANT_UNIQUE_INDEX.tableName,
-    lockQueue: "blocks_writers",
-    text: `DO $invoice_tenant_key$
-DECLARE state record;
-BEGIN
-  SELECT * INTO state FROM (${INVOICE_TENANT_KEY_STATE_SQL}) identity_state;
-  IF NOT state."indexReady" THEN
-    RAISE EXCEPTION 'Invoice tenant key index is missing, stale or not ready';
-  END IF;
-  IF (state."uniquePresent" AND NOT state."uniqueReady") OR (state."foreignPresent" AND NOT state."foreignReady") THEN
-    RAISE EXCEPTION 'Invoice tenant constraints have an unexpected identity';
-  END IF;
-  IF NOT state."uniqueReady" THEN
-    ALTER TABLE public.invoices ADD CONSTRAINT invoices_id_org_unique UNIQUE USING INDEX invoices_id_org_unique;
-  END IF;
-  IF NOT state."foreignReady" THEN
-    ALTER TABLE public.invoices ADD CONSTRAINT invoices_original_organization_fk
-      FOREIGN KEY (original_invoice_id,organization_id) REFERENCES public.invoices(id,organization_id) NOT VALID;
-  END IF;
-END $invoice_tenant_key$`,
-  });
 
 /** A NOT VALID CHECK or foreign key the online phase validates. */
 export type OnlineConstraintValidation = {
@@ -475,50 +398,6 @@ export const replacePolicy = (policy: PolicyDefinition): LockTakingStatement =>
     createPolicyText(policy),
   ]);
 
-/**
- * A reference that carries the organization: `(column, organization_id)` on
- * `tableName` to `(id, organization_id)` on `referencedTable`, ON DELETE
- * CASCADE, replacing the single-column reference `legacyConstraintName` on
- * the same column. The referenced table's `(id, organization_id)` key is an
- * online unique index the indexes phase builds first.
- */
-export type OrganizationForeignKeyReplacement = {
-  tableName: string;
-  constraintName: string;
-  column: string;
-  referencedTable: string;
-  legacyConstraintName: string;
-};
-
-/**
- * Adds the organization reference NOT VALID and drops the single-column one
- * in one transaction, so every moment has a reference that checks new writes
- * and cascades deletes; the existing rows are validated afterwards. Both
- * statements lock the referenced table too (SHARE ROW EXCLUSIVE to add,
- * ACCESS EXCLUSIVE to drop a reference's triggers) within the same bounded
- * lock request, and neither scans a row.
- */
-export const replaceWithOrganizationForeignKey = ({
-  tableName,
-  constraintName,
-  column,
-  referencedTable,
-  legacyConstraintName,
-}: OrganizationForeignKeyReplacement): LockTakingStatement =>
-  accessExclusive(tableName, [
-    `ALTER TABLE public.${quoteIdentifier(tableName)} ADD CONSTRAINT ${quoteIdentifier(constraintName)} FOREIGN KEY (${quoteIdentifier(column)}, organization_id) REFERENCES public.${quoteIdentifier(referencedTable)} (id, organization_id) ON DELETE CASCADE NOT VALID`,
-    `ALTER TABLE public.${quoteIdentifier(tableName)} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(legacyConstraintName)}`,
-  ]);
-
-/** Drops a single-column reference whose organization reference exists. */
-export const dropReplacedForeignKey = ({
-  tableName,
-  legacyConstraintName,
-}: OrganizationForeignKeyReplacement): LockTakingStatement =>
-  accessExclusive(tableName, [
-    `ALTER TABLE public.${quoteIdentifier(tableName)} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(legacyConstraintName)}`,
-  ]);
-
 /** ENABLE or FORCE ROW LEVEL SECURITY, each an ACCESS EXCLUSIVE ALTER TABLE. */
 export const setRowLevelSecurity = (
   tableName: string,
@@ -582,6 +461,11 @@ type GatedTableTarget = {
   tableName: string;
   /** The index or constraint a deferral names. */
   name: string;
+  /**
+   * The other tables the work locks (a referenced table, for a foreign key),
+   * whose lock holders the gate waits out as it does the table's own.
+   */
+  alsoLocks?: readonly string[] | undefined;
 };
 
 type GatedTableWorkRequest = {
@@ -747,6 +631,7 @@ export const runGatedTableWork = async ({
       connection,
       observer,
       tableName: target.tableName,
+      alsoLocks: target.alsoLocks,
       name: target.name,
       kind,
       boundedMaintenance,
@@ -866,6 +751,20 @@ export const createUngatedTableGateForTests = (
   },
 });
 
+/**
+ * A validation that found existing rows breaking its constraint. The
+ * constraint stays NOT VALID and still checks new writes; the rows are data
+ * an operator corrects, never something the online phase deletes.
+ */
+export class OnlineConstraintViolatedError extends TaggedError(
+  "OnlineConstraintViolatedError",
+)<{
+  message: string;
+  tableName: string;
+  constraintName: string;
+  cause: unknown;
+}> {}
+
 type ValidateOnlineConstraintsOptions = {
   connection: OnlineMigrationConnection;
   tables: OnlineTableGate;
@@ -899,18 +798,42 @@ export const validateOnlineConstraints = async ({
     }))
   ) {
     const statement = await validateConstraint(connection, constraint);
-    const outcome = await tables.run({
-      target: {
-        tableName: statement.tableName,
-        name: constraint.constraintName,
-      },
-      kind: "index_build",
-      work: async (session) => {
-        await session.run(statement);
-      },
+    const validated = await Result.tryPromise({
+      try: async () =>
+        await tables.run({
+          target: {
+            tableName: statement.tableName,
+            name: constraint.constraintName,
+          },
+          kind: "index_build",
+          work: async (session) => {
+            await session.run(statement);
+          },
+        }),
+      catch: (cause) => cause,
     });
-    if (outcome.type === "deferred") {
-      return outcome;
+    if (validated.isErr()) {
+      if (
+        [PG_ERROR.FOREIGN_KEY_VIOLATION, PG_ERROR.CHECK_VIOLATION].some(
+          (code) =>
+            isPgConstraintError(
+              validated.error,
+              code,
+              constraint.constraintName,
+            ),
+        )
+      ) {
+        throw new OnlineConstraintViolatedError({
+          message: `${constraint.constraintName} on ${constraint.tableName} has existing rows that break it; correct those rows, and the next online phase validates it`,
+          tableName: constraint.tableName,
+          constraintName: constraint.constraintName,
+          cause: validated.error,
+        });
+      }
+      throw validated.error;
+    }
+    if (validated.value.type === "deferred") {
+      return validated.value;
     }
   }
   return await validateOnlineConstraints({
@@ -919,4 +842,249 @@ export const validateOnlineConstraints = async ({
     constraints,
     offset: offset + 1,
   });
+};
+
+/**
+ * A reference that carries the organization: `(column, organization_id)` on
+ * `tableName` to `(id, organization_id)` on the table of `index`, an online
+ * unique index the indexes phase builds before any repair runs, so a row can
+ * never point at another organization's row.
+ */
+export type TenantKey = {
+  tableName: string;
+  index: Pick<OnlineIndexDeclaration, "name" | "tableName" | "definitionBody">;
+  /** Attaches `index` as the UNIQUE constraint of its own name first. */
+  attachUnique: boolean;
+  foreignKey: {
+    name: string;
+    column: string;
+    onDelete: "no_action" | "cascade";
+  };
+  /** The single-column reference on `column` the installation replaces. */
+  replaces?: string | undefined;
+};
+
+/**
+ * The key's catalog identity: the index as declared and ready, each
+ * constraint by name and whether it is exactly the declared one, and whether
+ * the replaced reference is still there. A missing table reads as absent.
+ */
+const tenantKeyStateSql = ({
+  tableName,
+  index,
+  foreignKey,
+  replaces,
+}: TenantKey): string => `
+WITH target AS (
+  SELECT to_regclass(${quoteLiteral(`public.${quoteIdentifier(tableName)}`)}) AS table_id,
+    to_regclass(${quoteLiteral(`public.${quoteIdentifier(index.tableName)}`)}) AS referenced_id,
+    to_regclass(${quoteLiteral(`public.${quoteIdentifier(index.name)}`)}) AS index_id
+), key_columns AS (
+  SELECT
+    ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid=t.referenced_id AND attname='id' AND NOT attisdropped),
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid=t.referenced_id AND attname='organization_id' AND NOT attisdropped)]::smallint[] AS referenced_columns,
+    ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid=t.table_id AND attname=${quoteLiteral(foreignKey.column)} AND NOT attisdropped),
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid=t.table_id AND attname='organization_id' AND NOT attisdropped)]::smallint[] AS source_columns
+  FROM target t
+)
+SELECT
+  t.table_id IS NOT NULL AND t.referenced_id IS NOT NULL AS "tablesPresent",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indexrelid=t.index_id AND i.indrelid=t.referenced_id
+    AND i.indisunique AND i.indisvalid AND i.indisready AND i.indimmediate
+    AND pg_catalog.pg_get_indexdef(i.indexrelid)=${quoteLiteral(`CREATE UNIQUE INDEX ${index.name} ${index.definitionBody}`)}) AS "indexReady",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.referenced_id AND c.conname=${quoteLiteral(index.name)}) AS "uniquePresent",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.referenced_id AND c.conname=${quoteLiteral(index.name)}
+    AND c.contype='u' AND c.conindid=t.index_id AND c.conkey=k.referenced_columns AND NOT c.condeferrable AND NOT c.condeferred) AS "uniqueReady",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.table_id AND c.conname=${quoteLiteral(foreignKey.name)}) AS "foreignPresent",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.table_id AND c.conname=${quoteLiteral(foreignKey.name)}
+    AND c.contype='f' AND c.confrelid=t.referenced_id AND c.conindid=t.index_id
+    AND c.conkey=k.source_columns AND c.confkey=k.referenced_columns
+    AND c.confupdtype='a' AND c.confdeltype=${quoteLiteral(foreignKey.onDelete === "cascade" ? "c" : "a")} AND c.confmatchtype='s'
+    AND NOT c.condeferrable AND NOT c.condeferred) AS "foreignReady",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.table_id AND c.conname=${quoteLiteral(foreignKey.name)}
+    AND c.convalidated) AS "foreignValidated",
+  EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=t.table_id AND c.conname=${quoteLiteral(replaces ?? "")}) AS "legacyPresent"
+FROM target t, key_columns k`;
+
+const TENANT_KEY_STATE_FIELDS = [
+  "tablesPresent",
+  "indexReady",
+  "uniquePresent",
+  "uniqueReady",
+  "foreignPresent",
+  "foreignReady",
+  "foreignValidated",
+  "legacyPresent",
+] as const;
+
+/**
+ * Where a key stands. `blocked` is a state only an operator resolves (a
+ * missing table, an index that is not the declared one or not ready, a
+ * same-named constraint of another identity); it is reported, never panicked
+ * on, so startup, which only reads it, always boots.
+ */
+export type TenantKeyState =
+  | { type: "blocked"; reason: string }
+  | { type: "missing" }
+  | { type: "installed"; validated: boolean };
+
+/** Catalog identity, not a matching name, proves the installation. */
+export const readTenantKeyState = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+  key: TenantKey,
+): Promise<TenantKeyState> => {
+  const name = key.foreignKey.name;
+  const row = (await connection.query(tenantKeyStateSql(key))).at(0);
+  if (
+    !isRecord(row) ||
+    TENANT_KEY_STATE_FIELDS.some((field) => typeof row[field] !== "boolean")
+  ) {
+    return { type: "blocked", reason: `${name}: catalog state is unreadable` };
+  }
+  if (row["tablesPresent"] !== true) {
+    return {
+      type: "blocked",
+      reason: `${name}: table ${key.tableName} or ${key.index.tableName} is missing`,
+    };
+  }
+  if (row["indexReady"] !== true) {
+    return {
+      type: "blocked",
+      reason: `${name}: index ${key.index.name} is missing, stale or not ready; the indexes phase builds it first`,
+    };
+  }
+  if (
+    (row["uniquePresent"] === true && row["uniqueReady"] !== true) ||
+    (row["foreignPresent"] === true && row["foreignReady"] !== true)
+  ) {
+    return {
+      type: "blocked",
+      reason: `${name}: a constraint of its name exists with another identity; replacing it is an operator's decision`,
+    };
+  }
+  return row["foreignReady"] === true &&
+    (!key.attachUnique || row["uniqueReady"] === true) &&
+    row["legacyPresent"] !== true
+    ? { type: "installed", validated: row["foreignValidated"] === true }
+    : { type: "missing" };
+};
+
+/**
+ * One atomic, catalog-only installation: the unique constraint, the drop of
+ * the replaced reference and the new reference NOT VALID, each only if
+ * missing, with the state read again inside the block. It takes the
+ * referenced table's lock first, in the strongest mode the block needs there,
+ * the order writers take them in (they read the referenced row, then write
+ * the referencing one), so no later statement upgrades a lock a writer can
+ * queue behind.
+ */
+/** The referenced table's lock, taken first when it is another table. */
+const tenantKeyReferencedLock = ({
+  tableName,
+  index,
+  attachUnique,
+}: TenantKey): string =>
+  tableName === index.tableName
+    ? ""
+    : `
+  IF state."legacyPresent"${attachUnique ? ' OR NOT state."uniqueReady"' : ""} THEN
+    LOCK TABLE public.${quoteIdentifier(index.tableName)} IN ACCESS EXCLUSIVE MODE;
+  ELSE
+    LOCK TABLE public.${quoteIdentifier(index.tableName)} IN SHARE ROW EXCLUSIVE MODE;
+  END IF;`;
+
+const tenantKeyUniqueAttachment = ({
+  index,
+  attachUnique,
+}: TenantKey): string =>
+  attachUnique
+    ? `
+  IF NOT state."uniqueReady" THEN
+    ALTER TABLE public.${quoteIdentifier(index.tableName)} ADD CONSTRAINT ${quoteIdentifier(index.name)} UNIQUE USING INDEX ${quoteIdentifier(index.name)};
+  END IF;`
+    : "";
+
+const tenantKeyLegacyDrop = ({ tableName, replaces }: TenantKey): string =>
+  replaces === undefined
+    ? ""
+    : `
+  IF state."legacyPresent" THEN
+    ALTER TABLE public.${quoteIdentifier(tableName)} DROP CONSTRAINT ${quoteIdentifier(replaces)};
+  END IF;`;
+
+const tenantKeyInstallation = (key: TenantKey): LockTakingStatement =>
+  lockTaking({
+    tableName: key.tableName,
+    lockQueue: "blocks_writers",
+    text: `DO $tenant_key$
+DECLARE state record;
+BEGIN
+  SELECT * INTO state FROM (${tenantKeyStateSql(key)}) identity_state;
+  IF NOT state."tablesPresent" OR NOT state."indexReady" THEN
+    RAISE EXCEPTION 'Tenant key index is missing, stale or not ready';
+  END IF;
+  IF (state."uniquePresent" AND NOT state."uniqueReady") OR (state."foreignPresent" AND NOT state."foreignReady") THEN
+    RAISE EXCEPTION 'Tenant key constraints have an unexpected identity';
+  END IF;${tenantKeyReferencedLock(key)}${tenantKeyUniqueAttachment(key)}${tenantKeyLegacyDrop(key)}
+  IF NOT state."foreignPresent" THEN
+    ALTER TABLE public.${quoteIdentifier(key.tableName)} ADD CONSTRAINT ${quoteIdentifier(key.foreignKey.name)}
+      FOREIGN KEY (${quoteIdentifier(key.foreignKey.column)}, organization_id) REFERENCES public.${quoteIdentifier(key.index.tableName)} (id, organization_id)${key.foreignKey.onDelete === "cascade" ? " ON DELETE CASCADE" : ""} NOT VALID;
+  END IF;
+END $tenant_key$`,
+  });
+
+/**
+ * A key the repair cannot install: nothing changed, and the message names
+ * what an operator resolves first.
+ */
+export class TenantKeyBlockedError extends TaggedError(
+  "TenantKeyBlockedError",
+)<{
+  message: string;
+  constraintName: string;
+}> {}
+
+/**
+ * Installs the key unless it is installed, through the gate on every table
+ * the installation locks; a gate that holds the work defers at `step`. A
+ * blocked key stops the repair with a `TenantKeyBlockedError` and changes
+ * nothing.
+ */
+export const ensureTenantKey = async ({
+  connection,
+  tables,
+  key,
+  step,
+}: {
+  connection: Pick<OnlineMigrationConnection, "query">;
+  tables: OnlineTableGate;
+  key: TenantKey;
+  step: string;
+}): Promise<OnlineMigrationOutcome> => {
+  const state = await readTenantKeyState(connection, key);
+  switch (state.type) {
+    case "installed":
+      return { type: "complete" };
+    case "blocked":
+      throw new TenantKeyBlockedError({
+        message: state.reason,
+        constraintName: key.foreignKey.name,
+      });
+    case "missing":
+      return await tables.run({
+        target: {
+          tableName: key.tableName,
+          name: step,
+          alsoLocks:
+            key.tableName === key.index.tableName ? [] : [key.index.tableName],
+        },
+        kind: "index_repair",
+        work: async (session) => {
+          await session.run(tenantKeyInstallation(key));
+        },
+      });
+    default:
+      state satisfies never;
+      return panic("Unexpected tenant key state");
+  }
 };

@@ -10,6 +10,8 @@ import {
 import {
   checkOnlineIndexDependencySource,
   PENDING_INDEX_DEPENDENCY_REASON,
+  pendingStepModules,
+  resolveModuleImports,
 } from "./check-online-index-dependencies";
 
 const index = {
@@ -238,4 +240,73 @@ test("entry modules require exported constants for unique index dependencies", (
   expect(
     checkOnlineIndexDependencySource({ ...options, source: named }),
   ).toEqual([]);
+});
+
+test("a module only pending steps after the indexes phase run may depend on a pending newest index", () => {
+  const options = {
+    file: "apps/api/src/db/example-repair.ts",
+    source:
+      'import { ONLINE_UNIQUE_INDEX_NAMES } from "./online-unique-indexes"; const key = ONLINE_UNIQUE_INDEX_NAMES.CHAT_TURNS_ORG_RUN_ID_UIDX;',
+    indexes: [index],
+    newestMigration: index.introducedBy,
+    pendingIndexes: new Set([index.name]),
+  };
+  expect(
+    checkOnlineIndexDependencySource(options).map(({ reason }) => reason),
+  ).toEqual([
+    `depends on newest migration ${index.introducedBy}`,
+    PENDING_INDEX_DEPENDENCY_REASON,
+  ]);
+  expect(
+    checkOnlineIndexDependencySource({ ...options, pendingStepModule: true }),
+  ).toEqual([]);
+  // Raw names stay refused everywhere.
+  expect(
+    checkOnlineIndexDependencySource({
+      ...options,
+      source: `const key = "${index.name}";`,
+      pendingStepModule: true,
+    }).map(({ reason }) => reason),
+  ).toEqual(["raw index name; use the exported index constant"]);
+});
+
+test("pending step modules are the pending entries and what only they import", () => {
+  const entry = "apps/api/src/db/online-migration-entries/repairs-example.ts";
+  const modules = pendingStepModules({
+    imports: new Map([
+      [entry, ["apps/api/src/db/step-only.ts", "apps/api/src/db/shared.ts"]],
+      ["apps/api/src/db/step-only.ts", ["apps/api/src/db/step-helper.ts"]],
+      ["apps/api/src/db/step-only.test.ts", ["apps/api/src/db/step-only.ts"]],
+      ["apps/api/src/handlers/live.ts", ["apps/api/src/db/shared.ts"]],
+      [
+        "apps/api/src/db/online-migration-entries.gen.ts",
+        [entry, "apps/api/src/db/online-migration-entries/indexes-example.ts"],
+      ],
+    ]),
+    pendingStepEntries: new Set([entry]),
+  });
+  expect([...modules].toSorted()).toEqual([
+    "apps/api/src/db/online-migration-entries/repairs-example.ts",
+    "apps/api/src/db/step-helper.ts",
+    "apps/api/src/db/step-only.ts",
+  ]);
+});
+
+test("module imports resolve relative and api alias paths among the sources", () => {
+  const files = new Set([
+    "apps/api/src/db/online-ddl.ts",
+    "apps/api/src/lib/type-guards.ts",
+    "apps/api/src/db/schema/index.ts",
+  ]);
+  expect(
+    resolveModuleImports(
+      "apps/api/src/db/example.ts",
+      'import { a } from "./online-ddl"; import type { b } from "@/api/lib/type-guards"; export * from "./schema"; import c from "drizzle-orm";',
+      files,
+    ),
+  ).toEqual([
+    "apps/api/src/db/online-ddl.ts",
+    "apps/api/src/lib/type-guards.ts",
+    "apps/api/src/db/schema/index.ts",
+  ]);
 });

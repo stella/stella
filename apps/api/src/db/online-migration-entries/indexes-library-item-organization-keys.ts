@@ -4,7 +4,7 @@ import { LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES } from "../online-unique-index
 export default {
   id: "indexes-library-item-organization-keys",
   revision: 1645,
-  lifecycle: "finalized",
+  lifecycle: "pending",
   type: "indexes",
   values: [...LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES],
 } satisfies OnlineMigrationEntry;
