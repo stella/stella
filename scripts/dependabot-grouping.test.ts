@@ -551,4 +551,35 @@ describe("Dependabot dependency groups", () => {
       );
     }
   });
+
+  test("leaves prod-mirrored image majors to the infrastructure change", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(`${repositoryRoot}.github/dependabot.yml`).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    for (const ecosystem of ["docker", "docker-compose"]) {
+      const update = dependabot["updates"].find(
+        (entry) => isRecord(entry) && entry["package-ecosystem"] === ecosystem,
+      );
+      if (!isRecord(update) || !Array.isArray(update["ignore"])) {
+        throw new TypeError(
+          `Dependabot ${ecosystem} config needs ignore rules`,
+        );
+      }
+      const majorIgnored = update["ignore"].flatMap((rule) =>
+        isRecord(rule) &&
+        typeof rule["dependency-name"] === "string" &&
+        readStringArray(rule["update-types"], "update-types").includes(
+          "version-update:semver-major",
+        )
+          ? [rule["dependency-name"]]
+          : [],
+      );
+      expect(majorIgnored).toEqual(
+        expect.arrayContaining(["postgres", "gotenberg/gotenberg"]),
+      );
+    }
+  });
 });
