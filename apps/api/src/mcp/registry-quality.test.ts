@@ -153,6 +153,8 @@ test("every declared tool permission is refused before database access", async (
     const result = await handleMcpToolCall({
       args: {},
       context: contextWithoutDeclaredPermissions(),
+      // The advanced surface serves every definition this loop reads.
+      mode: "advanced",
       toolName: uncheckedMcpToolName(
         definition.name,
         "sends {} to each tool, refused for its permission before its input is read",

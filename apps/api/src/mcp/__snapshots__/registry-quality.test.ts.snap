@@ -7663,6 +7663,72 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     }
   },
   {
+    "name": "set_seller_profile_logo",
+    "scope": "stella:billing_write",
+    "access": "write",
+    "annotationReasons": {
+      "readOnlyHint": "Set issuer profile logo changes state or starts stateful work.",
+      "destructiveHint": "Set issuer profile logo can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
+      "openWorldHint": "Set issuer profile logo is confined to the private workspace or a bounded computation."
+    },
+    "feature": "FEATURE_TIME_BILLING",
+    "description": "Set an issuer profile's invoice logo, replacing any. Image as file (up to 2 MB) or logo_base64 (up to 196608 bytes): SVG (image/svg+xml), PNG (image/png), JPEG (image/jpeg). Remove with seller-profiles.logo.delete.",
+    "annotations": {
+      "title": "Set issuer profile logo",
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "seller_profile_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "seller_profile_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Issuer profile ID"
+        },
+        "file": {
+          "type": "object",
+          "properties": {
+            "download_url": {
+              "type": "string",
+              "description": "Temporary URL supplied by the host for downloading the file"
+            },
+            "file_id": {
+              "type": "string",
+              "description": "Host-assigned identifier for the attached file"
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "MIME type reported by the host"
+            },
+            "file_name": {
+              "type": "string",
+              "description": "Original file name reported by the host"
+            }
+          },
+          "required": [
+            "download_url",
+            "file_id"
+          ],
+          "additionalProperties": false,
+          "description": "File reference supplied by a compatible MCP host"
+        },
+        "logo_base64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144,
+          "description": "The image, base64-encoded, when file is unavailable"
+        }
+      }
+    }
+  },
+  {
     "name": "search_boe_legislation",
     "scope": "stella:read",
     "access": "read",

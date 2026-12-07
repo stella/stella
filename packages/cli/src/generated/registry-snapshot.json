@@ -14384,6 +14384,102 @@
   },
   {
     "cli": {
+      "command": ["seller-profile", "set-logo"],
+      "scope": "billing_write",
+      "localFileBase64Prop": "logo_base64",
+      "feature": "FEATURE_TIME_BILLING",
+      "featureId": "time-billing"
+    },
+    "name": "set_seller_profile_logo",
+    "description": "Set an issuer profile's invoice logo, replacing any. Image as file (up to 2 MB) or logo_base64 (up to 196608 bytes): SVG (image/svg+xml), PNG (image/png), JPEG (image/jpeg). Remove with seller-profiles.logo.delete.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["seller_profile_id"],
+      "additionalProperties": false,
+      "properties": {
+        "seller_profile_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Issuer profile ID"
+        },
+        "file": {
+          "type": "object",
+          "properties": {
+            "download_url": {
+              "type": "string",
+              "description": "Temporary URL supplied by the host for downloading the file"
+            },
+            "file_id": {
+              "type": "string",
+              "description": "Host-assigned identifier for the attached file"
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "MIME type reported by the host"
+            },
+            "file_name": {
+              "type": "string",
+              "description": "Original file name reported by the host"
+            }
+          },
+          "required": ["download_url", "file_id"],
+          "additionalProperties": false,
+          "description": "File reference supplied by a compatible MCP host"
+        },
+        "logo_base64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144,
+          "description": "The image, base64-encoded, when file is unavailable"
+        }
+      }
+    },
+    "outputSchema": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "sellerProfileId": {
+              "type": "string"
+            },
+            "logoFormat": {
+              "examples": ["png", "jpeg"],
+              "type": "string"
+            }
+          },
+          "required": ["sellerProfileId", "logoFormat"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "applied": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "resultOmitted": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "reason": {
+              "examples": ["result_too_large"],
+              "type": "string"
+            }
+          },
+          "required": ["applied", "resultOmitted", "reason"]
+        }
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Set issuer profile logo",
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "cli": {
       "command": ["legislation", "boe-search"],
       "scope": "read",
       "itemsKey": "items",

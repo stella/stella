@@ -71,6 +71,10 @@ export const WRITE_TOOL_REALTIME = {
   remove_matter_member: [organizationWorkspaceRealtimeUpdates],
   create_organization: NO_ROUTE_REALTIME,
   update_organization_settings: NO_ROUTE_REALTIME,
+  // Each step runs a capability's safe handler, which announces itself.
+  set_seller_profile_logo: [
+    noResourceSetUpdates("The capabilities it runs announce"),
+  ],
   set_practice_jurisdictions: NO_ROUTE_REALTIME,
   fill_template: NO_ROUTE_REALTIME,
   save_filled_template: NO_ROUTE_REALTIME,

@@ -155,6 +155,7 @@ import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
+import type { SellerLogoUploadDependencies } from "@/api/mcp/seller-logo-upload";
 import type { CaseLawContinuation } from "@/api/mcp/stella-tools";
 import type {
   claimTemplatePersistenceRequest,
@@ -313,6 +314,7 @@ export type McpRequestContext = {
     safeOutboundFetchBytes?: typeof safeOutboundFetchBytes;
     recordTemplateFill?: typeof recordTemplateFill;
     reformatIntoTemplateDownload?: ReformatIntoTemplateDependencies;
+    sellerLogoUpload?: SellerLogoUploadDependencies;
     storeFileDelivery?: typeof storeFileDelivery;
     createEntityFromBufferOnce?: typeof createEntityFromBufferOnce;
     claimTemplatePersistenceRequest?: typeof claimTemplatePersistenceRequest;

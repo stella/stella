@@ -86,6 +86,8 @@ const sellerRow = {
   defaultCurrency: "EUR",
   footerNotes: null,
   invoiceLayout: "chambers",
+  logoS3Key: `org_example/seller-profiles/${sellerProfileId}/logo/0190c3a1-7a2b-7c31-8ea0-012345678909.png`,
+  logoFormat: "png",
 };
 
 const lineRow = {
@@ -240,6 +242,16 @@ describe("invoice link function rows", () => {
     expect(() =>
       parseInvoiceLinkSellerRow({ ...sellerRow, invoiceLayout: "unknown" }),
     ).toThrow(ValiError);
+    expect(() =>
+      parseInvoiceLinkSellerRow({ ...sellerRow, logoFormat: "svg" }),
+    ).toThrow(ValiError);
+    expect(
+      parseInvoiceLinkSellerRow({
+        ...sellerRow,
+        logoS3Key: null,
+        logoFormat: null,
+      }),
+    ).toMatchObject({ logoS3Key: null, logoFormat: null });
 
     expect(() =>
       parseInvoiceLinkLinesRow({ ...lineRow, vatTreatment: "unknown" }),

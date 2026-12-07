@@ -943,6 +943,12 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  seller_profiles_logo_check: typedNoRowSeed(
+    sellerProfiles,
+    "seller_profiles_logo_check",
+    FIXTURE_SELLER_PROFILE,
+    { scoped: true },
+  ),
   seller_profiles_invoice_layout_check: typedNoRowSeed(
     sellerProfiles,
     "seller_profiles_invoice_layout_check",

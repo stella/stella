@@ -160,6 +160,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   },
   correspondenceDropLog: { type: "non_resource", reason: "event" },
   contactExtractionUpload: { type: "non_resource", reason: "workflow" },
+  sellerLogoUpload: { type: "non_resource", reason: "workflow" },
   contactImportRequest: { type: "non_resource", reason: "workflow" },
   contactRelationship: { type: "non_resource", reason: "association" },
   corpusIndexProjectionIntent: { type: "non_resource", reason: "workflow" },

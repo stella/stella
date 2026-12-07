@@ -78,6 +78,7 @@ export const STELLA_MCP_TOOL_NAMES = [
   "resolve_rate",
   "list_invoices",
   "get_usage",
+  "set_seller_profile_logo",
   "search_boe_legislation",
   "list_audit_log",
   "add_matter_member",

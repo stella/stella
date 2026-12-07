@@ -162,6 +162,9 @@ const TOOL_COVERAGE = {
   resolve_rate: RUN,
   list_invoices: RUN,
   get_usage: RUN,
+  set_seller_profile_logo: excluded(
+    "uploads an image to object storage through the logo capabilities, which dispatch to the API router this test does not serve",
+  ),
   list_audit_log: RUN,
   add_matter_member: RUN,
   remove_matter_member: RUN,

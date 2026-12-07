@@ -511,6 +511,13 @@
     "title": "Get usage"
   },
   {
+    "access": "destructive",
+    "command": ["seller-profile", "set-logo"],
+    "description": "Set an issuer profile's invoice logo, replacing any. Image as file (up to 2 MB) or logo_base64 (up to 196608 bytes): SVG (image/svg+xml), PNG (image/png), JPEG (image/jpeg). Remove with seller-profiles.logo.delete.",
+    "name": "set_seller_profile_logo",
+    "title": "Set issuer profile logo"
+  },
+  {
     "access": "read",
     "command": ["audit-log", "list"],
     "description": "Read organization audits newest first. Change detail is null unless changesStatus is \"visible\". Requires audit-log access.",
@@ -3171,6 +3178,27 @@
     "description": "List active issuer profiles for the active organization, newest first, with cursor pagination. Bank details are included for billing setup.",
     "name": "capability:seller-profiles.list",
     "title": "seller-profiles.list"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "seller-profiles", "logo-delete"],
+    "description": "Remove an active issuer profile's logo; its documents then print the issuer's name in its place. Removing a logo the profile does not have succeeds without a change.",
+    "name": "capability:seller-profiles.logo.delete",
+    "title": "seller-profiles.logo.delete"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "logo-update"],
+    "description": "Store an uploaded file as an issuer profile's logo, replacing any logo it had. The upload is scanned; an SVG is rendered to PNG at print resolution, a PNG or JPEG is kept as uploaded.",
+    "name": "capability:seller-profiles.logo.update",
+    "title": "seller-profiles.logo.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "logo-uploads-create"],
+    "description": "Open an upload for an issuer profile's logo: an SVG, PNG or JPEG the caller then PUTs to the returned URL before storing it as the logo.",
+    "name": "capability:seller-profiles.logo.uploads.create",
+    "title": "seller-profiles.logo.uploads.create"
   },
   {
     "access": "write",

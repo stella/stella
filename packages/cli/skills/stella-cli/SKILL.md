@@ -153,6 +153,7 @@ requires (request it at `stella auth login --scopes`).
 | playbook | `stella playbook save` | knowledge_write | destructive (needs `--yes` off a TTY) |
 | rate | `stella rate resolve` | read |  |
 | search | `stella search matters` | search | paginated |
+| seller-profile | `stella seller-profile set-logo` | billing_write | destructive (needs `--yes` off a TTY) |
 | site-notes | `stella site-notes save` | knowledge_write | destructive (needs `--yes` off a TTY) |
 | task | `stella task delete` | matters_write | destructive (needs `--yes` off a TTY) |
 | task | `stella task list` | read | paginated |
@@ -379,6 +380,9 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --activity-code
 - `stella search matters`
   - `--query` — Search query (string)
+- `stella seller-profile set-logo`
+  - `--seller-profile-id` — Issuer profile ID (string)
+  - optional: --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --logo-base64, --file <path>
 - `stella site-notes save`
   - `--url` — A page address on the website, as the browser reported it; only its origin is kept. (string)
   - via `--input` only: changes

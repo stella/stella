@@ -108,11 +108,15 @@ export type UploadDocumentVersionInput = v.InferOutput<
   typeof UPLOAD_DOCUMENT_VERSION_INPUT_SCHEMA
 >;
 
-type CapabilityResult =
+export type CapabilityResult =
   | { status: "ok"; payload: unknown }
   | { status: "error"; result: InternalToolErrorResult };
 
-const invokeCapability = async ({
+/**
+ * Run one write capability through the generic executor, so the capability's
+ * own permission, feature, scope and audit gates apply to a native tool's step.
+ */
+export const invokeWriteCapability = async ({
   args,
   context,
 }: {
@@ -150,13 +154,15 @@ const invokeCapability = async ({
   return { status: "ok", payload: response.payload };
 };
 
-type UploadReservation = {
+export type UploadReservation = {
   headers: Record<string, string>;
   uploadId: string;
   url: string;
 };
 
-const parseReservation = (payload: unknown): UploadReservation | null => {
+export const parseUploadReservation = (
+  payload: unknown,
+): UploadReservation | null => {
   if (
     !isRecord(payload) ||
     typeof payload["uploadId"] !== "string" ||
@@ -188,7 +194,7 @@ const abortReservation = async ({
   uploadId: string;
   workspaceId: string;
 }): Promise<CapabilityResult> =>
-  await invokeCapability({
+  await invokeWriteCapability({
     context,
     args: {
       capability: DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.abort,
@@ -197,7 +203,7 @@ const abortReservation = async ({
     },
   });
 
-const putPresignedFile = async ({
+export const putPresignedFile = async ({
   bytes,
   reservation,
 }: {
@@ -219,7 +225,7 @@ type DocumentFileUploadDependencies = {
   abort: typeof abortReservation;
   captureCleanupFailure: typeof captureError;
   download: typeof safeOutboundFetchBytes;
-  invoke: typeof invokeCapability;
+  invoke: typeof invokeWriteCapability;
   put: typeof putPresignedFile;
 };
 
@@ -227,7 +233,7 @@ const DEFAULT_DOCUMENT_FILE_UPLOAD_DEPENDENCIES = {
   abort: abortReservation,
   captureCleanupFailure: captureError,
   download: safeOutboundFetchBytes,
-  invoke: invokeCapability,
+  invoke: invokeWriteCapability,
   put: putPresignedFile,
 } satisfies DocumentFileUploadDependencies;
 
@@ -360,7 +366,7 @@ export const uploadRemoteDocumentVersion = async ({
   if (created.status === "error") {
     return created.result;
   }
-  const reservation = parseReservation(created.payload);
+  const reservation = parseUploadReservation(created.payload);
   if (reservation === null) {
     if (
       isRecord(created.payload) &&

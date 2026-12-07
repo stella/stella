@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { encode } from "uqr";
 
+import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import { NEUTRAL_COLORS } from "@stll/brand";
 import { isCountryCode } from "@stll/country-codes";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@stll/invoicing";
 import { formatMoneyCents } from "@stll/money";
 
+import { SELLER_LOGO_PRINT } from "../../seller-logo/print-size";
 import { groupInvoiceLinesByMatter } from "../matter-groups";
 import {
   buildInvoicePaymentPayload,
@@ -30,10 +32,17 @@ import {
 import type {
   InvoiceLineKind,
   RenderInvoicePdfOptions,
-  SellerLogo,
 } from "../render-helpers";
 import payBySquareLogo from "./pay-by-square.svg" with { type: "text" };
 import { TYPST_INPUT_FILE_PATHS } from "./protocol";
+
+/** The `format` Typst's `image` reads each stored logo format as. */
+const TYPST_IMAGE_FORMAT = {
+  png: "png",
+  jpeg: "jpg",
+} as const satisfies Record<SellerLogoFormat, string>;
+
+type TypstImageFormat = (typeof TYPST_IMAGE_FORMAT)[SellerLogoFormat];
 
 type Labels = (typeof INVOICE_PDF_LABELS)[keyof typeof INVOICE_PDF_LABELS];
 
@@ -100,8 +109,17 @@ type InvoiceTemplateData = {
     /** The tax-document kind where local practice names it, else null. */
     kind: string | null;
   };
-  /** The seller's logo, read from the input file at `path`; the name heads the document without one. */
-  logo: { path: string; format: SellerLogo["format"] } | null;
+  /**
+   * The seller's logo, read from the input file at `path` and printed at most
+   * `heightMm` tall and `maxWidthMm` wide; the name heads the document
+   * without one.
+   */
+  logo: {
+    path: string;
+    format: TypstImageFormat;
+    heightMm: number;
+    maxWidthMm: number;
+  } | null;
   sellerName: string | null;
   seller: Party | null;
   buyer: Party;
@@ -797,7 +815,9 @@ export const buildInvoiceTemplateData = (options: RenderInvoicePdfOptions) => {
         ? null
         : {
             path: TYPST_INPUT_FILE_PATHS.sellerLogo,
-            format: options.sellerLogo.format,
+            format: TYPST_IMAGE_FORMAT[options.sellerLogo.format],
+            heightMm: SELLER_LOGO_PRINT.heightMm,
+            maxWidthMm: SELLER_LOGO_PRINT.maxWidthMm,
           },
     sellerName: seller?.legalName ?? null,
     dates: templateDates({

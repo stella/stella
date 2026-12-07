@@ -16,6 +16,7 @@ import { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payment
 import type {
   InvoiceLineKind,
   RenderInvoicePdfOptions,
+  SellerLogo,
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import {
@@ -25,6 +26,7 @@ import {
   type TypstRenderOutcome,
 } from "@/api/lib/billing/invoice-pdf/typst/session";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
+import { readSellerLogo } from "@/api/lib/billing/seller-logo/storage";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
@@ -184,10 +186,16 @@ const lineKindOf = ({
   }
 };
 
-/** The render input for a loaded invoice, with its lines and totals. */
+/**
+ * The render input for a loaded invoice, with its lines and totals. The logo
+ * is read from storage by the caller that prints it (see
+ * `renderInvoiceDocumentPdf`); a caller that only lays out the document's
+ * text passes null.
+ */
 export const invoiceDocumentRenderOptions = (
   loaded: InvoiceDocumentSource,
   ledger: InvoiceDocumentLedger,
+  sellerLogo: SellerLogo | null,
 ): RenderInvoicePdfOptions => {
   const amounts = readInvoiceDocumentLines(loaded.invoice);
   return {
@@ -235,8 +243,7 @@ export const invoiceDocumentRenderOptions = (
     },
     advanceDeductions: loaded.invoice.advanceDeductions,
     totals: amounts.totals,
-    // Seller profiles hold no logo yet; the name heads the document.
-    sellerLogo: null,
+    sellerLogo,
     // An invoice issued without a profile prints in the default layout.
     layout: loaded.seller?.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
   };
@@ -316,6 +323,7 @@ type RenderInvoiceDocumentPdfOptions = {
   /** The caller's payment ledger snapshot the document states its balance from. */
   ledger: InvoiceDocumentLedger;
   renderInvoice?: InvoicePdfRenderer;
+  readLogo?: typeof readSellerLogo;
 };
 
 /** Lays a loaded invoice out as its PDF bytes without changing document totals. */
@@ -323,15 +331,23 @@ export const renderInvoiceDocumentPdf = async ({
   loaded,
   ledger,
   renderInvoice = renderInvoiceWithTypst,
+  readLogo = readSellerLogo,
 }: RenderInvoiceDocumentPdfOptions): Promise<
   Result<Uint8Array, HandlerError>
 > => {
+  const sellerLogo =
+    loaded.seller === null
+      ? Result.ok(null)
+      : await readLogo(loaded.invoice.organizationId, loaded.seller);
+  if (sellerLogo.isErr()) {
+    return Result.err(sellerLogo.error);
+  }
   const outcome = await Result.tryPromise({
     try: async () =>
       await renderInvoice({
         session: invoiceTypstSession,
         createdAt: new Date(),
-        invoice: invoiceDocumentRenderOptions(loaded, ledger),
+        invoice: invoiceDocumentRenderOptions(loaded, ledger, sellerLogo.value),
       }),
     catch: invoiceRenderError,
   });

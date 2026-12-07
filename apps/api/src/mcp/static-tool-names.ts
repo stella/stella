@@ -80,6 +80,7 @@ export const MCP_STATIC_TOOL_NAMES = [
   "delete_time_entry",
   "resolve_rate",
   "list_invoices",
+  "set_seller_profile_logo",
   "get_usage",
   "search_boe_legislation",
   "list_audit_log",

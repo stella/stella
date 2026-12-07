@@ -472,9 +472,17 @@
           "title": "Przejrzysty"
         }
       },
+      "invoiceLogo": "Logo na fakturach",
       "legalName": "Nazwa prawna",
+      "logoInvalidFile": "Wybierz obraz SVG, PNG lub JPEG o rozmiarze do {limit, number} MB.",
+      "logoNone": "Brak logo. Na fakturach w jego miejscu widnieje nazwa prawna.",
+      "logoRemoved": "Usunięto logo",
+      "logoRequirements": "SVG, PNG lub JPEG, do {limit, number} MB.",
+      "logoSaved": "Zapisano logo",
+      "logoSet": "Logo ustawione. Jest drukowane u góry faktur z tego profilu.",
       "registerEntry": "Wpis do rejestru",
       "registrationId": "Numer rejestracyjny",
+      "replaceLogo": "Zastąp logo",
       "replyEmail": "E-mail do odpowiedzi",
       "setDefault": "Ustaw jako domyślny",
       "title": "Profile sprzedawcy",

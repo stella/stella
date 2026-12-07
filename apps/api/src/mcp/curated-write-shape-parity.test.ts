@@ -96,6 +96,10 @@ const CURATED_WRITE_CAPABILITIES = {
   set_field_value: {
     noCapabilityReason: "This native tool owns entity-field persistence.",
   },
+  set_seller_profile_logo: {
+    noCapabilityReason:
+      "This tool reads the logo from the caller, then opens, transfers and stores the upload.",
+  },
   set_practice_jurisdictions: {
     noCapabilityReason:
       "This native tool owns organization jurisdiction settings.",

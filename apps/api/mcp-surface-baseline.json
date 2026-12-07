@@ -404,6 +404,9 @@
       "advanced": {"title": 26, "description": 277, "inputSchema": 2049, "outputSchema": 521, "annotations": 127, "payloadUtf8Bytes": 3156},
       "default": {"title": 26, "description": 277, "inputSchema": 2049, "outputSchema": 521, "annotations": 127, "payloadUtf8Bytes": 3156}
     },
+    "set_seller_profile_logo": {
+      "advanced": {"title": 23, "description": 173, "inputSchema": 850, "outputSchema": 437, "annotations": 123, "payloadUtf8Bytes": 1788}
+    },
     "submit_feedback": {
       "advanced": {"title": 15, "description": 576, "inputSchema": 2374, "outputSchema": 869, "annotations": 114, "payloadUtf8Bytes": 4093},
       "default": {"title": 15, "description": 576, "inputSchema": 2374, "outputSchema": 869, "annotations": 114, "payloadUtf8Bytes": 4093}
