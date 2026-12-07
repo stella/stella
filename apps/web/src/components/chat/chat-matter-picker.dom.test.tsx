@@ -149,7 +149,7 @@ test("the title and search sit above the scrolling matters, never over them", as
   expect(header.nextElementSibling).toBe(viewport);
 });
 
-test("a matter is one menu item that toggles it, or opens it in a new tab with the command key or from its icon", async () => {
+test("a matter is one menu item that toggles it, or opens it in a new tab with the command key, Enter with it, or a middle click", async () => {
   const opened: (string | URL | undefined)[] = [];
   const open = window.open;
   window.open = (url?: string | URL) => {
@@ -170,19 +170,16 @@ test("a matter is one menu item that toggles it, or opens it in a new tab with t
     expect(item.getAttribute("aria-keyshortcuts")).toBe(
       "Control+Enter Meta+Enter",
     );
+    // The shortcut is in sight on the row, not only announced.
+    expect(item.querySelector('[data-slot="menu-shortcut"]')).not.toBeNull();
 
     fireEvent.click(item, { ctrlKey: true });
     fireEvent.click(item, { metaKey: true });
-    const icon = item.querySelector('[data-slot="matter-open-in-new-tab"]');
-    if (icon === null) {
-      throw new Error("Expected the row's open-in-new-tab icon");
-    }
-    fireEvent.click(icon);
-    expect(opened).toEqual([
-      `/workspaces/${workspaces[0]?.id}`,
-      `/workspaces/${workspaces[0]?.id}`,
-      `/workspaces/${workspaces[0]?.id}`,
-    ]);
+    fireEvent.keyDown(item, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(item, { key: "Enter", ctrlKey: true });
+    fireEvent(item, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    const href = `/workspaces/${workspaces[0]?.id}`;
+    expect(opened).toEqual([href, href, href, href, href]);
     expect(changes).toEqual([]);
 
     fireEvent.click(item);
@@ -190,4 +187,18 @@ test("a matter is one menu item that toggles it, or opens it in a new tab with t
   } finally {
     window.open = open;
   }
+});
+
+test("a matter's link sits beside its item, a real link that is no arrow-key stop", async () => {
+  await openPicker();
+  const item = screen.getByRole("menuitemcheckbox", { name: /Matter 0/u });
+  const link = item.parentElement?.querySelector("a");
+  if (link === null || link === undefined) {
+    throw new Error("Expected the matter's link beside its item");
+  }
+  expect(item.contains(link)).toBe(false);
+  expect(link.getAttribute("href")).toBe(`/workspaces/${workspaces[0]?.id}`);
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("tabindex")).toBe("-1");
+  expect(link.getAttribute("aria-hidden")).toBe("true");
 });

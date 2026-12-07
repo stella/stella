@@ -39,6 +39,11 @@ const CUSTOM_LISTINGS = [
   "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
 ];
 const LISTING_WRAPPER = "MatterContextMenu";
+// The picker's row is the matter's tile and name; beside it sits the same
+// matter's link for the pointer (new tab, middle-click, copy), hidden from
+// assistive tech and the tab order, where the row's own shortcut opens it.
+const CHAT_MATTER_PICKER =
+  "apps/web/src/components/chat/chat-matter-picker.tsx";
 
 // `<Navigate>` is a redirect, not a clickable affordance.
 const REDIRECT_ELEMENTS = new Set(["Navigate"]);
@@ -49,6 +54,49 @@ const getStringAttrValue = (value: unknown): string | null =>
       ? value.expression
       : value,
   );
+
+/** An attribute's static value: `true` for a bare flag, the literal (a
+ *  negative number included) otherwise; undefined when absent or dynamic. */
+const literalAttribute = (opening: unknown, name: string): unknown => {
+  const attr =
+    isAstNode(opening) && Array.isArray(opening.attributes)
+      ? opening.attributes.find(
+          (candidate: unknown) =>
+            isAstNode(candidate) &&
+            candidate.type === "JSXAttribute" &&
+            jsxName(candidate.name) === name,
+        )
+      : undefined;
+  if (!isAstNode(attr)) {
+    return undefined;
+  }
+  if (attr.value === null) {
+    return true;
+  }
+  const expression =
+    isAstNode(attr.value) && attr.value.type === "JSXExpressionContainer"
+      ? attr.value.expression
+      : attr.value;
+  if (!isAstNode(expression)) {
+    return undefined;
+  }
+  if (expression.type === "Literal") {
+    return expression.value;
+  }
+  return expression.type === "UnaryExpression" &&
+    expression.operator === "-" &&
+    isAstNode(expression.argument) &&
+    typeof expression.argument.value === "number"
+    ? -expression.argument.value
+    : undefined;
+};
+
+/** A new-tab link out of the tab order and hidden from assistive tech: the
+ *  pointer's twin of a row that already names the matter. */
+const isPointerOnlyNewTabLink = (opening: unknown): boolean =>
+  literalAttribute(opening, "target") === "_blank" &&
+  literalAttribute(opening, "tabIndex") === -1 &&
+  [true, "true"].includes(literalAttribute(opening, "aria-hidden"));
 
 const hasListingWrapperAncestor = (node: unknown): boolean => {
   let current = isAstNode(node) ? node.parent : null;
@@ -104,6 +152,12 @@ export default eslintCompatPlugin({
             if (
               isFileIn(context, CUSTOM_LISTINGS) &&
               hasListingWrapperAncestor(opening)
+            ) {
+              return;
+            }
+            if (
+              isFileIn(context, [CHAT_MATTER_PICKER]) &&
+              isPointerOnlyNewTabLink(opening)
             ) {
               return;
             }

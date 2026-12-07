@@ -2,6 +2,7 @@ import { useDeferredValue, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -14,6 +15,7 @@ import {
   MenuCheckboxItem,
   MenuGroup,
   MenuPopup,
+  MenuShortcut,
   MenuTrigger,
 } from "@stll/ui/menu";
 import { SearchField } from "@stll/ui/search-field";
@@ -192,11 +194,11 @@ const MatterPickerSearch = ({
 /** The keys that open a matter in a new tab from its row instead of toggling
  *  it, as on a link: the platform's command key with Enter or a click. */
 const OPEN_IN_NEW_TAB_KEYS = "Control+Enter Meta+Enter";
-const OPEN_IN_NEW_TAB_SLOT = "matter-open-in-new-tab";
+const MIDDLE_BUTTON = 1;
 
 /** One matter in the picker: one menu item, so a matter is one arrow-key
- *  stop. A press toggles it; a press with the command key, or one on the
- *  trailing icon, opens it in a new tab and leaves it as it was. */
+ *  stop. A press toggles it; a press with the command key, or a middle
+ *  click, opens it in a new tab and leaves it as it was. */
 const MatterCheckboxItem = ({
   checked,
   matter,
@@ -206,42 +208,62 @@ const MatterCheckboxItem = ({
   matter: Matter;
   onToggle: () => void;
 }) => (
-  <MenuCheckboxItem
-    aria-keyshortcuts={OPEN_IN_NEW_TAB_KEYS}
-    checked={checked}
-    className={cn(TRUNCATING_ITEM_CLASS, "group/matter-row")}
-    closeOnClick={false}
-    // A keyboard press reaches here as the key's event, so the command
-    // key counts on Enter as on a click.
-    onClick={(event) => {
-      const onIcon =
-        event.target instanceof Element &&
-        event.target.closest(`[data-slot="${OPEN_IN_NEW_TAB_SLOT}"]`) !== null;
-      if (onIcon || event.metaKey || event.ctrlKey) {
-        openIsolatedWindow(`/workspaces/${matter.id}`);
-        return;
-      }
-      onToggle();
-    }}
-  >
-    <span className="flex min-w-0 items-center gap-2">
-      <MatterIcon className="size-3.5 shrink-0" matter={matter} />
-      <TruncatedText className="flex-1 text-sm" dir="auto">
-        {matter.name}
-      </TruncatedText>
-      {/* Part of the row, not a second control: shown on the row under the
-          pointer or keyboard highlight (and on touch), so a long list reads
-          as names; it keeps its space so names never reflow. No tooltip: its
-          popup would portal pointer events through the item. The row's key
-          shortcut reaches it from the keyboard. */}
-      <span
-        className="text-muted-foreground hover:text-foreground ms-auto flex size-6 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
-        data-slot={OPEN_IN_NEW_TAB_SLOT}
-      >
-        <ExternalLinkIcon aria-hidden className="size-3.5" />
+  <div className="group/matter-row relative">
+    <MenuCheckboxItem
+      aria-keyshortcuts={OPEN_IN_NEW_TAB_KEYS}
+      checked={checked}
+      className={TRUNCATING_ITEM_CLASS}
+      closeOnClick={false}
+      onAuxClick={(event) => {
+        if (event.button === MIDDLE_BUTTON) {
+          openIsolatedWindow(`/workspaces/${matter.id}`);
+        }
+      }}
+      // A keyboard press reaches here as the key's event, so the command
+      // key counts on Enter as on a click.
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey) {
+          openIsolatedWindow(`/workspaces/${matter.id}`);
+          return;
+        }
+        onToggle();
+      }}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
+        <TruncatedText className="flex-1 text-sm" dir="auto">
+          {matter.name}
+        </TruncatedText>
+        {/* The row's own shortcut, on the highlighted row, so the keyboard
+            way to the new tab is in sight; the item announces it as its key
+            shortcut. The space after it is the link's. */}
+        <MenuShortcut
+          aria-hidden
+          className="opacity-0 transition-opacity group-has-data-highlighted/matter-row:opacity-100"
+          keys={["mod", "enter"]}
+        />
+        <span aria-hidden className="size-6 shrink-0" />
       </span>
-    </span>
-  </MenuCheckboxItem>
+    </MenuCheckboxItem>
+    {/* The matter's own link, beside the item rather than in it: a pointer
+        opens it, middle-clicks it or copies it from its context menu as any
+        link. It is no arrow-key stop and is hidden from assistive tech,
+        where the item's shortcut opens the same tab. Shown on the row under
+        the pointer or keyboard highlight (and on touch), so a long list
+        reads as names. No tooltip: its popup would portal pointer events
+        through the menu. */}
+    <Link
+      aria-hidden
+      className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
+      params={{ workspaceId: matter.id }}
+      rel="noreferrer"
+      tabIndex={-1}
+      target="_blank"
+      to="/workspaces/$workspaceId"
+    >
+      <ExternalLinkIcon aria-hidden className="size-3.5" />
+    </Link>
+  </div>
 );
 
 export const ChatMatterPicker = ({
