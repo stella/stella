@@ -24,6 +24,7 @@
     "test:e2e:browser": "bun --bun playwright test --config e2e/playwright.config.ts",
     "test:postgres": "bun scripts/run-postgres-tests.ts",
     "test:valkey": "bun scripts/run-valkey-tests.ts",
+    "test:smoke": "bun scripts/run-smoke-tests.ts",
     "test:corpus": "bun scripts/run-corpus-engine-suites.ts",
     "test:property": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts --property --preload @stll/property-testing/preload",
     "dev": "bun run generate:capability-runtime && bun run docker:dev && NODE_ENV=development STELLA_LOCAL_DEV=1 bun --port 3001 --preload ./src/dev/register-mock-ai.ts --watch src/server.ts",
@@ -303,6 +304,12 @@
       "gateValue": "true",
       "runner": "scripts/run-valkey-tests.ts",
       "testFileGlob": "src/**/*.test.{ts,tsx}"
+    },
+    "test:smoke": {
+      "gate": "SMOKE_TEST",
+      "gateValue": "1",
+      "runner": "scripts/run-smoke-tests.ts",
+      "testFileGlob": "src/**/*.smoke.test.ts"
     },
     "test:perf": {
       "gate": "STELLA_RUN_QUERY_PERF_TESTS",

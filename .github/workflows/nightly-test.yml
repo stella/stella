@@ -547,11 +547,7 @@ jobs:
 
       - name: Run live CJEU smoke suite
         working-directory: apps/api
-        env:
-          SMOKE_TEST: "1"
-        run: >-
-          bun test --preload ./src/tests/setup-env.ts
-          src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts
+        run: bun run test:smoke
 
   migration-exact-base-upgrade:
     needs: full-test-plan
