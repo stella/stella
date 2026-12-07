@@ -188,7 +188,7 @@ describe("library usage on the list endpoints", () => {
   test("a template carries its counts, or zeros when no use was counted", async () => {
     const [used, unused] = await seedTemplates(ids.orgA, ids.userA1, 2);
     if (used === undefined || unused === undefined) {
-      return panic("Two templates were seeded");
+      throw new Error("Two templates were seeded");
     }
     await countTemplateUse(ids.orgA, used, {
       uses: 7,
@@ -248,7 +248,7 @@ describe("library usage on the list endpoints", () => {
   test("row security keeps another organization's counts out even when asked by id", async () => {
     const [otherTemplate] = await seedTemplates(ids.orgB, ids.userB1, 1);
     if (otherTemplate === undefined) {
-      return panic("One template was seeded");
+      throw new Error("One template was seeded");
     }
     await countTemplateUse(ids.orgB, otherTemplate, {
       uses: 12,
@@ -258,22 +258,21 @@ describe("library usage on the list endpoints", () => {
 
     // A member of A names B's organization and template outright: the read
     // runs in A's scope, so row security answers with nothing.
-    const usageOf = await memberDb(
-      ids.orgA,
-      ids.userA1,
-      ids.wsA1,
-    )(
-      async (tx) =>
-        await readLibraryUsage(tx, {
-          organizationId: ids.orgB,
-          kind: "template",
-          itemIds: [otherTemplate],
-        }),
-    );
-    if (Result.isError(usageOf)) {
-      return panic("The usage read failed", usageOf.error);
-    }
-    expect(usageOf.value(otherTemplate)).toEqual({
+    const usageOf = (
+      await memberDb(
+        ids.orgA,
+        ids.userA1,
+        ids.wsA1,
+      )(
+        async (tx) =>
+          await readLibraryUsage(tx, {
+            organizationId: ids.orgB,
+            kind: "template",
+            itemIds: [otherTemplate],
+          }),
+      )
+    ).unwrap();
+    expect(usageOf(otherTemplate)).toEqual({
       uses: 0,
       people: 0,
       weekly: ZERO_WEEKS,

@@ -19,7 +19,7 @@ import {
   reformatTemplateFixture,
 } from "@/api/tests/helpers/reformat-docx-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import { createScopedDbMock, withSavepoints } from "@/api/tests/scoped-db-mock";
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
 const WORKSPACE_ID = toSafeId<"workspace">(
@@ -54,18 +54,22 @@ const harness = async ({
   >;
 } = {}) => {
   const deliveries: StoreFileDeliveryOptions[] = [];
-  const { safeDb, scopedDb } = createScopedDbMock({
-    query: {
-      entities: {
-        findFirst: async () =>
-          await Promise.resolve({
-            workspaceId: WORKSPACE_ID,
-            kind: "document",
-            name: "Services agreement",
-          }),
+  const { safeDb, scopedDb } = createScopedDbMock(
+    withSavepoints({
+      // A download records its template's use in one statement.
+      execute: async () => await Promise.resolve([]),
+      query: {
+        entities: {
+          findFirst: async () =>
+            await Promise.resolve({
+              workspaceId: WORKSPACE_ID,
+              kind: "document",
+              name: "Services agreement",
+            }),
+        },
       },
-    },
-  });
+    }),
+  );
   const context = asTestRaw<AuthorizedMcpRequestContext>({
     accessibleWorkspaceIds: accessible ? [WORKSPACE_ID] : [],
     accessibleWorkspaceIdSet: new Set<string>(accessible ? [WORKSPACE_ID] : []),
