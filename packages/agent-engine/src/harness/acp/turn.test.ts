@@ -1303,6 +1303,104 @@ describe("AcpTurnSession child sessions", () => {
     ]);
   });
 
+  test("a sender named after its message's step ended labels the message where it shows next", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      content: [{ type: "text", text: "Both leases end in 2027." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    // The subagent itself sent it: its report, not a prompt to it.
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: " The second renews." },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    // The ended step keeps what it showed; naming the sender opens nothing.
+    expect(
+      events.flatMap((event) =>
+        event.type === "tool.completed" ? [event.result.localOutput] : [],
+      ),
+    ).toEqual([
+      {
+        type: "conversation",
+        entries: [{ role: "prompt", text: "Both leases end in 2027." }],
+        droppedBytes: 0,
+      },
+      {
+        type: "conversation",
+        entries: [
+          {
+            role: "report",
+            text: "Both leases end in 2027. The second renews.",
+          },
+        ],
+        droppedBytes: 0,
+      },
+    ]);
+  });
+
+  test("an update that adds no text leaves a changed message's step ending completed", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "child-a",
+      content: [{ type: "text", text: "Both leases end in 2027." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: " The second renews." },
+    });
+    // Messages not seen before, with nothing to show: no new work.
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-2",
+      content: { type: "text", text: "" },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-3",
+      senderSessionId: "sess-main",
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(completed(events)).toEqual([
+      ["child-a:subagent:1", "succeeded"],
+      ["child-a:subagent:2", "succeeded"],
+    ]);
+  });
+
   test("a subagent that goes idle ends the calls it left running, and the turn stops waiting on them", async () => {
     const { session, send, toolCall } = childSession({
       toolOutlivesPrompt: () => true,
