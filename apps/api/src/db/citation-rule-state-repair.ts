@@ -41,6 +41,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
+import { isLockWaitRefusal } from "@/api/lib/pg-error";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -152,6 +153,7 @@ const clearStrayRules = async (
     return await runBackfillPass({
       holdPolicy: "propagate",
       sleep,
+      ...(clock === undefined ? {} : { clock }),
       step: async () =>
         await runtime.step(async ({ tx, size, cursor }) => {
           const page = Math.min(size, window);
@@ -224,6 +226,15 @@ const readWalk = async (
   return row["cursor"] === WALK_COMPLETE ? "walked" : "partial";
 };
 
+const nowMs = () => Temporal.Now.instant().epochMilliseconds;
+
+/** A lost lock wait moved nothing; the next pass tries again. */
+const LOCK_WAIT_DEFERRAL = {
+  type: "deferred",
+  step: REPAIR_NAME,
+  retryAfterMs: RETRY_FLOOR_MS,
+} as const satisfies OnlineMigrationOutcome;
+
 /**
  * Walks the rest of the table and marks the walk finished, or defers on a
  * load hold or a lost lock wait; either leaves its checkpoint to resume from.
@@ -246,11 +257,7 @@ const walk = async (
       };
     }
     if (error instanceof BackfillLockWaitError) {
-      return {
-        type: "deferred",
-        step: REPAIR_NAME,
-        retryAfterMs: RETRY_FLOOR_MS,
-      };
+      return LOCK_WAIT_DEFERRAL;
     }
     throw error;
   }
@@ -258,8 +265,6 @@ const walk = async (
   await connection.execute(SET_WALK_CURSOR_SQL, [WALK_COMPLETE, REPAIR_NAME]);
   return null;
 };
-
-const nowMs = () => Temporal.Now.instant().epochMilliseconds;
 
 const presenceOf = async (
   connection: Pick<OnlineMigrationConnection, "query">,
@@ -309,10 +314,23 @@ export const createCitationRuleStateRepair = (
     // Phase 1, unless a walk already finished. A database that never held a
     // citation has nothing to walk (and no load source to gate a walk on).
     const walkState = await readWalk(connection);
-    const empty =
-      walkState === "none" &&
-      (await connection.query(`SELECT 1 FROM public.${TABLE_NAME} LIMIT 1`))
-        .length === 0;
+    let empty = false;
+    if (walkState === "none") {
+      // ACCESS SHARE behind a queued DDL request can lose its lock wait;
+      // nothing is durable yet, so that is a deferral, not a failure.
+      const probe = await Result.tryPromise({
+        try: async () =>
+          await connection.query(`SELECT 1 FROM public.${TABLE_NAME} LIMIT 1`),
+        catch: (cause: unknown) => cause,
+      });
+      if (Result.isError(probe)) {
+        if (isLockWaitRefusal(probe.error)) {
+          return LOCK_WAIT_DEFERRAL;
+        }
+        throw probe.error;
+      }
+      empty = probe.value.length === 0;
+    }
     if (walkState !== "walked" && !empty) {
       const stopped = await walk(connection, options);
       if (stopped !== null) {
@@ -341,7 +359,9 @@ export const createCitationRuleStateRepair = (
       throw validated.error;
     }
     // A row no walk saw: every new write is now held to the CHECK, so one
-    // more walk clears what is left for good.
+    // more walk clears what is left for good. A second violation means the
+    // walk and the CHECK disagree, a bug: the unit blocks, and each retry
+    // of the blocked unit repeats this walk.
     await connection.execute(SET_WALK_CURSOR_SQL, [null, REPAIR_NAME]);
     const stopped = await walk(connection, options);
     if (stopped !== null) {

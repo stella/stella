@@ -270,16 +270,25 @@ test("a load hold mid-walk defers with its checkpoint pending, and the next pass
       return verdictOf(calls >= 3 ? "stop" : "normal");
     },
   });
-  expect(
-    await holding.repair(
-      connection,
-      createUngatedTableGateForTests(connection),
-    ),
-  ).toMatchObject({ type: "deferred", step: REPAIR_NAME });
+  const deferred = await holding.repair(
+    connection,
+    createUngatedTableGateForTests(connection),
+  );
   expect(await constraintState()).toBeNull();
   const held = await holding.readCompletion(connection);
-  expect(held).toMatchObject({ type: "pending" });
-  expect(held.type === "pending" && typeof held.cursor === "string").toBe(true);
+  if (held.type !== "pending" || held.holdUntil === null) {
+    throw new Error(`expected a held pending walk, got ${held.type}`);
+  }
+  // Retried when the hold ends, by the gate's clock.
+  expect(deferred).toEqual({
+    type: "deferred",
+    step: REPAIR_NAME,
+    retryAfterMs: held.holdUntil - heldAt,
+  });
+  expect(held.holdUntil - heldAt).toBeGreaterThanOrEqual(1000);
+  // Mid-walk: a key, not the finished walk's mark.
+  expect(typeof held.cursor).toBe("string");
+  expect(held.cursor).not.toBe("walked");
   // Only the windows before the hold were cleared.
   expect(await clearedTotal()).toBeLessThan(strays(seeded));
 
@@ -342,16 +351,20 @@ test("a stray the walk could not see fails validation once, and the next walk cl
   const { citing, seeded } = await setUp();
   // Below every generated key, so it lands behind the walk's cursor.
   const behind: Seeded = {
+    // SAFETY: a literal UUID chosen to sort below every generated key.
     id: "00000000-0000-7000-8000-000000000001" as SafeId<"caseLawCitation">,
     resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
     resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
   };
   let calls = 0;
+  // The constraint as each batch of either walk saw it.
+  const seen: (object | null)[] = [];
   const repair = createCitationRuleStateRepair({
     window: WINDOW,
     sleep: async () => {},
     readVerdict: async () => {
       calls += 1;
+      seen.push(await constraintState());
       if (calls === 3) {
         await db.insert(caseLawCitations).values({
           ...behind,
@@ -365,8 +378,96 @@ test("a stray the walk could not see fails validation once, and the next walk cl
   expect(
     await repair.repair(connection, createUngatedTableGateForTests(connection)),
   ).toEqual({ type: "complete" });
+  // The first walk ran before the CHECK; the second ran under it, unvalidated.
+  expect(seen.at(0)).toBeNull();
+  expect(seen).toContainEqual({ isValidated: false });
   const all = [...seeded, behind];
   expect(await storedRules()).toEqual(repairedRules(all));
   expect(await clearedTotal()).toBe(strays(all));
   expect(await constraintState()).toEqual({ isValidated: true });
+});
+
+/** The test connection, refusing statements that match like a lost lock wait. */
+const refusingLocks = (
+  matches: (statement: string) => boolean,
+): { connection: OnlineMigrationConnection; release: () => void } => {
+  let held = true;
+  const refuse = (statement: string) => {
+    if (held && matches(statement)) {
+      throw Object.assign(
+        new Error("canceling statement due to lock timeout"),
+        { code: "55P03" },
+      );
+    }
+  };
+  return {
+    connection: {
+      execute: async (statement, params = []) => {
+        refuse(statement);
+        await connection.execute(statement, params);
+      },
+      query: async (statement, params = []) => {
+        refuse(statement);
+        return await connection.query(statement, params);
+      },
+      release: () => {},
+    },
+    release: () => {
+      held = false;
+    },
+  };
+};
+
+test("a walk that keeps losing the citation graph lock defers with nothing durable, and completes once it is free", async () => {
+  const { seeded } = await setUp();
+  const graphLock = refusingLocks((statement) =>
+    statement.includes("pg_advisory_xact_lock"),
+  );
+  const repair = createCitationRuleStateRepair({
+    window: WINDOW,
+    sleep: async () => {},
+    readVerdict: async () => verdictOf("normal"),
+  });
+  expect(
+    await repair.repair(
+      graphLock.connection,
+      createUngatedTableGateForTests(graphLock.connection),
+    ),
+  ).toEqual({ type: "deferred", step: REPAIR_NAME, retryAfterMs: 1000 });
+  expect(await walkCursor()).toBeUndefined();
+  expect(await clearedTotal()).toBe(0);
+  expect(await constraintState()).toBeNull();
+  expect(await repair.readCompletion(connection)).toMatchObject({
+    type: "incomplete",
+  });
+
+  graphLock.release();
+  expect(
+    await repair.repair(
+      graphLock.connection,
+      createUngatedTableGateForTests(graphLock.connection),
+    ),
+  ).toEqual({ type: "complete" });
+  expect(await storedRules()).toEqual(repairedRules(seeded));
+  expect(await constraintState()).toEqual({ isValidated: true });
+});
+
+test("a first pass whose emptiness probe loses its lock wait defers instead of failing", async () => {
+  await setUp();
+  const probe = refusingLocks((statement) =>
+    statement.startsWith("SELECT 1 FROM public.case_law_citations LIMIT 1"),
+  );
+  const repair = createCitationRuleStateRepair({
+    window: WINDOW,
+    sleep: async () => {},
+    readVerdict: async () => verdictOf("normal"),
+  });
+  expect(
+    await repair.repair(
+      probe.connection,
+      createUngatedTableGateForTests(probe.connection),
+    ),
+  ).toEqual({ type: "deferred", step: REPAIR_NAME, retryAfterMs: 1000 });
+  expect(await walkCursor()).toBeUndefined();
+  expect(await constraintState()).toBeNull();
 });
