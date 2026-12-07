@@ -210,7 +210,9 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
 
-      # The inventory code and every module it imports, as on the base.
+      # The inventory code and every module it imports, as on the base. Bun
+      # also reads bunfig.toml and any tsconfig.json: a `paths` entry such as
+      # "*" redirects even the entrypoint, so none may change either.
       - name: Verify trusted inventory sources
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -218,6 +220,8 @@ jobs:
         run: >-
           git diff --quiet "$BASE_SHA" "$HEAD_SHA" --
           bunfig.toml
+          ':(glob)**/tsconfig*.json'
+          ':(glob)**/jsconfig*.json'
           scripts/ci-service-images.ts
           scripts/ci-service-images.json
           scripts/registry-retry.ts
