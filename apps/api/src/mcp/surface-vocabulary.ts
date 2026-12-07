@@ -283,13 +283,16 @@ const VOCABULARY_SECTION = "vocabulary";
 
 /**
  * The generated files that state the tool surface: every tool's name,
- * description, annotations and input schema in each mode, and the output
- * schemas the CLI is generated from. A change to a tool or a schema shows in
- * one of them.
+ * description, annotations, input schema and output schema digest in each
+ * mode and each tool family's output schema digest (the registry snapshot),
+ * the tools the CLI is generated from, and every capability's input (the
+ * route map). A change to a tool, a schema or a capability shows in one of
+ * them.
  */
 export const TOOL_SURFACE_PATHS = [
   "apps/api/src/mcp/__snapshots__/registry-quality.test.ts.snap",
   "packages/cli/src/generated/registry-snapshot.json",
+  "packages/cli/src/generated/route-map.ts",
 ] as const;
 
 const tablesOf = (value: unknown): Map<string, unknown> =>

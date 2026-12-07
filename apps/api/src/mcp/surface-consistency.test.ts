@@ -624,19 +624,21 @@ describe("MCP surface vocabulary", () => {
     ).toEqual([]);
   });
 
-  // A merge group is compared with the target branch and holds every entry
-  // queued ahead of it, so a vocabulary change and a tool change that each
-  // landed apart can share one. Each pull request was held to this on its own
-  // before it was queued.
-  test.skipIf(process.env["GITHUB_EVENT_NAME"] === "merge_group")(
+  // Held per pull request, and locally. A merge group is compared with the
+  // target branch and holds every entry queued ahead of it, and a push to
+  // the target branch can carry several queued changes, so a vocabulary
+  // change and a tool change that each landed apart can share either. Each
+  // pull request was held to this on its own before it was queued.
+  const eventName = process.env["GITHUB_EVENT_NAME"];
+  test.skipIf(eventName !== undefined && eventName !== "pull_request")(
     "a change that adds vocabulary changes no tool",
     () => {
       const { revision, priorFile } = atBase();
+      // Against the working tree, so a change not yet committed counts too.
       const changed = git([
         "diff",
         "--name-only",
         revision,
-        "HEAD",
         "--",
         ...TOOL_SURFACE_PATHS,
       ]);
