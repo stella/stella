@@ -8,6 +8,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import en from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
+import type { ReaderAnswerCitationProse } from "./reader-answer-markdown";
+
 GlobalRegistrator.register();
 const { cleanup, render } = await import("@testing-library/react");
 const { MessageResponseImpl } =
@@ -25,10 +27,16 @@ const citation = {
   paragraphId: "p-3",
 };
 const marker = `[[${citation.decisionId}#${citation.paragraphId}]]`;
-const renderCitation = ({ paragraphId }: typeof citation) => (
-  <button type="button" data-citation={paragraphId}>
-    {paragraphId}
-  </button>
+const renderCitation = (
+  { paragraphId }: typeof citation,
+  { citingText }: ReaderAnswerCitationProse,
+) => (
+  <>
+    {citingText}
+    <button type="button" data-citation={paragraphId}>
+      {paragraphId}
+    </button>
+  </>
 );
 
 test("live unverified deltas hide internal markers until verified inline chips arrive", () => {

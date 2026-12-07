@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   buildReaderAnswerPrompt,
   READER_ANSWER_CONTEXT_CHARS,
+  READER_ANSWER_PARAGRAPH_NAMING,
   validateReaderAnswerCitations,
 } from "@/api/handlers/legal-reader/answers/prompt";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -20,6 +21,10 @@ const anchor = {
   startOffset: 0,
   endOffset: 16,
 };
+
+const contextParagraphs = (context: string) =>
+  v.parse(v.object({ paragraphs: v.array(v.unknown()) }), JSON.parse(context))
+    .paragraphs;
 
 describe("reader answer evidence", () => {
   test.each(["sk", "cs", "pl"])(
@@ -86,6 +91,58 @@ describe("reader answer evidence", () => {
     expect(prompt.citations).toEqual(
       ["p-1", "p-2", "p-3"].map((paragraphId) => ({ decisionId, paragraphId })),
     );
+  });
+
+  test("names paragraphs by the court's number and keeps anchors to citation markers", () => {
+    const numbered = {
+      paragraphId: "n10",
+      quote: "selected passage",
+      startOffset: 0,
+      endOffset: 16,
+    };
+    const prompt = buildReaderAnswerPrompt({
+      decision: {
+        language: "cs",
+        decisionId,
+        court: "Test court",
+        decisionDate: "2026-01-01",
+        paragraphs: [
+          { paragraphId: "n10", number: 10, text: anchor.quote },
+          { paragraphId: "p-3", text: "The holding" },
+        ],
+      },
+      anchor: [numbered],
+      locale: "cs-CZ",
+    });
+    expect(prompt.system).toContain(READER_ANSWER_PARAGRAPH_NAMING);
+    expect(contextParagraphs(prompt.context)).toEqual([
+      { paragraphId: "n10", number: 10, text: anchor.quote },
+      { paragraphId: "p-3", text: "The holding" },
+    ]);
+  });
+
+  test("a paragraph sliced to the context bound keeps its court number", () => {
+    const long = "a".repeat(READER_ANSWER_CONTEXT_CHARS + 10);
+    const prompt = buildReaderAnswerPrompt({
+      decision: {
+        language: "cs",
+        decisionId,
+        court: null,
+        decisionDate: null,
+        paragraphs: [{ paragraphId: "n10", number: 10, text: long }],
+      },
+      anchor: [
+        { paragraphId: "n10", quote: "a", startOffset: 0, endOffset: 1 },
+      ],
+      locale: undefined,
+    });
+    expect(contextParagraphs(prompt.context)).toEqual([
+      {
+        paragraphId: "n10",
+        number: 10,
+        text: "a".repeat(READER_ANSWER_CONTEXT_CHARS),
+      },
+    ]);
   });
 
   test("prioritizes the selected paragraph when the decision exceeds the context bound", () => {

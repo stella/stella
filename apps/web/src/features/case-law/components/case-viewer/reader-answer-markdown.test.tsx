@@ -7,7 +7,10 @@ import type { ReaderAnswerCitation } from "@stll/api-contract/reader-answers";
 import { MessageResponseImpl } from "@/components/ai-elements/message-response";
 import { toSafeId } from "@/lib/safe-id";
 
-import { readerAnswerMarkdownOptions } from "./reader-answer-markdown";
+import {
+  readerAnswerMarkdownOptions,
+  readerAnswerPreviewText,
+} from "./reader-answer-markdown";
 
 const citation = {
   decisionId: toSafeId<"caseLawDecision">(
@@ -25,10 +28,13 @@ const renderAnswer = (
     <MessageResponseImpl
       {...readerAnswerMarkdownOptions({
         citations,
-        renderCitation: ({ paragraphId }) => (
-          <button type="button" data-citation={paragraphId}>
-            {paragraphId}
-          </button>
+        renderCitation: ({ paragraphId }, { citingText }) => (
+          <>
+            {citingText}
+            <button type="button" data-citation={paragraphId}>
+              {paragraphId}
+            </button>
+          </>
         ),
       })}
       isAnimating={streaming}
@@ -73,3 +79,26 @@ test("code markers remain literal and unverified markers never become chips", ()
   expect(html).toContain("[[unverified#p-99]]");
   expect(html.match(/data-citation=/gu)).toHaveLength(1);
 });
+
+test("the words before a verified marker stay in the answer", () => {
+  const html = renderAnswer(`Another paragraph ${marker}.`, false);
+  expect(html).toMatch(/Another paragraph <button[^>]*data-citation="p-3"/u);
+});
+
+test.each([
+  [
+    `**Co říká vybraná pasáž (odst. 10)**\n\nSoud uvedl ${marker}, že *nelze*.`,
+    "Co říká vybraná pasáž (odst. 10) Soud uvedl, že nelze.",
+  ],
+  [
+    `## Holding\n\n- First ${marker}\n- Second [[00000000-0000-4000-8000-000000000009#n10`,
+    "Holding First Second",
+  ],
+])(
+  "a preview reads the answer's words, not its Markdown: %#",
+  (content, text) => {
+    expect(readerAnswerPreviewText({ content, citations: [citation] })).toBe(
+      text,
+    );
+  },
+);

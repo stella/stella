@@ -8,7 +8,13 @@ import type {
 } from "@stll/api-contract/reader-answers";
 
 import { MessageResponse } from "@/components/ai-elements/message";
+import { messageFallbackSegments } from "@/components/ai-elements/message-fallback.logic";
 import type { MessageResponseProps } from "@/components/ai-elements/message-response";
+import {
+  CITATION_LEAD_IN_PROPERTY,
+  CITATION_SITE_PROPERTY,
+} from "@/components/chat/rehype-citation-lead-in";
+import { LEAD_IN_MAX_LENGTH } from "@/components/references/citation-lead-in.logic";
 
 const citationMarker = ({ decisionId, paragraphId }: ReaderAnswerCitation) =>
   `[[${decisionId}#${paragraphId}]]`;
@@ -22,12 +28,52 @@ const SKIP_TAGS: readonly string[] = [
   "style",
 ];
 
-const citationElement = (index: number): Element => ({
+/** The words a citation's marker follows, which the citation draws itself. */
+const CITING_TEXT_PROPERTY = "dataCitingText";
+
+/**
+ * The prose a marker follows, which the citation draws in its place: when it
+ * already names the case ("NSS 1 Afs 106/2012 [[…]]"), that number becomes
+ * the link instead of being followed by a second one. Only the tail of the
+ * run is taken, from a word boundary, so a case named sentences earlier is
+ * not pulled to the marker.
+ */
+const citingTextSplit = (before: string) => {
+  if (before.length <= LEAD_IN_MAX_LENGTH) {
+    return { prose: "", citingText: before };
+  }
+  const window = before.length - LEAD_IN_MAX_LENGTH;
+  const boundary = before.slice(window).search(/\s/u);
+  const start = boundary === -1 ? before.length : window + boundary;
+  return { prose: before.slice(0, start), citingText: before.slice(start) };
+};
+
+const citationElement = (index: number, citingText = ""): Element => ({
   type: "element",
   tagName: "span",
-  properties: { dataReaderCitation: index },
+  properties: {
+    dataReaderCitation: index,
+    [CITATION_SITE_PROPERTY]: true,
+    [CITING_TEXT_PROPERTY]: citingText,
+  },
   children: [],
 });
+
+/** The prose around one citation, as the answer wrote it. */
+export type ReaderAnswerCitationProse = {
+  /** Words before `citingText` in the same sentence (`rehypeCitationLeadIn`). */
+  leadIn: string;
+  /** The words right before the marker, which the citation draws. */
+  citingText: string;
+};
+
+const NO_CITATION_PROSE: ReaderAnswerCitationProse = {
+  leadIn: "",
+  citingText: "",
+};
+
+const propertyText = (value: unknown): string =>
+  typeof value === "string" ? value : "";
 
 /** Runs after the shared chat sanitizer, against only the server-verified citations. */
 const rehypeReaderAnswerCitations =
@@ -44,13 +90,13 @@ const rehypeReaderAnswerCitations =
         if (index === undefined) {
           continue;
         }
-        if (match.index > cursor) {
-          result.push({
-            type: "text",
-            value: value.slice(cursor, match.index),
-          });
+        const { prose, citingText } = citingTextSplit(
+          value.slice(cursor, match.index),
+        );
+        if (prose !== "") {
+          result.push({ type: "text", value: prose });
         }
-        result.push(citationElement(index));
+        result.push(citationElement(index, citingText));
         used.add(index);
         cursor = match.index + match[0].length;
       }
@@ -166,7 +212,11 @@ const PENDING_READER_MARKDOWN_OPTIONS = {
 
 type ReaderAnswerMarkdownOptions = {
   citations: readonly ReaderAnswerCitation[];
-  renderCitation: (citation: ReaderAnswerCitation) => ReactNode;
+  /** Draws a citation and, before it, the `prose.citingText` it took over. */
+  renderCitation: (
+    citation: ReaderAnswerCitation,
+    prose: ReaderAnswerCitationProse,
+  ) => ReactNode;
 };
 
 /** Shares chat's Markdown and safety pipeline; only reader citation syntax is added. */
@@ -191,12 +241,48 @@ export const readerAnswerMarkdownOptions = ({
         return citation === undefined ? (
           <span {...props}>{children}</span>
         ) : (
-          <>{renderCitation(citation)}</>
+          <>
+            {renderCitation(citation, {
+              leadIn: propertyText(node?.properties[CITATION_LEAD_IN_PROPERTY]),
+              citingText: propertyText(node?.properties[CITING_TEXT_PROPERTY]),
+            })}
+          </>
         );
       },
     },
   } satisfies MessageResponseProps;
 };
+
+type ReaderAnswerSource = {
+  content: string;
+  citations: readonly ReaderAnswerCitation[];
+};
+
+/** The answer's Markdown without its citation markers, verified or not. */
+const readerAnswerFallbackSource = ({
+  content,
+  citations,
+}: ReaderAnswerSource): string => {
+  let fallback = hidePendingReaderMarkers(content);
+  for (const citation of citations) {
+    fallback = fallback.replaceAll(citationMarker(citation), "");
+  }
+  return fallback;
+};
+
+/**
+ * The answer's words as one line of plain text, for a preview of it: what
+ * the renderer shows, read with the same grammar, so no Markdown delimiter
+ * ("**") and no citation marker reaches the line.
+ */
+export const readerAnswerPreviewText = (message: ReaderAnswerSource): string =>
+  messageFallbackSegments(readerAnswerFallbackSource(message))
+    .map((segment) => (segment.type === "text" ? segment.text : segment.label))
+    .join("")
+    .replaceAll(/\s+/gu, " ")
+    // A dropped marker leaves its space before the punctuation after it.
+    .replaceAll(/ (?=[,.;:!?)])/gu, "")
+    .trim();
 
 type ReaderAnswerMarkdownProps = ReaderAnswerMarkdownOptions & {
   content: string;
@@ -215,10 +301,7 @@ export const ReaderAnswerMarkdown = ({
     ),
     renderCitation,
   });
-  let fallback = hidePendingReaderMarkers(content);
-  for (const citation of citations) {
-    fallback = fallback.replaceAll(citationMarker(citation), "");
-  }
+  const fallback = readerAnswerFallbackSource({ content, citations });
   return (
     <>
       <MessageResponse
@@ -234,7 +317,7 @@ export const ReaderAnswerMarkdown = ({
           .filter((citation) => !content.includes(citationMarker(citation)))
           .map((citation) => (
             <span key={citationMarker(citation)}>
-              {renderCitation(citation)}
+              {renderCitation(citation, NO_CITATION_PROSE)}
             </span>
           ))}
       </div>

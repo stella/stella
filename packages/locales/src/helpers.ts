@@ -111,9 +111,11 @@ export const toLanguageCode = (value: string): LanguageCode | null => {
 };
 
 type DisplayLanguageNameOptions = {
-  /** "english" uses {@link Language.englishName}; "endonym" uses the autonym.
+  /** "english" uses {@link Language.englishName}; "endonym" uses the autonym;
+   *  "localized" names it in `displayLocale` ("Czech" in an English
+   *  interface), for a language named in a sentence of that interface.
    *  Defaults to "endonym". */
-  prefer?: "english" | "endonym";
+  prefer?: "english" | "endonym" | "localized";
   /** Locale to localize names Intl falls back to (for codes not in the
    *  canonical list). Defaults to "en". */
   displayLocale?: string;
@@ -136,6 +138,18 @@ const getLanguageDisplayNamesFormatter = (
   return formatter;
 };
 
+const localizedLanguageName = (
+  tag: string,
+  displayLocale: string,
+): string | null => {
+  try {
+    return getLanguageDisplayNamesFormatter(displayLocale).of(tag) ?? null;
+  } catch {
+    // A malformed display locale makes Intl throw; the list's names remain.
+    return null;
+  }
+};
+
 /**
  * Human-readable name for a language tag. Prefers the canonical-list entry
  * (`endonym` by default, `englishName` on request); for tags outside the
@@ -147,6 +161,14 @@ export const displayLanguageName = (
 ): string => {
   const { prefer = "endonym", displayLocale = "en" } = options;
   const code = toLanguageCode(tag);
+  if (code && prefer === "localized") {
+    // The whole tag: a regional variant keeps its region ("Brazilian
+    // Portuguese" beside "Portuguese").
+    const localized = localizedLanguageName(tag, displayLocale);
+    if (localized !== null) {
+      return localized;
+    }
+  }
   if (code) {
     const entry = LANGUAGE_BY_CODE.get(code);
     if (entry) {

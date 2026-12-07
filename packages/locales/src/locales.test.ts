@@ -111,6 +111,14 @@ describe("displayLanguageName", () => {
     expect(displayLanguageName("cs", { prefer: "english" })).toBe("Czech");
   });
 
+  test("can name a language in the interface's language, region kept", () => {
+    const inEnglish = { prefer: "localized", displayLocale: "en" } as const;
+    expect(displayLanguageName("cs", inEnglish)).toBe("Czech");
+    expect(displayLanguageName("pt-BR", inEnglish)).toBe(
+      "Brazilian Portuguese",
+    );
+  });
+
   test("falls back gracefully for unknown tags", () => {
     // Intl.DisplayNames echoes well-formed-but-unknown tags back; only a
     // structurally malformed tag (Intl throws) hits the upper-case fallback.

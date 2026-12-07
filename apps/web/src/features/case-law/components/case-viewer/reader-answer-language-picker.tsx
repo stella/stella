@@ -1,6 +1,6 @@
 import { useTranslations } from "use-intl";
 
-import { displayLanguageName, isUiLocale } from "@stll/locales";
+import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { GlobeIcon } from "@stll/ui/icons";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@stll/ui/menu";
 
 import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
-import { LANG_ENDONYMS, supportedLanguages } from "@/i18n/i18n-store";
+import { supportedLanguages } from "@/i18n/i18n-store";
 import { useMessageLocale } from "@/i18n/message-locale";
 
 type AnswerLanguageChoice = {
@@ -25,10 +25,18 @@ type AnswerLanguageChoice = {
   onChange: (value: string) => void;
 };
 
-const languageName = (language: string) =>
-  isUiLocale(language)
-    ? LANG_ENDONYMS[language]
-    : displayLanguageName(language);
+/**
+ * A language as the reader's interface names it ("Czech" in English): the
+ * choice is a sentence of the interface, not a switch of its language.
+ */
+const useLanguageName = () => {
+  const uiLanguage = useMessageLocale();
+  return (language: string) =>
+    displayLanguageName(language, {
+      prefer: "localized",
+      displayLocale: uiLanguage,
+    });
+};
 
 /**
  * Whether choosing the answer language can change anything. A reader whose
@@ -55,6 +63,7 @@ const AnswerLanguageMenuPopup = ({
   onChange,
 }: AnswerLanguageChoice) => {
   const t = useTranslations();
+  const languageName = useLanguageName();
   return (
     <MenuPopup>
       <MenuGroup>
@@ -71,7 +80,7 @@ const AnswerLanguageMenuPopup = ({
               value={language}
               onClick={() => onChange(language)}
             >
-              {LANG_ENDONYMS[language]}
+              {languageName(language)}
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
@@ -111,30 +120,32 @@ export const ReaderAnswerLanguagePicker = ({
   disabledReason?: string | undefined;
 }) => {
   const t = useTranslations();
+  const languageName = useLanguageName();
   const offered = useAnswerLanguageOffered(choice);
   if (!offered) {
     return null;
   }
+  // One of the answer's quiet icon actions: the language is its name and
+  // tooltip, not a word-wide button beside Copy.
+  const label = t("readerAnswers.answerInLanguage", {
+    language: languageName(
+      choice.value === "document" ? choice.documentLanguage : choice.value,
+    ),
+  });
   return (
     <Menu>
       <MenuTrigger
         render={
           <Button
+            aria-label={label}
             disabled={disabled}
             disabledReason={disabledReason ?? t("common.loading")}
-            size="sm"
-            variant="ghost"
+            size="icon-xs"
+            variant="muted"
           />
         }
       >
-        <GlobeIcon className="size-3.5" />
-        {t("readerAnswers.answerInLanguage", {
-          language: languageName(
-            choice.value === "document"
-              ? choice.documentLanguage
-              : choice.value,
-          ),
-        })}
+        <GlobeIcon aria-hidden="true" className="size-3.5" />
       </MenuTrigger>
       <AnswerLanguageMenuPopup {...choice} />
     </Menu>

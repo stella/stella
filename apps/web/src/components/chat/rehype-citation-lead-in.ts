@@ -8,8 +8,15 @@ import { LEAD_IN_MAX_LENGTH } from "@/components/references/citation-lead-in.log
  * citation reads to tell whether the answer already named its court
  * (`leadInNamesCourt`). React receives it as `data-lead-in`.
  */
-const CITATION_LEAD_IN_PROPERTY = "dataLeadIn";
+export const CITATION_LEAD_IN_PROPERTY = "dataLeadIn";
 export const CITATION_LEAD_IN_ATTRIBUTE = "data-lead-in";
+
+/**
+ * Marks an element an earlier plugin drew in place of a citation that is not
+ * a link (a reader answer's `[[decision#paragraph]]` marker), so it gets the
+ * same lead-in a link gets.
+ */
+export const CITATION_SITE_PROPERTY = "dataCitationSite";
 
 // Elements a sentence runs through; anything else (a paragraph, a list item,
 // a cell, a heading) ends the prose a link can be introduced by.
@@ -144,8 +151,8 @@ const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
 };
 
 /**
- * Gives every link the prose that introduces it and tightens the parentheses
- * around it. Runs after the source-offset pass, whose anchors it keeps.
+ * Gives every link and citation site the prose that introduces it and
+ * tightens the parentheses around it. Runs after the source-offset pass, whose anchors it keeps.
  */
 export const rehypeCitationLeadIn = () => (tree: Root) => {
   const visit = (parent: Parent, ancestors: readonly Parent[]) => {
@@ -154,7 +161,10 @@ export const rehypeCitationLeadIn = () => (tree: Root) => {
       if (child.type !== "element" || SKIPPED_ELEMENTS.has(child.tagName)) {
         continue;
       }
-      if (child.tagName === "a") {
+      if (
+        child.tagName === "a" ||
+        child.properties[CITATION_SITE_PROPERTY] !== undefined
+      ) {
         tightenParentheses(child, chain);
         const leadIn = leadInOf(child, chain);
         child.properties = {
