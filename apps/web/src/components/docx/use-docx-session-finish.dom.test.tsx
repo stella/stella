@@ -12,7 +12,6 @@ import type { EditSession } from "./use-edit-session";
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, renderHook } = await import("@testing-library/react");
-const React = await import("react");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
@@ -36,12 +35,11 @@ afterEach(() => {
 });
 afterAll(unregisterDomEnvironment);
 
-const wrapper = ({ children }: { children: ReactNode }) =>
-  React.createElement(
-    IntlProvider,
-    { locale: "en", messages: englishMessages },
-    children,
-  );
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <IntlProvider locale="en" messages={englishMessages}>
+    {children}
+  </IntlProvider>
+);
 
 // A desktop session the person unlocked and left unchanged: finishing it
 // releases the lock instead of saving a version.
