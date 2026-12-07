@@ -1,5 +1,34 @@
 # @stll/business-registries
 
+## 0.16.1
+
+### Patch Changes
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+
+## 0.16.0
+
+### Minor Changes
+
+- [#10163](https://github.com/stella/stella/pull/10163) [`426b2f9`](https://github.com/stella/stella/commit/426b2f9c301a9c6a7a85516fc2fc58c38b0e108c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/business-registries/eru`: request builders and parsers for the Czech Energy Regulatory Office licence register. They plan a search by licence number, holder IČO or name, or facility location, licence type, status and installed capacity; build the filter, list and detail requests of one call; and read the answers into typed holder, capacity and facility data, reporting a natural-person holder as withheld. The package performs no requests.
+  The CLI lists Czech energy licences through the registry tools.
+
+- [#10174](https://github.com/stella/stella/pull/10174) [`cff5466`](https://github.com/stella/stella/commit/cff54660fc217e898f24b2895d14acec4e6a90ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add requests and readers for Czech collection of deeds filing lists and PDF and XHTML downloads, and CLI commands that list a company's filings and fetch one.
+
+- [#10035](https://github.com/stella/stella/pull/10035) [`84737be`](https://github.com/stella/stella/commit/84737be6cd042bfa855b1ecf3b31f0eefb92457f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - ARES lookups resolve every subject ARES lists, including those RES does not hold (for example trusts in the person register): the basic subject record is read when RES has none. `AresCompany.source` names the register the base record came from (`@stll/business-registries/ares/sources`), and legal form names cover the person register's additional codes.
+
+- [#10048](https://github.com/stella/stella/pull/10048) [`35a2c01`](https://github.com/stella/stella/commit/35a2c011fceeae08705a3879b1f87002d79a28b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add Companies House request builders and parsers for officer, reported control, statement, and charge lists.
+  Enable UK company-number sanctions checks and Companies House full details through the registry tools.
+
+- [#10040](https://github.com/stella/stella/pull/10040) [`238bb7b`](https://github.com/stella/stella/commit/238bb7bea71cd2d90d8703ce1e74c2fab3c15952) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add GLEIF legal-entity and FDIC BankFind lookups, name searches, and optional source-specific details. Add built-in document formats for both registries.
+
+- [#10035](https://github.com/stella/stella/pull/10035) [`84737be`](https://github.com/stella/stella/commit/84737be6cd042bfa855b1ecf3b31f0eefb92457f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add optional Czech trade register enrichment to ARES company lookups. The CLI displays licence dates and status in table output and preserves the full register details in JSON.
+
+### Patch Changes
+
+- Updated dependencies [[`f23e9bb`](https://github.com/stella/stella/commit/f23e9bb48f5b06ae4de99c5bc456af5e5e2638b5)]:
+  - @stll/agent-input@0.6.0
+
 ## 0.15.1
 
 ### Patch Changes

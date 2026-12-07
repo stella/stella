@@ -1,5 +1,30 @@
 # @stll/chat
 
+## 0.6.33
+
+### Patch Changes
+
+- Updated dependencies [[`aa1174e`](https://github.com/stella/stella/commit/aa1174eddee2142ca82d0386fff4b56204b84a76)]:
+  - @stll/ui@0.107.0
+
+## 0.6.32
+
+### Patch Changes
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+- Updated dependencies [[`fc9ffa9`](https://github.com/stella/stella/commit/fc9ffa90fe0a8ae70af9f1bc8dc8edbed80431b6), [`654ef33`](https://github.com/stella/stella/commit/654ef33a87d33db3ffe46d63ea0b1efa1df85ceb), [`49f0288`](https://github.com/stella/stella/commit/49f0288f9227748def5de136d3ce9b9caaff0569), [`bdb54e1`](https://github.com/stella/stella/commit/bdb54e18055919a1bd34d53f1b158bf68f601c8f), [`b4c47ae`](https://github.com/stella/stella/commit/b4c47ae4779457dd42d2226c3f74fc4b1106ec69), [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5)]:
+  - @stll/ui@0.106.0
+  - @stll/ai-catalog@0.20.0
+
+## 0.6.31
+
+### Patch Changes
+
+- [#9782](https://github.com/stella/stella/pull/9782) [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Install tldts 7.5.6.
+- Updated dependencies [[`9d59f48`](https://github.com/stella/stella/commit/9d59f4830ec30c7765b10c1624852e3320f4848c), [`1074ab7`](https://github.com/stella/stella/commit/1074ab73335a8bc9931f90afaafadd17521e3987), [`2836e2c`](https://github.com/stella/stella/commit/2836e2c155d11d5ecd4d780cc9fdfdab930bd54b), [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584), [`1b87efd`](https://github.com/stella/stella/commit/1b87efdc44a8b9138cd2c0dd1257012de345d040)]:
+  - @stll/ai-catalog@0.19.0
+  - @stll/ui@0.105.0
+
 ## 0.6.30
 
 ### Patch Changes

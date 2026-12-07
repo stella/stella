@@ -93,7 +93,6 @@ import {
   libraryUseOperationKey,
   recordLibraryUses,
 } from "@/api/lib/templates/library-usage/record";
-import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import type { FillDiagnosticSources } from "@/api/lib/templates/template-fill-completion";
 import {
   decideTemplateFillCompletion,
@@ -974,8 +973,6 @@ const fillReportDocx = async ({
         organizationId: actor.organizationId,
         thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
         requiredFields: "enforce",
-        // The export records use when it completes, not when the fill does.
-        useRecording: "caller",
         ...generators,
       }),
       templateRef.templateId,
@@ -1105,7 +1102,6 @@ const recordCompletedExport = async (
   // A stored template is used by the export that completes, in the same
   // transaction, so a failed or rejected export never counts as a use.
   if (usedTemplateId !== undefined) {
-    await recordTemplateUse({ tx, templateId: usedTemplateId });
     // Only the run that completes the export gets here, so the export names
     // the use once however often its job is delivered.
     await recordLibraryUses({

@@ -274,12 +274,15 @@ export type HarnessFailure =
  * - `retrying`: a model request failed and the harness retries it on its
  *   own; the attempt and its bound where the harness counts them.
  * - `config_warning`: the harness warned about its own configuration.
+ * - `agent_notice`: the agent the harness runs reported a problem of its
+ *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
  *   be started, so the agent works without it.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
   | { kind: "config_warning" }
+  | { kind: "agent_notice" }
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;

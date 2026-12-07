@@ -732,8 +732,8 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
     update({ sessionUpdate: "notice", severity: "critical", title: "New" });
     const events = await stop("end_turn");
     expect(events.filter(({ type }) => type === "notice")).toEqual([
-      { type: "notice", notice: { kind: "config_warning" } },
-      { type: "notice", notice: { kind: "config_warning" } },
+      { type: "notice", notice: { kind: "agent_notice" } },
+      { type: "notice", notice: { kind: "agent_notice" } },
     ]);
     expect(events.some(({ type }) => type === "text.delta")).toBe(false);
     expect(JSON.stringify(events)).not.toContain("/home/member");

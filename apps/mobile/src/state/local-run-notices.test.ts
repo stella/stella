@@ -119,6 +119,7 @@ describe("what the run on the person's computer said about itself", () => {
       { ...retrying, maxAttempts: null },
       recovered,
       warning,
+      { kind: "agent_notice" },
       { kind: "capability_unavailable", capability: "browser" },
       { kind: "capability_unavailable", capability: "skills" },
       { ...retrying, status: "ended" },
@@ -132,6 +133,7 @@ describe("what the run on the person's computer said about itself", () => {
       { id: "retrying", message: "localRun.notices.retrying" },
       { id: "retrying", message: "localRun.notices.recovered" },
       { id: "config_warning", message: "localRun.notices.configWarning" },
+      { id: "agent_notice", message: "localRun.notices.agentNotice" },
       {
         id: "capability_unavailable:browser",
         message: "localRun.notices.browserUnavailable",

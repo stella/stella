@@ -99,7 +99,7 @@ import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
-import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import { toSafeDbMock, withSavepoints } from "@/api/tests/scoped-db-mock";
 
 import type { RegistryReadToolName } from "./ref-field-map";
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
@@ -269,8 +269,11 @@ const ANNOTATION_BLOCKS = [
 );
 
 const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
+  // Each request transaction is a real one's double, savepoints included.
+  const transaction =
+    typeof tx === "object" && tx !== null ? withSavepoints(tx) : tx;
   const scopedDb = asTestRaw<ScopedDb>(
-    async (run: (transaction: unknown) => unknown) => await run(tx),
+    async (run: (transaction: unknown) => unknown) => await run(transaction),
   );
   return authorizedMcpContextForTest(
     buildMcpContextFromChat({
@@ -683,10 +686,8 @@ const CONTRACT_CORPUS = {
             }),
           },
         },
-        // The download records the template's use.
-        update: () => ({
-          set: () => ({ where: async () => await Promise.resolve() }),
-        }),
+        // The download records the template's use in one statement.
+        execute: async () => await Promise.resolve([]),
       }),
       testDependencies: {
         reformatIntoTemplateDownload: {

@@ -1,5 +1,41 @@
 # @stll/ui
 
+## 0.107.0
+
+### Minor Changes
+
+- [#10286](https://github.com/stella/stella/pull/10286) [`aa1174e`](https://github.com/stella/stella/commit/aa1174eddee2142ca82d0386fff4b56204b84a76) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Dialogs, alert dialogs, sheets, toasts, popovers, tooltips and preview cards only scale or slide in and out when the reader has not asked for reduced motion; with `prefers-reduced-motion: reduce` they fade. A swiped toast still follows the gesture. The new `@stll/ui/overlay-motion` entry exports `OVERLAY_MOTION_CLASS_NAMES`, the one source of overlay enter and exit motion classes.
+
+## 0.106.0
+
+### Minor Changes
+
+- [#10269](https://github.com/stella/stella/pull/10269) [`fc9ffa9`](https://github.com/stella/stella/commit/fc9ffa90fe0a8ae70af9f1bc8dc8edbed80431b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The sign-in tint `--auth-gradient-end` follows the local time of day when the root carries `data-sky` (`dawn`, `golden` or `dusk`); without it the daytime tint shows. The new `@stll/ui/auth-sky.logic` entry exports the phases, the local hour each starts at and `authSkyPhaseAt(hour)`.
+
+- [#10270](https://github.com/stella/stella/pull/10270) [`654ef33`](https://github.com/stella/stella/commit/654ef33a87d33db3ffe46d63ea0b1efa1df85ceb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SplitButton` takes `menuDisabledReason`: a disabled menu trigger stays focusable and shows why it cannot open, the same way a disabled primary action shows its `disabledReason`.
+
+- [#10290](https://github.com/stella/stella/pull/10290) [`b4c47ae`](https://github.com/stella/stella/commit/b4c47ae4779457dd42d2226c3f74fc4b1106ec69) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Primitives take their accessible names from the consumer instead of fixed English text. `ComboboxInput` requires `triggerLabel` while its trigger shows and `clearLabel` with `showClear`; `ComboboxChip` requires `removeLabel`; `SheetPopup` requires `closeLabel` unless `showCloseButton={false}`; `ToastProvider` requires `closeLabel`; `Pagination` and `Breadcrumb` require `aria-label`, and `PaginationPrevious` and `PaginationNext` require `label`. `ColorPicker`, `ColorPickerContent` and `HexColorPicker` take a `labels` object in place of `moreLabel`, a shown "no color" button takes `clearLabel`, `ColorPicker` requires `presets`, and `DEFAULT_PRESETS` entries carry a `name` for the consumer to label.
+
+### Patch Changes
+
+- [#10284](https://github.com/stella/stella/pull/10284) [`49f0288`](https://github.com/stella/stella/commit/49f0288f9227748def5de136d3ce9b9caaff0569) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A switch-style `MenuCheckboxItem` slides its thumb toward the inline end in right-to-left locales, the same way `Switch` does, and a press stretches the thumb into the track in both directions.
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+
+## 0.105.0
+
+### Minor Changes
+
+- [#9998](https://github.com/stella/stella/pull/9998) [`1b87efd`](https://github.com/stella/stella/commit/1b87efdc44a8b9138cd2c0dd1257012de345d040) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/ui/sideways-scroller` with the attribute that marks a box built to scroll sideways; tab strips and the subgroup kanban board carry it. A list group's header action wraps under its heading, and its controls wrap within the row, when they do not fit beside it.
+
+### Patch Changes
+
+- [#10149](https://github.com/stella/stella/pull/10149) [`1074ab7`](https://github.com/stella/stella/commit/1074ab73335a8bc9931f90afaafadd17521e3987) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InlineRenameInput` keeps its text at the interface's inline start whatever the text's direction, so a Latin name in a right-to-left interface stays where the title it replaces sat.
+
+- [#10159](https://github.com/stella/stella/pull/10159) [`2836e2c`](https://github.com/stella/stella/commit/2836e2c155d11d5ecd4d780cc9fdfdab930bd54b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Depend on `@stll/docx-core` 0.52.2 and `lucide-react` 1.78.0.
+
+- [#9782](https://github.com/stella/stella/pull/9782) [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Install lucide-react 1.80.0.
+
 ## 0.104.0
 
 ### Minor Changes

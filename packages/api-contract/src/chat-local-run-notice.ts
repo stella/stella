@@ -17,6 +17,8 @@ import * as v from "valibot";
  *   ended still retrying (its failure or stop then says what happened).
  * - `config_warning`: the harness warned about its own configuration on the
  *   computer and ran on.
+ * - `agent_notice`: the agent the harness runs reported a problem of its own
+ *   (a warning or an error, not its settings) and the turn went on.
  * - `capability_unavailable`: something the turn was offered could not be
  *   started for it (the browser's server, the member's skills), so the agent
  *   works without it.
@@ -27,6 +29,7 @@ import * as v from "valibot";
 export const CHAT_LOCAL_RUN_NOTICE_KINDS = [
   "retrying",
   "config_warning",
+  "agent_notice",
   "capability_unavailable",
 ] as const;
 export type ChatLocalRunNoticeKind =
@@ -61,6 +64,7 @@ export const chatLocalRunNoticeSchema = v.variant("kind", [
     maxAttempts: attemptSchema,
   }),
   v.strictObject({ kind: v.literal("config_warning") }),
+  v.strictObject({ kind: v.literal("agent_notice") }),
   v.strictObject({
     kind: v.literal("capability_unavailable"),
     capability: v.picklist(CHAT_LOCAL_RUN_NOTICE_CAPABILITIES),
@@ -77,13 +81,14 @@ export const DESKTOP_RUNNER_NOTICE_EVENT = "desktop-runner.notice";
 
 /**
  * Which notices are the same condition: one line per key. A retry collapses
- * into one line that updates; a config warning or a missing capability is
- * said once per run.
+ * into one line that updates; a config warning, an agent's notice or a
+ * missing capability is said once per run.
  */
 export const chatLocalRunNoticeKey = (notice: ChatLocalRunNotice): string => {
   switch (notice.kind) {
     case "retrying":
     case "config_warning":
+    case "agent_notice":
       return notice.kind;
     case "capability_unavailable":
       return `${notice.kind}:${notice.capability}`;
