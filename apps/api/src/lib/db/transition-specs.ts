@@ -31,6 +31,7 @@ import {
   sanctionsEditionFanouts,
   sanctionsMonitoringBackfills,
   sharepointConnections,
+  sharepointFileLinks,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -86,6 +87,20 @@ const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
   { connected: ["reconnect_required"], reconnect_required: ["connected"] },
   // A stale refresh failure must not disable a newer credential snapshot.
   { terminal: [], fence: "accessTokenEncrypted" },
+);
+
+// What the last check of a synced SharePoint link found. Every move is fenced
+// on the link's generation, so a check that read an older link record changes
+// nothing; a self-move records a newer remote tag in the same status.
+const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
+  sharepointFileLinks,
+  {
+    in_sync: ["in_sync", "remote_ahead", "remote_deleted", "access_lost"],
+    remote_ahead: ["in_sync", "remote_ahead", "remote_deleted", "access_lost"],
+    remote_deleted: ["in_sync", "remote_ahead", "access_lost"],
+    access_lost: ["in_sync", "remote_ahead", "remote_deleted"],
+  },
+  { terminal: [], fence: "generation" },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -687,6 +702,7 @@ export const TRANSITIONS = {
   scoutRuns: { unmanaged: UNMANAGED_REASONS.workerRun },
   sessionSignIns: SESSION_SIGN_IN_REVIEW_TRANSITIONS,
   sharepointConnections: SHAREPOINT_CONNECTION_TRANSITIONS,
+  sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },

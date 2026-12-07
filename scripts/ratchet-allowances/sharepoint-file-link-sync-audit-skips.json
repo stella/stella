@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "The sync check's two scheduling writes move only a link's next check time (claim, Graph throttling); every status the check records is an audited transition."
+}

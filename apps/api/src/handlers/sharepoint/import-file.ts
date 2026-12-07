@@ -450,6 +450,7 @@ type StoreItemOptions = {
   name: string;
   inspected: InspectedBytes;
   source: SharepointSource;
+  remoteCtag: string | null;
 };
 
 /**
@@ -463,6 +464,7 @@ const storeItem = async ({
   name,
   inspected: { scanned, encryption, mimeType },
   source,
+  remoteCtag,
 }: StoreItemOptions): Promise<
   Result<SharepointImportResult | typeof ITEM_LINKED_CONCURRENTLY, SafeDbError>
 > => {
@@ -470,7 +472,9 @@ const storeItem = async ({
     organizationId: target.organizationId,
     workspaceId: target.workspaceId,
     source,
+    remoteCtag,
     userId: target.userId,
+    recordAuditEvent: target.recordAuditEvent,
   };
   switch (plan.type) {
     case "unchanged":
@@ -719,6 +723,7 @@ export const importSharepointFile = async ({
       webUrl,
       contentHash,
     },
+    remoteCtag: item.value.cTag,
   } satisfies Omit<StoreItemOptions, "plan">;
   const stored = await storeItem({ ...store, plan });
   if (Result.isError(stored)) {

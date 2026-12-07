@@ -40,24 +40,33 @@ sharepoint_oauth_state.requested_scope  text                null              sh
 sharepoint_oauth_state.created_at       timestamptz         default,not null  sharepoint.ts:117
 ```
 
-## sharepoint_file_links · `sharepointFileLinks` · sharepoint.ts:134
+## sharepoint_file_links · `sharepointFileLinks` · sharepoint.ts:178 · rls
 
 One matter document imported from one SharePoint drive item: which item it is, and the remote version the document last took from it.
 
 ```text
-sharepoint_file_links.{...entityFeatureGateColumns()}           spread                                sharepoint.ts:137
-sharepoint_file_links.{...entityFeatureWorkspaceGateColumns()}  spread                                sharepoint.ts:138
-sharepoint_file_links.id                                        pUuid               pk,not null       sharepoint.ts:139
-sharepoint_file_links.organization_id                           safeOrganizationId  fk,not null       sharepoint.ts:140
-sharepoint_file_links.workspace_id                              safeWorkspaceId     fk,not null       sharepoint.ts:143
-sharepoint_file_links.entity_id                                 safeUuid            fk,not null       sharepoint.ts:144
-sharepoint_file_links.drive_id                                  text                not null          sharepoint.ts:146  Microsoft Graph id of the drive (document library or OneDrive).
-sharepoint_file_links.item_id                                   text                not null          sharepoint.ts:148  Microsoft Graph id of the file within its drive.
-sharepoint_file_links.web_url                                   text                not null          sharepoint.ts:150  Address of the file in SharePoint when it was last copied.
-sharepoint_file_links.remote_etag                               text                not null          sharepoint.ts:152  Graph ETag of the file when its bytes were last copied.
-sharepoint_file_links.remote_content_hash                       varchar             not null          sharepoint.ts:154  SHA-256 (lowercase hex) of the bytes last copied from SharePoint.
-sharepoint_file_links.synced_version_id                         safeUuid            fk,null           sharepoint.ts:161  The document version that holds those bytes.
-sharepoint_file_links.created_by                                text                fk,null           sharepoint.ts:166  Member whose import created the link.
-sharepoint_file_links.created_at                                timestamptz         default,not null  sharepoint.ts:169
-sharepoint_file_links.updated_at                                timestamptz         default,not null  sharepoint.ts:170
+sharepoint_file_links.{...entityFeatureGateColumns()}           spread                                sharepoint.ts:181
+sharepoint_file_links.{...entityFeatureWorkspaceGateColumns()}  spread                                sharepoint.ts:182
+sharepoint_file_links.id                                        pUuid               pk,not null       sharepoint.ts:183
+sharepoint_file_links.organization_id                           safeOrganizationId  fk,not null       sharepoint.ts:184
+sharepoint_file_links.workspace_id                              safeWorkspaceId     fk,not null       sharepoint.ts:187
+sharepoint_file_links.entity_id                                 safeUuid            fk,not null       sharepoint.ts:188
+sharepoint_file_links.drive_id                                  text                not null          sharepoint.ts:190  Microsoft Graph id of the drive (document library or OneDrive).
+sharepoint_file_links.item_id                                   text                not null          sharepoint.ts:192  Microsoft Graph id of the file within its drive.
+sharepoint_file_links.web_url                                   text                not null          sharepoint.ts:194  Address of the file in SharePoint when it was last copied.
+sharepoint_file_links.remote_etag                               text                not null          sharepoint.ts:196  Graph ETag of the file when its bytes were last copied.
+sharepoint_file_links.remote_content_hash                       varchar             not null          sharepoint.ts:198  SHA-256 (lowercase hex) of the bytes last copied from SharePoint.
+sharepoint_file_links.synced_version_id                         safeUuid            fk,null           sharepoint.ts:205  The document version that holds those bytes.
+sharepoint_file_links.created_by                                text                fk,null           sharepoint.ts:210  Member whose import created the link.
+sharepoint_file_links.remote_ctag                               text                null              sharepoint.ts:215  Graph cTag of the file when its bytes were last copied; it changes only with the content.
+sharepoint_file_links.mode                                      text                default,not null  sharepoint.ts:216
+sharepoint_file_links.sync_user_id                              text                fk,null           sharepoint.ts:226  Member whose connection checks a synced link.
+sharepoint_file_links.next_check_at                             timestamptz         null              sharepoint.ts:230  When a synced link is next due for a check.
+sharepoint_file_links.status                                    text                default,not null  sharepoint.ts:231
+sharepoint_file_links.seen_etag                                 text                null              sharepoint.ts:237  `remote_ahead`: the ETag of the newer file, and when it was seen.
+sharepoint_file_links.seen_at                                   timestamptz         null              sharepoint.ts:238
+sharepoint_file_links.observed_at                               timestamptz         null              sharepoint.ts:240  `remote_deleted` and `access_lost`: when the check found it.
+sharepoint_file_links.generation                                integer             default,not null  sharepoint.ts:245  Advances with every write of the link's remote record, so a check that read an older record cannot overwrite a newer one.
+sharepoint_file_links.created_at                                timestamptz         default,not null  sharepoint.ts:246
+sharepoint_file_links.updated_at                                timestamptz         default,not null  sharepoint.ts:247
 ```

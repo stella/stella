@@ -196,6 +196,7 @@ export { default as indexes_search_history_entries_owner_country_recent_idx } fr
 export { default as indexes_search_history_entries_owner_read_identity_idx } from "./online-migration-entries/indexes-search-history-entries-owner-read-identity-idx";
 export { default as indexes_session_originconsentid_idx } from "./online-migration-entries/indexes-session-originconsentid-idx";
 export { default as indexes_session_prior_token_hash_idx } from "./online-migration-entries/indexes-session-prior-token-hash-idx";
+export { default as indexes_sharepoint_file_link_sync_idx } from "./online-migration-entries/indexes-sharepoint-file-link-sync-idx";
 export { default as indexes_soft_law_search } from "./online-migration-entries/indexes-soft-law-search";
 export { default as indexes_style_sets_deletion_cleanup_idx } from "./online-migration-entries/indexes-style-sets-deletion-cleanup-idx";
 export { default as indexes_templates_org_pack_template_uidx } from "./online-migration-entries/indexes-templates-org-pack-template-uidx";

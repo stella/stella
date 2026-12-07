@@ -1,0 +1,551 @@
+import { panic } from "better-result";
+/**
+ * The SharePoint check against a real (PGlite) database and a fake Graph:
+ * what it records for each answer Graph can give, that a replay changes
+ * nothing more, that a late check never overwrites a newer record, and that
+ * a member who cannot check sends nothing to Graph.
+ */
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
+import { Temporal } from "@stll/time";
+
+import type { Transaction } from "@/api/db/root";
+import {
+  auditLogs,
+  entities,
+  entityVersions,
+  organizationSettings,
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  sharepointConnections,
+  type SharepointFileLinkMode,
+  sharepointFileLinks,
+  type SharepointFileLinkStatus,
+} from "@/api/db/schema";
+import type { RlsDatabase } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { recordLinkedVersion } from "@/api/handlers/sharepoint/file-links";
+import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
+import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
+import { encryptSharepointSecret } from "@/api/lib/auth/microsoft365/crypto";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  createSharepointSyncPollTask,
+  SHAREPOINT_SYNC_POLL,
+} from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import {
+  createFakeGraph,
+  type FakeGraph,
+} from "@/api/tests/helpers/fake-graph";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+
+// timeout: each test runs the poll against a migrated embedded PostgreSQL with forced row-level security.
+setDefaultTimeout(120_000);
+
+const testState = createTestState({ file: import.meta.path, config: env });
+const { testDb, ids } = await getRlsFixture();
+const poll = createSharepointSyncPollTask({
+  database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+});
+
+const DRIVE_ID = "b!leaseDisputeDocuments";
+const ACCESS_TOKEN = "graph-access-token-a1";
+const FIRST_DUE = new Date("2026-12-07T09:00:00Z");
+const INTERVAL = SHAREPOINT_SYNC_POLL.intervalMs;
+const at = (intervals: number) =>
+  new Date(FIRST_DUE.getTime() + intervals * INTERVAL);
+
+const TAGS = {
+  original: { eTag: '"{5E1A07C3},1"', cTag: '"c:{5E1A07C3},1"' },
+  edited: { eTag: '"{5E1A07C3},2"', cTag: '"c:{5E1A07C3},2"' },
+  /** The original content under a new ETag: a rename. */
+  renamed: { eTag: '"{5E1A07C3},3"', cTag: '"c:{5E1A07C3},1"' },
+} as const;
+
+const originalSettings = await testDb
+  .select({
+    sharepointConnectionEnabled:
+      organizationSettings.sharepointConnectionEnabled,
+  })
+  .from(organizationSettings)
+  .where(eq(organizationSettings.organizationId, ids.orgA))
+  .limit(1);
+
+const runPoll = async (fetch: typeof globalThis.fetch, due: Date) => {
+  await withTestFetch(fetch, async () => {
+    await poll(
+      asTestRaw<SchedulerTaskContext>({
+        db: testDb,
+        dueAt: DueSlot.of({ nextRunAt: due }),
+        logger,
+        runId: createSafeId<"schedulerJobRun">(),
+        signal: new AbortController().signal,
+      }),
+    );
+  });
+};
+
+const connect = async (userId: SafeId<"user">) => {
+  const encrypted = await encryptSharepointSecret({
+    purpose: "sharepoint_access_token",
+    secret: ACCESS_TOKEN,
+    organizationId: ids.orgA,
+    userId,
+  });
+  await testDb.insert(sharepointConnections).values({
+    id: createSafeId<"sharepointConnection">(),
+    organizationId: ids.orgA,
+    userId,
+    accessTokenEncrypted: encrypted.ciphertext,
+    accessTokenIv: encrypted.iv,
+    // The token store judges expiry by the wall clock, not the due slot.
+    expiresAt: new Date(Temporal.Now.instant().epochMilliseconds + 3_600_000),
+    status: "connected",
+    scope: delegatedReadScopes(["files.read"]),
+  });
+};
+
+type SeedLinkOptions = {
+  itemId: string;
+  syncUserId?: SafeId<"user"> | null;
+  mode?: SharepointFileLinkMode;
+};
+
+/** A document of matter A1 linked to `itemId` at its original tags. */
+const seedLink = async ({
+  itemId,
+  syncUserId = ids.userA1,
+  mode = SHAREPOINT_FILE_LINK_MODE.synced,
+}: SeedLinkOptions): Promise<SafeId<"sharepointFileLink">> => {
+  const entityId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: `${itemId}.docx`,
+    createdBy: ids.userA1,
+  });
+  const linkId = createSafeId<"sharepointFileLink">();
+  await testDb.insert(sharepointFileLinks).values({
+    id: linkId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    entityId,
+    driveId: DRIVE_ID,
+    itemId,
+    webUrl: `https://contoso.sharepoint.com/${itemId}.docx`,
+    remoteEtag: TAGS.original.eTag,
+    remoteCtag: TAGS.original.cTag,
+    remoteContentHash: "a".repeat(64),
+    createdBy: ids.userA1,
+    mode,
+    ...(mode === SHAREPOINT_FILE_LINK_MODE.synced
+      ? { syncUserId, nextCheckAt: FIRST_DUE }
+      : {}),
+  });
+  return linkId;
+};
+
+const readLink = async (linkId: SafeId<"sharepointFileLink">) => {
+  const rows = await testDb
+    .select({
+      status: sharepointFileLinks.status,
+      remoteEtag: sharepointFileLinks.remoteEtag,
+      remoteCtag: sharepointFileLinks.remoteCtag,
+      seenEtag: sharepointFileLinks.seenEtag,
+      seenAt: sharepointFileLinks.seenAt,
+      observedAt: sharepointFileLinks.observedAt,
+      nextCheckAt: sharepointFileLinks.nextCheckAt,
+      generation: sharepointFileLinks.generation,
+      entityId: sharepointFileLinks.entityId,
+    })
+    .from(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.id, linkId));
+  return rows.at(0) ?? panic(`Link ${linkId} is missing`);
+};
+
+const statusEvents = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, entityId),
+          sql`${auditLogs.metadata}->>'operation' = 'sharepoint_link_status_changed'`,
+        ),
+      )
+  ).map(({ metadata }) => [metadata?.["from"], metadata?.["to"]]);
+
+let graph: FakeGraph;
+
+/** A synced link to an item SharePoint holds at the edited tags. */
+const seedEditedLink = async (itemId: string) => {
+  graph.put(DRIVE_ID, itemId, TAGS.edited);
+  return await seedLink({ itemId });
+};
+
+beforeEach(async () => {
+  testState.setConfig("FEATURE_SHAREPOINT", true);
+  testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
+  await testDb
+    .delete(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+  await testDb
+    .delete(sharepointConnections)
+    .where(eq(sharepointConnections.organizationId, ids.orgA));
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointConnectionEnabled: true })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await connect(ids.userA1);
+  graph = createFakeGraph();
+});
+
+afterAll(async () => {
+  await testDb
+    .delete(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+  await testDb
+    .delete(sharepointConnections)
+    .where(eq(sharepointConnections.organizationId, ids.orgA));
+  await testDb
+    .update(organizationSettings)
+    .set({
+      sharepointConnectionEnabled:
+        originalSettings.at(0)?.sharepointConnectionEnabled ?? false,
+    })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await releaseRlsFixture();
+});
+
+describe("checking a synced link", () => {
+  test("an unchanged file is read conditionally and nothing is written", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.original);
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(graph.requests).toEqual([
+      {
+        driveId: DRIVE_ID,
+        itemId: "01LEASE",
+        ifNoneMatch: TAGS.original.eTag,
+        authorization: `Bearer ${ACCESS_TOKEN}`,
+      },
+    ]);
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      generation: 0,
+      nextCheckAt: at(1),
+    });
+  });
+
+  test("a new version is recorded once, and replaying the check reaches the same state", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+
+    await runPoll(graph.fetch, at(0));
+    const first = await readLink(linkId);
+    expect(first).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+      remoteEtag: TAGS.original.eTag,
+      seenEtag: TAGS.edited.eTag,
+      seenAt: at(0),
+      generation: 1,
+    });
+
+    // The next check asks for anything newer than what it saw.
+    await runPoll(graph.fetch, at(1));
+    await runPoll(graph.fetch, at(2));
+    expect(graph.requests.map(({ ifNoneMatch }) => ifNoneMatch)).toEqual([
+      TAGS.original.eTag,
+      TAGS.edited.eTag,
+      TAGS.edited.eTag,
+    ]);
+    expect(await readLink(linkId)).toMatchObject({
+      ...first,
+      nextCheckAt: at(3),
+    });
+    expect(await statusEvents(first.entityId)).toEqual([
+      [
+        SHAREPOINT_FILE_LINK_STATUS.inSync,
+        SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+      ],
+    ]);
+  });
+
+  test("a rename keeps the link in sync at the new ETag", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.renamed);
+
+    await runPoll(graph.fetch, at(0));
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.renamed.eTag,
+      remoteCtag: TAGS.original.cTag,
+      seenEtag: null,
+    });
+
+    await runPoll(graph.fetch, at(1));
+    expect(graph.requests.at(1)?.ifNoneMatch).toBe(TAGS.renamed.eTag);
+  });
+
+  test("a deleted file, then a denied one, then the file back", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.original);
+    const observed: [SharepointFileLinkStatus, Date | null][] = [];
+    for (const [index, state] of (
+      ["deleted", "denied", "present"] as const
+    ).entries()) {
+      graph.setState(DRIVE_ID, "01LEASE", state);
+      await runPoll(graph.fetch, at(index));
+      const link = await readLink(linkId);
+      observed.push([link.status, link.observedAt]);
+    }
+    expect(observed).toEqual([
+      [SHAREPOINT_FILE_LINK_STATUS.remoteDeleted, at(0)],
+      [SHAREPOINT_FILE_LINK_STATUS.accessLost, at(1)],
+      [SHAREPOINT_FILE_LINK_STATUS.inSync, null],
+    ]);
+  });
+
+  test("a check that read the link before an import cannot overwrite the import", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+    // The member imports the new version while the check waits on Graph.
+    const importDuringCheck: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        await testDb
+          .update(sharepointFileLinks)
+          .set({
+            remoteEtag: TAGS.edited.eTag,
+            remoteCtag: TAGS.edited.cTag,
+            generation: sql`${sharepointFileLinks.generation} + 1`,
+          })
+          .where(eq(sharepointFileLinks.id, linkId));
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    await runPoll(importDuringCheck, at(0));
+
+    const link = await readLink(linkId);
+    expect(link).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.edited.eTag,
+      seenEtag: null,
+      generation: 1,
+    });
+    expect(await statusEvents(link.entityId)).toEqual([]);
+  });
+
+  test("a file Graph cannot serve does not hold up the others", async () => {
+    const before = await seedEditedLink("01A");
+    const poisoned = await seedEditedLink("01B");
+    const after = await seedEditedLink("01C");
+    graph.refuseItem(DRIVE_ID, "01B", { status: 500 });
+
+    await runPoll(graph.fetch, at(0));
+
+    expect((await readLink(before)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+    );
+    expect(await readLink(poisoned)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      generation: 0,
+      nextCheckAt: at(1),
+    });
+    expect((await readLink(after)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+    );
+  });
+});
+
+describe("an import after SharePoint moved on", () => {
+  test("brings the link back in sync at the imported version", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+    await runPoll(graph.fetch, at(0));
+    const { entityId } = await readLink(linkId);
+    const entityVersionId = createSafeId<"entityVersion">();
+    await testDb
+      .insert(entityVersions)
+      .values({ id: entityVersionId, workspaceId: ids.wsA1, entityId });
+
+    await testDb.transaction(async (tx) => {
+      await recordLinkedVersion(asTestRaw<Transaction>(tx), {
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        entityId,
+        entityVersionId,
+        source: {
+          kind: "sharepoint",
+          driveId: DRIVE_ID,
+          itemId: "01LEASE",
+          eTag: TAGS.edited.eTag,
+          webUrl: "https://contoso.sharepoint.com/01LEASE.docx",
+          contentHash: "b".repeat(64),
+        },
+        remoteCtag: TAGS.edited.cTag,
+        userId: ids.userA1,
+        recordAuditEvent: createBackgroundAuditRecorder({
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA1,
+          userId: ids.userA1,
+          execution: {
+            performer: { type: "user", id: ids.userA1 },
+            trigger: { type: "direct" },
+          },
+        }),
+      });
+    });
+
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.edited.eTag,
+      remoteCtag: TAGS.edited.cTag,
+      seenEtag: null,
+      seenAt: null,
+      // The check's write, the import's write, the return to in sync.
+      generation: 3,
+    });
+    expect(await statusEvents(entityId)).toEqual([
+      [
+        SHAREPOINT_FILE_LINK_STATUS.inSync,
+        SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+      ],
+      [
+        SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        SHAREPOINT_FILE_LINK_STATUS.inSync,
+      ],
+    ]);
+  });
+});
+
+describe.each([429, 503])("throttling with %d", (status) => {
+  test("a Retry-After holds the organization's links for that long", async () => {
+    const links = await Promise.all(
+      ["01A", "01B"].map(async (itemId) => {
+        graph.put(DRIVE_ID, itemId, TAGS.edited);
+        return await seedLink({ itemId });
+      }),
+    );
+    graph.refuseAll({ status, retryAfter: "900" });
+
+    await runPoll(graph.fetch, at(0));
+
+    // The check stops at the first refusal.
+    expect(graph.requests).toHaveLength(1);
+    const read = await testDb
+      .select({
+        status: sharepointFileLinks.status,
+        nextCheckAt: sharepointFileLinks.nextCheckAt,
+      })
+      .from(sharepointFileLinks)
+      .where(inArray(sharepointFileLinks.id, links));
+    expect(read).toEqual(
+      links.map(() => ({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        nextCheckAt: new Date(at(0).getTime() + 900_000),
+      })),
+    );
+  });
+
+  test("without Retry-After the links are due at the next interval", async () => {
+    const linkId = await seedLink({ itemId: "01A" });
+    graph.put(DRIVE_ID, "01A", TAGS.edited);
+    graph.refuseAll({ status });
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      nextCheckAt: at(1),
+    });
+  });
+});
+
+describe("who checks", () => {
+  test("a member whose connection lapsed sends nothing to Graph", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+    await testDb
+      .update(sharepointConnections)
+      .set({ status: "reconnect_required" })
+      .where(eq(sharepointConnections.userId, ids.userA1));
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(graph.requests).toEqual([]);
+    expect((await readLink(linkId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.inSync,
+    );
+  });
+
+  test("a member without access to the matter sends nothing to Graph", async () => {
+    // Member A2 is connected but not on matter A1.
+    await connect(ids.userA2);
+    const linkId = await seedLink({
+      itemId: "01LEASE",
+      syncUserId: ids.userA2,
+    });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(graph.requests).toEqual([]);
+    expect((await readLink(linkId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.inSync,
+    );
+  });
+
+  test("snapshot links and links nobody checks are never claimed", async () => {
+    const snapshot = await seedLink({
+      itemId: "01A",
+      mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+    });
+    const unchecked = await seedLink({ itemId: "01B", syncUserId: null });
+    graph.put(DRIVE_ID, "01A", TAGS.edited);
+    graph.put(DRIVE_ID, "01B", TAGS.edited);
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(graph.requests).toEqual([]);
+    expect((await readLink(snapshot)).nextCheckAt).toBeNull();
+    expect((await readLink(unchecked)).nextCheckAt).toEqual(at(0));
+  });
+
+  test("nothing runs while the deployment flag is off", async () => {
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(graph.requests).toEqual([]);
+    expect((await readLink(linkId)).nextCheckAt).toEqual(at(0));
+  });
+});

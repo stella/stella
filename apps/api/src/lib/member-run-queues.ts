@@ -66,6 +66,10 @@ export const MEMBER_RUN_SCHEDULER_TASKS = [
     task: "memory.extractor",
     module: "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",
   },
+  {
+    task: "sharepoint.syncPoll",
+    module: "apps/api/src/lib/scheduler/tasks/sharepoint-sync-poll.ts",
+  },
 ] as const satisfies readonly {
   task: RegisteredSchedulerTaskName;
   module: string;
