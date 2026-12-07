@@ -77,6 +77,7 @@ import {
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
+import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
 
 const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
   sharepointConnections,
@@ -702,7 +703,7 @@ export const TRANSITIONS = {
   timeTimers: { unmanaged: UNMANAGED_REASONS.coordinatedTimers },
   usageEntitlements: { unmanaged: UNMANAGED_REASONS.externalEntitlement },
   workObligations: WORK_OBLIGATION_TRANSITIONS,
-  workspaces: { unmanaged: UNMANAGED_REASONS.userWorkflow },
+  workspaces: WORKSPACE_TRANSITIONS,
 } as const satisfies {
   [TTable in StatusTable]: TransitionDecision<TTable>;
 } & {

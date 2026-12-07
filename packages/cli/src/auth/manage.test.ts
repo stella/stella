@@ -19,7 +19,7 @@ const base64url = (value: object): string =>
 
 /** A JWT-shaped access token carrying the given claims (unsigned; `whoami` decodes locally). */
 const makeJwt = (claims: Record<string, unknown>): string =>
-  `${base64url({ alg: "none", typ: "JWT" })}.${base64url(claims)}.sig`;
+  `${base64url({ alg: "EdDSA", typ: "JWT" })}.${base64url(claims)}.sig`;
 
 const buildCredential = (
   overrides: Partial<StoredCredential> = {},

@@ -477,7 +477,9 @@ describe("invoice document export", () => {
     expect(text).toContain("Contract review");
     // Slovak column headers, with the figures under them.
     expect(text).toContain("MNOŽSTVO");
-    expect(text).toContain("JEDNOTKOVÁ CENA");
+    // A two-word header breaks over two lines in its narrow column.
+    expect(text).toContain("MNOŽSTVO JEDNOTKOVÁ");
+    expect(text).toMatch(/^CENA$/mu);
     expect(text).toContain("2,5 h");
     expect(events).toHaveLength(1);
     expect(events.at(0)).toMatchObject({

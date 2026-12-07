@@ -461,6 +461,17 @@
       "invalidBic": "Insira um BIC válido.",
       "invalidCurrency": "Insira um código de moeda de três letras.",
       "invalidIban": "Insira um IBAN válido.",
+      "invoiceLayout": "Layout da fatura",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Cabeçalho centralizado em fonte serifada, títulos de seção em uma coluna lateral e itens redigidos como parágrafos.",
+          "title": "Clássico"
+        },
+        "clarity": {
+          "description": "Fonte sem serifa, o valor devido ao lado das duas partes no topo e os dados de pagamento no rodapé.",
+          "title": "Claro"
+        }
+      },
       "legalName": "Nome legal",
       "registerEntry": "Registro empresarial",
       "registrationId": "Número de registro",

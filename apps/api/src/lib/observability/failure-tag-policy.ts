@@ -489,6 +489,7 @@ export const TAGGED_FAILURE_REASON = {
   RepeatedQueryFingerprintError: "tagged_failure",
   ReplayArgumentsError: "tagged_failure",
   ReplayStageError: "tagged_failure",
+  ReplayWriteError: "tagged_failure",
   ReportExportInspectionError: "tagged_failure",
   ReportExportRequeueError: "tagged_failure",
   RequestBodyTooLargeError: "tagged_failure",
