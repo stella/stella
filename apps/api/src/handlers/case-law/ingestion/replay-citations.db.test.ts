@@ -14,6 +14,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { compareCodeUnit } from "@stll/collation";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -222,7 +223,7 @@ const storedCitationKeys = async (id: SafeId<"caseLawDecision">) =>
       .where(eq(caseLawCitations.citingDecisionId, id))
   )
     .map(({ key }) => key)
-    .toSorted();
+    .toSorted((left, right) => compareCodeUnit(left ?? "", right ?? ""));
 
 const storedDecision = async (id: SafeId<"caseLawDecision">) => {
   const [row] = await db
