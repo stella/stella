@@ -481,6 +481,7 @@ RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-zfo.ts /tmp/image-sm
 
 FROM runner AS runtime-asset-smoke
 COPY --from=runtime-asset-fixtures /tmp/image-smoke.zfo /tmp/image-smoke.zfo
+COPY --from=builder /app/apps/api/src/lib/search/__fixtures__/schedule.xlsx /tmp/image-smoke.xlsx
 RUN bun --no-env-file /app/image-smoke.js && touch /tmp/image-smoke-ok
 
 FROM runner
