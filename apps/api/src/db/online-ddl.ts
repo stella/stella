@@ -1075,6 +1075,60 @@ export class TenantKeyBlockedError extends TaggedError(
   constraintName: string;
 }> {}
 
+/** A CHECK the online phase installs itself, after the rows it binds are repaired. */
+export type OnlineCheckConstraint = OnlineConstraintValidation & {
+  /** The CHECK's expression, exactly as the schema declares it. */
+  expression: string;
+};
+
+/**
+ * Installs the CHECK as NOT VALID unless it exists, so new writes are held to
+ * it at once while existing rows wait for the validation. ADD CONSTRAINT takes
+ * ACCESS EXCLUSIVE, which queues every reader behind a waiting request, so it
+ * runs through the gate's writer-blocking ladder: each attempt waits at most
+ * the ladder's lock timeout (2 s at its longest), and an exhausted ladder
+ * defers the step to the next pass rather than waiting on.
+ */
+export const ensureCheckConstraintNotValid = async ({
+  connection,
+  tables,
+  constraint,
+  step,
+}: {
+  connection: Pick<OnlineMigrationConnection, "query">;
+  tables: OnlineTableGate;
+  constraint: OnlineCheckConstraint;
+  step: string;
+}): Promise<OnlineMigrationOutcome> => {
+  const present = await connection.query(
+    `SELECT 1 FROM pg_catalog.pg_constraint constraint_state
+       JOIN pg_catalog.pg_class table_relation
+         ON table_relation.oid = constraint_state.conrelid
+       JOIN pg_catalog.pg_namespace table_namespace
+         ON table_namespace.oid = table_relation.relnamespace
+      WHERE table_namespace.nspname = 'public'
+        AND table_relation.relname = $1
+        AND constraint_state.conname = $2`,
+    [constraint.tableName, constraint.constraintName],
+  );
+  if (present.length > 0) {
+    return { type: "complete" };
+  }
+  return await tables.run({
+    target: { tableName: constraint.tableName, name: step },
+    kind: "index_repair",
+    work: async (session) => {
+      await session.run(
+        lockTaking({
+          tableName: constraint.tableName,
+          lockQueue: "blocks_writers",
+          text: `ALTER TABLE public.${quoteIdentifier(constraint.tableName)} ADD CONSTRAINT ${quoteIdentifier(constraint.constraintName)} CHECK (${constraint.expression}) NOT VALID`,
+        }),
+      );
+    },
+  });
+};
+
 /**
  * Installs the key unless it is installed, through the gate on every table
  * the installation locks; a gate that holds the work defers at `step`. A

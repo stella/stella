@@ -1480,6 +1480,135 @@ test("the walk's position is advanced and wrapped under its own lock", async () 
   expect(await positionAfterBatch()).toBeNull();
 });
 
+test("every resolution transition keeps a rule only on a resolved citation", async () => {
+  // The database holds the rule to the state (citations_resolution_rule_requires_resolved);
+  // each edge of the lifecycle is driven here by the writer that owns it.
+  const stateOf = async (id: SafeId<"caseLawCitation">) =>
+    (
+      await db
+        .select({
+          status: caseLawCitations.resolutionStatus,
+          rule: caseLawCitations.resolutionRuleId,
+        })
+        .from(caseLawCitations)
+        .where(eq(caseLawCitations.id, id))
+    ).at(0);
+  const decision = async (
+    caseNumber: string,
+    key: string,
+    holderSource = sourceId,
+  ) => {
+    const id = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      ...base,
+      id,
+      sourceId: holderSource,
+      caseNumber,
+      citationKey: key,
+      country: "CZE",
+      decisionDate: "2020-03-01",
+      slug: `rule-state-${id}`,
+      languageGroupKey: `rule-state-${id}`,
+    });
+    return id;
+  };
+  const citer = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    ...base,
+    id: citer,
+    caseNumber: "91 Cdo 9/2023",
+    citationKey: "91cdo/9/2023",
+    country: "CZE",
+    decisionDate: "2023-06-01",
+    slug: "rule-state-citer",
+    languageGroupKey: "rule-state-citer",
+  });
+  const held = await decision("91 Cdo 1/2020", "91cdo/1/2020");
+  const alsoHeld = await decision("91 Cdo 4/2020", "91cdo/4/2020");
+  await decision("91 Cdo 3/2020", "91cdo/3/2020");
+  await decision("91 Cdo 3/2020", "91cdo/3/2020", otherSourceId);
+  const cite = async (key: string) => {
+    const id = createSafeId<"caseLawCitation">();
+    await db.insert(caseLawCitations).values({
+      id,
+      citingDecisionId: citer,
+      citationText: `sp. zn. ${key}`,
+      citationKey: citationFixtureKeyOf(key),
+    });
+    return id;
+  };
+  const toHeld = await cite("91cdo/1/2020");
+  const toAlsoHeld = await cite("91cdo/4/2020");
+  const toNobody = await cite("91cdo/2/2020");
+  const toTwo = await cite("91cdo/3/2020");
+  const resolve = async () =>
+    await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+      resolveCitationsForDecision(tx, citer),
+    );
+  const resolved = {
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+  };
+  const answered = (status: string) => ({ status, rule: null });
+
+  // pending -> resolved | unmatched | ambiguous
+  await resolve();
+  expect(await stateOf(toHeld)).toEqual(resolved);
+  expect(await stateOf(toAlsoHeld)).toEqual(resolved);
+  expect(await stateOf(toNobody)).toEqual(
+    answered(CITATION_RESOLUTION_STATUS.UNMATCHED),
+  );
+  expect(await stateOf(toTwo)).toEqual(
+    answered(CITATION_RESOLUTION_STATUS.AMBIGUOUS),
+  );
+
+  // resolved | unmatched | ambiguous -> pending
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    reopenCitationsFrom(tx, citer),
+  );
+  for (const id of [toHeld, toAlsoHeld, toNobody, toTwo]) {
+    expect(await stateOf(id)).toEqual(
+      answered(CITATION_RESOLUTION_STATUS.PENDING),
+    );
+  }
+  await resolve();
+  expect(await stateOf(toHeld)).toEqual(resolved);
+
+  // resolved -> unmatched | ambiguous: the targets go, so the stored links
+  // are re-answered without passing through pending.
+  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, held));
+  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, alsoHeld));
+  await decision("91 Cdo 1/2020", "91cdo/1/2020");
+  await decision("91 Cdo 1/2020", "91cdo/1/2020", otherSourceId);
+  await resolve();
+  expect(await stateOf(toHeld)).toEqual(
+    answered(CITATION_RESOLUTION_STATUS.AMBIGUOUS),
+  );
+  expect(await stateOf(toAlsoHeld)).toEqual(
+    answered(CITATION_RESOLUTION_STATUS.UNMATCHED),
+  );
+
+  // And no writer can leave a rule on an unresolved row.
+  const refused = await db
+    .update(caseLawCitations)
+    .set({ resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY })
+    .where(eq(caseLawCitations.id, toNobody))
+    .execute()
+    .then(
+      () => "no rejection",
+      (error: unknown) => {
+        const parts: string[] = [];
+        let current: unknown = error;
+        while (current instanceof Error) {
+          parts.push(current.message);
+          current = current.cause;
+        }
+        return parts.join(" | ");
+      },
+    );
+  expect(refused).toContain("citations_resolution_rule_requires_resolved");
+});
+
 test("the database refuses an empty citation key on either side", async () => {
   // Null already means "does not canonicalize". The empty string is the same
   // absence wearing a value's clothes, and two rows carrying it would join

@@ -98,6 +98,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-parked-retry-deferral": ["deferredItems"],
   "system:case-law-canary-presence": ["stampedDecisions"],
   "system:case-law-citation-reopen": ["reopenedCitations"],
+  "system:case-law-citation-rule-clear": ["clearedRules"],
   "system:case-law-isir-strike-off": [
     "fencedProceedings",
     "removedEvidence",

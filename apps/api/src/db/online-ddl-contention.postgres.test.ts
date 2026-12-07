@@ -6,6 +6,7 @@ import { defaultConfig } from "@stll/db-load-gate/health";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import type { OnlineIndexConfig } from "../env-online-index";
+import { CITATION_RULE_REQUIRES_RESOLVED } from "../handlers/case-law/citation-resolution-status";
 import { isRecord } from "../lib/type-guards";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import {
@@ -19,6 +20,7 @@ import {
 import {
   createOnlineTableGate,
   declaresOnlineBuild,
+  ensureCheckConstraintNotValid,
   validateConstraint,
   validateOnlineConstraints,
 } from "./online-ddl";
@@ -865,6 +867,69 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
       expect(
         scratch.executed.filter((statement) => statement.includes("POLICY")),
       ).toEqual([]);
+    });
+  }, 60_000);
+
+  // timeout: creating the scratch database and its fixture schema outlasts the default budget.
+  test("a CHECK added NOT VALID behind a writer gives up within the lock ladder, installs nothing, and installs on the next pass", async () => {
+    await withScratch(async (scratch) => {
+      const tableName = "online_ddl_rule_state";
+      const constraint = {
+        tableName,
+        ...CITATION_RULE_REQUIRES_RESOLVED,
+      };
+      await scratch.owner.unsafe(
+        `CREATE TABLE public.${tableName} (id integer PRIMARY KEY, resolution_status text, resolution_rule_id text, ${PROBE_COLUMN} integer)`,
+      );
+      const installed = async () =>
+        (
+          await scratch.owner<
+            { validated: boolean }[]
+          >`SELECT convalidated AS validated FROM pg_constraint WHERE conname = ${constraint.constraintName} AND conrelid = ${`public.${tableName}`}::regclass`
+        ).map(({ validated }) => validated);
+      const run = async (gate: OnlineIndexGateOptions) =>
+        await ensureCheckConstraintNotValid({
+          connection: scratch.connection,
+          tables: createOnlineTableGate({
+            connection: scratch.connection,
+            gate,
+            reserveObserver: scratch.reserveObserver,
+          }),
+          constraint,
+          step: constraint.constraintName,
+        });
+      // ACCESS EXCLUSIVE queues behind the writer; each attempt waits at
+      // most its rung of the ladder, so readers behind it are never held
+      // past that, and the exhausted ladder defers rather than waits on.
+      await contend(scratch, tableName, "writer");
+      try {
+        expect(await run(healthyGate(scratch))).toEqual({
+          type: "deferred",
+          step: constraint.constraintName,
+          retryAfterMs: RETRY_MS,
+        });
+      } finally {
+        await scratch.blocker`COMMIT`;
+      }
+      expect(await installed()).toEqual([]);
+      await expectDefersThenCompletes({
+        scratch,
+        name: constraint.constraintName,
+        tableName,
+        contention: "writer",
+        run,
+      });
+      // Installed unvalidated: new writes are held to it at once.
+      expect(await installed()).toEqual([false]);
+      const refused = await scratch.owner
+        .unsafe(
+          `INSERT INTO public.${tableName} (id, resolution_status, resolution_rule_id) VALUES (1, 'pending', 'unique_key')`,
+        )
+        .then(
+          () => "no rejection",
+          (error: unknown) => (error instanceof Error ? error.message : ""),
+        );
+      expect(refused).toContain(constraint.constraintName);
     });
   }, 60_000);
 });

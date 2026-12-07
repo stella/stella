@@ -88,6 +88,29 @@ export const readConstraintCompletion = async ({
   if (backfillName === undefined) {
     return { type: "incomplete", reason };
   }
+  return await readBackfillCheckpointCompletion({
+    connection,
+    repairName,
+    backfillName,
+    reason,
+  });
+};
+
+/**
+ * A repair's durable backfill checkpoint read as pending work that deploy and
+ * startup can admit, or incomplete when no walk has started.
+ */
+export const readBackfillCheckpointCompletion = async ({
+  connection,
+  repairName,
+  backfillName,
+  reason,
+}: {
+  connection: Pick<OnlineMigrationConnection, "query">;
+  repairName: string;
+  backfillName: string;
+  reason: string;
+}): Promise<OnlineRepairCompletion> => {
   const checkpoint = (
     await connection.query(
       "SELECT cursor, batch FROM public.database_backfill_states WHERE name = $1",

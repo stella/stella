@@ -208,6 +208,7 @@ export { default as repairs_agent_skill_binding_constraint_validations } from ".
 export { default as repairs_better_auth_oauth_resource_repair } from "./online-migration-entries/repairs-better-auth-oauth-resource-repair";
 export { default as repairs_billing_activity_hour_cap_constraint_validations } from "./online-migration-entries/repairs-billing-activity-hour-cap-constraint-validations";
 export { default as repairs_billing_drafts_constraint_validations } from "./online-migration-entries/repairs-billing-drafts-constraint-validations";
+export { default as repairs_case_law_citation_rule_state } from "./online-migration-entries/repairs-case-law-citation-rule-state";
 export { default as repairs_case_law_decision_source_redistribution_validation } from "./online-migration-entries/repairs-case-law-decision-source-redistribution-validation";
 export { default as repairs_case_law_identifier_retry_constraint_validation } from "./online-migration-entries/repairs-case-law-identifier-retry-constraint-validation";
 export { default as repairs_case_law_ingestion_events_pause_reason_validation } from "./online-migration-entries/repairs-case-law-ingestion-events-pause-reason-validation";
