@@ -151,8 +151,9 @@ const wholeWords = (words: readonly string[]) =>
  * as written when it has no printed number (no name a reader knows), when it
  * is all digits (prose cannot tell it from a printed number), when another
  * decision the model has seen uses it too (a tool excerpt now, or a citation
- * earlier in the thread), and when an earlier message kept it in prose, which
- * happens only for such an anchor.
+ * earlier in the thread), and when an earlier message's text outside its
+ * closed markers shows it. Every exclusion leaves an anchor as written, never
+ * a wrong number.
  */
 const proseNamingPrintedNumbers = ({
   allowed,
