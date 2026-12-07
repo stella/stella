@@ -93,10 +93,14 @@ const literalAttribute = (opening: unknown, name: string): unknown => {
 
 /** A new-tab link out of the tab order and hidden from assistive tech: the
  *  pointer's twin of a row that already names the matter. */
-const isPointerOnlyNewTabLink = (opening: unknown): boolean =>
-  literalAttribute(opening, "target") === "_blank" &&
-  literalAttribute(opening, "tabIndex") === -1 &&
-  [true, "true"].includes(literalAttribute(opening, "aria-hidden"));
+const isPointerOnlyNewTabLink = (opening: unknown): boolean => {
+  const ariaHidden = literalAttribute(opening, "aria-hidden");
+  return (
+    literalAttribute(opening, "target") === "_blank" &&
+    literalAttribute(opening, "tabIndex") === -1 &&
+    (ariaHidden === true || ariaHidden === "true")
+  );
+};
 
 const hasListingWrapperAncestor = (node: unknown): boolean => {
   let current = isAstNode(node) ? node.parent : null;
