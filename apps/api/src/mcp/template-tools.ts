@@ -972,6 +972,10 @@ const savedFillOutput = (
       const { entityId, entityVersionId, ...saved } = receipt;
       return { ...saved, documentId: entityId, versionId: entityVersionId };
     }
+    default: {
+      receipt satisfies never;
+      return panic("A saved fill names an action this tool does not take");
+    }
   }
 };
 

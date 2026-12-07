@@ -1370,10 +1370,15 @@ const documentContentWindow = ({
   workspaceId,
 }: Pick<ReadContentProjection, "kind" | "name" | "text"> & {
   /** Attachments as the legal file reader names them. */
-  attachments?: readonly { entityId: string; position: number }[];
+  attachments?: readonly {
+    entityId: NonNullable<
+      ReadContentProjection["attachments"]
+    >[number]["documentId"];
+    position: number;
+  }[];
   cursor: string | undefined;
-  entityId: string;
-  workspaceId: string;
+  entityId: ReadContentProjection["documentId"];
+  workspaceId: ReadContentProjection["matterId"];
 }) => {
   // Carry the FULL text and window it in the egress pipeline, so an
   // anonymized read redacts the whole document before slicing (slicing raw text
