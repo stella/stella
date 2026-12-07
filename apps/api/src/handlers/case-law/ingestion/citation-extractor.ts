@@ -818,8 +818,8 @@ export const CUE_GATED_CITATION_PATTERNS = [
     pattern: CZ_UOHS_PATTERN,
     // Letter-aware boundaries (`\b` is ASCII-only), refusing a hyphen: the
     // `ÚOHS-` prefix of a neighbouring number is not a cue. The office name
-    // declines on its head noun only ("Úřad", "Úřadu", "Úřadem"), as does
-    // "rozhodnutí předsedy" ("rozhodnutím předsedkyně").
+    // declines on its head noun only ("Úřad", "Úřadu", "Úřadem"); both words
+    // of "rozhodnutí předsedy" vary ("rozhodnutím předsedkyně").
     cue: /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+hospodářské\s+soutěže|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu,
     windowBefore: 180,
     windowAfter: 80,
@@ -2339,20 +2339,18 @@ const citationsOf = (
           const standsAlone =
             caseNumber !== undefined &&
             cueGate.standsAlone?.(caseNumber) === true;
-          const before = section.text.slice(
-            Math.max(0, match.index - cueGate.windowBefore),
-            match.index,
-          );
-          const after = section.text.slice(
-            match.index + match[0].length,
-            match.index + match[0].length + cueGate.windowAfter,
-          );
-          if (
-            !standsAlone &&
-            !cueGate.cue.test(before) &&
-            !cueGate.cue.test(after)
-          ) {
-            continue;
+          if (!standsAlone) {
+            const before = section.text.slice(
+              Math.max(0, match.index - cueGate.windowBefore),
+              match.index,
+            );
+            const after = section.text.slice(
+              match.index + match[0].length,
+              match.index + match[0].length + cueGate.windowAfter,
+            );
+            if (!cueGate.cue.test(before) && !cueGate.cue.test(after)) {
+              continue;
+            }
           }
           if (
             cueGate.refuses?.({

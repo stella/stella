@@ -323,7 +323,9 @@ test("every cue-gated pattern rejects uncued numbers and accepts cues on enabled
     );
     const alone = standAloneExamples[gate.id];
     expect(alone !== undefined).toBe(gate.standsAlone !== null);
+    expect(gate.standsAlone?.(example.number) ?? false).toBe(false);
     if (alone !== undefined) {
+      expect(gate.standsAlone?.(alone)).toBe(true);
       expect(
         extractCitations([{ index: 0, text: alone }]).map(
           ({ citationText }) => citationText,
