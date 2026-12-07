@@ -12,6 +12,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "مَن يكون الطرف الآخر عادةً في هذه العقود: شركات ناشئة أم مؤسسات كبرى؟",
       "ما نوع العقد الذي سيُستخدم دليل المراجعة لمراجعته: اتفاقية توريد أم اتفاقية خدمات؟",
       "في أي دولة يقع مقر شركتكم؟",
+      "ما الموقف الذي ينبغي أن يتخذه دليل المراجعة من التعاقد من الباطن؟",
     ],
   },
   cs: {
@@ -25,6 +26,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kdo bývá druhou smluvní stranou těchto smluv: spíše velké korporace, nebo menší firmy?",
       "O jaký typ smlouvy jde: o smlouvu o dílo, nebo o smlouvu o poskytování IT služeb?",
       "Kde má vaše společnost sídlo?",
+      "Jakou pozici má playbook zaujmout k subdodavatelům?",
     ],
   },
   de: {
@@ -38,6 +40,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Wer ist bei diesen Verträgen üblicherweise Ihr Vertragspartner: eher Konzerne oder mittelständische Betriebe?",
       "Um welche Art von Vertrag handelt es sich: um einen Liefervertrag oder um einen Rahmenvertrag über IT-Dienstleistungen?",
       "Wer legt bei diesen Verträgen in der Regel den ersten Entwurf vor: Sie oder die Gegenseite?",
+      "Welche Position soll das Playbook zum Einsatz von Subunternehmern einnehmen?",
     ],
   },
   en: {
@@ -57,6 +60,8 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "What type of contract is this: a supply agreement or a services agreement?",
       "Where is your company based?",
       "Who usually prepares the first draft of these agreements: your team or the other party?",
+      "What subcontracting position should the playbook take?",
+      "Which subcontracting position should the playbook take?",
     ],
   },
   et: {
@@ -70,6 +75,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kes on nendes lepingutes tavaliselt teine pool: pigem suurettevõtted või väikefirmad?",
       "Mis liiki lepinguga on tegu: kas müügilepingu või teenuse osutamise lepinguga?",
       "Millises riigis on teie ettevõte registreeritud?",
+      "Millise seisukoha peaks playbook võtma alltöövõtjate kasutamise suhtes?",
     ],
   },
   fr: {
@@ -83,6 +89,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Qui est généralement votre cocontractant dans ces contrats : plutôt des grands groupes ou des PME ?",
       "De quel type de contrat s’agit-il : un contrat de fourniture ou un contrat de prestation de services ?",
       "Dans quel pays votre société a-t-elle son siège ?",
+      "Quelle position le playbook doit-il adopter sur la sous-traitance ?",
     ],
   },
   hu: {
@@ -96,6 +103,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Ki szokott lenni a másik szerződő fél: inkább multinacionális cégek vagy hazai kisvállalkozások?",
       "Milyen típusú szerződésről van szó: titoktartási megállapodásról vagy szolgáltatási szerződésről?",
       "Hol van az Önök cégének a székhelye?",
+      "Milyen álláspontot képviseljen a playbook az alvállalkozók igénybevételéről?",
     ],
   },
   lv: {
@@ -109,6 +117,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kas parasti ir otra līguma puse: lieli starptautiski uzņēmumi vai vietējie mazie uzņēmumi?",
       "Kāda veida līgums tas ir: piegādes līgums vai pakalpojumu līgums?",
       "Kurā valstī ir reģistrēts jūsu uzņēmums?",
+      "Kādu pozīciju pārbaudes ceļvedim jāieņem attiecībā uz apakšuzņēmējiem?",
     ],
   },
   lt: {
@@ -122,6 +131,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kas paprastai būna kita sutarties šalis: didelės tarptautinės bendrovės ar smulkios vietos įmonės?",
       "Kokios rūšies tai sutartis: tiekimo ar paslaugų teikimo?",
       "Kurioje šalyje registruota jūsų įmonė?",
+      "Kokios pozicijos peržiūros vadovas turėtų laikytis dėl subrangovų pasitelkimo?",
     ],
   },
   pl: {
@@ -135,6 +145,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kto jest zazwyczaj drugą stroną tych umów: duże korporacje czy mniejsze lokalne firmy?",
       "Jakiego rodzaju umowy to dotyczy: umowy dostawy czy umowy o świadczenie usług IT?",
       "Kto zwykle przygotowuje pierwszy projekt tych umów: Państwo czy druga strona?",
+      "Jakie stanowisko ma zająć playbook w sprawie podwykonawców?",
     ],
   },
   "pt-BR": {
@@ -150,6 +161,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Quem costuma ser a outra parte nesses contratos: grandes grupos ou empresas menores?",
       "De que tipo de contrato se trata: fornecimento ou prestação de serviços?",
       "Em que estado fica a sede da sua empresa?",
+      "Que posição o playbook deve adotar sobre a subcontratação?",
     ],
   },
   sk: {
@@ -163,6 +175,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kto býva druhou zmluvnou stranou: skôr veľké korporácie alebo menšie firmy?",
       "O aký typ zmluvy ide: o dohodu o mlčanlivosti alebo o zmluvu o poskytovaní služieb?",
       "V ktorej krajine má vaša spoločnosť sídlo?",
+      "Akú pozíciu má playbook zaujať k subdodávateľom?",
     ],
   },
   es: {
@@ -178,6 +191,7 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "¿Quién suele ser la otra parte en estos contratos: grandes grupos o empresas más pequeñas?",
       "¿De qué tipo de contrato se trata: suministro o prestación de servicios?",
       "¿Quién suele preparar el primer borrador de estos contratos: ustedes o la otra parte?",
+      "¿Qué posición debe adoptar el playbook sobre la subcontratación?",
     ],
   },
 } satisfies LocaleJudgeCases;
