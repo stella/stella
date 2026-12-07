@@ -1,6 +1,8 @@
-//! Desktop HTTP identity and TLS have one owner. Clippy rejects raw clients
-//! outside this module, including constructors reached through imports or
-//! aliases.
+//! Desktop HTTP identity, TLS and proxy routing have one owner. Clippy
+//! rejects raw clients outside this module, including constructors reached
+//! through imports or aliases, and the WebSocket and updater constructors
+//! that would pick their own proxy: the runner socket is upgraded from a
+//! desktop client here, and the updater's client is configured here.
 
 #![allow(
   clippy::disallowed_types,
@@ -25,6 +27,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// such as a VPN connecting, reaches new connections within this long, or
 /// twice this long where Windows auto-detection found nothing just before.
 const PROXY_ROUTE_TTL: Duration = Duration::from_secs(60);
+/// How long a listed proxy may take to accept a connection before the next
+/// entry of the list is taken instead. A proxy that did not is skipped for
+/// `PROXY_ROUTE_TTL`.
+const PROXY_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 /// The variables reqwest reads a proxy from. When one is set, the
 /// environment is the whole proxy configuration, as before system routing.
 const PROXY_ENVIRONMENT: [&str; 6] = [
@@ -37,8 +43,9 @@ const PROXY_ENVIRONMENT: [&str; 6] = [
 ];
 
 static SYSTEM_PROXY_ROUTES: LazyLock<Arc<ProxyRoutes>> = LazyLock::new(|| {
+  let reachability = Reachability::new(Box::new(accepts_connections), PROXY_ROUTE_TTL);
   Arc::new(ProxyRoutes::new(
-    Box::new(system_proxy_for),
+    Box::new(move |destination| system_proxy_for(destination, &reachability)),
     PROXY_ROUTE_TTL,
   ))
 });
@@ -57,20 +64,85 @@ pub(crate) fn install_tls_provider() {
   }
 }
 
-/// The identity every desktop request carries, for the one connection that
-/// is not made through reqwest: the runner's WebSocket upgrade.
-pub(crate) fn identity_headers()
--> [(reqwest::header::HeaderName, reqwest::header::HeaderValue); 2] {
-  [
-    (
-      reqwest::header::USER_AGENT,
-      reqwest::header::HeaderValue::from_static(DESKTOP_HTTP_USER_AGENT),
-    ),
-    (
-      reqwest::header::HeaderName::from_static(LOCAL_CLIENT_IDENTITY_HEADER),
-      reqwest::header::HeaderValue::from_static(LOCAL_CLIENT_IDENTITY),
-    ),
-  ]
+/// Routes a client's connections the way every desktop connection is
+/// routed: through the proxy the environment names when it names one
+/// (reqwest reads it when no proxy is added), otherwise through the proxy
+/// the system picks for each destination.
+fn with_desktop_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+  with_proxy_decision(
+    builder,
+    environment_names_a_proxy(std::env::var_os),
+    &SYSTEM_PROXY_ROUTES,
+  )
+}
+
+fn with_proxy_decision(
+  builder: reqwest::ClientBuilder,
+  environment_names_a_proxy: bool,
+  routes: &Arc<ProxyRoutes>,
+) -> reqwest::ClientBuilder {
+  if environment_names_a_proxy {
+    builder
+  } else {
+    builder.proxy(Arc::clone(routes).into_proxy())
+  }
+}
+
+/// The updater, whose checks and downloads take the desktop's proxy
+/// decision for each destination.
+pub(crate) fn updater_builder<R: tauri::Runtime>(
+  handle: &tauri::AppHandle<R>,
+) -> tauri_plugin_updater::UpdaterBuilder {
+  #[allow(
+    clippy::disallowed_methods,
+    reason = "the HTTP owner configures the updater's client"
+  )]
+  let builder = tauri_plugin_updater::UpdaterExt::updater_builder(handle);
+  builder.configure_client(with_desktop_proxy)
+}
+
+/// Whether a `101` answer completes this handshake (RFC 6455, 4.1): it
+/// upgrades the connection to `websocket`, proves it read the key with the
+/// exact accept value, and selects no subprotocol or extension, since the
+/// handshake asks for none.
+fn accepts_handshake(headers: &reqwest::header::HeaderMap, accept: &str) -> bool {
+  use reqwest::header::{
+    CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_EXTENSIONS, SEC_WEBSOCKET_PROTOCOL,
+    UPGRADE,
+  };
+  let text = |name| {
+    headers
+      .get_all(name)
+      .iter()
+      .filter_map(|value| value.to_str().ok())
+      .collect::<Vec<_>>()
+  };
+  let upgrades = text(UPGRADE)
+    .iter()
+    .any(|value| value.trim().eq_ignore_ascii_case("websocket"));
+  let connection_upgrades = text(CONNECTION)
+    .iter()
+    .flat_map(|value| value.split(','))
+    .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+  let accepted =
+    matches!(text(SEC_WEBSOCKET_ACCEPT).as_slice(), [value] if *value == accept);
+  upgrades
+    && connection_upgrades
+    && accepted
+    && !headers.contains_key(SEC_WEBSOCKET_PROTOCOL)
+    && !headers.contains_key(SEC_WEBSOCKET_EXTENSIONS)
+}
+
+/// Why a WebSocket handshake did not open a socket.
+#[derive(Debug)]
+pub(crate) enum UpgradeError {
+  /// The request did not complete: no connection, a proxy that refused the
+  /// tunnel, TLS, or a timeout.
+  Request(reqwest::Error),
+  /// The server answered without switching protocols.
+  Refused(reqwest::StatusCode),
+  /// The server switched protocols without answering this handshake's key.
+  Unaccepted,
 }
 
 #[derive(Default)]
@@ -99,6 +171,62 @@ impl DesktopHttpClient {
     Self::build(options, false)
   }
 
+  /// A client for WebSocket upgrades: HTTP/1.1 only, since an upgrade
+  /// cannot ride an HTTP/2 connection, and no total timeout, since the
+  /// socket stays open.
+  pub(crate) fn new_for_upgrades() -> reqwest::Result<Self> {
+    with_desktop_proxy(Self::upgrade_builder())
+      .build()
+      .map(Self)
+  }
+
+  fn upgrade_builder() -> reqwest::ClientBuilder {
+    Self::builder(
+      HttpClientOptions {
+        timeout: None,
+        redirect: reqwest::redirect::Policy::none(),
+      },
+      true,
+    )
+    .http1_only()
+  }
+
+  /// Opens a WebSocket to `url` (`http` or `https`), sending `headers` with
+  /// the handshake; the connection takes the proxy this client picks for
+  /// `url`, as any request does.
+  pub(crate) async fn upgrade_to_websocket(
+    &self,
+    url: reqwest::Url,
+    headers: reqwest::header::HeaderMap,
+  ) -> Result<reqwest::Upgraded, UpgradeError> {
+    use reqwest::header::{
+      CONNECTION, HeaderValue, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION, UPGRADE,
+    };
+    use tokio_tungstenite::tungstenite::handshake::{
+      client::generate_key, derive_accept_key,
+    };
+    let key = generate_key();
+    let response = self
+      .0
+      .get(url)
+      .headers(headers)
+      .header(CONNECTION, HeaderValue::from_static("Upgrade"))
+      .header(UPGRADE, HeaderValue::from_static("websocket"))
+      .header(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"))
+      .header(SEC_WEBSOCKET_KEY, key.as_str())
+      .send()
+      .await
+      .map_err(UpgradeError::Request)?;
+    let status = response.status();
+    if status != reqwest::StatusCode::SWITCHING_PROTOCOLS {
+      return Err(UpgradeError::Refused(status));
+    }
+    if !accepts_handshake(response.headers(), &derive_accept_key(key.as_bytes())) {
+      return Err(UpgradeError::Unaccepted);
+    }
+    response.upgrade().await.map_err(UpgradeError::Request)
+  }
+
   /// Like `new`, without proxies from the environment: for tests whose
   /// server is a local listener.
   #[cfg(test)]
@@ -110,23 +238,26 @@ impl DesktopHttpClient {
   #[cfg(test)]
   fn new_with_routes(
     options: HttpClientOptions,
-    routes: Arc<ProxyRoutes>,
+    routes: &Arc<ProxyRoutes>,
   ) -> reqwest::Result<Self> {
-    Self::builder(options, true)
-      .proxy(routes.into_proxy())
+    with_proxy_decision(Self::builder(options, true), false, routes)
+      .build()
+      .map(Self)
+  }
+
+  /// Like `new_for_upgrades`, with proxies from `routes` instead of the
+  /// system's.
+  #[cfg(test)]
+  fn new_for_upgrades_with_routes(routes: &Arc<ProxyRoutes>) -> reqwest::Result<Self> {
+    with_proxy_decision(Self::upgrade_builder(), false, routes)
       .build()
       .map(Self)
   }
 
   fn build(options: HttpClientOptions, referer: bool) -> reqwest::Result<Self> {
-    let builder = Self::builder(options, referer);
-    let builder = if environment_names_a_proxy(std::env::var_os) {
-      // reqwest reads the environment itself when no proxy is added.
-      builder
-    } else {
-      builder.proxy(Arc::clone(&SYSTEM_PROXY_ROUTES).into_proxy())
-    };
-    builder.build().map(Self)
+    with_desktop_proxy(Self::builder(options, referer))
+      .build()
+      .map(Self)
   }
 
   fn builder(options: HttpClientOptions, referer: bool) -> reqwest::ClientBuilder {
@@ -193,6 +324,18 @@ enum Route {
   /// The system could not say, such as when its auto-config script failed
   /// or ran out of time.
   Undetermined,
+  /// The system lists only proxies the desktop cannot connect through and
+  /// no direct connection: requests fail rather than go around the list.
+  Blocked,
+}
+
+/// A proxy address no connection can be opened to. A destination routed
+/// `Blocked` is sent there, since reqwest can only pick a proxy or a direct
+/// connection, so its requests fail at once.
+const REFUSING_PROXY: &str = "http://127.0.0.1:0";
+
+fn refusing_proxy() -> Option<reqwest::Url> {
+  reqwest::Url::parse(REFUSING_PROXY).ok()
 }
 
 type ProxyResolver = Box<dyn Fn(&reqwest::Url) -> Route + Send + Sync>;
@@ -272,6 +415,7 @@ impl ProxyRoutes {
       match resolved {
         Route::Known(proxy) => proxy,
         Route::Undetermined => None,
+        Route::Blocked => refusing_proxy(),
       }
     })
   }
@@ -287,6 +431,9 @@ impl ProxyRoutes {
     match route? {
       (resolved_at, Route::Known(proxy)) if resolved_at.elapsed() < self.ttl => {
         Some(proxy.clone())
+      }
+      (resolved_at, Route::Blocked) if resolved_at.elapsed() < self.ttl => {
+        Some(refusing_proxy())
       }
       (resolved_at, Route::Undetermined) if *resolved_at >= asked_at => Some(None),
       _ => None,
@@ -327,32 +474,182 @@ fn blocking_on_runtime<T>(work: impl FnOnce() -> T) -> T {
   }
 }
 
+/// One entry of the list the system routes a destination through, as the
+/// desktop takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Listed {
+  Direct,
+  Proxy(reqwest::Url),
+  /// A proxy the desktop cannot connect through, named for the log.
+  Unsupported(String),
+}
+
+/// The route a list gives: its first entry the desktop can take, in order.
+/// A proxy that is not the last such entry is taken only when it accepts a
+/// connection, so an unreachable one gives way to the next; the last is
+/// taken as it is, so a list that never names a direct connection is never
+/// left for one. A list of only unsupported proxies is blocked: it names no
+/// route the desktop can take, and no direct connection either.
+fn choose_route(listed: &[Listed], reachability: &Reachability) -> Route {
+  let mut usable = listed
+    .iter()
+    .filter(|entry| match entry {
+      Listed::Unsupported(form) => {
+        tracing::warn!(
+          form = %form,
+          "the system lists a proxy the desktop cannot connect through; skipping it"
+        );
+        false
+      }
+      Listed::Direct | Listed::Proxy(_) => true,
+    })
+    .peekable();
+  while let Some(entry) = usable.next() {
+    match entry {
+      Listed::Direct => return Route::Known(None),
+      Listed::Proxy(proxy) => {
+        if usable.peek().is_none() || reachability.reachable(proxy) {
+          return Route::Known(Some(proxy.clone()));
+        }
+      }
+      Listed::Unsupported(_) => {}
+    }
+  }
+  tracing::warn!(
+    "the system lists no proxy the desktop can connect through and no direct connection; requests to this destination fail until the proxy settings name a supported proxy or DIRECT"
+  );
+  Route::Blocked
+}
+
+/// Whether listed proxies accept connections, remembering for `ttl` the
+/// ones that did not.
+struct Reachability {
+  probe: Box<dyn Fn(&reqwest::Url) -> bool + Send + Sync>,
+  ttl: Duration,
+  unreachable: Mutex<HashMap<reqwest::Url, Instant>>,
+}
+
+impl Reachability {
+  fn new(
+    probe: Box<dyn Fn(&reqwest::Url) -> bool + Send + Sync>,
+    ttl: Duration,
+  ) -> Self {
+    Self {
+      probe,
+      ttl,
+      unreachable: Mutex::new(HashMap::new()),
+    }
+  }
+
+  fn reachable(&self, proxy: &reqwest::Url) -> bool {
+    let recently_unreachable = self
+      .unreachable
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .get(proxy)
+      .is_some_and(|failed_at| failed_at.elapsed() < self.ttl);
+    if recently_unreachable {
+      return false;
+    }
+    let reachable = (self.probe)(proxy);
+    let mut unreachable = self
+      .unreachable
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner);
+    unreachable.retain(|_, failed_at| failed_at.elapsed() < self.ttl);
+    if reachable {
+      unreachable.remove(proxy);
+    } else {
+      tracing::warn!(
+        "a listed proxy did not accept a connection; taking the next entry"
+      );
+      unreachable.insert(proxy.clone(), Instant::now());
+    }
+    reachable
+  }
+}
+
+/// Whether `proxy` accepts a TCP connection within `PROXY_PROBE_TIMEOUT`,
+/// one budget for looking up its name and trying each of its addresses.
+fn accepts_connections(proxy: &reqwest::Url) -> bool {
+  use std::net::ToSocketAddrs;
+  let deadline = Instant::now() + PROXY_PROBE_TIMEOUT;
+  let (Some(host), Some(port)) = (proxy.host_str(), proxy.port_or_known_default())
+  else {
+    return false;
+  };
+  let host = host
+    .trim_start_matches('[')
+    .trim_end_matches(']')
+    .to_owned();
+  // The name lookup has no timeout of its own; a lookup that outlives the
+  // budget finishes on its own thread, unheard.
+  let (found, lookup) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    let addresses = (host.as_str(), port)
+      .to_socket_addrs()
+      .map(Iterator::collect::<Vec<_>>);
+    let _unheard = found.send(addresses);
+  });
+  let Ok(Ok(addresses)) = lookup.recv_timeout(PROXY_PROBE_TIMEOUT) else {
+    return false;
+  };
+  let time_left = || deadline.saturating_duration_since(Instant::now());
+  connects_before(&addresses, time_left, |address, timeout| {
+    std::net::TcpStream::connect_timeout(address, timeout).is_ok()
+  })
+}
+
+/// Whether one of `addresses` accepts a connection while the budget lasts:
+/// each attempt gets only the time left, and none starts once it is spent.
+fn connects_before(
+  addresses: &[std::net::SocketAddr],
+  time_left: impl Fn() -> Duration,
+  mut connect: impl FnMut(&std::net::SocketAddr, Duration) -> bool,
+) -> bool {
+  addresses.iter().any(|address| {
+    let left = time_left();
+    !left.is_zero() && connect(address, left)
+  })
+}
+
 /// The proxy the operating system routes `destination` through: its proxy
-/// settings, auto-config script and, on Windows, auto-detection and the
-/// machine-wide WinHTTP proxy.
+/// settings, automatic discovery and auto-config script and, on Windows,
+/// the machine-wide WinHTTP proxy.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn system_proxy_for(destination: &reqwest::Url) -> Route {
-  match stella_desktop_macos::system_proxy_for(destination) {
-    stella_desktop_macos::SystemRoute::Direct => Route::Known(None),
-    stella_desktop_macos::SystemRoute::Proxy(proxy) => Route::Known(
-      reqwest::Url::parse(&proxy.url())
-        .inspect_err(|error| {
-          tracing::warn!(%error, "the system proxy is not a URL; connecting directly");
-        })
-        .ok(),
-    ),
-    stella_desktop_macos::SystemRoute::Undetermined => {
+fn system_proxy_for(destination: &reqwest::Url, reachability: &Reachability) -> Route {
+  use stella_desktop_macos::{Hop, SystemRoute, UnsupportedProxy};
+  let hops = match stella_desktop_macos::system_proxy_for(destination) {
+    SystemRoute::Direct => return Route::Known(None),
+    SystemRoute::Listed(hops) => hops,
+    SystemRoute::Undetermined => {
       tracing::warn!(
         "the system proxy auto-config gave no answer; connecting directly and asking again next time"
       );
-      Route::Undetermined
+      return Route::Undetermined;
     }
-  }
+  };
+  let listed: Vec<Listed> = hops
+    .into_iter()
+    .map(|hop| match hop {
+      Hop::Direct => Listed::Direct,
+      Hop::Proxy(proxy) => reqwest::Url::parse(&proxy.url()).map_or_else(
+        |error| Listed::Unsupported(format!("an address that is not a URL ({error})")),
+        Listed::Proxy,
+      ),
+      Hop::Unsupported(UnsupportedProxy::Ftp) => Listed::Unsupported("FTP".to_owned()),
+      Hop::Unsupported(UnsupportedProxy::Other(kind)) => Listed::Unsupported(kind),
+    })
+    .collect();
+  choose_route(&listed, reachability)
 }
 
 /// Elsewhere the environment is the only proxy configuration reqwest reads.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn system_proxy_for(_destination: &reqwest::Url) -> Route {
+fn system_proxy_for(
+  _destination: &reqwest::Url,
+  _reachability: &Reachability,
+) -> Route {
   Route::Known(None)
 }
 
@@ -562,7 +859,7 @@ mod tests {
         timeout: Some(Duration::from_secs(10)),
         redirect: reqwest::redirect::Policy::none(),
       },
-      routes,
+      &routes,
     )
     .unwrap();
     for path in ["/first", "/second"] {
@@ -651,9 +948,8 @@ mod tests {
     assert!(!environment_names_a_proxy(reading("NO_PROXY", "*")));
   }
 
-  #[tokio::test]
-  async fn clients_offer_post_quantum_key_exchange_first() {
-    install_tls_provider();
+  /// The key exchange groups `client` offers a TLS listener, in order.
+  async fn offered_groups(client: &DesktopHttpClient) -> Vec<rustls::NamedGroup> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let url = format!("https://{address}/");
@@ -672,22 +968,470 @@ mod tests {
         }
       }
     });
-    let client = DesktopHttpClient::new_direct(HttpClientOptions {
-      timeout: Some(Duration::from_secs(10)),
-      redirect: reqwest::redirect::Policy::none(),
-    })
-    .unwrap();
     // The server reads the ClientHello and hangs up.
     assert!(client.get(&url).send().await.is_err());
     // A client that failed before reaching the listener would leave the
     // server blocked in accept; this empty connection then fails it instead.
     // Otherwise it waits unaccepted in the backlog of the still-open listener.
     drop(std::net::TcpStream::connect(address).unwrap());
-    let groups = server.join().unwrap().unwrap();
+    server.join().unwrap().unwrap()
+  }
+
+  #[tokio::test]
+  async fn clients_offer_post_quantum_key_exchange_first() {
+    install_tls_provider();
+    let request_client = DesktopHttpClient::new_direct(HttpClientOptions {
+      timeout: Some(Duration::from_secs(10)),
+      redirect: reqwest::redirect::Policy::none(),
+    })
+    .unwrap();
+    // The runner socket's client.
+    let upgrade_client =
+      DesktopHttpClient::new_for_upgrades_with_routes(&direct_routes()).unwrap();
+    for client in [request_client, upgrade_client] {
+      let groups = offered_groups(&client).await;
+      assert_eq!(
+        groups.first(),
+        Some(&rustls::NamedGroup::X25519MLKEM768),
+        "{groups:?}"
+      );
+    }
+  }
+
+  /// Routes that reach every destination directly, whatever the
+  /// environment names.
+  fn direct_routes() -> Arc<ProxyRoutes> {
+    Arc::new(ProxyRoutes::new(
+      Box::new(|_| Route::Known(None)),
+      Duration::from_secs(60),
+    ))
+  }
+
+  /// A listener that is no longer there: connecting to it is refused.
+  fn closed_port() -> reqwest::Url {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    reqwest::Url::parse(&format!("http://{address}")).unwrap()
+  }
+
+  fn counting_reachability(
+    probes: &Arc<std::sync::atomic::AtomicUsize>,
+  ) -> Reachability {
+    let probes = Arc::clone(probes);
+    Reachability::new(
+      Box::new(move |proxy| {
+        probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        accepts_connections(proxy)
+      }),
+      Duration::from_secs(60),
+    )
+  }
+
+  #[test]
+  fn a_listed_route_takes_the_first_proxy_that_accepts_connections() {
+    let live = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let live =
+      reqwest::Url::parse(&format!("http://{}", live.local_addr().unwrap())).unwrap();
+    let dead = closed_port();
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reachability = counting_reachability(&probes);
+    let proxy = |url: &reqwest::Url| Listed::Proxy(url.clone());
     assert_eq!(
-      groups.first(),
-      Some(&rustls::NamedGroup::X25519MLKEM768),
-      "{groups:?}"
+      choose_route(&[proxy(&dead), proxy(&live), Listed::Direct], &reachability),
+      Route::Known(Some(live.clone()))
     );
+    assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 2);
+    // A direct connection only where the list names one.
+    assert_eq!(
+      choose_route(&[proxy(&dead), Listed::Direct], &reachability),
+      Route::Known(None)
+    );
+    // The last proxy is taken without asking, even one that is down: the
+    // connection fails rather than going around it.
+    assert_eq!(
+      choose_route(&[proxy(&dead)], &reachability),
+      Route::Known(Some(dead.clone()))
+    );
+    // The proxy that did not answer is not asked again for a while.
+    assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 2);
+  }
+
+  #[test]
+  fn proxies_the_desktop_cannot_use_are_skipped() {
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reachability = counting_reachability(&probes);
+    let socks = reqwest::Url::parse("socks5h://socks.invalid:1080").unwrap();
+    assert_eq!(
+      choose_route(
+        &[
+          Listed::Unsupported("FTP".to_owned()),
+          Listed::Proxy(socks.clone())
+        ],
+        &reachability
+      ),
+      Route::Known(Some(socks))
+    );
+    assert_eq!(
+      choose_route(&[Listed::Unsupported("FTP".to_owned())], &reachability),
+      Route::Blocked
+    );
+    assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 0);
+  }
+
+  /// A SOCKS 5 proxy that serves every connection itself: it records the
+  /// destination it was asked for and answers HTTP with the request target.
+  async fn socks5_proxy(listener: tokio::net::TcpListener) -> (String, u16) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut greeting = [0; 2];
+    stream.read_exact(&mut greeting).await.unwrap();
+    assert_eq!(greeting[0], 5);
+    let mut methods = vec![0; usize::from(greeting[1])];
+    stream.read_exact(&mut methods).await.unwrap();
+    // No authentication.
+    stream.write_all(&[5, 0]).await.unwrap();
+    let mut request = [0; 4];
+    stream.read_exact(&mut request).await.unwrap();
+    assert_eq!(request[..3], [5, 1, 0], "a CONNECT request");
+    assert_eq!(request[3], 3, "the destination by name");
+    let length = stream.read_u8().await.unwrap();
+    let mut name = vec![0; usize::from(length)];
+    stream.read_exact(&mut name).await.unwrap();
+    let port = stream.read_u16().await.unwrap();
+    stream
+      .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+      .await
+      .unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+      head.push(stream.read_u8().await.unwrap());
+    }
+    let head = String::from_utf8(head).unwrap();
+    let target = head.split(' ').nth(1).unwrap().to_owned();
+    let response = format!(
+      "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{target}",
+      target.len()
+    );
+    stream.write_all(response.as_bytes()).await.unwrap();
+    (String::from_utf8(name).unwrap(), port)
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn requests_reach_a_socks_proxy_the_system_lists() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy =
+      reqwest::Url::parse(&format!("socks5h://{}", listener.local_addr().unwrap()))
+        .unwrap();
+    let server = tokio::spawn(socks5_proxy(listener));
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let routes = Arc::new(ProxyRoutes::new(
+      counting_resolver(&lookups, move |_| Some(proxy.clone())),
+      Duration::from_secs(60),
+    ));
+    let client = DesktopHttpClient::new_with_routes(
+      HttpClientOptions {
+        timeout: Some(Duration::from_secs(10)),
+        redirect: reqwest::redirect::Policy::none(),
+      },
+      &routes,
+    )
+    .unwrap();
+    let response = client
+      .get("http://proxied.invalid:8080/socks")
+      .send()
+      .await
+      .unwrap();
+    assert_eq!(response.text().await.unwrap(), "/socks");
+    assert_eq!(server.await.unwrap(), ("proxied.invalid".to_owned(), 8080));
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn the_runner_socket_takes_the_proxy_chosen_for_its_destination() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{
+      Message,
+      handshake::server::{ErrorResponse, Request, Response},
+      protocol::Role,
+    };
+    // A forward proxy that is also the WebSocket server: it records the
+    // request target, the full URL when the client proxies through it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy =
+      reqwest::Url::parse(&format!("http://{}", listener.local_addr().unwrap()))
+        .unwrap();
+    let server = tokio::spawn(async move {
+      let (stream, _) = listener.accept().await.unwrap();
+      let (seen, target) = std::sync::mpsc::channel();
+      #[allow(
+        clippy::result_large_err,
+        reason = "tungstenite fixes the handshake callback's error type"
+      )]
+      let record = move |request: &Request,
+                         response: Response|
+            -> Result<Response, ErrorResponse> {
+        seen.send(request.uri().to_string()).unwrap();
+        Ok(response)
+      };
+      let mut socket = tokio_tungstenite::accept_hdr_async(stream, record)
+        .await
+        .unwrap();
+      let echoed = socket.next().await.unwrap().unwrap();
+      socket.send(echoed).await.unwrap();
+      target.recv().unwrap()
+    });
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let routes = Arc::new(ProxyRoutes::new(
+      counting_resolver(&lookups, move |destination| {
+        (destination.host_str() == Some("runner.invalid")).then(|| proxy.clone())
+      }),
+      Duration::from_secs(60),
+    ));
+    let client = DesktopHttpClient::new_for_upgrades_with_routes(&routes).unwrap();
+    let url = reqwest::Url::parse("http://runner.invalid/v1/runner").unwrap();
+    let upgraded = client
+      .upgrade_to_websocket(url.clone(), reqwest::header::HeaderMap::new())
+      .await
+      .unwrap();
+    let mut socket =
+      tokio_tungstenite::WebSocketStream::from_raw_socket(upgraded, Role::Client, None)
+        .await;
+    socket.send(Message::text("hello")).await.unwrap();
+    assert_eq!(
+      socket.next().await.unwrap().unwrap(),
+      Message::text("hello")
+    );
+    assert_eq!(server.await.unwrap(), url.as_str());
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+  }
+
+  #[tokio::test]
+  async fn an_upgrade_the_server_refuses_says_how() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url =
+      reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap()))
+        .unwrap();
+    let router =
+      Router::new().fallback(|| async { axum::http::StatusCode::UNAUTHORIZED });
+    let server = tokio::spawn(async move {
+      axum::serve(listener, router).await.unwrap();
+    });
+    let client =
+      DesktopHttpClient::new_for_upgrades_with_routes(&direct_routes()).unwrap();
+    let refused = client
+      .upgrade_to_websocket(url, reqwest::header::HeaderMap::new())
+      .await;
+    assert!(
+      matches!(
+        refused,
+        Err(UpgradeError::Refused(reqwest::StatusCode::UNAUTHORIZED))
+      ),
+      "{refused:?}"
+    );
+    server.abort();
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn the_updater_client_takes_the_desktop_proxy_decision() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let router =
+      Router::new().fallback(|uri: axum::http::Uri| async move { uri.to_string() });
+    let server = tokio::spawn(async move {
+      axum::serve(listener, router).await.unwrap();
+    });
+    let proxy = reqwest::Url::parse(&origin).unwrap();
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let routes = Arc::new(ProxyRoutes::new(
+      counting_resolver(&lookups, move |_| Some(proxy.clone())),
+      Duration::from_secs(60),
+    ));
+    // The updater builds its own client and hands its builder over, as
+    // `updater_builder` has it do.
+    #[allow(
+      clippy::disallowed_methods,
+      reason = "stands in for the updater's own client"
+    )]
+    let builder = reqwest::Client::builder();
+    let updater_client = with_proxy_decision(builder, false, &routes)
+      .build()
+      .unwrap();
+    let url = "http://downloads.invalid/latest.json";
+    let response = updater_client.get(url).send().await.unwrap();
+    assert_eq!(response.text().await.unwrap(), url);
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+    server.abort();
+  }
+
+  fn handshake_answer(lines: &[(&'static str, &str)]) -> reqwest::header::HeaderMap {
+    lines
+      .iter()
+      .map(|(name, value)| {
+        (
+          reqwest::header::HeaderName::from_static(name),
+          reqwest::header::HeaderValue::from_str(value).unwrap(),
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn a_handshake_answer_must_complete_the_upgrade_exactly() {
+    let accept = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
+    let complete = [
+      ("upgrade", "WebSocket"),
+      ("connection", "keep-alive, Upgrade"),
+      ("sec-websocket-accept", accept),
+    ];
+    assert!(accepts_handshake(&handshake_answer(&complete), accept));
+    let mut flipped_case = complete;
+    flipped_case[2] = ("sec-websocket-accept", "S3PPLMBITXAQ9KYGZZHZRBK+XOO=");
+    let without_connection = [complete[0], complete[2]];
+    let with_protocol = [
+      complete[0],
+      complete[1],
+      complete[2],
+      ("sec-websocket-protocol", "chat"),
+    ];
+    let with_extension = [
+      complete[0],
+      complete[1],
+      complete[2],
+      ("sec-websocket-extensions", "permessage-deflate"),
+    ];
+    let without_upgrade = [complete[1], complete[2]];
+    for (case, answer) in [
+      ("accept in another case", &flipped_case[..]),
+      ("no Connection: Upgrade", &without_connection[..]),
+      ("an unrequested subprotocol", &with_protocol[..]),
+      ("an unrequested extension", &with_extension[..]),
+      ("no Upgrade: websocket", &without_upgrade[..]),
+    ] {
+      assert!(
+        !accepts_handshake(&handshake_answer(answer), accept),
+        "{case}"
+      );
+    }
+  }
+
+  #[tokio::test]
+  async fn an_upgrade_without_connection_upgrade_is_not_accepted() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url =
+      reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap()))
+        .unwrap();
+    let server = tokio::spawn(async move {
+      let (mut stream, _) = listener.accept().await.unwrap();
+      let mut head = Vec::new();
+      while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
+      }
+      let head = String::from_utf8(head).unwrap();
+      let key = head
+        .lines()
+        .find_map(|line| {
+          let (name, value) = line.split_once(':')?;
+          name
+            .eq_ignore_ascii_case("sec-websocket-key")
+            .then(|| value.trim().to_owned())
+        })
+        .unwrap();
+      let accept =
+        tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
+      // Everything but `Connection: Upgrade`.
+      let answer = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nsec-websocket-accept: {accept}\r\n\r\n"
+      );
+      stream.write_all(answer.as_bytes()).await.unwrap();
+      stream
+    });
+    let client =
+      DesktopHttpClient::new_for_upgrades_with_routes(&direct_routes()).unwrap();
+    let answered = client
+      .upgrade_to_websocket(url, reqwest::header::HeaderMap::new())
+      .await;
+    assert!(
+      matches!(answered, Err(UpgradeError::Unaccepted)),
+      "{answered:?}"
+    );
+    drop(server.await.unwrap());
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn a_destination_with_no_usable_listed_route_is_not_reached_directly() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = listener.local_addr().unwrap();
+    let router = Router::new().fallback(|| async { "reached" });
+    let server = tokio::spawn(async move {
+      axum::serve(listener, router).await.unwrap();
+    });
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reachability = counting_reachability(&probes);
+    let routes = Arc::new(ProxyRoutes::new(
+      Box::new(move |_| {
+        choose_route(&[Listed::Unsupported("FTP".to_owned())], &reachability)
+      }),
+      Duration::from_secs(60),
+    ));
+    // A name that resolves to the origin, so a direct connection would
+    // reach it.
+    let builder = DesktopHttpClient::builder(
+      HttpClientOptions {
+        timeout: Some(Duration::from_secs(10)),
+        redirect: reqwest::redirect::Policy::none(),
+      },
+      true,
+    )
+    .resolve("blocked.test", origin);
+    let client = DesktopHttpClient(
+      with_proxy_decision(builder, false, &routes)
+        .build()
+        .unwrap(),
+    );
+    let url = format!("http://blocked.test:{}/", origin.port());
+    let failed = client.get(&url).send().await;
+    assert!(
+      failed.as_ref().is_err_and(reqwest::Error::is_connect),
+      "{failed:?}"
+    );
+    server.abort();
+  }
+
+  #[test]
+  fn a_proxy_probe_spends_one_budget_across_its_addresses() {
+    use std::cell::Cell;
+    let addresses: Vec<std::net::SocketAddr> = vec![
+      "192.0.2.1:3128".parse().unwrap(),
+      "192.0.2.2:3128".parse().unwrap(),
+    ];
+    // Neither address answers; each attempt spends all the time it is given.
+    let left = Cell::new(PROXY_PROBE_TIMEOUT);
+    let mut attempts = Vec::new();
+    let accepted = connects_before(
+      &addresses,
+      || left.get(),
+      |address, timeout| {
+        attempts.push((*address, timeout));
+        left.set(left.get().saturating_sub(timeout));
+        false
+      },
+    );
+    assert!(!accepted);
+    assert_eq!(attempts, [(addresses[0], PROXY_PROBE_TIMEOUT)]);
+    // An address that answers within what is left is taken, and is given
+    // only what is left.
+    let left = Cell::new(PROXY_PROBE_TIMEOUT);
+    let mut given = Vec::new();
+    assert!(connects_before(
+      &addresses,
+      || left.get(),
+      |_, timeout| {
+        given.push(timeout);
+        left.set(left.get().saturating_sub(timeout / 2));
+        given.len() == 2
+      }
+    ));
+    assert_eq!(given, [PROXY_PROBE_TIMEOUT, PROXY_PROBE_TIMEOUT / 2]);
   }
 }

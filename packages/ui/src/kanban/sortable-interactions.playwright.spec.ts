@@ -828,6 +828,21 @@ test("drops on a row the keyboard reached while it was still offscreen", async (
   await page.keyboard.press("ArrowUp");
   await expect.poll(draggedOver).toBe("first");
 
+  // ArrowUp scrolls "first" into view two frames after it commits the target.
+  // Let those frames run first, or that scroll lands after ours and brings
+  // "third" back; one scroll away must then stay put.
+  await page.evaluate(
+    async () =>
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        });
+      }),
+  );
   await sourceCell.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });

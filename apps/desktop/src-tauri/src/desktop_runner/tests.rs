@@ -1353,19 +1353,3 @@ fn a_task_that_ends_releases_the_runner_unless_a_newer_start_holds_it() {
   tasks.ended(third);
   assert!(tasks.begin().is_some());
 }
-
-#[test]
-fn the_socket_offers_post_quantum_key_exchange_first() {
-  let Ok(tokio_tungstenite::Connector::Rustls(config)) = super::client::tls_connector()
-  else {
-    panic!("the runner's socket connects through rustls");
-  };
-  assert_eq!(
-    config
-      .crypto_provider()
-      .kx_groups
-      .first()
-      .map(|group| group.name()),
-    Some(rustls::NamedGroup::X25519MLKEM768)
-  );
-}
