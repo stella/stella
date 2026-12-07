@@ -568,7 +568,6 @@
       "mcpSetupHint": "Pievienojiet URL kā pielāgotu savienotāju rīkā Claude, Cursor vai citā MCP klientā, pēc tam piesakieties un apstipriniet piekļuvi.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Servera URL",
-      "noMatches": "Vaicājumam “{query}” neatbilst neviens savienojums",
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "searchPlaceholder": "Meklēt savienojumus",
       "title": "Savienojumi",
@@ -1058,7 +1057,6 @@
           "description": "Izvēlieties pakalpojumu, kurā jūsu organizācija pārvalda lietotāju kontus. Microsoft 365 gadījumā tas ir Microsoft Entra ID.",
           "entraHint": "Microsoft 365, agrāk Azure Active Directory",
           "googleHint": "Jūsu organizācijas pārvaldīti Google konti",
-          "noMatch": "Šis nodrošinātājs nav sarakstā. Savienojiet to tālāk ar vispārīgu SAML 2.0 vai OpenID Connect.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Cits nodrošinātājs – OpenID Connect",
           "otherOidcHint": "Izdevēja URL, klienta ID un klienta noslēpums",
@@ -1067,7 +1065,8 @@
           "searchLabel": "Meklēt nodrošinātājus",
           "shareLink": "Kopēt saiti uz iestatīšanas norādījumiem",
           "shareQuestion": "Vai iestatīšanu pabeigs cits administrators?",
-          "title": "Identitātes nodrošinātājs"
+          "title": "Identitātes nodrošinātājs",
+          "unlistedProvider": "Šis nodrošinātājs nav sarakstā. Savienojiet to tālāk ar vispārīgu SAML 2.0 vai OpenID Connect."
         },
         "saml": {
           "acsUrlLabel": "ACS adrese (atbildes URL)",

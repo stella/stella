@@ -72,6 +72,12 @@ import {
   ThreadContextTooltip,
 } from "@/components/chat/thread-context-line";
 import { layoutThreadContext } from "@/components/chat/thread-context-line.logic";
+import { CollectionEmpty } from "@/components/collection-empty";
+import type {
+  CollectionFilters,
+  CollectionSearch,
+} from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import {
@@ -284,6 +290,15 @@ export const ChatHistoryPage = ({
   // selection rather than a fresh copy on every render.
   const selectedMatter = matterOption(matters?.workspaces, search.matter);
 
+  const clearSearch = () => {
+    commitQuery.cancel();
+    setSearchField((field) => ({
+      ...field,
+      pending: { status: "sent", query: undefined },
+      value: "",
+    }));
+    onSearchChange({ ...search, q: undefined });
+  };
   const clearFilters = () => {
     commitQuery.cancel();
     setSearchField((field) => ({
@@ -364,13 +379,19 @@ export const ChatHistoryPage = ({
         {threadsView.type === "items" && pinnedThreadsView.type === "items" ? (
           <ChatHistoryResults
             accessibleMatterCount={matters?.workspaces.length}
-            hasFilter={hasChatHistoryFilter(search)}
+            filters={{
+              active: search.matter !== undefined,
+              onClear: () => onSearchChange({ ...search, matter: undefined }),
+            }}
             items={listChatHistoryItems(
               mergeGroupedChatThreadPages(threadsView.items.pages),
             ).filter(
               (thread) => thread.pinState === CHAT_THREAD_PIN_STATE.unpinned,
             )}
-            onClearFilters={clearFilters}
+            search={{
+              query: toSearchQuery(search.q ?? ""),
+              onClear: clearSearch,
+            }}
             onDelete={(thread) => setDeleteDialog({ type: "confirm", thread })}
             onLeave={(thread) => setLeaveDialog({ open: true, thread })}
             onShare={(thread) => setShareDialog({ open: true, thread })}
@@ -463,9 +484,11 @@ function matterOption(
 type ChatHistoryResultsProps = {
   /** How many matters the reader can open; unknown while their list loads. */
   accessibleMatterCount: number | undefined;
-  hasFilter: boolean;
+  /** The search the lists were read with. */
+  search: CollectionSearch;
+  /** The matter filter the lists were read with. */
+  filters: CollectionFilters;
   items: ChatHistoryItem[];
-  onClearFilters: () => void;
   onDelete: (thread: ChatHistoryItem) => void;
   onLeave: (thread: ChatHistoryItem) => void;
   onShare: (thread: ChatHistoryItem) => void;
@@ -475,33 +498,35 @@ type ChatHistoryResultsProps = {
 
 function ChatHistoryResults({
   accessibleMatterCount,
-  hasFilter,
+  filters,
   items,
-  onClearFilters,
   onDelete,
   onLeave,
   onShare,
   pinnedItems,
+  search,
 }: ChatHistoryResultsProps) {
   const t = useTranslations();
   const now = useNow();
   const timeZone = useTimeZone() ?? Temporal.Now.timeZoneId();
 
   if (items.length === 0 && pinnedItems.length === 0) {
-    return hasFilter ? (
-      <div className="text-muted-foreground flex flex-col items-start gap-2.5 px-1 text-sm">
-        {t("common.noResults")}
-        <Button onClick={onClearFilters} size="sm" variant="outline">
-          {t("common.clearFilters")}
-        </Button>
-      </div>
-    ) : (
-      <div className="text-muted-foreground flex flex-col items-start gap-2.5 px-1 text-sm">
-        {t("chat.noThreads")}
-        <Button render={<Link to="/chat" />} size="sm" variant="outline">
-          <NewChatIcon className="size-4" />
-          {t("chat.newChat")}
-        </Button>
+    return (
+      <div className="px-1">
+        <CollectionEmpty
+          filters={filters}
+          layout="inline"
+          noRecords={
+            <div className="text-muted-foreground flex flex-col items-start gap-2.5 text-sm">
+              {t("chat.noThreads")}
+              <Button render={<Link to="/chat" />} size="sm" variant="outline">
+                <NewChatIcon className="size-4" />
+                {t("chat.newChat")}
+              </Button>
+            </div>
+          }
+          search={search}
+        />
       </div>
     );
   }

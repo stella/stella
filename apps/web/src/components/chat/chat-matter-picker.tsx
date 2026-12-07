@@ -28,6 +28,8 @@ import {
   MatterPickerTriggerPendingContent,
 } from "@/components/chat/chat-matter-picker.pending";
 import { COMPOSER_LIST_VIEWPORT_CLASS_NAME } from "@/components/chat/composer-submenu-search";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -303,7 +305,7 @@ export const ChatMatterPicker = ({
   const filtered = filterMatterPickerItems({
     getClientLabel: (matter) => matter.clientLabel,
     items: matters,
-    query: deferredSearch,
+    query: toSearchQuery(deferredSearch),
   });
 
   const mattersByClient = (() => {
@@ -517,12 +519,17 @@ export const ChatMatterPicker = ({
                 return null;
               }
               return (
-                <div className="text-muted-foreground p-3 text-center text-xs">
-                  {search.length > 0
-                    ? t("inspector.matterPicker.noResults", {
-                        query: search,
-                      })
-                    : t("inspector.matterPicker.empty")}
+                <div className="p-3">
+                  <CollectionEmpty
+                    filters={null}
+                    layout="inline"
+                    noRecords={t("inspector.matterPicker.empty")}
+                    search={{
+                      // The search the groups answer.
+                      query: toSearchQuery(deferredSearch),
+                      onClear: () => setSearch(""),
+                    }}
+                  />
                 </div>
               );
             }

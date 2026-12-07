@@ -16,7 +16,7 @@ import { useTranslations } from "use-intl";
 
 import { ENTITY_KINDS, VIEW_SORTS_MAX } from "@stll/api-contract";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { SearchXIcon, TableIcon } from "@stll/ui/icons";
+import { TableIcon } from "@stll/ui/icons";
 import type { KanbanGroup } from "@stll/ui/kanban";
 import {
   getKanbanGroupingPropertyId,
@@ -25,6 +25,8 @@ import {
 } from "@stll/ui/kanban";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   getInternalPropertyId,
@@ -51,7 +53,10 @@ import type {
   TableColumnDef,
   TableTreeNode,
 } from "@/components/workspaces/table/types";
-import { useEntityTableFind } from "@/components/workspaces/table/use-entity-table-find";
+import {
+  useClearEntityFind,
+  useEntityTableFind,
+} from "@/components/workspaces/table/use-entity-table-find";
 import {
   WorkspaceGridCell,
   WorkspaceGridRow,
@@ -79,7 +84,6 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceTableAdapter } from "@/lib/workspaces/table-adapter";
 import { useTableStore } from "@/lib/workspaces/table-store";
 import { BottomRow } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
-import { EmptyState } from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupScopeProvider } from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-scope";
 import {
@@ -92,6 +96,7 @@ import {
   GroupSkeletonFace,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout.pending";
 import { useTableColumns } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-columns";
+import { ViewSetupPrompt } from "@/routes/_protected.workspaces/$workspaceId/-components/view-setup-prompt";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { useSyncSelectedEntities } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-sync-selected-entities";
 import { useViewColumnLayout } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-view-column-layout";
@@ -152,6 +157,7 @@ export const GroupedTableLayout = ({
   const columnLayout = useViewColumnLayout({ workspaceId, view });
   const tableState = useViewTableState({ workspaceId, view, columnLayout });
   const columns = useTableColumns({ properties, view, workspaceId });
+  const clearFind = useClearEntityFind({ workspaceId, viewId: view.id });
   // Deferred alongside the group keys (each section defers its own), so the
   // marks describe the rows on screen, not a term still being fetched.
   const find = useDeferredValue(
@@ -316,10 +322,9 @@ export const GroupedTableLayout = ({
 
   if (groupByPropertyId === null || isUnsupportedGrouping) {
     return (
-      <EmptyState
+      <ViewSetupPrompt
         icon={TableIcon}
         message={t("workspaces.views.selectProperty")}
-        workspaceId={workspaceId}
       />
     );
   }
@@ -347,12 +352,17 @@ export const GroupedTableLayout = ({
     groups.every((group) => (countByValue.get(group.value) ?? 0) === 0)
   ) {
     return (
-      <EmptyState
-        hint={t("workspaces.views.noFindResultsHint")}
-        icon={SearchXIcon}
-        message={t("workspaces.views.noFindResults", {
-          term: find.highlight.term,
-        })}
+      <CollectionEmpty
+        // Only a find gets here: with none, the sections stand and take the
+        // matter's first rows themselves.
+        filters={null}
+        layout="page"
+        noRecords={t("workspaces.noItems")}
+        search={{
+          query: toSearchQuery(find.highlight.term),
+          onClear: clearFind,
+          missHint: t("workspaces.views.noFindResultsHint"),
+        }}
       />
     );
   }

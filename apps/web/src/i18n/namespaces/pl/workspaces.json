@@ -920,6 +920,7 @@
     },
     "newFolder": "Nowy folder",
     "noDocuments": "Brak dokumentów",
+    "noDocxOrPdfFiles": "Ta sprawa nie zawiera plików DOCX ani PDF",
     "noGrouping": "Nie grupuj",
     "noItems": "Brak elementów",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, table {Nowa {layout}} filesystem {Nowa {layout}} timeline {Nowa {layout}} other {Nowy {layout}}}",
       "noFilterResults": "Żadne elementy nie pasują do tych filtrów",
       "noFilterResultsHint": "Pojawiłyby się tutaj po usunięciu niektórych filtrów.",
-      "noFindResults": "Nic nie pasuje do „{term}”",
       "noFindResultsHint": "Spróbuj krótszej frazy albo przeszukaj więcej kolumn.",
       "removeAdvancedFilter": "Usuń filtr zaawansowany",
       "reportExport": {

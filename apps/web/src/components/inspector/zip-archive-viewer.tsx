@@ -15,6 +15,8 @@ import { cn } from "@stll/ui/utils";
 
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   ContainedFileList,
   FilePartViewer,
@@ -49,7 +51,8 @@ export const ZipArchiveViewer = ({
       : [{ ...file.part, detail: file.folder, reading: file }],
   );
   const { open, openPart, close } = useOpenFilePart(parts);
-  const [query, setQuery] = useState("");
+  const [typed, setTyped] = useState("");
+  const query = toSearchQuery(typed);
   const shown = data.files.filter(({ fileName, folder }) =>
     listRowMatches([fileName, folder], query),
   );
@@ -102,20 +105,18 @@ export const ZipArchiveViewer = ({
             <SearchField
               aria-label={t("inspector.fileParts.search")}
               clearLabel={t("common.clearSearch")}
-              onValueChange={setQuery}
+              onValueChange={setTyped}
               placeholder={t("inspector.fileParts.search")}
-              value={query}
+              value={typed}
             />
           ) : null}
-          {data.files.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {t("inspector.fileParts.noFilesInside")}
-            </p>
-          ) : null}
-          {data.files.length > 0 && shown.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {t("inspector.fileParts.noMatches", { query: query.trim() })}
-            </p>
+          {shown.length === 0 ? (
+            <CollectionEmpty
+              filters={null}
+              layout="inline"
+              noRecords={t("inspector.fileParts.noFilesInside")}
+              search={{ query, onClear: () => setTyped("") }}
+            />
           ) : null}
           <ContainedFileList
             actions={actions}

@@ -575,7 +575,6 @@
       "back": "Späť na zoznam",
       "download": "Stiahnuť {fileName}",
       "noFilesInside": "Vo vnútri nie sú žiadne súbory.",
-      "noMatches": "Výrazu „{query}“ nezodpovedá žiadny súbor.",
       "noPreview": "Tento typ súboru nemá náhľad. Stiahnite si ho alebo ho uložte do spisu.",
       "notConverted": "Tento súbor sa nepodarilo previesť na náhľad. Stiahnite si ho alebo ho uložte do spisu.",
       "open": "Otvoriť {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Toto je posledný zdroj.",
     "mailbox": {
       "messages": "Správy",
-      "noMatches": "Výrazu „{query}“ nezodpovedá žiadna správa.",
       "noMessages": "Táto poštová schránka neobsahuje žiadne správy.",
       "search": "Hľadať v správach",
       "truncated": "Zobrazuje sa len prvých {count, number} správ.",
@@ -625,7 +623,6 @@
       "description": "Vyberte spisy, z ktorých môže tento chat čerpať.",
       "empty": "Žiadne spisy nie sú dostupné.",
       "noMatter": "Žiadny spis",
-      "noResults": "Žiadny spis sa nezhoduje s „{query}“.",
       "searchPlaceholder": "Hľadať spisy alebo klientov…",
       "title": "Kontext spisu"
     },

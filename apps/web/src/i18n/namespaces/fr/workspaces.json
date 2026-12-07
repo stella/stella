@@ -920,6 +920,7 @@
     },
     "newFolder": "Nouveau dossier",
     "noDocuments": "Aucun document",
+    "noDocxOrPdfFiles": "Ce dossier ne contient aucun fichier DOCX ni PDF",
     "noGrouping": "Ne pas regrouper",
     "noItems": "Aucun élément",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, overview {Nouvel {layout}} filesystem {Nouvelle {layout}} timeline {Nouvelle {layout}} other {Nouveau {layout}}}",
       "noFilterResults": "Aucun élément ne correspond à ces filtres",
       "noFilterResultsHint": "Les résultats s’afficheraient ici si vous supprimiez certains filtres.",
-      "noFindResults": "Rien ne correspond à « {term} »",
       "noFindResultsHint": "Essayez un terme plus court ou recherchez dans davantage de colonnes.",
       "removeAdvancedFilter": "Supprimer le filtre avancé",
       "reportExport": {

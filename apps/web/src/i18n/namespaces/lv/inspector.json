@@ -575,7 +575,6 @@
       "back": "Atpakaļ uz sarakstu",
       "download": "Lejupielādēt {fileName}",
       "noFilesInside": "Iekšā nav neviena faila.",
-      "noMatches": "Vaicājumam “{query}” neatbilst neviens fails.",
       "noPreview": "Šim faila veidam nav priekšskatījuma. Lejupielādējiet to vai saglabājiet lietā.",
       "notConverted": "Šo failu neizdevās pārveidot priekšskatījumam. Lejupielādējiet to vai saglabājiet lietā.",
       "open": "Atvērt {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Šis ir pēdējais avots.",
     "mailbox": {
       "messages": "E-pasta ziņojumi",
-      "noMatches": "Vaicājumam “{query}” neatbilst neviens e-pasta ziņojums.",
       "noMessages": "Šajā pastkastītē nav e-pasta ziņojumu.",
       "search": "Meklēt e-pasta ziņojumos",
       "truncated": "Tiek rādīti tikai pirmie {count, number} e-pasta ziņojumi.",
@@ -625,7 +623,6 @@
       "description": "Izvēlieties lietas, uz kurām šī tērzēšana var balstīties.",
       "empty": "Nav pieejamu lietu.",
       "noMatter": "Bez lietas",
-      "noResults": "Neviena lieta neatbilst „{query}”.",
       "searchPlaceholder": "Meklēt lietas vai klientus…",
       "title": "Lietas konteksts"
     },

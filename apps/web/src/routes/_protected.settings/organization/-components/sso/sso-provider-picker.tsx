@@ -228,7 +228,7 @@ export const SsoProviderPicker = ({
         )}
         {genericView.noMatch && (
           <p className="text-muted-foreground text-sm">
-            {t("settings.organization.sso.picker.noMatch")}
+            {t("settings.organization.sso.picker.unlistedProvider")}
           </p>
         )}
       </div>

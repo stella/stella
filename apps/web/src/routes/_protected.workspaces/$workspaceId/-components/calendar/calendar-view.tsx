@@ -52,7 +52,7 @@ import {
   CALENDAR_VIEW_CLASS,
   CALENDAR_WEEK_ROW_CLASS,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.pending";
-import { EmptyState } from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
+import { ViewSetupPrompt } from "@/routes/_protected.workspaces/$workspaceId/-components/view-setup-prompt";
 
 import { CalendarDayCell } from "./calendar-day-cell";
 import { CalendarHeader } from "./calendar-header";
@@ -619,7 +619,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
 
   if (!datePropertyId) {
     return (
-      <EmptyState
+      <ViewSetupPrompt
         hint={t("workspaces.views.calendar.noDates")}
         icon={CalendarIcon}
         message={t("workspaces.views.calendar.showBy")}

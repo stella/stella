@@ -568,7 +568,6 @@
       "mcpSetupHint": "Añade una URL como conector personalizado en Claude, Cursor u otro cliente MCP, inicia sesión y aprueba el acceso.",
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL del servidor",
-      "noMatches": "Ninguna conexión coincide con «{query}»",
       "privateCredentialOnly": "Solo credencial privada",
       "searchPlaceholder": "Buscar conexiones",
       "title": "Conexiones",
@@ -1058,7 +1057,6 @@
           "description": "Elige el servicio en el que tu organización gestiona las cuentas de usuario. Para Microsoft 365, es Microsoft Entra ID.",
           "entraHint": "Microsoft 365, antes Azure Active Directory",
           "googleHint": "Cuentas de Google gestionadas por tu organización",
-          "noMatch": "Este proveedor no aparece en la lista. Conéctalo a continuación mediante SAML 2.0 u OpenID Connect genérico.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Otro proveedor – OpenID Connect",
           "otherOidcHint": "URL del emisor, ID de cliente y secreto de cliente",
@@ -1067,7 +1065,8 @@
           "searchLabel": "Buscar proveedores",
           "shareLink": "Copiar el enlace a la guía de configuración",
           "shareQuestion": "¿Completará la configuración otro administrador?",
-          "title": "Proveedor de identidad"
+          "title": "Proveedor de identidad",
+          "unlistedProvider": "Este proveedor no aparece en la lista. Conéctalo a continuación mediante SAML 2.0 u OpenID Connect genérico."
         },
         "saml": {
           "acsUrlLabel": "URL de ACS (URL de respuesta)",

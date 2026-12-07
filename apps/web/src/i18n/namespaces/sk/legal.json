@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Zobraziť celý úryvok",
     "citingDecisionsCourtPlaceholder": "Všetky súdy",
     "citingDecisionsFilterPlaceholder": "Filtrovať načítané rozhodnutia",
+    "citingDecisionsNone": "Toto ustanovenie zatiaľ necituje žiadne rozhodnutie.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Zobrazené # rozhodnutie} few {Zobrazené # rozhodnutia} many {Zobrazených # rozhodnutí} other {Zobrazených # rozhodnutí}} (najviac {limit} s najväčším počtom zmienok o tomto ustanovení).",
     "citingDecisionsSortCitations": "Zmienky o tomto ustanovení",
     "citingDecisionsSortDate": "Dátum rozhodnutia",

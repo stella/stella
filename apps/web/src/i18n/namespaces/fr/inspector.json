@@ -575,7 +575,6 @@
       "back": "Retour à la liste",
       "download": "Télécharger {fileName}",
       "noFilesInside": "Aucun fichier à l’intérieur.",
-      "noMatches": "Aucun fichier ne correspond à « {query} ».",
       "noPreview": "Ce type de fichier n’a pas d’aperçu. Téléchargez-le ou enregistrez-le dans un dossier.",
       "notConverted": "Ce fichier n’a pas pu être converti pour l’aperçu. Téléchargez-le ou enregistrez-le dans un dossier.",
       "open": "Ouvrir {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Il s’agit de la dernière source.",
     "mailbox": {
       "messages": "Courriels",
-      "noMatches": "Aucun courriel ne correspond à « {query} ».",
       "noMessages": "Cette boîte aux lettres ne contient aucun message.",
       "search": "Rechercher dans les courriels",
       "truncated": "Seuls les {count, number} premiers messages sont affichés.",
@@ -625,7 +623,6 @@
       "description": "Choisissez les dossiers sur lesquels cette conversation peut s'appuyer.",
       "empty": "Aucun dossier disponible.",
       "noMatter": "Aucun dossier",
-      "noResults": "Aucun dossier ne correspond à « {query} ».",
       "searchPlaceholder": "Rechercher des dossiers ou des clients…",
       "title": "Contexte des dossiers"
     },

@@ -86,3 +86,15 @@ export const useEntityFindPersistence = (
     },
   };
 };
+
+/**
+ * Drops a view's find, as the find bar's own clear does: the readers requery
+ * without it and the marks go. Subscribes to the store's action only, so a
+ * layout holding it does not re-render while the find is typed.
+ */
+export const useClearEntityFind = (view: TableViewRef): (() => void) => {
+  const clearFind = useTableStore((store) => store.clearFind);
+  return () => {
+    clearFind(view);
+  };
+};

@@ -153,9 +153,15 @@ export const MemberKnowledgeLanding = () => {
     rememberSections();
   }, [sectionsKey, rememberSections]);
 
-  const tab = routeApi.useSearch({
+  // A kind this member's library does not show (styles without the grant,
+  // say, from a shared link) opens on All rather than an empty tab.
+  const requestedTab = routeApi.useSearch({
     select: (search): LibraryTab => search.type ?? "all",
   });
+  const tab: LibraryTab =
+    requestedTab === "all" || kinds.includes(requestedTab)
+      ? requestedTab
+      : "all";
   // The order as this tab shows it, and the one the address keeps for every
   // tab, which a choice on this tab changes.
   const sort = routeApi.useSearch({

@@ -920,6 +920,7 @@
     },
     "newFolder": "Naujas aplankas",
     "noDocuments": "Dokumentų dar nėra",
+    "noDocxOrPdfFiles": "Šioje byloje nėra DOCX ar PDF failų",
     "noGrouping": "Negrupuoti",
     "noItems": "Elementų dar nėra",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, overview {Nauja {layout}} table {Nauja {layout}} timeline {Nauja {layout}} other {Naujas {layout}}}",
       "noFilterResults": "Nė vienas elementas neatitinka šių filtrų",
       "noFilterResultsHint": "Pašalinus kai kuriuos filtrus, jie būtų rodomi čia.",
-      "noFindResults": "Nieko neatitinka „{term}“",
       "noFindResultsHint": "Pabandykite trumpesnę frazę arba ieškokite daugiau stulpelių.",
       "removeAdvancedFilter": "Pašalinti išplėstinį filtrą",
       "reportExport": {

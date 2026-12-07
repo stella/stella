@@ -575,7 +575,6 @@
       "back": "Tagasi loendisse",
       "download": "Laadi alla {fileName}",
       "noFilesInside": "Selles pole ühtegi faili.",
-      "noMatches": "Päringule „{query}“ ei vasta ükski fail.",
       "noPreview": "Seda failitüüpi ei saa eelvaadata. Laadige see alla või salvestage toimikusse.",
       "notConverted": "Seda faili ei õnnestunud eelvaate jaoks teisendada. Laadige see alla või salvestage toimikusse.",
       "open": "Ava {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "See on viimane allikas.",
     "mailbox": {
       "messages": "Kirjad",
-      "noMatches": "Päringule „{query}“ ei vasta ükski kiri.",
       "noMessages": "Selles postkastis pole kirju.",
       "search": "Otsi kirjadest",
       "truncated": "Kuvatakse ainult esimesed {count, number} kirja.",
@@ -625,7 +623,6 @@
       "description": "Vali toimikud, millele see vestlus tugineb.",
       "empty": "Ühtegi toimikut pole saadaval.",
       "noMatter": "Toimikut pole",
-      "noResults": "Ükski toimik ei vasta päringule „{query}”.",
       "searchPlaceholder": "Otsi toimikuid või kliente…",
       "title": "Toimiku kontekst"
     },

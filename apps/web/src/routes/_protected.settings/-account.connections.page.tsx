@@ -3,10 +3,11 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { SearchXIcon } from "@stll/ui/icons";
 import { SearchField } from "@stll/ui/search-field";
 
 import { AssistantSetup } from "@/components/assistant-setup";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
@@ -32,8 +33,8 @@ import {
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
 export function ConnectionsPage() {
   const t = useTranslations();
-  const [query, setQuery] = useState("");
-  const trimmedQuery = query.trim();
+  const [typed, setTyped] = useState("");
+  const trimmedQuery = toSearchQuery(typed);
   const isSearching = trimmedQuery.length > 0;
   const integrations = useIntegrations(trimmedQuery);
   const apps = useConnectedApps(trimmedQuery);
@@ -49,9 +50,9 @@ export function ConnectionsPage() {
         <SearchField
           aria-label={t("settings.connections.searchPlaceholder")}
           clearLabel={t("common.clearSearch")}
-          onValueChange={setQuery}
+          onValueChange={setTyped}
           placeholder={t("settings.connections.searchPlaceholder")}
-          value={query}
+          value={typed}
         />
       }
     >
@@ -66,13 +67,16 @@ export function ConnectionsPage() {
       {showSites && <BrowserSitesGroup sites={sites} />}
       {!isSearching && <ClientSetupGroups apiOrigin={externalApiOrigin()} />}
       {!showIntegrations && !showApps && !showSites && !sharepoint.visible && (
-        <div className="text-muted-foreground flex flex-col items-start gap-1 px-1 text-sm">
-          <p className="text-foreground flex items-center gap-2">
-            <SearchXIcon className="text-muted-foreground size-4" />
-            {t("settings.connections.noMatches", { query: trimmedQuery })}
-          </p>
+        <div className="flex flex-col items-start gap-1 px-1">
+          <CollectionEmpty
+            filters={null}
+            layout="inline"
+            // Unreachable: with no search, the integrations group always shows.
+            noRecords={t("common.noResults")}
+            search={{ query: trimmedQuery, onClear: () => setTyped("") }}
+          />
           <Link
-            className="underline-offset-4 hover:underline"
+            className="text-muted-foreground text-sm underline-offset-4 hover:underline"
             search={{ kind: "mcp" }}
             to="/knowledge/tools"
           >

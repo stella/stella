@@ -920,6 +920,7 @@
     },
     "newFolder": "Nova pasta",
     "noDocuments": "Ainda não há documentos",
+    "noDocxOrPdfFiles": "Este caso não tem arquivos DOCX nem PDF",
     "noGrouping": "Sem agrupamento",
     "noItems": "Nenhum item ainda",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, kanban {Novo {layout}} calendar {Novo {layout}} other {Nova {layout}}}",
       "noFilterResults": "Nenhum item corresponde a estes filtros",
       "noFilterResultsHint": "Eles apareceriam aqui se você removesse alguns filtros.",
-      "noFindResults": "Nada corresponde a “{term}”",
       "noFindResultsHint": "Tente um termo mais curto ou pesquise em mais colunas.",
       "removeAdvancedFilter": "Remover filtro avançado",
       "reportExport": {

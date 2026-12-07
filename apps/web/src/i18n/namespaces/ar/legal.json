@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "إظهار المقطع كاملًا",
     "citingDecisionsCourtPlaceholder": "كل المحاكم",
     "citingDecisionsFilterPlaceholder": "تصفية الأحكام المحمَّلة",
+    "citingDecisionsNone": "لا يوجد قرار يستشهد بهذا الحكم بعد.",
     "citingDecisionsSnapshotCapped": "{count, plural, zero {# قرار معروض} one {قرار واحد (#) معروض} two {قراران (#) معروضان} few {# قرارات معروضة} many {# قرارًا معروضًا} other {# قرار معروض}} (ضمن أفضل {limit} قرارًا حسب عدد مرات ذكر هذا النص).",
     "citingDecisionsSortCitations": "مرات ذكر هذا الحكم لهذا النص",
     "citingDecisionsSortDate": "تاريخ القرار",

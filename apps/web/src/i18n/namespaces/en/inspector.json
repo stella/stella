@@ -575,7 +575,6 @@
       "back": "Back to the list",
       "download": "Download {fileName}",
       "noFilesInside": "There are no files inside.",
-      "noMatches": "No file matches “{query}”.",
       "noPreview": "This file type has no preview. Download it or save it to a matter.",
       "notConverted": "This file couldn't be converted for preview. Download it or save it to a matter.",
       "open": "Open {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "This is the last source.",
     "mailbox": {
       "messages": "Messages",
-      "noMatches": "No message matches “{query}”.",
       "noMessages": "This mailbox holds no messages.",
       "search": "Search messages",
       "truncated": "Only the first {count, number} messages are listed.",
@@ -625,7 +623,6 @@
       "description": "Pick the matters this chat can draw on.",
       "empty": "No matters available.",
       "noMatter": "No matter",
-      "noResults": "No matter matches “{query}”.",
       "searchPlaceholder": "Search matters or clients…",
       "title": "Matter context"
     },

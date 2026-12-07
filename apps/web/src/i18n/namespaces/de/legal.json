@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Vollständige Passage anzeigen",
     "citingDecisionsCourtPlaceholder": "Alle Gerichte",
     "citingDecisionsFilterPlaceholder": "Geladene Entscheidungen filtern",
+    "citingDecisionsNone": "Noch keine Entscheidung zitiert diese Vorschrift.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# Entscheidung} other {# Entscheidungen}} angezeigt (höchstens die {limit} mit den meisten Erwähnungen dieser Vorschrift).",
     "citingDecisionsSortCitations": "Erwähnungen dieser Vorschrift",
     "citingDecisionsSortDate": "Entscheidungsdatum",

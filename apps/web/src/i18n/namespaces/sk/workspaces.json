@@ -920,6 +920,7 @@
     },
     "newFolder": "Nový priečinok",
     "noDocuments": "Zatiaľ žiadne dokumenty",
+    "noDocxOrPdfFiles": "V spise nie sú žiadne súbory DOCX ani PDF",
     "noGrouping": "Nezoskupovať",
     "noItems": "Zatiaľ žiadne položky",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, table {Nová {layout}} timeline {Nová {layout}} other {Nový {layout}}}",
       "noFilterResults": "Žiadne položky nezodpovedajú týmto filtrom",
       "noFilterResultsHint": "Po odstránení niektorých filtrov by sa zobrazili tu.",
-      "noFindResults": "Výrazu „{term}“ nič nezodpovedá",
       "noFindResultsHint": "Skúste kratší výraz alebo hľadajte vo viacerých stĺpcoch.",
       "removeAdvancedFilter": "Odstrániť rozšírený filter",
       "reportExport": {

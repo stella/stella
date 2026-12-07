@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Mostrar el pasaje completo",
     "citingDecisionsCourtPlaceholder": "Todos los tribunales",
     "citingDecisionsFilterPlaceholder": "Filtrar las resoluciones cargadas",
+    "citingDecisionsNone": "Ninguna resolución cita todavía esta disposición.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Se muestra # resolución} many {Se muestran # resoluciones} other {Se muestran # resoluciones}} (hasta las {limit} con más menciones de esta disposición).",
     "citingDecisionsSortCitations": "Menciones de esta disposición",
     "citingDecisionsSortDate": "Fecha de la resolución",

@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Pokaż cały fragment",
     "citingDecisionsCourtPlaceholder": "Wszystkie sądy",
     "citingDecisionsFilterPlaceholder": "Filtruj wczytane orzeczenia",
+    "citingDecisionsNone": "Żadne orzeczenie nie cytuje jeszcze tego przepisu.",
     "citingDecisionsSnapshotCapped": "Wyświetlono {count, plural, one {# orzeczenie} few {# orzeczenia} many {# orzeczeń} other {# orzeczenia}} (do {limit} najczęściej wspominających o tym przepisie).",
     "citingDecisionsSortCitations": "Wzmianki o tym przepisie",
     "citingDecisionsSortDate": "Data orzeczenia",

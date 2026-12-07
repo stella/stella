@@ -568,7 +568,6 @@
       "mcpSetupHint": "Přidejte adresu jako vlastní konektor v Claude, Cursoru nebo jiném MCP klientovi, pak se přihlaste a schvalte přístup.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL serveru",
-      "noMatches": "Hledanému výrazu „{query}“ neodpovídá žádné připojení",
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "searchPlaceholder": "Hledat připojení",
       "title": "Připojení",
@@ -1058,7 +1057,6 @@
           "description": "Zvolte službu, ve které organizace spravuje uživatelské účty. Pro Microsoft 365 je to Microsoft Entra ID.",
           "entraHint": "Microsoft 365, dříve Azure Active Directory",
           "googleHint": "Účty Google spravované organizací",
-          "noMatch": "Poskytovatel není v seznamu. Připojte jej obecně přes SAML 2.0 nebo OpenID Connect níže.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Jiný poskytovatel – OpenID Connect",
           "otherOidcHint": "URL vydavatele, ID klienta a tajný klíč klienta",
@@ -1067,7 +1065,8 @@
           "searchLabel": "Hledat poskytovatele",
           "shareLink": "Zkopírovat odkaz na průvodce",
           "shareQuestion": "Nastavení provede jiný správce?",
-          "title": "Poskytovatel identity"
+          "title": "Poskytovatel identity",
+          "unlistedProvider": "Poskytovatel není v seznamu. Připojte jej obecně přes SAML 2.0 nebo OpenID Connect níže."
         },
         "saml": {
           "acsUrlLabel": "Adresa ACS (Reply URL)",

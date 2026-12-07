@@ -575,7 +575,6 @@
       "back": "Wróć do listy",
       "download": "Pobierz {fileName}",
       "noFilesInside": "W środku nie ma żadnych plików.",
-      "noMatches": "Żaden plik nie pasuje do „{query}”.",
       "noPreview": "Tego typu pliku nie można wyświetlić w podglądzie. Pobierz go lub zapisz w sprawie.",
       "notConverted": "Nie udało się przekonwertować tego pliku do podglądu. Pobierz go lub zapisz w sprawie.",
       "open": "Otwórz {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "To ostatnie źródło.",
     "mailbox": {
       "messages": "Wiadomości",
-      "noMatches": "Żadna wiadomość nie pasuje do „{query}”.",
       "noMessages": "Ta skrzynka pocztowa nie zawiera wiadomości.",
       "search": "Szukaj w wiadomościach",
       "truncated": "Wyświetlono tylko pierwsze {count, number} wiadomości.",
@@ -625,7 +623,6 @@
       "description": "Wybierz sprawy, na których czat może się opierać.",
       "empty": "Brak dostępnych spraw.",
       "noMatter": "Brak sprawy",
-      "noResults": "Brak spraw pasujących do „{query}”.",
       "searchPlaceholder": "Szukaj spraw lub klientów…",
       "title": "Kontekst sprawy"
     },

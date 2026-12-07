@@ -575,7 +575,6 @@
       "back": "Volver a la lista",
       "download": "Descargar {fileName}",
       "noFilesInside": "No contiene ningún archivo.",
-      "noMatches": "Ningún archivo coincide con «{query}».",
       "noPreview": "Este tipo de archivo no tiene vista previa. Descárguelo o guárdelo en un asunto.",
       "notConverted": "No se pudo convertir este archivo para la vista previa. Descárguelo o guárdelo en un asunto.",
       "open": "Abrir {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Esta es la última fuente.",
     "mailbox": {
       "messages": "Mensajes",
-      "noMatches": "Ningún mensaje coincide con «{query}».",
       "noMessages": "Este buzón no contiene mensajes.",
       "search": "Buscar mensajes",
       "truncated": "Solo se muestran los primeros {count, number} mensajes.",
@@ -625,7 +623,6 @@
       "description": "Elige los asuntos en los que puede basarse este chat.",
       "empty": "No hay asuntos disponibles.",
       "noMatter": "Sin asunto",
-      "noResults": "Ningún asunto coincide con «{query}».",
       "searchPlaceholder": "Buscar asuntos o clientes…",
       "title": "Contexto del asunto"
     },

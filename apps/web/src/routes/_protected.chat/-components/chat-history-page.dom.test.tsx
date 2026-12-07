@@ -880,14 +880,19 @@ describe("chat history page", () => {
     const { searchChanges, ui } = await openHistory({ q: "arbitration" });
 
     await testing.waitFor(() =>
-      expect(ui.getByText(messages.common.noResults)).toBeDefined(),
+      expect(
+        ui.getByText(
+          messages.search.noResults.replace("{query}", () => "arbitration"),
+        ),
+      ).toBeDefined(),
     );
     expect(ui.queryByText(messages.chat.noThreads)).toBeNull();
+    // The search field's own clear shares the label; the empty state's is last.
     const clearButtons = ui.getAllByRole("button", {
-      name: messages.common.clearFilters,
+      name: messages.common.clearSearch,
     });
     await press(clearButtons.at(-1) ?? ui.container);
-    expect(searchChanges).toEqual([{}]);
+    expect(searchChanges).toEqual([{ q: undefined }]);
     await testing.waitFor(() =>
       expect(threadLink(ui, TODAY_GLOBAL.title)).toBeDefined(),
     );

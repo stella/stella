@@ -54,6 +54,7 @@ import {
 import { cn } from "@stll/ui/utils";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionCreateContent,
@@ -347,6 +348,7 @@ const LibraryGroupSection = ({
   const loadMore = !group.failed &&
     !group.complete &&
     (tab !== "all" || searching) && (
+      // oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- the load-more row of a group read in part, not an empty state
       <ListEmpty>
         <Button
           disabled={status.loadingMore}
@@ -368,11 +370,15 @@ const LibraryGroupSection = ({
     rows = (
       <>
         {entryRows}
+        {/* oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- a failed read's retry row, not an empty state */}
         <ListEmpty>{status.failure}</ListEmpty>
       </>
     );
   } else if (empty) {
+    // A search never reaches this row: `buildLibraryView` drops a fully read
+    // kind with no match, and the page's `CollectionEmpty` names the query.
     rows = (
+      // oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- unreachable by a search, see above
       <ListEmpty>
         <span className="min-w-0 flex-1">{t(messages.empty)}</span>
         {canCreate && (
@@ -676,7 +682,10 @@ export const IntelligenceLibraryView = ({
                 filters={null}
                 layout="list"
                 noRecords={t("common.noResults")}
-                search={{ query, onClear: () => onQueryChange("") }}
+                search={{
+                  query: toSearchQuery(query),
+                  onClear: () => onQueryChange(""),
+                }}
               />
             </List>
           ) : (

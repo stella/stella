@@ -17,6 +17,8 @@ import {
 } from "@stll/ui/select";
 import { Skeleton } from "@stll/ui/skeleton";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { CitingDecisionItem } from "@/features/statutes/components/citing-decision-item";
 import { orderCitingDecisions } from "@/features/statutes/components/provision-citing-decisions.logic";
@@ -217,7 +219,31 @@ export const ProvisionCitingDecisions = ({
         />
       )}
       {!listPending && !isError && decisions.length === 0 && (
-        <p className="text-muted-foreground text-xs">{t("common.noResults")}</p>
+        <CollectionEmpty
+          filters={{
+            active: filters.citingYear !== undefined,
+            onClear: () =>
+              onFiltersChange(
+                readProvisionCitingSearch({
+                  ...filters,
+                  citingYear: undefined,
+                }),
+              ),
+          }}
+          layout="inline"
+          noRecords={t("statutes.citingDecisionsNone")}
+          search={{
+            // The court field: the text filter the list was read with.
+            query: toSearchQuery(filters.citingCourt ?? ""),
+            onClear: () =>
+              onFiltersChange(
+                readProvisionCitingSearch({
+                  ...filters,
+                  citingCourt: undefined,
+                }),
+              ),
+          }}
+        />
       )}
       {!listPending && !isError && decisions.length > 0 && (
         <ul className="divide-border/60 m-0 flex list-none flex-col divide-y p-0">

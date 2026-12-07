@@ -15,6 +15,8 @@ import type {
 /** The collection's search box: its text as typed, and how to empty it. */
 export type CollectionSearch = CollectionSearchState & {
   readonly onClear: () => void;
+  /** What else to try when the search misses, for a search with options. */
+  readonly missHint?: string;
 };
 
 /** Filters beyond the search (a type, a status), and how to drop them all. */
@@ -32,8 +34,11 @@ type CollectionEmptyNarrowing = {
 export type CollectionEmptyProps = CollectionEmptyNarrowing &
   (
     | {
-        /** Fills the page body in place of the collection. */
-        layout: "page";
+        /**
+         * `page` fills the page body in place of the collection; `inline`
+         * takes the collection's place in a panel or popover, start-aligned.
+         */
+        layout: "page" | "inline";
         /** The empty collection: its first-use screen, or one line. */
         noRecords: ReactElement | string;
       }
@@ -61,22 +66,30 @@ export const CollectionEmpty = ({
   const t = useTranslations();
   const reason = collectionEmptyReason(search, filters);
 
-  let miss: { line: string; clear: { label: string; onClear: () => void } };
+  let miss: {
+    line: string;
+    hint: string | undefined;
+    clear: { label: string; onClear: () => void };
+  };
   switch (reason.kind) {
     case "no-records":
       if (layout === "list") {
         return <ListEmpty>{noRecords}</ListEmpty>;
       }
-      return typeof noRecords === "string" ? (
+      if (typeof noRecords !== "string") {
+        return noRecords;
+      }
+      return layout === "inline" ? (
+        <p className="text-muted-foreground text-sm">{noRecords}</p>
+      ) : (
         <div className="text-muted-foreground flex flex-1 items-center justify-center p-8 text-center text-sm">
           {noRecords}
         </div>
-      ) : (
-        noRecords
       );
     case "no-matches":
       miss = {
         line: t("search.noResults", { query: reason.query }),
+        hint: reason.search.missHint,
         clear: {
           label: t("common.clearSearch"),
           onClear: reason.search.onClear,
@@ -86,6 +99,7 @@ export const CollectionEmpty = ({
     case "filtered":
       miss = {
         line: t("workspaces.views.noFilterResults"),
+        hint: t("workspaces.views.noFilterResultsHint"),
         clear: {
           label: t("common.clearFilters"),
           onClear: reason.filters.onClear,
@@ -110,14 +124,37 @@ export const CollectionEmpty = ({
     );
   }
 
+  if (layout === "inline") {
+    return (
+      <div
+        className="flex flex-col items-start gap-1.5"
+        data-collection-empty={reason.kind}
+      >
+        <p className="text-muted-foreground text-sm" role="status">
+          {miss.line}
+        </p>
+        <Button onClick={miss.clear.onClear} size="xs" variant="outline">
+          {miss.clear.label}
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div
       className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
       data-collection-empty={reason.kind}
     >
-      <p className="text-muted-foreground text-sm" role="status">
-        {miss.line}
-      </p>
+      <div>
+        <p className="text-muted-foreground text-sm" role="status">
+          {miss.line}
+        </p>
+        {miss.hint && (
+          <p className="text-foreground-strong-muted mt-1 text-xs">
+            {miss.hint}
+          </p>
+        )}
+      </div>
       <Button onClick={miss.clear.onClear} size="sm" variant="secondary">
         {miss.clear.label}
       </Button>

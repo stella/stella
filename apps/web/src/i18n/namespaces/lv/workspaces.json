@@ -920,6 +920,7 @@
     },
     "newFolder": "Jauna mape",
     "noDocuments": "Dokumentu vēl nav",
+    "noDocxOrPdfFiles": "Šajā lietā nav DOCX vai PDF failu",
     "noGrouping": "Negrupēt",
     "noItems": "Vienumu vēl nav",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, table {Jauna {layout}} timeline {Jauna {layout}} other {Jauns {layout}}}",
       "noFilterResults": "Neviena vienība neatbilst šiem filtriem",
       "noFilterResultsHint": "Pēc dažu filtru noņemšanas tie tiktu parādīti šeit.",
-      "noFindResults": "Nekas neatbilst vaicājumam “{term}”",
       "noFindResultsHint": "Mēģiniet īsāku vaicājumu vai meklējiet vairākās kolonnās.",
       "removeAdvancedFilter": "Noņemt paplašināto filtru",
       "reportExport": {

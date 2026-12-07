@@ -920,6 +920,7 @@
     },
     "newFolder": "New folder",
     "noDocuments": "No documents yet",
+    "noDocxOrPdfFiles": "This matter has no DOCX or PDF files",
     "noGrouping": "No grouping",
     "noItems": "No items yet",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, other {New {layout}}}",
       "noFilterResults": "No items match these filters",
       "noFilterResultsHint": "They would show up here if you removed some filters.",
-      "noFindResults": "Nothing matches “{term}”",
       "noFindResultsHint": "Try a shorter term, or search in more columns.",
       "removeAdvancedFilter": "Remove advanced filter",
       "reportExport": {

@@ -568,7 +568,6 @@
       "mcpSetupHint": "Add hozzá az URL-t egyéni csatlakozóként a Claude-ban, a Cursorban vagy más MCP-kliensben, majd jelentkezz be és hagyd jóvá a hozzáférést.",
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
-      "noMatches": "Egy kapcsolat sem felel meg ennek: „{query}”",
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "searchPlaceholder": "Kapcsolatok keresése",
       "title": "Kapcsolatok",
@@ -1058,7 +1057,6 @@
           "description": "Válassza ki azt a szolgáltatást, amelyben a szervezete a felhasználói fiókokat kezeli. Microsoft 365 esetén ez a Microsoft Entra ID.",
           "entraHint": "Microsoft 365, korábban Azure Active Directory",
           "googleHint": "A szervezete által kezelt Google-fiókok",
-          "noMatch": "Ez a szolgáltató nem szerepel a listán. Csatlakoztassa lent általános SAML 2.0 vagy OpenID Connect kapcsolattal.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Más szolgáltató – OpenID Connect",
           "otherOidcHint": "Kibocsátó URL-címe, ügyfél-azonosító és titkos ügyfélkód",
@@ -1067,7 +1065,8 @@
           "searchLabel": "Szolgáltatók keresése",
           "shareLink": "Hivatkozás másolása a beállítási útmutatóhoz",
           "shareQuestion": "Egy másik adminisztrátor fejezi be a beállítást?",
-          "title": "Identitásszolgáltató"
+          "title": "Identitásszolgáltató",
+          "unlistedProvider": "Ez a szolgáltató nem szerepel a listán. Csatlakoztassa lent általános SAML 2.0 vagy OpenID Connect kapcsolattal."
         },
         "saml": {
           "acsUrlLabel": "ACS URL-cím (válasz URL-címe)",

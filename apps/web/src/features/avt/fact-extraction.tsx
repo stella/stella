@@ -53,6 +53,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import type { CollectionSearch } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { RunSizeConfirmationDetail } from "@/components/usage/run-size-confirmation";
@@ -204,7 +205,10 @@ const ExtractFactsForm = ({
               disabled={extraction.starting}
               onToggle={toggle}
               picked={entityIds}
-              search={{ query: search, onClear: () => setSearch("") }}
+              search={{
+                query: toSearchQuery(search),
+                onClear: () => setSearch(""),
+              }}
               workspaceId={workspaceId}
             />
             <p
@@ -320,7 +324,7 @@ const DocumentChoices = ({
               <CollectionEmpty
                 filters={null}
                 layout="list"
-                noRecords={t("chat.composerMenu.noFiles")}
+                noRecords={t("workspaces.noDocxOrPdfFiles")}
                 search={search}
               />
             )}

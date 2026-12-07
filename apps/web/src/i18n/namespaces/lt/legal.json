@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Rodyti visą ištrauką",
     "citingDecisionsCourtPlaceholder": "Visi teismai",
     "citingDecisionsFilterPlaceholder": "Filtruoti įkeltus sprendimus",
+    "citingDecisionsNone": "Šios nuostatos dar necituoja nė vienas sprendimas.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Rodomas # sprendimas} few {Rodomi # sprendimai} many {Rodoma # sprendimo} other {Rodoma # sprendimų}} (iki {limit} sprendimų, kuriuose ši nuostata minima dažniausiai).",
     "citingDecisionsSortCitations": "Šios nuostatos paminėjimai",
     "citingDecisionsSortDate": "Sprendimo data",

@@ -20,6 +20,8 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -100,7 +102,8 @@ export const MatterDocumentPicker = ({
     );
   }
 
-  const documents = filterVisibleDocuments(files, search);
+  const query = toSearchQuery(search);
+  const documents = filterVisibleDocuments(files, query);
   const toggle = (entityId: string) => {
     if (pickedEntityIds.includes(entityId)) {
       onChange(pickedEntityIds.filter((id) => id !== entityId));
@@ -151,9 +154,12 @@ export const MatterDocumentPicker = ({
               );
             })}
             {documents.length === 0 && (
-              <p className="text-muted-foreground text-sm">
-                {t("common.noResults")}
-              </p>
+              <CollectionEmpty
+                filters={null}
+                layout="inline"
+                noRecords={t("workspaces.noDocxOrPdfFiles")}
+                search={{ query, onClear: () => setSearch("") }}
+              />
             )}
           </div>
         </ScrollArea>

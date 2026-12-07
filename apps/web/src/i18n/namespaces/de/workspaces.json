@@ -920,6 +920,7 @@
     },
     "newFolder": "Neuer Ordner",
     "noDocuments": "Noch keine Dokumente",
+    "noDocxOrPdfFiles": "Diese Akte enthält keine DOCX- oder PDF-Dateien",
     "noGrouping": "Nicht gruppieren",
     "noItems": "Noch keine Einträge",
     "overview": {
@@ -1391,7 +1392,6 @@
       "newView": "{layoutType, select, calendar {Neuer {layout}} other {Neue {layout}}}",
       "noFilterResults": "Keine Elemente entsprechen diesen Filtern",
       "noFilterResultsHint": "Hier würden Ergebnisse angezeigt, wenn Sie einige Filter entfernen.",
-      "noFindResults": "Nichts passt zu „{term}“",
       "noFindResultsHint": "Versuchen Sie einen kürzeren Begriff oder durchsuchen Sie mehr Spalten.",
       "removeAdvancedFilter": "Erweiterten Filter entfernen",
       "reportExport": {

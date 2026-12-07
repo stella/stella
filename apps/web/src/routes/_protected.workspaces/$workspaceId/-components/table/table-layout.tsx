@@ -9,8 +9,9 @@ import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
 import { useMountEffect } from "@stll/ui/effects";
-import { SearchXIcon, TableIcon } from "@stll/ui/icons";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toTableEntities } from "@/components/workspaces/entity-utils";
 import { useSyncJustificationChunks } from "@/components/workspaces/hooks/use-sync-justifications";
@@ -18,7 +19,10 @@ import { FindHighlightScope } from "@/components/workspaces/table/find-highlight
 import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
-import { useEntityTableFind } from "@/components/workspaces/table/use-entity-table-find";
+import {
+  useClearEntityFind,
+  useEntityTableFind,
+} from "@/components/workspaces/table/use-entity-table-find";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
 import { detached } from "@/lib/detached";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
@@ -30,14 +34,11 @@ import {
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceTableAdapter } from "@/lib/workspaces/table-adapter";
 import { mergeLayout } from "@/lib/workspaces/view-layout";
-import {
-  EmptyState,
-  FilteredEmptyState,
-} from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupedTableLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout";
 import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
 import { useTableColumns } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-columns";
+import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { useSyncSelectedEntities } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-sync-selected-entities";
 import { useViewColumnLayout } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-view-column-layout";
@@ -98,6 +99,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const columnLayout = useViewColumnLayout({ workspaceId, view });
   const tableState = useViewTableState({ workspaceId, view, columnLayout });
   const updateView = useUpdateView(workspaceId);
+  const clearFind = useClearEntityFind({ workspaceId, viewId: view.id });
   const showListItems = includesListItems(view.layout.filters);
   const excludedKinds: EntityKind[] = showListItems
     ? ["folder"]
@@ -179,36 +181,24 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const rowHost = useEntityRowHost({ workspaceId, table, addRow: true });
 
   if (table.getRowModel().rows.length === 0) {
-    // Ahead of the filter and upload states: with a find running, "upload your
-    // first document" answers a question nobody asked.
-    if (find.highlight) {
-      return (
-        <EmptyState
-          hint={t("workspaces.views.noFindResultsHint")}
-          icon={SearchXIcon}
-          message={t("workspaces.views.noFindResults", {
-            term: find.highlight.term,
-          })}
-        />
-      );
-    }
-    if (view.layout.filters.length > 0) {
-      return (
-        <FilteredEmptyState
-          onClearFilters={() =>
+    return (
+      <CollectionEmpty
+        filters={{
+          active: view.layout.filters.length > 0,
+          onClear: () =>
             updateView.mutate({
               viewId: view.id,
               layout: mergeLayout(view.layout, { filters: [] }),
-            })
-          }
-        />
-      );
-    }
-    return (
-      <EmptyState
-        icon={TableIcon}
-        message={t("workspaces.noItems")}
-        workspaceId={workspaceId}
+            }),
+        }}
+        layout="page"
+        noRecords={<UploadDocumentsFirstUseScreen workspaceId={workspaceId} />}
+        search={{
+          // The deferred find: the term the rows on screen answer.
+          query: toSearchQuery(find.highlight?.term ?? ""),
+          onClear: clearFind,
+          missHint: t("workspaces.views.noFindResultsHint"),
+        }}
       />
     );
   }

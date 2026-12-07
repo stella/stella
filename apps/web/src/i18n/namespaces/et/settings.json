@@ -568,7 +568,6 @@
       "mcpSetupHint": "Lisa URL kohandatud konnektorina Claude'is, Cursoris või muus MCP-kliendis, seejärel logi sisse ja kinnita juurdepääs.",
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
-      "noMatches": "Päringule „{query}“ ei vasta ükski ühendus",
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "searchPlaceholder": "Otsi ühendusi",
       "title": "Ühendused",
@@ -1058,7 +1057,6 @@
           "description": "Valige teenus, milles teie organisatsioon haldab kasutajakontosid. Microsoft 365 puhul on see Microsoft Entra ID.",
           "entraHint": "Microsoft 365, varem Azure Active Directory",
           "googleHint": "Teie organisatsiooni hallatavad Google'i kontod",
-          "noMatch": "Seda pakkujat loendis ei ole. Ühendage see allpool üldise SAML 2.0 või OpenID Connecti kaudu.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Muu pakkuja – OpenID Connect",
           "otherOidcHint": "Väljaandja URL, kliendi ID ja kliendi saladus",
@@ -1067,7 +1065,8 @@
           "searchLabel": "Otsi pakkujaid",
           "shareLink": "Kopeeri seadistusjuhendi link",
           "shareQuestion": "Kas seadistuse lõpetab mõni teine administraator?",
-          "title": "Identiteedipakkuja"
+          "title": "Identiteedipakkuja",
+          "unlistedProvider": "Seda pakkujat loendis ei ole. Ühendage see allpool üldise SAML 2.0 või OpenID Connecti kaudu."
         },
         "saml": {
           "acsUrlLabel": "ACS-i URL (vastuse URL)",

@@ -44,6 +44,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import { RecordFieldValue } from "@stll/workspace-ui/field-value";
 
+import { CollectionEmpty } from "@/components/collection-empty";
 import { DocumentIcon } from "@/components/document-icon";
 import {
   withDragAnnouncementData,
@@ -101,10 +102,6 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
-import {
-  EmptyState,
-  FilteredEmptyState,
-} from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
@@ -146,6 +143,7 @@ import {
   LastUpdatedCell,
   VersionCell,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/metadata-cells";
+import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";
 
@@ -705,25 +703,20 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   }, [handleMoveEntitiesToRoot, rootFolderAnnouncementName]);
 
   if (data.length === 0) {
-    // As in the table layout: filters that hide every file are a miss, not
-    // an empty matter asking for its first upload.
-    if (filters.length > 0) {
-      return (
-        <FilteredEmptyState
-          onClearFilters={() =>
+    return (
+      <CollectionEmpty
+        filters={{
+          // The filters `data` was read with, not ones still in flight.
+          active: filesystemQueryInput.filters.length > 0,
+          onClear: () =>
             updateView.mutate({
               viewId: view.id,
               layout: mergeLayout(view.layout, { filters: [] }),
-            })
-          }
-        />
-      );
-    }
-    return (
-      <EmptyState
-        icon={FileIcon}
-        message={t("workspaces.filesystem.noFilesYet")}
-        workspaceId={workspaceId}
+            }),
+        }}
+        layout="page"
+        noRecords={<UploadDocumentsFirstUseScreen workspaceId={workspaceId} />}
+        search={null}
       />
     );
   }

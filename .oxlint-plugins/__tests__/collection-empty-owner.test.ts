@@ -95,3 +95,84 @@ test("the owner, tests and the reasoned unnarrowed screens may render it", async
     }),
   ).toEqual([4]);
 });
+
+test("rejects empty states a search field in the same file can reach", async () => {
+  const source = [
+    "const A = ({ query, rows }) => (",
+    "  <>",
+    "    {rows.length === 0 ? <ListEmpty>{query}</ListEmpty> : null}",
+    '    <p>{query ? t("inspector.mailbox.noMatches", { query }) : null}</p>',
+    '    <CollectionEmpty layout="list" noRecords="None" search={null} filters={null} />',
+    '    <SearchField clearLabel={t("common.clearSearch")} value={query} />',
+    "  </>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([
+    3, 4, 5,
+  ]);
+  const withSearchInput = source.replace(
+    '<SearchField clearLabel={t("common.clearSearch")} value={query} />',
+    '<Input type="search" value={query} />',
+  );
+  expect(
+    await lintSingleRule(RULE, withSearchInput, { sourcePath: PAGE }),
+  ).toEqual([3, 4, 5]);
+});
+
+test("the same rows are fine where no search field can empty them", async () => {
+  const source = [
+    "const A = ({ query, rows }) => (",
+    "  <>",
+    "    {rows.length === 0 ? <ListEmpty>{query}</ListEmpty> : null}",
+    '    <p>{t("inspector.mailbox.noMatches", { query })}</p>',
+    '    <CollectionEmpty layout="list" noRecords="None" search={null} filters={null} />',
+    '    <Input type="text" value={query} />',
+    "  </>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([]);
+});
+
+test("miss copy that is not shown as an empty state's text passes", async () => {
+  const source = [
+    'const label = () => t("common.noResults");',
+    "const A = ({ query, clear }) => (",
+    "  <>",
+    '    <SearchField clearLabel={t("common.clearSearch")} value={query} />',
+    '    <Button disabledReason={t("workspaces.filters.noMatches")} onClick={clear} />',
+    '    <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>',
+    "    <CollectionEmpty",
+    '      layout="list"',
+    '      noRecords={t("common.noResults")}',
+    "      search={{ query, onClear: clear }}",
+    "      filters={null}",
+    "    />",
+    "  </>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([]);
+});
+
+test("a named first-use screen may wrap EmptyScreen, and renders only as noRecords", async () => {
+  const source = [
+    "const UploadFirstUseScreen = () => {",
+    "  const upload = useUpload();",
+    "  return <EmptyScreen title={upload.title} />;",
+    "};",
+    'const Wrapper = () => <EmptyScreen title="x" />;',
+    "const A = () => (",
+    "  <>",
+    "    <UploadFirstUseScreen />",
+    "    <CollectionEmpty",
+    '      layout="page"',
+    "      noRecords={<UploadFirstUseScreen />}",
+    "      search={null}",
+    "      filters={null}",
+    "    />",
+    "  </>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([
+    5, 8,
+  ]);
+});

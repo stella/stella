@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Teljes szövegrész megjelenítése",
     "citingDecisionsCourtPlaceholder": "Minden bíróság",
     "citingDecisionsFilterPlaceholder": "Betöltött határozatok szűrése",
+    "citingDecisionsNone": "Ezt a rendelkezést még egyetlen határozat sem idézi.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# határozat} other {# határozat}} megjelenítve (legfeljebb a rendelkezést legtöbbször említő {limit} határozatból).",
     "citingDecisionsSortCitations": "A rendelkezés említései",
     "citingDecisionsSortDate": "A határozat dátuma",

@@ -1448,6 +1448,7 @@
     "citingDecisionShowSnippet": "Rādīt pilnu fragmentu",
     "citingDecisionsCourtPlaceholder": "Visas tiesas",
     "citingDecisionsFilterPlaceholder": "Filtrēt ielādētos nolēmumus",
+    "citingDecisionsNone": "Šo normu vēl necitē neviens nolēmums.",
     "citingDecisionsSnapshotCapped": "{count, plural, zero {Parādīti # nolēmumi} one {Parādīts # nolēmums} other {Parādīti # nolēmumi}} (līdz {limit} nolēmumiem, kuros šī norma pieminēta visbiežāk).",
     "citingDecisionsSortCitations": "Šīs normas pieminējumi",
     "citingDecisionsSortDate": "Nolēmuma datums",

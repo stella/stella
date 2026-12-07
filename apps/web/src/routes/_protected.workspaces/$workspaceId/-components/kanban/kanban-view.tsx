@@ -106,7 +106,6 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { mergeLayout } from "@/lib/workspaces/view-layout";
-import { EmptyState } from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
 import { moveKanbanCards } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card-moves.logic";
 import { KanbanColumn } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
 import type { KanbanCalculations } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
@@ -116,6 +115,7 @@ import {
   canRenderKanbanBoard,
   KANBAN_BOARD_CLASS,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
+import { ViewSetupPrompt } from "@/routes/_protected.workspaces/$workspaceId/-components/view-setup-prompt";
 import { viewEntityKinds } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 
 type KanbanViewProps = {
@@ -469,7 +469,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
 
   if (!canRenderKanbanBoard(groupByPropertyId, grouping)) {
     return (
-      <EmptyState
+      <ViewSetupPrompt
         hint={t("workspaces.kanban.usePropertyHint")}
         icon={KanbanIcon}
         message={t("workspaces.kanban.selectPropertyHint")}
