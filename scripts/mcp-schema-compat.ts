@@ -138,10 +138,50 @@ const unionSiblings = (schema: Schema): Schema =>
     ),
   );
 
-const withSiblings = (siblings: Schema, branch: Branch): unknown =>
-  Object.keys(siblings).length === 0 || branch.schema === false
-    ? branch.schema
-    : { ...siblings, ...record(branch.schema) };
+/**
+ * Keywords whose two statements a branch merge cannot combine: a branch that
+ * states one beside its siblings would replace theirs, and what the siblings
+ * declared would go unread.
+ */
+const UNMERGED_BRANCH_KEYWORDS = [
+  "properties",
+  "additionalProperties",
+  "items",
+  "prefixItems",
+] as const;
+
+/** A keyword a node states both beside its branches and inside one of them. */
+const restatedBesideBranches = (schema: Schema): string | undefined => {
+  const branches = [...list(schema["anyOf"]), ...list(schema["oneOf"])];
+  return UNMERGED_BRANCH_KEYWORDS.find(
+    (keyword) =>
+      Object.hasOwn(schema, keyword) &&
+      branches.some((branch) => Object.hasOwn(record(branch), keyword)),
+  );
+};
+
+/**
+ * A branch read together with the keywords beside its `anyOf`/`oneOf`, both
+ * of which a value must satisfy. A branch's `required` adds to the names the
+ * siblings require rather than replacing them, so an `anyOf` of required
+ * alternatives over unchanged properties (either of two names) reads as the
+ * siblings' requirement plus one of the names, and a requirement added beside
+ * it is still seen.
+ */
+const withSiblings = (siblings: Schema, branch: Branch): unknown => {
+  if (Object.keys(siblings).length === 0 || branch.schema === false) {
+    return branch.schema;
+  }
+  const own = record(branch.schema);
+  const required = [
+    ...new Set([...list(siblings["required"]), ...list(own["required"])]),
+  ];
+  return {
+    ...siblings,
+    ...own,
+    ...(required.length === 0 ? {} : { required }),
+  };
+};
 
 const sameValue = (left: unknown, right: unknown): boolean =>
   Bun.deepEquals(left, right);
@@ -527,6 +567,16 @@ class SchemaComparison {
           ...breaks,
           {
             path: pointer(path, "oneOf"),
+            rule: "unsupported-schema-keyword-changed",
+          },
+        ];
+      }
+      const restated = restatedBesideBranches(schema);
+      if (restated !== undefined) {
+        return [
+          ...breaks,
+          {
+            path: pointer(path, restated),
             rule: "unsupported-schema-keyword-changed",
           },
         ];

@@ -29,6 +29,7 @@ import type {
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
+import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 type TemplateRow = typeof templates.$inferSelect;
 
@@ -61,6 +62,10 @@ const UNPROJECTED_TEMPLATE_LIST_COLUMNS = [
   // Resolved to authorName/authorImage via the member/user join below;
   // the raw id is not needed client-side.
   "createdBy",
+  // Lifetime counters no longer written or read: each item carries its
+  // ninety-day `usage` instead. The columns go in a later migration.
+  "useCount",
+  "lastUsedAt",
 ] as const satisfies readonly (keyof TemplateRow)[];
 
 const UNCATEGORIZED = "uncategorized" as const;
@@ -93,8 +98,6 @@ const TEMPLATE_LIST_SELECTION = {
   categoryId: templates.categoryId,
   createdAt: templates.createdAt,
   updatedAt: templates.updatedAt,
-  lastUsedAt: templates.lastUsedAt,
-  useCount: templates.useCount,
   tags: templates.tags,
   languages: templates.languages,
   whenToUse: templates.whenToUse,
@@ -198,24 +201,35 @@ export const listTemplatesHandler = async function* ({
     conditions.push(templateListCursorCondition(boundary));
   }
 
-  const result = yield* Result.await(
-    safeDb((tx) =>
-      selectTemplateListRows({ tx, organizationId })
+  const { rows, usageOf } = yield* Result.await(
+    safeDb(async (tx) => {
+      const pageRows = await selectTemplateListRows({ tx, organizationId })
         .where(and(...conditions))
         .orderBy(desc(templates.createdAt), desc(templates.id))
-        .limit(limit + 1),
-    ),
+        .limit(limit + 1);
+      return {
+        rows: pageRows,
+        usageOf: await readLibraryUsage(tx, {
+          organizationId,
+          kind: "template",
+          itemIds: pageRows.map((row) => row.id),
+        }),
+      };
+    }),
   );
 
   const page = createCursorPage({
-    rows: result,
+    rows,
     limit,
     cursorForItem: encodeTemplateListCursor,
   });
 
   return Result.ok({
     ...page,
-    items: page.items.map(({ cursorCreatedAt, ...item }) => item),
+    items: page.items.map(({ cursorCreatedAt, ...item }) => ({
+      ...item,
+      usage: usageOf(item.id),
+    })),
     // Per-org create cap (LIMITS.templatesCount), surfaced so the UI can
     // warn before hitting it; unrelated to this page's `limit`.
     templatesCountLimit: LIMITS.templatesCount,

@@ -1397,6 +1397,11 @@ const SEEDS = {
     "file_comparison_uploads_claim_check",
     FILE_COMPARISON_UPLOAD_INSERT,
   ),
+  file_comparison_uploads_kind_check: noRowSeed(
+    "file_comparison_uploads",
+    "file_comparison_uploads_kind_check",
+    FILE_COMPARISON_UPLOAD_INSERT,
+  ),
   bilingual_translation_runs_entity_workspace_fk: noRowSeed(
     "bilingual_translation_runs",
     "bilingual_translation_runs_entity_workspace_fk",

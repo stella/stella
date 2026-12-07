@@ -68,7 +68,10 @@ const writeStoredTemplateMock = mock();
 const safeOutboundFetchBytesMock = mock();
 const recordTemplateFillMock = mock();
 const storeFileDeliveryMock = mock();
-const recordTemplateUseMock = mock();
+/** The row a staged delivery is stored under. */
+const DELIVERY_UPLOAD_ID = toSafeId<"fileComparisonUpload">(
+  "00000000-0000-4000-8000-00000000d311",
+);
 const claimTemplatePersistenceRequestMock = mock();
 const recordTemplatePersistenceReceiptMock = mock();
 const releaseTemplatePersistenceClaimMock = mock();
@@ -326,7 +329,6 @@ const createContext = ({
       safeOutboundFetchBytes: safeOutboundFetchBytesMock,
       recordTemplateFill: recordTemplateFillMock,
       storeFileDelivery: storeFileDeliveryMock,
-      recordTemplateUse: recordTemplateUseMock,
       claimTemplatePersistenceRequest: claimTemplatePersistenceRequestMock,
       fingerprintTemplatePersistenceRequest:
         fingerprintTemplatePersistenceRequestMock,
@@ -520,10 +522,10 @@ describe("MCP template tools", () => {
               expiresAt: "2026-09-20T12:00:00.000Z",
               downloadUrl: "https://files.example/delivery/template",
             },
+            uploadId: DELIVERY_UPLOAD_ID,
           }),
         ),
     );
-    recordTemplateUseMock.mockReset();
     claimTemplatePersistenceRequestMock.mockReset();
     claimTemplatePersistenceRequestMock.mockResolvedValue(
       Result.ok({ status: "claimed", claimToken: "claim_1" }),
@@ -1354,6 +1356,7 @@ describe("MCP template tools", () => {
           expiresAt: "2099-12-02T09:10:00.000Z",
           text,
         },
+        uploadId: DELIVERY_UPLOAD_ID,
       }),
     );
     const context = createContext();
@@ -1434,7 +1437,9 @@ describe("MCP template tools", () => {
       downloadUrl: "https://files.example/delivery/lease",
       expiresAt: "2026-09-20T12:00:00.000Z",
     };
-    storeFileDeliveryMock.mockResolvedValue(Result.ok({ delivery: download }));
+    storeFileDeliveryMock.mockResolvedValue(
+      Result.ok({ delivery: download, uploadId: DELIVERY_UPLOAD_ID }),
+    );
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
@@ -1911,7 +1916,6 @@ describe("MCP template tools", () => {
     });
     // Nothing is filled, so nothing is recorded as a use of the template.
     expect(recordTemplateFillMock).not.toHaveBeenCalled();
-    expect(recordTemplateUseMock).not.toHaveBeenCalled();
   });
 
   test("preview_template_conditions projects generative answers without a decision-model probability", async () => {
@@ -2627,13 +2631,6 @@ describe("MCP template tools", () => {
         afterCreate: expect.any(Function),
       }),
     );
-    expect(fillStoredTemplateDocxMock).toHaveBeenCalledWith(
-      expect.objectContaining({ useRecording: "caller" }),
-    );
-    expect(recordTemplateUseMock).toHaveBeenCalledWith({
-      tx: fakeTransaction,
-      templateId: TEMPLATE_ID,
-    });
     expect(recordTemplateFillMock).toHaveBeenCalledWith(
       expect.objectContaining({
         entityId: "entity_new",
@@ -3144,7 +3141,6 @@ describe("MCP template tools", () => {
     ]);
     expect(createEntityFromBufferMock).not.toHaveBeenCalled();
     expect(createEntityVersionFromBufferMock).not.toHaveBeenCalled();
-    expect(recordTemplateUseMock).not.toHaveBeenCalled();
     expect(recordTemplatePersistenceReceiptMock).not.toHaveBeenCalled();
     expect(releaseTemplatePersistenceClaimMock).toHaveBeenCalled();
   });

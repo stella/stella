@@ -868,11 +868,13 @@
           "loadFailed": "Les modèles n’ont pas pu être chargés."
         }
       },
+      "mostUsed": "Les plus utilisés",
       "new": "Nouveau",
       "newLabel": "Nouvel élément",
       "noMatches": "Rien dans la bibliothèque ne correspond à « {query} »",
       "searchPlaceholder": "Rechercher dans la bibliothèque",
-      "templateDetail": "{fields, plural, one {# champ} many {# champs} other {# champs}} · {uses, plural, =0 {pas encore utilisé} one {utilisé une fois} many {utilisé # fois} other {utilisé # fois}}",
+      "usage": "{uses, plural, one {# utilisation} many {# utilisations} other {# utilisations}} par {people, plural, one {# personne} many {# personnes} other {# personnes}} ces 90 derniers jours",
+      "usageNone": "Non utilisé ces 90 derniers jours",
       "viewAll": "Tout afficher ({count})"
     },
     "mcp": {

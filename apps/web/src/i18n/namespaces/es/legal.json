@@ -868,11 +868,13 @@
           "loadFailed": "No se han podido cargar las plantillas."
         }
       },
+      "mostUsed": "Más usados",
       "new": "Nuevo",
       "newLabel": "Nuevo elemento",
       "noMatches": "Nada en la biblioteca coincide con «{query}»",
       "searchPlaceholder": "Buscar en la biblioteca",
-      "templateDetail": "{fields, plural, one {# campo} many {# campos} other {# campos}} · {uses, plural, =0 {sin usar todavía} one {usada una vez} many {usada # veces} other {usada # veces}}",
+      "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} de {people, plural, one {# persona} many {# personas} other {# personas}} en los últimos 90 días",
+      "usageNone": "Sin usar en los últimos 90 días",
       "viewAll": "Ver todo ({count})"
     },
     "mcp": {

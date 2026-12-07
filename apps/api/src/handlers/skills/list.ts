@@ -31,6 +31,7 @@ import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedAgentSkillId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 const listSkillsQuerySchema = v.object({
   limit: v.optional(
@@ -219,8 +220,8 @@ const listSkills = createSafeRootHandler(
       }
     }
 
-    const installedRows = yield* Result.await(
-      safeDb((tx) => {
+    const { installedRows, usageOf } = yield* Result.await(
+      safeDb(async (tx) => {
         // The newest revision per skill: one probe of the unique
         // (skill_id, revision_number) index for each row on the page.
         const latestRevision = tx
@@ -255,7 +256,7 @@ const listSkills = createSafeRootHandler(
           .limit(1)
           .as("latest_revision");
 
-        return tx
+        const rows = await tx
           .select({
             id: agentSkills.id,
             scope: agentSkills.scope,
@@ -306,6 +307,16 @@ const listSkills = createSafeRootHandler(
             asc(agentSkills.id),
           )
           .limit(limit + 1);
+        return {
+          installedRows: rows,
+          // Counted only for the skills this page shows the caller: a
+          // colleague's private skill never reaches the read.
+          usageOf: await readLibraryUsage(tx, {
+            organizationId: session.activeOrganizationId,
+            kind: "skill",
+            itemIds: rows.map((row) => row.id),
+          }),
+        };
       }),
     );
     const installedPage = createCursorPage({
@@ -354,6 +365,7 @@ const listSkills = createSafeRootHandler(
             editorImage,
             origin: skill.origin,
           }),
+          usage: usageOf(skill.id),
         }),
       ),
       limit: installedPage.limit,

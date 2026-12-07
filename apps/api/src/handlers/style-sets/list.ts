@@ -4,7 +4,7 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
-import { styleSets } from "@/api/db/schema";
+import { BUILT_IN_STYLE_USAGE_ITEM_ID, styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
@@ -15,6 +15,7 @@ import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedStyleSetId } from "@/api/lib/safe-id-boundaries";
 import { styleSetColumns } from "@/api/lib/style-sets";
+import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 const querySchema = v.object({
   limit: v.optional(
@@ -83,9 +84,9 @@ export default createSafeRootHandler(
       }
     }
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { rows, usageOf } = yield* Result.await(
+      safeDb(async (tx) => {
+        const pageRows = await tx
           .select({
             ...styleSetColumns,
             updatedAtCursor: styleSetCursor.cursorValue.as("updated_at_cursor"),
@@ -93,8 +94,21 @@ export default createSafeRootHandler(
           .from(styleSets)
           .where(and(...conditions))
           .orderBy(desc(styleSets.updatedAt), desc(styleSets.id))
-          .limit(limit + 1),
-      ),
+          .limit(limit + 1);
+        return {
+          rows: pageRows,
+          // The built-in stella style has no row; its uses are counted under
+          // an id of its own, read beside the saved sets'.
+          usageOf: await readLibraryUsage(tx, {
+            organizationId: session.activeOrganizationId,
+            kind: "style_set",
+            itemIds: [
+              BUILT_IN_STYLE_USAGE_ITEM_ID,
+              ...pageRows.map((row) => row.id),
+            ],
+          }),
+        };
+      }),
     );
     const page = createCursorPage({
       rows,
@@ -112,7 +126,9 @@ export default createSafeRootHandler(
         sizeBytes: item.sizeBytes,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
+        usage: usageOf(item.id),
       })),
+      builtInStyleUsage: usageOf(BUILT_IN_STYLE_USAGE_ITEM_ID),
       styleSetsCountLimit: LIMITS.styleSetsCount,
     });
   },

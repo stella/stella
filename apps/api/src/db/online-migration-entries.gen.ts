@@ -31,6 +31,7 @@ export { default as constraints_document_review_run_error_code_constraints } fro
 export { default as constraints_email_undeliverable_constraints } from "./online-migration-entries/constraints-email-undeliverable-constraints";
 export { default as constraints_feature_enrolment_local_agents_constraints } from "./online-migration-entries/constraints-feature-enrolment-local-agents-constraints";
 export { default as constraints_fields_owner_constraints } from "./online-migration-entries/constraints-fields-owner-constraints";
+export { default as constraints_file_comparison_uploads_kind_check } from "./online-migration-entries/constraints-file-comparison-uploads-kind-check";
 export { default as constraints_file_lifecycle_constraints } from "./online-migration-entries/constraints-file-lifecycle-constraints";
 export { default as constraints_file_object_reconciliation_constraints } from "./online-migration-entries/constraints-file-object-reconciliation-constraints";
 export { default as constraints_folio_collab_checkpoint_constraints } from "./online-migration-entries/constraints-folio-collab-checkpoint-constraints";
@@ -247,6 +248,7 @@ export { default as repairs_email_undeliverable_constraint_validation } from "./
 export { default as repairs_entity_feature_gate_repair } from "./online-migration-entries/repairs-entity-feature-gate-repair";
 export { default as repairs_feature_enrolment_local_agents_constraint_validations } from "./online-migration-entries/repairs-feature-enrolment-local-agents-constraint-validations";
 export { default as repairs_fields_owner_constraint_validations } from "./online-migration-entries/repairs-fields-owner-constraint-validations";
+export { default as repairs_file_comparison_uploads_kind_validation } from "./online-migration-entries/repairs-file-comparison-uploads-kind-validation";
 export { default as repairs_file_lifecycle_constraint_validations } from "./online-migration-entries/repairs-file-lifecycle-constraint-validations";
 export { default as repairs_file_object_reconciliation_repair } from "./online-migration-entries/repairs-file-object-reconciliation-repair";
 export { default as repairs_folio_collab_checkpoint_constraint_validation } from "./online-migration-entries/repairs-folio-collab-checkpoint-constraint-validation";

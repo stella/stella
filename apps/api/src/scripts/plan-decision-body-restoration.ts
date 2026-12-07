@@ -39,6 +39,7 @@ const codeProvenance = await readRestorationCodeProvenance({
     "../handlers/case-law/decision-body-restoration-read.ts",
     "../lib/case-law/maintenance-lane.ts",
     "../handlers/case-law/ingestion/supplement-holder-discovery.ts",
+    // oxlint-disable-next-line no-source-relative-runtime-path/no-source-relative-runtime-path -- hashed only in a source build; a release build attributes the plan by its build stamps
   ].map((label) => ({ label, url: new URL(label, import.meta.url) })),
 });
 const summary = await runRestorationPlan({
