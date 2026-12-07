@@ -1,0 +1,34 @@
+Metro finds a module's package through the file map's hierarchical lookup,
+which pairs each directory it collects with one segment of the requested
+path. A package reached through two links (Bun's isolated linker links
+`.bun/<pkg>/node_modules/<dep>` to `.bun/<dep>`, which links into the global
+store outside the checkout) made the lookup reset its unseen-path marker on
+the second link and collect the store entry's directories again. The extra
+ancestors shifted that pairing, so the package-relative subpath came out as
+the whole requested path and `@stll/docx-core/model` did not resolve. A link
+followed inside already-seen segments now keeps the unseen suffix.
+Regression: apps/mobile/scripts/linked-store-resolution.test.ts.
+
+diff --git a/build/lib/TreeFS.js b/build/lib/TreeFS.js
+--- a/build/lib/TreeFS.js
++++ b/build/lib/TreeFS.js
+@@ -683,6 +683,10 @@ class TreeFS {
+                     opts.observations.content.add(currentPath);
+                 }
+                 const remainingTargetPath = isLastSegment ? '' : targetNormalPath.slice(fromIdx);
++                // A symlink met before the unseen part of the path (a link inside
++                // the target of an earlier one) keeps that unseen part, a suffix of
++                // the remaining path, so each input segment yields one ancestor.
++                const unseenSuffixLength = isUnseen ? null : targetNormalPath.length - unseenPathFromIdx;
+                 // Append any subsequent path segments to the symlink target, and reset
+                 // with our new target.
+                 const joinedResult = this.#pathUtils.joinNormalToRelative(normalSymlinkTarget, remainingTargetPath);
+@@ -719,7 +723,7 @@ class TreeFS {
+                 // the symlink target, and start collecting ancestors only
+                 // from the target itself (ie, the basename of the normal target path)
+                 // onwards.
+-                unseenPathFromIdx = normalSymlinkTarget.lastIndexOf(_path().default.sep) + 1;
++                unseenPathFromIdx = unseenSuffixLength == null ? normalSymlinkTarget.lastIndexOf(_path().default.sep) + 1 : targetNormalPath.length - unseenSuffixLength;
+                 if (++followedSymlinks > MAX_SYMLINK_FOLLOWS) {
+                     return {
+                         canonicalMissingPath: targetNormalPath,
