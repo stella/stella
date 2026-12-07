@@ -865,6 +865,39 @@ const CUE_GATED_PATTERN_BY_PATTERN = new Map(
   CUE_GATED_CITATION_PATTERNS.map((entry) => [entry.pattern, entry] as const),
 );
 
+/**
+ * Whether a match of a cue-gated pattern counts: it stands alone or has its
+ * cue within the gate's windows, and the gate does not refuse it.
+ */
+const passesCueGate = ({
+  gate,
+  caseNumber,
+  text,
+  matchIndex,
+  matchLength,
+}: {
+  gate: CueGatedCitationPattern;
+  caseNumber: string | undefined;
+  text: string;
+  matchIndex: number;
+  matchLength: number;
+}): boolean => {
+  const standsAlone =
+    caseNumber !== undefined && gate.standsAlone?.(caseNumber) === true;
+  if (!standsAlone) {
+    const end = matchIndex + matchLength;
+    const before = text.slice(
+      Math.max(0, matchIndex - gate.windowBefore),
+      matchIndex,
+    );
+    const after = text.slice(end, end + gate.windowAfter);
+    if (!gate.cue.test(before) && !gate.cue.test(after)) {
+      return false;
+    }
+  }
+  return gate.refuses?.({ caseNumber, text, matchIndex }) !== true;
+};
+
 // Polish bare-symbol pattern: other tribunals and disciplinary registries
 // cite by a 1-3 letter symbol with no Roman-numeral chamber at all --
 // "sygn. T. 20/97", "sygn. SNO 45/06" (Sąd Najwyższy disciplinary
@@ -2335,32 +2368,17 @@ const citationsOf = (
           continue;
         }
         const cueGate = CUE_GATED_PATTERN_BY_PATTERN.get(pattern);
-        if (cueGate !== undefined) {
-          const standsAlone =
-            caseNumber !== undefined &&
-            cueGate.standsAlone?.(caseNumber) === true;
-          if (!standsAlone) {
-            const before = section.text.slice(
-              Math.max(0, match.index - cueGate.windowBefore),
-              match.index,
-            );
-            const after = section.text.slice(
-              match.index + match[0].length,
-              match.index + match[0].length + cueGate.windowAfter,
-            );
-            if (!cueGate.cue.test(before) && !cueGate.cue.test(after)) {
-              continue;
-            }
-          }
-          if (
-            cueGate.refuses?.({
-              caseNumber,
-              text: section.text,
-              matchIndex: match.index,
-            }) === true
-          ) {
-            continue;
-          }
+        if (
+          cueGate !== undefined &&
+          !passesCueGate({
+            gate: cueGate,
+            caseNumber,
+            text: section.text,
+            matchIndex: match.index,
+            matchLength: match[0].length,
+          })
+        ) {
+          continue;
         }
         const identifierType =
           cueGate?.identifierType ??
