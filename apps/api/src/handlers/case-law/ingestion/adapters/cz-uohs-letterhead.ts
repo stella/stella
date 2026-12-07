@@ -466,11 +466,12 @@ const LABELLED_DATE = new RegExp(
 );
 /**
  * What may stand between a letterhead reference and its place: numbers,
- * marks and an officer's name ("2R 11/02 – Hr", "…/02-če", "…/ŠMr Mrňová"),
- * never a word in lower case after a space, which is running text
- * ("účastník").
+ * marks, an officer's name ("2R 11/02 – Hr", "…/02-če", "210 če", "…/ŠMr
+ * Mrňová") and a second label ("Číslo jednací", "sp. zn."), never a word of
+ * three letters or more opening in lower case after a space, which is
+ * running text ("účastník").
  */
-const REFERENCE_REST = String.raw`(?:(?!(?<=${H})\p{Ll}\p{L})[^\n]){0,80}?`;
+const REFERENCE_REST = String.raw`(?:${LABEL}|(?!(?<=${H})\p{Ll}\p{L}{2})[^\n]){0,80}?`;
 /**
  * The place opens its line, or follows the reference that opens it, labelled
  * or not ("Č. j.: ÚOHS-R0003/2018/HS-31751/310/MHf Brno 1. listopadu 2018",

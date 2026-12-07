@@ -997,6 +997,16 @@ describe("ÚOHS JSON-LD", () => {
     ],
     ["Číslo jednací: ÚOHS-37007/2024/163 Brno:\n1. 10. 2024", "2024-10-01"],
     ["V Brně dne 2. února 2001 1", "2001-02-02"],
+    // Constructed: a second label, and an officer's mark after a space.
+    [
+      "Spisová značka: ÚOHS-S0016/2011/VZ Číslo jednací: ÚOHS-3716/2011/520/JMa V Brně dne 11. 3. 2011",
+      "2011-03-11",
+    ],
+    [
+      "Č. j.: 1616/140/Hs sp. zn. S 245/00 V Praze dne 27.11.2000",
+      "2000-11-27",
+    ],
+    ["Č. j.: S 40/99 - 890/99-210 če V Brně dne 19. 5. 1999", "1999-05-19"],
   ])("reads the issue date beside the place alone: %s", (text, iso) => {
     expect(czUohsLetterheadDate(text)).toBe(iso);
   });
