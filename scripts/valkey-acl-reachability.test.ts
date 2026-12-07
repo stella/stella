@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { repoRelativePath } from "@stll/portable-path";
 import { channelAclGrants, VALKEY_CHANNELS } from "@stll/redis-config/channels";
 import * as keyOwner from "@stll/redis-config/keys";
 import {
@@ -19,6 +20,7 @@ import {
 import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts.ts";
 import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
+import { GENERATORS, matchesGeneratedGlob } from "./generated-files.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
@@ -60,8 +62,12 @@ const REGISTRY_MODULES = new Set([
 const DYNAMIC_QUEUE_MODULES = {
   "apps/api/src/lib/bullmq-queue.ts":
     "The queue factories; every caller names its queue.",
+  "apps/api/src/lib/queue/document-run-queue.ts":
+    "The document-run queue factory; each run queue module names its queue.",
   "apps/api/src/lib/scheduler/bullmq.ts":
     "Dispatches scheduled jobs onto the queues their schedules name.",
+  "apps/api/src/lib/workflow-queue.ts":
+    "Opens the workflow queues by the class the queue topology names.",
 } as const satisfies Record<string, string>;
 
 const FAMILY_BUILDERS = {
@@ -192,13 +198,55 @@ const grantedEntries = (identity: ValkeyIdentity) =>
     ),
   ].toSorted(compareCodeUnit);
 
-const sortedSet = (values: Iterable<string>) =>
+// Keeps the element type, so registry entries stay registry entries.
+const sortedSet = <Value extends string>(values: Iterable<Value>): Value[] =>
   [...new Set(values)].toSorted(compareCodeUnit);
 
 const identities = Object.keys(VALKEY_IDENTITIES).filter(
   (identity): identity is ValkeyIdentity =>
     Object.hasOwn(IDENTITY_ENTRYPOINTS, identity),
 );
+
+const DERIVED_OUTPUTS = GENERATORS.filter(
+  ({ outputKind }) => outputKind === "derived",
+).flatMap(({ outputs }) => outputs);
+
+const isDerivedOutput = (target: string) =>
+  DERIVED_OUTPUTS.some((glob) =>
+    [".ts", ".tsx", ".js", ".json", ""].some((extension) =>
+      matchesGeneratedGlob(glob, `${target}${extension}`),
+    ),
+  );
+
+const API_ALIAS = "@/api/";
+
+/** The imports of a module that resolve to no file, repo-relative. */
+const unresolvedSpecifiers = (file: string): string[] => {
+  const absolute = path.join(ROOT, file);
+  return transpilers.ts
+    .scanImports(readFileSync(absolute, "utf-8"))
+    .map(({ path: specifier }) => specifier)
+    .filter((specifier) => {
+      try {
+        Bun.resolveSync(specifier, path.dirname(absolute));
+        return false;
+      } catch {
+        return true;
+      }
+    })
+    .map((specifier) => {
+      if (specifier.startsWith(".")) {
+        return repoRelativePath(
+          ROOT,
+          path.resolve(path.dirname(absolute), specifier),
+        );
+      }
+      // The API's path alias.
+      return specifier.startsWith(API_ALIAS)
+        ? `apps/api/src/${specifier.slice(API_ALIAS.length)}`
+        : specifier;
+    });
+};
 
 const analysis = (() => {
   const graph = buildImportGraph(
@@ -249,7 +297,15 @@ test("each process's entrypoints are the ones its image builds", () => {
       });
     }
   }
-  expect(sortedSet(analysis.failed)).toEqual([]);
+  // A checkout without generated sources cannot resolve their imports; any
+  // other unresolved import would hide part of a closure.
+  expect(
+    sortedSet(analysis.failed).flatMap((file) =>
+      unresolvedSpecifiers(file)
+        .filter((target) => !isDerivedOutput(target))
+        .map((target) => `${file} -> ${target}`),
+    ),
+  ).toEqual([]);
 });
 
 test("modules that open a queue by a run-time name are the declared ones", () => {
