@@ -201,9 +201,10 @@ const checkRecordingReaderWorker = async () => {
     extension: "wav",
   });
   if (Result.isError(opened)) {
-    return typeof opened.error === "string"
-      ? panic(`recording reader refused the sample: ${opened.error}`)
-      : panic("recording reader worker failed", opened.error);
+    if (typeof opened.error === "string") {
+      panic(`recording reader refused the sample: ${opened.error}`);
+    }
+    panic("recording reader worker failed", opened.error);
   }
   try {
     if (opened.value.durationMs !== 5000) {
