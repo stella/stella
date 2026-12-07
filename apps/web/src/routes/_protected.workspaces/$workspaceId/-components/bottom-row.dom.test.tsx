@@ -25,6 +25,8 @@ const { getInternalColId } =
   await import("@/components/workspaces/entity-utils");
 const { workspaceTableFeatures } =
   await import("@/components/workspaces/table/table-features");
+const { WorkspaceGridColumnCountProvider } =
+  await import("@/components/workspaces/table/workspace-grid");
 const { rootKeys } = await import("@/lib/account/auth-query-keys.logic");
 const { propertiesOptions } =
   await import("@/lib/workspaces/queries/properties");
@@ -68,8 +70,10 @@ const TableBottomRow = () => {
     columns: COLUMNS,
   });
   return (
-    <div role="grid">
-      <BottomRow table={table} workspaceId={WORKSPACE_ID} />
+    <div aria-colcount={COLUMNS.length} role="grid">
+      <WorkspaceGridColumnCountProvider value={COLUMNS.length}>
+        <BottomRow table={table} workspaceId={WORKSPACE_ID} />
+      </WorkspaceGridColumnCountProvider>
     </div>
   );
 };
@@ -139,6 +143,13 @@ describe("BottomRow", () => {
     // which spans every column, and holds the plus as well as the label.
     const cell = upload.closest<HTMLElement>("[role=gridcell]");
     expect(cell?.style.gridColumn).toBe("1 / -1");
+    // ...and says so: it starts at the first column and spans the count the
+    // grid announces.
+    expect(cell?.getAttribute("aria-colindex")).toBe("1");
+    expect(cell?.getAttribute("aria-colspan")).toBe(
+      cell?.closest("[role=grid]")?.getAttribute("aria-colcount"),
+    );
+    expect(cell?.getAttribute("aria-colspan")).toBe(String(COLUMNS.length));
     expect(
       cell?.parentElement?.querySelectorAll("[role=gridcell]"),
     ).toHaveLength(1);

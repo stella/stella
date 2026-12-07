@@ -1,3 +1,5 @@
+import { createContext, useContext } from "react";
+
 import { cn } from "@stll/ui/utils";
 
 import { TOOLBAR_ROW_HEIGHT, TOOLBAR_ROW_MIN_HEIGHT } from "@/lib/consts";
@@ -71,6 +73,33 @@ export const WorkspaceGridCell = ({
     {...props}
   />
 );
+
+/** The grid's column count (its `aria-colcount`), for a cell across them. */
+const WorkspaceGridColumnCountContext = createContext<number | undefined>(
+  undefined,
+);
+
+export const WorkspaceGridColumnCountProvider =
+  WorkspaceGridColumnCountContext.Provider;
+
+/**
+ * A cell across every column of its row: it spans the grid's tracks and says
+ * so to assistive tech, from the column count the grid itself announces.
+ */
+export const WorkspaceGridSpanCell = ({
+  style,
+  ...props
+}: Omit<React.ComponentProps<"div">, "aria-colindex" | "aria-colspan">) => {
+  const columnCount = useContext(WorkspaceGridColumnCountContext);
+  return (
+    <WorkspaceGridCell
+      {...props}
+      aria-colindex={1}
+      aria-colspan={columnCount}
+      style={{ gridColumn: "1 / -1", ...style }}
+    />
+  );
+};
 
 export const WorkspaceGridFillerCell = ({
   className,

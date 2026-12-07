@@ -7,8 +7,8 @@ import { cn } from "@stll/ui/utils";
 import { getInternalColId } from "@/components/workspaces/entity-utils";
 import type { WorkspaceTable } from "@/components/workspaces/table/types";
 import {
-  WorkspaceGridCell,
   WorkspaceGridRow,
+  WorkspaceGridSpanCell,
 } from "@/components/workspaces/table/workspace-grid";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
@@ -42,10 +42,7 @@ export const BottomRow = ({
           that cell's one control is this button: the whole row is the
           target, and the label names it. Its content stays pinned to the
           select column while the grid scrolls sideways. */}
-      <WorkspaceGridCell
-        className="overflow-visible border-e-0 border-t p-0 text-sm"
-        style={{ gridColumn: "1 / -1" }}
-      >
+      <WorkspaceGridSpanCell className="overflow-visible border-e-0 border-t p-0 text-sm">
         <AddEntityMenu
           onFolderCreated={onFolderCreated}
           render={
@@ -78,7 +75,7 @@ export const BottomRow = ({
           uploadOnly
           workspaceId={workspaceId}
         />
-      </WorkspaceGridCell>
+      </WorkspaceGridSpanCell>
     </WorkspaceGridRow>
   );
 };
