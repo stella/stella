@@ -1,0 +1,446 @@
+import { expect, test } from "bun:test";
+
+import { lintRuleAcrossFiles, lintSingleRule } from "./lint-single-rule.ts";
+
+const RULE = "crypto-algorithm-policy";
+
+// Each case is one line; `expected` lists the lines that must report.
+const lines = (...cases: readonly string[]) => cases.join("\n");
+
+// Fixture owners, so a test never depends on which files the real registry
+// lists.
+const owner = (
+  reason: string,
+  sites: readonly string[],
+  weakAlgorithms: readonly string[] = [],
+) => ({ reason, counterpart: "Counterparty", sites, weakAlgorithms });
+
+const OWNERS = {
+  "src/owner.ts": owner("external-protocol", ["public-key"]),
+  "src/xades.ts": owner("legacy-verification", [], ["SHA-1"]),
+  "src/ksef.ts": owner("external-protocol", [], ["AES-CBC"]),
+  "src/identifier.ts": owner("persisted-identifier", [], ["SHA-1"]),
+  "src/pairing.ts": owner("legacy-verification", ["unresolved-digest"]),
+  "src/redis.ts": owner("operator-tls-opt-out", ["tls-override"]),
+  "src/relay.ts": owner("external-protocol", ["indirect-use"]),
+  // A claim its reason does not admit admits nothing.
+  "src/mismatch.ts": owner("persisted-identifier", ["public-key"]),
+};
+
+const withOwners = { ruleOptions: { owners: OWNERS } };
+
+const weakDigests = lines(
+  'import { createHash as h, createHmac, pbkdf2 } from "node:crypto";',
+  'import crypto from "crypto";',
+  'import { CryptoHasher } from "bun";',
+  'h("md5");',
+  'crypto.createHash("SHA-1");',
+  'createHmac("sha1", key);',
+  'require("node:crypto").createHash("ripemd160");',
+  'new Bun.CryptoHasher("sha1");',
+  'new CryptoHasher("md4");',
+  "Bun.SHA1.hash(bytes);",
+  'globalThis.crypto.subtle.digest("SHA-1", bytes);',
+  'const { subtle } = crypto; subtle.digest({ name: "SHA-1" }, bytes);',
+  'const ALGORITHM = "sha1"; h(ALGORITHM);',
+  'const params = { name: "HMAC", hash: "SHA-1" };',
+  'h("sha256"); h("sha3-512"); new Bun.CryptoHasher("sha384"); h("sha512-256");',
+  'window.crypto.subtle.digest("SHA-256", bytes);',
+  'const local = (crypto) => crypto.subtle.digest("SHA-1", bytes);',
+  'const unrelated = { name: "row", hash: "sha1" };',
+  'const row = { name: file.name, hash: "sha1" }; const etag = { name: "ETag", hash: "md5sum-of-body" };',
+  'h.call(null, "md5");',
+  'h.apply(null, ["md5"]);',
+  'const base = { name: "HMAC" }; const spread = { ...base, hash: "SHA-1" };',
+  'const opaque = { ...runtimeParams, hash: "SHA-1" };',
+  'const algs = { weak: "md5" } as const; h(algs.weak);',
+  'crypto.webcrypto.subtle.digest("SHA-1", bytes); globalThis.crypto?.subtle?.digest("SHA-1", bytes);',
+  'Bun.CryptoHasher.hash("sha1", d); const { CryptoHasher: Hasher } = Bun; new Hasher("md5");',
+  '(await import("node:crypto")).createHash("md5");',
+  'const ALG = "sha256" as const; h(ALG); Bun.hash("x"); Bun.password.hash(pw);',
+  'crypto.subtle.importKey("raw", k, { name: "HMAC", hash: { name: "SHA-1" } }, false, ["sign"]);',
+);
+
+test("reports weak digests through imports, aliases, globals, spreads and algorithm objects", async () => {
+  expect(await lintSingleRule(RULE, weakDigests)).toEqual([
+    4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 25, 25, 26, 26,
+    27, 29,
+  ]);
+});
+
+const wrapped = lines(
+  'import { pbkdf2, generateKeyPair, createHash } from "node:crypto";',
+  'import { promisify } from "node:util";',
+  'import util from "util";',
+  'promisify(pbkdf2)(password, salt, 1, 32, "sha1");',
+  'const derive = util.promisify(pbkdf2); derive(password, salt, 1, 32, "md5");',
+  'promisify(pbkdf2)(password, salt, 1, 32, "sha512");',
+  'const generate = promisify(generateKeyPair); generate("rsa", {});',
+  'function typed(c: typeof import("node:crypto")) { return c.createHash("md5"); }',
+  'function subtle(s: SubtleCrypto) { return s.digest("SHA-1", bytes); }',
+  "function untyped(c) { return c.createHash(runtime); }",
+);
+
+test("follows promisify wrappers and typed crypto parameters", async () => {
+  expect(await lintSingleRule(RULE, wrapped)).toEqual([4, 5, 7, 8, 9]);
+});
+
+const indirect = lines(
+  'import nodeCrypto, { createHash, createHmac } from "node:crypto";',
+  'export { createHash as digest, randomUUID } from "node:crypto";',
+  'export * from "jose";',
+  'export const exported = createHash; ["md5"].map(createHash);',
+  "nodeCrypto[method](runtime);",
+  "const bound = createHmac.bind(null);",
+  "createHash.apply(null, algorithmList);",
+  "const run = flag ? createHash : createHmac;",
+  'const alias = createHash; alias("sha256"); nodeCrypto.constants[key];',
+);
+
+test("reports a covered function used where its algorithm cannot be checked", async () => {
+  expect(await lintSingleRule(RULE, indirect)).toEqual([
+    2, 3, 4, 4, 5, 6, 7, 8, 8,
+  ]);
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      { "src/relay.ts": indirect, "src/relay.test.ts": indirect },
+      withOwners,
+    ),
+  ).toEqual({ "src/relay.test.ts": [], "src/relay.ts": [] });
+});
+
+const ciphers = lines(
+  'import { createCipheriv, createDecipheriv, createCipher, generateKeySync, generateKey } from "node:crypto";',
+  'createDecipheriv("aes-256-cbc", key, iv);',
+  "createCipheriv(algorithm, key, iv);",
+  'createCipher("aes192", key);',
+  'crypto.subtle.encrypt({ name: "AES-CBC", iv }, key, bytes);',
+  'crypto.subtle.importKey("raw", bytes, "AES-CTR", false, ["encrypt"]);',
+  'crypto.subtle.generateKey({ name: "AES-GCM", length: 128 }, true, ["encrypt"]);',
+  'createCipheriv("chacha20-poly1305", key, iv); createDecipheriv("AES-256-GCM", key, iv);',
+  'crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);',
+  'crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);',
+  'generateKeySync("aes", { length: 128 });',
+  'generateKey("hmac", { length: 128 }, done);',
+  "generateKeySync(type, { length: 256 });",
+  'generateKeySync("aes", { length: 256 }); generateKey("hmac", { length: 512 }, done);',
+);
+
+test("allows only AES-256-GCM and ChaCha20-Poly1305, 256-bit new keys, and fails closed on unknown ciphers", async () => {
+  expect(await lintSingleRule(RULE, ciphers)).toEqual([
+    2, 3, 4, 5, 6, 7, 11, 12, 13,
+  ]);
+});
+
+const transport = lines(
+  "const insecure = { rejectUnauthorized: false };",
+  'const old = { minVersion: "TLSv1" };',
+  'const pinned = { secureProtocol: "TLSv1_2_method" };',
+  'const header = { alg: "none", typ: "JWT" };',
+  'const accepted = { algorithms: ["RS256", "none"] };',
+  "const rsa = { modulusLength: 2048, publicExponent: 65537 };",
+  'const fine = { rejectUnauthorized: true, minVersion: "TLSv1.2", alg: "EdDSA", modulusLength: 4096 };',
+  'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";',
+  "agent.options.rejectUnauthorized = false;",
+  "const configured = { rejectUnauthorized: !verify };",
+  "const fallback = { rejectUnauthorized: options.verify ?? true };",
+  "const identity = { checkServerIdentity: () => undefined };",
+  'const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: "0" };',
+  "const strict = { rejectUnauthorized: true as const };",
+);
+
+test("reports transport, JOSE and key-size downgrades and TLS overrides", async () => {
+  expect(await lintSingleRule(RULE, transport)).toEqual([
+    1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13,
+  ]);
+});
+
+test("exempts only RSA key size and the TLS opt-out and overrides in tests", async () => {
+  expect(
+    await lintSingleRule(RULE, transport, {
+      sourcePath: "src/connection.test.ts",
+    }),
+  ).toEqual([2, 3, 4, 5, 8, 13]);
+});
+
+test("admits a TLS override only where its owner claims one", async () => {
+  const source = lines(
+    "const configured = { rejectUnauthorized: options.verify ?? true };",
+    "const insecure = { rejectUnauthorized: false };",
+  );
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      { "src/redis.ts": source, "src/owner.ts": source },
+      withOwners,
+    ),
+  ).toEqual({ "src/owner.ts": [1, 2], "src/redis.ts": [2] });
+});
+
+const publicKey = lines(
+  'import { createECDH, sign, generateKeyPairSync as pair, encapsulate } from "node:crypto";',
+  'import * as jose from "jose";',
+  'import { SignJWT, jwtVerify, createRemoteJWKSet } from "jose";',
+  'import { dkimVerify } from "mailauth/lib/dkim/verify";',
+  'createECDH("prime256v1");',
+  'sign("sha256", bytes, privateKey);',
+  'pair("ed25519");',
+  'crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);',
+  'crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);',
+  'crypto.subtle.deriveBits({ name: "X25519", public: peer }, own, 256);',
+  "crypto.subtle.sign(algorithm, key, bytes);",
+  'jose.importSPKI(pem, "RS256");',
+  'new SignJWT({}).setProtectedHeader({ alg: "ES256" }).sign(key);',
+  "createRemoteJWKSet(url);",
+  'jwtVerify(token, keys, { algorithms: ["RS256"] });',
+  "dkimVerify(message);",
+  'crypto.subtle.generateKey({ name: "NODE-ED25519" }, true, ["sign"]);',
+  "encapsulate(x25519Key);",
+  'crypto.subtle.sign("HMAC", key, bytes); crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);',
+  'new SignJWT({}).setProtectedHeader({ alg: "HS256" }).sign(secret);',
+  'jwtVerify(token, secret, { algorithms: ["HS256"] }); jose.importJWK(jwk, "HS512");',
+  'crypto.subtle.importKey("raw", bytes, "ML-KEM-768", false, ["decapsulate"]);',
+  'const jwt = new SignJWT({}); jwt.setProtectedHeader({ alg: "HS256" }); await jwt.sign(secret);',
+);
+
+const confined = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+
+test("confines public-key cryptography and passes symmetric and post-quantum algorithms", async () => {
+  expect(await lintSingleRule(RULE, publicKey)).toEqual(confined);
+});
+
+test("admits public-key sites only where the owner's reason and claim allow them, and in tests", async () => {
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/owner.ts": publicKey,
+        "copy/src/owner.ts": publicKey,
+        "src/tests/helpers/pki.ts": publicKey,
+        "packages/cli/test-support/keys.ts": publicKey,
+        "src/identifier.ts": publicKey,
+        "src/mismatch.ts": publicKey,
+      },
+      withOwners,
+    ),
+  ).toEqual({
+    "copy/src/owner.ts": confined,
+    "packages/cli/test-support/keys.ts": [],
+    "src/identifier.ts": confined,
+    "src/mismatch.ts": confined,
+    "src/owner.ts": [],
+    "src/tests/helpers/pki.ts": [],
+  });
+});
+
+test("admits a weak algorithm only where its owner names it", async () => {
+  const source = lines(
+    'import { createHash } from "node:crypto";',
+    'createHash("sha1");',
+    'createHash("md5");',
+    'crypto.subtle.encrypt({ name: "AES-CBC", iv }, key, bytes);',
+    "createHash(runtimeDigest);",
+  );
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/xades.ts": source,
+        "src/ksef.ts": source,
+        "src/tests/helpers/digests.ts": source,
+      },
+      withOwners,
+    ),
+  ).toEqual({
+    "src/ksef.ts": [2, 3, 5],
+    "src/tests/helpers/digests.ts": [2, 3, 4, 5],
+    // A weak-algorithm owner does not admit an unresolved digest.
+    "src/xades.ts": [3, 4, 5],
+  });
+});
+
+test("census reports every site outside test exemptions, ignoring the registry", async () => {
+  const source = lines(
+    'import { createHash, sign, createHmac } from "node:crypto";',
+    'export const signer = () => sign("sha256", bytes, key);',
+    'export const legacy = () => createHash("sha1");',
+    "export const insecure = { rejectUnauthorized: false };",
+    "export const configured = { rejectUnauthorized: options.verify };",
+    "export const opaque = () => createHash(runtime);",
+    "export const passed = [1].map(createHmac);",
+    'export const header = { alg: "none" };',
+  );
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      { "src/xades.ts": source, "src/signer.test.ts": source },
+      { ruleOptions: { census: true, owners: OWNERS } },
+    ),
+  ).toEqual({
+    "src/signer.test.ts": [3, 6, 8],
+    "src/xades.ts": [2, 3, 4, 5, 6, 7, 8],
+  });
+});
+
+const instanceCalls = lines(
+  'import * as pkijs from "pkijs";',
+  'import { X509Certificate } from "node:crypto";',
+  "const engine = pkijs.getCrypto(true); engine.verifyWithPublicKey(data, signature, key, algorithm);",
+  "subject.verify(issuer);",
+  "new X509Certificate(pem).verify(publicKey);",
+  "const certificate = new X509Certificate(pem); certificate.checkPrivateKey(privateKey);",
+  'engine.digest({ name: "SHA-1" }, data);',
+  'engine.digest("SHA-256", data); certificate.publicKey; pkijs.Certificate.fromBER(der);',
+  'new pkijs.EnvelopedData().encrypt({ name: "AES-CBC", length: 128 }, bytes);',
+  "const typed = (cert: X509Certificate) => cert.verify(key);",
+);
+
+test("covers pkijs engines and objects and node X509Certificate methods", async () => {
+  expect(await lintSingleRule(RULE, instanceCalls)).toEqual([
+    3, 4, 5, 6, 7, 9, 9, 9, 10,
+  ]);
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'import { verify } from "./proofs.ts";',
+        "subject.verify(issuer); token.sign(key); hash.digest();",
+      ),
+    ),
+  ).toEqual([]);
+});
+
+const joseEncryption = lines(
+  'import { EncryptJWT, CompactEncrypt, GeneralSign, jwtDecrypt, compactDecrypt, importJWK } from "jose";',
+  'new EncryptJWT({}).setProtectedHeader({ alg: "RSA-OAEP-256", enc: "A256GCM" }).encrypt(publicKey);',
+  'new CompactEncrypt(bytes).setProtectedHeader({ alg: "ECDH-ES+A256KW", enc: "A256GCM" }).encrypt(key);',
+  "jwtDecrypt(token, privateKey);",
+  'compactDecrypt(jwe, key, { keyManagementAlgorithms: ["RSA-OAEP"] });',
+  'new EncryptJWT({}).setProtectedHeader({ alg: "A128KW", enc: "A256GCM" }).encrypt(secret);',
+  'new EncryptJWT({}).setProtectedHeader({ alg: "dir", enc: "A128CBC-HS256" }).encrypt(secret);',
+  'new EncryptJWT({}).setProtectedHeader({ alg: "dir", enc: "A256GCM" }).encrypt(secret); jwtDecrypt(token, secret, { keyManagementAlgorithms: ["A256KW", "PBES2-HS512+A256KW"], contentEncryptionAlgorithms: ["A256GCM"] });',
+  'new GeneralSign(p).addSignature(k1).setProtectedHeader({ alg: "HS256" }).addSignature(k2).setProtectedHeader({ alg: "ES256" });',
+  'new GeneralSign(p).addSignature(k1).setProtectedHeader({ alg: "HS256" }).addSignature(k2);',
+  'new GeneralSign(p).addSignature(k1).setProtectedHeader({ alg: "HS256" }).addSignature(k2).setProtectedHeader({ alg: "HS512" });',
+  'const jwk = { kty: "oct", alg: "A128KW" }; importJWK({ kty: "oct", alg: "A128KW", k });',
+);
+
+test("confines asymmetric JWE key management, checks every signature, and checks JOSE ciphers at jose calls only", async () => {
+  expect(await lintSingleRule(RULE, joseEncryption)).toEqual([
+    2, 3, 4, 5, 6, 7, 9, 10, 12,
+  ]);
+});
+
+const partialAlgorithms = lines(
+  'import { createHash, createCipheriv, sign } from "node:crypto";',
+  'createHash("sha" + "1");',
+  'createHash(flag ? "sha1" : runtimeAlgorithm);',
+  "createHash(runtimeAlgorithm);",
+  'createHash(options.digest ?? "sha256");',
+  "crypto.subtle.digest(algorithm, bytes);",
+  'createCipheriv(flag ? "aes-256-gcm" : "aes-128-cbc", key, iv);',
+  'createHash(flag ? "sha256" : "sha512"); createHash("sha" + "256");',
+  'const params = { name: "HMAC", hash: runtimeHash };',
+  "const record = { name: runtimeName, hash: runtimeHash };",
+  'const ALGORITHM = "aes-256-gcm"; createCipheriv(flag ? ALGORITHM : ALGORITHM, key, iv);',
+  `const FAMILY = "sha"; createHash(\`\${FAMILY}1\`); createHash(\`\${FAMILY}256\`);`,
+  'crypto.subtle.importKey("raw", k, { name: runtimeName, hash: "SHA-1" }, false, ["sign"]);',
+);
+
+test("reports a weak candidate on any branch and fails closed on unknown ones", async () => {
+  expect(
+    await lintSingleRule(RULE, partialAlgorithms, {
+      sourcePath: "src/digests.test.ts",
+    }),
+  ).toEqual([2, 3, 3, 4, 5, 6, 7, 9, 12, 13]);
+});
+
+test("resolves an exported constant of a relative import and fails closed on anything else", async () => {
+  const source = lines(
+    'import { createHash } from "node:crypto";',
+    'import { HASH, LEGACY, computed } from "./constants";',
+    "createHash(HASH);",
+    "createHash(LEGACY);",
+    "createHash(computed);",
+  );
+  expect(
+    await lintRuleAcrossFiles(RULE, {
+      "src/constants.ts": lines(
+        'export const HASH = "sha256";',
+        'export const LEGACY: string = "sha1" as const;',
+        "export const computed = pick();",
+      ),
+      "src/digest.ts": source,
+    }),
+  ).toEqual({ "src/constants.ts": [], "src/digest.ts": [4, 5] });
+});
+
+test("admits an unresolved digest only where its owner claims one", async () => {
+  const source = "crypto.subtle.digest(algorithm, bytes);";
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/pairing.ts": source,
+        "src/xades.ts": source,
+        "src/other.ts": source,
+      },
+      withOwners,
+    ),
+  ).toEqual({ "src/other.ts": [1], "src/pairing.ts": [], "src/xades.ts": [1] });
+});
+
+const postQuantum = lines(
+  'import { generateKeyPairSync, sign, verify, encapsulate, decapsulate } from "node:crypto";',
+  'const { privateKey } = generateKeyPairSync("ml-dsa-65"); sign(null, bytes, privateKey);',
+  'const pair = generateKeyPairSync("slh-dsa-sha2-128s"); verify(undefined, bytes, pair.publicKey, signature);',
+  'generateKeyPairSync("ml-kem-768"); crypto.subtle.generateKey({ name: "ML-DSA-65" }, true, ["sign"]); crypto.subtle.sign("ML-DSA-65", key, bytes);',
+  'const { privateKey: classical } = generateKeyPairSync("ed25519"); sign(null, bytes, classical);',
+  "sign(undefined, bytes, importedKey);",
+  'const kem = generateKeyPairSync("ml-kem-768"); encapsulate(kem.publicKey); decapsulate(kem.privateKey, ciphertext);',
+);
+
+test("lets post-quantum key generation and its keys through", async () => {
+  expect(await lintSingleRule(RULE, postQuantum)).toEqual([5, 5, 6]);
+});
+
+test("reads an undefined digest as none", async () => {
+  expect(
+    await lintSingleRule(RULE, postQuantum, {
+      sourcePath: "src/keys.test.ts",
+    }),
+  ).toEqual([]);
+});
+
+const aliases = lines(
+  'const allowed = ["none"]; const options = { algorithms: allowed };',
+  "const disabled = false; const agent = { rejectUnauthorized: disabled };",
+  'const NONE = "none"; const header = { alg: NONE };',
+  'const strict = true; const allowedAlgs = ["EdDSA"]; const safe = { rejectUnauthorized: strict, algorithms: allowedAlgs };',
+);
+
+test("resolves TLS and JOSE options through bindings", async () => {
+  expect(await lintSingleRule(RULE, aliases)).toEqual([1, 2, 3]);
+});
+
+const settings = lines(
+  'import { publicEncrypt, privateDecrypt } from "node:crypto";',
+  'import { CryptoDigestAlgorithm, digest, digestStringAsync } from "expo-crypto";',
+  'const saml = { signatureAlgorithm: "http://www.w3.org/2000/09/xmldsig#rsa-sha1" };',
+  'const cms = { digestAlgorithm: "SHA-256", signatureAlgorithm: runtimeAlgorithm };',
+  'publicEncrypt({ key, oaepHash: "sha1" }, bytes);',
+  "publicEncrypt(key, bytes); privateDecrypt({ key }, bytes);",
+  'publicEncrypt({ key, oaepHash: "sha256" }, bytes);',
+  "digest(CryptoDigestAlgorithm.SHA1, bytes);",
+  'digestStringAsync(CryptoDigestAlgorithm.MD5, "text");',
+  "digest(CryptoDigestAlgorithm.SHA256, bytes);",
+);
+
+test("checks signature-algorithm settings, OAEP hashes and expo-crypto digests", async () => {
+  expect(
+    await lintSingleRule(RULE, settings, {
+      sourcePath: "src/settings.test.ts",
+    }),
+  ).toEqual([3, 5, 6, 6, 8, 9]);
+});

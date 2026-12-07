@@ -336,6 +336,8 @@ const fixtureRuleOverrides = [
     files: [".oxlint-plugins/__fixtures__/no-raw-sha256.fixture.ts"],
     rules: {
       "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
+      // The fixture hashes with MD5, SHA-1 and runtime algorithms on purpose.
+      "crypto-algorithm-policy/crypto-algorithm-policy": "off",
       "no-unused-vars": "off",
       "no-new": "off",
       "prefer-const": "off",
@@ -1671,6 +1673,9 @@ const config = defineConfig({
     "count-gated-completion/count-gated-completion": "error",
     "require-static-timeout-label/require-static-timeout-label": "error",
     "no-raw-sha256/no-raw-sha256": "error",
+    // Weak algorithms everywhere; public-key cryptography only in the owners
+    // registered in scripts/crypto-algorithm-owners.ts.
+    "crypto-algorithm-policy/crypto-algorithm-policy": "error",
     // Every base rule is decided here or in the vendored presets, never by a
     // spread: a spread replaces preset severities without naming the rules,
     // and scripts/check-oxlint-effective-config.ts fails on that.
@@ -2187,6 +2192,7 @@ const config = defineConfig({
     "./.oxlint-plugins/confine-online-ddl.ts",
     "./.oxlint-plugins/raw-hash-from-source-fingerprint.ts",
     "./.oxlint-plugins/no-raw-sha256.ts",
+    "./.oxlint-plugins/crypto-algorithm-policy.ts",
     "./.oxlint-plugins/no-hand-rolled-concurrency.ts",
     "@tanstack/eslint-plugin-query",
     "@tanstack/eslint-plugin-router",
