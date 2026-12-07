@@ -22,6 +22,7 @@
     "scripts/bundle-worker-only-groups.test.ts": ["**"],
     "scripts/bundled-consumers.test.ts": ["**"],
     "scripts/canonical-base.test.sh": ["**"],
+    "scripts/capability-catalog-freshness.test.ts": ["**"],
     "scripts/capability-catalog-readers.test.ts": ["**"],
     "scripts/capability-shard-merge.test.ts": ["**"],
     "scripts/capability-shard-pack.test.ts": ["**"],
