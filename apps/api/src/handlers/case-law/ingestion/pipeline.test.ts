@@ -280,12 +280,14 @@ describe("publisher decision instance persistence", () => {
         },
       };
       const stored = sanitizeResult(input).unwrap();
-      expect(stored.metadata[DECISION_INSTANCE_METADATA_KEY]).toBe(instance);
+      expect(stored.metadata[DECISION_INSTANCE_METADATA_KEY] === instance).toBe(
+        true,
+      );
       expect(storedDecisionInstanceOf(stored.metadata)).toBe(instance);
       expect(stored.instance).toBe(instance);
-      expect(stored.metadata["instance"]).toEqual([
-        "publisher code list entry",
-      ]);
+      expect(JSON.stringify(stored.metadata["instance"])).toBe(
+        JSON.stringify(["publisher code list entry"]),
+      );
       expect(input.metadata[DECISION_INSTANCE_METADATA_KEY]).toBe("untrusted");
       expect(
         sanitizeResult({

@@ -4,6 +4,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import nodePath from "node:path";
 
 import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  storedDecisionInstanceOf,
+} from "@stll/api-contract/decision-instance";
+import {
   US_COURT_NAMES,
   US_COURTS,
   type UsCourt,
@@ -38,11 +43,17 @@ import {
 import { courtTierLabel } from "@/api/lib/case-law/court-tiers";
 import {
   citingCourtWeight,
+  courtNameTierSql,
   courtTierLabelFromMap,
   courtTierSqlFromMap,
+  courtWeightFromMap,
   type CourtWeightMap,
+  createCourtWeightCache,
+  decisionCourtTier,
   decisionCourtWeight,
+  decisionInstanceSql,
   flattenCourtWeightEntries,
+  NO_DECISION_INSTANCE_SQL,
 } from "@/api/lib/case-law/court-weights";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { requireCourtPartitionIdentity } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -65,19 +76,23 @@ const GBR_SEED = migrationPath("20261024190100_case_law_court_weight_seed_gbr");
 const BRA_SEED = migrationPath("20261111150400_case_law_court_weight_seed_bra");
 const USA_SEED = migrationPath("20260927200200_case_law_court_weight_seed_usa");
 const SVK_SEED = migrationPath("20261003122700_case_law_court_weight_seed_svk");
+const CZE_SEED = migrationPath("20261207203100_case_law_court_weight_seed_cze");
 
 type TestDb = ReturnType<typeof drizzle>;
 
 const USA_ROWS = COURT_WEIGHT_SEED.filter((row) => row.country === "USA");
 
-const byKey = (
-  left: { country: string; courtPattern: string },
-  right: { country: string; courtPattern: string },
-): number =>
-  `${left.country}:${left.courtPattern}` <
-  `${right.country}:${right.courtPattern}`
-    ? -1
-    : 1;
+type RegistryKey = {
+  country: string;
+  courtPattern: string;
+  instance: string | null;
+};
+
+const keyOf = ({ country, courtPattern, instance }: RegistryKey): string =>
+  `${country}:${courtPattern}:${instance ?? ""}`;
+
+const byKey = (left: RegistryKey, right: RegistryKey): number =>
+  keyOf(left) < keyOf(right) ? -1 : 1;
 
 const applyMigration = async (db: TestDb, path: string): Promise<void> => {
   const statements = (await Bun.file(path).text())
@@ -92,20 +107,18 @@ const applyMigration = async (db: TestDb, path: string): Promise<void> => {
 /** Every row, keyed and ordered so two reads compare field by field. */
 const readRegistry = async (db: TestDb) =>
   (await db.select().from(caseLawCourtWeights))
-    .map(({ country, courtPattern, id, tier, tierLabel, weight }) => ({
-      country,
-      courtPattern,
-      id,
-      tier,
-      tierLabel,
-      weight,
-    }))
-    .toSorted((left, right) =>
-      `${left.country}:${left.courtPattern}` <
-      `${right.country}:${right.courtPattern}`
-        ? -1
-        : 1,
-    );
+    .map(
+      ({ country, courtPattern, id, instance, tier, tierLabel, weight }) => ({
+        country,
+        courtPattern,
+        id,
+        instance,
+        tier,
+        tierLabel,
+        weight,
+      }),
+    )
+    .toSorted(byKey);
 
 test("the seed migrations apply, reconcile stale rows, and are idempotent", async () => {
   const client = await createTestPglite();
@@ -135,6 +148,7 @@ test("the seed migrations apply, reconcile stale rows, and are idempotent", asyn
   await applyMigration(db, BRA_SEED);
   await applyMigration(db, USA_SEED);
   await applyMigration(db, SVK_SEED);
+  await applyMigration(db, CZE_SEED);
   const first = await db.select().from(caseLawCourtWeights);
   expect(first).toHaveLength(COURT_WEIGHT_SEED.length);
   expect(
@@ -163,9 +177,10 @@ test("the seed migrations apply, reconcile stale rows, and are idempotent", asyn
     rows: readonly (typeof caseLawCourtWeights.$inferSelect)[],
   ) =>
     rows
-      .map(({ country, courtPattern, tier, tierLabel, weight }) => ({
+      .map(({ country, courtPattern, instance, tier, tierLabel, weight }) => ({
         country,
         courtPattern,
+        instance,
         tier,
         tierLabel,
         weight,
@@ -178,6 +193,7 @@ test("the seed migrations apply, reconcile stale rows, and are idempotent", asyn
   await applyMigration(db, BRA_SEED);
   await applyMigration(db, USA_SEED);
   await applyMigration(db, SVK_SEED);
+  await applyMigration(db, CZE_SEED);
   const second = await db.select().from(caseLawCourtWeights);
   expect(logical(second)).toEqual(declared);
   await client.close();
@@ -269,13 +285,16 @@ test.each(["legacy-only", "replacement-preseeded"])(
     expect(
       after
         .filter((row) => row.country === "SVK")
-        .map(({ country, courtPattern, tier, tierLabel, weight }) => ({
-          country,
-          courtPattern,
-          tier,
-          tierLabel,
-          weight,
-        })),
+        .map(
+          ({ country, courtPattern, instance, tier, tierLabel, weight }) => ({
+            country,
+            courtPattern,
+            instance,
+            tier,
+            tierLabel,
+            weight,
+          }),
+        ),
     ).toEqual(
       COURT_WEIGHT_SEED.filter((row) => row.country === "SVK").toSorted(byKey),
     );
@@ -331,9 +350,10 @@ test("the USA seed writes no row of another jurisdiction", async () => {
   expect(
     after
       .filter((row) => row.country === "USA")
-      .map(({ country, courtPattern, tier, tierLabel, weight }) => ({
+      .map(({ country, courtPattern, instance, tier, tierLabel, weight }) => ({
         country,
         courtPattern,
+        instance,
         tier,
         tierLabel,
         weight,
@@ -348,8 +368,14 @@ test("the USA seed writes no row of another jurisdiction", async () => {
 /** The court directory's rank for each accepted court: the oracle below. */
 const directoryRankOf = (court: UsCourt) => US_TIER_RANK[court.tier];
 
-/** Every rank SQL path over `d`, the columns the Postgres paths read. */
-const rankSql = (map: CourtWeightMap) => ({
+/**
+ * Every rank SQL path over `d`, the columns the Postgres paths read. A
+ * relation without the decision's metadata reads no instance.
+ */
+const rankSql = (
+  map: CourtWeightMap,
+  instanceColumn: string = NO_DECISION_INSTANCE_SQL,
+) => ({
   tier: courtTierSqlFromMap({
     countryColumn: "d.country",
     courtColumn: "d.court",
@@ -360,6 +386,7 @@ const rankSql = (map: CourtWeightMap) => ({
     countryColumn: "d.country",
     courtColumn: "d.court",
     courtIdColumn: "d.court_id",
+    instanceColumn,
     entries: flattenCourtWeightEntries(map),
   }),
 });
@@ -432,7 +459,7 @@ test("every accepted United States court ranks by its id alike in every path", a
   );
 
   // One statement ranks every court, as stored.
-  const { tier, weight } = rankSql(map);
+  const { tier, weight } = rankSql(map, decisionInstanceSql("d"));
   const executed = await db.execute<{
     court_id: string;
     tier: number;
@@ -456,10 +483,11 @@ test("every accepted United States court ranks by its id alike in every path", a
       court: court.canonicalName,
       country: "USA",
       courtId: court.id,
+      instance: null,
     };
     const observed = {
       sql: inPostgres.get(court.id),
-      rerank: decisionCourtWeight(map, decision),
+      rerank: decisionCourtTier(map, decision),
       citing: citingCourtWeight(map, decision),
       presented: courtPresentation(map, { ...decision, ecli: null }).courtTier,
       facet: courtTierLabelFromMap(map, court.canonicalName, "USA"),
@@ -467,7 +495,7 @@ test("every accepted United States court ranks by its id alike in every path", a
     };
     const expected = {
       sql: { tier: rank.tier, weight: rank.weight },
-      rerank: { type: "ranked", tier: rank.tier, weight: rank.weight },
+      rerank: { type: "ranked", tier: rank.tier },
       citing: rank.weight,
       presented: courtTierLabel(rank.tier),
       facet: courtTierLabel(rank.tier),
@@ -520,6 +548,142 @@ test("every accepted United States court ranks by its id alike in every path", a
   await client.close();
 }, 60_000);
 
+// The name-ranked twin of the test above. A decision ranked by its court name
+// reads the instance it states from its stored metadata; the Postgres weight
+// and the TypeScript weight read the same row alike, and the tier reads no
+// instance in either (`COURT_TIER_INSTANCE`). Ranked from the registry the
+// seed migrations leave, read back from the table.
+test("a name-ranked decision ranks by the instance it states alike in SQL and TypeScript", async () => {
+  const client = await createTestPglite();
+  const db = drizzle({ client });
+  for (const seed of [
+    FULL_SEED,
+    GBR_SEED,
+    BRA_SEED,
+    USA_SEED,
+    SVK_SEED,
+    CZE_SEED,
+  ]) {
+    await applyMigration(db, seed);
+  }
+  const map = await createCourtWeightCache(
+    async () => await db.select().from(caseLawCourtWeights),
+  ).load();
+
+  const authority = "Úřad pro ochranu hospodářské soutěže";
+  const second = { [DECISION_INSTANCE_METADATA_KEY]: DECISION_INSTANCE.SECOND };
+  const first = { [DECISION_INSTANCE_METADATA_KEY]: DECISION_INSTANCE.FIRST };
+  const cases = [
+    { country: "CZE", court: authority, metadata: second, tier: 1, weight: 3 },
+    { country: "CZE", court: authority, metadata: first, tier: 1, weight: 2 },
+    { country: "CZE", court: authority, metadata: {}, tier: 1, weight: 2 },
+    {
+      country: "CZE",
+      court: authority,
+      metadata: { [DECISION_INSTANCE_METADATA_KEY]: "2" },
+      tier: 1,
+      weight: 2,
+    },
+    // Another jurisdiction's decision reaches the rows across borders.
+    { country: "SVK", court: authority, metadata: second, tier: 1, weight: 3 },
+    // A court's rows hold for any instance, stated or not.
+    {
+      country: "CZE",
+      court: "Nejvyšší soud",
+      metadata: second,
+      tier: 3,
+      weight: 8,
+    },
+    {
+      country: "CZE",
+      court: "Krajský soud v Brně",
+      metadata: {},
+      tier: 2,
+      weight: 4,
+    },
+    {
+      country: "POL",
+      court: "Sąd Najwyższy",
+      metadata: first,
+      tier: 3,
+      weight: 8,
+    },
+    {
+      country: "CZE",
+      court: "Okresní soud v Brně",
+      metadata: second,
+      tier: 1,
+      weight: 1,
+    },
+  ].map((row) => ({ ...row, id: createSafeId<"caseLawDecision">() }));
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values(caseLawSourceRow({ id: sourceId }));
+  await db.insert(caseLawDecisions).values(
+    cases.map(({ country, court, id, metadata }, index) => ({
+      id,
+      sourceId,
+      caseNumber: `name-ranked-${String(index)}`,
+      court,
+      country,
+      language: "cs",
+      decisionDate: "2020-01-01",
+      metadata,
+    })),
+  );
+
+  const instanceColumn = decisionInstanceSql("d");
+  const { tier, weight } = rankSql(map, instanceColumn);
+  const ownTier = sql.raw(
+    courtNameTierSql({
+      countryColumn: "d.country",
+      courtColumn: "d.court",
+      instanceColumn,
+      map,
+    }),
+  );
+  const executed = await db.execute<{
+    id: string;
+    tier: number;
+    weight: number;
+    own_tier: number;
+  }>(
+    sql`SELECT d.id::text AS id, (${tier})::int AS tier, (${weight})::int AS weight,
+               (${ownTier})::int AS own_tier
+          FROM case_law_decisions d
+         WHERE d.source_id = ${sourceId}`,
+  );
+  const inPostgres = new Map(executed.rows.map((row) => [row.id, row]));
+
+  const observed = cases.map(({ country, court, id, metadata }) => {
+    const decision = {
+      court,
+      country,
+      courtId: null,
+      instance: storedDecisionInstanceOf(metadata),
+    };
+    const row = inPostgres.get(id);
+    return {
+      court,
+      country,
+      sql: { tier: row?.tier, weight: row?.weight, ownTier: row?.own_tier },
+      ts: {
+        tier: decisionCourtTier(map, decision).tier,
+        weight: citingCourtWeight(map, decision),
+        ownTier: courtWeightFromMap(map, decision).tier,
+      },
+    };
+  });
+  expect(observed).toEqual(
+    cases.map(({ country, court, tier: caseTier, weight: caseWeight }) => ({
+      court,
+      country,
+      sql: { tier: caseTier, weight: caseWeight, ownTier: caseTier },
+      ts: { tier: caseTier, weight: caseWeight, ownTier: caseTier },
+    })),
+  );
+  await client.close();
+});
+
 // A USA row always stores an accepted id: the table CHECK requires one and the
 // write boundary admits no other. A row that holds none anyway takes the
 // unranked rank in SQL and fails in TypeScript; neither reads its name, even a
@@ -552,7 +716,12 @@ test("a USA row without an accepted court id never ranks by its name", async () 
   try {
     expect(
       malformed.map((courtId) =>
-        decisionCourtWeight(map, { court: scotus, country: "USA", courtId }),
+        decisionCourtWeight(map, {
+          court: scotus,
+          country: "USA",
+          courtId,
+          instance: null,
+        }),
       ),
     ).toEqual(
       malformed.map(() => ({

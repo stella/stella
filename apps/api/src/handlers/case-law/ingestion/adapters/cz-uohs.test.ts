@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   DECISION_INSTANCE,
   DECISION_INSTANCE_METADATA_KEY,
+  storedDecisionInstanceOf,
 } from "@stll/api-contract/decision-instance";
 import {
   ADAPTER_KEYS,
@@ -1753,28 +1754,33 @@ describe("the export as the office serves it", () => {
       );
       expect(
         stored.map((decision) => [
-          decision.caseNumber,
+          String(decision.caseNumber),
           decision.instance,
-          decision.metadata[DECISION_INSTANCE_METADATA_KEY],
+          storedDecisionInstanceOf(decision.metadata),
+          Object.hasOwn(decision.metadata, DECISION_INSTANCE_METADATA_KEY),
         ]),
       ).toEqual([
         [
           czUohsFileNumber(firstInstanceFile),
           DECISION_INSTANCE.SECOND,
           DECISION_INSTANCE.SECOND,
+          true,
         ],
         [
           czUohsFileNumber(secondInstanceFile),
           DECISION_INSTANCE.FIRST,
           DECISION_INSTANCE.FIRST,
+          true,
         ],
-        [czUohsFileNumber(secondInstanceFile), undefined, undefined],
+        [czUohsFileNumber(secondInstanceFile), undefined, null, false],
       ]);
       // The publisher's own entries stay stored as it states them.
-      expect(stored.map((decision) => decision.metadata["instance"])).toEqual([
-        [SECOND],
-        [FIRST],
-        [],
+      expect(
+        stored.map((decision) => JSON.stringify(decision.metadata["instance"])),
+      ).toEqual([
+        JSON.stringify([SECOND]),
+        JSON.stringify([FIRST]),
+        JSON.stringify([]),
       ]);
     });
   });

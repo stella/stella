@@ -20,7 +20,13 @@ export const upsertCourtWeightRows = async (rows: CourtWeightRow[]) =>
     .insert(caseLawCourtWeights)
     .values(rows)
     .onConflictDoUpdate({
-      target: [caseLawCourtWeights.country, caseLawCourtWeights.courtPattern],
+      // The unique index treats a NULL instance as one key, so a row for any
+      // instance conflicts with itself like any other.
+      target: [
+        caseLawCourtWeights.country,
+        caseLawCourtWeights.courtPattern,
+        caseLawCourtWeights.instance,
+      ],
       set: {
         tier: sql`excluded.tier`,
         tierLabel: sql`excluded.tier_label`,

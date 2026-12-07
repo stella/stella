@@ -103,7 +103,8 @@ import type {
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import {
   courtTierSqlFromMap,
-  decisionCourtWeight,
+  decisionCourtTier,
+  decisionInstanceSql,
   flattenCourtWeightEntries,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
@@ -870,6 +871,7 @@ export const caseLawSearchPlan = ({
     countryColumn: "citing_d.country",
     courtColumn: "citing_d.court",
     courtIdColumn: "citing_d.court_id",
+    instanceColumn: decisionInstanceSql("citing_d"),
     entries: flattenCourtWeightEntries(courtWeights),
   });
 
@@ -2815,7 +2817,7 @@ const caseLawUpperScoreOf =
       authorityById: new Map([[id, signals.citationAuthority]]),
       candidates: [{ id, score: lexicalScore }],
       courtTierById: new Map([
-        [id, decisionCourtWeight(courtWeights, signals).tier],
+        [id, decisionCourtTier(courtWeights, signals).tier],
       ]),
       sort: "relevance",
     });
@@ -2867,7 +2869,7 @@ const rehydrateAdmitting = async (
     const courtTierById = new Map<string, number>();
     for (const [id, row] of byId) {
       authorityById.set(id, row.citationAuthority);
-      courtTierById.set(id, decisionCourtWeight(courtWeights, row).tier);
+      courtTierById.set(id, decisionCourtTier(courtWeights, row).tier);
     }
 
     // Candidates absent from eligible published rows are dropped. Every

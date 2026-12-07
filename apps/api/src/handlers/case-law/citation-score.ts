@@ -23,6 +23,7 @@
 
 import type { SQL } from "drizzle-orm";
 
+import type { DecisionInstance } from "@stll/api-contract/decision-instance";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
@@ -32,10 +33,14 @@ import {
 import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
 import {
   citingCourtWeight,
+  courtWeightEntriesReadableBy,
+  courtWeightEntryMatchSql,
   courtWeightFromMap,
   directoryCourtRankSql,
 } from "@/api/lib/case-law/court-weights";
 import type {
+  CourtNameColumns,
+  CourtNameRankInput,
   CourtRankColumns,
   CourtWeightEntry,
   CourtWeightMap,
@@ -50,15 +55,15 @@ const DEFAULT_WEIGHT = 1;
 // -- Court weight lookup -------------------------------------------------
 
 /**
- * The authority weight of a court name under the seeded weights: the given
- * country's entries first, then any country's, else the default. The map is
- * the database's; there is no built-in list to fall back to.
+ * The authority weight of a court name at a decision instance under the
+ * seeded weights: the given country's entries first, then any country's,
+ * else the default. The map is the database's; there is no built-in list to
+ * fall back to.
  */
 export const courtWeight = (
-  court: string,
+  rankInput: CourtNameRankInput,
   weightMap: CourtWeightMap,
-  country?: string,
-): number => courtWeightFromMap(weightMap, court, country).weight;
+): number => courtWeightFromMap(weightMap, rankInput).weight;
 
 // -- Recency decay -------------------------------------------------------
 
@@ -103,6 +108,8 @@ export type CitationInput = {
   citingCountry: string;
   /** The citing decision's directory court id, where its country stores one. */
   citingCourtId: string | null;
+  /** The instance the citing decision states (`storedDecisionInstanceOf`). */
+  citingInstance: DecisionInstance | null;
   citingDate: Date | string | null;
   /** Null while the citation has not been classified. */
   polarity?: Polarity | null;
@@ -133,6 +140,7 @@ export const weightedCitationSum = (
         court: c.citingCourt,
         country: c.citingCountry,
         courtId: c.citingCourtId,
+        instance: c.citingInstance,
       }) *
       recencyFactor(c.citingDate, now);
   }
@@ -185,23 +193,30 @@ export const courtWeightSql = ({
   directoryCourtRankSql({
     columns,
     field: "weight",
-    byName: courtNameWeightSql(columns.courtColumn, entries),
+    byName: courtNameWeightSql(
+      {
+        courtColumn: columns.courtColumn,
+        instanceColumn: columns.instanceColumn,
+      },
+      entries,
+    ),
   });
 
 /**
- * The SQL CASE expression for court weights by name, rendered from the seeded
- * entries (highest tier first, so the first matching branch is the rank).
- * No entries renders the default weight alone: an unseeded registry weighs
- * every court the same rather than failing the statement.
+ * The SQL CASE expression for court weights by name at the decision's
+ * instance, rendered from the seeded entries (highest tier first, so the first
+ * matching branch is the rank). No entries renders the default weight alone:
+ * an unseeded registry weighs every court the same rather than failing the
+ * statement.
  */
 export const courtNameWeightSql = (
-  courtColumn: string,
+  columns: CourtNameColumns,
   entries: readonly CourtWeightEntry[],
 ): string =>
   sqlCaseExpression({
-    branches: entries.map((e) => {
-      const src = e.pattern.source.replace(/'/gu, "''");
-      return `WHEN ${courtColumn} ~* '${src}' THEN ${e.weight}`;
-    }),
+    branches: courtWeightEntriesReadableBy(entries, columns).map(
+      (entry) =>
+        `WHEN ${courtWeightEntryMatchSql(entry, columns)} THEN ${entry.weight}`,
+    ),
     fallback: DEFAULT_WEIGHT,
   });
