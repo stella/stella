@@ -28,10 +28,12 @@ const USER_SCHEMA = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
 /**
  * Columns that hold what a run measured rather than what a migration decided,
  * by `schema.table`. The adaptive backfill controller stores the batch
- * durations it observed, so two databases migrated by the same code differ
- * there by timing alone; which backfills ran and how far (`name`, `cursor`)
- * stay compared. Names come from the schema, so a rename cannot leave a stale
- * entry that hides nothing.
+ * durations it observed in `batch`, so two databases migrated by the same code
+ * differ there by timing alone. The column also carries the reindex repairs'
+ * workset and status; a successful migrate always ends them complete, and the
+ * indexes themselves are compared with the catalog. Which backfills ran and how
+ * far (`name`, `cursor`) stay compared. Names come from the schema, so a rename
+ * cannot leave a stale entry that hides nothing.
  */
 export const MEASURED_RUNTIME_COLUMNS: ReadonlyMap<string, readonly string[]> =
   new Map([
@@ -47,10 +49,10 @@ export const MEASURED_RUNTIME_COLUMNS: ReadonlyMap<string, readonly string[]> =
  */
 export const digestColumnNames = (
   columns: readonly { name: string; default: string | null }[],
-  table?: string,
+  /** `schema.table`, so the table's measured runtime columns are left out. */
+  table: string,
 ): string[] => {
-  const measured =
-    table === undefined ? [] : (MEASURED_RUNTIME_COLUMNS.get(table) ?? []);
+  const measured = MEASURED_RUNTIME_COLUMNS.get(table) ?? [];
   return columns
     .filter(({ default: expression }) =>
       expression === null ? true : !VOLATILE_DEFAULT.test(expression),

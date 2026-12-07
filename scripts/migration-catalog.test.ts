@@ -144,13 +144,16 @@ describe("migration catalog", () => {
 
   test("volatile-default columns are excluded from data digests", () => {
     expect(
-      digestColumnNames([
-        { name: "id", default: "gen_random_uuid()" },
-        { name: "created_at", default: "now()" },
-        { name: "sequence", default: "nextval('items_id_seq'::regclass)" },
-        { name: "status", default: "'new'::text" },
-        { name: "value", default: null },
-      ]),
+      digestColumnNames(
+        [
+          { name: "id", default: "gen_random_uuid()" },
+          { name: "created_at", default: "now()" },
+          { name: "sequence", default: "nextval('items_id_seq'::regclass)" },
+          { name: "status", default: "'new'::text" },
+          { name: "value", default: null },
+        ],
+        "public.items",
+      ),
     ).toEqual(["status", "value"]);
   });
 
