@@ -152,6 +152,10 @@ import {
   runCitationGraphTransaction,
   tryCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  CITATION_ARRIVAL_SETTLE_CAP,
+  type ReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
@@ -1435,26 +1439,6 @@ export const classifyCitationsBeforeWrite = async (
   return resolutions;
 };
 
-/**
- * How many reopened citations one decision write settles itself.
- *
- * A reopened citation is one indexed candidate lookup to answer, and the write
- * that reopened it already holds the graph. So the write answers them, and a
- * citation is linked when the decision it names is stored rather than when the
- * standing walk next comes round. The bound keeps one write's cost independent
- * of how often its decision is cited: the rows past it stay pending, which is
- * what the walk is for.
- */
-export const CITATION_ARRIVAL_SETTLE_CAP = 200;
-
-/** What a reopen put back in the queue. */
-export type ReopenedCitations = {
-  /** Every row reopened. */
-  reopened: number;
-  /** At most the arrival cap of them, for the write to settle itself. */
-  citationIds: readonly SafeId<"caseLawCitation">[];
-};
-
 const NOTHING_REOPENED: ReopenedCitations = {
   reopened: 0,
   citationIds: [],
@@ -2078,39 +2062,6 @@ export const reopenCitationsForKeys = async (
     ${reopenedSelectSql(
       sql`SELECT id FROM revived UNION ALL SELECT id FROM contested`,
     )}
-  `);
-  return reopenedOf(result);
-};
-
-/**
- * Re-queue every edge drawn to a decision whose identity just changed.
- *
- * The complement of `reopenCitationsForDecisionKey`, which excludes the
- * arriving decision's own links. A refresh rewriting the case number, the
- * jurisdiction or the date changes what this decision is, and each is a
- * filter in the candidate join, so these edges must be re-decided. The link
- * stays until the resolver answers: clearing it empties the decision's
- * incoming citations for as long as the queue takes, and most rows resolve
- * to the same decision.
- *
- * Bounded by the cited-decision index, so the cost is this decision's incoming
- * citations rather than the table.
- */
-export const reopenCitationsResolvedTo = async (
-  tx: CitationGraphTransaction,
-  decisionId: SafeId<"caseLawDecision">,
-): Promise<ReopenedCitations> => {
-  // audit: skip — derived citation graph, not a user action
-  const result: unknown = await tx.execute(sql`
-    WITH retracted AS (
-      UPDATE ${caseLawCitations}
-         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}::text,
-             resolution_rule_id = NULL
-       WHERE cited_decision_id = ${decisionId}::uuid
-         AND resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-      RETURNING id
-    )
-    ${reopenedSelectSql(sql`SELECT id FROM retracted`)}
   `);
   return reopenedOf(result);
 };
