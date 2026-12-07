@@ -234,12 +234,13 @@ const MatterCheckboxItem = ({
         <TruncatedText className="flex-1 text-sm" dir="auto">
           {matter.name}
         </TruncatedText>
-        {/* The row's own shortcut, on the highlighted row, so the keyboard
-            way to the new tab is in sight; the item announces it as its key
-            shortcut. The space after it is the link's. */}
+        {/* The row's own shortcut, drawn on the highlighted row only, so the
+            keyboard way to the new tab is in sight without taking width from
+            every name; the item announces it as its key shortcut. The space
+            after it is the link's. */}
         <MenuShortcut
           aria-hidden
-          className="opacity-0 transition-opacity group-has-data-highlighted/matter-row:opacity-100"
+          className="hidden group-has-data-highlighted/matter-row:inline"
           keys={["mod", "enter"]}
         />
         <span aria-hidden className="size-6 shrink-0" />
@@ -254,6 +255,11 @@ const MatterCheckboxItem = ({
         through the menu. */}
     <Link
       aria-hidden
+      // A press opens the link without focusing it: it is hidden from
+      // assistive tech, so focus never lands on it.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
       className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
       params={{ workspaceId: matter.id }}
       rel="noreferrer"

@@ -170,8 +170,15 @@ test("a matter is one menu item that toggles it, or opens it in a new tab with t
     expect(item.getAttribute("aria-keyshortcuts")).toBe(
       "Control+Enter Meta+Enter",
     );
-    // The shortcut is in sight on the row, not only announced.
-    expect(item.querySelector('[data-slot="menu-shortcut"]')).not.toBeNull();
+    // The shortcut is in sight on the highlighted row, not only announced,
+    // and takes no width from the other rows' names.
+    const shortcut = item.querySelector('[data-slot="menu-shortcut"]');
+    expect(shortcut?.classList.contains("hidden")).toBe(true);
+    expect(
+      shortcut?.classList.contains(
+        "group-has-data-highlighted/matter-row:inline",
+      ),
+    ).toBe(true);
 
     fireEvent.click(item, { ctrlKey: true });
     fireEvent.click(item, { metaKey: true });
@@ -201,4 +208,7 @@ test("a matter's link sits beside its item, a real link that is no arrow-key sto
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("tabindex")).toBe("-1");
   expect(link.getAttribute("aria-hidden")).toBe("true");
+  // A press on it never moves focus onto an element hidden from assistive
+  // tech.
+  expect(fireEvent.mouseDown(link)).toBe(false);
 });
