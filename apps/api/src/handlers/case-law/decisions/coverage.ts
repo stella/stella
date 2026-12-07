@@ -18,7 +18,6 @@ import {
   ADAPTER_KEYS,
   CASE_LAW_SOURCE_ROWS_BOUND,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { compareCodeUnit } from "@stll/collation";
 import { classifyFailure } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -28,11 +27,9 @@ import {
   readCaseLawArrivalsQuery,
 } from "@/api/handlers/case-law/decisions/coverage-arrivals";
 import {
-  CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryCompleteness,
   caseLawCountryCompleteness,
   caseLawCountryFreshness,
-  type CaseLawCountryHealth,
   type CaseLawIngestionRun,
   caseLawIngestionRun,
   caseLawPublishedTotalReadOf,
@@ -55,7 +52,10 @@ import {
   sourceFailureRunsOf,
 } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
-import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
+import {
+  caseLawSourceHealthSchema,
+  coverageSnapshotSchema,
+} from "@/api/handlers/case-law/public-response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -83,6 +83,7 @@ import {
   type CaseLawCoveragePart,
   orderedCoverageParts,
 } from "@/api/lib/case-law/coverage-parts";
+import type { CaseLawCountryHealth } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   type PopulationCountsFreshness,
   populationCountsFreshness,
@@ -1123,43 +1124,41 @@ const withCurrentCensusYearBasis = (
   };
 };
 
+const storedHeadlineSourcesSchema = v.array(
+  v.object({
+    health: caseLawSourceHealthSchema,
+    publishedDecisions: v.number(),
+  }),
+);
+
+/**
+ * The headline of a country stored before it carried one, stated by the owner
+ * that states it when a summary is built, as of the moment that summary was
+ * generated. Sources it cannot read give no headline, so the stored schema
+ * refuses the summary rather than serve a guess.
+ */
+const storedCountryHeadline = (
+  sources: unknown,
+  generatedAt: unknown,
+): Partial<
+  Pick<CaseLawCoverageCountryBase, "latestSourceSyncAt" | "sourcesBehind">
+> => {
+  const parsed = v.safeParse(storedHeadlineSourcesSchema, sources);
+  const at = typeof generatedAt === "string" ? new Date(generatedAt) : null;
+  if (!parsed.success || at === null || Number.isNaN(at.getTime())) {
+    return {};
+  }
+  const { latestSourceSyncAt, sourcesBehind } = caseLawCountryFreshness(
+    parsed.output,
+    at,
+  );
+  return { latestSourceSyncAt, sourcesBehind };
+};
+
 /**
  * Preserve other coverage in a stored snapshot while retiring any old
  * decision-year claims for the publication-month pilot.
  */
-/**
- * The headline of a country stored before it carried one, from its stored
- * sources: the same sources expected to update (a live edition, not switched
- * off) that `caseLawCountryFreshness` reads when the summary is built.
- */
-const storedCountryHeadline = (
-  sources: unknown,
-): Pick<CaseLawCoverageCountryBase, "latestSourceSyncAt" | "sourcesBehind"> => {
-  const expected = (isUnknownArray(sources) ? sources : []).filter(
-    (source) =>
-      isRecord(source) &&
-      isRecord(source["edition"]) &&
-      source["edition"]["type"] === "live" &&
-      isRecord(source["health"]) &&
-      source["health"]["state"] !== CASE_LAW_COVERAGE_HEALTH.DISABLED,
-  );
-  const syncs = expected.flatMap((source) =>
-    isRecord(source) && typeof source["lastSyncAt"] === "string"
-      ? [source["lastSyncAt"]]
-      : [],
-  );
-  return {
-    // ISO 8601 UTC instants compare correctly as strings.
-    latestSourceSyncAt: syncs.toSorted(compareCodeUnit).at(-1) ?? null,
-    sourcesBehind: expected.filter(
-      (source) =>
-        isRecord(source) &&
-        isRecord(source["health"]) &&
-        source["health"]["state"] !== CASE_LAW_COVERAGE_HEALTH.CURRENT,
-    ).length,
-  };
-};
-
 const withCurrentCoverageBasis = (summary: unknown): unknown => {
   if (!isRecord(summary) || !isRecord(summary["answer"])) {
     return summary;
@@ -1168,6 +1167,7 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
   if (!isUnknownArray(countries)) {
     return summary;
   }
+  const generatedAt = summary["answer"]["generatedAt"];
   return {
     ...summary,
     answer: {
@@ -1236,7 +1236,7 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
         }
         return {
           ...(country["latestSourceSyncAt"] === undefined
-            ? storedCountryHeadline(updatedSources)
+            ? storedCountryHeadline(updatedSources, generatedAt)
             : {}),
           ...country,
           censusVerdict: retiredYearCoverage
@@ -1289,17 +1289,24 @@ export const readCaseLawCoverageSummaryQuery = definePublicLawSharedQuery(
     if (!isRecord(row) || row["summary"] === null) {
       return COVERAGE_UNAVAILABLE;
     }
-    const parsed = v.safeParse(
-      storedCoverageSchema,
-      withCurrentCoverageBasis(row["summary"]),
-    );
-    if (!parsed.success) {
-      logger.warn("case_law.coverage.summary_invalid");
-      return COVERAGE_UNAVAILABLE;
-    }
-    return parsed.output;
+    return readStoredCaseLawCoverage(row["summary"]);
   },
 );
+
+/** A stored summary as this release serves it, or unavailable. */
+export const readStoredCaseLawCoverage = (
+  summary: unknown,
+): StoredCaseLawCoverage => {
+  const parsed = v.safeParse(
+    storedCoverageSchema,
+    withCurrentCoverageBasis(summary),
+  );
+  if (!parsed.success) {
+    logger.warn("case_law.coverage.summary_invalid");
+    return COVERAGE_UNAVAILABLE;
+  }
+  return parsed.output;
+};
 
 /**
  * Cold replicas read the same stored answer; requests never rebuild the

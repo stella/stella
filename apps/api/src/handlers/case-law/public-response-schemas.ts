@@ -30,10 +30,7 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { CitationWithPassage } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readCaseLawCoverageHandler } from "@/api/handlers/case-law/decisions/coverage";
-import {
-  CASE_LAW_COVERAGE_HEALTH,
-  CASE_LAW_TOTAL_REPORTER,
-} from "@/api/handlers/case-law/decisions/coverage-health";
+import { CASE_LAW_TOTAL_REPORTER } from "@/api/handlers/case-law/decisions/coverage-health";
 import { CASE_LAW_COVERAGE_YEARS_PER_SOURCE_BOUND } from "@/api/handlers/case-law/decisions/coverage-years";
 import type { listDecisionFacetsHandler } from "@/api/handlers/case-law/decisions/facets";
 import type {
@@ -60,7 +57,11 @@ import {
 } from "@/api/lib/case-law/completeness-census-contract";
 import { CASE_LAW_COVERAGE_FRESHNESS } from "@/api/lib/case-law/coverage-freshness";
 import { CASE_LAW_COVERAGE_PARTS } from "@/api/lib/case-law/coverage-parts";
-import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
+import {
+  CASE_LAW_COMPLETENESS_REASON,
+  CASE_LAW_COUNTRY_HEALTHS,
+  CASE_LAW_COVERAGE_HEALTH,
+} from "@/api/lib/case-law/coverage-verdict-contract";
 import { decisionHeadnotePreviewSchema } from "@/api/lib/case-law/decision-headnote-schema";
 import {
   populationCountsFreshnessSchema,
@@ -232,15 +233,8 @@ const courts = v.pipe(
 );
 const instant = boundedString(128);
 /** A country's headline never reads failing, parked or not run. */
-const countryHealth = v.picklist([
-  CASE_LAW_COVERAGE_HEALTH.CURRENT,
-  CASE_LAW_COVERAGE_HEALTH.DELAYED,
-  CASE_LAW_COVERAGE_HEALTH.STALLED,
-  CASE_LAW_COVERAGE_HEALTH.DISABLED,
-  CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
-  CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
-]);
-const sourceHealth = v.variant("state", [
+const countryHealth = v.picklist(CASE_LAW_COUNTRY_HEALTHS);
+export const caseLawSourceHealthSchema = v.variant("state", [
   v.object({
     state: v.picklist([
       CASE_LAW_COVERAGE_HEALTH.CURRENT,
@@ -289,7 +283,7 @@ export const corpusStatusResponseSchema = v.object({
         adapterKey: boundedString(512),
         name: boundedString(2048),
         publicHomeUrl: boundedString(8192),
-        health: sourceHealth,
+        health: caseLawSourceHealthSchema,
         lastSyncAt: date,
       }),
     ),
@@ -549,7 +543,7 @@ const countryCoverage = {
         adapterKey: boundedString(512),
         name: boundedString(2048),
         publicHomeUrl: boundedString(8192),
-        health: sourceHealth,
+        health: caseLawSourceHealthSchema,
         edition: v.variant("type", [
           v.object({ type: v.literal("live") }),
           v.object({

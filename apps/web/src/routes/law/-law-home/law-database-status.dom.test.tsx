@@ -243,6 +243,28 @@ describe("the case-law freshness badge", () => {
     expect(trigger().textContent).toBe(text);
   });
 
+  test("a country whose only source never synced is behind with no update time", () => {
+    mount({
+      ...PAUSED,
+      health: "stalled",
+      latestSourceSyncAt: null,
+      sourcesBehind: 1,
+      sources: [
+        {
+          adapterKey: "cz-ns-sbirka",
+          name: "Nejvyšší soud",
+          publicHomeUrl: "https://sbirka.nsoud.cz",
+          health: { state: "not-run", lastAttemptAt: null, lastSyncAt: null },
+          lastSyncAt: null,
+        },
+      ],
+    });
+
+    expect(trigger().getAttribute("aria-label")).toBe(
+      "Case law update time unknown. Not updating",
+    );
+  });
+
   test("the details name only the sources behind, oldest first, and tell same-named ones apart", async () => {
     mount(PAUSED);
     await act(async () => {

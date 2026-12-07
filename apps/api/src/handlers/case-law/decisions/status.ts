@@ -22,9 +22,7 @@ import {
   latestCoverageAttemptAt,
 } from "@/api/handlers/case-law/decisions/coverage";
 import {
-  CASE_LAW_COVERAGE_HEALTH,
   caseLawCountryFreshness,
-  type CaseLawCountryHealth,
   type CaseLawIngestionRun,
   caseLawIngestionRun,
   type CaseLawSourceHealth,
@@ -38,6 +36,10 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import {
+  CASE_LAW_COVERAGE_HEALTH,
+  type CaseLawCountryHealth,
+} from "@/api/lib/case-law/coverage-verdict-contract";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import {
   isCaseLawPopulationBuilding,

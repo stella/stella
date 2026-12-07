@@ -342,6 +342,37 @@ describe("the coverage page states what it counts", () => {
     );
   });
 
+  test("the country line states the API's headline, its newest sync first", () => {
+    // The API's count disagrees with the rows on purpose: the line must not
+    // recount them.
+    setSystemTime(new Date(COVERAGE.generatedAt));
+    try {
+      const markup = render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                health: "delayed",
+                sourcesBehind: 2,
+                sources: [NEARLY_COMPLETE],
+              },
+            ],
+          }}
+        />,
+      );
+      expect(markup).toContain("2 sources need attention");
+      expect(markup).not.toContain("All sources up to date");
+      expect(markup.indexOf("Synced ")).toBeGreaterThan(-1);
+      expect(markup.indexOf("Synced ")).toBeLessThan(
+        markup.indexOf("2 sources need attention"),
+      );
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test("a switched-off source is listed with its state, never as an exception in the country line", () => {
     const markup = render(
       <CaseLawCoveragePage

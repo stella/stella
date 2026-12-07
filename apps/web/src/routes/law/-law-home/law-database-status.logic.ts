@@ -46,15 +46,11 @@ export const caseLawFreshnessHeadline = ({
     case "current":
     case "delayed":
     case "stalled":
-      return {
-        type: "synced",
-        latestSourceSyncAt:
-          latestSourceSyncAt ??
-          panic("The API states a sync time for every synced country", {
-            health,
-          }),
-        sourcesBehind,
-      };
+      // A country whose sources expected to update never synced is behind
+      // with no instant to state.
+      return latestSourceSyncAt === null
+        ? { type: "unsynced", key: UNSYNCED_FRESHNESS_KEYS.unknown }
+        : { type: "synced", latestSourceSyncAt, sourcesBehind };
     case "disabled":
     case "snapshot":
     case "unknown":

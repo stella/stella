@@ -30,8 +30,10 @@ const publisherCensus = {
 } satisfies PublisherCensus;
 const base = {
   censusVerdict: "unmeasured",
-  health: "current",
-  latestSourceSyncAt: storedAsOf,
+  // As `caseLawCountryFreshness` states a country whose one source is a
+  // fixed snapshot: nothing is expected to update.
+  health: "snapshot",
+  latestSourceSyncAt: null,
   sourcesBehind: 0,
   stored: { decisions: 150, asOf: storedAsOf },
   addedLastWeek: 5,
@@ -160,8 +162,8 @@ const expectedSources = [
 ] as const;
 
 const expectedHeadline = {
-  health: "current",
-  latestSourceSyncAt: storedAsOf,
+  health: "snapshot",
+  latestSourceSyncAt: null,
   sourcesBehind: 0,
 } as const;
 

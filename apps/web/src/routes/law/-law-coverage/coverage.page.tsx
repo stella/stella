@@ -594,21 +594,23 @@ const CountryFreshness = ({
   if (country.sourcesBehind === 0 && country.health !== "current") {
     return null;
   }
+  // The country's newest sync leads, as in the header badge, so it never
+  // reads as the time of the sources the count names after it.
   return (
     <span className="text-muted-foreground basis-full text-sm sm:ms-auto sm:basis-auto">
+      {country.latestSourceSyncAt !== null && (
+        <>
+          {t("caseLaw.coverage.syncedAt", {
+            time: relativeTime(country.latestSourceSyncAt),
+          })}
+          {" · "}
+        </>
+      )}
       {country.sourcesBehind === 0
         ? t("caseLaw.coverage.allCurrent")
         : t("caseLaw.coverage.sourceExceptions", {
             count: country.sourcesBehind,
           })}
-      {country.latestSourceSyncAt !== null && (
-        <>
-          {" · "}
-          {t("caseLaw.coverage.syncedAt", {
-            time: relativeTime(country.latestSourceSyncAt),
-          })}
-        </>
-      )}
     </span>
   );
 };
