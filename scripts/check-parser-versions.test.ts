@@ -1551,6 +1551,32 @@ test("a version an imported module stamps on its own records is checked like an 
     unchangedClaims: [],
     unprovableClaims: [record],
   });
+
+  // A source reaching only the marked helper does not carry the stream, so
+  // it cannot prove it once the stream's own consumer was bumped.
+  const readsHelper = (tree: Map<string, string>) =>
+    new Map(tree).set(
+      collections,
+      `import { helper } from "../parsers/shared-helper";\nexport const viaHelper = () => helper();\n${tree.get(collections) ?? ""}`,
+    );
+  expect(
+    readParserVersionCheck({
+      base: readsHelper(base),
+      head: readsHelper(
+        withCollections(
+          fixture({
+            versions: { A: 2 },
+            markerSource: "// parser-output-unchanged: helper refactor only\n",
+            helperSource: "export const helper = () => 'changed';\n",
+          }),
+        ),
+      ),
+    }),
+  ).toEqual({
+    errors: [],
+    unchangedClaims: ["test-b"],
+    unprovableClaims: [record],
+  });
   expect(
     changed(
       base,

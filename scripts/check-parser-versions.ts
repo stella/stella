@@ -1438,6 +1438,8 @@ type OwnerComparison = {
   previous: SourceOwner;
   current: SourceOwner;
   scope: "source" | "record";
+  /** A record stream's declaring file, which a source carrying it reaches. */
+  declaration?: string;
 };
 
 type ParserVersionCheck = {
@@ -1499,13 +1501,8 @@ export const readParserVersionCheck = ({
   const headPatches = headTree.dependencyPatches();
   errors.push(...basePatches.errors, ...headPatches.errors);
 
-  const compare = ({
-    key,
-    label,
-    previous,
-    current,
-    scope,
-  }: OwnerComparison): void => {
+  const compare = (comparison: OwnerComparison): void => {
+    const { key, label, previous, current, scope } = comparison;
     if (current.version < previous.version) {
       errors.push(
         `${label}: parser version ${current.version} must not be lower than base ${previous.version}`,
@@ -1575,8 +1572,7 @@ export const readParserVersionCheck = ({
             : [];
         });
     });
-    // Every marker that waives a change is a claim the fixture diff proves.
-    const claim = (marked: string) => claims.add({ scope, key, label, marked });
+    const claim = (marked: string) => claims.add({ ...comparison, marked });
     const unexempted = changed.filter((file) => {
       if (scope === "source" && sharedRules.accountsFor(key, file)) {
         return false;
@@ -1655,6 +1651,7 @@ export const readParserVersionCheck = ({
         previous,
         current,
         scope: "record",
+        declaration: current.file,
       });
     }
   }
@@ -1668,29 +1665,37 @@ export const readParserVersionCheck = ({
   return { errors, ...claims.read(before.owners, after.owners) };
 };
 
-type UnchangedClaim = {
-  scope: OwnerComparison["scope"];
-  key: string;
-  label: string;
+type UnchangedClaim = Pick<
+  OwnerComparison,
+  "scope" | "key" | "label" | "declaration"
+> & {
   /** The file whose marker waived the change. */
   marked: string;
 };
 
 type OwnerVersions = ReadonlyMap<string, SourceOwner>;
 
-/** The changes markers waived, and the sources that must prove them. */
+/**
+ * Every change a marker waived is a claim the fixture diff proves; this keeps
+ * them and names the sources that must prove them.
+ */
 const unchangedClaimLedger = () => {
   const markedFiles = new Set<string>();
   const claimedSources = new Set<string>();
+  // Per record stream: its declaring file and each file whose marker waived
+  // one of its changes.
   const recordClaims = new Map<string, string[]>();
   return {
-    add: ({ scope, key, label, marked }: UnchangedClaim): void => {
+    add: ({ scope, key, label, marked, declaration }: UnchangedClaim): void => {
       markedFiles.add(marked);
       if (scope === "source") {
         claimedSources.add(key);
-      } else {
-        recordClaims.set(label, [...(recordClaims.get(label) ?? []), marked]);
+        return;
       }
+      recordClaims.set(label, [
+        ...(recordClaims.get(label) ?? [declaration ?? marked]),
+        marked,
+      ]);
     },
     read: (before: OwnerVersions, after: OwnerVersions) => {
       // A marker on a file speaks for every source reaching it that kept its
@@ -1709,13 +1714,14 @@ const unchangedClaimLedger = () => {
             .map(([key]) => key),
         ]),
       ].toSorted();
-      // A record stream is proven through the sources whose output carries
-      // it; with none that kept its version, nothing can prove its marker.
+      // A record stream is proven through a source whose output carries it:
+      // one that kept its version and reaches the stream's declaration and
+      // every marked file. With none, nothing can prove the marker.
       const unprovableClaims = [...recordClaims]
         .filter(
           ([, files]) =>
             !provers.some(([, owner]) =>
-              files.some((file) => owner.parsers.has(file)),
+              files.every((file) => owner.parsers.has(file)),
             ),
         )
         .map(([label]) => label)
