@@ -70,6 +70,7 @@ import {
   PARSED_INPUT_STATE,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import {
   caseLawCanonicalPayload,
@@ -93,6 +94,7 @@ import {
   readPreservedPayload,
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   describeDecisionRow,
   identifiersRewritten,
@@ -115,6 +117,7 @@ import {
   REPLAY_ROW_OUTCOME,
   type ReplayRowOutcome,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { olderSharedTextRule } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
@@ -306,6 +309,14 @@ export const CASE_LAW_REPLAY_SCOPE = {
 export type CaseLawReplayScope =
   | (typeof CASE_LAW_REPLAY_SCOPE)[keyof typeof CASE_LAW_REPLAY_SCOPE]
   | { type: "decision"; decisionId: SafeId<"caseLawDecision"> }
+  /** The decisions an operator names (`--decision`), each of this source. */
+  | {
+      type: "decisions";
+      decisionIds: readonly [
+        SafeId<"caseLawDecision">,
+        ...SafeId<"caseLawDecision">[],
+      ];
+    }
   | { type: "court"; court: string }
   | { type: "celex"; celex: string }
   /**
@@ -320,6 +331,8 @@ const replayScopePredicate = (scope: CaseLawReplayScope): SQL | undefined => {
       return undefined;
     case "decision":
       return eq(caseLawDecisions.id, scope.decisionId);
+    case "decisions":
+      return inArray(caseLawDecisions.id, [...scope.decisionIds]);
     case "court":
       return eq(caseLawDecisions.court, scope.court);
     case "celex":
@@ -1097,6 +1110,9 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
  *   for the decision;
  * - `review-rows`: the decision's review rows, the review extraction
  *   version stamped on the decision, and the reconciliation's audit records;
+ *   a row whose citations or reviews an older derivation stored reads
+ *   `rederived` (`would-rederive` in a dry run), not
+ *   `unchanged`, since its write derives them again;
  * - `citation-graph-rows`: the citation rows drawn from the document and
  *   those pointing at it, their resolution, and the arrival work they
  *   queue, when its content hash already matches; only which references
@@ -1304,9 +1320,12 @@ export const replayRowResult = (
   targetParserVersion: number,
 ): ReplayRowResult | null => {
   const base = { decisionId: report.id, targetParserVersion };
+  // A row whose citations or reviews were derived again changed too.
   switch (report.outcome) {
     case REPLAY_ROW_OUTCOME.APPLIED:
     case REPLAY_ROW_OUTCOME.WOULD_APPLY:
+    case REPLAY_ROW_OUTCOME.REDERIVED:
+    case REPLAY_ROW_OUTCOME.WOULD_REDERIVE:
       return { ...base, outcome: "changed" };
     case REPLAY_ROW_OUTCOME.UNCHANGED:
       return { ...base, outcome: "unchanged" };
@@ -1363,6 +1382,124 @@ export type ReplayRunReport = {
   citations: ReplayCitationTotals;
   /** A dry run's provision references the writes would re-extract. */
   lawLinks: ReplayLawLinkTotals;
+  /**
+   * The named decisions (`decisions` scope) the run did not visit, each
+   * with why, so a decision an operator asked for is never skipped unsaid.
+   */
+  unvisitedNamed?: readonly UnvisitedNamedDecision[];
+};
+
+/** Why a decision the operator named was not visited. */
+export const UNVISITED_NAMED_REASON = {
+  /** No row of this id in the replayed source. */
+  NOT_IN_SOURCE: "not-in-source",
+  /** The row holds no stored raw: only a re-fetch can re-parse it. */
+  NO_STORED_RAW: "no-stored-raw",
+  /** The row's document was taken down; a replay never restores it. */
+  REDACTED: "redacted",
+  /**
+   * Replayable, but the run did not get to it: it stopped, its bound ran
+   * out, or its `after` lay past the row.
+   */
+  NOT_REACHED: "not-reached",
+  /** The row could not be read back to say why (the database failed). */
+  UNCHECKED: "unchecked",
+} as const;
+
+type UnvisitedNamedReason =
+  (typeof UNVISITED_NAMED_REASON)[keyof typeof UNVISITED_NAMED_REASON];
+
+export type UnvisitedNamedDecision = {
+  id: SafeId<"caseLawDecision">;
+  reason: UnvisitedNamedReason;
+};
+
+/**
+ * The named decisions a run did not visit, with the reason for each; a run
+ * that named none reports nothing.
+ */
+const unvisitedNamedPart = async ({
+  scopedDb,
+  sourceId,
+  scope,
+  visitedIds,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  scope: CaseLawReplayScope;
+  visitedIds: ReadonlySet<string>;
+}): Promise<Pick<ReplayRunReport, "unvisitedNamed">> => {
+  if (scope.type !== "decisions") {
+    return {};
+  }
+  return {
+    unvisitedNamed: await unvisitedNamedDecisions({
+      scopedDb,
+      sourceId,
+      unvisited: scope.decisionIds.filter((id) => !visitedIds.has(id)),
+    }),
+  };
+};
+
+const unvisitedNamedDecisions = async ({
+  scopedDb,
+  sourceId,
+  unvisited,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  unvisited: readonly SafeId<"caseLawDecision">[];
+}): Promise<readonly UnvisitedNamedDecision[]> => {
+  if (unvisited.length === 0) {
+    return [];
+  }
+  // Read after the walk, which may have stopped on a database failure: one
+  // here must not cost the report its halt reason and resume point.
+  const rows = await Result.tryPromise(
+    async () =>
+      await scopedDb((tx) =>
+        tx
+          .select({
+            id: caseLawDecisions.id,
+            sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+            redactedAt: caseLawDecisions.redactedAt,
+          })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              eq(caseLawDecisions.sourceId, sourceId),
+              inArray(caseLawDecisions.id, [...unvisited]),
+            ),
+          ),
+      ),
+  );
+  if (Result.isError(rows)) {
+    return unvisited.map((id) => ({
+      id,
+      reason: UNVISITED_NAMED_REASON.UNCHECKED,
+    }));
+  }
+  const held = new Map(rows.value.map((row) => [row.id, row]));
+  return unvisited.map((id) => ({
+    id,
+    reason: unvisitedNamedReason(held.get(id)),
+  }));
+};
+
+/** Why a named decision the walk did not visit was not, first cause first. */
+const unvisitedNamedReason = (
+  row: { sourceRawS3Key: string | null; redactedAt: Date | null } | undefined,
+): UnvisitedNamedReason => {
+  if (row === undefined) {
+    return UNVISITED_NAMED_REASON.NOT_IN_SOURCE;
+  }
+  if (row.redactedAt !== null) {
+    return UNVISITED_NAMED_REASON.REDACTED;
+  }
+  if (row.sourceRawS3Key === null) {
+    return UNVISITED_NAMED_REASON.NO_STORED_RAW;
+  }
+  return UNVISITED_NAMED_REASON.NOT_REACHED;
 };
 
 export type ReplayWriteOutcomeCounts = {
@@ -1376,11 +1513,13 @@ const writeOutcomeOf = (
 ): keyof ReplayWriteOutcomeCounts => {
   switch (outcome) {
     case REPLAY_ROW_OUTCOME.APPLIED:
+    case REPLAY_ROW_OUTCOME.REDERIVED:
     case REPLAY_ROW_OUTCOME.WITHDRAWN:
       return "rewritten";
     case REPLAY_ROW_OUTCOME.UNCHANGED:
       return "unchanged";
     case REPLAY_ROW_OUTCOME.WOULD_APPLY:
+    case REPLAY_ROW_OUTCOME.WOULD_REDERIVE:
     case REPLAY_ROW_OUTCOME.WOULD_WITHDRAW:
     case REPLAY_ROW_OUTCOME.REJECTED:
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
@@ -1407,6 +1546,8 @@ const emptyOutcomeCounts = (): Record<ReplayRowOutcome, number> => ({
   [REPLAY_ROW_OUTCOME.APPLIED]: 0,
   [REPLAY_ROW_OUTCOME.UNCHANGED]: 0,
   [REPLAY_ROW_OUTCOME.WOULD_APPLY]: 0,
+  [REPLAY_ROW_OUTCOME.REDERIVED]: 0,
+  [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: 0,
   [REPLAY_ROW_OUTCOME.REJECTED]: 0,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: 0,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: 0,
@@ -1456,6 +1597,8 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.APPLIED]: "ok",
   [REPLAY_ROW_OUTCOME.UNCHANGED]: "ok",
   [REPLAY_ROW_OUTCOME.WOULD_APPLY]: "ok",
+  [REPLAY_ROW_OUTCOME.REDERIVED]: "ok",
+  [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: "ok",
   [REPLAY_ROW_OUTCOME.REJECTED]: "problem",
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: "problem",
   [REPLAY_ROW_OUTCOME.RETRYABLE]: "problem",
@@ -1720,6 +1863,12 @@ type ReplayRowReading = {
   payload: CorpusPayload;
   /** The citation rows the write would leave, read the writer's way. */
   citations: ReplayPlannedCitations;
+  /**
+   * Whether the write restates the row's appeal reviews: the writer's own
+   * plan names them (`planDecisionReviews`), and a write whose plan names
+   * none leaves the stored ones and their version as they are.
+   */
+  restatesReviews: boolean;
 };
 
 /** A reading that names no change. */
@@ -1809,6 +1958,17 @@ const textFieldChanges = ({
     ),
   };
 };
+
+/** Whether the write restates appeal reviews: its own plan names some. */
+const writeRestatesReviews = (
+  composed: Pick<IngestionResult, "country" | "metadata">,
+  projection: { sections: readonly DecisionSection[] },
+): boolean =>
+  planDecisionReviews({
+    country: composed.country,
+    sections: projection.sections,
+    metadata: composed.metadata,
+  }) !== null;
 
 /**
  * What replaying this observation would change in the row, and why: the one
@@ -1924,6 +2084,7 @@ const readReplayRowChange = async ({
       result: composed,
       payload: canonical.value,
       citations: { type: "untouched" },
+      restatesReviews: false,
     });
   }
   // What the write stores, planned by the writer's own projection.
@@ -1945,6 +2106,7 @@ const readReplayRowChange = async ({
     input: composed,
     projection,
   });
+  const restatesReviews = writeRestatesReviews(composed, projection);
   const preserved = await readPreservedPayload({
     existing,
     incomingCarriesDocument: shape.incomingCarriesDocument,
@@ -2003,7 +2165,7 @@ const readReplayRowChange = async ({
     payloadChanged: false,
   };
   if (!explain && rowChangeApplies(change)) {
-    return Result.ok({ change, result, payload, citations });
+    return Result.ok({ change, result, payload, citations, restatesReviews });
   }
   const described = describeDecisionRow({
     write: {
@@ -2048,7 +2210,7 @@ const readReplayRowChange = async ({
   change.columns = differences.columns;
   change.metadataChanged = differences.metadata;
   if (!explain && rowChangeApplies(change)) {
-    return Result.ok({ change, result, payload, citations });
+    return Result.ok({ change, result, payload, citations, restatesReviews });
   }
   // The stored hash answers what reading the stored payload back would.
   change.payloadChanged =
@@ -2056,7 +2218,7 @@ const readReplayRowChange = async ({
     (row.contentHash === null
       ? !(await storedPayloadMatches({ payload, row, scopedDb }))
       : parsedOutputRequiresWrite(row.contentHash, corpusContentHash(payload)));
-  return Result.ok({ change, result, payload, citations });
+  return Result.ok({ change, result, payload, citations, restatesReviews });
 };
 
 /**
@@ -2363,56 +2525,100 @@ type ProvedReplayInputOptions = Pick<
   "row" | "sourceId" | "scopedDb" | "resolveSourceContract"
 > & { result: IngestionResult };
 
-/** Parser changes invalidate the tuple; the final stamp binds its parser again. */
-const alreadyProvedReplayInput = async ({
+/**
+ * The versions of what the write derives beside the parse, which the proof
+ * also holds: the stored citations and appeal reviews come from code no
+ * parser version covers. Each is asked only when the write restates it, so a
+ * row whose write stamps nothing is not read as stale forever.
+ */
+const derivedOutputCurrent = ({
+  citations,
+  restatesReviews,
+}: Pick<ReplayRowReading, "citations" | "restatesReviews">): SQL[] => [
+  ...(citations.type === "rewritten"
+    ? [
+        gte(
+          caseLawDecisions.citationExtractionVersion,
+          CASE_LAW_CITATION_EXTRACTION_VERSION,
+        ),
+      ]
+    : []),
+  ...(restatesReviews
+    ? [
+        gte(
+          caseLawDecisions.reviewExtractionVersion,
+          CASE_LAW_REVIEW_EXTRACTION_VERSION,
+        ),
+      ]
+    : []),
+];
+
+/**
+ * Whether the row's input is already proved for this parse. Parser changes
+ * invalidate the tuple; the final stamp binds its parser again. So does an
+ * older derivation of the citations or reviews the write restates: a null
+ * version records none, and reads as stale. `derivationStale` says the
+ * write would derive those again, whatever else the proof lacks.
+ */
+type ReplayInputProof =
+  { type: "proved" } | { type: "stale"; derivationStale: boolean };
+
+const replayInputProof = async ({
   row,
   sourceId,
   scopedDb,
   resolveSourceContract,
   result,
+  derived,
   locks,
 }: ProvedReplayInputOptions & {
+  derived: Pick<ReplayRowReading, "citations" | "restatesReviews">;
   /**
    * Whether the answer orders a write, which takes the row's lock; a dry
    * run's preview takes no lock.
    */
   locks: boolean;
-}) => {
+}): Promise<ReplayInputProof> => {
   const { sourceFingerprintVersion } = await resolveSourceContract(sourceId);
   const parserVersion = result.parserVersion ?? 0;
-  return (
-    (
-      await scopedDb(async (tx) => {
-        if (locks) {
-          await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
-        }
-        return await tx
-          .select({ id: caseLawDecisions.id })
-          .from(caseLawDecisions)
-          .where(
-            and(
-              eq(caseLawDecisions.id, row.id),
-              eq(caseLawDecisions.sourceId, sourceId),
-              eq(caseLawDecisions.sourceRawS3Key, row.sourceRawS3Key),
-              timestampMatchesCasToken(
-                caseLawDecisions.updatedAt,
-                row.updateToken,
-              ),
-              eq(caseLawDecisions.parserVersion, parserVersion),
-              eq(caseLawDecisions.sourceHash, result.rawHash),
-              eq(caseLawDecisions.sourceHashVersion, sourceFingerprintVersion),
-              parsedReplayInputPredicate(parserVersion),
-              eq(
-                caseLawDecisions.corpusMirrorStatus,
-                CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-              ),
-              isNull(caseLawDecisions.redactedAt),
-            ),
-          )
-          .limit(1);
+  const derivationCurrent = and(...derivedOutputCurrent(derived)) ?? sql`true`;
+  const [proof] = await scopedDb(async (tx) => {
+    if (locks) {
+      await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
+    }
+    return await tx
+      .select({
+        inputProved: sql<boolean>`coalesce(${and(
+          eq(caseLawDecisions.sourceRawS3Key, row.sourceRawS3Key),
+          timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updateToken),
+          eq(caseLawDecisions.parserVersion, parserVersion),
+          eq(caseLawDecisions.sourceHash, result.rawHash),
+          eq(caseLawDecisions.sourceHashVersion, sourceFingerprintVersion),
+          parsedReplayInputPredicate(parserVersion),
+          eq(
+            caseLawDecisions.corpusMirrorStatus,
+            CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+          ),
+          isNull(caseLawDecisions.redactedAt),
+        )}, false)`,
+        derivationCurrent: sql<boolean>`coalesce(${derivationCurrent}, false)`,
       })
-    ).length > 0
-  );
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.id, row.id),
+          eq(caseLawDecisions.sourceId, sourceId),
+        ),
+      )
+      .limit(1);
+  });
+  if (proof?.inputProved === true && proof.derivationCurrent) {
+    return { type: "proved" };
+  }
+  return {
+    type: "stale",
+    derivationStale: proof !== undefined && !proof.derivationCurrent,
+  };
 };
 
 /** Whether the row is still the version the walk read. */
@@ -2690,20 +2896,20 @@ const replayRow = async ({
     });
   }
 
-  if (!changed) {
-    const unchanged = await unchangedRowReport({
-      planned: reading.value.citations,
-      previews,
-      resolveSourceContract,
-      result: reparsed.result,
-      row,
-      scopedDb,
-      sourceId,
-      writes: sourceLease !== null,
-    });
-    if (unchanged !== null) {
-      return Result.ok({ ...base, ...unchanged });
-    }
+  const unchanged = changed
+    ? null
+    : await unchangedRowReport({
+        derived: reading.value,
+        previews,
+        resolveSourceContract,
+        result: reparsed.result,
+        row,
+        scopedDb,
+        sourceId,
+        writes: sourceLease !== null,
+      });
+  if (unchanged?.type === "report") {
+    return Result.ok({ ...base, ...unchanged.report });
   }
   const candidate = {
     outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
@@ -2760,15 +2966,37 @@ const replayRow = async ({
       detail: processed.reason,
     });
   }
-  // A write that changed only the row's references still changed the row.
   return Result.ok({
     ...base,
-    outcome:
-      changed || citationsRewritten(citationVerdict.report.citations)
-        ? REPLAY_ROW_OUTCOME.APPLIED
-        : REPLAY_ROW_OUTCOME.UNCHANGED,
+    outcome: writtenRowOutcome({
+      changed,
+      citations: citationVerdict.report.citations,
+      rederives: unchanged?.rederives === true,
+    }),
     ...citationVerdict.report,
   });
+};
+
+/**
+ * A write that changed only the row's references still changed the row; one
+ * that derived its citations or reviews again, with its fields equal, is no
+ * `unchanged` row either.
+ */
+const writtenRowOutcome = ({
+  changed,
+  citations,
+  rederives,
+}: {
+  changed: boolean;
+  citations: ReplayRowReport["citations"];
+  rederives: boolean;
+}): ReplayRowOutcome => {
+  if (changed || citationsRewritten(citations)) {
+    return REPLAY_ROW_OUTCOME.APPLIED;
+  }
+  return rederives
+    ? REPLAY_ROW_OUTCOME.REDERIVED
+    : REPLAY_ROW_OUTCOME.UNCHANGED;
 };
 
 /**
@@ -2804,12 +3032,13 @@ const previewWouldApplyRow = async (
  * Whether a write reaches a row the reading found unchanged, and its report
  * when none does. An unchanged row is still written when its input proof is
  * stale, and that write rewrites its citations: a preview asks, without the
- * lock a write takes, and counts them. Null when the write goes ahead, or,
- * in a preview, when it would change the row's references: that write
- * changes the row, so the row would apply.
+ * lock a write takes, and counts them. `write` when the write goes ahead,
+ * or, in a preview, when it would change the row's references: that write
+ * changes the row, so the row would apply. `rederives` says the write
+ * derives the row's citations or reviews again, so it is no `unchanged` row.
  */
 const unchangedRowReport = async ({
-  planned,
+  derived,
   previews,
   resolveSourceContract,
   result,
@@ -2818,36 +3047,65 @@ const unchangedRowReport = async ({
   sourceId,
   writes,
 }: Omit<ProvedReplayInputOptions, "result"> & {
-  planned: ReplayPlannedCitations;
+  derived: Pick<ReplayRowReading, "citations" | "restatesReviews">;
   previews: boolean;
   result: IngestionResult;
   /** Whether the run writes; a dry run only says what its write would do. */
   writes: boolean;
-}): Promise<Pick<ReplayRowReport, "outcome" | "citations"> | null> => {
-  const written =
-    (writes || previews) &&
-    !(await alreadyProvedReplayInput({
-      row,
-      sourceId,
-      scopedDb,
-      resolveSourceContract,
-      result,
-      locks: writes,
-    }));
-  if (writes && written) {
-    return null;
+}): Promise<
+  | {
+      type: "report";
+      report: Pick<ReplayRowReport, "outcome" | "citations">;
+    }
+  | { type: "write"; rederives: boolean }
+> => {
+  const proof = await replayInputProof({
+    row,
+    sourceId,
+    scopedDb,
+    resolveSourceContract,
+    result,
+    derived,
+    locks: writes,
+  });
+  if (proof.type === "proved") {
+    return {
+      type: "report",
+      report: { outcome: REPLAY_ROW_OUTCOME.UNCHANGED },
+    };
   }
-  if (!written) {
-    return { outcome: REPLAY_ROW_OUTCOME.UNCHANGED };
+  if (writes) {
+    return { type: "write", rederives: proof.derivationStale };
+  }
+  // A dry run that compares no citations still says the write would derive
+  // them, or the reviews, again: its `unchanged` would hide that write.
+  if (!previews) {
+    return {
+      type: "report",
+      report: {
+        outcome: proof.derivationStale
+          ? REPLAY_ROW_OUTCOME.WOULD_REDERIVE
+          : REPLAY_ROW_OUTCOME.UNCHANGED,
+      },
+    };
   }
   const citations = await compareReplayCitations({
     decisionId: row.id,
-    planned,
+    planned: derived.citations,
     scopedDb,
   });
-  return citationsRewritten(citations)
-    ? null
-    : { outcome: REPLAY_ROW_OUTCOME.UNCHANGED, citations };
+  if (citationsRewritten(citations)) {
+    return { type: "write", rederives: proof.derivationStale };
+  }
+  return {
+    type: "report",
+    report: {
+      outcome: proof.derivationStale
+        ? REPLAY_ROW_OUTCOME.WOULD_REDERIVE
+        : REPLAY_ROW_OUTCOME.UNCHANGED,
+      citations,
+    },
+  };
 };
 
 /**
@@ -3547,8 +3805,9 @@ export const replayCaseLawSource = async ({
   let haltReason: string | null = null;
   let failure: ReplayFailure | undefined;
   let rowFailure: ReplayFailure | undefined;
+  const visitedIds = new Set<string>();
 
-  const ran = (): ReplayRun => ({
+  const ran = async (): Promise<ReplayRun> => ({
     type: "ran",
     report: {
       visited,
@@ -3559,6 +3818,7 @@ export const replayCaseLawSource = async ({
       haltReason,
       ...(failure === undefined ? {} : { failure }),
       ...(rowFailure === undefined ? {} : { rowFailure }),
+      ...(await unvisitedNamedPart({ scopedDb, sourceId, scope, visitedIds })),
     },
   });
 
@@ -3640,6 +3900,7 @@ export const replayCaseLawSource = async ({
     await onRow?.({ row, report: rowReport });
 
     visited += 1;
+    visitedIds.add(row.id);
     rowFailure ??= rowReport.failure;
     countRow(counts, rowReport);
     if (!listProblem({ listedProblems, problems, report: rowReport })) {
@@ -3675,7 +3936,7 @@ export const replayCaseLawSource = async ({
   // it was asked to, not the ones an ingestion adds while it runs.
   const until = await selectScopeEnd({ scopedDb, sourceId, scope, selection });
   if (until === null) {
-    return ran();
+    return await ran();
   }
 
   const walk = async (): Promise<void> => {
@@ -3705,5 +3966,5 @@ export const replayCaseLawSource = async ({
 
   await walk();
 
-  return ran();
+  return await ran();
 };

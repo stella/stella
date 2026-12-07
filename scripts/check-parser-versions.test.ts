@@ -12,6 +12,8 @@ import path from "node:path";
 import {
   checkParserVersions,
   comparisonBase,
+  DERIVED_OUTPUT_VERSIONS,
+  derivedOutputOwners,
   IDENTIFIER_RETYPES_PATH,
   NO_STORED_ROW_EFFECT_REASONS,
   PARSER_REPLAY_DECLARATIONS_PATH,
@@ -2648,4 +2650,121 @@ test("the retype module and the guard read one retype file", () => {
   } finally {
     rmSync(repository, { force: true, recursive: true });
   }
+});
+
+const CITATION_PRODUCER = `${INGESTION}pipeline/citations.ts`;
+const CITATION_VERSION_FILE = `${INGESTION}citation-extraction-version.ts`;
+const CITATION_EXTRACTOR = `${INGESTION}citation-extractor.ts`;
+
+/** The parser fixture beside a citation producer that reads an extractor. */
+const derivedFixture = ({
+  version = 1,
+  extractor = "export const extract = () => 'base';\n",
+  producer = true,
+}: {
+  version?: number;
+  extractor?: string;
+  producer?: boolean;
+} = {}): Map<string, string> => {
+  const files = fixture();
+  files.set(
+    CITATION_VERSION_FILE,
+    `export const CASE_LAW_CITATION_EXTRACTION_VERSION = ${version};\n`,
+  );
+  files.set(CITATION_EXTRACTOR, extractor);
+  if (producer) {
+    files.set(
+      CITATION_PRODUCER,
+      'import { extract } from "../citation-extractor";\nexport const planCitations = () => extract();\n',
+    );
+  }
+  return files;
+};
+
+test("a change the citation producer reaches needs its derivation version bumped", () => {
+  const extractor = "export const extract = () => 'changed';\n";
+  const errors = checkParserVersions({
+    base: derivedFixture(),
+    head: derivedFixture({ extractor }),
+  });
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("case-law-citations");
+  expect(errors[0]).toContain(CITATION_EXTRACTOR);
+
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor, version: 2 }),
+    }),
+  ).toEqual([]);
+});
+
+test("only a marker naming the derived output waives its bump", () => {
+  const marked = (owner: string) =>
+    `// parser-output-unchanged: ${owner}the extractor is only reorganized\nexport const extract = () => 'reorganized';\n`;
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor: marked("[case-law-citations] ") }),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor: marked("[test-a] ") }),
+    }),
+  ).toHaveLength(1);
+  // An unnamed marker answers for the parsers sharing the file, not for the
+  // derived output.
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor: marked("") }),
+    }),
+  ).toHaveLength(1);
+});
+
+test("a declared derivation version without its producer fails closed", () => {
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ producer: false }),
+    }).some((error) => error.includes("Derived output case-law-citations")),
+  ).toBe(true);
+});
+
+test("the repository's own check refuses a head that lost a declared derived output", () => {
+  const errors = checkParserVersions({
+    base: derivedFixture(),
+    head: fixture(),
+    requireDerivedOutputs: true,
+  });
+  // Both declarations: the fixture holds neither producer.
+  expect(
+    DERIVED_OUTPUT_VERSIONS.every(({ key }) =>
+      errors.some((error) =>
+        error.startsWith(`Derived output ${key} lost its producer`),
+      ),
+    ),
+  ).toBe(true);
+});
+
+test("the citation version answers for the extractor its producer reaches", () => {
+  const { owners, errors } = derivedOutputOwners(derivedFixture());
+  expect(errors).toEqual([]);
+  expect(
+    owners.get("case-law-citations")?.parsers.has(CITATION_EXTRACTOR),
+  ).toBe(true);
+});
+
+test("a base from before a derivation version declares nothing to compare", () => {
+  const head = derivedFixture({
+    extractor: "export const extract = () => 'changed';\n",
+  });
+  const base = derivedFixture();
+  base.delete(CITATION_VERSION_FILE);
+  expect(derivedOutputOwners(base).owners.has("case-law-citations")).toBe(
+    false,
+  );
+  expect(checkParserVersions({ base, head })).toEqual([]);
 });

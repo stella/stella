@@ -14,6 +14,8 @@ const dispositions = {
   applied: "changed",
   unchanged: "unchanged",
   "would-apply": "changed",
+  rederived: "changed",
+  "would-rederive": "changed",
   rejected: "rejected",
   "missing-payload": "rejected",
   retryable: null,

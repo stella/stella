@@ -70,6 +70,7 @@ import {
   assembleSkCourtsDecision,
   skCourtsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { caseLawCanonicalPayload } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
@@ -1366,6 +1367,8 @@ const replayConvergenceFixture = async (text: string) => {
     sections: payload.sections,
     documentAst: payload.ast,
     parserVersion: 4,
+    // Its citations as the current derivation reads them.
+    citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
     sourceHash: sanitized.rawHash,
     sourceRawS3Key: rawSourcePayloadKey({
       owner: { family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId, documentId: id },
@@ -2249,6 +2252,7 @@ test("replay updates exactly changed rows and produces content-free terminal res
             sections: fixture.payload.sections,
             documentAst: fixture.payload.ast,
             parserVersion: 3,
+            citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
             sourceRawS3Key: rawSourcePayloadKey({
               owner: {
                 family: RAW_SOURCE_FAMILY.CASE_LAW,

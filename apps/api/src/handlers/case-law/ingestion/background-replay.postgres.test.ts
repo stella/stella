@@ -114,6 +114,8 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
     applied: 1,
     unchanged: 0,
     "would-apply": 0,
+    rederived: 0,
+    "would-rederive": 0,
     rejected: 0,
     "missing-payload": 0,
     retryable: 0,

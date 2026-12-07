@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -15,19 +15,23 @@ import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { compareCodeUnit } from "@stll/collation";
+import { createTestClock } from "@stll/test-kit";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
+  caseLawDecisionReviews,
   caseLawDecisions,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import {
   CASE_LAW_REPLAY_SCOPE,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
+  UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import type {
   ReplayRowReport,
@@ -37,6 +41,7 @@ import {
   REPLAY_CITATION_LOSS_POLICY,
   type ReplayCitationLossPolicy,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { splitStoredDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
@@ -138,13 +143,64 @@ const parserReading = (text: string, parserVersion: number): SourceAdapter => ({
   }),
 });
 
+// A Czech judgment whose header names the judgment it reviews: its write
+// plans one appeal review.
+const CZECH_REVIEW_HEADER =
+  "Nejvyšší správní soud rozhodl v řízení o kasační stížnosti žalobců proti rozsudku Krajského soudu v Ostravě ze dne 16. 1. 2025, č. j. 25 A 20/2024-35, takto:";
+const CZECH_RULING = "Kasační stížnost se zamítá.";
+
+/** A Czech parser at `parserVersion` whose reading names one appeal review. */
+const czechAppealParser = (parserVersion: number): SourceAdapter => ({
+  ...parserReading(CZECH_RULING, parserVersion),
+  key: ADAPTER_KEYS.CZ_NSS,
+  name: "replay review stub",
+  country: "CZE",
+  language: "cs",
+  reparseStoredRaw: (stored) => ({
+    type: "parsed",
+    result: plainTextIngestionResult({
+      caseNumber: stored.caseNumber,
+      court: stored.court,
+      country: "CZE",
+      language: stored.language,
+      ...splitStoredDecisionTextMetadata(stored.metadata),
+      rawHash: `hash-of-parser-${parserVersion}`,
+      parserVersion,
+      fulltext: `${CZECH_REVIEW_HEADER}\n\n${CZECH_RULING}`,
+      documentAst: EMPTY_AST,
+      sections: [
+        { index: 0, type: "header", title: null, text: CZECH_REVIEW_HEADER },
+        { index: 1, type: "ruling", title: null, text: CZECH_RULING },
+      ],
+    }),
+  }),
+});
+
 type Fixture = {
   id: SafeId<"caseLawDecision">;
   sourceId: SafeId<"caseLawSource">;
   sourceLease: CaseLawSourceIngestionLease;
 };
 
-const storeDecision = async (): Promise<Fixture> => {
+const EU_DECISION = {
+  caseNumber: "C-9/26",
+  court: "Court of Justice",
+  country: "EU",
+  language: "en",
+  metadata: { celex: "62026CJ0009" },
+};
+
+const CZECH_DECISION = {
+  caseNumber: "1 As 23/2025-40",
+  court: "Nejvyšší správní soud",
+  country: "CZE",
+  language: "cs",
+  metadata: {},
+};
+
+const storeDecision = async (
+  decision: typeof EU_DECISION | typeof CZECH_DECISION = EU_DECISION,
+): Promise<Fixture> => {
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
@@ -155,14 +211,10 @@ const storeDecision = async (): Promise<Fixture> => {
   await db.insert(caseLawDecisions).values({
     id,
     sourceId,
-    caseNumber: "C-9/26",
-    court: "Court of Justice",
-    country: "EU",
-    language: "en",
+    ...decision,
     sourceRawS3Key: "case-law/raw/legacy/placeholder",
     sourceRawContentType: "application/xhtml+xml",
     sourceHash: "hash-before-any-replay",
-    metadata: { celex: "62026CJ0009" },
   });
   const sourceLease = await acquireCaseLawSourceIngestionLease({
     scopedDb,
@@ -230,11 +282,30 @@ const storedDecision = async (id: SafeId<"caseLawDecision">) => {
     .select({
       fulltext: caseLawDecisions.fulltext,
       parserVersion: caseLawDecisions.parserVersion,
+      citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+      reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+      updatedAt: caseLawDecisions.updatedAt,
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.id, id));
   return row;
 };
+
+const storedReviewedCaseNumbers = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({ caseNumber: caseLawDecisionReviews.reviewedCaseNumber })
+      .from(caseLawDecisionReviews)
+      .where(eq(caseLawDecisionReviews.reviewingDecisionId, id))
+  ).map(({ caseNumber }) => caseNumber);
+
+/** The report of a run that started; any other outcome fails the test. */
+const reportOf = (
+  ran: Awaited<ReturnType<typeof replayCaseLawSource>>,
+): ReplayRunReport =>
+  ran.type === "ran"
+    ? ran.report
+    : panic("Expected the stub adapter to replay");
 
 test("a write that would drop a stored reference is held unless the run accepts the loss", async () => {
   const fixture = await storeDecision();
@@ -299,7 +370,7 @@ test("a write that would drop a stored reference is held unless the run accepts 
   expect(held.report.resumeAfter).toBe(fixture.id);
   // Nothing was written: the row keeps its document, its parser version and
   // both references.
-  expect(await storedDecision(fixture.id)).toEqual({
+  expect(await storedDecision(fixture.id)).toMatchObject({
     fulltext: BOTH_REFERENCES,
     parserVersion: 5,
   });
@@ -317,7 +388,7 @@ test("a write that would drop a stored reference is held unless the run accepts 
   });
   expect(accepted.report.citations).toMatchObject({ losing: 1, accepted: 1 });
   expect(accepted.report.rowFailure).toBeUndefined();
-  expect(await storedDecision(fixture.id)).toEqual({
+  expect(await storedDecision(fixture.id)).toMatchObject({
     fulltext: ONE_REFERENCE,
     parserVersion: 6,
   });
@@ -393,4 +464,232 @@ test("an unchanged row the write still reaches is held when it would drop a refe
   // Proved and holding what it reads: nothing left to write.
   const settled = await replay(fixture, { adapter: parser, apply: true });
   expect(settled.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+});
+
+test("a row proved under an older citation derivation is written again, and a current one is not", async () => {
+  const fixture = await storeDecision();
+  const parser = parserReading(BOTH_REFERENCES, 5);
+  await replay(fixture, { adapter: parser, apply: true });
+  const proved = await replay(fixture, { adapter: parser, apply: true });
+  expect(proved.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(2);
+  expect((await storedDecision(fixture.id))?.citationExtractionVersion).toBe(
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  );
+
+  // The graph an older extractor stored: it missed a reference the current
+  // one reads out of the same document.
+  await db
+    .delete(caseLawCitations)
+    .where(sql`${caseLawCitations.citationText} LIKE '%26/62%'`);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(1);
+
+  // Stamped at the current derivation, the proof holds: the row is read and
+  // not written, whatever its graph holds.
+  const before = await storedDecision(fixture.id);
+  const current = await replay(fixture, { adapter: parser, apply: true });
+  expect(current.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(1);
+  expect((await storedDecision(fixture.id))?.updatedAt).toEqual(
+    before?.updatedAt,
+  );
+
+  // Stamped by none (a row written before derivations were versioned), the
+  // proof is stale at the same parser version: the row is written again,
+  // its graph derived by the current extractor, and the version recorded.
+  await db
+    .update(caseLawDecisions)
+    .set({ citationExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const stale = await replay(fixture, { adapter: parser, apply: true });
+  expect(stale.row.outcome).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(2);
+  const rewritten = await storedDecision(fixture.id);
+  expect(rewritten?.citationExtractionVersion).toBe(
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  );
+  expect(rewritten?.parserVersion).toBe(5);
+
+  // Unstamped again, its graph already what the current extractor reads:
+  // the write leaves the references as they were and still derived them
+  // again, so the row reads `rederived`, and a dry run says so first, with
+  // or without comparing citations.
+  await db
+    .update(caseLawDecisions)
+    .set({ citationExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const previewed = await replay(fixture, { adapter: parser, apply: false });
+  expect(previewed.row.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  const uncompared = reportOf(
+    await replayCaseLawSource({
+      adapter: parser,
+      scopedDb,
+      sourceId: fixture.sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease: null,
+      fieldPreview: false,
+      bound: { type: "at-most", limit: 10 },
+      pageSize: 10,
+    }),
+  );
+  expect(uncompared.outcomes[REPLAY_ROW_OUTCOME.WOULD_REDERIVE]).toBe(1);
+  const rederived = await replay(fixture, { adapter: parser, apply: true });
+  expect(rederived.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(2);
+  expect((await storedDecision(fixture.id))?.citationExtractionVersion).toBe(
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  );
+
+  // Current again: read, and no write. Its graph cut short shows it: a
+  // write would derive the missing reference again.
+  await db
+    .delete(caseLawCitations)
+    .where(sql`${caseLawCitations.citationText} LIKE '%26/62%'`);
+  const settled = await replay(fixture, { adapter: parser, apply: true });
+  expect(settled.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(1);
+});
+
+test("a row proved under an older review derivation is written again, and a current one is not", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const parser = czechAppealParser(5);
+  const first = await replay(fixture, { adapter: parser, apply: true });
+  expect(first.row.outcome).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([
+    "25 A 20/2024-35",
+  ]);
+  expect(await storedDecision(fixture.id)).toMatchObject({
+    citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+    reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+  });
+  const proved = await replay(fixture, { adapter: parser, apply: true });
+  expect(proved.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+
+  // The reviews an older extractor stored: it missed the one the current
+  // one reads out of the same header.
+  await db
+    .delete(caseLawDecisionReviews)
+    .where(eq(caseLawDecisionReviews.reviewingDecisionId, fixture.id));
+
+  // Stamped at the current review derivation, the proof holds: the row is
+  // read and not written.
+  const before = await storedDecision(fixture.id);
+  const current = await replay(fixture, { adapter: parser, apply: true });
+  expect(current.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([]);
+  expect((await storedDecision(fixture.id))?.updatedAt).toEqual(
+    before?.updatedAt,
+  );
+
+  // Its review stamp stale and its citation stamp current, the proof fails
+  // on the review half alone: the row is written again and its reviews
+  // derived by the current extractor. Its fields are equal, and it reads
+  // `rederived`, not `unchanged`; a dry run says so beforehand.
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const dry = await replay(fixture, { adapter: parser, apply: false });
+  expect(dry.row.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([]);
+  const stale = await replay(fixture, { adapter: parser, apply: true });
+  expect(stale.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(stale.report.outcomes[REPLAY_ROW_OUTCOME.REDERIVED]).toBe(1);
+  expect(stale.report.writeOutcomes.rewritten).toBe(1);
+  expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([
+    "25 A 20/2024-35",
+  ]);
+  const rewritten = await storedDecision(fixture.id);
+  expect(rewritten).toMatchObject({
+    citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+    reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+    parserVersion: 5,
+  });
+
+  // Current again: read, and no write. Its reviews removed show it: a write
+  // would derive them again.
+  await db
+    .delete(caseLawDecisionReviews)
+    .where(eq(caseLawDecisionReviews.reviewingDecisionId, fixture.id));
+  const settled = await replay(fixture, { adapter: parser, apply: true });
+  expect(settled.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([]);
+});
+
+test("a named decision the run cannot visit is reported with why", async () => {
+  const fixture = await storeDecision();
+  // Of the same source, but with nothing stored to re-parse.
+  const withoutRaw = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id: withoutRaw,
+    sourceId: fixture.sourceId,
+    caseNumber: "C-10/26",
+    court: "Court of Justice",
+    country: "EU",
+    language: "en",
+    sourceHash: "hash-of-a-listing",
+    metadata: { celex: "62026CJ0010" },
+  });
+  // Of the same source and stored, but taken down.
+  const redacted = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id: redacted,
+    sourceId: fixture.sourceId,
+    caseNumber: "C-11/26",
+    court: "Court of Justice",
+    country: "EU",
+    language: "en",
+    sourceRawS3Key: "case-law/raw/legacy/redacted",
+    sourceRawContentType: "application/xhtml+xml",
+    sourceHash: "hash-of-a-redacted-decision",
+    metadata: { celex: "62026CJ0011" },
+    redactedAt: new Date(createTestClock().now()),
+  });
+  const elsewhere = createSafeId<"caseLawDecision">();
+
+  const ran = reportOf(
+    await replayCaseLawSource({
+      adapter: parserReading(BOTH_REFERENCES, 5),
+      scopedDb,
+      sourceId: fixture.sourceId,
+      scope: {
+        type: "decisions",
+        decisionIds: [fixture.id, withoutRaw, redacted, elsewhere],
+      },
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease: null,
+      fieldPreview: false,
+      bound: { type: "all" },
+      pageSize: 10,
+    }),
+  );
+  expect(ran.visited).toBe(1);
+  expect(ran.unvisitedNamed).toEqual([
+    { id: withoutRaw, reason: UNVISITED_NAMED_REASON.NO_STORED_RAW },
+    { id: redacted, reason: UNVISITED_NAMED_REASON.REDACTED },
+    { id: elsewhere, reason: UNVISITED_NAMED_REASON.NOT_IN_SOURCE },
+  ]);
+
+  // A run resumed past a replayable named decision says so too.
+  const capped = reportOf(
+    await replayCaseLawSource({
+      adapter: parserReading(BOTH_REFERENCES, 5),
+      scopedDb,
+      sourceId: fixture.sourceId,
+      scope: { type: "decisions", decisionIds: [fixture.id] },
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease: null,
+      fieldPreview: false,
+      bound: { type: "at-most", limit: 1 },
+      pageSize: 10,
+      after: fixture.id,
+    }),
+  );
+  expect(capped.unvisitedNamed).toEqual([
+    { id: fixture.id, reason: UNVISITED_NAMED_REASON.NOT_REACHED },
+  ]);
 });

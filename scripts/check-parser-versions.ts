@@ -54,6 +54,54 @@ export const PARSER_PACKAGE_BOUNDARIES = [
   },
 ] as const satisfies readonly { specifier: string; reason: string }[];
 
+/**
+ * Stored output a decision write derives beside the parse, from code no
+ * parser's closure reaches, each versioned by a constant the write stamps on
+ * the row and the replay input proof holds. A change in the producer's
+ * closure needs that version above base, or a
+ * `parser-output-unchanged: [<key>] <reason>` marker, as a parser's does:
+ * otherwise rows an older producer wrote stay proved and are never derived
+ * again.
+ */
+export const DERIVED_OUTPUT_VERSIONS = [
+  {
+    key: "case-law-citations",
+    producer: "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts",
+    version: {
+      file: "apps/api/src/handlers/case-law/ingestion/citation-extraction-version.ts",
+      name: "CASE_LAW_CITATION_EXTRACTION_VERSION",
+    },
+  },
+  {
+    key: "case-law-reviews",
+    producer:
+      "apps/api/src/handlers/case-law/ingestion/pipeline/decision-reviews.ts",
+    version: {
+      file: "apps/api/src/handlers/case-law/ingestion/review-outcomes.ts",
+      name: "CASE_LAW_REVIEW_EXTRACTION_VERSION",
+    },
+  },
+] as const satisfies readonly {
+  key: string;
+  producer: string;
+  version: { file: string; name: string };
+}[];
+
+/**
+ * Where a derived producer's output-shaping code lives beyond the parser
+ * roots: the case-law handlers and helpers its pipeline modules import, and
+ * the shared contract that holds docket grammars and court identities.
+ */
+const DERIVED_OUTPUT_ROOTS = [
+  "apps/api/src/handlers/case-law/",
+  "apps/api/src/lib/case-law/",
+  // The contract's docket grammars, court identities and US reporter rule,
+  // not the whole barrel the closure also reaches through shared limits.
+  "packages/api-contract/src/decision-",
+  "packages/api-contract/src/court-",
+  "packages/api-contract/src/us-reporter-citation",
+];
+
 const REGISTRY_PATH =
   "apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry.ts";
 const LEGISLATION_REGISTRY_PATH =
@@ -374,6 +422,9 @@ type RecordVersionOwner = SourceOwner & {
   /** The registered source modules whose output carries these records. */
   stampedIn: readonly string[];
 };
+
+/** A derived producer's closure, versioned by its declared constant. */
+type DerivedOutputOwner = RecordVersionOwner;
 
 /** A dependency patch that `patchedDependencies` applies. */
 type DependencyPatch = {
@@ -1108,6 +1159,20 @@ class StaticTree {
    */
   outputOf(
     module: string,
+    {
+      extraRoots = [],
+      readsSchema = true,
+    }: {
+      /** Roots counted as output-shaping beyond {@link OUTPUT_SHAPING_ROOTS}. */
+      extraRoots?: readonly string[];
+      /**
+       * Whether its files are parser files, which may read the schema only
+       * for column widths. A derived producer writes through the database
+       * layer by design; its closure stops there, and its widths are not a
+       * parse's.
+       */
+      readsSchema?: boolean;
+    } = {},
   ): Pick<SourceOwner, "parsers" | "packages" | "schemaReads"> {
     const parsers = new Set<string>();
     const packages = new Set<string>();
@@ -1119,7 +1184,9 @@ class StaticTree {
       // determine output even when no dedicated parser module exists; the
       // roots that boundaries may not enter are the roots that count.
       if (
-        OUTPUT_SHAPING_ROOTS.some((root) => file.startsWith(root)) &&
+        [...OUTPUT_SHAPING_ROOTS, ...extraRoots].some((root) =>
+          file.startsWith(root),
+        ) &&
         !SEARCH_ONLY_CASE_LAW_MODULES.has(file)
       ) {
         parsers.add(file);
@@ -1131,7 +1198,7 @@ class StaticTree {
       }
     }
     const schemaReads = new Map<string, ColumnWidthRead>();
-    for (const file of parsers) {
+    for (const file of readsSchema ? parsers : []) {
       for (const read of this.schemaReads(file)) {
         // Keyed by what the parser imports, so moving a table between schema
         // modules still compares its widths.
@@ -1306,7 +1373,56 @@ class StaticTree {
       registryErrors,
     };
   }
+
+  /**
+   * The {@link DERIVED_OUTPUT_VERSIONS} this tree declares, by key. A tree
+   * that holds neither the producer nor the version file declares none (a
+   * base from before the declaration, or a guard fixture); the repository's
+   * own check requires every one in its head.
+   */
+  derivedOwners(): DerivedOwnersResult {
+    const owners = new Map<string, DerivedOutputOwner>();
+    const errors: string[] = [];
+    for (const { key, producer, version } of DERIVED_OUTPUT_VERSIONS) {
+      if (!this.files.has(producer) && !this.files.has(version.file)) {
+        continue;
+      }
+      const value = this.value(version.file, version.name);
+      if (
+        value?.type !== "number" ||
+        !Number.isSafeInteger(value.value) ||
+        value.value < 1 ||
+        !this.files.has(producer)
+      ) {
+        errors.push(
+          `Derived output ${key} needs its producer ${producer} and a positive integer ${version.name} in ${version.file}`,
+        );
+        continue;
+      }
+      owners.set(key, {
+        module: producer,
+        version: value.value,
+        ...this.outputOf(producer, {
+          extraRoots: DERIVED_OUTPUT_ROOTS,
+          readsSchema: false,
+        }),
+        name: version.name,
+        file: version.file,
+      });
+    }
+    return { owners, errors };
+  }
 }
+
+type DerivedOwnersResult = {
+  owners: ReadonlyMap<string, DerivedOutputOwner>;
+  errors: readonly string[];
+};
+
+export const derivedOutputOwners = (files: SourceTree): DerivedOwnersResult =>
+  new StaticTree(files, {
+    boundaries: PARSER_OUTPUT_BOUNDARIES,
+  }).derivedOwners();
 
 /** Read the registered output owners without importing live adapters. */
 export const sourceOwners = (
@@ -1474,6 +1590,12 @@ type CheckParserVersionsOptions = {
   head: SourceTree;
   boundaries?: readonly ParserOutputBoundary[];
   packageBoundaries?: readonly ParserPackageBoundary[];
+  /**
+   * Whether the head must hold every {@link DERIVED_OUTPUT_VERSIONS} owner:
+   * true for the repository's own trees, so a renamed producer or version
+   * fails rather than leaving its output unguarded.
+   */
+  requireDerivedOutputs?: boolean;
 };
 
 /** A bare npm specifier: a package name and optional subpath. */
@@ -1531,7 +1653,12 @@ const sharedRuleTree = (
 
 const addedUnchangedMarker =
   (base: SourceTree, head: SourceTree) =>
-  (file: string, key?: string): boolean => {
+  /**
+   * `keyedOnly`: only a marker naming `key` counts. A derived output's
+   * producer shares files with parsers, and a marker written for those
+   * parsers says nothing about the derived output.
+   */
+  (file: string, key?: string, keyedOnly = false): boolean => {
     const baseLines = new Set((base.get(file) ?? "").split("\n"));
     return (head.get(file) ?? "").split("\n").some((line) => {
       if (baseLines.has(line)) {
@@ -1541,7 +1668,8 @@ const addedUnchangedMarker =
       const owner = marker?.at(1);
       return (
         marker !== null &&
-        (key === undefined || owner === undefined || owner === key)
+        (key === undefined ||
+          (owner === undefined ? !keyedOnly : owner === key))
       );
     });
   };
@@ -1552,9 +1680,54 @@ type OwnerComparison = {
   label: string;
   previous: SourceOwner;
   current: SourceOwner;
-  scope: "source" | "record";
+  /** `derived`: a {@link DERIVED_OUTPUT_VERSIONS} output, waived only by name. */
+  scope: "source" | "record" | "derived";
   /** A record stream's stamping source modules, whose output carries it. */
   stampedIn?: readonly string[];
+};
+
+/**
+ * The derived outputs a change must answer for, compared as record versions
+ * are, and the head's declaration errors. A base that declared one wrongly
+ * was refused when it merged, so only the head answers for its declarations.
+ */
+const derivedOutputComparisons = ({
+  baseTree,
+  headTree,
+  requireDerivedOutputs,
+}: {
+  baseTree: StaticTree;
+  headTree: StaticTree;
+  requireDerivedOutputs: boolean;
+}): { comparisons: OwnerComparison[]; errors: string[] } => {
+  const before = baseTree.derivedOwners();
+  const after = headTree.derivedOwners();
+  const errors = [...after.errors];
+  if (requireDerivedOutputs) {
+    for (const { key, producer, version } of DERIVED_OUTPUT_VERSIONS) {
+      if (!headTree.files.has(producer) && !headTree.files.has(version.file)) {
+        errors.push(
+          `Derived output ${key} lost its producer ${producer} and its version file; declare where its output is derived now`,
+        );
+      }
+    }
+  }
+  const comparisons: OwnerComparison[] = [];
+  for (const [key, current] of after.owners) {
+    const previous = before.owners.get(key);
+    // A producer the base does not declare yet has nothing to compare: its
+    // rows record no version, and the replay proof reads them as stale.
+    if (previous !== undefined) {
+      comparisons.push({
+        key,
+        label: `${key} (${current.name} in ${current.file})`,
+        previous,
+        current,
+        scope: "derived",
+      });
+    }
+  }
+  return { comparisons, errors };
 };
 
 type ParserVersionCheck = {
@@ -1577,17 +1750,24 @@ export const readParserVersionCheck = ({
   head,
   boundaries = PARSER_OUTPUT_BOUNDARIES,
   packageBoundaries = PARSER_PACKAGE_BOUNDARIES,
+  requireDerivedOutputs = false,
 }: CheckParserVersionsOptions): ParserVersionCheck => {
   const claims = unchangedClaimLedger();
   const baseTree = new StaticTree(base, { boundaries, packageBoundaries });
   const headTree = new StaticTree(head, { boundaries, packageBoundaries });
   const before = baseTree.owners();
   const after = headTree.owners();
+  const derived = derivedOutputComparisons({
+    baseTree,
+    headTree,
+    requireDerivedOutputs,
+  });
   const errors = [
     ...boundaryErrors(head, boundaries),
     ...packageBoundaryErrors(packageBoundaries),
     ...before.errors,
     ...after.errors,
+    ...derived.errors,
   ];
   const replay = readReplayDeclarations(head);
   errors.push(...replay.errors);
@@ -1673,7 +1853,7 @@ export const readParserVersionCheck = ({
     // repository now gets it from the registry; only that package's deleted
     // files are covered by the marker.
     const externalizedRoots = [...current.parsers].flatMap((file) => {
-      if (!hasNewUnchangedMarker(file, key)) {
+      if (!hasNewUnchangedMarker(file, key, scope === "derived")) {
         return [];
       }
       return (file.endsWith("x") ? jsxTranspiler : transpiler)
@@ -1703,7 +1883,7 @@ export const readParserVersionCheck = ({
         externalizedRoots.some((root) => file.startsWith(root))
       ) {
         for (const marked of current.parsers) {
-          if (hasNewUnchangedMarker(marked, key)) {
+          if (hasNewUnchangedMarker(marked, key, scope === "derived")) {
             claim(marked);
           }
         }
@@ -1719,13 +1899,16 @@ export const readParserVersionCheck = ({
         (head.get(movedDestination) ?? "").split("\n").some((line) => {
           const marker = OUTPUT_UNCHANGED.exec(line);
           const owner = marker?.at(1);
-          return marker !== null && (owner === undefined || owner === key);
+          return (
+            marker !== null &&
+            (owner === undefined ? scope !== "derived" : owner === key)
+          );
         })
       ) {
         claim(movedDestination);
         return false;
       }
-      if (hasNewUnchangedMarker(file, key)) {
+      if (hasNewUnchangedMarker(file, key, scope === "derived")) {
         claim(file);
         return false;
       }
@@ -1772,6 +1955,9 @@ export const readParserVersionCheck = ({
         stampedIn: current.stampedIn,
       });
     }
+  }
+  for (const comparison of derived.comparisons) {
+    compare(comparison);
   }
   for (const [identity, previous] of before.recordOwners) {
     if (!after.recordOwners.has(identity)) {
@@ -2167,7 +2353,11 @@ const main = (): number => {
     console.log(JSON.stringify(consumers, null, 2));
     return 0;
   }
-  const check = readParserVersionCheck({ base: before, head: after });
+  const check = readParserVersionCheck({
+    base: before,
+    head: after,
+    requireDerivedOutputs: true,
+  });
   const { errors } = check;
   if (check.unchangedClaims.length > 0) {
     console.log(

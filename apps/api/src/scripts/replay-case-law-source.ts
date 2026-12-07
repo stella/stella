@@ -1,12 +1,12 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { open } from "node:fs/promises";
 
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
-import { caseLawSources } from "@/api/db/schema";
+import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
  * with each of them, without fetching anything from the publisher.
@@ -144,6 +144,9 @@ const printReplayReport = ({
   if (report.haltReason !== null) {
     console.log(`halted:              ${report.haltReason}`);
   }
+  for (const { id, reason } of report.unvisitedNamed ?? []) {
+    console.log(`not visited:         ${id} (${reason})`);
+  }
   if (!apply) {
     console.log(
       `would withdraw:      ${report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]}`,
@@ -232,6 +235,33 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     process.exit(1);
   }
 
+  // A named decision of another source would be visited by no walk and look
+  // like one that needed nothing; refused instead, before any work.
+  if (scope.type === "decisions") {
+    const held = new Set(
+      (
+        await ingestionDb((tx) =>
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              and(
+                eq(caseLawDecisions.sourceId, source.id),
+                inArray(caseLawDecisions.id, [...scope.decisionIds]),
+              ),
+            ),
+        )
+      ).map(({ id }) => id),
+    );
+    const foreign = scope.decisionIds.filter((id) => !held.has(id));
+    if (foreign.length > 0) {
+      console.error(
+        `--decision names decisions that are not ${adapterKey} decisions: ${foreign.join(", ")}`,
+      );
+      process.exit(1);
+    }
+  }
+
   const split = await countReplayability({
     scopedDb: ingestionDb,
     sourceId: source.id,
@@ -251,6 +281,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   }
   if (scope.type === "parser-version") {
     console.log(`targeting version:   ${scope.parserVersion}`);
+  }
+  if (scope.type === "decisions") {
+    console.log(`targeting decisions: ${scope.decisionIds.length}`);
   }
 
   // `null` only where the store confirmed it holds no such object, which is a
@@ -351,10 +384,12 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     previewed: resultsFile !== null,
   });
 
-  // A held row is unfinished work the operator has to decide on.
+  // A held row is unfinished work the operator has to decide on, and so is a
+  // decision they named that the run did not visit.
   process.exit(
     report.haltReason === null &&
-      report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] === 0
+      report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] === 0 &&
+      (report.unvisitedNamed ?? []).length === 0
       ? 0
       : 1,
   );

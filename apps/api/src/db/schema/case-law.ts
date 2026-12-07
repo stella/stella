@@ -1161,6 +1161,11 @@ export const caseLawDecisions = p.pgTable(
     /** Version of the header/holding appeal extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
     /**
+     * Version of the derivation the stored outgoing citations came from,
+     * stamped by the write that rewrote them; null means none recorded.
+     */
+    citationExtractionVersion: p.smallint("citation_extraction_version"),
+    /**
      * Raw source HTML/JSON from the court website, stored
      * verbatim for future re-parsing without re-downloading.
      * Compressed at the application level if needed.
@@ -1675,6 +1680,7 @@ const {
   sharedTextRuleEpoch: _sharedTextRuleEpoch,
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
+  citationExtractionVersion: _citationExtractionVersion,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 

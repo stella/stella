@@ -450,6 +450,8 @@ const NOT_DESCRIBED_COLUMNS = {
   sharedTextRuleEpoch: true,
   sharedTextRuleVersions: true,
   sharedTextRuleEvidence: true,
+  // Input proof: the derivation the write's citations came from.
+  citationExtractionVersion: true,
   sourceObservedAt: true,
   sourceObservationOrder: true,
   sourceObservationHash: true,

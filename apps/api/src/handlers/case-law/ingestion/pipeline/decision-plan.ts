@@ -36,14 +36,8 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import {
-  type ProceduralKeys,
-  proceduralKeysFromMetadata,
-} from "@/api/handlers/case-law/citation-kind";
-import {
-  bareCitationKey,
   decisionIdentifiersFromMetadata,
   extractDecisionCitations,
-  isSelfCitation,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type {
@@ -56,7 +50,9 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-recall";
 import {
   annotationOnlyCitationPlan,
+  decisionProceduralKeys,
   planDecisionCitations,
+  withoutSelfCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   caseLawCanonicalPayload,
@@ -814,8 +810,9 @@ export const planDecisionProjection = ({
     result,
     caseNumberType,
   );
-  const citations = extractedCitations.filter(
-    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
+  const citations = withoutSelfCitations(
+    extractedCitations,
+    decisionIdentifiers,
   );
   onCitations?.(citations);
 
@@ -888,18 +885,6 @@ export const plannedIdentifiers = (
     })),
   };
 };
-
-/**
- * The publisher's own statement of the case's procedural history, where it
- * supplies one, as the keys citation classification consults before any
- * heuristic. The writer and a replay's reading derive them here alike.
- */
-export const decisionProceduralKeys = (
-  metadata: Record<string, unknown> | null | undefined,
-): ProceduralKeys =>
-  proceduralKeysFromMetadata(metadata, (caseNumber) =>
-    bareCitationKey(caseNumber),
-  );
 
 /**
  * What a write derives from its projection besides the decision's own row:

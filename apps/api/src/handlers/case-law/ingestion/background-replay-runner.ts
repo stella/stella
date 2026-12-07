@@ -424,6 +424,7 @@ export const createBackgroundReplayRunner = ({
       if (
         !apply ||
         (preview.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY] !== 1 &&
+          preview.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_REDERIVE] !== 1 &&
           preview.report.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED] !== 1)
       ) {
         log({

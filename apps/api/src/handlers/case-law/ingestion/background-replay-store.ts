@@ -2401,6 +2401,7 @@ const completeBatch = async (
   }
   if (
     report.outcome !== REPLAY_ROW_OUTCOME.APPLIED &&
+    report.outcome !== REPLAY_ROW_OUTCOME.REDERIVED &&
     report.outcome !== REPLAY_ROW_OUTCOME.UNCHANGED &&
     report.outcome !== REPLAY_ROW_OUTCOME.REJECTED &&
     report.outcome !== REPLAY_ROW_OUTCOME.MISSING_PAYLOAD

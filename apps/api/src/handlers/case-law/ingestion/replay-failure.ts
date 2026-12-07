@@ -176,6 +176,18 @@ export const REPLAY_ROW_OUTCOME = {
   UNCHANGED: "unchanged",
   /** Dry run: the re-parse differs from what is stored. */
   WOULD_APPLY: "would-apply",
+  /**
+   * The re-parse reproduced the decision's fields, but the citations or
+   * appeal reviews the row holds came from an older derivation: the write
+   * derived them again with the current one and recorded its version.
+   */
+  REDERIVED: "rederived",
+  /**
+   * Dry run: the re-parse reproduces the decision's fields, and the write
+   * would derive its citations or appeal reviews again with the current
+   * derivation.
+   */
+  WOULD_REDERIVE: "would-rederive",
   /** The adapter could not rebuild a result from this payload. */
   REJECTED: "rejected",
   /** The row names a stored payload that object storage does not hold. */
