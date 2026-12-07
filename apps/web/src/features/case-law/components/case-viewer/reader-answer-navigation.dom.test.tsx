@@ -1,5 +1,4 @@
 /* oxlint-disable no-untranslated-jsx-literal/no-untranslated-jsx-literal -- Court text fixtures verify paragraph navigation, not product copy. */
-/* oxlint-disable jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- The fixture delegates clicks; nested answer marks own Enter/Space activation. */
 import { useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -30,6 +29,22 @@ afterEach(cleanup);
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
+const reply = {
+  id: toSafeId<"legalReaderAnswerMessage">(
+    "00000000-0000-4000-8000-000000000004",
+  ),
+  role: "assistant",
+  content: "Contextual answer",
+  citations: [],
+  status: "complete",
+  errorCode: null,
+  invalidCitationCount: 0,
+  model: "fixture",
+  usage: null,
+  createdAt: "2026-10-10",
+  updatedAt: "2026-10-10",
+} satisfies ReaderAnswer["messages"][number];
+
 const answer = {
   id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000001"),
   decisionId: toSafeId<"caseLawDecision">(
@@ -49,23 +64,7 @@ const answer = {
       },
     ],
   },
-  messages: [
-    {
-      id: toSafeId<"legalReaderAnswerMessage">(
-        "00000000-0000-4000-8000-000000000004",
-      ),
-      role: "assistant",
-      content: "Contextual answer",
-      citations: [],
-      status: "complete",
-      errorCode: null,
-      invalidCitationCount: 0,
-      model: "fixture",
-      usage: null,
-      createdAt: "2026-10-10",
-      updatedAt: "2026-10-10",
-    },
-  ],
+  messages: [reply],
   createdAt: "2026-10-10",
   updatedAt: "2026-10-10",
 } satisfies ReaderAnswer;
@@ -191,14 +190,13 @@ test("paragraph markers reopen answers when another mark overlaps, and detach cl
 });
 
 test("answers on the same words are named apart by their question, else their reply", () => {
-  const [first] = answer.messages;
   const asked = {
     ...answer,
     id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000006"),
     kind: "ask",
     messages: [
-      { ...first, role: "user", content: "  Is the appeal\nadmissible?  " },
-      first,
+      { ...reply, role: "user", content: "  Is the appeal\nadmissible?  " },
+      reply,
     ],
   } satisfies ReaderAnswer;
   const empty = {

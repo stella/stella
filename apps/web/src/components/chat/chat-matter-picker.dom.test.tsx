@@ -57,6 +57,11 @@ const workspaces = Array.from({ length: MATTER_COUNT }, (_, index) => ({
   reference: `MAT-${index}`,
   status: "active" as const,
 }));
+const firstMatter = workspaces.at(0);
+if (firstMatter === undefined) {
+  throw new Error("Expected the first matter fixture");
+}
+const firstMatterHref = `/workspaces/${firstMatter.id}`;
 
 /** Every selection the picker reported, in order. */
 const changes: unknown[] = [];
@@ -185,12 +190,17 @@ test("a matter is one menu item that toggles it, or opens it in a new tab with t
     fireEvent.keyDown(item, { key: "Enter", metaKey: true });
     fireEvent.keyDown(item, { key: "Enter", ctrlKey: true });
     fireEvent(item, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
-    const href = `/workspaces/${workspaces[0]?.id}`;
-    expect(opened).toEqual([href, href, href, href, href]);
+    expect(opened).toEqual([
+      firstMatterHref,
+      firstMatterHref,
+      firstMatterHref,
+      firstMatterHref,
+      firstMatterHref,
+    ]);
     expect(changes).toEqual([]);
 
     fireEvent.click(item);
-    expect(changes).toEqual([[workspaces[0]?.id]]);
+    expect(changes).toEqual([[firstMatter.id]]);
   } finally {
     window.open = open;
   }
@@ -204,7 +214,7 @@ test("a matter's link sits beside its item, a real link that is no arrow-key sto
     throw new Error("Expected the matter's link beside its item");
   }
   expect(item.contains(link)).toBe(false);
-  expect(link.getAttribute("href")).toBe(`/workspaces/${workspaces[0]?.id}`);
+  expect(link.getAttribute("href")).toBe(firstMatterHref);
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("tabindex")).toBe("-1");
   expect(link.getAttribute("aria-hidden")).toBe("true");
