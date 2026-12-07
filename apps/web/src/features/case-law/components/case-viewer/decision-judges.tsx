@@ -50,7 +50,7 @@ export const DecisionJudges = ({
             </BidiText>
             {seat.roles.map((role) => (
               <span
-                className="text-foreground-disabled text-2xs leading-tight"
+                className="text-muted-foreground text-2xs leading-tight"
                 key={role}
               >
                 {t(DECISION_JUDGE_ROLE_LABELS[role])}
@@ -60,7 +60,7 @@ export const DecisionJudges = ({
         ))}
       </ul>
       {credits.length > 0 && (
-        <p className="text-foreground-disabled text-2xs leading-tight">
+        <p className="text-muted-foreground text-2xs leading-tight">
           {t("caseLaw.viewer.portraitCredit", { source: credits.join(", ") })}
         </p>
       )}

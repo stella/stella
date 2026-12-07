@@ -970,12 +970,13 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
                         "rounded-full text-xs",
                         sizeClassNames.day,
                         "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
+                        "aria-disabled:text-foreground-disabled",
                         isUnavailable
-                          ? "text-foreground-disabled cursor-not-allowed"
+                          ? "cursor-not-allowed"
                           : "hover:bg-muted cursor-pointer",
                         !day.isCurrentMonth &&
                           !isUnavailable &&
-                          "text-foreground-disabled",
+                          "text-muted-foreground",
                         day.isWeekend &&
                           day.isCurrentMonth &&
                           !isUnavailable &&

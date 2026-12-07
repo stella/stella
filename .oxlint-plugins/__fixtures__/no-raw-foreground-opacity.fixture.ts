@@ -7,14 +7,23 @@ const rawLiteral = "hover:text-foreground/80";
 const rawTemplate = `placeholder:text-muted-foreground/64`;
 // oxlint-disable-next-line no-raw-foreground-opacity/no-raw-foreground-opacity -- fixture proves the 50% attenuation never colours text
 const subtleText = "text-foreground-subtle text-xs";
+// oxlint-disable-next-line no-raw-foreground-opacity/no-raw-foreground-opacity -- fixture proves a details-grid label cannot take the disabled attenuation
+const disabledLabel = "text-foreground-disabled min-w-0 font-medium tracking-wide wrap-anywhere uppercase";
 
 // expect-clean: no-raw-foreground-opacity/no-raw-foreground-opacity
 const namedLiteral = "text-foreground-muted";
 const namedTemplate = `placeholder:text-foreground-placeholder`;
 const unrelatedOpacity = "bg-primary/50";
 const subtleFill = "bg-foreground-subtle";
+const disabledDay = "aria-disabled:text-foreground-disabled cursor-not-allowed";
+const disabledCheckbox = "data-disabled:text-foreground-disabled";
+const disabledRule = "border-foreground-disabled";
 
 export {
+  disabledCheckbox,
+  disabledDay,
+  disabledLabel,
+  disabledRule,
   namedLiteral,
   namedTemplate,
   rawLiteral,

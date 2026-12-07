@@ -60,3 +60,34 @@ test("accepts the subtle attenuation as a fill and muted text", async () => {
     ),
   ).toEqual([]);
 });
+
+test("rejects the disabled attenuation on text that is not a disabled control", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        "const LABEL_CLASS = {",
+        '  auto: "text-foreground-disabled min-w-0 font-medium tracking-wide wrap-anywhere uppercase",',
+        "};",
+        'const step = done ? "text-muted-foreground" : "text-foreground-disabled";',
+        'const hovered = "hover:text-foreground-disabled";',
+        'const enabled = "not-disabled:text-foreground-disabled";',
+      ].join("\n"),
+    ),
+  ).toEqual([2, 4, 5, 6]);
+});
+
+test("accepts the disabled attenuation behind a disabled-state variant", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        'const day = "aria-disabled:text-foreground-disabled cursor-not-allowed";',
+        'const box = "data-disabled:text-foreground-disabled";',
+        'const field = "disabled:text-foreground-disabled";',
+        'const row = "group-data-disabled:text-foreground-disabled";',
+        'const rule = "border-foreground-disabled bg-foreground-disabled";',
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});

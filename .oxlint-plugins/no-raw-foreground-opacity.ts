@@ -16,11 +16,20 @@ import type { Context, Ranged } from "@oxlint/plugins";
 //   placeholder:text-muted-foreground/64
 //   bg-muted-foreground/50
 //   text-foreground-subtle
+//   text-foreground-disabled              (outside a disabled-state variant)
 //
-// `foreground-subtle` is a 50% attenuation of the foreground. Composited on
-// the light page it stands near 3.4:1, under the 4.5:1 WCAG AA asks of text,
-// so it may fill or tint (a swatch, `bg-foreground-subtle`) but never colour
-// text. Secondary text is `text-muted-foreground`, which
+// Safe for the disabled attenuation:
+//   aria-disabled:text-foreground-disabled
+//   data-disabled:text-foreground-disabled
+//
+// `foreground-subtle` (50%) and `foreground-disabled` (40%) attenuate the
+// foreground. Composited on the light page they stand near 3.4:1 and 2.6:1,
+// under the 4.5:1 WCAG AA asks of text, so they may fill or tint (a swatch,
+// `bg-foreground-subtle`, a `border-foreground-disabled` rule) but never
+// colour text. The one exception WCAG makes is a disabled control, so
+// `text-foreground-disabled` is allowed only behind a disabled-state variant
+// (`disabled:`, `aria-disabled:`, `data-disabled:`, `group-disabled:`, ...).
+// Secondary text is `text-muted-foreground` or `text-foreground-muted`, which
 // `scripts/theme-text-contrast.test.ts` holds to 4.5:1 in every palette.
 
 const TEXT_FOREGROUND_OPACITY_PATTERN =
@@ -28,6 +37,19 @@ const TEXT_FOREGROUND_OPACITY_PATTERN =
 
 // Any variant (`hover:`, `md:`, `placeholder:`) and any opacity suffix.
 const SUBTLE_TEXT_PATTERN = /(?:^|:)text-foreground-subtle(?:\/\d+)?$/;
+const DISABLED_TEXT_PATTERN = /(?:^|:)text-foreground-disabled(?:\/\d+)?$/;
+// A variant that applies only while the element is disabled.
+const DISABLED_VARIANT =
+  /^(?:[\w-]+-)?(?:disabled|aria-disabled|data-disabled)$/;
+
+const isDisabledStateOnly = (token: string) =>
+  token
+    .split(":")
+    .slice(0, -1)
+    .some(
+      (variant) =>
+        !variant.startsWith("not-") && DISABLED_VARIANT.test(variant),
+    );
 
 type ReportContext = Pick<Context, "report">;
 
@@ -41,10 +63,13 @@ function checkValue(context: ReportContext, node: Ranged, value: string) {
       });
       return;
     }
-    if (SUBTLE_TEXT_PATTERN.test(token)) {
+    if (
+      SUBTLE_TEXT_PATTERN.test(token) ||
+      (DISABLED_TEXT_PATTERN.test(token) && !isDisabledStateOnly(token))
+    ) {
       context.report({
         node,
-        messageId: "subtleText",
+        messageId: "attenuatedText",
         data: { match: token },
       });
       return;
@@ -64,10 +89,12 @@ export default eslintCompatPlugin({
             "Use a named token such as text-foreground-muted, " +
             "text-foreground-placeholder, border-foreground-disabled, " +
             "or text-foreground-strong-muted.",
-          subtleText:
+          attenuatedText:
             "'{{match}}' colours text below the 4.5:1 contrast text needs: " +
-            "foreground-subtle is a 50% attenuation for fills, not text. " +
-            "Use text-muted-foreground for secondary text.",
+            "foreground-subtle and foreground-disabled are attenuations for " +
+            "fills, and foreground-disabled colours text only behind a " +
+            "disabled-state variant (aria-disabled:, data-disabled:). Use " +
+            "text-muted-foreground or text-foreground-muted for secondary text.",
         },
       },
       createOnce(context) {

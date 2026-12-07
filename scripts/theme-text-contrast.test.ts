@@ -49,12 +49,14 @@ for (const [scheme, selectors] of Object.entries(THEME_SCHEMES)) {
   });
 }
 
-// `foreground-subtle` is a 50% attenuation for fills. It falls under 4.5:1,
-// which is why `no-raw-foreground-opacity` rejects `text-foreground-subtle`.
-// If the token is ever raised to pass, move it into TEXT_TOKENS and lift
-// the ban there.
-test("the subtle attenuation falls under the text floor, so text may not use it", () => {
-  expect(
-    ratioOn(THEME_SCHEMES.light, "--foreground-subtle", "--background"),
-  ).toBeLessThan(4.5);
+// `foreground-subtle` and `foreground-disabled` are attenuations for fills
+// (and, for the latter, disabled controls). They fall under 4.5:1, which is
+// why `no-raw-foreground-opacity` rejects them on text. If one is ever raised
+// to pass, move it into TEXT_TOKENS and lift its ban there.
+test("the subtle and disabled attenuations fall under the text floor, so text may not use them", () => {
+  for (const token of ["--foreground-subtle", "--foreground-disabled"]) {
+    expect(ratioOn(THEME_SCHEMES.light, token, "--background")).toBeLessThan(
+      4.5,
+    );
+  }
 });

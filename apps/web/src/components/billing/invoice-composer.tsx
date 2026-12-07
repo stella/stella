@@ -171,7 +171,7 @@ const RowText = ({
   className?: string;
   children: ReactNode;
 }) => (
-  <span className={cn(excluded && "text-foreground-disabled", className)}>
+  <span className={cn(excluded && "text-muted-foreground", className)}>
     {children}
   </span>
 );

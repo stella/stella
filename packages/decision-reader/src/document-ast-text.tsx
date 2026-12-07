@@ -970,7 +970,7 @@ const BlockPermalink = ({
       <a
         aria-label={messages[copied ? "common.copied" : "common.copyLink"]}
         className={cn(
-          "text-foreground-disabled hover:text-foreground focus-visible:ring-ring rounded-sm px-1 leading-[inherit] no-underline focus-visible:ring-2 focus-visible:outline-none print:hidden",
+          "text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded-sm px-1 leading-[inherit] no-underline focus-visible:ring-2 focus-visible:outline-none print:hidden",
           READER_BLOCK_CHROME_REVEAL_CLASS,
           PERMALINK_PLACEMENT_CLASS[placement],
         )}

@@ -99,11 +99,11 @@ const LABEL_CLASS_NAME = {
     vertical: "font-medium",
   },
   sheet: {
-    auto: "text-foreground-disabled min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
+    auto: "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
     horizontal:
-      "text-foreground-disabled min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
+      "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
     vertical:
-      "text-foreground-disabled min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
+      "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
   },
 } as const satisfies {
   list: Record<Exclude<DetailsOrientation, "horizontal">, string>;
@@ -230,7 +230,7 @@ const DetailsItem = ({
     // was looked for. The dash is drawn but stays silent to assistive technology.
     <span
       aria-hidden="true"
-      className="text-foreground-disabled"
+      className="text-muted-foreground"
       data-slot="details-empty"
     >
       —

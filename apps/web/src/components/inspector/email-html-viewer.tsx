@@ -313,7 +313,7 @@ export const EmailHtmlViewer = ({
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
         role="alert"
       >
-        <AlertTriangleIcon className="text-foreground-disabled size-8" />
+        <AlertTriangleIcon className="text-muted-foreground size-8" />
         <p className="text-muted-foreground text-sm">
           {t("common.somethingWentWrong")}
         </p>

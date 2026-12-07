@@ -496,9 +496,7 @@ export const StatusMessage = ({
     <StellaMark
       className={cn(
         "size-10",
-        status === "error"
-          ? "text-foreground-disabled"
-          : "text-foreground-muted",
+        status === "error" ? "text-muted-foreground" : "text-foreground-muted",
       )}
     />
     <div className="flex flex-col items-center gap-y-1.5">
