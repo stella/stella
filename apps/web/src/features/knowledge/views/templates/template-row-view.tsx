@@ -26,8 +26,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import Tooltip from "@/components/tooltip";
-import { UserIdentityAvatar } from "@/components/user-avatar";
+import { LibraryEditorAvatar } from "@/features/knowledge/views/library-editor-avatar";
 import {
   LibraryUsageMark,
   useLibraryUsageLabel,
@@ -156,6 +155,15 @@ export const TemplateRowView = ({
   // trigger: hovering or focusing the row shows the sentence beside the mark,
   // and the sentence describes the button.
   const usageRef = useRef<HTMLSpanElement>(null);
+  // Who last changed it describes the button too: the avatar beside it has
+  // no name or keyboard stop of its own.
+  const editorId = useId();
+  const describedBy = [
+    usage === undefined ? null : usageId,
+    template.updatedBy === undefined || template.updatedBy === null
+      ? null
+      : editorId,
+  ].filter((id) => id !== null);
 
   // Trailing cluster — fixed width so it lines up across rows. `relative z-10`
   // keeps Use / ⋯ clickable above the row-wide open affordance (the cover
@@ -173,19 +181,11 @@ export const TemplateRowView = ({
           {t("templates.useTemplate")}
         </Button>
       )}
-      {template.authorName !== undefined && (
-        <span className="hidden sm:inline-flex">
-          <Tooltip
-            content={template.authorName}
-            render={<span className="inline-flex" />}
-          >
-            <UserIdentityAvatar
-              className="size-6 shrink-0 text-[0.5625rem]"
-              image={template.authorImage}
-              name={template.authorName}
-            />
-          </Tooltip>
-        </span>
+      {template.updatedBy !== undefined && (
+        <LibraryEditorAvatar
+          descriptionId={editorId}
+          editor={template.updatedBy}
+        />
       )}
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -225,7 +225,9 @@ export const TemplateRowView = ({
             <TooltipTrigger
               render={
                 <Button
-                  aria-describedby={usage === undefined ? undefined : usageId}
+                  aria-describedby={
+                    describedBy.length === 0 ? undefined : describedBy.join(" ")
+                  }
                   aria-labelledby={nameId}
                   className="absolute inset-0 z-10"
                   onClick={actions.open}

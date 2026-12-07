@@ -868,6 +868,7 @@
           "loadFailed": "Nem sikerült betölteni a sablonokat."
         }
       },
+      "lastChangedBy": "Utoljára módosította: {name}",
       "mostUsed": "Leggyakrabban használt",
       "new": "Új",
       "newLabel": "Új elem",

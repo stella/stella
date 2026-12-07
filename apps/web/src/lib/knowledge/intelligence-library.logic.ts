@@ -130,6 +130,14 @@ export type LibraryUsage = {
   weekly: readonly number[];
 };
 
+/** The member who last changed an item, as the list endpoints summarize
+ *  them. */
+export type LibraryEditor = {
+  id: string;
+  name: string;
+  image: string | null;
+};
+
 /** A row's quiet trailing fact, where the item's data carries one. */
 export type LibraryEntryMeta =
   { type: "fields"; count: number } | { type: "default" } | { type: "draft" };
@@ -146,6 +154,9 @@ export type LibraryEntry = {
   detail: string | null;
   /** ISO timestamp of the last change; `null` for a built-in item. */
   updatedAt: string | null;
+  /** Who made that change; `null` when no member is known for it (a
+   *  built-in item, a starter skill, a former member). */
+  updatedBy: LibraryEditor | null;
   /** Its use over the last 90 days; `null` for a kind whose uses are not
    *  counted (a clause). */
   usage: LibraryUsage | null;

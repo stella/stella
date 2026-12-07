@@ -10,7 +10,7 @@ import {
   ListGroupTitle,
   ListItemMedia,
 } from "@stll/ui/list-shell";
-import { InlineSkeleton } from "@stll/ui/skeleton";
+import { InlineSkeleton, Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -86,6 +86,19 @@ export const LIBRARY_SORT_LABEL_KEYS = {
   name: "common.name",
 } as const satisfies Record<LibrarySortKey, PendingTextKey>;
 
+/*
+ * The places at a row's end, in both phases, held even where the item has
+ * nothing to put in them, so the rows of a list keep their columns.
+ */
+
+/** The date of the last change, which a phone's row leaves out. */
+export const LIBRARY_UPDATED_SLOT_CLASS =
+  "flex w-24 shrink-0 justify-end max-sm:hidden";
+
+/** The avatar of the member who made that change, which a phone's row
+ *  leaves out with the date. */
+export const LIBRARY_EDITOR_SLOT_CLASS = "flex size-6 shrink-0 max-sm:hidden";
+
 /** The library's toolbar row, for both phases. */
 export const LIBRARY_TOOLBAR_SLOT = "intelligence-library-toolbar";
 
@@ -137,7 +150,8 @@ const titleWidth = (index: number) => (index % 2 === 0 ? "w-56" : "w-44");
 const descriptionWidth = (index: number) => (index % 2 === 0 ? "w-72" : "w-60");
 
 /** A row of a kind while it loads: the kind's real tile, bars for the
- *  title, line, use (where the kind's uses are counted) and date. */
+ *  title, line, use (where the kind's uses are counted) and date, and a
+ *  disc for who last changed it. */
 const LibraryRowPending = ({
   counted,
   icon: Icon,
@@ -164,7 +178,7 @@ const LibraryRowPending = ({
           />
         </span>
       </div>
-      <span className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         {/* The weekly line and the count, as wide as the loaded ones. */}
         {counted && (
           <span
@@ -175,11 +189,16 @@ const LibraryRowPending = ({
             <InlineSkeleton className="h-3 w-6" />
           </span>
         )}
-        {/* The date, which a phone's row leaves out. */}
-        <span className="flex h-4 items-center max-sm:hidden">
+        <span
+          className={cn(LIBRARY_UPDATED_SLOT_CLASS, "h-4 items-center")}
+          data-slot="library-updated"
+        >
           <InlineSkeleton className="h-3 w-16" />
         </span>
-      </span>
+        <div className={LIBRARY_EDITOR_SLOT_CLASS} data-slot="library-editor">
+          <Skeleton className="size-6 rounded-full" />
+        </div>
+      </div>
     </div>
   </li>
 );

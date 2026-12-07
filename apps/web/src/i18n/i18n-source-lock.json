@@ -4586,6 +4586,7 @@
   "knowledge.library.kinds.templates.emptyAction": "Upload",
   "knowledge.library.kinds.templates.item": "Template",
   "knowledge.library.kinds.templates.loadFailed": "Templates didn't load.",
+  "knowledge.library.lastChangedBy": "Last changed by {name}",
   "knowledge.library.mostUsed": "Most used",
   "knowledge.library.new": "New",
   "knowledge.library.newLabel": "New item",
