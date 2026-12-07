@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -37,7 +37,11 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
+import {
+  IDENTIFIER_RETYPES,
+  retypeLinkedTypes,
+  retypeLinkedTypesSql,
+} from "@/api/lib/case-law/identifier-retypes";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -605,6 +609,20 @@ test("a later holder arriving with its number under the old type answers a refer
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     rule: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
   });
+});
+
+test("the linked types read in SQL are the ones an arrival is expanded to", async () => {
+  for (const type of Object.values(DECISION_IDENTIFIER_TYPES)) {
+    const [row] = (
+      await db.execute<{ linked: string[] }>(
+        sql`SELECT array_remove(${retypeLinkedTypesSql(sql`${type}::varchar`)}, NULL) AS linked`,
+      )
+    ).rows;
+    expect({ type, linked: row?.linked.toSorted() }).toEqual({
+      type,
+      linked: retypeLinkedTypes(type).toSorted(),
+    });
+  }
 });
 
 test("only reference numbers are document numbers", () => {

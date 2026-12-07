@@ -167,7 +167,7 @@ import {
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import {
   identifierTypeReadSql,
-  retypeLinkedTypesSql,
+  retypeLinkedTypes,
 } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
@@ -1863,6 +1863,11 @@ const citingReachedSql = ({
 export type ArrivingRow = {
   decision_id: string;
   type: DecisionIdentifierType;
+  /**
+   * `type`, or a type a retype links to it (`retypeLinkedTypes`): an arrival
+   * is one row per linked type, so each probe is one equality on an index.
+   */
+  linked_type: DecisionIdentifierType;
   match_key: string;
   decision_date: string | null;
   /** The citing countries the arrival's jurisdiction can answer. */
@@ -1879,7 +1884,7 @@ const UNKEYED_REVIVABLE_SQL = sql`
         JOIN ${caseLawCitations} citation
           ON ${effectiveCitationIdentifierTypeSql(
             sql.raw("citation.identifier_type"),
-          )} = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
+          )} = arriving.linked_type
          AND ${citationIdentifierMatchKeySql({
            normalizedIdentifierValue: sql.raw(
              "citation.normalized_identifier_value",
@@ -1908,11 +1913,12 @@ export const reopenForArrivalsSql = ({
   const unkeyed = matchUnkeyed ? UNKEYED_REVIVABLE_SQL : sql``;
   return sql`
     WITH arriving AS MATERIALIZED (
-      SELECT a.decision_id, a.type, a.match_key, a.decision_date,
-             a.citing_countries, a.court_country_cues
+      SELECT a.decision_id, a.type, a.linked_type, a.match_key,
+             a.decision_date, a.citing_countries, a.court_country_cues
         FROM jsonb_to_recordset(${JSON.stringify(arriving)}::text::jsonb) AS a(
           decision_id uuid,
           type varchar,
+          linked_type varchar,
           match_key varchar,
           decision_date date,
           citing_countries varchar[],
@@ -1925,7 +1931,7 @@ export const reopenForArrivalsSql = ({
         JOIN ${caseLawCitations} citation
           ON ${effectiveCitationIdentifierTypeSql(
             sql.raw("citation.identifier_type"),
-          )} = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
+          )} = arriving.linked_type
          AND citation.identifier_match_key = arriving.match_key
         JOIN ${caseLawDecisions} citing
           ON citing.id = citation.citing_decision_id
@@ -1937,7 +1943,7 @@ export const reopenForArrivalsSql = ({
       SELECT citation.id
         FROM arriving
         JOIN ${caseLawDecisionIdentifiers} holder
-          ON holder.type = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
+          ON holder.type = arriving.linked_type
          AND ${caseNumberMatchKeySql(sql.raw("holder.normalized_value"))} = arriving.match_key
          AND holder.decision_id <> arriving.decision_id
         JOIN ${caseLawCitations} citation
@@ -2043,16 +2049,15 @@ export const arrivingRowsOf = (
     });
     return citingCountries.length === 0 && courtCountryCues.length === 0
       ? []
-      : [
-          {
-            decision_id: arrival.decisionId,
-            type: arrival.type,
-            match_key: arrival.matchKey,
-            decision_date: arrival.decisionDate,
-            citing_countries: citingCountries,
-            court_country_cues: courtCountryCues,
-          },
-        ];
+      : retypeLinkedTypes(arrival.type).map((linkedType) => ({
+          decision_id: arrival.decisionId,
+          type: arrival.type,
+          linked_type: linkedType,
+          match_key: arrival.matchKey,
+          decision_date: arrival.decisionDate,
+          citing_countries: citingCountries,
+          court_country_cues: courtCountryCues,
+        }));
   });
 
 /**

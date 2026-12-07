@@ -105,6 +105,19 @@ const retypeCounterpartsSql = (type: SQLWrapper): SQL[] =>
       sql`CASE WHEN ${type} = ${to} THEN ${from}::varchar WHEN ${type} = ${from} THEN ${to}::varchar END`,
   );
 
+/** `type` and every type a retype pairs it with: `retypeLinkedTypesSql` in TS. */
+export const retypeLinkedTypes = (
+  type: DecisionIdentifierType,
+): DecisionIdentifierType[] => [
+  type,
+  ...IDENTIFIER_RETYPES.flatMap(({ from, to }): DecisionIdentifierType[] => {
+    if (type === to) {
+      return [from];
+    }
+    return type === from ? [to] : [];
+  }),
+];
+
 /**
  * `type` and every type a retype pairs it with, as one array. Reopening
  * reads by it: an identifier arriving or moving under either type of a pair
