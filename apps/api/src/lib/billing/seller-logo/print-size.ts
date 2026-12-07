@@ -14,15 +14,15 @@ const MM_PER_INCH = 25.4;
 const pixelsAtPrintResolution = (mm: number) =>
   Math.ceil((mm / MM_PER_INCH) * SELLER_LOGO_PRINT.dpi);
 
-/** The pixel box a rendered SVG logo fills at its printed size. */
+/** The pixel box a stored logo fills at its printed size. */
 export const SELLER_LOGO_PIXEL_BOX = {
   height: pixelsAtPrintResolution(SELLER_LOGO_PRINT.heightMm),
   width: pixelsAtPrintResolution(SELLER_LOGO_PRINT.maxWidthMm),
 } as const;
 
 /**
- * The largest raster logo accepted, per side. A logo prints at most 55 mm
- * wide; this is several times the pixels that needs, and bounds what the PDF
- * renderer decodes on every export.
+ * The largest raster logo accepted, per side: several times the pixels the
+ * printed box needs, and a bound on the one decode that redraws it at print
+ * size on upload.
  */
 export const SELLER_LOGO_MAX_RASTER_SIDE_PX = 6000;

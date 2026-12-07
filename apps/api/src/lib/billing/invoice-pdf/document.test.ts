@@ -1,8 +1,57 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { invoiceRenderRejection } from "@/api/lib/billing/invoice-pdf/document";
+import { SELLER_LOGO_REFUSAL_CODE } from "@stll/api-contract/seller-logo";
+
+import {
+  invoiceRenderRejection,
+  printedSellerLogo,
+  UNREADABLE_LOGO,
+} from "@/api/lib/billing/invoice-pdf/document";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorFields } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+
+describe("a stored logo that cannot be read", () => {
+  const unreadable = new HandlerError({
+    status: 409,
+    code: SELLER_LOGO_REFUSAL_CODE.unreadable,
+    message: "The issuer logo could not be read.",
+  });
+  const read = async (unreadableLogo: keyof typeof UNREADABLE_LOGO) =>
+    await printedSellerLogo({
+      organizationId: mintAuthProviderId<"organization">(),
+      seller: { logoS3Key: "org/seller-logos/logo.png", logoFormat: "png" },
+      unreadableLogo,
+      readLogo: async () => Result.err(unreadable),
+    });
+
+  test("refuses a member's export with the issuer's next step", async () => {
+    const logs = installRecordingLogger();
+    try {
+      const result = await read(UNREADABLE_LOGO.refuse);
+      expect(result.isErr() && result.error).toBe(unreadable);
+      expect(logs.records).toEqual([]);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("leaves the logo off a link recipient's document and records why", async () => {
+    const logs = installRecordingLogger();
+    try {
+      const result = await read(UNREADABLE_LOGO.omit);
+      expect(result.isOk() && result.value).toBeNull();
+      expect(JSON.stringify(logs.records)).toContain(
+        "invoice_links.seller_logo_omitted",
+      );
+    } finally {
+      logs.restore();
+    }
+  });
+});
 
 describe("invoice renderer rejections", () => {
   test("a renderer that ended without answering names how it ended in the request record", () => {

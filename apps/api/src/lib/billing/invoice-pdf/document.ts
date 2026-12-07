@@ -29,6 +29,8 @@ import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { readSellerLogo } from "@/api/lib/billing/seller-logo/storage";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
 /**
@@ -318,27 +320,85 @@ export const invoiceRenderRejection = ({
 
 export type InvoicePdfRenderer = typeof renderInvoiceWithTypst;
 
+/**
+ * What a render does when the issuer's stored logo cannot be read. A member's
+ * export refuses with the issuer's next step, so the organization never
+ * issues a document without the logo it set. A recipient opening the invoice
+ * link cannot take that step, so the link prints the document without the
+ * logo and the failure goes to telemetry instead.
+ */
+export const UNREADABLE_LOGO = {
+  refuse: "refuse",
+  omit: "omit",
+} as const;
+
+type UnreadableLogo = (typeof UNREADABLE_LOGO)[keyof typeof UNREADABLE_LOGO];
+
+const LOGO_OMITTED = failureSink({
+  event: "invoice_links.seller_logo_omitted",
+  expected: [],
+});
+
 type RenderInvoiceDocumentPdfOptions = {
   loaded: InvoiceDocumentSource;
   /** The caller's payment ledger snapshot the document states its balance from. */
   ledger: InvoiceDocumentLedger;
+  unreadableLogo: UnreadableLogo;
   renderInvoice?: InvoicePdfRenderer;
   readLogo?: typeof readSellerLogo;
+};
+
+type PrintedSellerLogoOptions = {
+  organizationId: SafeId<"organization">;
+  seller: Parameters<typeof readSellerLogo>[1] | null;
+  unreadableLogo: UnreadableLogo;
+  readLogo: typeof readSellerLogo;
+};
+
+/** The logo a render prints, under the caller's unreadable-logo policy. */
+export const printedSellerLogo = async ({
+  organizationId,
+  seller,
+  unreadableLogo,
+  readLogo,
+}: PrintedSellerLogoOptions): Promise<
+  Result<SellerLogo | null, HandlerError>
+> => {
+  if (seller === null) {
+    return Result.ok(null);
+  }
+  const read = await readLogo(organizationId, seller);
+  if (read.isOk()) {
+    return read;
+  }
+  switch (unreadableLogo) {
+    case UNREADABLE_LOGO.refuse:
+      return read;
+    case UNREADABLE_LOGO.omit:
+      observeFailure(read.error, { sink: LOGO_OMITTED });
+      return Result.ok(null);
+    default:
+      unreadableLogo satisfies never;
+      return panic(`Unknown unreadable-logo policy: ${String(unreadableLogo)}`);
+  }
 };
 
 /** Lays a loaded invoice out as its PDF bytes without changing document totals. */
 export const renderInvoiceDocumentPdf = async ({
   loaded,
   ledger,
+  unreadableLogo,
   renderInvoice = renderInvoiceWithTypst,
   readLogo = readSellerLogo,
 }: RenderInvoiceDocumentPdfOptions): Promise<
   Result<Uint8Array, HandlerError>
 > => {
-  const sellerLogo =
-    loaded.seller === null
-      ? Result.ok(null)
-      : await readLogo(loaded.invoice.organizationId, loaded.seller);
+  const sellerLogo = await printedSellerLogo({
+    organizationId: loaded.invoice.organizationId,
+    seller: loaded.seller,
+    unreadableLogo,
+    readLogo,
+  });
   if (sellerLogo.isErr()) {
     return Result.err(sellerLogo.error);
   }

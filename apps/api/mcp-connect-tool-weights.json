@@ -670,14 +670,6 @@
       "estimatedTokens": 955
     },
     {
-      "name": "set_seller_profile_logo",
-      "nameChars": 23,
-      "descriptionChars": 214,
-      "inputSchemaChars": 850,
-      "totalChars": 1087,
-      "estimatedTokens": 434
-    },
-    {
       "name": "submit_feedback",
       "nameChars": 15,
       "descriptionChars": 576,
@@ -727,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 158522,
-    "estimatedTokens": 63112
+    "characters": 157435,
+    "estimatedTokens": 62678
   }
 }

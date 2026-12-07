@@ -69,9 +69,6 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   describe_capability: MCP_TOOL_EXEMPTION_REASON.capabilityGateway,
   read_capability: MCP_TOOL_EXEMPTION_REASON.capabilityGateway,
   write_capability: MCP_TOOL_EXEMPTION_REASON.capabilityGateway,
-  // Runs each step as a seller-profiles capability through write_capability;
-  // it reads no tenant rows itself.
-  set_seller_profile_logo: MCP_TOOL_EXEMPTION_REASON.capabilityGateway,
 
   // Covered by reformat-into-template-tool.test.ts.
   reformat_into_template_download:

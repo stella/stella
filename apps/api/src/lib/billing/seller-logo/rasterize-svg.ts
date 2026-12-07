@@ -132,30 +132,51 @@ export const rasterizeSvgLogo = async (
   return rendered.value;
 };
 
-const RASTER_CHECK_PX = 64;
-
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
+type RasterLogoInput = {
+  bytes: Uint8Array;
+  mimeType: "image/png" | "image/jpeg";
+  /** The intrinsic size its header states, already bounded by the caller. */
+  widthPx: number;
+  heightPx: number;
+};
+
 /**
- * Whether a PNG or JPEG decodes into visible pixels, by drawing it small
- * with the same renderer. A header can read while the image data is cut
- * short or corrupt; such a file would only fail later, at every export.
+ * Redraws a PNG or JPEG as a PNG filling the printed box at print
+ * resolution, with the renderer an SVG logo goes through, so every stored
+ * logo has one format and a bounded size whatever was uploaded. An image
+ * whose data is cut short or corrupt draws no pixel and is refused here
+ * rather than at every export.
  */
-export const rasterDecodes = async (
-  bytes: Uint8Array,
-  mimeType: "image/png" | "image/jpeg",
-): Promise<boolean> => {
+export const rasterizeRasterLogo = async ({
+  bytes,
+  mimeType,
+  widthPx,
+  heightPx,
+}: RasterLogoInput): Promise<
+  Result<RasterizedLogo, SellerLogoInvalidError>
+> => {
   await initialize();
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${RASTER_CHECK_PX}" height="${RASTER_CHECK_PX}"><image width="${RASTER_CHECK_PX}" height="${RASTER_CHECK_PX}" preserveAspectRatio="xMidYMid meet" href="data:${mimeType};base64,${base64(bytes)}"/></svg>`;
+  const zoom = Math.min(
+    SELLER_LOGO_PIXEL_BOX.height / heightPx,
+    SELLER_LOGO_PIXEL_BOX.width / widthPx,
+  );
+  const width = Math.max(1, Math.round(widthPx * zoom));
+  const height = Math.max(1, Math.round(heightPx * zoom));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" preserveAspectRatio="none" href="data:${mimeType};base64,${base64(bytes)}"/></svg>`;
   const drawn = Result.try(() => {
     const renderer = new Resvg(svg);
     try {
       const image = renderer.render();
       try {
-        // RGBA: any pixel with alpha means the image decoded and drew.
-        return image.pixels.some(
+        // RGBA: an image that decoded draws at least one pixel with alpha.
+        const visible = image.pixels.some(
           (value, index) => index % 4 === 3 && value > 0,
         );
+        return visible
+          ? { png: image.asPng(), widthPx: image.width, heightPx: image.height }
+          : null;
       } finally {
         image.free();
       }
@@ -163,5 +184,13 @@ export const rasterDecodes = async (
       renderer.free();
     }
   });
-  return drawn.isOk() && drawn.value;
+  if (drawn.isErr() || drawn.value === null) {
+    return Result.err(
+      new SellerLogoInvalidError({
+        reason: SELLER_LOGO_INVALID_REASON.unreadableImage,
+        message: "The logo image could not be read.",
+      }),
+    );
+  }
+  return Result.ok(drawn.value);
 };

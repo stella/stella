@@ -105,7 +105,6 @@ const SCRIPT_READ_AREA = {
   search_legislation: "legislation",
   set_field_value: "other",
   set_practice_jurisdictions: "other",
-  set_seller_profile_logo: "other",
   submit_feedback: "other",
   save_site_notes: "other",
   update_organization_settings: "other",

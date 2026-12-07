@@ -39,7 +39,6 @@ import { TYPST_INPUT_FILE_PATHS } from "./protocol";
 /** The `format` Typst's `image` reads each stored logo format as. */
 const TYPST_IMAGE_FORMAT = {
   png: "png",
-  jpeg: "jpg",
 } as const satisfies Record<SellerLogoFormat, string>;
 
 type TypstImageFormat = (typeof TYPST_IMAGE_FORMAT)[SellerLogoFormat];

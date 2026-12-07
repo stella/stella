@@ -58,7 +58,6 @@ const NON_UUID_ID_INPUTS: Record<string, string> = {
   // as a display-name fallback.
   "upload_document_version.file.file_id": "host-assigned client file reference",
   "create_template.file.file_id": "host-assigned client file reference",
-  "set_seller_profile_logo.file.file_id": "host-assigned client file reference",
   // The OpenAI-compatible id vocabulary (`compat-ids.ts`): a bare UUID for a
   // matter document, `decision:<uuid>`, or `statute:<eli>`. The advertised
   // `pattern` is the same grammar the reader tests, and the reader runs before

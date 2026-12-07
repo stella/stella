@@ -1,8 +1,8 @@
 /**
  * The logo an issuer profile prints at the head of its invoices.
  *
- * An upload is an SVG, PNG or JPEG. An SVG is rendered to PNG on the server,
- * so a stored logo is always one of the raster formats.
+ * An upload is an SVG, PNG or JPEG. The server redraws every upload as a PNG
+ * at the printed size's resolution, so a stored logo has one format.
  */
 export const SELLER_LOGO_UPLOAD_MIME_TYPES = [
   "image/svg+xml",
@@ -13,14 +13,13 @@ export const SELLER_LOGO_UPLOAD_MIME_TYPES = [
 export type SellerLogoUploadMimeType =
   (typeof SELLER_LOGO_UPLOAD_MIME_TYPES)[number];
 
-export const SELLER_LOGO_FORMATS = ["png", "jpeg"] as const;
+export const SELLER_LOGO_FORMATS = ["png"] as const;
 
 export type SellerLogoFormat = (typeof SELLER_LOGO_FORMATS)[number];
 
 /** The stored format's media type, for serving it back. */
 export const SELLER_LOGO_FORMAT_MIME_TYPE = {
   png: "image/png",
-  jpeg: "image/jpeg",
 } as const satisfies Record<SellerLogoFormat, SellerLogoUploadMimeType>;
 
 /** A logo is a small image; this bounds the upload, not the stored size. */

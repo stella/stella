@@ -10,7 +10,7 @@ ALTER TABLE "seller_profiles" ADD COLUMN "logo_format" varchar(8);--> statement-
 ALTER TABLE "seller_profiles" ADD CONSTRAINT "seller_profiles_logo_check"
   CHECK (("logo_s3_key" IS NULL AND "logo_format" IS NULL)
     OR (starts_with("logo_s3_key", "organization_id" || '/')
-      AND "logo_format" IN ('png', 'jpeg'))) NOT VALID;
+      AND "logo_format" IN ('png'))) NOT VALID;
 
 --> statement-breakpoint
 -- An invoice opened by link prints its issuer's logo, so the link's seller

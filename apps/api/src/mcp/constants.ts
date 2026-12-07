@@ -106,16 +106,6 @@ export const MCP_DISCOVERY_ALLOW_HEADER = "GET, OPTIONS";
 export const MCP_MAX_REQUEST_BODY_BYTES = 512 * 1024;
 
 /**
- * Longest base64 property a tool may take inline. Half the request frame goes
- * to the payload; the other half is left for the JSON-RPC envelope and the
- * call's other arguments, so a payload at this length still reaches the
- * validator instead of being refused as an oversized frame.
- */
-export const MCP_MAX_INLINE_FILE_BASE64_LENGTH = Math.floor(
-  MCP_MAX_REQUEST_BODY_BYTES / 2,
-);
-
-/**
  * The first frame on an otherwise idle notification stream. Keep this well
  * below edge/request deadlines: the canary derives its fetch timeout from the
  * same value, so transport and observer cannot silently drift apart.

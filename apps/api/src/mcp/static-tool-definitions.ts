@@ -153,24 +153,13 @@ export const MODEL_VISIBLE_MCP_TOOL_DEFINITIONS =
       isMcpToolVisibleTo(tool, "model"),
   );
 
-/**
- * Tools served only beside the capability executors: the executors
- * themselves, and the issuer-profile logo upload, whose sibling
- * `seller-profiles.*` operations are reachable only through them. Keeping it
- * here holds the default audience inside its connect budget.
- */
-const CAPABILITY_SURFACE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "list_capabilities",
-  "describe_capability",
-  MCP_CAPABILITY_EXECUTORS.read,
-  MCP_CAPABILITY_EXECUTORS.write,
-  "set_seller_profile_logo",
-] satisfies readonly RegisteredMcpToolName[]);
-
 const PURPOSE_BUILT_MCP_TOOL_DEFINITIONS = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
   ({ name, scope }) =>
     MCP_DEFAULT_RESOURCE_SCOPES.some((candidate) => candidate === scope) &&
-    !CAPABILITY_SURFACE_TOOL_NAMES.has(name),
+    name !== "list_capabilities" &&
+    name !== "describe_capability" &&
+    name !== MCP_CAPABILITY_EXECUTORS.read &&
+    name !== MCP_CAPABILITY_EXECUTORS.write,
 );
 
 export type AnonymizingMcpToolName = Extract<

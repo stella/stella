@@ -427,13 +427,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["time-entry", "save"],
       scope: "billing_write",
     },
-    set_seller_profile_logo: {
-      command: ["seller-profile", "set-logo"],
-      scope: "billing_write",
-      // A CLI caller has no host to fill `file`; `--file <path>` reads the
-      // image and sends it as this prop.
-      localFileBase64Prop: "logo_base64",
-    },
     delete_time_entry: {
       command: ["time-entry", "delete"],
       scope: "billing_write",

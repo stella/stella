@@ -12,8 +12,6 @@ import deleteBrowserSiteNoteEndpoint from "@/api/handlers/chat/browser-site-note
 import feedbackCreateEndpoint from "@/api/handlers/feedback/create";
 import readAIConfigEndpoint from "@/api/handlers/organization-settings/read-ai-config";
 import updateAIConfigEndpoint from "@/api/handlers/organization-settings/update-ai-config";
-import updateSellerLogoEndpoint from "@/api/handlers/seller-profiles/logo/update";
-import createSellerLogoUploadEndpoint from "@/api/handlers/seller-profiles/logo/uploads/create";
 import {
   UPLOAD_PURPOSE_PERMISSION,
   uploadRoutePermission,
@@ -195,24 +193,6 @@ const ADDITIONAL_REST_OPERATIONS: Readonly<
       ],
       reason:
         "Settings removes the same website notes through its route, under the same chat grant.",
-    },
-  ],
-  set_seller_profile_logo: [
-    {
-      endpoints: [
-        {
-          type: "handler",
-          name: "seller-profiles.logo.uploads.create",
-          config: createSellerLogoUploadEndpoint.config,
-        },
-        {
-          type: "handler",
-          name: "seller-profiles.logo.update",
-          config: updateSellerLogoEndpoint.config,
-        },
-      ],
-      reason:
-        "The billing settings screen opens a logo upload and stores it through the same two routes.",
     },
   ],
   submit_feedback: [

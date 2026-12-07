@@ -1269,7 +1269,11 @@ const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
 const latestInvoiceLinkSellerMigration = (): string => {
   const recreated = INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1];
   for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
-    const migrationPath = nodePath.join(DRIZZLE_DIR, directory, "migration.sql");
+    const migrationPath = nodePath.join(
+      DRIZZLE_DIR,
+      directory,
+      "migration.sql",
+    );
     if (
       existsSync(migrationPath) &&
       readMigrationStatements(migrationPath).some((statement) =>

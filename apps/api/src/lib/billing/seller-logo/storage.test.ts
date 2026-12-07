@@ -231,7 +231,7 @@ describe("reading a seller logo to print", () => {
     const logoOwner = owner();
     const result = await readSellerLogo(logoOwner.organizationId, {
       logoS3Key: keyFor(logoOwner),
-      logoFormat: "jpeg",
+      logoFormat: "png",
     });
     expect(result.isErr() && result.error.code).toBe(
       SELLER_LOGO_REFUSAL_CODE.unreadable,

@@ -738,9 +738,9 @@ export const sellerProfiles = p.pgTable(
       .$type<InvoiceLayout>()
       .notNull()
       .default(DEFAULT_INVOICE_LAYOUT),
-    // Where the logo heading the issuer's invoices is stored: a scanned PNG or
-    // JPEG sized for print (an uploaded SVG is stored rendered). Null without
-    // a logo; set together with its format.
+    // Where the logo heading the issuer's invoices is stored: a scanned
+    // upload redrawn as a PNG at its print size. Null without a logo; set
+    // together with its format.
     logoS3Key: p.varchar("logo_s3_key", { length: 512 }),
     // The stored logo's image format; null exactly when there is no logo.
     logoFormat: p

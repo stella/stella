@@ -65,7 +65,6 @@ type LongByDesignTool = Extract<
   | "create_template"
   | "prepare_file_comparison_from_links"
   | "upload_document_version"
-  | "set_seller_profile_logo"
   | "save_filled_template"
   | "reformat_into_template"
   | "reformat_into_template_download"
@@ -140,11 +139,6 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
     budgetMs: 125_000,
     reason:
       "Downloads the file from the host and uploads it to storage, each bounded at sixty seconds.",
-  },
-  set_seller_profile_logo: {
-    budgetMs: 155_000,
-    reason:
-      "Downloads the logo from the host and uploads it to storage, each bounded at sixty seconds, then reads it back within thirty to scan and store it.",
   },
   save_filled_template: {
     budgetMs: 330_000,

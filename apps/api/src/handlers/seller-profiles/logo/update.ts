@@ -63,8 +63,8 @@ const config = {
   contract: "patch",
   description:
     "Store an uploaded file as an issuer profile's logo, replacing any logo " +
-    "it had. The upload is scanned; an SVG is rendered to PNG at print " +
-    "resolution, a PNG or JPEG is kept as uploaded.",
+    "it had. The upload is scanned and stored as a PNG at print " +
+    "resolution.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },

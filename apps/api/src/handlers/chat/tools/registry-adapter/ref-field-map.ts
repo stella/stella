@@ -636,9 +636,6 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     inputRefs: [],
     projection: UPDATE_ORGANIZATION_SETTINGS_PROJECTION,
   },
-  // The billing settings screen owns the logo picker and its preview; chat
-  // has no adapter for an MCP host's file reference.
-  set_seller_profile_logo: { chatProjectable: false },
 
   // --- Practice profile -----------------------------------------------------
   set_practice_jurisdictions: {

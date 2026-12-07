@@ -15295,63 +15295,6 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  test("sets an issuer profile logo through the logo capabilities", async () => {
-    const sellerProfileId = "00000000-0000-4000-8000-0000000e0510";
-    const capabilities: unknown[] = [];
-    const result = await handleMcpToolCall({
-      args: {
-        seller_profile_id: sellerProfileId,
-        logo_base64: Buffer.from(
-          '<svg xmlns="http://www.w3.org/2000/svg"/>',
-        ).toString("base64"),
-      },
-      context: createBillingContext({
-        testDependencies: {
-          sellerLogoUpload: {
-            download: mock(async () =>
-              Result.ok({
-                body: new ArrayBuffer(0),
-                headers: new Headers(),
-                ok: false,
-                status: 500,
-              }),
-            ),
-            invoke: mock(
-              async ({ args }: { args: Record<string, unknown> }) => {
-                capabilities.push(args["capability"]);
-                return args["capability"] === "seller-profiles.logo.update"
-                  ? { status: "ok" as const, payload: { logoFormat: "png" } }
-                  : {
-                      status: "ok" as const,
-                      payload: {
-                        uploadId: "00000000-0000-4000-8000-0000000e0511",
-                        url: "https://storage.example/logo-upload",
-                        headers: {},
-                      },
-                    };
-              },
-            ),
-            put: mock(async () =>
-              Result.ok(new Response(null, { status: 200 })),
-            ),
-          },
-        },
-      }),
-      mode: "advanced",
-      toolName: "set_seller_profile_logo",
-    });
-
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toEqual({
-      sellerProfileId,
-      logoFormat: "png",
-    });
-    expect(capabilities).toEqual([
-      "seller-profiles.logo.uploads.create",
-      "seller-profiles.logo.update",
-    ]);
-  });
-
   test("organization settings reach validation without confirmation", async () => {
     const result = await handleMcpToolCall({
       args: {},

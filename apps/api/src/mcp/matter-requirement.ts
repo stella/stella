@@ -89,7 +89,6 @@ export const WRITE_TOOL_SCOPES = {
   remove_matter_member: matter,
   create_organization: account,
   update_organization_settings: organization,
-  set_seller_profile_logo: organization,
   set_practice_jurisdictions: organization,
   fill_template: organization,
   save_filled_template: matter,

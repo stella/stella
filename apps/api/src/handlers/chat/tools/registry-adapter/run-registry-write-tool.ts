@@ -82,9 +82,6 @@ export const REGISTRY_WRITE_TOOL_HANDLERS = {
   set_field_value: DOCUMENT_TOOL_HANDLERS.set_field_value,
   save_time_entry: BILLING_TOOL_HANDLERS.save_time_entry,
   delete_time_entry: BILLING_TOOL_HANDLERS.delete_time_entry,
-  // Non-projectable (`chatProjectable: false`); wired only to keep this map
-  // exhaustive.
-  set_seller_profile_logo: BILLING_TOOL_HANDLERS.set_seller_profile_logo,
   save_clause: KNOWLEDGE_TOOL_HANDLERS.save_clause,
   save_playbook: KNOWLEDGE_TOOL_HANDLERS.save_playbook,
   delete_clause: KNOWLEDGE_TOOL_HANDLERS.delete_clause,

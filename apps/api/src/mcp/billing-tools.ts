@@ -91,11 +91,6 @@ import {
   resolveListSelection,
 } from "@/api/mcp/list-selection";
 import {
-  handleSetSellerProfileLogoTool,
-  SET_SELLER_PROFILE_LOGO_OUTPUT_CONTRACT,
-  SET_SELLER_PROFILE_LOGO_TOOL_DEFINITION,
-} from "@/api/mcp/seller-logo-upload";
-import {
   defineTextFieldSpec,
   deriveTextFieldPaths,
   nestTextFieldSpecs,
@@ -1956,7 +1951,6 @@ const BILLING_TOOL_DEFINITIONS = [
     name: "get_usage",
     scope: "stella:read",
   }),
-  SET_SELLER_PROFILE_LOGO_TOOL_DEFINITION,
 ] as const satisfies readonly McpToolDefinition[];
 
 export const BILLING_TOOL_HANDLERS = {
@@ -1966,7 +1960,6 @@ export const BILLING_TOOL_HANDLERS = {
   resolve_rate: handleResolveRateTool,
   list_invoices: handleListInvoicesTool,
   get_usage: handleGetUsageTool,
-  set_seller_profile_logo: handleSetSellerProfileLogoTool,
 } satisfies Record<
   (typeof BILLING_TOOL_DEFINITIONS)[number]["name"],
   McpToolHandler
@@ -1988,6 +1981,5 @@ export const BILLING_TOOL_SET = defineMcpToolSet(
     save_time_entry: defineChatProjectionMcpToolOutput(
       SAVE_TIME_ENTRY_PROJECTION,
     ),
-    set_seller_profile_logo: SET_SELLER_PROFILE_LOGO_OUTPUT_CONTRACT,
   },
 );

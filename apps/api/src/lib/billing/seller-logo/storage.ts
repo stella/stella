@@ -33,7 +33,6 @@ export type SellerLogoOwner = {
 
 const FILE_EXTENSION = {
   png: "png",
-  jpeg: "jpg",
 } as const satisfies Record<SellerLogoFormat, string>;
 
 /** Where an upload waits, tagged temporary, until it is checked and stored. */
@@ -186,8 +185,9 @@ type StoredSellerLogo = {
 
 /**
  * The logo a document prints, read back from storage, or null when the
- * profile has none. A stored logo that cannot be read refuses the render:
- * printing the document without it would silently change what was issued.
+ * profile has none. A stored logo that cannot be read is a refusal naming the
+ * issuer's next step; the render's caller decides whether it stands
+ * (`UNREADABLE_LOGO`).
  */
 export const readSellerLogo = async (
   organizationId: SafeId<"organization">,

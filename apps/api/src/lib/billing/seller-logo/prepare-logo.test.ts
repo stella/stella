@@ -3,6 +3,7 @@ import { deflateSync } from "node:zlib";
 
 import { SELLER_LOGO_INVALID_REASON } from "@stll/api-contract/seller-logo";
 
+import { readImageHeader } from "@/api/lib/files/image-header";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import { prepareSellerLogo } from "./prepare-logo";
@@ -17,6 +18,10 @@ const exactBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer;
 const svgBytes = new TextEncoder().encode(
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10"/></svg>',
 );
+
+/** A baseline 16x8 grey JPEG with its metadata segments removed. */
+const GREY_JPEG_16X8 =
+  "/9j/4AAQSkZJRgABAQAASABIAAD/wAARCAAIABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwAGBgYGBgYKBgYKDgoKCg4SDg4ODhIXEhISEhIXHBcXFxcXFxwcHBwcHBwcIiIiIiIiJycnJycsLCwsLCwsLCws/9sAQwEHBwcLCgsTCgoTLh8aHy4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u/90ABAAB/9oADAMBAAIRAxEAPwAooooA/9k=";
 
 /** A PNG signature and header chunk stating the given size; no pixel data. */
 const pngHeader = (width: number, height: number) => {
@@ -86,10 +91,50 @@ describe("preparing a seller logo", () => {
     expect(prepared.bytes).toEqual(rendered.png);
   });
 
-  test("a PNG is kept byte for byte", async () => {
-    const png = (await rasterizeSvgLogo(svgBytes)).unwrap().png;
-    const prepared = (await prepare(png, "image/png")).unwrap();
-    expect(prepared).toEqual({ format: "png", bytes: png });
+  test.each([
+    ["a small PNG", solidPng(40, 10), "image/png", { width: 40, height: 10 }],
+    [
+      "a large PNG",
+      solidPng(4000, 1000),
+      "image/png",
+      { width: 4000, height: 1000 },
+    ],
+    [
+      "a JPEG",
+      new Uint8Array(Buffer.from(GREY_JPEG_16X8, "base64")),
+      "image/jpeg",
+      { width: 16, height: 8 },
+    ],
+  ])(
+    "%s is redrawn as a PNG filling the printed box",
+    async (_label, bytes, mimeType, intrinsic) => {
+      const prepared = (await prepare(bytes, mimeType)).unwrap();
+      expect(prepared.format).toBe("png");
+      const header = readImageHeader(prepared.bytes, "image/png");
+      const zoom = Math.min(
+        SELLER_LOGO_PIXEL_BOX.height / intrinsic.height,
+        SELLER_LOGO_PIXEL_BOX.width / intrinsic.width,
+      );
+      expect(header).toMatchObject({
+        width: Math.round(intrinsic.width * zoom),
+        height: Math.round(intrinsic.height * zoom),
+      });
+    },
+  );
+
+  test("a raster wider than the box is bounded by the box's width", async () => {
+    const prepared = (
+      await prepare(solidPng(SELLER_LOGO_MAX_RASTER_SIDE_PX, 10), "image/png")
+    ).unwrap();
+    expect(readImageHeader(prepared.bytes, "image/png")).toMatchObject({
+      width: SELLER_LOGO_PIXEL_BOX.width,
+      height: Math.max(
+        1,
+        Math.round(
+          (10 * SELLER_LOGO_PIXEL_BOX.width) / SELLER_LOGO_MAX_RASTER_SIDE_PX,
+        ),
+      ),
+    });
   });
 
   test.each([
