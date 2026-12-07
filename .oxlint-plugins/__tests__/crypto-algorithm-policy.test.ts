@@ -95,11 +95,14 @@ const indirect = lines(
   "createHash.apply(null, algorithmList);",
   "const run = flag ? createHash : createHmac;",
   'const alias = createHash; alias("sha256"); nodeCrypto.constants[key];',
+  'const uuid = "randomUUID"; crypto[uuid](); nodeCrypto[uuid]();',
+  'const named = flag ? "randomUUID" : "createHash"; nodeCrypto[named]("sha512");',
+  'const part = "subtle"; crypto[part].digest("SHA-512", bytes);',
 );
 
 test("reports a covered function used where its algorithm cannot be checked", async () => {
   expect(await lintSingleRule(RULE, indirect)).toEqual([
-    2, 3, 4, 4, 5, 6, 7, 8, 8,
+    2, 3, 4, 4, 5, 6, 7, 8, 8, 11, 12,
   ]);
   expect(
     await lintRuleAcrossFiles(

@@ -995,10 +995,18 @@ const X509_PUBLIC_KEY_METHODS: ReadonlySet<string> = new Set([
   "checkPrivateKey",
 ]);
 
+// A resolved API path is `<library root>.<member path>`; a bare root has no
+// member.
+const splitApiPath = (path: string): { root: string; member: string } => {
+  const dot = path.indexOf(".");
+  return dot === -1
+    ? { root: path, member: "" }
+    : { root: path.slice(0, dot), member: path.slice(dot + 1) };
+};
+
 // Whether `path` is a function the rule checks at its call.
 const isCoveredApi = (path: string): boolean => {
-  const [root, ...rest] = path.split(".");
-  const member = rest.join(".");
+  const { root, member } = splitApiPath(path);
   switch (root) {
     case "node":
       return (
@@ -1954,8 +1962,7 @@ const invocation = (
 };
 
 const apiLabel = (path: string): string => {
-  const [root, ...rest] = path.split(".");
-  const member = rest.join(".");
+  const { root, member } = splitApiPath(path);
   switch (root) {
     case "node":
       return `node:crypto.${member}`;
@@ -1988,8 +1995,7 @@ const checkCall = (
     });
     return;
   }
-  const [root, ...rest] = path.split(".");
-  const member = rest.join(".");
+  const { root, member } = splitApiPath(path);
   const check = { checker, node: call, method: member, args };
   if (root === "node") {
     checkNode(check);
@@ -2098,9 +2104,22 @@ const checkReference = (checker: Checker, node: AstNode) => {
 const checkMember = (checker: Checker, node: AstNode) => {
   const key = memberPropertyName(node);
   if (key === null) {
-    // `nodeCrypto[method](...)`: any covered function may be behind it.
+    // `nodeCrypto[method](...)`: any covered function may be behind it,
+    // unless the key resolves only to names that reach nothing covered.
     const base = cryptoPath(checker.context, node.object);
-    if (base !== null && NAMESPACE_PATHS.has(base)) {
+    if (base === null || !NAMESPACE_PATHS.has(base)) {
+      return;
+    }
+    const names = staticStrings(checker.context, node.property);
+    if (
+      names === null ||
+      names.length === 0 ||
+      names.some(
+        (name) =>
+          isCoveredApi(`${base}.${name}`) ||
+          NAMESPACE_PATHS.has(`${base}.${name}`),
+      )
+    ) {
       checker.record({
         type: "indirect-use",
         node,

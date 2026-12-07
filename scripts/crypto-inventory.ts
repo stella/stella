@@ -249,7 +249,11 @@ export const reconcile = (
           );
         }
         break;
-      default:
+      case "indirect-use":
+      case "public-key":
+      case "tls-override":
+      case "unresolved-cipher":
+      case "unresolved-digest":
         if (
           owner === undefined ||
           !claims(owner).includes(site.kind) ||
@@ -259,6 +263,7 @@ export const reconcile = (
             `Unregistered ${site.kind}: ${where(site)}; add the file to scripts/crypto-algorithm-owners.ts with a reason that admits \`${site.kind}\` and claim it in \`sites\``,
           );
         }
+        break;
     }
   }
   for (const [file, owner] of Object.entries(owners)) {

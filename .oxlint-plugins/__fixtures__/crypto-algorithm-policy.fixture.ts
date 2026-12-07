@@ -1,7 +1,12 @@
 // Passive regression fixture for `crypto-algorithm-policy/crypto-algorithm-policy`.
 
 import { EncryptJWT, jwtVerify, SignJWT } from "jose";
-import { createCipheriv, createHash as digest, pbkdf2 } from "node:crypto";
+import {
+  createCipheriv,
+  createHash as digest,
+  hkdfSync as derive,
+  pbkdf2,
+} from "node:crypto";
 import * as nodeCrypto from "node:crypto";
 import { promisify } from "node:util";
 
@@ -56,11 +61,17 @@ export const aliased = {
   rejectUnauthorized: verifyCertificates,
 };
 // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- fixture proves a concatenated digest name is reported
-export const concatenated = digest(`${DIGEST_FAMILY}1`);
+export const concatenated = derive(`${DIGEST_FAMILY}1`, key, key, "", 32);
 // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- fixture proves an unresolved digest fails closed
-export const opaque = digest(runtimeDigest);
+export const opaque = derive(runtimeDigest, key, key, "", 32);
 // expect-clean: crypto-algorithm-policy/crypto-algorithm-policy
-export const branches = digest(token === "" ? "sha256" : "sha512");
+export const branches = derive(
+  token === "" ? "sha384" : "sha512",
+  key,
+  key,
+  "",
+  32,
+);
 // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- fixture proves X509Certificate verification is confined
 export const issued = new nodeCrypto.X509Certificate(token).verify(publicKey);
 // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- fixture proves RSA key transport in JWE is confined
@@ -77,8 +88,8 @@ export const promised = promisify(pbkdf2)(token, token, 1, 32, "sha1");
 export const configured = { rejectUnauthorized: token === "" };
 const hmac = { name: "HMAC" };
 // expect-clean: crypto-algorithm-policy/crypto-algorithm-policy
-export const spreadStrong = { ...hmac, hash: "SHA-256" };
+export const spreadStrong = { ...hmac, hash: "SHA-384" };
 // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- fixture proves a weak hash behind a spread is reported
 export const spreadWeak = { ...hmac, hash: "SHA-1" };
 // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- fixture proves a covered function passed as a value is confined
-export const hashers = [digest];
+export const hashers = [derive];
