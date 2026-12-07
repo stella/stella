@@ -209,6 +209,11 @@ impl ProxyRoutes {
   }
 
   fn proxy_for(&self, destination: &reqwest::Url) -> Option<reqwest::Url> {
+    // This machine is always reached directly: system proxies exclude it,
+    // and a local service's traffic never leaves the machine.
+    if is_loopback(destination) {
+      return None;
+    }
     let key = destination.as_str();
     let cached = self
       .routes
@@ -227,6 +232,25 @@ impl ProxyRoutes {
     drop(routes);
     proxy
   }
+}
+
+/// Whether `destination` names this machine: a loopback address or a
+/// `localhost` name.
+fn is_loopback(destination: &reqwest::Url) -> bool {
+  let Some(host) = destination.host_str() else {
+    return false;
+  };
+  let host = host.trim_start_matches('[').trim_end_matches(']');
+  if let Ok(address) = host.parse::<std::net::IpAddr>() {
+    return address.is_loopback();
+  }
+  let name = host.trim_end_matches('.');
+  name.eq_ignore_ascii_case("localhost")
+    || name
+      .len()
+      .checked_sub(".localhost".len())
+      .and_then(|start| name.get(start..))
+      .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".localhost"))
 }
 
 /// Runs blocking `work` from an async context: on a multi-thread runtime
@@ -403,9 +427,36 @@ mod tests {
     }
     let response = client.get(format!("{origin}/direct")).send().await.unwrap();
     assert_eq!(response.text().await.unwrap(), "/direct");
-    // One lookup per destination, though reqwest asks on every request.
-    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
+    // One lookup for the proxied destination, though reqwest asks on every
+    // request; the loopback origin is reached directly without one.
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
     server.abort();
+  }
+
+  #[test]
+  fn this_machine_is_reached_directly_without_a_lookup() {
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let proxy = reqwest::Url::parse("http://proxy.invalid:8080").unwrap();
+    let routes = ProxyRoutes::new(
+      counting_resolver(&lookups, move |_| Some(proxy.clone())),
+      Duration::from_secs(60),
+    );
+    for local in [
+      "http://127.0.0.1:4177/upload",
+      "http://127.8.9.10/",
+      "http://[::1]:9000/",
+      "http://localhost:3000/",
+      "https://LocalHost./",
+      "http://runner.localhost/",
+    ] {
+      let destination = reqwest::Url::parse(local).unwrap();
+      assert_eq!(routes.proxy_for(&destination), None, "{local}");
+    }
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 0);
+    // A name that only contains the word is not this machine.
+    let remote = reqwest::Url::parse("https://localhost.example.com/").unwrap();
+    assert!(routes.proxy_for(&remote).is_some());
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
   }
 
   #[test]
