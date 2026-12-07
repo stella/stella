@@ -271,29 +271,37 @@ test("a session read before a declared write is no unresolved operation, and onl
     );
     expect(violations(sources)).toEqual([]);
   }
-  for (const unproven of [
-    authPluginSources({
-      imported: "",
-      operation: sessionThenDelete.replace(
-        "{ ",
-        '{ const { authClient } = await import("@/lib/untrusted-client"); ',
-      ),
-    }),
-    authPluginSources({
-      imported: 'import { authClient } from "@/lib/untrusted-client";',
-      operation: sessionThenDelete,
-    }),
-    authPluginSources({
-      operation:
-        '{ await authClient.updateSession({}); return action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId }); }',
-    }),
+  const writes =
+    'return action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId });';
+  for (const [read, operation] of [
+    [
+      "other.getSession()",
+      `{ const { authClient: other } = await import("@/lib/untrusted-client"); await other.getSession(); ${writes} }`,
+    ],
+    [
+      "authClient.getSession()",
+      `{ { const { authClient } = await import("@/lib/untrusted-client"); await authClient.getSession(); } ${writes} }`,
+    ],
+    [
+      "authClient.getSession()",
+      `{ { const { authClient = fallback } = await import("@/lib/auth-client"); await authClient.getSession(); } ${writes} }`,
+    ],
+    [
+      "authClient.getSession()",
+      `{ const read = async ({ authClient }: Clients) => authClient.getSession(); await read(clients); ${writes} }`,
+    ],
+    [
+      "authClient.updateSession({})",
+      `{ await authClient.updateSession({}); ${writes} }`,
+    ],
   ]) {
+    const sources = authPluginSources({ operation });
     expect(
-      inspectMutationQuerySources(unproven)
+      inspectMutationQuerySources(sources)
         .mutations.flatMap(({ unresolved }) => unresolved)
-        .some(({ reason }) => reason === "unresolved-auth-plugin-endpoint"),
-    ).toBe(true);
-    assertInvalidCannotBeBaselined(violations(unproven));
+        .map(({ reason, expression }) => `${reason} ${expression}`),
+    ).toEqual([`unresolved-auth-plugin-endpoint ${read}`]);
+    assertInvalidCannotBeBaselined(violations(sources));
   }
 });
 

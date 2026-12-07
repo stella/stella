@@ -140,6 +140,39 @@ const destructuredNamespaceModule = (
     ? specifier.text
     : undefined;
 };
+/** A name a destructuring pattern declares, scoped like any binding. It reads
+ *  `imported` only when the element takes one export unchanged: a rest,
+ *  default, nested pattern or computed key reads no single export. */
+type DestructuredBinding = {
+  name: string;
+  scope: ts.Node;
+  imported: ImportBinding | undefined;
+};
+const destructuredImport = (
+  element: ts.BindingElement,
+  module: string,
+): ImportBinding | undefined => {
+  if (
+    element.dotDotDotToken ||
+    element.initializer ||
+    !ts.isIdentifier(element.name)
+  ) {
+    return undefined;
+  }
+  if (!element.propertyName) {
+    return { module, imported: element.name.text };
+  }
+  const imported = ts.isComputedPropertyName(element.propertyName)
+    ? undefined
+    : propertyName(element.propertyName);
+  return imported === undefined ? undefined : { module, imported };
+};
+const boundNames = (name: ts.BindingName): string[] =>
+  ts.isIdentifier(name)
+    ? [name.text]
+    : name.elements.flatMap((element) =>
+        ts.isOmittedExpression(element) ? [] : boundNames(element.name),
+      );
 type Binding = {
   name: string;
   node: ts.Node;
@@ -175,6 +208,7 @@ type Module = {
   source: ts.SourceFile;
   file: string;
   bindings: Binding[];
+  destructured: DestructuredBinding[];
   imports: Map<string, ImportBinding>;
   exports: Map<string, ts.Node>;
   reexports: Map<string, ImportBinding>;
@@ -329,6 +363,7 @@ const indexModule = ({ file, text }: SourceInput): Module => {
     /\.[jt]sx$/u.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const bindings: Binding[] = [];
+  const destructured: DestructuredBinding[] = [];
   const imports = new Map<string, ImportBinding>();
   const exports = new Map<string, ts.Node>();
   const reexports = new Map<string, ImportBinding>();
@@ -357,6 +392,39 @@ const indexModule = ({ file, text }: SourceInput): Module => {
       }
     }
   };
+  const visitDestructuring = (
+    node: ts.VariableDeclaration | ts.ParameterDeclaration,
+    pattern: ts.BindingPattern,
+  ) => {
+    const initializer = ts.isVariableDeclaration(node)
+      ? node.initializer
+      : undefined;
+    const namespaceModule =
+      initializer && ts.isObjectBindingPattern(pattern)
+        ? destructuredNamespaceModule(initializer, imports)
+        : undefined;
+    const scope = ts.isParameter(node) ? node.parent : nearestScope(node);
+    for (const element of pattern.elements) {
+      if (ts.isOmittedExpression(element)) {
+        continue;
+      }
+      const imported =
+        namespaceModule === undefined
+          ? undefined
+          : destructuredImport(element, namespaceModule);
+      for (const name of boundNames(element.name)) {
+        destructured.push({ name, scope, imported });
+      }
+      if (
+        imported &&
+        initializer &&
+        ts.isIdentifier(initializer) &&
+        ts.isIdentifier(element.name)
+      ) {
+        imports.set(element.name.text, imported);
+      }
+    }
+  };
   const visit = (node: ts.Node) => {
     visitImport(node);
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
@@ -371,26 +439,10 @@ const indexModule = ({ file, text }: SourceInput): Module => {
       }
     }
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isObjectBindingPattern(node.name) &&
-      node.initializer
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
+      !ts.isIdentifier(node.name)
     ) {
-      const namespaceModule = destructuredNamespaceModule(
-        node.initializer,
-        imports,
-      );
-      if (namespaceModule !== undefined) {
-        for (const element of node.name.elements) {
-          if (ts.isIdentifier(element.name)) {
-            imports.set(element.name.text, {
-              module: namespaceModule,
-              imported: element.propertyName
-                ? (propertyName(element.propertyName) ?? element.name.text)
-                : element.name.text,
-            });
-          }
-        }
-      }
+      visitDestructuring(node, node.name);
     }
     if (ts.isFunctionExpression(node) && node.name) {
       bindings.push({
@@ -458,7 +510,16 @@ const indexModule = ({ file, text }: SourceInput): Module => {
       }
     }
   }
-  return { source, file, bindings, imports, exports, reexports, exportStars };
+  return {
+    source,
+    file,
+    bindings,
+    destructured,
+    imports,
+    exports,
+    reexports,
+    exportStars,
+  };
 };
 
 const mutationKind = (
@@ -1122,7 +1183,9 @@ class CensusAnalyzer {
       return undefined;
     }
     const module = this.moduleFor(node);
-    const imported = module?.imports.get(node.text);
+    const local = this.localDeclarationFor(node);
+    const imported =
+      local === undefined ? module?.imports.get(node.text) : local.imported;
     const from =
       module && imported
         ? this.moduleBase(module.file, imported.module)
@@ -1137,7 +1200,7 @@ class CensusAnalyzer {
     if (
       !canonical ||
       (!named && !namespace) ||
-      this.bindingFor(node) ||
+      local?.type === "plain" ||
       shape === "dynamic"
     ) {
       return { type: "unproven" } as const;
@@ -1149,6 +1212,35 @@ class CensusAnalyzer {
   };
   moduleFor = (node: ts.Node) =>
     this.modules.get(node.getSourceFile().fileName);
+  /** The nearest declaration of `identifier` inside its module: a plain
+   *  binding, or a destructured one with the export it reads, if any. */
+  localDeclarationFor = (identifier: ts.Identifier) => {
+    const module = this.moduleFor(identifier);
+    if (!module) {
+      return undefined;
+    }
+    for (const scope of ancestors(identifier)) {
+      if (
+        module.bindings.some(
+          (candidate) =>
+            candidate.name === identifier.text && candidate.scope === scope,
+        )
+      ) {
+        return { type: "plain", imported: undefined } as const;
+      }
+      const destructured = module.destructured.findLast(
+        (candidate) =>
+          candidate.name === identifier.text && candidate.scope === scope,
+      );
+      if (destructured) {
+        return {
+          type: "destructured",
+          imported: destructured.imported,
+        } as const;
+      }
+    }
+    return undefined;
+  };
   isResourceMutationFactory = (call: ts.CallExpression) => {
     const module = this.moduleFor(call);
     if (!module) {
