@@ -149,7 +149,7 @@ seller_profiles.account_number    varchar             null              billing.
 seller_profiles.default_currency  varchar             not null          billing.ts:733
 seller_profiles.footer_notes      text                null              billing.ts:734
 seller_profiles.invoice_layout    varchar             default,not null  billing.ts:736  Which template lays out this issuer's invoice PDFs.
-seller_profiles.logo_s3_key       varchar             null              billing.ts:744  Where the logo heading the issuer's invoices is stored: a scanned PNG or JPEG sized for print (an uploaded SVG is stored rendered).
+seller_profiles.logo_s3_key       varchar             null              billing.ts:744  Where the logo heading the issuer's invoices is stored: a scanned upload redrawn as a PNG at its print size.
 seller_profiles.logo_format       varchar             null              billing.ts:746  The stored logo's image format; null exactly when there is no logo.
 seller_profiles.is_default        boolean             default,not null  billing.ts:749
 seller_profiles.archived_at       timestamptz         null              billing.ts:750
