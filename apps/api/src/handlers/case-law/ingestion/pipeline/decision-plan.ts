@@ -34,7 +34,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import { proceduralKeysFromMetadata } from "@/api/handlers/case-law/citation-kind";
+import {
+  type ProceduralKeys,
+  proceduralKeysFromMetadata,
+} from "@/api/handlers/case-law/citation-kind";
 import {
   bareCitationKey,
   decisionIdentifiersFromMetadata,
