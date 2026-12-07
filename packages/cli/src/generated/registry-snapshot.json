@@ -327,10 +327,10 @@
           "items": {
             "type": "object",
             "properties": {
-              "entityId": {
+              "documentId": {
                 "type": "string"
               },
-              "workspaceId": {
+              "matterId": {
                 "type": "string"
               },
               "workspaceName": {
@@ -348,8 +348,8 @@
               }
             },
             "required": [
-              "entityId",
-              "workspaceId",
+              "documentId",
+              "matterId",
               "workspaceName",
               "name",
               "kind",
@@ -1167,17 +1167,17 @@
               "position": {
                 "type": "number"
               },
-              "entityId": {
+              "documentId": {
                 "type": "string"
               }
             },
-            "required": ["position", "entityId"]
+            "required": ["position", "documentId"]
           }
         },
         "charCount": {
           "type": "number"
         },
-        "entityId": {
+        "documentId": {
           "type": "string"
         },
         "kind": {
@@ -1196,19 +1196,19 @@
         "nextCursor": {
           "type": ["string", "null"]
         },
-        "workspaceId": {
+        "matterId": {
           "type": "string"
         }
       },
       "required": [
         "charCount",
-        "entityId",
+        "documentId",
         "kind",
         "name",
         "text",
         "truncated",
         "nextCursor",
-        "workspaceId"
+        "matterId"
       ]
     },
     "annotations": {
@@ -5498,10 +5498,10 @@
               "examples": ["create_document", "create_version"],
               "type": "string"
             },
-            "entityId": {
+            "documentId": {
               "type": "string"
             },
-            "entityVersionId": {
+            "versionId": {
               "type": "string"
             },
             "fileName": {
@@ -5651,8 +5651,8 @@
           },
           "required": [
             "action",
-            "entityId",
-            "entityVersionId",
+            "documentId",
+            "versionId",
             "fileName",
             "unmatchedPlaceholders",
             "unusedValues"
@@ -7093,10 +7093,10 @@
         {
           "type": "object",
           "properties": {
-            "entityId": {
+            "documentId": {
               "type": "string"
             },
-            "entityVersionId": {
+            "versionId": {
               "type": "string"
             },
             "fileName": {
@@ -7239,8 +7239,8 @@
             }
           },
           "required": [
-            "entityId",
-            "entityVersionId",
+            "documentId",
+            "versionId",
             "fileName",
             "template",
             "note"
@@ -7469,7 +7469,7 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "entityId": {
+        "documentId": {
           "type": "string"
         },
         "kind": {
@@ -7707,7 +7707,7 @@
           "required": ["baseVersionId", "targetVersionId", "segments"]
         }
       },
-      "required": ["entityId", "name"]
+      "required": ["documentId", "name"]
     },
     "annotations": {
       "title": "Read document",
@@ -7904,10 +7904,10 @@
                   "examples": ["entity_version"],
                   "type": "string"
                 },
-                "entityId": {
+                "documentId": {
                   "type": "string"
                 },
-                "entityVersionId": {
+                "versionId": {
                   "type": "string"
                 },
                 "versionNumber": {
@@ -7922,8 +7922,8 @@
               },
               "required": [
                 "type",
-                "entityId",
-                "entityVersionId",
+                "documentId",
+                "versionId",
                 "versionNumber",
                 "fileId",
                 "fileName"
@@ -7986,17 +7986,17 @@
         {
           "type": "object",
           "properties": {
-            "entityId": {
+            "documentId": {
               "type": "string"
             },
-            "workspaceId": {
+            "matterId": {
               "type": "string"
             },
             "nextStep": {
               "type": "string"
             }
           },
-          "required": ["entityId", "workspaceId", "nextStep"]
+          "required": ["documentId", "matterId", "nextStep"]
         },
         {
           "type": "object",
@@ -11793,7 +11793,7 @@
         {
           "type": "object",
           "properties": {
-            "workspaceContactId": {
+            "matterContactId": {
               "type": "string"
             },
             "unlinked": {

@@ -443,7 +443,7 @@ describe("runRegistryReadTool", () => {
         status: "ready",
         updatedAt: "2026-01-01T00:00:00.000Z",
       },
-      entityId: entityRef,
+      documentId: entityRef,
       kind: "document",
       name: "NDA draft",
       fields: [

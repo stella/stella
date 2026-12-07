@@ -12007,14 +12007,17 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "read_content_across_matters",
     });
 
+    // The wire carries each renamed id under its earlier key as well.
     expect(parseToolPayload(result)).toEqual({
       charCount: "Full document text".length,
+      documentId: "00000000-0000-4000-8000-0000000e0001",
       entityId: "00000000-0000-4000-8000-0000000e0001",
       kind: "document",
       name: "Share Purchase Agreement",
       text: "Full document text",
       truncated: false,
       nextCursor: null,
+      matterId: WORKSPACE_ID,
       workspaceId: WORKSPACE_ID,
     });
   });
