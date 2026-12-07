@@ -12,6 +12,8 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   archiveMatter,
+  lockMatterForArchive,
+  lockMattersForSealing,
   sealMattersForDeletion,
 } from "@/api/lib/workspaces/status-transition";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -42,9 +44,8 @@ const CLOSING_MOVES: readonly ClosingMove[] = [
     to: WORKSPACE_STATUS.archived,
     move: async ({ tx, organizationId, workspaceId }) =>
       await archiveMatter({
-        tx,
-        organizationId,
-        workspaceId,
+        lock: (await lockMatterForArchive({ tx, organizationId, workspaceId }))
+          .lock,
         recordTransitionAuditEvent: () => undefined,
       }),
   },
@@ -54,9 +55,11 @@ const CLOSING_MOVES: readonly ClosingMove[] = [
     to: WORKSPACE_STATUS.deleting,
     move: async ({ tx, organizationId, workspaceId }) =>
       await sealMattersForDeletion({
-        tx,
-        organizationId,
-        workspaceIds: [workspaceId],
+        lock: await lockMattersForSealing({
+          tx,
+          organizationId,
+          workspaceIds: [workspaceId],
+        }),
         from: [WORKSPACE_STATUS.active],
       }),
   },
@@ -66,9 +69,11 @@ const CLOSING_MOVES: readonly ClosingMove[] = [
     to: WORKSPACE_STATUS.deleting,
     move: async ({ tx, organizationId, workspaceId }) =>
       await sealMattersForDeletion({
-        tx,
-        organizationId,
-        workspaceIds: [workspaceId],
+        lock: await lockMattersForSealing({
+          tx,
+          organizationId,
+          workspaceIds: [workspaceId],
+        }),
         from: [
           WORKSPACE_STATUS.active,
           WORKSPACE_STATUS.archived,

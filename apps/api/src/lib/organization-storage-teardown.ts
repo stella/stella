@@ -66,7 +66,10 @@ import {
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
-import { sealMattersForDeletion } from "@/api/lib/workspaces/status-transition";
+import {
+  lockMattersForSealing,
+  sealMattersForDeletion,
+} from "@/api/lib/workspaces/status-transition";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
@@ -1002,9 +1005,7 @@ export const recordOrganizationStorageTeardown = async ({
   const workspaceIds = workspaceRows.map(({ id }) => id);
   // The organization row lock already keeps new matters out.
   await sealMattersForDeletion({
-    tx,
-    organizationId,
-    workspaceIds,
+    lock: await lockMattersForSealing({ tx, organizationId, workspaceIds }),
     from: [
       WORKSPACE_STATUS.active,
       WORKSPACE_STATUS.archived,
