@@ -2355,6 +2355,12 @@ export const caseLawHeldDecisionAttachments = p.pgTable(
       .index("case_law_held_decision_attachments_host_idx")
       .on(t.hostDecisionId)
       .where(isNotNull(t.hostDecisionId)),
+    // The redistribution mirror's sweep for a withheld source that still
+    // declares identifiers on a host; built online.
+    p
+      .index("case_law_held_decision_attachments_declaring_idx")
+      .on(t.sourceId, t.sourceDocumentId)
+      .where(sql`${t.declaredIdentifiers} <> '[]'::jsonb`),
     p.check(
       "case_law_held_decision_attachments_basis_values",
       sql`${t.matchBasis} IN (${sql.join(

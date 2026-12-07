@@ -46,6 +46,9 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:case-law-source-redistribution-mirror": [
     "rewrittenDecisions",
+    "withdrawnDeclarations",
+    "withdrawnIdentifiers",
+    "reopenedCitations",
     "mirroredSources",
   ],
   "system:case-law-calendar-seed": ["projectedDecisions"],

@@ -7,6 +7,7 @@ import {
   BackfillHeldError,
   createScriptBackfillRuntime,
 } from "@/api/db/backfill-runtime";
+import type { Transaction } from "@/api/db/types";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import {
   decisionSourceRedistributionFor,
@@ -17,6 +18,10 @@ import {
   logSchedulerBackfillStatus,
   SCHEDULER_BACKFILL_IDS,
 } from "@/api/lib/scheduler/backfill-config";
+import {
+  nextSourceOwingDeclarationWithdrawalTx,
+  withdrawWithheldSourceDeclarationsStep,
+} from "@/api/lib/scheduler/tasks/case-law-source-redistribution-declarations";
 import {
   type SchedulerTask,
   SchedulerTaskFailure,
@@ -38,18 +43,23 @@ const SOURCE_REDISTRIBUTION_MIRROR_BATCH = {
 
 /**
  * A walk over one source's decisions in id order, toward the policy of one
- * epoch. `writers` are the transactions that held a write lock on the
- * decisions table when the walk began, after the policy changed: a row one
- * of them derived under the previous policy may still commit behind the
- * walk, so the walk reads nothing until all of them have ended. A writer
- * takes that lock before its row's trigger reads the policy, so a write
- * that read the old policy is either among them or already committed.
+ * epoch, and then over the identifiers its attachments declared on hosts, which
+ * a policy that withholds redistribution withdraws. `writers` are the
+ * transactions that held a write lock on the decisions table when the walk
+ * began, after the policy changed: a row one of them derived under the previous
+ * policy may still commit behind the walk, so the walk reads nothing until all
+ * of them have ended. A writer takes that lock before its row's trigger reads
+ * the policy, so a write that read the old policy is either among them or
+ * already committed.
  */
 const walkSchema = v.object({
   sourceId: v.pipe(v.string(), v.uuid()),
   epoch: v.number(),
   after: v.nullable(v.pipe(v.string(), v.uuid())),
   writers: v.array(v.string()),
+  // Checkpoints written before the declarations stage existed hold none;
+  // required once no such checkpoint can remain.
+  stage: v.optional(v.picklist(["decisions", "declarations"]), "decisions"),
 });
 type Walk = v.InferOutput<typeof walkSchema>;
 
@@ -64,10 +74,12 @@ type MirrorStep = {
   walk: Walk | null;
   phase: "idle" | "started" | "waiting" | "walked" | "mirrored";
   rewrittenDecisions: number;
-};
-
-type MirrorTransaction = {
-  execute: (query: ReturnType<typeof sql>) => Promise<unknown>;
+  /** Attachments whose declarations on hosts were withdrawn. */
+  withdrawnDeclarations: number;
+  /** Host identifiers removed because no claim supported them any more. */
+  withdrawnIdentifiers: number;
+  /** Citations resolved to a host that lost an identifier, queued again. */
+  reopenedCitations: number;
 };
 
 /** Transactions holding or awaiting a write lock on the decisions table. */
@@ -92,7 +104,7 @@ const decisionWritersSql = (narrowing: ReturnType<typeof sql>) => sql`
  */
 const FIRST_REDISTRIBUTION_EPOCH = 1;
 
-const startWalk = async (tx: MirrorTransaction): Promise<MirrorStep> => {
+const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
   await tx.execute(sql`
     UPDATE case_law_sources AS source
     SET redistribution_mirrored_epoch = ${FIRST_REDISTRIBUTION_EPOCH}
@@ -122,17 +134,39 @@ const startWalk = async (tx: MirrorTransaction): Promise<MirrorStep> => {
     ).at(0),
   );
   if (row === undefined) {
-    return { walk: null, phase: "idle", rewrittenDecisions: 0 };
+    // No policy change is owed: sweep for a declaration that outlived its walk.
+    const owing = await nextSourceOwingDeclarationWithdrawalTx(tx);
+    if (owing !== undefined) {
+      return {
+        walk: { ...owing, after: null, writers: [], stage: "declarations" },
+        phase: "started",
+        rewrittenDecisions: 0,
+        withdrawnDeclarations: 0,
+        withdrawnIdentifiers: 0,
+        reopenedCitations: 0,
+      };
+    }
+    return {
+      walk: null,
+      phase: "idle",
+      rewrittenDecisions: 0,
+      withdrawnDeclarations: 0,
+      withdrawnIdentifiers: 0,
+      reopenedCitations: 0,
+    };
   }
   return {
-    walk: { ...row, after: null },
+    walk: { ...row, after: null, stage: "decisions" },
     phase: "started",
     rewrittenDecisions: 0,
+    withdrawnDeclarations: 0,
+    withdrawnIdentifiers: 0,
+    reopenedCitations: 0,
   };
 };
 
 const walkBatch = async (
-  tx: MirrorTransaction,
+  tx: Transaction,
   walk: Walk,
   size: number,
 ): Promise<MirrorStep> => {
@@ -147,7 +181,17 @@ const walkBatch = async (
     ).at(0),
   ).settled;
   if (!settled) {
-    return { walk, phase: "waiting", rewrittenDecisions: 0 };
+    return {
+      walk,
+      phase: "waiting",
+      rewrittenDecisions: 0,
+      withdrawnDeclarations: 0,
+      withdrawnIdentifiers: 0,
+      reopenedCitations: 0,
+    };
+  }
+  if (walk.stage === "declarations") {
+    return await withdrawDeclarations(tx, walk, size);
   }
   // A policy change during the walk needs no restart: the trigger derives
   // each rewritten row from the policy current at that moment, and the walk
@@ -193,16 +237,84 @@ const walkBatch = async (
       walk: { ...walk, after: page.last },
       phase: "walked",
       rewrittenDecisions: page.rewritten,
+      withdrawnDeclarations: 0,
+      withdrawnIdentifiers: 0,
+      reopenedCitations: 0,
     };
   }
-  // Settles the epoch the walk began at; a newer one stays owed. A deleted
-  // source matches nothing here: its decisions went with it.
+  return {
+    walk: { ...walk, after: null, stage: "declarations" },
+    phase: "walked",
+    rewrittenDecisions: page.rewritten,
+    withdrawnDeclarations: 0,
+    withdrawnIdentifiers: 0,
+    reopenedCitations: 0,
+  };
+};
+
+/**
+ * Withdraws one batch of what the source declared on hosts, when its policy
+ * withholds redistribution, and settles the walk once none is left. An
+ * attachment writer reads the policy under a share lock on the source row,
+ * so one that read the previous policy committed before this walk began; a
+ * declaration that still lands later is found by the next idle pass's sweep.
+ */
+const withdrawDeclarations = async (
+  tx: Transaction,
+  walk: Walk,
+  size: number,
+): Promise<MirrorStep> => {
+  const step = await withdrawWithheldSourceDeclarationsStep(tx, {
+    walkedSourceId: walk.sourceId,
+    size,
+  });
+  switch (step.type) {
+    case "settled":
+      return await settleWalk(tx, walk);
+    // A busy graph is looked at again on the next run.
+    case "busy":
+      return {
+        walk,
+        phase: "waiting",
+        rewrittenDecisions: 0,
+        withdrawnDeclarations: 0,
+        withdrawnIdentifiers: 0,
+        reopenedCitations: 0,
+      };
+    case "withdrawn":
+      return {
+        walk,
+        phase: "walked",
+        rewrittenDecisions: 0,
+        withdrawnDeclarations: step.attachments,
+        withdrawnIdentifiers: step.identifiers,
+        reopenedCitations: step.reopenedCitations,
+      };
+    default:
+      step satisfies never;
+      return panic("Unhandled declaration withdrawal step");
+  }
+};
+
+/**
+ * Settles the epoch the walk began at; a newer one stays owed. A sweep walk
+ * began at the epoch already mirrored, so its settle changes nothing. A
+ * deleted source matches nothing here: its decisions went with it.
+ */
+const settleWalk = async (tx: Transaction, walk: Walk): Promise<MirrorStep> => {
   await tx.execute(sql`
     UPDATE case_law_sources
     SET redistribution_mirrored_epoch = ${walk.epoch}
     WHERE id = ${walk.sourceId}::uuid
   `);
-  return { walk: null, phase: "mirrored", rewrittenDecisions: page.rewritten };
+  return {
+    walk: null,
+    phase: "mirrored",
+    rewrittenDecisions: 0,
+    withdrawnDeclarations: 0,
+    withdrawnIdentifiers: 0,
+    reopenedCitations: 0,
+  };
 };
 
 /**
@@ -210,7 +322,7 @@ const walkBatch = async (
  * next source whose decisions do not yet mirror its policy's epoch.
  */
 export const mirrorSourceRedistributionStep = async (
-  tx: MirrorTransaction,
+  tx: Transaction,
   cursor: string | null,
   size: number,
 ): Promise<MirrorStep> => {
@@ -225,9 +337,11 @@ type SourceRedistributionMirrorOptions = {
 
 /**
  * Follows every change of a source's redistribution policy into its
- * decisions' `source_redistribution`, in bounded batches under the load
- * governor. A walk waits for the decision writers that were open when it
- * began, so a decision written under the old policy is visible to it.
+ * decisions' `source_redistribution` and, when the policy withholds
+ * redistribution, withdraws the identifiers its attachments declared on
+ * hosts, in bounded batches under the load governor. A walk waits for the
+ * decision writers that were open when it began, so a decision written under
+ * the old policy is visible to it.
  */
 export const createCaseLawSourceRedistributionMirrorTask =
   ({
@@ -289,6 +403,9 @@ export const createCaseLawSourceRedistributionMirrorTask =
                   subject: runId,
                   counts: {
                     rewrittenDecisions: step.rewrittenDecisions,
+                    withdrawnDeclarations: step.withdrawnDeclarations,
+                    withdrawnIdentifiers: step.withdrawnIdentifiers,
+                    reopenedCitations: step.reopenedCitations,
                     mirroredSources: step.phase === "mirrored" ? 1 : 0,
                   },
                 },
@@ -303,6 +420,12 @@ export const createCaseLawSourceRedistributionMirrorTask =
               "caseLawSourceRedistribution.phase": result.value.phase,
               "caseLawSourceRedistribution.rewritten":
                 result.value.rewrittenDecisions,
+              "caseLawSourceRedistribution.withdrawn":
+                result.value.withdrawnDeclarations,
+              "caseLawSourceRedistribution.withdrawnIdentifiers":
+                result.value.withdrawnIdentifiers,
+              "caseLawSourceRedistribution.reopenedCitations":
+                result.value.reopenedCitations,
             });
             switch (result.value.phase) {
               case "idle":
