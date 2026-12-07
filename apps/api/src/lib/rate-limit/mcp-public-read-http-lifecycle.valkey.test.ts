@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
+import { createTestState } from "@stll/test-state";
+
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -27,6 +29,7 @@ import {
 } from "./concurrency-lease";
 import { withMcpPublicReadAdmission } from "./mcp-public-read-admission";
 
+const baseState = createTestState({ file: import.meta.path, config: envBase });
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const caller = () => ({
   organizationId: toSafeId<"organization">(
@@ -60,13 +63,11 @@ const withSearchServer = async (
   fetch: (request: Request) => Promise<Response>,
   run: (url: string) => Promise<void>,
 ) => {
-  const originalMutationEndpoint = envBase[MUTATION_ENDPOINT_ENV];
-  const originalSearchEndpoint = envBase[SEARCH_ENDPOINT_ENV];
   const server = Bun.serve({
     port: 0,
     fetch,
   });
-  Object.assign(envBase, {
+  baseState.patchConfig({
     [MUTATION_ENDPOINT_ENV]: server.url.href,
     [SEARCH_ENDPOINT_ENV]: server.url.href,
   });
@@ -74,10 +75,6 @@ const withSearchServer = async (
     await run(server.url.href);
   } finally {
     await server.stop(true);
-    Object.assign(envBase, {
-      [MUTATION_ENDPOINT_ENV]: originalMutationEndpoint,
-      [SEARCH_ENDPOINT_ENV]: originalSearchEndpoint,
-    });
   }
 };
 

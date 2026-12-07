@@ -150,6 +150,19 @@ export const dictationCleanupCases: readonly DictationCleanupCase[] = [
     style: "verbatim",
   },
   {
+    // Cleanup never flips a negation or turns a year into a clock time.
+    id: "cs-negation-and-year-kept",
+    locale: "cs",
+    transcript: "nájemce nesouhlasí s výpovědí do roku 2024 tečka",
+    expected: "Nájemce nesouhlasí s výpovědí do roku 2024.",
+  },
+  {
+    id: "en-without-kept",
+    locale: "en",
+    transcript: "the tenant may not sublet without prior consent period",
+    expected: "The tenant may not sublet without prior consent.",
+  },
+  {
     id: "cs-translate-to-en",
     locale: "cs",
     transcript: "lhůta pro odvolání je patnáct dní tečka",

@@ -209,6 +209,8 @@ export const AIConfigRoleModelPicker = ({
                       className="min-w-0"
                       placeholder={t("aiConfig.modelIdPlaceholder")}
                       showClear={Boolean(row.selection)}
+                      triggerLabel={translate("common.showOptions")}
+                      clearLabel={translate("common.clearSelection")}
                     />
                     <ComboboxPopup>
                       <ComboboxList>

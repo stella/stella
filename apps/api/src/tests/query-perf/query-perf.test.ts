@@ -5,7 +5,10 @@ import { PgTable } from "drizzle-orm/pg-core";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 
-import { CASE_LAW_REPLAY_PENDING_INDEX } from "@/api/db/case-law-parsed-input-state";
+import {
+  CASE_LAW_REPLAY_PENDING_INDEX,
+  CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
+} from "@/api/db/case-law-parsed-input-state";
 import * as schema from "@/api/db/schema";
 import { BACKGROUND_REPLAY_ARMS } from "@/api/handlers/case-law/ingestion/replay";
 import { QUEUE_REQUEUE_OUTCOME } from "@/api/lib/bullmq-requeue";
@@ -580,22 +583,30 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
               const scans = scanOccurrences(result.plan.Plan).filter(
                 ({ relation }) => relation === "case_law_decisions",
               );
-              const orderedReads = indexedAccessPaths(
+              const expectedIndexes = [
+                ...BACKGROUND_REPLAY_ARMS.filter(
+                  (arm) => arm !== "older-shared-text-rule",
+                ).map(() => CASE_LAW_REPLAY_PENDING_INDEX.name),
+                CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX.name,
+              ].toSorted();
+              const orderedIndexes = indexedAccessPaths(
                 result.plan.Plan,
                 "case_law_decisions",
-              ).filter(
-                ({ accessKind, branches }) =>
-                  accessKind !== "bitmap" &&
-                  branches.every(
-                    ({ indexName }) =>
-                      indexName === CASE_LAW_REPLAY_PENDING_INDEX.name,
-                  ),
-              );
+              )
+                .flatMap(({ accessKind, branches }) =>
+                  accessKind !== "bitmap" && branches.length === 1
+                    ? branches.map(({ indexName }) => indexName)
+                    : [],
+                )
+                .toSorted();
               note(
-                scans.length === BACKGROUND_REPLAY_ARMS.length &&
-                  orderedReads.length === scans.length
+                scans.length === expectedIndexes.length &&
+                  orderedIndexes.length === scans.length &&
+                  expectedIndexes.every(
+                    (index, i) => orderedIndexes[i] === index,
+                  )
                   ? undefined
-                  : `${budgetId}: each arm must read ${CASE_LAW_REPLAY_PENDING_INDEX.name} alone; scans: ${scans.map(({ nodeType, index }) => `${nodeType} ${String(index)}`).join(", ")}`,
+                  : `${budgetId}: expected one ordered read per arm using ${expectedIndexes.join(", ")}; scans: ${scans.map(({ nodeType, index }) => `${nodeType} ${String(index)}`).join(", ")}`,
               );
             }
           }

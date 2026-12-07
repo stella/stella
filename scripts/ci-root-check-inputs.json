@@ -441,10 +441,7 @@
       "scripts/**",
       ".github/actions/**"
     ],
-    "Test desktop bridge CI guards": [
-      "scripts/check-bridge-version*",
-      "scripts/detect-tauri-rust-changes*"
-    ],
+    "Test desktop bridge version guard": ["scripts/check-bridge-version*"],
     "Check workflow shell policy": [
       ".github/workflows/**",
       ".github/actions/**",

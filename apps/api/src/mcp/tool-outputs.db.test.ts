@@ -20,7 +20,7 @@ import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
 import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import { handleMcpToolCall, type McpToolCall } from "@/api/mcp/tools";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
@@ -199,11 +199,38 @@ type Seeded = {
   documentId?: string;
 };
 
+type Capture = (payload: Record<string, unknown>, seeded: Seeded) => void;
+
+/** One call per step, run as the caller `context` names. */
 type Step = {
   readonly tool: RunToolName;
-  readonly args: (seeded: Seeded) => Record<string, unknown>;
-  readonly capture?: (payload: Record<string, unknown>, seeded: Seeded) => void;
+  readonly run: (
+    seeded: Seeded,
+    context: McpToolCall["context"],
+  ) => ReturnType<typeof handleMcpToolCall>;
+  readonly capture?: Capture;
 };
+
+/** A step whose arguments are typed by the tool it names. */
+const stepOf = <const TName extends RunToolName, const TArgs extends object>({
+  tool,
+  args,
+  capture,
+}: {
+  tool: TName;
+  args: (seeded: Seeded) => McpToolCall<TName, TArgs>["args"];
+  capture?: Capture;
+}): Step => ({
+  tool,
+  run: async (seeded, context) =>
+    await handleMcpToolCall<TName, TArgs>({
+      mode: "advanced",
+      args: args(seeded),
+      context,
+      toolName: tool,
+    }),
+  ...(capture === undefined ? {} : { capture }),
+});
 
 const required = (value: string | undefined, name: string): string => {
   if (value === undefined) {
@@ -224,35 +251,35 @@ const today = (): string => Temporal.Now.plainDateISO("UTC").toString();
 
 // Ordered: creates first, reads of what they made, deletes last.
 const STEPS: readonly Step[] = [
-  {
+  stepOf({
     tool: "save_contact",
     args: () => ({ type: "organization", display_name: "Acme s.r.o." }),
     capture: (payload, seeded) => {
       seeded.contactId = idAt(payload, "contactId");
     },
-  },
-  {
+  }),
+  stepOf({
     tool: "save_matter",
     args: () => ({ name: "Lease review" }),
     capture: (payload, seeded) => {
       seeded.matterId = idAt(payload, "matterId");
     },
-  },
-  { tool: "list_matters", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_matters", args: () => ({}) }),
+  stepOf({
     tool: "read_contact",
     args: (s) => ({ contact_id: required(s.contactId, "contact") }),
-  },
-  { tool: "list_contacts", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_contacts", args: () => ({}) }),
+  stepOf({
     tool: "link_matter_contact",
     args: (s) => ({
       matter_id: required(s.matterId, "matter"),
       contact_id: required(s.contactId, "contact"),
       role: "opposing_party",
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "save_task",
     args: (s) => ({
       matter_id: required(s.matterId, "matter"),
@@ -261,12 +288,12 @@ const STEPS: readonly Step[] = [
     capture: (payload, seeded) => {
       seeded.taskId = idAt(payload, "taskId");
     },
-  },
-  {
+  }),
+  stepOf({
     tool: "list_tasks",
     args: (s) => ({ matter_id: required(s.matterId, "matter") }),
-  },
-  {
+  }),
+  stepOf({
     tool: "save_time_entry",
     args: (s) => ({
       matter_id: required(s.matterId, "matter"),
@@ -280,25 +307,25 @@ const STEPS: readonly Step[] = [
     capture: (payload, seeded) => {
       seeded.timeEntryId = idAt(payload, "timeEntryId");
     },
-  },
-  {
+  }),
+  stepOf({
     tool: "list_time_entries",
     args: (s) => ({ matter_id: required(s.matterId, "matter") }),
-  },
-  {
+  }),
+  stepOf({
     tool: "resolve_rate",
     args: (s) => ({
       matter_id: required(s.matterId, "matter"),
       user_id: s.userId,
       date: today(),
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "list_invoices",
     args: (s) => ({ matter_id: required(s.matterId, "matter") }),
-  },
-  { tool: "get_usage", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "get_usage", args: () => ({}) }),
+  stepOf({
     tool: "save_clause",
     args: () => ({
       title: "Governing law",
@@ -307,62 +334,62 @@ const STEPS: readonly Step[] = [
     capture: (payload, seeded) => {
       seeded.clauseId = idAt(payload, "clauseId");
     },
-  },
-  { tool: "list_clauses", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_clauses", args: () => ({}) }),
+  stepOf({
     tool: "save_playbook",
     args: () => ({ name: "Lease playbook" }),
     capture: (payload, seeded) => {
       seeded.playbookId = idAt(payload, "playbookId");
     },
-  },
-  { tool: "list_playbooks", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_playbooks", args: () => ({}) }),
+  stepOf({
     tool: "save_document",
     args: (s) => ({ matter_id: required(s.matterId, "matter"), name: "Lease" }),
     capture: (payload, seeded) => {
       seeded.documentId = idAt(payload, "entityId");
     },
-  },
-  {
+  }),
+  stepOf({
     tool: "list_documents",
     args: (s) => ({ matter_id: required(s.matterId, "matter") }),
-  },
-  {
+  }),
+  stepOf({
     tool: "read_document",
     args: (s) => ({ document_id: required(s.documentId, "document") }),
-  },
-  {
+  }),
+  stepOf({
     tool: "list_properties",
     args: (s) => ({ matter_id: required(s.matterId, "matter") }),
-  },
-  { tool: "list_templates", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_templates", args: () => ({}) }),
+  stepOf({
     tool: "set_practice_jurisdictions",
     args: () => ({ jurisdictions: [{ country_code: "CZ", is_primary: true }] }),
-  },
-  {
+  }),
+  stepOf({
     tool: "add_matter_member",
     args: (s) => ({
       matter_id: required(s.matterId, "matter"),
       user_id: s.additionalMemberUserId,
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "remove_matter_member",
     args: (s) => ({
       matter_id: required(s.matterId, "matter"),
       user_id: s.additionalMemberUserId,
       confirm: true,
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "update_organization_settings",
     args: () => ({
       time_narrative_required: false,
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "prepare_feedback",
     args: () => ({
       kind: "bug",
@@ -370,14 +397,14 @@ const STEPS: readonly Step[] = [
       title: "Matter list",
       what_happened: "The list was empty.",
     }),
-  },
-  { tool: "list_capabilities", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_capabilities", args: () => ({}) }),
+  stepOf({
     tool: "describe_capability",
     args: () => ({ capability: "properties.create" }),
-  },
-  { tool: "list_audit_log", args: () => ({}) },
-  {
+  }),
+  stepOf({ tool: "list_audit_log", args: () => ({}) }),
+  stepOf({
     tool: "save_site_notes",
     args: () => ({
       url: "https://research.example.org/search",
@@ -390,40 +417,40 @@ const STEPS: readonly Step[] = [
         },
       ],
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "read_site_notes",
     args: () => ({ url: "https://research.example.org/search" }),
-  },
-  {
+  }),
+  stepOf({
     tool: "delete_time_entry",
     args: (s) => ({
       time_entry_id: required(s.timeEntryId, "time entry"),
       confirm: true,
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "delete_task",
     args: (s) => ({ task_id: required(s.taskId, "task"), confirm: true }),
-  },
-  {
+  }),
+  stepOf({
     tool: "delete_document",
     args: (s) => ({
       document_id: required(s.documentId, "document"),
       confirm: true,
     }),
-  },
-  {
+  }),
+  stepOf({
     tool: "delete_clause",
     args: (s) => ({ clause_id: required(s.clauseId, "clause"), confirm: true }),
-  },
-  {
+  }),
+  stepOf({
     tool: "delete_contact",
     args: (s) => ({
       contact_id: required(s.contactId, "contact"),
       confirm: true,
     }),
-  },
+  }),
 ];
 
 let testDb: TestDatabase;
@@ -547,12 +574,7 @@ describe("every MCP tool's real output passes its output contract", () => {
     });
     const seeded: Seeded = { userId: caller.userId, additionalMemberUserId };
     for (const step of STEPS) {
-      const result = await handleMcpToolCall({
-        mode: "advanced",
-        args: step.args(seeded),
-        context: await requestContext(caller),
-        toolName: step.tool,
-      });
+      const result = await step.run(seeded, await requestContext(caller));
       // The tool name and response text name the failing call.
       expect({ tool: step.tool, isError: result.isError === true }).toEqual({
         tool: step.tool,

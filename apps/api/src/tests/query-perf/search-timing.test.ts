@@ -12,7 +12,10 @@ import type { LogRecord } from "@/api/lib/observability/logger";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 import { withQueryPerfFixture } from "./fixture";
-import { callSearchCaseLawTool } from "./request-surfaces";
+import {
+  callSearchCaseLawTool,
+  type SearchCaseLawToolInput,
+} from "./request-surfaces";
 import { measuredCaseLawDb } from "./request-work";
 import {
   REQUEST_WORK_HOME,
@@ -135,7 +138,7 @@ describe.skipIf(!enabled)(
             const timed: TimedCall[] = [];
             const timeCall = async (
               shape: string,
-              args: Record<string, unknown>,
+              args: SearchCaseLawToolInput,
             ) => {
               resetCaseLawSearchAnswersForTesting();
               resetPublicCaseLawConfigForTesting(caseLawDb);

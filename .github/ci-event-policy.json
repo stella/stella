@@ -60,6 +60,7 @@
     "nightly-typecheck.yml/cumulative-type-cost": "main",
     "nightly-typecheck.yml/fresh-web-sources": "main",
     "quarantine-prune.yml/prune": "main",
+    "ratchet-allowances-prune.yml/prune": "main",
     "flaky-test-quarantine.yml/expiry": "main",
     "flaky-test-quarantine.yml/propose": "main",
     "dated-waiver-healing.yml/heal": "main",

@@ -9,6 +9,7 @@ import {
   entityVersions,
   extractedContent,
   fields,
+  legalLists,
   workspaces,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -79,6 +80,7 @@ beforeAll(async () => {
     enqueueDocumentDeadlineScout: async () => undefined,
     enqueueDocumentNaming: async () => undefined,
     enqueueDocumentProcessingRun: async () => undefined,
+    enqueueDocumentDescriptionRun: async () => undefined,
     indexEntity: async () => undefined,
     now: () => Date.now(),
     readRepairScanCursor: async () => null,
@@ -95,6 +97,11 @@ beforeAll(async () => {
     },
     // Likewise the structure census reads its page on every run.
     structureCensusPassMemo: {
+      completedAt: () => null,
+      recordCompleted: () => undefined,
+    },
+    // And the description census.
+    descriptionCensusPassMemo: {
       completedAt: () => null,
       recordCompleted: () => undefined,
     },
@@ -228,6 +235,20 @@ const FIXTURES = [
     },
   },
   {
+    label:
+      "description-census requests the description of a file in an active matter",
+    producer: "description-census",
+    seed: async () => {
+      // A recorded structure in a matter with an active AVT view.
+      await insertStructure();
+      await testDb.insert(legalLists).values({
+        id: toSafeId<"legalList">(Bun.randomUUIDv7()),
+        workspaceId: ids.wsA1,
+        name: "Claims",
+      });
+    },
+  },
+  {
     label: "retry requeues a retryable automatic failure",
     producer: "retry",
     seed: async () => {
@@ -309,6 +330,7 @@ const resetFixtureState = async () => {
   await testDb
     .delete(documentUnderstandingRecords)
     .where(eq(documentUnderstandingRecords.organizationId, ids.orgA));
+  await testDb.delete(legalLists).where(eq(legalLists.workspaceId, ids.wsA1));
   await testDb
     .delete(extractedContent)
     .where(eq(extractedContent.entityId, ids.entityA1));
@@ -491,3 +513,22 @@ test("a Redis outage fails only the phase that needs Redis", async () => {
   expect(results.retry.count).toBe(1);
   expect(results["stale-lease"].count).toBeGreaterThan(0);
 }, 120_000);
+
+test.each(["structure-census", "description-census"])(
+  "%s reports the runs it inserted as work left behind until its dispatch hands them over",
+  async (producer) => {
+    const fixture = FIXTURES.find(
+      (candidate) => candidate.producer === producer,
+    );
+    if (!fixture) {
+      throw new Error(`no fixture for ${producer}`);
+    }
+    await resetFixtureState();
+    await fixture.seed();
+    // The census inserts a queued run that is not in the job queue yet: a
+    // worker whose idle check read this tick as drained would exit first.
+    expect(await runPhase(producer)).toEqual({ count: 1, hasMore: true });
+    // The next tick's dispatch hands that run over and finds nothing new.
+    expect(await runPhase(producer)).toEqual({ count: 1, hasMore: false });
+  },
+);

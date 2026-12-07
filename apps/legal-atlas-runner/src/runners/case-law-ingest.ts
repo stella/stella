@@ -1,6 +1,10 @@
 import { panic, Result } from "better-result";
 
 import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
   ADAPTER_KEYS,
   type AdapterKey,
   MAX_CYCLE_MS,
@@ -60,16 +64,17 @@ import {
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
-import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
-  RECONCILIATION_INGEST_BUDGET_MS,
-  RECONCILIATION_LISTING_WORST_CASE_MS,
-  RECONCILIATION_UNIT_SETTLE_MS,
+  createReconciliationTurnHealth,
+  expireReconciliationContinuations,
+  leasedPublisherProceedingCheck,
   runReconciliationWorkUnit,
+  type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   runSourceStoredTotalMaintenanceTurn,
   setSourceReportedTotal,
   SOURCE_STORED_TOTAL_GLOBAL_SPACING,
@@ -84,7 +89,10 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { backfillSearchIndex } from "@/api/lib/legal-search/case-law-search-index";
-import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  SOURCE_LEASE_RENEWAL_TIMEOUT_MS,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   hasPendingDeferredDocuments,
   scopedPendingDocumentTierLoaders,
@@ -143,7 +151,6 @@ import {
   RECOMPUTE_OUTCOME,
   type RecomputeOutcome,
 } from "./recompute-schedule";
-import { createSettlingDeadlineSignal } from "./settling-deadline";
 import {
   DEFERRED_DOCUMENT_DRAIN_TIMING,
   runDeferredDocumentDrain,
@@ -339,19 +346,6 @@ const SEARCH_INDEX_HARD_DEADLINE_MS = Math.max(
     (LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
       BACKFILL_DEADLINE_TRANSACTION_GRACE_MS),
 );
-// Summed from the engine's own phase bounds rather than restated, so this can
-// never drift underneath what a healthy unit does — which is the whole failure
-// this backstop had: a merely-large walk read as a wedge and took the process
-// down with it. Listing dominates, and cannot be given a clock of its own (it
-// has nowhere to resume from), so the deadline clears its worst case instead.
-// Large, and correctly so: a backstop that fires before healthy work finishes
-// is not a safety net, it is the fault.
-const RECONCILIATION_HARD_DEADLINE_MS =
-  RECONCILIATION_LISTING_WORST_CASE_MS +
-  RECONCILIATION_INGEST_BUDGET_MS +
-  RECONCILIATION_UNIT_SETTLE_MS;
-const RECONCILIATION_ABORT_SETTLE_MARGIN_MS = RECONCILIATION_UNIT_SETTLE_MS;
-
 type Semaphore = {
   acquire: (signal?: AbortSignal) => Promise<void>;
   release: () => void;
@@ -468,7 +462,11 @@ const alertHealth = createIngestionAlertHealth({
   sourceUnavailableAfterMs: SOURCE_UNAVAILABLE_AFTER_MS,
 });
 
+const reconciliationHealth = createReconciliationTurnHealth();
 const writeHeartbeat = () => {
+  if (!reconciliationHealth.healthy()) {
+    return;
+  }
   void Bun.write(
     HEARTBEAT_PATH,
     Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
@@ -634,6 +632,15 @@ if (DISABLED_ADAPTER_KEYS.size > 0) {
   logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
 }
 
+/**
+ * The adapters the daemon runs on its own schedule. One whose manifest says
+ * its cycles run on request is run only when named on the command line.
+ */
+const STANDING_SOURCES = SOURCES.filter(
+  ({ adapterKey }) =>
+    ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
+);
+
 const ensureSource = async (
   adapterKey: AdapterKey,
   name: string,
@@ -714,6 +721,10 @@ const runOneCycle = async (
             source,
             sourceLease,
             scopedDb: ingestionDb,
+            checkPublisherProceedings: leasedPublisherProceedingCheck(
+              sourceLease,
+              ingestionDb,
+            ),
             acquireStoredTotalAdmission:
               getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,
@@ -1062,7 +1073,7 @@ export const runCaseLawIngest = async (
       : 1;
   }
 
-  if (SOURCES.length === 0) {
+  if (STANDING_SOURCES.length === 0) {
     logError("No adapters enabled. Check DISABLED_ADAPTERS env var.");
     return 1;
   }
@@ -1076,7 +1087,7 @@ export const runCaseLawIngest = async (
   writeHeartbeat();
 
   const adapterLoops: Promise<void>[] = [];
-  for (const source of SOURCES) {
+  for (const source of STANDING_SOURCES) {
     adapterLoops.push(runAdapterLoop(source));
   }
 
@@ -1126,7 +1137,7 @@ export const runCaseLawIngest = async (
     // ends it is canonical storage, where a new row carries no Postgres text
     // to project. Rows created meanwhile stay pending, and the backfill
     // catches them up if the mode is ever rolled back.
-    if (corpusStorageMode === "canonical") {
+    if (corpusStorageMode() === "canonical") {
       return;
     }
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
@@ -1549,6 +1560,14 @@ export const runCaseLawIngest = async (
     }
     const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.reconciliationFetchDelayMs;
     const reconcilable: ReconciliationSource[] = [];
+    let nextExpirySweep = 0;
+    const expire = async () => {
+      const at = new Date();
+      if (at.getTime() >= nextExpirySweep) {
+        nextExpirySweep = at.getTime() + SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
+        await expireReconciliationContinuations(backfillDb, at);
+      }
+    };
     for (const { adapterKey, name } of SOURCES) {
       const adapter = getAdapter(adapterKey);
       const reconciliation = adapter?.reconciliation;
@@ -1565,40 +1584,44 @@ export const runCaseLawIngest = async (
       reconcilable.push({
         adapterKey,
         runWorkUnit: async () => {
-          const signal = AbortSignal.any([
-            drainController.signal,
-            createSettlingDeadlineSignal({
-              hardDeadlineMs: RECONCILIATION_HARD_DEADLINE_MS,
-              settleMarginMs: RECONCILIATION_ABORT_SETTLE_MARGIN_MS,
-            }),
-          ]);
-          const outcome = await runWithHardDeadline(
-            "case-law-reconciliation",
-            RECONCILIATION_HARD_DEADLINE_MS,
-            async () =>
-              await runReconciliationWorkUnit({
-                adapterKey,
-                sourceId: source.id,
+          const sleep = async (ms: number) => {
+            await Bun.sleep(ms);
+          };
+          const outcome = await runReconciliationWorkUnit({
+            adapterKey,
+            sourceId: source.id,
+            reconciliation,
+            reparseStoredRaw: adapter?.reparseStoredRaw,
+            scopedDb: backfillDb,
+            now: () => new Date(),
+            fetchDelayMs,
+            sleep,
+            sliceRetries,
+            signal: drainController.signal,
+            databaseWindowMs:
+              LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
+              BACKFILL_DEADLINE_TRANSACTION_GRACE_MS,
+            admitTurn: async ({ signal, run }) => {
+              await expire();
+              return await run({
                 reconciliation,
-                reparseStoredRaw: adapter?.reparseStoredRaw,
-                scopedDb: backfillDb,
-                now: () => new Date(),
-                fetchDelayMs,
-                sleep: async (ms) => {
-                  await Bun.sleep(ms);
-                },
-                sliceRetries,
-                signal,
-              }),
-          );
+                signal: AbortSignal.any([signal, drainController.signal]),
+                sleep,
+              });
+            },
+            onAbandonedTurn: reconciliationHealth.record,
+          });
           switch (outcome.type) {
             case "worked":
+            case "yielded":
               return {
                 turn: RECONCILIATION_TURN.WORKED,
                 counts: outcome.summary,
               };
             case "leased":
               return { turn: RECONCILIATION_TURN.LEASED };
+            case "crawl-held":
+              return { turn: RECONCILIATION_TURN.CRAWL_HELD };
             case "idle":
               return { turn: RECONCILIATION_TURN.IDLE };
             case "misconfigured":
@@ -1610,7 +1633,13 @@ export const runCaseLawIngest = async (
                     leaseRenewalUnconfirmed:
                       outcome.cause.reason === "unconfirmed",
                   }
-                : { turn: RECONCILIATION_TURN.ABORTED };
+                : {
+                    turn: RECONCILIATION_TURN.ABORTED,
+                    retrySource:
+                      (outcome.cause?.type === "phase-wedge" ||
+                        outcome.cause?.type === "turn-deadline") &&
+                      outcome.cause.unit !== "slice",
+                  };
             default: {
               outcome satisfies never;
               return panic(
@@ -1638,7 +1667,7 @@ export const runCaseLawIngest = async (
           `[reconciliation] case_law.reconciliation.swept ` +
             `worked=${summary.worked} ` +
             `idle=${summary.idle} ` +
-            `leased=${summary.leased} ` +
+            `leased=${summary.leased} crawlHeld=${summary.crawlHeld} ` +
             `leaseLost=${summary.leaseLost} ` +
             `misconfigured=${summary.misconfigured} ` +
             `listed=${summary.listed} ` +
@@ -1718,7 +1747,15 @@ export const runCaseLawIngest = async (
           total,
           asOf,
           origin: sourceTotalOriginOf(basis),
+          // The sweep reads the publisher at the moment its figure describes.
+          readAt: asOf,
         }),
+      recordUnreadable: async (unreadable) => {
+        await recordSourceReportedTotalUnreadable({
+          scopedDb: ingestionDb,
+          ...unreadable,
+        });
+      },
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a
         // number was read from a publisher and then had nowhere to go. That

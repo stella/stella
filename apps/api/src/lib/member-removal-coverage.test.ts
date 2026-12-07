@@ -31,6 +31,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "chat_messages.content",
   "request_idempotency_receipts.response_body",
   "chat_message_revisions.content",
+  "chat_message_rewrites.content",
   "chat_run_log_entries.chunk",
   "chat_run_logs.reference_summary",
   "desktop_runner_app_calls.result",
@@ -86,6 +87,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_decisions.extraction_warnings",
   "case_law_decisions.analysis",
   "case_law_decisions.metadata",
+  "case_law_decisions.shared_text_rule_versions",
+  "case_law_decisions.shared_text_rule_evidence",
   // Source raw part presence stores only typed flags and skip reasons.
   "case_law_decisions.source_raw_part_presence",
   // A publisher's typed metadata of a public decision and the identifiers it
@@ -101,6 +104,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_polarity_rules.surface_forms",
   "case_law_provision_extractions.unresolved_counts",
   "case_law_reconciliation_items.payload",
+  // Temporary listings hold public publisher identities and page metadata.
+  "case_law_reconciliation_walk_pages.payload",
   // Corpus removal evidence and retry state contain no member identifiers.
   "case_law_removal_reconciliation_items.payload",
   "case_law_replay_audit_events.details",
@@ -403,6 +408,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "chat_message_revisions.created_by":
     "Retained edit attribution; current thread ownership and matter membership gate access.",
+  "chat_message_rewrites.author_user_id":
+    "Retained authorship of a kept message; current thread access and matter membership gate reading it.",
+  "chat_message_rewrites.editor_user_id":
+    "Retained edit attribution; current thread access and matter membership gate reading it.",
   "chat_messages.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_secrets.user_id":
@@ -603,6 +612,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Flag and lock attribution history; grants no matter membership.",
   "chat_message_revisions.content":
     "Retained conversation history; tool payloads name members as they were.",
+  "chat_message_rewrites.content":
+    "Retained conversation history a rewrite replaced; tool payloads name members as they were.",
   "chat_messages.content":
     "Conversation history; tool payloads name members as they were.",
   "chat_run_log_entries.chunk":

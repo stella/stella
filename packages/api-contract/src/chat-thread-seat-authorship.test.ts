@@ -27,8 +27,13 @@ describe("message authors", () => {
       type: "shared",
       owner: OWNER,
       authors: [
-        { messageId: "message-1", author: OWNER },
-        { messageId: "message-2", author: FORMER_COLLEAGUE },
+        { messageId: "message-1", author: OWNER, edit: null, rewrite: null },
+        {
+          messageId: "message-2",
+          author: FORMER_COLLEAGUE,
+          edit: null,
+          rewrite: null,
+        },
       ],
     };
     const authorOf = messageAuthors(authorship);
@@ -64,11 +69,18 @@ describe("older pages", () => {
     const newest: ChatThreadAuthorship = {
       type: "shared",
       owner: OWNER,
-      authors: [{ messageId: "message-9", author: OWNER }],
+      authors: [
+        { messageId: "message-9", author: OWNER, edit: null, rewrite: null },
+      ],
     };
     const authorOf = messageAuthors(
       withOlderAuthors(newest, [
-        { messageId: "message-1", author: FORMER_COLLEAGUE },
+        {
+          messageId: "message-1",
+          author: FORMER_COLLEAGUE,
+          edit: null,
+          rewrite: null,
+        },
       ]),
     );
     expect(authorOf({ id: "message-1", role: "user" })).toEqual(

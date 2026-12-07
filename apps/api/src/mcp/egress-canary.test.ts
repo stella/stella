@@ -21,6 +21,7 @@ import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -37,7 +38,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
  * fixture seeds a unique per-declared-field token into the handler's backing
  * store (a minimal scopedDb/safeDb test double, or a mocked plain backing
  * function for a handful of workspace/template lookups), calls the real
- * exported tool handler directly (`<MODULE>_TOOL_HANDLERS.<name>`, bypassing
+ * exported tool handler directly (`mcpToolHandler(<MODULE>_TOOL_SET, name)`, bypassing
  * only the outer schema/permission dispatch in `tools.ts`), and runs the
  * result through the real, unmocked `finalizeMcpEgress` in anonymized mode.
  * Two assertions close the loop: (a) no seed token survives anywhere in the
@@ -141,14 +142,14 @@ const finalizeMcpEgress = async (
   );
 const { ANONYMIZED_MCP_TOOL_DEFINITIONS } =
   await import("@/api/mcp/static-tool-definitions");
-const { COMPAT_TOOL_HANDLERS } = await import("@/api/mcp/compat-tools");
-const { STELLA_TOOL_HANDLERS } = await import("@/api/mcp/stella-tools");
-const { DOCUMENT_TOOL_HANDLERS } = await import("@/api/mcp/document-tools");
-const { MATTER_TOOL_HANDLERS } = await import("@/api/mcp/matter-tools");
-const { TEMPLATE_TOOL_HANDLERS } = await import("@/api/mcp/template-tools");
-const { BILLING_TOOL_HANDLERS } = await import("@/api/mcp/billing-tools");
-const { KNOWLEDGE_TOOL_HANDLERS } = await import("@/api/mcp/knowledge-tools");
-const { READER_ANNOTATION_TOOL_HANDLERS } =
+const { COMPAT_TOOL_SET } = await import("@/api/mcp/compat-tools");
+const { STELLA_TOOL_SET } = await import("@/api/mcp/stella-tools");
+const { DOCUMENT_TOOL_SET } = await import("@/api/mcp/document-tools");
+const { MATTER_TOOL_SET } = await import("@/api/mcp/matter-tools");
+const { TEMPLATE_TOOL_SET } = await import("@/api/mcp/template-tools");
+const { BILLING_TOOL_SET } = await import("@/api/mcp/billing-tools");
+const { KNOWLEDGE_TOOL_SET } = await import("@/api/mcp/knowledge-tools");
+const { READER_ANNOTATION_TOOL_SET } =
   await import("@/api/mcp/reader-annotation-tools");
 
 // --- Fixture harness ----------------------------------------------------
@@ -457,7 +458,10 @@ describe("MCP anonymization canary corpus", () => {
       }),
     );
 
-    const result = await STELLA_TOOL_HANDLERS.list_matters({
+    const result = await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "list_matters",
+    )({
       args: {
         ids: ["00000000-0000-4000-8000-0000000a0001"],
         detail: "full",
@@ -557,7 +561,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await COMPAT_TOOL_HANDLERS.search({
+    const response = await mcpToolHandler(
+      COMPAT_TOOL_SET,
+      "search",
+    )({
       args: { query: "q" },
       context,
     });
@@ -616,7 +623,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await COMPAT_TOOL_HANDLERS.fetch({
+    const response = await mcpToolHandler(
+      COMPAT_TOOL_SET,
+      "fetch",
+    )({
       args: { id: "00000000-0000-4000-8000-0000000e0001" },
       context,
     });
@@ -647,7 +657,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await STELLA_TOOL_HANDLERS.list_matters({
+    const response = await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "list_matters",
+    )({
       args: {},
       context,
     });
@@ -759,7 +772,10 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({
         tx: { select: () => matterRows(matterNameSeed) },
       });
-      const response = await STELLA_TOOL_HANDLERS.list_matters({
+      const response = await mcpToolHandler(
+        STELLA_TOOL_SET,
+        "list_matters",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-0000000a0001"],
           detail: "full",
@@ -806,7 +822,10 @@ describe("MCP anonymization canary corpus", () => {
       });
       const context = buildContext();
 
-      const response = await STELLA_TOOL_HANDLERS.search_across_matters({
+      const response = await mcpToolHandler(
+        STELLA_TOOL_SET,
+        "search_across_matters",
+      )({
         args: { query: "q" },
         context,
       });
@@ -897,7 +916,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await STELLA_TOOL_HANDLERS.read_content_across_matters({
+      const response = await mcpToolHandler(
+        STELLA_TOOL_SET,
+        "read_content_across_matters",
+      )({
         args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
         context,
       });
@@ -942,7 +964,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await STELLA_TOOL_HANDLERS.read_contact({
+    const response = await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "read_contact",
+    )({
       args: { contact_id: "00000000-0000-4000-8000-0000000c0001" },
       context,
     });
@@ -989,7 +1014,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await DOCUMENT_TOOL_HANDLERS.list_documents({
+    const response = await mcpToolHandler(
+      DOCUMENT_TOOL_SET,
+      "list_documents",
+    )({
       args: { matter_id: "00000000-0000-4000-8000-0000000a0001" },
       context,
     });
@@ -1067,7 +1095,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await DOCUMENT_TOOL_HANDLERS.read_document({
+      const response = await mcpToolHandler(
+        DOCUMENT_TOOL_SET,
+        "read_document",
+      )({
         args: {
           document_id: "00000000-0000-4000-8000-0000000e0001",
           include_versions: true,
@@ -1127,7 +1158,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await DOCUMENT_TOOL_HANDLERS.read_document({
+      const response = await mcpToolHandler(
+        DOCUMENT_TOOL_SET,
+        "read_document",
+      )({
         args: {
           document_id: "00000000-0000-4000-8000-0000000e0001",
           version_id: "00000000-0000-4000-8000-000000030001",
@@ -1208,7 +1242,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await DOCUMENT_TOOL_HANDLERS.list_properties({
+      const response = await mcpToolHandler(
+        DOCUMENT_TOOL_SET,
+        "list_properties",
+      )({
         args: { matter_id: "00000000-0000-4000-8000-0000000a0001" },
         context,
       });
@@ -1247,7 +1284,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await MATTER_TOOL_HANDLERS.list_tasks({
+      const response = await mcpToolHandler(
+        MATTER_TOOL_SET,
+        "list_tasks",
+      )({
         args: {},
         context,
       });
@@ -1335,7 +1375,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await MATTER_TOOL_HANDLERS.list_tasks({
+      const response = await mcpToolHandler(
+        MATTER_TOOL_SET,
+        "list_tasks",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-0000000b0001"],
           detail: "full",
@@ -1380,7 +1423,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await TEMPLATE_TOOL_HANDLERS.list_templates({
+      const response = await mcpToolHandler(
+        TEMPLATE_TOOL_SET,
+        "list_templates",
+      )({
         args: {},
         context,
       });
@@ -1439,7 +1485,10 @@ describe("MCP anonymization canary corpus", () => {
         },
       });
 
-      const response = await TEMPLATE_TOOL_HANDLERS.list_templates({
+      const response = await mcpToolHandler(
+        TEMPLATE_TOOL_SET,
+        "list_templates",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-0000000d0001"],
           detail: "full",
@@ -1486,15 +1535,16 @@ describe("MCP anonymization canary corpus", () => {
       );
       const context = buildContext();
 
-      const response = await TEMPLATE_TOOL_HANDLERS.preview_template_conditions(
-        {
-          args: {
-            template_id: "00000000-0000-4000-8000-0000000d0001",
-            values: {},
-          },
-          context,
+      const response = await mcpToolHandler(
+        TEMPLATE_TOOL_SET,
+        "preview_template_conditions",
+      )({
+        args: {
+          template_id: "00000000-0000-4000-8000-0000000d0001",
+          values: {},
         },
-      );
+        context,
+      });
       const result = await finalize(context, response);
 
       const seeds = [decidedLabelSeed, undecidedLabelSeed];
@@ -1538,7 +1588,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await BILLING_TOOL_HANDLERS.list_time_entries({
+      const response = await mcpToolHandler(
+        BILLING_TOOL_SET,
+        "list_time_entries",
+      )({
         args: { matter_id: "00000000-0000-4000-8000-0000000a0001" },
         context,
       });
@@ -1588,7 +1641,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await BILLING_TOOL_HANDLERS.list_time_entries({
+      const response = await mcpToolHandler(
+        BILLING_TOOL_SET,
+        "list_time_entries",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-0000000f0002"],
           detail: "full",
@@ -1630,7 +1686,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await BILLING_TOOL_HANDLERS.list_invoices({
+    const response = await mcpToolHandler(
+      BILLING_TOOL_SET,
+      "list_invoices",
+    )({
       args: { matter_id: "00000000-0000-4000-8000-0000000a0001" },
       context,
     });
@@ -1802,7 +1861,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await BILLING_TOOL_HANDLERS.list_invoices({
+    const response = await mcpToolHandler(
+      BILLING_TOOL_SET,
+      "list_invoices",
+    )({
       args: {
         ids: ["00000000-0000-4000-8000-000000020002"],
         detail: "full",
@@ -1885,14 +1947,16 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response =
-        await READER_ANNOTATION_TOOL_HANDLERS.list_reader_annotations({
-          args: {
-            target_type: "decision",
-            target_id: "00000000-0000-4000-8000-0000000c0010",
-          },
-          context,
-        });
+      const response = await mcpToolHandler(
+        READER_ANNOTATION_TOOL_SET,
+        "list_reader_annotations",
+      )({
+        args: {
+          target_type: "decision",
+          target_id: "00000000-0000-4000-8000-0000000c0010",
+        },
+        context,
+      });
       const result = await finalize(context, response);
 
       const seeds = [quoteSeed, secondQuoteSeed, bodySeed, authorSeed];
@@ -1944,7 +2008,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+      const response = await mcpToolHandler(
+        KNOWLEDGE_TOOL_SET,
+        "list_clauses",
+      )({
         args: { include_categories: true },
         context,
       });
@@ -2005,7 +2072,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+      const response = await mcpToolHandler(
+        KNOWLEDGE_TOOL_SET,
+        "list_clauses",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-0000000000c2"],
           detail: "full",
@@ -2052,7 +2122,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+      const response = await mcpToolHandler(
+        KNOWLEDGE_TOOL_SET,
+        "list_clauses",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-0000000000c2"],
           detail: "full",
@@ -2098,7 +2171,10 @@ describe("MCP anonymization canary corpus", () => {
     };
     const context = buildContext({ tx });
 
-    const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const response = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: {
         ids: ["00000000-0000-4000-8000-0000000000c3"],
         detail: "full",
@@ -2146,7 +2222,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await KNOWLEDGE_TOOL_HANDLERS.list_playbooks({
+      const response = await mcpToolHandler(
+        KNOWLEDGE_TOOL_SET,
+        "list_playbooks",
+      )({
         args: {},
         context,
       });
@@ -2286,7 +2365,10 @@ describe("MCP anonymization canary corpus", () => {
       };
       const context = buildContext({ tx });
 
-      const response = await KNOWLEDGE_TOOL_HANDLERS.list_playbooks({
+      const response = await mcpToolHandler(
+        KNOWLEDGE_TOOL_SET,
+        "list_playbooks",
+      )({
         args: {
           ids: ["00000000-0000-4000-8000-000000050002"],
           detail: "full",

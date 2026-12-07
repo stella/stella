@@ -47,6 +47,13 @@ export type FakeStep =
    */
   | { aboutUser: "echo" | "started" | "cancelled"; index?: number }
   | { emit: object }
+  /** Emit what `message` builds from the CLI's arguments. */
+  | { emitFor: (args: readonly string[]) => object }
+  /**
+   * Answer `stop_task` requests until the client closes stdin, then go on:
+   * what the CLI writes as it exits.
+   */
+  | { untilClosed: true }
   /** Send a control request and wait for the client's response. */
   | { control: object }
   /** Withdraw the last control request sent. */
@@ -356,6 +363,14 @@ const proposePlan = (
 
 /** The host a sandboxed command reaches in the sandbox scenarios. */
 export const FAKE_SANDBOX_HOST = "registry.example.test";
+
+/** A missing-session refusal in words no release used, for a typed cause. */
+export const FAKE_REWORDED_RESUME_REFUSAL =
+  "That conversation could not be loaded.";
+
+/** A sandbox refusal in words no release used, for a typed cause. */
+export const FAKE_REWORDED_SANDBOX_REFUSAL =
+  "The required sandbox cannot run here.";
 
 /** A command that writes outside the workspace, so it asks to leave the sandbox. */
 export const FAKE_ESCAPE_COMMAND = "touch ~/.config/example-tool/settings.json";
@@ -1314,7 +1329,109 @@ export const FAKE_SCENARIOS = {
     ],
     fresh: [...freshTurn(), result()],
   },
+  /**
+   * A CLI that types the cause: the reason decides, whatever the text says
+   * (here worded unlike any release's).
+   */
+  resume_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
+  /** A fork whose source session the CLI no longer has, typed. */
+  fork_source_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
+  /** A typed cause other than a missing session, in missing-session words. */
+  resume_refused_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [
+            `No conversation found with session ID: ${FAKE_RESUMED_SESSION_ID}`,
+          ],
+          startup_failure_reason: "worktree_resume_refused",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
   resume_ok: [...freshTurn(), result()],
+  /**
+   * The first launch could not save its session and says so as it exits
+   * (2.1.319 and later); a later launch runs a plain turn.
+   */
+  session_writes_lost: {
+    firstLaunch: [
+      ...freshTurn(),
+      result(),
+      { untilClosed: true },
+      {
+        emit: {
+          type: "system",
+          subtype: "session_writes_lost",
+          uuid: "00000000-0000-4000-8000-0000000000aa",
+          session_id: "s",
+        },
+      },
+    ],
+    laterLaunch: [...freshTurn(), result()],
+  },
+  /** The `--plugin-dir` the turn passed did not load at all. */
+  skill_plugin_not_loaded: [
+    initialize(),
+    registerStella,
+    { expectUser: true },
+    {
+      emitFor: (args) => ({
+        type: "system",
+        subtype: "init",
+        session_id: "s",
+        plugins: [],
+        plugin_errors: [
+          {
+            plugin: "inline[0]",
+            type: "path-not-found",
+            message: "Plugin directory not found",
+            path: args[args.indexOf("--plugin-dir") + 1],
+          },
+        ],
+      }),
+    },
+    result(),
+  ],
   /** The resumed session holds no entry with the boundary's uuid. */
   fork_missing: {
     resume: [
@@ -1534,6 +1651,112 @@ export const FAKE_SCENARIOS = {
     },
     { exit: 1 },
   ],
+  /** The same, from a CLI that types the cause and words it otherwise. */
+  sandbox_unavailable_typed: [
+    {
+      emit: {
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        num_turns: 0,
+        session_id: "s",
+        errors: [FAKE_REWORDED_SANDBOX_REFUSAL],
+        startup_failure_reason: "sandbox_required_unavailable",
+      },
+    },
+    { exit: 1 },
+  ],
+  /**
+   * The settings the CLI was started with failed validation and were
+   * dropped; the prompt, if it came, would run a command.
+   */
+  settings_not_in_effect: [
+    {
+      emit: {
+        type: "system",
+        subtype: "informational",
+        tag: "settings_not_in_effect",
+        content: "Some settings did not load or were skipped.",
+        level: "warning",
+        uuid: "info-1",
+        session_id: "s",
+      },
+    },
+    ...freshTurn(),
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "ls" })]),
+    result(),
+  ],
+  /** Another informational notice is the CLI's own: the turn runs. */
+  informational_other: [
+    {
+      emit: {
+        type: "system",
+        subtype: "informational",
+        tag: "some_other_notice",
+        content: "A banner.",
+        level: "info",
+        uuid: "info-1",
+        session_id: "s",
+      },
+    },
+    ...freshTurn(),
+    result(),
+  ],
+  /**
+   * Auto mode refused a call its safety check gave no verdict on (2.1.337):
+   * the result is an error although it carries the final text.
+   */
+  auto_unchecked: [
+    ...freshTurn(),
+    assistant("msg-1", [
+      { type: "text", text: "I could not run the command." },
+    ]),
+    result({
+      is_error: true,
+      result: "I could not run the command.",
+      errors: [
+        "1 action did not run because auto mode could not check it. To run them, try again or use another permission mode. [auto_mode_unchecked]",
+      ],
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "call-1",
+          tool_input: { command: "ls" },
+          auto_mode_unchecked: "no_verdict",
+        },
+        {
+          tool_name: "Write",
+          tool_use_id: "call-2",
+          tool_input: { file_path: "/w/a.md" },
+        },
+      ],
+    }),
+  ],
+  /** The same from a release that marks no call and says it in words. */
+  auto_unchecked_text: [
+    ...freshTurn(),
+    result({
+      is_error: true,
+      result:
+        "Auto mode could not check some actions Claude tried, so they did not run.",
+      permission_denials: [],
+    }),
+  ],
+  /** A failed turn with a call auto mode judged: not an unchecked one. */
+  auto_denied_error: [
+    ...freshTurn(),
+    result({
+      is_error: true,
+      result: "API Error: 500",
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "call-1",
+          tool_input: { command: "curl https://example.test" },
+        },
+      ],
+    }),
+  ],
   /** A full window whose reset has already passed: the snapshot is stale. */
   /** An earlier release's subscription sign-in, named in `tokenSource`. */
   probe_token_source: [
@@ -1703,11 +1926,42 @@ const UserContentSchema = v.union([
   ),
 ]);
 
+/**
+ * A user message as the CLI takes it as written. Without `client_composed`,
+ * the CLI would read an `@/path` in the text as a file to inline and a
+ * leading `/name` as a command, so the fake refuses it.
+ */
 const UserInputSchema = v.looseObject({
   message: v.strictObject({
     role: v.literal("user"),
     content: UserContentSchema,
   }),
+  client_composed: v.literal(true),
+});
+
+/**
+ * Who wrote a user message: a person, stamped `origin: { kind: "human" }`,
+ * or the host, stamped `isSynthetic`. The fake refuses a message that says
+ * neither or both, as the CLI's trust checks would misread it.
+ */
+const ProvenanceSchema = v.union([
+  v.looseObject({
+    origin: v.strictObject({ kind: v.literal("human") }),
+    isSynthetic: v.optional(v.literal(false)),
+    shouldQuery: v.optional(v.literal(true)),
+  }),
+  v.looseObject({
+    origin: v.optional(v.undefined()),
+    isSynthetic: v.literal(true),
+    shouldQuery: v.optional(v.boolean()),
+  }),
+]);
+
+/** Host text kept in the conversation without a model turn of its own. */
+const ContextInputSchema = v.looseObject({
+  isSynthetic: v.literal(true),
+  shouldQuery: v.literal(false),
+  uuid: v.string(),
 });
 
 /** Environment variables the adapter sets or must drop, as the CLI saw them. */
@@ -1818,18 +2072,73 @@ export const run = async (
           return "requests";
         case "control_response":
           return "responses";
-        case "user":
-          if (!v.is(UserInputSchema, message)) {
+        case "user": {
+          if (
+            !v.is(UserInputSchema, message) ||
+            !v.is(ProvenanceSchema, message)
+          ) {
             log({ refusedInput: "user" });
             process.exit(96);
           }
-          return "users";
+          const context = v.safeParse(ContextInputSchema, message);
+          if (!context.success) {
+            return "users";
+          }
+          // As the CLI does: taken into the conversation and echoed, then
+          // ended with a result of its own, without a model request.
+          write({
+            type: "user",
+            message: message.message,
+            parent_tool_use_id: null,
+            session_id: "s",
+            uuid: context.output.uuid,
+            isReplay: true,
+            isSynthetic: true,
+          });
+          write({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: "",
+            num_turns: 0,
+            session_id: "s",
+            user_message_uuid: context.output.uuid,
+            user_message_uuids: [context.output.uuid],
+          });
+          return null;
+        }
         default:
           return null;
       }
     },
     log,
   });
+
+  /**
+   * The CLI exits once its client closes stdin. Until then it still stops
+   * the background tasks it is asked to; anything else stays unanswered, as
+   * the script left it.
+   */
+  const answerUntilClosed = async () => {
+    for (;;) {
+      // await-in-loop: one request at a time, in the order they arrived.
+      const message = await take("requests");
+      if (message === null) {
+        return;
+      }
+      if (message.request?.subtype === "stop_task") {
+        log({ stoppedTask: message.request["task_id"] });
+        write({
+          type: "control_response",
+          response: {
+            subtype: "success",
+            request_id: message.request_id,
+            response: {},
+          },
+        });
+      }
+    }
+  };
 
   let cliRequestId = 0;
   let registeredServers: unknown = undefined;
@@ -1883,6 +2192,10 @@ export const run = async (
       });
     } else if ("emit" in step) {
       write(step.emit);
+    } else if ("emitFor" in step) {
+      write(step.emitFor(process.argv));
+    } else if ("untilClosed" in step) {
+      await answerUntilClosed();
     } else if ("control" in step) {
       cliRequestId += 1;
       write({
@@ -1916,27 +2229,7 @@ export const run = async (
       process.exit(step.exit);
     }
   }
-  // The CLI exits once its client closes stdin. Until then it still stops
-  // the background tasks it is asked to; anything else stays unanswered, as
-  // the script left it.
-  for (;;) {
-    // await-in-loop: one request at a time, in the order they arrived.
-    const message = await take("requests");
-    if (message === null) {
-      break;
-    }
-    if (message.request?.subtype === "stop_task") {
-      log({ stoppedTask: message.request["task_id"] });
-      write({
-        type: "control_response",
-        response: {
-          subtype: "success",
-          request_id: message.request_id,
-          response: {},
-        },
-      });
-    }
-  }
+  await answerUntilClosed();
   await reading;
 };
 

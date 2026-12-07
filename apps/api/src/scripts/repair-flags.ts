@@ -203,7 +203,7 @@ export const flagUuid = ({
  * operator who spelled out `true` asked for, and silently. What the reader
  * cannot represent it does not accept.
  */
-const readStatedFlag = (name: string, usage: string): boolean => {
+export const readStatedFlag = (name: string, usage: string): boolean => {
   if (process.argv.some((argument) => argument.startsWith(`--${name}=`))) {
     console.error(
       `--${name} takes no value; pass it on its own or leave it out.`,

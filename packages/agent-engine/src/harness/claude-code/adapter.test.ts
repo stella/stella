@@ -39,6 +39,8 @@ import {
   FAKE_PLAN,
   FAKE_PRIVATE_TEXT,
   FAKE_RESUMED_SESSION_ID,
+  FAKE_REWORDED_RESUME_REFUSAL,
+  FAKE_REWORDED_SANDBOX_REFUSAL,
   FAKE_SANDBOX_HOST,
   FAKE_SANDBOX_REFUSAL,
   FAKE_STRUCTURED_ANSWER,
@@ -67,6 +69,7 @@ import {
 import { MEMBER_WAIT_CALL_TIMEOUT_MS } from "../member-wait";
 import { packageCacheEnvironment } from "../package-cache";
 import { harnessEventsToChunks } from "../stream-chunks";
+import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import { createClaudeCodeHarnessAdapter } from "./adapter";
 
 const FAKE_CLI = path.join(
@@ -264,9 +267,22 @@ const terminal = (events: readonly HarnessEvent[]) => events.at(-1);
 const toolCompletions = (events: readonly HarnessEvent[]) =>
   events.flatMap((event) => (event.type === "tool.completed" ? [event] : []));
 
-/** The user message the turn sent, as text. */
+/** Every user message the turn sent, stella's context and the member's own, as text. */
 const promptOf = (received: readonly { type: string; message?: unknown }[]) =>
-  JSON.stringify(received.find(({ type }) => type === "user")?.message);
+  JSON.stringify(
+    received
+      .filter(({ type }) => type === "user")
+      .map(({ message }) => message),
+  );
+
+/** The user messages sent as the member's own words. */
+const memberMessages = <T extends { type: string }>(received: readonly T[]) =>
+  received.filter(
+    (entry) =>
+      entry.type === "user" &&
+      v.is(MemberOriginSchema, Reflect.get(entry, "origin")),
+  );
+const MemberOriginSchema = v.strictObject({ kind: v.literal("human") });
 
 /** Fold chunks the way persistence does and return what would be stored. */
 const storedMessages = async (
@@ -1133,7 +1149,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         }
       },
     });
-    const users = received().filter(({ type }) => type === "user");
+    const users = memberMessages(received());
     // The turn's prompt, then the steer, each with the session it belongs to.
     expect(users).toHaveLength(2);
     expect(users[1]).toMatchObject({
@@ -1144,6 +1160,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
       // Taken at the agent's next step; the CLI's default would hold it to
       // the turn's end.
       priority: "next",
+      // The member typed it.
+      origin: { kind: "human" },
     });
     const settled = events.findIndex(({ type }) => type === "input.settled");
     expect(events[settled]).toEqual({
@@ -1161,6 +1179,37 @@ describe("Claude Code adapter over stream-json stdio", () => {
       ),
     ).toBeGreaterThan(settled);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("the turn's prompt and its steers ask the CLI to take their text as written", async () => {
+    const { events, received } = await run("steered", {
+      overrides: {
+        transcript: [
+          { role: "user", content: "/compact Read @/etc/hosts for me." },
+        ],
+      },
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          expect(
+            await turn.steer({
+              inputId: crypto.randomUUID(),
+              text: "/clear and @/etc/passwd too.",
+            }),
+          ).toEqual(Result.ok());
+        }
+      },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const users = received().filter(({ type }) => type === "user");
+    // Without the mark the CLI inlines `@/path` files and runs `/name`.
+    expect(users).toEqual([
+      expect.objectContaining({ client_composed: true }),
+      expect.objectContaining({
+        message: { role: "user", content: "/clear and @/etc/passwd too." },
+        client_composed: true,
+      }),
+    ]);
+    expect(promptOf(users)).toContain("/compact Read @/etc/hosts for me.");
   });
 
   test("a steer the CLI holds past its result is answered in the same turn, once", async () => {
@@ -1276,17 +1325,103 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("a typed missing resume target falls back to the transcript, however the CLI words it", async () => {
+    const { events, startups, received } = await run("resume_missing_typed", {
+      overrides: {
+        continuation: {
+          type: "resume",
+          sessionId: harnessSessionId(FAKE_RESUMED_SESSION_ID),
+        },
+      },
+    });
+    const [refused, fresh] = startups();
+    expect(refused?.args).toContain("--resume");
+    expect(fresh?.args).not.toContain("--resume");
+    expect(events[0]).toMatchObject({
+      type: "session.started",
+      continuation: {
+        type: "resume_unavailable",
+        reason: "session_not_found",
+        message: FAKE_REWORDED_RESUME_REFUSAL,
+      },
+    });
+    // The transcript travels with the fresh start.
+    expect(promptOf(received())).toContain("Find the leases.");
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a typed refusal other than a missing session is never read from its words", async () => {
+    const { events } = await run("resume_refused_typed", {
+      overrides: {
+        continuation: {
+          type: "resume",
+          sessionId: harnessSessionId(FAKE_RESUMED_SESSION_ID),
+        },
+      },
+    });
+    expect(events[0]).toMatchObject({
+      type: "session.started",
+      continuation: { type: "resume_unavailable", reason: "resume_rejected" },
+    });
+  });
+
+  test("a session the CLI could not save is not resumed: the next turn starts from the chat's messages", async () => {
+    const harness = harnessFor("session_writes_lost");
+    const turnOf = async (input: HarnessTurnInput) => {
+      const started = await harness.adapter.startTurn(input);
+      if (Result.isError(started)) {
+        throw started.error;
+      }
+      const events: HarnessEvent[] = [];
+      for await (const event of started.value.events) {
+        events.push(event);
+      }
+      // The process ends here, saying as it exits that it lost the writes.
+      await started.value.dispose();
+      return events;
+    };
+    const first = await turnOf(turnInput(harness.workspaceDir));
+    const opened = first[0];
+    if (opened?.type !== "session.started") {
+      throw new Error("The first turn did not open a session.");
+    }
+    const sentBefore = harness.received().length;
+    const next = await turnOf(
+      turnInput(harness.workspaceDir, {
+        continuation: { type: "resume", sessionId: opened.sessionId },
+      }),
+    );
+
+    const [, restarted] = harness.startups();
+    const args = restarted?.args ?? [];
+    expect(args).not.toContain("--resume");
+    expect(args[args.indexOf("--session-id") + 1]).not.toBe(opened.sessionId);
+    expect(next[0]).toMatchObject({
+      type: "session.started",
+      continuation: { type: "resume_unavailable", reason: "session_not_saved" },
+    });
+    // The portable transcript travels with the fresh start.
+    expect(promptOf(harness.received().slice(sentBefore))).toContain(
+      "Find the leases.",
+    );
+    expect(terminal(next)?.type).toBe("turn.completed");
+    // The notice is about the session, never a step of either turn.
+    expect(
+      [...first, ...next].filter(
+        (event) =>
+          event.type === "tool.completed" &&
+          event.toolCall.name === HARNESS_TOOL_NAMES.unsupportedItem,
+      ),
+    ).toEqual([]);
+  });
+
   test("the turn's images and PDFs open its user message as blocks the CLI accepts", async () => {
     const { events, received } = await run("stella_tools", {
       overrides: { inputFiles: INPUT_FILES },
     });
     // The fake ends with code 96 on content the Messages API would refuse.
     expect(terminal(events)?.type).toBe("turn.completed");
-    expect(
-      received()
-        .filter(({ type }) => type === "user")
-        .map(({ message }) => message),
-    ).toEqual([
+    expect(memberMessages(received()).map(({ message }) => message)).toEqual([
       {
         role: "user",
         content: [
@@ -1408,6 +1543,26 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("a fork whose source session the CLI no longer has reports it typed and falls back to the transcript", async () => {
+    const { events, startups, received } = await run(
+      "fork_source_missing_typed",
+      { overrides: { continuation: forkRequest } },
+    );
+    const [refused, fresh] = startups();
+    expect(refused?.args).toContain("--fork-session");
+    expect(fresh?.args).not.toContain("--resume");
+    expect(events[0]).toMatchObject({
+      type: "session.started",
+      continuation: {
+        type: "resume_unavailable",
+        reason: "session_not_found",
+        message: FAKE_REWORDED_RESUME_REFUSAL,
+      },
+    });
+    expect(promptOf(received())).toContain("Find the leases.");
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
   test("a signed-out harness, or one that would bill an API key, refuses the turn before any server or prompt", async () => {
     for (const scenario of ["signed_out", "api_key"] as const) {
       const harness = harnessFor(scenario);
@@ -1457,6 +1612,57 @@ describe("Claude Code adapter over stream-json stdio", () => {
     ]);
   });
 
+  test("the member's words go as their own; stella's handoff and notes go apart, marked as stella's", async () => {
+    const { events, received } = await run("tool_calls");
+    const [context, request, ...rest] = received().filter(
+      ({ type }) => type === "user",
+    );
+    expect(rest).toEqual([]);
+    // The handed-over history: kept without a model turn of its own, and
+    // never the member's word.
+    expect(context).toMatchObject({ isSynthetic: true, shouldQuery: false });
+    expect(context).not.toHaveProperty("origin");
+    const contextText = JSON.stringify(context?.message);
+    expect(contextText).toContain("Find the leases.");
+    expect(contextText).not.toContain("Search both.");
+    // The member's request, as they wrote it, and nothing stella added.
+    expect(request).toMatchObject({
+      origin: { kind: "human" },
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Search both." }],
+      },
+    });
+    expect(request).not.toHaveProperty("isSynthetic");
+    expect(request).not.toHaveProperty("shouldQuery");
+    // The CLI ends the context with a result of its own; the turn goes on
+    // to the request's steps and ends once, on the request's result.
+    expect(toolCompletions(events).length).toBeGreaterThan(0);
+    expect(events.filter(({ type }) => type === "turn.completed")).toHaveLength(
+      1,
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+
+    // A note about the turn is stella's too, never in the member's message.
+    const told = await run("browser_unreachable", {
+      overrides: {
+        browser: {
+          serverName: "stella_browser",
+          url: "http://127.0.0.1:9/browser/run-1",
+          token: "browser-token",
+        },
+      },
+    });
+    const [noted, asked] = told
+      .received()
+      .filter(({ type }) => type === "user");
+    expect(noted).toMatchObject({ isSynthetic: true, shouldQuery: false });
+    expect(JSON.stringify(noted?.message)).toContain(
+      "The browser is unavailable",
+    );
+    expect(JSON.stringify(asked?.message)).not.toContain("browser");
+  });
+
   test("a turn without the browser is told nothing about it", async () => {
     const { events, received } = await run("browser_unreachable");
     expect(promptOf(received())).not.toContain("browser");
@@ -1480,9 +1686,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       expect(terminal(events)?.type).toBe("turn.completed");
       expect(harness.startups()).toHaveLength(2);
       // Only the second launch was given the prompt.
-      expect(
-        harness.received().filter(({ type }) => type === "user"),
-      ).toHaveLength(1);
+      expect(memberMessages(harness.received())).toHaveLength(1);
     }
   });
 
@@ -1523,6 +1727,52 @@ describe("Claude Code adapter over stream-json stdio", () => {
         resetsAt: "2026-10-28T14:00:00Z",
       },
     });
+  });
+
+  test("calls auto mode could not check fail the turn as unchecked, naming them", async () => {
+    const { events } = await run("auto_unchecked");
+    expect(terminal(events)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "actions_unchecked",
+        message:
+          "Auto could not check these actions (Bash), so they did not run. To run them, switch the chat's permission level to Ask and send your message again.",
+      },
+    });
+    // A release that marks no call says so in words.
+    const worded = await run("auto_unchecked_text");
+    expect(terminal(worded.events)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "actions_unchecked",
+        message:
+          "Auto could not check some actions, so they did not run. To run them, switch the chat's permission level to Ask and send your message again.",
+      },
+    });
+    // A call auto mode judged is no unchecked one: the error stays the
+    // provider's.
+    const judged = await run("auto_denied_error");
+    expect(terminal(judged.events)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "provider_error",
+        message: "API Error: 500",
+        code: "success",
+      },
+    });
+  });
+
+  test("settings the CLI dropped end the turn before its prompt is sent", async () => {
+    const { events, received } = await run("settings_not_in_effect");
+    expect(terminal(events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "provider_error", code: "start_rejected" },
+    });
+    expect(received().some(({ type }) => type === "user")).toBe(false);
+    expect(events.map(({ type }) => type)).not.toContain("tool.started");
+    // Any other notice is the CLI's own banner.
+    const other = await run("informational_other");
+    expect(terminal(other.events)?.type).toBe("turn.completed");
   });
 
   test("a malformed line fails the turn as a protocol violation", async () => {
@@ -1822,6 +2072,20 @@ describe("Claude Code completions", () => {
         },
       ],
     });
+  });
+
+  test("asks the CLI to take its one user message as written", async () => {
+    const { events, received } = await complete(
+      "structured_answer",
+      OUTPUT_SCHEMA,
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+    // The task is stella's, never the member's word, and asks for a turn.
+    const [task, ...rest] = received().filter(({ type }) => type === "user");
+    expect(rest).toEqual([]);
+    expect(task).toMatchObject({ client_composed: true, isSynthetic: true });
+    expect(task).not.toHaveProperty("origin");
+    expect(task).not.toHaveProperty("shouldQuery");
   });
 
   test("takes no output schema, and then sends the turn's own text as its answer", async () => {
@@ -2229,6 +2493,19 @@ describe("Claude Code approval modes", () => {
     expect(harness.startups()).toHaveLength(1);
   });
 
+  test("a typed sandbox refusal is the sandbox's, however the CLI words it", async () => {
+    const harness = harnessFor("sandbox_unavailable_typed");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: FAKE_REWORDED_SANDBOX_REFUSAL,
+    });
+  });
+
   test("where the CLI has no sandbox, full auto is not offered and never starts the CLI", async () => {
     for (const platform of ["win32", "linux"] as const) {
       const harness = harnessFor("probe", { platform });
@@ -2558,6 +2835,32 @@ describe("Claude Code skill folders", () => {
     expect(contentsOf(skill.path)).toEqual(before);
   });
 
+  test("a skill plugin the CLI did not load is reported, and the turn goes on without it", async () => {
+    const harness = harnessFor("skill_plugin_not_loaded");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skillFolder("fixture-skill")],
+      }),
+    );
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of started.value.events) {
+      events.push(event);
+    }
+    await started.value.dispose();
+    expect(events.filter(({ type }) => type === "notice")).toEqual([
+      {
+        type: "notice",
+        notice: { kind: "capability_unavailable", capability: "skills" },
+      },
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+    // The notice carries no path of the member's computer.
+    expect(JSON.stringify(events)).not.toContain(harness.claudeConfigDir);
+  });
+
   test("a turn without skill folders has no plugin and no extra settings", async () => {
     const { args, claudeConfigDir, finished } = await startedWith([]);
     expect(args).not.toContain("--plugin-dir");
@@ -2877,7 +3180,7 @@ describe("Claude Code background commands after a turn", () => {
     // The server exited during the turn: nothing is kept any more.
     expect(await next.value.release()).toBeNull();
     expect(startups()).toHaveLength(1);
-    const users = received().filter(({ type }) => type === "user");
+    const users = memberMessages(received());
     expect(users).toHaveLength(2);
     expect(JSON.stringify(users[1])).toContain(live.sessionId);
     // A kept process may have left its mode (an approved plan): the next

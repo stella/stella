@@ -15,6 +15,10 @@ import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
 
 export const FAKE_ACP_SESSION = "fake-acp-session-1";
 export const FAKE_ACP_RESUMED_SESSION = "fake-acp-session-0";
+/** The child session a subagent works in, announced during the turn. */
+export const FAKE_ACP_CHILD_SESSION = "fake-acp-child-1";
+/** A session the agent never announced. */
+export const FAKE_ACP_STRAY_SESSION = "fake-acp-stray-1";
 export const FAKE_ACP_MODEL = "fake-model-pro";
 export const FAKE_ACP_OTHER_MODEL = "fake-model-flash";
 export const FAKE_ACP_VERSION = "1.5.0";
@@ -37,7 +41,7 @@ type Step =
     }
   | { update: Record<string, unknown>; sessionId?: string }
   /** Ask the client for permission; `wait: false` leaves it outstanding. */
-  | { permission: Record<string, unknown>; wait?: false }
+  | { permission: Record<string, unknown>; wait?: false; sessionId?: string }
   | { awaitResponse: true }
   | { expectNotification: string }
   | { raw: string }
@@ -64,6 +68,18 @@ const AGENT = {
   },
   authMethods: [{ id: "fake-login", name: "Log in" }],
   agentInfo: { name: "fake-acp", title: "Fake ACP", version: FAKE_ACP_VERSION },
+};
+
+/** An agent that takes a system prompt, in `override` mode too. */
+const AGENT_SYSTEM_PROMPT = {
+  ...AGENT,
+  agentCapabilities: {
+    ...AGENT.agentCapabilities,
+    sessionCapabilities: {
+      resume: {},
+      systemPrompt: { mode: { override: {} } },
+    },
+  },
 };
 
 /**
@@ -518,6 +534,185 @@ const FAKE_ACP_SCENARIOS = {
     endTurn(),
     { expectNotification: "never" },
   ],
+  unknown_stop: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    text("agent_message_chunk", "Half an answer"),
+    endTurn("error"),
+    { expectNotification: "never" },
+  ],
+  compaction_and_notices: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    {
+      update: {
+        sessionUpdate: "compaction_update",
+        compactionId: "compaction-1",
+        status: "in_progress",
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "compaction-1",
+        content: { type: "text", text: "Summary of the earlier turns" },
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "compaction_update",
+        compactionId: "compaction-1",
+        status: "completed",
+        summary: [{ type: "text", text: "Summary of the earlier turns" }],
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "Context compacted",
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "notice",
+        severity: "warning",
+        title: "Settings file /home/member/.agent/settings.json is invalid",
+      },
+    },
+    text("agent_message_chunk", "Done."),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  subagents: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    // A session the agent never announced is not the turn's.
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "stray-call",
+        title: "Read stray.md",
+        kind: "read",
+        status: "completed",
+      },
+      sessionId: FAKE_ACP_STRAY_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: FAKE_ACP_CHILD_SESSION,
+        title: "Lease reader",
+        description: "Reads the leases.",
+        state: { state: "running" },
+      },
+    },
+    // The call that started the subagent names its session.
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "task-1",
+        title: "Task",
+        kind: "think",
+        status: "in_progress",
+        content: [{ type: "session", sessionId: FAKE_ACP_CHILD_SESSION }],
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "session_message",
+        messageId: "to-child-1",
+        senderSessionId: FAKE_ACP_SESSION,
+        recipientSessionId: FAKE_ACP_CHILD_SESSION,
+        content: [{ type: "text", text: "Read both leases." }],
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "call-1",
+        title: "Read lease.md",
+        kind: "read",
+        status: "pending",
+        locations: [{ path: "WORKSPACE/lease.md" }],
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      permission: {
+        toolCall: { toolCallId: "call-1" },
+        options: PERMISSION_OPTIONS,
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call-1",
+        status: "completed",
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Both leases end in 2027." },
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: FAKE_ACP_CHILD_SESSION,
+        state: { state: "idle", stopReason: "end_turn" },
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "task-1",
+        status: "completed",
+      },
+    },
+    text("agent_message_chunk", "The leases end in 2027."),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  system_prompt: [
+    { expect: "initialize", result: AGENT_SYSTEM_PROMPT },
+    {
+      expect: "session/new",
+      result: { sessionId: FAKE_ACP_SESSION, ...SESSION_STATE },
+    },
+    { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  system_prompt_resume: [
+    { expect: "initialize", result: AGENT_SYSTEM_PROMPT },
+    { expect: "session/resume", result: SESSION_STATE },
+    { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  system_prompt_load: [
+    {
+      expect: "initialize",
+      result: {
+        ...AGENT,
+        agentCapabilities: {
+          ...AGENT.agentCapabilities,
+          loadSession: true,
+          sessionCapabilities: { systemPrompt: {} },
+        },
+      },
+    },
+    { expect: "session/load", result: null },
+    { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
   load: [
     {
       expect: "initialize",
@@ -725,7 +920,7 @@ const run = async (scenario: FakeAcpScenario) => {
         id: `permission-${String(permissions)}`,
         method: "session/request_permission",
         params: {
-          sessionId: FAKE_ACP_SESSION,
+          sessionId: step.sessionId ?? FAKE_ACP_SESSION,
           ...v.parse(
             v.record(v.string(), v.unknown()),
             placed(step.permission),

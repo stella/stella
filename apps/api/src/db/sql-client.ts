@@ -8,7 +8,7 @@
 // proven to be a safe integer. Lint (`sql-client-owner`) refuses `new SQL`
 // and drizzle's bun-sql factory anywhere else.
 
-import { panic } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { SQL } from "bun";
 import type { AnyRelations, EmptyRelations } from "drizzle-orm";
 import { bunSqlPgCodecs, drizzle } from "drizzle-orm/bun-sql/postgres";
@@ -60,9 +60,44 @@ export const withInt8Decoders = (codecs: PgCodecs): PgCodecs => ({
   },
 });
 
-/** drizzle's bun-sql codecs for `client`, with int8 decoded to each column's declared mode. */
-const stellaPgCodecs = (client: SQL): PgCodecs =>
-  withInt8Decoders(bunSqlPgCodecs(client));
+/** Refuses a client contract mismatch before a JSON parameter reaches SQL. */
+export class SqlClientCodecError extends TaggedError("SqlClientCodecError")<{
+  message: string;
+  field: "json";
+  cause?: unknown;
+}> {}
+
+const jsonCodecFailure = (cause?: unknown) =>
+  new SqlClientCodecError({
+    message:
+      "Expected a Bun SQL client from createSqlClient with a working sql.json binder",
+    field: "json",
+    cause,
+  });
+
+/** drizzle's bun-sql codecs, with the client binding checked before any query. */
+const stellaPgCodecs = (client: SQL): PgCodecs => {
+  const probe = Result.try({
+    try: () => {
+      const json: unknown = Reflect.get(client, "json");
+      if (typeof json !== "function") {
+        return false;
+      }
+      // Binding a JSON parameter is local. Check wrappers that expose a
+      // callable method but cannot make the parameter it must produce.
+      Reflect.apply(json, client, [[]]);
+      return true;
+    },
+    catch: jsonCodecFailure,
+  });
+  if (probe.isErr()) {
+    throw probe.error;
+  }
+  if (!probe.value) {
+    throw jsonCodecFailure();
+  }
+  return withInt8Decoders(bunSqlPgCodecs(client));
+};
 
 /** A drizzle database over a client from {@link createSqlClient}, decoding int8 by column mode. */
 export const createDatabase = <

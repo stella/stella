@@ -45,6 +45,7 @@ import {
   SelectionAIActions,
   SelectionCopyMenu,
 } from "@/components/selection-toolbar-actions";
+import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
 import {
   MarkColorSwatches,
   MarkStyleButtons,
@@ -72,7 +73,8 @@ type AnnotationToolbarProps = {
    * no notes margin, where the bar offers no comment at all rather than an
    * affordance that leads nowhere. */
   onCompose?: ((spans: SelectionAnchor[]) => void) | undefined;
-  explainLanguagePicker?: ReactNode;
+  /** A choice Explain takes before asking (the answer's language). */
+  explainMenu?: SelectionExplainMenu | undefined;
   onExplain?: ((spans: SelectionAnchor[]) => void) | undefined;
   /** Why Explain cannot take these spans, or `undefined` when it can. */
   explainRefusal?:
@@ -137,7 +139,7 @@ export const AnnotationToolbar = ({
   onClearActive,
   onCompose,
   onExplain,
-  explainLanguagePicker,
+  explainMenu,
   explainRefusal,
   onSelectedSpansChange,
   scrollContainerRef,
@@ -514,11 +516,15 @@ export const AnnotationToolbar = ({
   // the passage's own locator, which for a statute is the provision: a
   // question about "the act" and a question about "§ 2079 of the act" are not
   // the same question, and the tools look the provision up by it.
-  const askAboutPassage = (quote: string, locator: string | null) => {
+  const askAboutPassage = (
+    spans: readonly SelectionAnchor[],
+    locator: string | null,
+  ) => {
+    const quote = spans.map((span) => span.quote).join(" ");
     askAboutReaderPassage({
       locator,
       prompt: t("legalReader.annotations.askPassagePrompt", {
-        citation: readerTargetCitation({ locator, target }).inline,
+        citation: readerTargetCitation({ locator, spans, target }).inline,
         quote,
       }),
       quote,
@@ -558,7 +564,7 @@ export const AnnotationToolbar = ({
               <Button
                 onClick={() => {
                   askAboutPassage(
-                    activeSpans.map((span) => span.quote).join(" "),
+                    activeSpans,
                     readerSpansLocator({ spans: activeSpans, target }),
                   );
                   onClearActive();
@@ -693,7 +699,11 @@ export const AnnotationToolbar = ({
           textFor={(copyMode, quote) =>
             copyTextFor({
               mode: copyMode,
-              selected: { cleanText: quote, locator: selected.locator },
+              selected: {
+                cleanText: quote,
+                locator: selected.locator,
+                spans,
+              },
               target,
             })
           }
@@ -705,12 +715,9 @@ export const AnnotationToolbar = ({
         {mode === "authenticated" && spans.length > 0 && (
           <SelectionAIActions
             explainRefusal={explainRefusal?.(spans)}
-            explainLanguagePicker={explainLanguagePicker}
+            explainMenu={explainMenu}
             onAsk={() => {
-              askAboutPassage(
-                spans.map(({ quote }) => quote).join(" "),
-                selected.locator,
-              );
+              askAboutPassage(spans, selected.locator);
               clearSelection();
             }}
             onExplain={

@@ -182,11 +182,13 @@
       "limitResumeContinue": "Automatisch fortsetzen, sobald es zurückgesetzt ist",
       "limitResumeScheduled": "Wird ab {time} automatisch fortgesetzt.",
       "notices": {
+        "agentNotice": "Der Coding-Agent auf Ihrem Computer hat ein Problem gemeldet und weitergearbeitet. Wenn Ihnen die Antwort seltsam vorkommt, prüfen Sie den Agenten auf diesem Computer oder senden Sie Ihre Nachricht erneut.",
         "browserUnavailable": "Der Browser konnte für diese Nachricht nicht gestartet werden. Der Agent hat daher ohne ihn gearbeitet.",
         "configWarning": "Der Coding-Agent auf Ihrem Computer hat vor seinen eigenen Einstellungen gewarnt und weitergearbeitet. Wenn Ihnen etwas seltsam vorkommt, prüfen Sie seine Einstellungen auf diesem Computer.",
         "recovered": "Das Modell hat wieder geantwortet, nachdem der Coding-Agent auf Ihrem Computer es erneut versucht hat.",
         "retrying": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut.",
-        "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number})."
+        "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number}).",
+        "skillsUnavailable": "Ihre Skills konnten für diese Nachricht nicht geladen werden. Der Agent hat daher ohne sie gearbeitet."
       },
       "output": {
         "arriving": "Wird noch vom Computer übertragen, auf dem der Schritt lief",
@@ -376,7 +378,10 @@
       "notParticipant": "Diese Person hat keinen Zugriff mehr auf diesen Chat.",
       "notQueuedMessageSender": "Eine andere Person hat diese Nachricht eingereiht, daher kann nur sie sie ändern.",
       "notSharedWithMatter": "Dieser Chat ist nicht mehr mit seiner Akte geteilt.",
+      "notTurnSender": "Diese Antwort hat jemand anderes angefordert, daher kann nur diese Person sie bearbeiten oder eine frühere Version wiederherstellen.",
       "ownerOnly": "Nur die Person, der dieser Chat gehört, kann das tun.",
+      "rewriteTooLong": "Dadurch würden mehr als 100 spätere Nachrichten dieses geteilten Chats ersetzt. Beginnen Sie bei einer späteren Nachricht oder setzen Sie im eigenen Chat fort.",
+      "rewriteWhileQueued": "In der Warteschlange dieses Chats warten Nachrichten einer anderen Person. Versuchen Sie es erneut, sobald sie beantwortet oder entfernt wurden.",
       "scopeLocked": "Diese Nachricht würde Akten einbeziehen, die jemand in diesem Chat nicht öffnen kann. Bitten Sie die Person, der der Chat gehört, diese Person zu entfernen, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
       "scopeLockedMatters": "Nicht alle in diesem Chat können {matters} öffnen. Bitten Sie die Person, der der Chat gehört, diejenigen aus dem Chat zu entfernen, die sie nicht öffnen können, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
       "senderFull": "In diesem Chat warten bereits so viele Ihrer Nachrichten, wie eine Person einreihen kann. Warten Sie, bis einige gesendet sind.",

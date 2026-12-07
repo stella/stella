@@ -1,7 +1,7 @@
 import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 
-import { libraryIgnorePatterns, libraryOverrides } from "@stll/oxlint-config";
+import { libraryOverrides } from "@stll/oxlint-config";
 
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
 import {
@@ -33,6 +33,7 @@ import {
 } from "./scripts/design-lint-policy.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
+import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
 import react from "./scripts/oxlint-presets/react.mjs";
 import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
@@ -457,6 +458,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-async-context-enter-with.fixture.ts", [
     "no-async-context-enter-with/no-async-context-enter-with",
   ]),
+  fixtureRuleOverride("no-enqueue-from-event-listener.fixture.ts", [
+    "no-enqueue-from-event-listener/no-enqueue-from-event-listener",
+  ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
     "prefer-bun-native/no-headers-from-entries",
@@ -649,6 +653,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-decorative-heading-accent.fixture.tsx", [
     "no-decorative-heading-accent/no-decorative-heading-accent",
+  ]),
+  fixtureRuleOverride("no-literal-aria-label.fixture.tsx", [
+    "no-literal-aria-label/no-literal-aria-label",
   ]),
   fixtureRuleOverride("no-custom-account-modal.fixture.tsx", [
     "no-custom-account-modal/no-custom-account-modal",
@@ -851,6 +858,7 @@ const fixtureRuleOverrides = [
     "test-timing/no-literal-wait-timeout",
     "test-timing/no-unreasoned-timeout",
     "test-timing/no-file-existence-wait",
+    "test-timing/no-unpinned-lock-wait",
   ]),
   fixtureRuleOverride("no-untyped-updates.fixture.ts", [
     "no-untyped-updates/no-untyped-updates",
@@ -2164,52 +2172,7 @@ const config = defineConfig({
     // not reach.
     "react/jsx-no-constructed-context-values": "off",
   },
-  ignorePatterns: [
-    ...libraryIgnorePatterns,
-    "**/routeTree.gen.ts",
-    "apps/web/src/route-templates.gen.ts",
-    // Printed API types, bound to the API by the generator's identity check.
-    "apps/web/src/generated/api-routes.gen.ts",
-    // Bundled API-owned schemas: validate their source and regenerate this artifact.
-    "packages/mcp-apps/src/shared/generated/contracts.js",
-    // The outcome page rendered from `@stll/ui/outcome-screen`; the
-    // generated-files check rebuilds it from the component and the theme.
-    "packages/cli/src/auth/outcome-page.gen.ts",
-    "**/*.config.js",
-    "**/*.config.cjs",
-    // Module-augmentation files must use `interface` for declaration
-    // merging; oxlint's --fix would rewrite it to `type` and break it.
-    "types/**/*.d.ts",
-    // Static browser assets (e.g. the CSP-strict dark-mode bootstrap) are
-    // untyped JS; type-aware rules flag their DOM globals as `error`.
-    "apps/web/public/**",
-    // Declaration files carry no runtime code; skip product-code rules.
-    "**/*.d.ts",
-    // wasm-bindgen glue is committed verbatim and checked by rebuilding it;
-    // product-code rewrites would be replaced by the next generation.
-    "packages/scan-engine/generated/scan_engine.js",
-    "packages/heic-decoder/generated/heic_decoder.js",
-    "packages/pst-reader/generated/pst_reader.js",
-    "packages/recording-wasm/generated/recording.js",
-    // Snowball stemmers: generated output plus the upstream JS runtime,
-    // transcribed verbatim. Product-code rules would rewrite the algorithm
-    // (prefer-code-point changes UTF-16 semantics; no-bitwise has no
-    // equivalent for the grouping bitsets) and every --fix would be undone
-    // by the next regeneration. Bound instead by the conformance fixtures
-    // in snowball/__fixtures__ and by
-    // scripts/generate-snowball-stemmers.ts.
-    "packages/legal-morphology/src/snowball/*.gen.ts",
-    "packages/legal-morphology/src/snowball/base-stemmer.ts",
-    // The template-pack content repository is a submodule with its own
-    // toolchain and lint setup; this repo neither authors nor formats it.
-    "packages/template-packs/content/**",
-    // Template-pack manifests: generated verbatim from the content
-    // repository, down to author names and descriptions. Prose rules would
-    // rewrite quoted upstream text, and every --fix would be undone by the
-    // next regeneration. Bound instead by scripts/generate-manifest.ts
-    // --check and the per-template content hashes.
-    "packages/template-packs/src/**/packs.gen.ts",
-  ],
+  ignorePatterns: OXLINT_IGNORE_PATTERNS,
 
   jsPlugins: [
     { name: "gdp-ts", specifier: "./scripts/oxlint-presets/gdp-plugin.mjs" },
@@ -2522,6 +2485,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
+    "./.oxlint-plugins/no-literal-aria-label.ts",
     "./.oxlint-plugins/no-ad-hoc-chat-link.ts",
     "./.oxlint-plugins/no-font-utility-in-reader.ts",
     "./.oxlint-plugins/no-auto-hyphenation-in-reader.ts",
@@ -2584,6 +2548,7 @@ const config = defineConfig({
     "./.oxlint-plugins/queue-worker-error-sink.ts",
     "./.oxlint-plugins/require-coordination-key.ts",
     "./.oxlint-plugins/no-async-context-enter-with.ts",
+    "./.oxlint-plugins/no-enqueue-from-event-listener.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -3025,6 +2990,19 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      // A lock wait a test observes names its session: the Postgres suites
+      // share one server, and `pg_locks` lists every session on it.
+      files: [
+        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
+        "apps/api/src/tests/**/*.ts",
+      ],
+      // The rule's own tests hold the rejected SQL as input text.
+      excludeFiles: [".oxlint-plugins/__tests__/**"],
+      rules: {
+        "test-timing/no-unpinned-lock-wait": "error",
       },
     },
     {
@@ -4362,6 +4340,21 @@ const config = defineConfig({
       },
     },
     {
+      // A Node stream bridged into a web stream by hand keeps emitting after
+      // the web stream has closed; the enqueue then throws from the listener
+      // and ends the process. The runtime's toWeb adapters own that lifecycle
+      // and backpressure. Scoped to every runtime that serves requests.
+      files: [
+        "apps/*/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-enqueue-from-event-listener.fixture.ts",
+      ],
+      rules: {
+        "no-enqueue-from-event-listener/no-enqueue-from-event-listener":
+          "error",
+      },
+    },
+    {
       // Native preferences require this exact Bun execution enrollment.
       files: bunNativeFiles,
       rules: {
@@ -5054,6 +5047,23 @@ const config = defineConfig({
       ],
       rules: {
         "no-decorative-heading-accent/no-decorative-heading-accent": "error",
+      },
+    },
+    {
+      // @stll/ui renders in every shipped language: the text a primitive
+      // announces comes from a required label prop the consumer translates.
+      // Fixtures and tests stand in for that consumer.
+      files: [
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-literal-aria-label.fixture.tsx",
+      ],
+      excludeFiles: [
+        "packages/ui/src/**/fixtures/**",
+        "packages/ui/src/**/*.{test,spec}.{ts,tsx}",
+        "packages/ui/src/testing/**",
+      ],
+      rules: {
+        "no-literal-aria-label/no-literal-aria-label": "error",
       },
     },
     {
@@ -7862,6 +7872,14 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+      },
+    },
+    {
+      // Helpers write the same process state as the tests that call them;
+      // the rule itself exempts the registered preloads.
+      files: ["apps/api/src/tests/**/*.{ts,tsx}"],
+      rules: {
+        "no-direct-test-state/no-direct-test-state": "error",
       },
     },
     {

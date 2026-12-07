@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import * as v from "valibot";
 
 import { QUERY_EXPANSION_MODES } from "../apps/api/src/lib/legal-search/query-expansion-mode";
@@ -16,6 +25,7 @@ import {
 } from "./env-catalog";
 import {
   doctorEnvFileNames,
+  findEnvNameReads,
   findEnvUsages,
   findWebBuildArgGaps,
   formatEnvIssue,
@@ -34,6 +44,7 @@ import {
   resolveDoctorMode,
   resolveDoctorProcessEnvironment,
   trackedEnvFilesWithLocalDevOptIn,
+  unreadEnvKeyFailures,
   validateDoctorEnvironment,
 } from "./env-tool";
 
@@ -1212,3 +1223,548 @@ for (const name of ["__proto__", "constructor", "ENV_VALUE"]) {
     });
   });
 }
+
+describe("catalog keys without a reader", () => {
+  const names = new Set(["PLANTED_UNREAD_KEY", "READ_KEY", "SDK_READ_KEY"]);
+  const envModules = new Set(["apps/api/src/env.ts", "apps/web/src/env.ts"]);
+  const sources = new Map([
+    [
+      "apps/api/src/lib/keys.ts",
+      'export const READ_KEY_NAME = "READ_KEY";\nexport const OTHER = "SDK_READ_KEY" as const;\nexport const HIDDEN = "READ_KEY";',
+    ],
+  ]);
+  const context = {
+    envModules,
+    rustEnvHelpers: new Map([
+      ["apps/desktop/src-tauri/src/", new Set(["crate::store::memory_only"])],
+    ]),
+    sources,
+  };
+  const readsIn = (file: string, text: string) => [
+    ...findEnvNameReads({ context, file, names, text }),
+  ];
+
+  test.each([
+    ["a process.env member", "process.env.READ_KEY;"],
+    ["a computed process.env member", 'process.env["READ_KEY"];'],
+    ["a Bun.env member", "Bun.env.READ_KEY;"],
+    ["an import.meta.env member", "import.meta.env.READ_KEY;"],
+    ["destructuring from process.env", "const { READ_KEY } = process.env;"],
+    [
+      "a helper reading process.env by its argument",
+      [
+        "const readEnv = (name: string) => process.env[name];",
+        'readEnv("READ_KEY");',
+      ].join("\n"),
+    ],
+    [
+      "a member of an imported createEnv export",
+      'import { env } from "@/api/env";\nenv.READ_KEY;',
+    ],
+    [
+      "a computed member of an imported createEnv export",
+      'import { env as config } from "../env";\nconfig["READ_KEY"];',
+    ],
+    [
+      "a member of a dynamically imported createEnv export",
+      'const { env } = await import("@/api/env");\nenv.READ_KEY;',
+    ],
+    [
+      "destructuring from an imported createEnv export",
+      'import { env } from "@/api/env";\nconst { READ_KEY: value } = env;',
+    ],
+    [
+      "a process.env member keyed by a constant in the file",
+      'const NAME = "READ_KEY";\nprocess.env[NAME];',
+    ],
+    [
+      "a process.env member keyed by an imported constant",
+      'import { READ_KEY_NAME } from "./keys";\nprocess.env[READ_KEY_NAME];',
+    ],
+    [
+      "a createEnv export member keyed by an aliased constant import",
+      'import { env } from "@/api/env";\nimport { READ_KEY_NAME as name } from "@/api/lib/keys";\nenv[name];',
+    ],
+    [
+      "an aliased import keyed by an aliased constant, never spelling the key",
+      'import { env as config } from "@/api/env";\nimport { HIDDEN as key } from "./keys";\nconfig[key];',
+    ],
+    [
+      "a destructured computed key",
+      'const NAME = "READ_KEY";\nconst { [NAME]: value } = process.env;',
+    ],
+    [
+      "a module constant that an unrelated block redeclares",
+      'const NAME = "READ_KEY";\n{ const NAME = "OTHER"; }\nprocess.env[NAME];',
+    ],
+    [
+      "a key read before an assignment",
+      "process.env.OTHER = process.env.READ_KEY;",
+    ],
+    [
+      "a helper reading Bun.env by an object parameter",
+      'const read = ({ name }: Options) => Bun.env[name];\nread({ name: "READ_KEY" });',
+    ],
+  ])("counts %s", (_label, text) => {
+    expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual(["READ_KEY"]);
+  });
+
+  test("counts a read of its own createEnv result in a module that never spells env", () => {
+    const file = "apps/api/src/settings.ts";
+    const text =
+      'import { HIDDEN as key } from "@/api/lib/keys";\nconst cfg = createEnv({});\ncfg[key];';
+    expect(text).not.toContain("env");
+    expect([
+      ...findEnvNameReads({
+        context: { ...context, envModules: new Set([file]) },
+        file,
+        names,
+        text,
+      }),
+    ]).toEqual(["READ_KEY"]);
+  });
+
+  test.each([
+    [
+      "a createEnv module",
+      "apps/api/src/settings.ts",
+      "apps/api/src/lib/example.ts",
+      "@/api/settings",
+    ],
+    [
+      "a createEnv index module",
+      "apps/api/src/config/index.ts",
+      "apps/api/src/lib/example.ts",
+      "../config",
+    ],
+    [
+      "a createEnv module through an escaped specifier",
+      "apps/api/src/settings.ts",
+      "apps/api/src/lib/example.ts",
+      "@/api/sett\\u0069ngs",
+    ],
+    [
+      "a createEnv module through a continued specifier",
+      "apps/api/src/settings.ts",
+      "apps/api/src/lib/example.ts",
+      "@/api/set\\\ntings",
+    ],
+    [
+      "a createEnv index module by its file name",
+      "apps/api/src/index.ts",
+      "apps/web/src/lib/example.ts",
+      "@/api/index",
+    ],
+    [
+      "a createEnv module from its same-named directory",
+      "apps/api/src/zone.ts",
+      "apps/api/src/zone/example.ts",
+      ".",
+    ],
+    [
+      "a createEnv module from its .js-named directory",
+      "apps/api/src/zone.ts",
+      "apps/api/src/zone.js/example.ts",
+      ".",
+    ],
+    [
+      "a createEnv module named by its suffix alone",
+      "apps/api/src/.ts",
+      "apps/web/src/lib/example.ts",
+      "@/api/",
+    ],
+    [
+      "a createEnv index module from its directory",
+      "apps/api/src/lib/index.ts",
+      "apps/api/src/lib/example.ts",
+      ".",
+    ],
+    [
+      "a createEnv index module from below its directory",
+      "apps/api/src/index.ts",
+      "apps/api/src/lib/example.ts",
+      "..",
+    ],
+  ])(
+    "counts a read of %s through names that never spell env or the key",
+    (_label, module, file, specifier) => {
+      const text = `import { values as cfg } from "${specifier}";\nimport { HIDDEN as key } from "@/api/lib/keys";\ncfg[key];`;
+      expect(text).not.toContain("env");
+      expect([
+        ...findEnvNameReads({
+          context: { ...context, envModules: new Set([module]) },
+          file,
+          names,
+          text,
+        }),
+      ]).toEqual(["READ_KEY"]);
+    },
+  );
+
+  test.each([
+    ["a comment", "// process.env.READ_KEY configures this."],
+    ["a schema key", "const schema = { READ_KEY: v.string() };"],
+    ["a type member", "type Config = { READ_KEY?: string };"],
+    ["a string naming the key", 'limit("READ_KEY");'],
+    ["a string held as a value", 'const caps = { active: "READ_KEY" };'],
+    ["a member of a parameter", "const read = (env: Env) => env.READ_KEY;"],
+    [
+      "a member of a schema object",
+      'import { envBaseServerSchema } from "./env-base-schema";\nenvBaseServerSchema.READ_KEY;',
+    ],
+    [
+      "a member of a non-createEnv import",
+      'import { env } from "@/api/tests/env";\nenv.READ_KEY;',
+    ],
+    [
+      "a process.env member keyed by a parameter",
+      "const read = (name: string) => process.env[name];",
+    ],
+    ["an assignment", 'process.env.READ_KEY = "1";'],
+    [
+      "a helper writing process.env by its argument",
+      'const write = (name: string) => {\n  process.env[name] = "1";\n};\nwrite("READ_KEY");',
+    ],
+    [
+      "a helper call with a constant a parameter shadows",
+      'const NAME = "READ_KEY";\nconst read = (name: string) => process.env[name];\nconst run = (NAME: string) => read(NAME);',
+    ],
+    ["a computed assignment", 'process.env["READ_KEY"] ??= "1";'],
+    [
+      "a compound assignment to a createEnv export",
+      'import { env } from "@/api/env";\nenv.READ_KEY += "x";',
+    ],
+    ["an update", "process.env.READ_KEY++;"],
+    ["a delete", "delete process.env.READ_KEY;"],
+    [
+      "a destructuring assignment target",
+      "({ value: process.env.READ_KEY } = source);",
+    ],
+    [
+      "a constant a parameter shadows",
+      'const NAME = "READ_KEY";\nconst read = (NAME: string) => process.env[NAME];',
+    ],
+    [
+      "an imported constant a let shadows",
+      'import { READ_KEY_NAME } from "./keys";\nfunction read() {\n  let READ_KEY_NAME = other();\n  return process.env[READ_KEY_NAME];\n}',
+    ],
+    [
+      "a constant a catch binding shadows",
+      'const NAME = "READ_KEY";\ntry { run(); } catch (NAME) { process.env[NAME]; }',
+    ],
+    [
+      "a constant a nested var shadows",
+      'const NAME = "READ_KEY";\nfunction read() {\n  if (ready) { var NAME = other(); }\n  return process.env[NAME];\n}',
+    ],
+    [
+      "a constant an inner const shadows",
+      'const NAME = "READ_KEY";\nfunction read() {\n  const NAME = other();\n  return process.env[NAME];\n}',
+    ],
+  ])("ignores %s", (_label, text) => {
+    expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual([]);
+  });
+
+  test("ignores the arguments of createEnv and the schema modules", () => {
+    expect(
+      readsIn(
+        "apps/web/src/env.ts",
+        "export const env = createEnv({ runtimeEnv: { READ_KEY: import.meta.env.READ_KEY } });",
+      ),
+    ).toEqual([]);
+    expect(
+      readsIn(
+        "apps/web/src/env.ts",
+        'export const env = createEnv({ runtimeEnv: { READ_KEY: process.env["READ_KEY"] } });',
+      ),
+    ).toEqual([]);
+    expect(
+      readsIn(
+        "apps/api/src/env-schema.ts",
+        "export const resolve = () => process.env.READ_KEY;",
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "a member of the module's createEnv result",
+      "export const envBase = createEnv({ runtimeEnv: process.env });\nexport const mode = () => envBase.READ_KEY;",
+    ],
+    [
+      "a process.env member outside the createEnv call",
+      "export const env = createEnv({ runtimeEnv: process.env });\nconst raw = process.env.READ_KEY;",
+    ],
+    [
+      "a member of a copy spreading the createEnv result",
+      "const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, OTHER: 1 };\nvalidated.READ_KEY;",
+    ],
+  ])("counts in a createEnv module %s", (_label, text) => {
+    expect(readsIn("apps/api/src/env.ts", text)).toEqual(["READ_KEY"]);
+  });
+
+  test.each([
+    ["declares itself", 'READ_KEY: "x"'],
+    ["takes from an inline object spread", '...{ READ_KEY: "x" }'],
+    ["takes from another spread", "...overrides"],
+  ])("ignores a key a copy of the createEnv result %s", (_label, entry) => {
+    expect(
+      readsIn(
+        "apps/api/src/env.ts",
+        `const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, ${entry} };\nvalidated.READ_KEY;`,
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["env::var", 'let value = env::var("READ_KEY");'],
+    ["env::var_os", 'let value = env::var_os( "READ_KEY" );'],
+    ["std::env::var", 'let value = std::env::var("READ_KEY");'],
+    ["env!", 'const VALUE: &str = env!("READ_KEY");'],
+    ["option_env!", 'const VALUE: Option<&str> = option_env!("READ_KEY");'],
+    [
+      "env::var_os of a constant",
+      'const NAME: &str =\n  "READ_KEY";\nfn read() { std::env::var_os(NAME); }',
+    ],
+    [
+      "a helper call with a constant",
+      'const NAME: &str = "READ_KEY";\nfn read() { crate::store::memory_only(NAME); }',
+    ],
+    [
+      "a helper its module imports",
+      'use crate::store::{self, Other};\nfn read() { store::memory_only("READ_KEY"); }',
+    ],
+  ])("counts the Rust lookup %s", (_label, text) => {
+    expect(readsIn("apps/desktop/src-tauri/src/config.rs", text)).toEqual([
+      "READ_KEY",
+    ]);
+  });
+
+  test.each([
+    ["a comment", '// env::var("READ_KEY") was read here once.'],
+    ["a constant", 'const DEBUG_ENV: &str = "READ_KEY";'],
+    [
+      "a constant passed to a function that is no helper",
+      'const NAME: &str = "READ_KEY";\nfn read() { describe(NAME); }',
+    ],
+    [
+      "a test module",
+      '#[cfg(test)]\nmod tests {\n  fn read() { std::env::var("READ_KEY"); }\n}',
+    ],
+    [
+      "a test function",
+      '#[test]\nfn reads() { let _ = std::env::var("READ_KEY"); }',
+    ],
+    [
+      "a call to a same-named function on an unrelated path",
+      'fn read() { other::memory_only("READ_KEY"); }',
+    ],
+    [
+      "a constant a let shadows",
+      'const NAME: &str = "READ_KEY";\nfn read() {\n  let NAME = other();\n  std::env::var(NAME);\n}',
+    ],
+    [
+      "a constant a parameter shadows",
+      'const NAME: &str = "READ_KEY";\nfn read(NAME: &str) { std::env::var(NAME); }',
+    ],
+  ])("ignores Rust %s", (_label, text) => {
+    expect(readsIn("apps/desktop/src-tauri/src/config.rs", text)).toEqual([]);
+  });
+
+  test("counts deployment references", () => {
+    expect(
+      readsIn(
+        "apps/api/Dockerfile",
+        `RUN test -n "${String.fromCodePoint(36)}{READ_KEY}"`,
+      ),
+    ).toEqual(["READ_KEY"]);
+  });
+
+  const npmReader = {
+    type: "npm",
+    package: "example-sdk",
+    version: "1.2.3",
+    file: "dist/env.js",
+  } as const;
+  const crateReader = {
+    type: "crate",
+    crate: "example-dirs",
+    version: "7.0.0",
+    lockfile: "apps/desktop/src-tauri/Cargo.lock",
+    file: "src/lin.rs",
+  } as const;
+
+  type Fixture = { root: string };
+
+  const withInstalledDependencies = (run: (fixture: Fixture) => void) => {
+    const root = mkdtempSync(path.join(tmpdir(), "env-readers-"));
+    try {
+      const packageRoot = path.join(root, "node_modules", "example-sdk");
+      mkdirSync(path.join(packageRoot, "dist"), { recursive: true });
+      writeFileSync(
+        path.join(packageRoot, "package.json"),
+        JSON.stringify({ name: "example-sdk", version: "1.2.3" }),
+      );
+      writeFileSync(
+        path.join(packageRoot, "dist", "env.js"),
+        [
+          "// SDK_READ_KEY overrides the token.",
+          'export const token = () => process.env["SDK_READ_KEY"];',
+          'export const label = "PLANTED_UNREAD_KEY";',
+        ].join("\n"),
+      );
+      writeFileSync(
+        path.join(root, "bun.lock"),
+        '{ "packages": { "example-sdk": ["example-sdk@1.2.3"] } }\n',
+      );
+      mkdirSync(path.join(root, "apps", "desktop", "src-tauri"), {
+        recursive: true,
+      });
+      writeFileSync(
+        path.join(root, crateReader.lockfile),
+        [
+          "[[package]]",
+          'name = "example-dirs"',
+          'version = "7.0.0"',
+          'source = "registry+https://github.com/rust-lang/crates.io-index"',
+          "",
+        ].join("\n"),
+      );
+      run({ root });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  };
+
+  const failuresFor = (
+    { root }: Fixture,
+    dependencyReaders: Parameters<
+      typeof unreadEnvKeyFailures
+    >[0]["dependencyReaders"],
+    reads = new Set(["PLANTED_UNREAD_KEY", "READ_KEY"]),
+  ) =>
+    unreadEnvKeyFailures({
+      dependencyReaders,
+      names,
+      reads,
+      root,
+    });
+
+  test("fails on a planted key nothing reads, naming both fixes", () => {
+    withInstalledDependencies((fixture) => {
+      expect(
+        failuresFor(
+          fixture,
+          { SDK_READ_KEY: npmReader },
+          new Set(["READ_KEY"]),
+        ),
+      ).toEqual([
+        "PLANTED_UNREAD_KEY: nothing reads it. Remove it from its schema and scripts/env-catalog.ts; when stella reads it through a separate parser or a name held as a value, cite that reader in SOURCE_ENV_READERS (scripts/env-source-readers.ts); when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).",
+      ]);
+    });
+  });
+
+  test("verifies a crate citation by its Cargo.lock pin alone", () => {
+    withInstalledDependencies((fixture) => {
+      expect(
+        failuresFor(fixture, {
+          SDK_READ_KEY: { ...crateReader, file: "src/not-unpacked-here.rs" },
+        }),
+      ).toEqual([]);
+    });
+  });
+
+  test.each([
+    ["an npm package", npmReader],
+    ["a Cargo crate", crateReader],
+  ])("accepts a dependency reader in %s", (_label, reader) => {
+    withInstalledDependencies((fixture) => {
+      expect(failuresFor(fixture, { SDK_READ_KEY: reader })).toEqual([]);
+    });
+  });
+
+  test.each([
+    [
+      "a version the checkout does not install",
+      { ...npmReader, version: "1.2.4" },
+      "SDK_READ_KEY: DEPENDENCY_ENV_READERS cites example-sdk@1.2.4, but this checkout installs example-sdk@1.2.3.",
+    ],
+    [
+      "a missing file",
+      { ...npmReader, file: "dist/missing.js" },
+      "SDK_READ_KEY: example-sdk@1.2.3 has no dist/missing.js.",
+    ],
+    [
+      "a path outside the package",
+      { ...npmReader, file: "../../bun.lock" },
+      "SDK_READ_KEY: example-sdk@1.2.3 ../../bun.lock resolves outside the package.",
+    ],
+    [
+      "a package the checkout does not install",
+      { ...npmReader, package: "absent-sdk" },
+      "SDK_READ_KEY: DEPENDENCY_ENV_READERS cites absent-sdk, which this checkout does not install.",
+    ],
+    [
+      "a crate version the lockfile does not lock",
+      { ...crateReader, version: "7.0.1" },
+      "SDK_READ_KEY: DEPENDENCY_ENV_READERS cites example-dirs@7.0.1, which apps/desktop/src-tauri/Cargo.lock does not lock from crates.io.",
+    ],
+  ])("rejects a dependency reader citing %s", (_label, reader, failure) => {
+    withInstalledDependencies((fixture) => {
+      expect(failuresFor(fixture, { SDK_READ_KEY: reader })).toEqual([failure]);
+    });
+  });
+
+  test("rejects a cited file that holds the name without looking it up", () => {
+    withInstalledDependencies((fixture) => {
+      expect(
+        failuresFor(
+          fixture,
+          { PLANTED_UNREAD_KEY: npmReader, SDK_READ_KEY: npmReader },
+          new Set(["READ_KEY"]),
+        ),
+      ).toEqual([
+        "PLANTED_UNREAD_KEY: example-sdk@1.2.3 dist/env.js does not look it up.",
+      ]);
+    });
+  });
+
+  test("rejects a cited file whose symlink leaves the package", () => {
+    withInstalledDependencies((fixture) => {
+      const outside = path.join(fixture.root, "outside.js");
+      writeFileSync(outside, 'process.env["SDK_READ_KEY"];\n');
+      symlinkSync(
+        outside,
+        path.join(
+          fixture.root,
+          "node_modules",
+          "example-sdk",
+          "dist",
+          "link.js",
+        ),
+      );
+
+      expect(
+        failuresFor(fixture, {
+          SDK_READ_KEY: { ...npmReader, file: "dist/link.js" },
+        }),
+      ).toEqual([
+        "SDK_READ_KEY: example-sdk@1.2.3 dist/link.js resolves outside the package.",
+      ]);
+    });
+  });
+
+  test("rejects a dependency reader for a key the catalog lacks or reads itself", () => {
+    withInstalledDependencies((fixture) => {
+      expect(
+        failuresFor(
+          fixture,
+          { READ_KEY: npmReader, RETIRED_KEY: npmReader },
+          new Set(["PLANTED_UNREAD_KEY", "READ_KEY", "SDK_READ_KEY"]),
+        ),
+      ).toEqual([
+        "READ_KEY: stella reads it by name; drop its DEPENDENCY_ENV_READERS entry.",
+        "RETIRED_KEY: DEPENDENCY_ENV_READERS cites a key no schema declares; drop the entry.",
+      ]);
+    });
+  });
+});

@@ -182,11 +182,13 @@
       "limitResumeContinue": "Tęsti automatiškai, kai atsinaujins",
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
+        "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",
         "retrying": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą.",
-        "retryingAttempt": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą (bandymas {attempt, number} iš {maxAttempts, number})."
+        "retryingAttempt": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą (bandymas {attempt, number} iš {maxAttempts, number}).",
+        "skillsUnavailable": "Šiai žinutei nepavyko įkelti jūsų įgūdžių, todėl agentas dirbo be jų."
       },
       "output": {
         "arriving": "Vis dar gaunama iš kompiuterio, kuriame buvo vykdomas šis žingsnis",
@@ -376,7 +378,10 @@
       "notParticipant": "Šis asmuo nebeturi prieigos prie šio pokalbio.",
       "notQueuedMessageSender": "Šią žinutę į eilę įtraukė kitas asmuo, todėl tik jis gali ją keisti.",
       "notSharedWithMatter": "Šis pokalbis nebebendrinamas su savo byla.",
+      "notTurnSender": "Šio atsakymo paprašė kitas asmuo, todėl tik jis gali jį redaguoti arba atkurti ankstesnę versiją.",
       "ownerOnly": "Tai gali padaryti tik šio pokalbio savininkas.",
+      "rewriteTooLong": "Tai pakeistų daugiau nei 100 vėlesnių šio bendrinamo pokalbio žinučių. Pradėkite nuo vėlesnės žinutės arba tęskite savo pokalbyje.",
+      "rewriteWhileQueued": "Šio pokalbio eilėje laukia kito asmens žinutės. Bandykite dar kartą, kai į jas bus atsakyta arba jos bus pašalintos.",
       "scopeLocked": "Ši žinutė įtrauktų bylų, kurių kuris nors šio pokalbio dalyvis negali atidaryti. Paprašykite savininko pašalinti jį iš pokalbio arba tęskite savo pokalbyje.",
       "scopeLockedMatters": "Ne visi šiame pokalbyje gali atidaryti: {matters}. Paprašykite savininko pašalinti iš pokalbio tuos, kurie jų atidaryti negali, arba tęskite savo pokalbyje.",
       "senderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",

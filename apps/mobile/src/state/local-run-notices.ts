@@ -20,7 +20,9 @@ export type LocalRunNoticeLine = {
         | "localRun.notices.retrying"
         | "localRun.notices.recovered"
         | "localRun.notices.configWarning"
-        | "localRun.notices.browserUnavailable";
+        | "localRun.notices.agentNotice"
+        | "localRun.notices.browserUnavailable"
+        | "localRun.notices.skillsUnavailable";
     }
   | {
       readonly message: "localRun.notices.retryingAttempt";
@@ -31,6 +33,7 @@ export type LocalRunNoticeLine = {
 /** What each capability the run went without reads as. */
 const CAPABILITY_MESSAGES = {
   browser: "localRun.notices.browserUnavailable",
+  skills: "localRun.notices.skillsUnavailable",
 } as const satisfies Record<ChatLocalRunNoticeCapability, string>;
 
 /** The line a notice reads as; `null` for one with nothing to say. */
@@ -63,6 +66,8 @@ export const localRunNoticeLine = (
       }
     case "config_warning":
       return { id, message: "localRun.notices.configWarning" };
+    case "agent_notice":
+      return { id, message: "localRun.notices.agentNotice" };
     case "capability_unavailable":
       return { id, message: CAPABILITY_MESSAGES[notice.capability] };
     default:

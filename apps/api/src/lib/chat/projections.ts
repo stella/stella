@@ -58,6 +58,7 @@ import {
   createPublisherCensusSchema,
 } from "@/api/lib/case-law/completeness-census-contract";
 import { CASE_LAW_COVERAGE_FRESHNESS } from "@/api/lib/case-law/coverage-freshness";
+import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
@@ -1542,6 +1543,132 @@ const publisherCensusProjection = v.union(
   ).options.map((option) => projectionBranch(option)),
 );
 
+/**
+ * A source's state with what dates it. The handler is typed against this
+ * projection, so a state the coverage read adds fails to compile there.
+ */
+const caseLawSourceHealthProjection = v.variant("state", [
+  projectionBranch(
+    v.strictObject({
+      state: v.picklist(["current", "delayed", "stalled"]),
+      lastSyncAt: v.string(),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("failing"),
+      since: v.string(),
+      failedAttempts: v.number(),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-run"),
+      lastAttemptAt: v.nullable(v.string()),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({ state: v.picklist(["disabled", "snapshot", "unknown"]) }),
+  ),
+]);
+
+const caseLawPublishedCountUnreadableProjection = v.strictObject({
+  type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
+  since: v.string(),
+});
+
+const caseLawCompletenessReasonProjection = v.variant("type", [
+  projectionBranch(
+    v.strictObject({
+      type: v.picklist([
+        CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED,
+        CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR,
+        CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED,
+        CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT,
+        CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
+        CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
+        CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
+        CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
+      ]),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      type: v.picklist([
+        CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+        CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE,
+      ]),
+      asOf: v.string(),
+    }),
+  ),
+  projectionBranch(caseLawPublishedCountUnreadableProjection),
+]);
+
+const caseLawCompletenessMeasurementProjection = {
+  stored: v.number(),
+  storedAsOf: v.string(),
+  reported: v.number(),
+  reportedAsOf: v.string(),
+  reportedBy: v.picklist(["publisher", "listing", "operator"]),
+  publisherStatement: v.nullable(
+    v.variant("type", [
+      projectionBranch(
+        v.strictObject({
+          type: v.picklist(["stated-total", "search-results"]),
+        }),
+      ),
+      projectionBranch(
+        v.strictObject({
+          type: v.literal("derived"),
+          arithmetic: v.picklist(["sum", "difference"]),
+        }),
+      ),
+    ]),
+  ),
+};
+
+/** Complete, how many are missing, or not verified with every reason. */
+const caseLawSourceCompletenessProjection = v.variant("state", [
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("complete"),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("incomplete"),
+      missing: v.number(),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("unverified"),
+      reasons: v.array(caseLawCompletenessReasonProjection),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.picklist(["not-measured-yet", "not-counted-yet"]),
+      reasons: v.array(caseLawPublishedCountUnreadableProjection),
+    }),
+  ),
+]);
+
+const caseLawIngestionRunProjection = v.variant("state", [
+  projectionBranch(v.strictObject({ state: v.literal("running") })),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-running"),
+      lastEventAt: v.nullable(v.string()),
+    }),
+  ),
+]);
+
 const {
   summary: publicationProofSummaryFields,
   year: publicationProofYearFields,
@@ -1558,6 +1685,10 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
       ageSeconds: v.number(),
     }),
+    // Every typed state below has its English sentence beside it; the
+    // sentence never carries a fact the typed value does not.
+    ingestionRun: caseLawIngestionRunProjection,
+    ingestionRunSentence: v.nullable(v.string()),
     countries: v.array(
       v.strictObject({
         country: v.string(),
@@ -1582,6 +1713,11 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            health: caseLawSourceHealthProjection,
+            healthSentence: v.string(),
+            completeness: caseLawSourceCompletenessProjection,
+            // The verdict first, then one sentence per reason.
+            completenessSentences: v.array(v.string()),
             decisionYearFrom: v.nullable(v.number()),
             decisionYearTo: v.nullable(v.number()),
             pendingTextCount: v.number(),
@@ -2247,8 +2383,9 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
  * read strips it.
  */
 export const READ_STATUTE_PROJECTION = v.strictObject({
-  // Opaque text-window cursor. The version and outline pages describe the
-  // whole consolidation and do not continue, so only the text pages.
+  // Opaque cursor to the next text window, or with `query` to the next page
+  // of matches. The version and outline pages describe the whole
+  // consolidation and do not continue.
   nextCursor: v.nullable(passthroughId()),
   statute: v.strictObject({
     // Nullable for the same reasons as search_legislation's `url`.
@@ -2263,7 +2400,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     language: v.string(),
     // The consolidation's heading blocks in document order. Each `anchorId`
     // is what read_statute_provisions and read_provision_history take as
-    // `anchor`, in the publisher's own scheme.
+    // `anchor`, in the publisher's own scheme. A bounded outline keeps the
+    // division headings first and counts what it left out in
+    // `outlineOmitted` (null when nothing was).
     outline: v.optional(
       v.array(
         v.strictObject({
@@ -2273,7 +2412,39 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
         }),
       ),
     ),
+    outlineOmitted: v.optional(
+      v.nullable(
+        v.strictObject({ divisions: v.number(), provisions: v.number() }),
+      ),
+    ),
+    // Released clients read this flag; it is true exactly when
+    // `outlineOmitted` is set.
     outlineTruncated: v.optional(v.boolean()),
+    // Instead of the text window, outline and versions when the call passed
+    // `query`: the provisions holding it, in document order.
+    matches: v.optional(
+      v.strictObject({
+        hitCount: v.pipe(
+          v.number(),
+          v.description("Provisions in the whole consolidation holding it."),
+        ),
+        provisions: v.array(
+          v.strictObject({
+            anchor: passthroughId(),
+            heading: v.nullable(contentText()),
+            headingPath: v.pipe(
+              v.array(v.string()),
+              v.description(
+                "Verbatim titles of the enclosing headings (part, title, chapter), outermost first.",
+              ),
+            ),
+            hitCount: v.number(),
+            // Absent where the source bars AI use of its wording.
+            snippet: v.optional(contentText()),
+          }),
+        ),
+      }),
+    ),
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),
@@ -2799,7 +2970,7 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
   fields: v.array(
     v.strictObject({
       path: v.string(),
-      visibleWhen: v.nullable(v.string()),
+      visible_when: v.nullable(v.string()),
       label: v.optional(v.string()),
       input_type: v.string(),
       required: v.boolean(),

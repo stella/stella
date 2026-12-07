@@ -518,7 +518,7 @@ const captureLocale = async ({
           // A published paragraph number stays visible independently of
           // how long the paragraph below it is.
           const number = page.locator(
-            `article [data-anchor="${anchor}"] > span.reader-chrome.absolute`,
+            `article [data-anchor="${anchor}"] > [data-paragraph-number]`,
           );
           await expect(number).toHaveCount(1);
           await expect(number).toHaveText(String(paragraphNumber));

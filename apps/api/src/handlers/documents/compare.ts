@@ -32,7 +32,7 @@ import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
   describeFileDelivery,
   type FileDelivery,
-  fileDeliveryTextInput,
+  fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
 import { FileDeliveryCapacityError } from "@/api/lib/file-delivery/store";
 import {
@@ -139,7 +139,7 @@ const config = {
     baseTrackedChanges: trackedChangeDispositionSchema,
     targetTrackedChanges: trackedChangeDispositionSchema,
     output: compareOutputSchema,
-    ...fileDeliveryTextInput,
+    ...fileDeliveryRestTextInput,
   }),
 } satisfies WorkspaceHandlerConfig;
 
@@ -861,8 +861,8 @@ export const createDocumentCompareGenerator = (
         source: downloadSource,
         sourceWorkspaceId: workspaceId,
         userId: user.id,
-        includeText: body.include_text,
-        textCursor: body.text_cursor,
+        includeText: body.includeText,
+        textCursor: body.textCursor,
       });
       if (
         Result.isError(delivered) &&

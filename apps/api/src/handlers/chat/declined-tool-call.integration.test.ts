@@ -1,15 +1,17 @@
 import { EventType } from "@tanstack/ai";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { declineToolCall } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -21,6 +23,7 @@ import {
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -29,6 +32,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A call the user declines is stored in one shape, whoever declines it: the
 // engine when the page answers Deny, or the API when a new message
@@ -42,7 +47,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -148,7 +153,13 @@ const closeHarness = async (harness: ChatHarness) => {
 
 describe("a declined tool call", () => {
   test("streams and reloads in the shape the engine stores", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const client = await harness.openWebClient(threadId);
     try {
@@ -215,7 +226,13 @@ describe("a declined tool call", () => {
   });
 
   test("is stored in the same shape when Send now ends the turn its approval waits on", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     try {
       harness.script(threadId, [askToDelete("NDA")]);

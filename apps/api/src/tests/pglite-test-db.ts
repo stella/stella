@@ -26,6 +26,7 @@ import { installRouteEffectProbe } from "@/api/http/route-effect-probe";
 import {
   CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
   CASE_LAW_DECISION_VIEWS,
+  CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -55,6 +56,7 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawSitemapChanges,
+  installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
@@ -300,11 +302,15 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "removal_checkpoint",
   "ingestion_lease_token",
   "ingestion_lease_expires_at",
+  "ingestion_lease_reconciliation",
   "ingestion_lease_purpose",
   "decision_merge_epoch",
   "reported_total",
   "reported_total_as_of",
   "reported_total_origin",
+  "reported_total_read_at",
+  "reported_total_unreadable_since",
+  "reported_total_error_tag",
   "stored_total",
   "stored_total_as_of",
   "stored_total_attempted_at",
@@ -382,7 +388,10 @@ const CORPUS_PROJECTION_REVISION_TABLE_SQL = quoteSqlIdentifier(
  */
 const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
   new Set(
-    [CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION]
+    [
+      CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
+      CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
+    ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
   );
@@ -462,6 +471,10 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
   getTableName(schema.caseLawCalendarCounts),
   getTableName(schema.caseLawCalendarDeltas),
   getViewConfig(schema.caseLawCalendarCountsLive).name,
+  getTableName(schema.caseLawIngestionFailureEvidence),
+  getTableName(schema.caseLawIngestionFailures),
+  getTableName(schema.caseLawReconciliationItems),
+  getTableName(schema.euCompletionReceipts),
 ]);
 
 /**
@@ -471,6 +484,9 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
  * is how a REVOKE goes missing from the harness.
  */
 export const ROLE_GRANT_STATEMENTS = [
+  `GRANT SELECT, INSERT ON TABLE "case_law_isir_struck_off_proceedings" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
   `GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
@@ -482,6 +498,9 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "system_audit_runs" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_decision_aliases" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_completeness_census" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_failure_evidence_retry_records" TO stella_ingestion`,
+  `GRANT SELECT (source_id, slice, phase, pages_done, total_pages, expires_at) ON TABLE "case_law_reconciliation_walks" TO stella`,
+  `GRANT SELECT, INSERT ON TABLE "case_law_reconciliation_walk_pages" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_alias_moved_identities" TO stella_ingestion`,
   caseLawDecisionViewGrantStatement("later", "stella_ingestion"),
   `
@@ -578,12 +597,17 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT SELECT ("last_complete_listing_at") ON TABLE "case_law_sources" TO stella_ingestion
   `,
+  `
+    GRANT SELECT ("ingestion_lease_reconciliation") ON TABLE "case_law_sources" TO stella_ingestion
+  `,
   // Ingestion-owned case-law tables the migrations grant one by one, as they
   // were added. `pglite-role-grants.test.ts` holds this list and the
   // migrations to agreement, so the next such table cannot be forgotten here.
   `
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
       "case_law_reconciliation_items",
+      "case_law_reconciliation_walks",
+      "case_law_whole_source_rollover_charges",
       "case_law_removal_reconciliation_items",
       "case_law_search_backfill_failures",
       "case_law_coverage_slices",
@@ -1045,6 +1069,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawRankingSignalChanges(db);
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
+  await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);

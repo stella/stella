@@ -723,6 +723,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/ratchet-allowances-prune.yml/prune": {
+    "kind": "priority",
+    "qualifier": "Publishes pruned inert ratchet allowances as a signed-commit pull request."
+  },
   "candidate:.github/workflows/refresh-cldr-exemplars.yml/refresh-exemplars": {
     "kind": "ordinary",
     "qualifier": "Read-only validation and conversion of pinned public CLDR inputs; uploads a CI evidence artifact without publication, deployment, secrets or repository writes."

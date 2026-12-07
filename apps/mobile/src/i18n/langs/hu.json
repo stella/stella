@@ -182,11 +182,13 @@
       "limitResumeContinue": "Automatikus folytatás, amikor visszaáll",
       "limitResumeScheduled": "{time} után automatikusan folytatódik.",
       "notices": {
+        "agentNotice": "A számítógépén futó kódoló ügynök problémát jelzett, majd folytatta a munkát. Ha a válasz nem stimmel, ellenőrizze az ügynököt azon a számítógépen, vagy küldje el újra az üzenetét.",
         "browserUnavailable": "A böngészőt nem sikerült elindítani ehhez az üzenethez, ezért az ügynök nélküle dolgozott.",
         "configWarning": "A számítógépén futó kódoló ügynök figyelmeztetett a saját beállításaira, majd folytatta a munkát. Ha valami nem stimmel, ellenőrizze a beállításait azon a számítógépen.",
         "recovered": "A modell ismét válaszolt, miután a számítógépén futó kódoló ügynök újra próbálkozott.",
         "retrying": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik.",
-        "retryingAttempt": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik ({attempt, number}/{maxAttempts, number}. próbálkozás)."
+        "retryingAttempt": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik ({attempt, number}/{maxAttempts, number}. próbálkozás).",
+        "skillsUnavailable": "Az Ön készségeit nem sikerült betölteni ehhez az üzenethez, ezért az ügynök nélkülük dolgozott."
       },
       "output": {
         "arriving": "Még érkezik arról a számítógépről, amelyen a lépés futott",
@@ -376,7 +378,10 @@
       "notParticipant": "Ennek a személynek már nincs hozzáférése ehhez a csevegéshez.",
       "notQueuedMessageSender": "Ezt az üzenetet más tette sorba, ezért csak ő módosíthatja.",
       "notSharedWithMatter": "Ez a csevegés már nincs megosztva az ügyével.",
+      "notTurnSender": "Ezt a választ valaki más kérte, ezért csak ő szerkesztheti, vagy állíthatja vissza egy korábbi változatát.",
       "ownerOnly": "Ezt csak a csevegés tulajdonosa teheti meg.",
+      "rewriteTooLong": "Ez több mint 100 későbbi üzenetet cserélne le ebben a megosztott csevegésben. Kezdje egy későbbi üzenettől, vagy folytassa a saját csevegésében.",
+      "rewriteWhileQueued": "A csevegés sorában valaki más üzenetei várakoznak. Próbálja újra, amint megválaszolták vagy eltávolították őket.",
       "scopeLocked": "Ez az üzenet olyan ügyeket hozna be, amelyeket a csevegés valamelyik résztvevője nem nyithat meg. Kérje meg a tulajdonost, hogy távolítsa el őt a csevegésből, vagy folytassa a saját csevegésében.",
       "scopeLockedMatters": "Nem mindenki nyithatja meg a csevegésben ezeket: {matters}. Kérje meg a tulajdonost, hogy távolítsa el azokat, akik nem nyithatják meg, vagy folytassa a saját csevegésében.",
       "senderFull": "Ebben a csevegésben már annyi üzenete vár, amennyi egy személynek lehet. Várjon, amíg néhányat elküld a rendszer.",

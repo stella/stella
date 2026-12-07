@@ -533,7 +533,7 @@ const SharepointBrowser = ({
   return (
     <>
       <DialogPanel className="flex min-h-80 flex-col gap-3">
-        <Breadcrumb>
+        <Breadcrumb aria-label={t("common.breadcrumb")}>
           <BreadcrumbList>
             {crumbs.map((crumb, index) => {
               const label = crumbLabel(crumb.label, crumbNames);

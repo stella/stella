@@ -182,11 +182,13 @@
       "limitResumeContinue": "Jätka automaatselt, kui limiit lähtestub",
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
+        "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
-        "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st)."
+        "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
+        "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "output": {
         "arriving": "Saabub endiselt arvutist, kus see samm käivitati",
@@ -376,7 +378,10 @@
       "notParticipant": "Sellel inimesel ei ole enam juurdepääsu sellele vestlusele.",
       "notQueuedMessageSender": "Selle sõnumi pani järjekorda keegi teine, seega saab seda muuta ainult tema.",
       "notSharedWithMatter": "See vestlus ei ole enam oma toimikuga jagatud.",
+      "notTurnSender": "Selle vastuse küsis keegi teine, seega saab ainult tema seda muuta või varasema versiooni taastada.",
       "ownerOnly": "Seda saab teha ainult selle vestluse omanik.",
+      "rewriteTooLong": "See asendaks selle jagatud vestluse rohkem kui 100 hilisemat sõnumit. Alustage hilisemast sõnumist või jätkake oma vestluses.",
+      "rewriteWhileQueued": "Selle vestluse järjekorras ootavad kellegi teise sõnumid. Proovige uuesti, kui neile on vastatud või need on eemaldatud.",
       "scopeLocked": "See sõnum tooks vestlusse toimikuid, mida keegi vestluses osalejatest avada ei saa. Paluge omanikul ta vestlusest eemaldada või jätkake oma vestluses.",
       "scopeLockedMatters": "Kõik selles vestluses ei saa avada: {matters}. Paluge omanikul eemaldada vestlusest need, kes neid avada ei saa, või jätkake oma vestluses.",
       "senderFull": "Selles vestluses ootab juba nii palju teie sõnumeid, kui ühel inimesel olla saab. Oodake, kuni mõni on saadetud.",

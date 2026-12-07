@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { discardBootPrefetch } from "@/boot-prefetch";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { signedInUserId } from "@/lib/session-cache-guard";
@@ -53,6 +54,9 @@ export const installSessionChangeListener = (
   };
 
   const readSessionAgain = async () => {
+    // The session may have changed since the document's early read left,
+    // so that response must not answer this read.
+    discardBootPrefetch();
     const before = signedInUserId(
       queryClient.getQueryData(sessionOptions.queryKey),
     );

@@ -12,6 +12,8 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
+import { sharedTextRuleForPlainTextRefusal } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   composeCourtListenerText,
   type CourtListenerTextOutcome,
@@ -36,7 +38,7 @@ import { admitCourtListenerRecord } from "./record";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;
-export const COURTLISTENER_PARSER_VERSION = 24;
+export const COURTLISTENER_PARSER_VERSION = 25;
 
 const textField = (value: string) =>
   hasVisibleText(value)
@@ -184,6 +186,7 @@ export const mapCourtListenerRecord = (
   }).mapError((error) =>
     rejectCourtListenerRecord({
       reason: COURTLISTENER_REJECTION_REASON.PLAIN_TEXT_REJECTED,
+      cause: error,
       sourceRecordKey,
       clusterId,
       opinionIds: opinions.map(({ row }) => row.id),
@@ -219,10 +222,16 @@ export const reparseStoredRaw = (
   }
   const mapped = mapCourtListenerRecord(decoded.value);
   if (Result.isError(mapped)) {
+    const cause = mapped.error.cause;
+    const refusedTextRule =
+      cause instanceof PlainTextError
+        ? sharedTextRuleForPlainTextRefusal(cause.reason)
+        : undefined;
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
       detail: mapped.error.reason,
+      ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
     };
   }
   const result = mapped.value;

@@ -952,8 +952,21 @@ export const LIMITS = {
    * whole structure; a read says when it was cut.
    */
   legislationOutlineHeadingsMax: 200,
+  /**
+   * Provisions one page of a statute `query` lists. Each carries a short
+   * snippet, so a page stays well inside one text window.
+   */
+  legislationQueryProvisionsMax: 25,
+  /** Characters of wording each provision a statute `query` lists carries. */
+  legislationQuerySnippetChars: 240,
   /** Governing wording entries one provision read carries beside its text. */
   legislationGoverningTextMax: 32,
+  /**
+   * Headings a provision read names to place the provision in its act. Codes
+   * nest part, title, chapter, division and subdivision above a section, so
+   * a deeper path keeps the outermost heading and the nearest ones.
+   */
+  legislationProvisionHeadingPathMax: 6,
   /**
    * Characters of a European Legislation Identifier a tool input accepts. An
    * ELI is a path the publisher mints (`/eli/cz/sb/2012/89`), so the bound is

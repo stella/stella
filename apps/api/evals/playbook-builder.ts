@@ -72,6 +72,7 @@ import { getStaticMcpToolHandler } from "@/api/mcp/static-tool-definitions";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import { handleMcpToolCall } from "@/api/mcp/tools";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 
 import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
@@ -508,7 +509,10 @@ const createBehaviorTools = ({
       await handleMcpToolCall({
         args: isRecord(input) ? input : {},
         context: store.context,
-        toolName: name,
+        toolName: uncheckedMcpToolName(
+          name,
+          "forwards the model's raw input, which the tool's schema checks when it runs",
+        ),
       }),
     );
     const error = errorCodeOf(payload);

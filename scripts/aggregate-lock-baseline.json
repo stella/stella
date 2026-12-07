@@ -628,13 +628,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    "fingerprint": "8558042689f21c038ea0a6008447ccea2038cf76a81c833056a7f4c3a046cf81",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/background-replay-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
     "fingerprint": "d2005604aaa7aafece1889a54d720d50244381c4f4227cf00c720dd03a3bc14c",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/background-replay-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",

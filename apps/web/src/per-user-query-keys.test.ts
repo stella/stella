@@ -375,6 +375,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   },
   "chat/messages/list.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/messages/get.ts": { kind: "owned-id", reason: OWNED_THREAD },
+  "chat/messages/rewrites/get.ts": {
+    kind: "caller-marker",
+    reason:
+      "A kept message is whole only for its author; the cache is dropped when the signed-in user changes.",
+  },
   "chat/messages/revisions/span-edit.ts": {
     kind: "owned-id",
     reason:

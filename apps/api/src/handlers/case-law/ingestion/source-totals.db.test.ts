@@ -30,6 +30,7 @@ import {
   countSourceThroughIngestionRole,
   invalidateSourceStoredTotalTx,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   recordSourceStoredTotalWithoutBudget,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
@@ -52,6 +53,7 @@ import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 // The trio is nullable in the schema and only this module keeps it whole, so
@@ -160,6 +162,166 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
+  test("an unreadable total keeps since when, and the next read clears it", async () => {
+    const adapterKey = await seedSource();
+    const readOutcome = async () =>
+      (
+        await db
+          .select({
+            readAt: caseLawSources.reportedTotalReadAt,
+            unreadableSince: caseLawSources.reportedTotalUnreadableSince,
+            errorTag: caseLawSources.reportedTotalErrorTag,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1)
+      ).at(0);
+    const first = new Date("2026-08-01T00:00:00.000Z");
+    const later = new Date("2026-08-02T00:00:00.000Z");
+
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: first,
+      errorTag: "http-status",
+    });
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: later,
+      errorTag: "x".repeat(100),
+    });
+    // The run started at the first failure; the latest attempt and its tag,
+    // bounded to the column, are what changed.
+    expect(await readOutcome()).toEqual({
+      readAt: later,
+      unreadableSince: first,
+      errorTag: "x".repeat(64),
+    });
+
+    // A figure recorded by hand is no read of the publisher: the run of
+    // failed reads stands beside it.
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 11,
+      asOf: new Date("2026-08-02T12:00:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.OPERATOR,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: later,
+      unreadableSince: first,
+      errorTag: "x".repeat(64),
+    });
+
+    const read = new Date("2026-08-03T00:00:00.000Z");
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 12,
+      asOf: read,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: read,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: read,
+      unreadableSince: null,
+      errorTag: null,
+    });
+  });
+
+  test("a read that commits after a newer one leaves the newer outcome standing", async () => {
+    const adapterKey = await seedSource();
+    const readOutcome = async () =>
+      (
+        await db
+          .select({
+            readAt: caseLawSources.reportedTotalReadAt,
+            unreadableSince: caseLawSources.reportedTotalUnreadableSince,
+            errorTag: caseLawSources.reportedTotalErrorTag,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1)
+      ).at(0);
+    const older = new Date("2026-08-01T10:00:00.000Z");
+    const newer = new Date("2026-08-01T10:01:00.000Z");
+
+    // The newer good read commits first; the older failure arrives late.
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 12,
+      asOf: newer,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: newer,
+    });
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: older,
+      errorTag: "http-status",
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: newer,
+      unreadableSince: null,
+      errorTag: null,
+    });
+
+    // The newer failure commits first; the older good read arrives late.
+    const latest = new Date("2026-08-01T10:03:00.000Z");
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: latest,
+      errorTag: "timeout",
+    });
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 13,
+      asOf: new Date("2026-08-01T10:02:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-01T10:02:00.000Z"),
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: latest,
+      unreadableSince: latest,
+      errorTag: "timeout",
+    });
+  });
+
+  test("a read that commits after a newer read keeps the newer figure", async () => {
+    const adapterKey = await seedSource();
+    const newer = new Date("2026-08-01T10:01:00.000Z");
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 120,
+      asOf: newer,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: newer,
+    });
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 100,
+      asOf: new Date("2026-08-01T10:00:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+      readAt: new Date("2026-08-01T10:00:00.000Z"),
+    });
+    expect(await readTrio(adapterKey)).toEqual({
+      reportedTotal: 120,
+      reportedTotalAsOf: newer,
+      reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    });
+    const [read] = await db
+      .select({ readAt: caseLawSources.reportedTotalReadAt })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.adapterKey, adapterKey));
+    expect(read?.readAt).toEqual(newer);
+  });
+
   test("a later set replaces every member, origin included", async () => {
     const adapterKey = await seedSource();
     await setSourceReportedTotal({
@@ -177,6 +339,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 11,
       asOf,
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: asOf,
     });
 
     expect(await readTrio(adapterKey)).toEqual({
@@ -206,6 +369,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total,
       asOf: new Date("2026-08-11T09:00:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-11T09:00:00.000Z"),
     }).catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(SourceReportedTotalError);
@@ -228,6 +392,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 2_147_483_647,
       asOf: new Date("2026-08-11T09:00:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-11T09:00:00.000Z"),
     });
 
     expect(applied).toBe(true);
@@ -262,13 +427,13 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     async (origin) => {
       const adapterKey = await seedSource();
 
-      const applied = await setSourceReportedTotal({
-        scopedDb,
-        adapterKey,
-        total: 3,
-        asOf: new Date("2026-08-11T09:00:00.000Z"),
-        origin,
-      });
+      const asOf = new Date("2026-08-11T09:00:00.000Z");
+      // A figure recorded by hand is no read, so it carries no read time.
+      const applied = await setSourceReportedTotal(
+        origin === SOURCE_TOTAL_ORIGIN.OPERATOR
+          ? { scopedDb, adapterKey, total: 3, asOf, origin }
+          : { scopedDb, adapterKey, total: 3, asOf, origin, readAt: asOf },
+      );
 
       expect(applied).toBe(true);
       expect((await readTrio(adapterKey))?.reportedTotalOrigin).toBe(origin);
@@ -659,6 +824,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         total: 42,
         asOf,
         origin: "adapter-poll",
+        readAt: asOf,
       }),
     ).toBe(true);
     expect(await readTrio(adapterKey)).toEqual({
@@ -2721,11 +2887,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
             description: "the hold waits on the claim lock",
             timeoutMs: 3000,
             read: async () =>
-              (
-                await locker.unsafe<{ waiting: boolean }[]>(
-                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
-                )
-              ).at(0)?.waiting === true,
+              (await countHeldLockWaiters(
+                async (text) => await locker.unsafe<unknown[]>(text),
+                { locktypes: ["advisory"] },
+              )) > 0,
           });
           // Only the first-slot transaction has read the clock.
           expect(clockReads).toBe(1);
@@ -2812,11 +2977,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
             description: "the first slot waits on the held row",
             timeoutMs: 3000,
             read: async () =>
-              (
-                await rowHolder.unsafe<{ waiting: boolean }[]>(
-                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype IN ('transactionid', 'tuple') AND NOT granted",
-                )
-              ).at(0)?.waiting === true,
+              (await countHeldLockWaiters(
+                async (text) => await rowHolder.unsafe<unknown[]>(text),
+                { locktypes: ["transactionid", "tuple"] },
+              )) > 0,
           });
           // A real claim takes its lock at once meanwhile.
           await prober.unsafe("BEGIN");

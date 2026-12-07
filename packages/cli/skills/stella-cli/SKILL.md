@@ -328,7 +328,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella legislation provisions` — no flags; pass `--input` with items
 - `stella legislation read`
   - `--eli` — European Legislation Identifier of the work, as search_legislation returns it (for example https://www.e-sbirka.cz/eli/cz/sb/2012/89). It addresses the act, not one consolidation of it. A short, prefix-less or reordered ELI is read as the canonical one. (string)
-  - optional: --language, --as-of
+  - optional: --language, --as-of, --query
 - `stella legislation resolve`
   - `--country` — Country of the cited law; alpha-2, alpha-3 or country name. Unrecognized or unsupported countries return country_unavailable. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
   - `--section` — Section or article, e.g. 1729, § 5a or čl. 38. (string)
@@ -390,7 +390,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella task save`
   - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
 - `stella template configure-fields`
-  - `--template-id` — Template to configure, as returned by create_template or list_templates (string)
+  - `--template-id` — Template id from create_template or list_templates (string)
   - via `--input` only: fields
 - `stella template create`
   - optional: --template-id, --name, --docx-base64, --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --file <path>

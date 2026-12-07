@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { deepEquals } from "bun";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -20,12 +21,19 @@ import { isRevisionEditSpanValid } from "@/api/handlers/chat/messages/revisions/
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
 import { findAnchoredSpan } from "@/api/handlers/chat/messages/revisions/span-proposal";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
+import {
+  chatThreadWriterColumns,
+  chatThreadWriterOf,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
+import { chatAnswerEditStandingOf } from "@/api/handlers/chat/thread-shares/actor";
 import type { PersistedChatMessageContentV3 } from "@/api/handlers/chat/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { provePersistedChatMessageContentV3 } from "@/api/lib/chat/persisted-message-content";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 export type ChatMessageRevisionChange =
   | {
@@ -48,8 +56,60 @@ type WriteChatMessageRevisionOptions = {
   getWorkspaceAccess: ChatWorkspaceAccess;
 };
 
+type ChatThreadReader = Parameters<typeof chatThreadWriterColumns>[0];
+
+/**
+ * The owner of the thread the caller may write, whose thread whoever edits
+ * locks; `view-only` when they only read it, since row security hides the row
+ * from a lock by whoever may not change it, and `not-found` when they cannot
+ * read it.
+ */
+const writableThreadOwnerOnTx = async ({
+  reader,
+  threadId,
+  tx,
+}: {
+  reader: ChatThreadReader;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}) => {
+  const readable = (
+    await tx
+      .select(chatThreadWriterColumns(reader))
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          eq(chatThreads.organizationId, reader.organizationId),
+          readableChatThreadPredicate(reader),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (!readable) {
+    return { type: "not-found" } as const;
+  }
+  if (Result.isError(chatThreadWriterOf(readable, reader.userId))) {
+    return { type: "view-only" } as const;
+  }
+  return {
+    type: "writable",
+    ownerUserId: brandPersistedUserId(readable.ownerUserId),
+  } as const;
+};
+
+/** The locked thread's registered key, its matter and where the caller stands. */
+const lockedThreadColumns = (reader: ChatThreadReader) => ({
+  id: chatThreads.id,
+  organizationId: chatThreads.organizationId,
+  workspaceId: chatThreads.workspaceId,
+  ...chatThreadWriterColumns(reader),
+});
+
 // Turn acceptance and settlement lock the thread before touching messages.
 // Keeping that order also prevents a turn from starting during an edit.
+// Whoever may edit the answer writes its revision (`chatAnswerEditStandingOf`):
+// in a shared thread the sender of its turn.
 export const writeChatMessageRevisionOnTx = async ({
   tx,
   threadId,
@@ -60,20 +120,18 @@ export const writeChatMessageRevisionOnTx = async ({
   recordAuditEvent,
   getWorkspaceAccess,
 }: WriteChatMessageRevisionOptions) => {
+  const reader = { organizationId, userId };
+  const writable = await writableThreadOwnerOnTx({ reader, threadId, tx });
+  if (writable.type !== "writable") {
+    return writable;
+  }
   const threadLock = await withAggregateRowQuery({
     tx,
     aggregate: "chatThread",
-    id: { id: threadId, organizationId, userId },
+    id: { id: threadId, organizationId, userId: writable.ownerUserId },
     mode: "update",
     select: (handle) =>
-      handle
-        .select({
-          id: chatThreads.id,
-          organizationId: chatThreads.organizationId,
-          userId: chatThreads.userId,
-          workspaceId: chatThreads.workspaceId,
-        })
-        .from(chatThreads),
+      handle.select(lockedThreadColumns(reader)).from(chatThreads),
   });
   const thread = threadLock.rows.at(0);
   if (
@@ -99,6 +157,13 @@ export const writeChatMessageRevisionOnTx = async ({
   }
   if (message.role !== "assistant") {
     return { type: "not-assistant" } as const;
+  }
+  const standing = chatAnswerEditStandingOf(thread, {
+    senderId: message.userId,
+    userId,
+  });
+  if (standing !== "editable") {
+    return { type: standing } as const;
   }
   const active = (
     await tx

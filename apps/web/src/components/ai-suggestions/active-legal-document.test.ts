@@ -20,6 +20,7 @@ const decisionTarget: ReaderAnnotationTarget = {
   ecli: null,
   id: "decision-1",
   name: null,
+  paragraphNumberByAnchorId: new Map(),
 };
 
 const statuteTarget: ReaderAnnotationTarget = {

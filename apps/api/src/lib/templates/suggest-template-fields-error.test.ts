@@ -19,6 +19,7 @@ import {
   suggestTemplateFieldsOrEmpty,
 } from "@/api/lib/templates/suggest-template-fields";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
 const FAILURE = new Error("provider unavailable");
@@ -48,6 +49,7 @@ describe("suggestTemplateFields", () => {
     // .rejects.toThrow trips type-aware lint (bun-types declares it void) and
     // can report a spurious unhandled-rejection warning; capture explicitly.
     const rejection: unknown = await suggestTemplateFields({
+      completion: cloudOnlyCompletionDeps(),
       documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
@@ -84,6 +86,7 @@ describe("suggestTemplateFieldsOrEmpty", () => {
     });
 
     const suggestions = await suggestTemplateFieldsOrEmpty({
+      completion: cloudOnlyCompletionDeps(),
       documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
       orgAIConfig: null,
       managedAIResidency: "eu" as const,

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
 import {
@@ -10,13 +10,19 @@ import {
   localFileShardSource,
   PL_NSA_SNAPSHOT,
 } from "@stll/case-law-adapters/pl-nsa-dataset";
+import {
+  plUokikAdapter,
+  readPlUokikView,
+} from "@stll/case-law-adapters/pl-uokik";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
-import { DAY_IN_MS } from "@stll/time";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCompletenessCensus,
   caseLawCoverageSlices,
   caseLawDecisions,
   caseLawReconciliationItems,
@@ -24,10 +30,11 @@ import {
   RECONCILIATION_ITEM_STATUS,
 } from "@/api/db/schema";
 import {
-  plUokikAdapter,
-  readPlUokikView,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
-import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+  RECONCILIATION_INGEST_BUDGET_MS,
+  RECONCILIATION_UNIT_SETTLE_MS,
+  type ReconciliationWorkUnitOptions,
+  runReconciliationWorkUnit,
+} from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readCompletenessCensusQuery } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
@@ -37,7 +44,10 @@ import {
   publicationRecheckKey,
 } from "@/api/lib/case-law/publication-ranges";
 import { toUtcDateString } from "@/api/lib/dates";
-import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  acquireCaseLawSourceIngestionLease,
+  withRenewingCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   closeLegacyAnnualItems,
   countTerminalReconciliationItemsBySlice,
@@ -77,7 +87,12 @@ type Fixture = {
   ) => Promise<typeof caseLawReconciliationItems.$inferSelect | undefined>;
   walk: (
     reconciliation: SourceReconciliation,
-    options?: { budget?: number; scopedDb?: ScopedDb },
+    options?: {
+      adapterKey?: string;
+      budget?: number;
+      scopedDb?: ScopedDb;
+      waitForTurnTimer?: ReconciliationWorkUnitOptions["waitForTurnTimer"];
+    },
   ) => ReturnType<typeof runReconciliationWorkUnit>;
   stale: () => Promise<void>;
 };
@@ -205,7 +220,7 @@ const withFixture = async (
         },
         walk: async (reconciliation, options = {}) =>
           await runReconciliationWorkUnit({
-            adapterKey,
+            adapterKey: options.adapterKey ?? adapterKey,
             sourceId,
             reconciliation,
             reparseStoredRaw: undefined,
@@ -215,6 +230,7 @@ const withFixture = async (
             sleep: async () => {},
             sliceRetries: new Map(),
             sliceIngestBudget: options.budget ?? 1,
+            waitForTurnTimer: options.waitForTurnTimer,
           }),
       });
     } finally {
@@ -255,6 +271,159 @@ const publisher = (
 describe.skipIf(!enabled)(
   "reconciliation listing revisions on PostgreSQL",
   () => {
+    test("a deadline frees the next source and fences the late settlement", async () => {
+      await withFixture(
+        async ({ db, now, walk, slice, sourceId, scopedDb }) => {
+          const request = Promise.withResolvers<AbortSignal | undefined>();
+          const latePage = Promise.withResolvers<{
+            items: [];
+            totalPages: 1;
+            publisherCount: 0;
+          }>();
+          const deadline = Promise.withResolvers<undefined>();
+          let deadlineReached = false;
+          const finishedLate = Promise.withResolvers<undefined>();
+          // The deadline outlasts every individual phase's progress window.
+          // Fire it explicitly so the test need not wait for real elapsed time.
+          const waitForTurnTimer: NonNullable<
+            ReconciliationWorkUnitOptions["waitForTurnTimer"]
+          > = async (ms, signal) => {
+            if (deadlineReached) {
+              return;
+            }
+            const stopped = Promise.withResolvers<undefined>();
+            const onAbort = () => stopped.resolve(undefined);
+            signal.addEventListener("abort", onAbort, { once: true });
+            try {
+              if (ms > RECONCILIATION_INGEST_BUDGET_MS) {
+                await Promise.race([deadline.promise, stopped.promise]);
+              } else {
+                await stopped.promise;
+              }
+            } finally {
+              signal.removeEventListener("abort", onAbort);
+            }
+          };
+          const initial = await db.select().from(caseLawCoverageSlices);
+          const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
+            Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+          );
+          const stalled = walk(
+            {
+              ...publisher(slice, [], []),
+              wholeSource: {
+                slice,
+                ingestBudget: 1,
+                listingPageLimit: 1,
+                dailyDocumentRequests: 1,
+                documentRequestsOf: () => 0,
+              },
+              listSlicePage: async ({ signal }) => {
+                request.resolve(signal);
+                const page = await latePage.promise;
+                finishedLate.resolve(undefined);
+                return page;
+              },
+            },
+            { adapterKey: ADAPTER_KEYS.CZ_NS, waitForTurnTimer },
+          );
+          const requestSignal = await request.promise.finally(() =>
+            clock.mockRestore(),
+          );
+          const lease = (await db.select().from(caseLawSources)).at(0);
+          expect(lease?.ingestionLeaseToken).not.toBeNull();
+          expect(lease?.ingestionLeaseExpiresAt).toEqual(
+            new Date(
+              now.getTime() +
+                RECONCILIATION_INGEST_BUDGET_MS +
+                RECONCILIATION_UNIT_SETTLE_MS,
+            ),
+          );
+          deadlineReached = true;
+          deadline.resolve(undefined);
+          expect(await stalled).toMatchObject({
+            type: "aborted",
+            cause: { type: "turn-deadline", phase: "listing", sourceId, slice },
+          });
+          expect(requestSignal?.aborted).toBe(true);
+
+          await withFixture(async (next) => {
+            expect(next.sourceId).not.toBe(sourceId);
+            expect(
+              await next.walk(publisher(next.slice, [], []), {
+                adapterKey: ADAPTER_KEYS.CZ_NSS,
+              }),
+            ).toMatchObject({
+              type: "worked",
+              summary: { slice: next.slice },
+            });
+          });
+
+          const replacement = await acquireCaseLawSourceIngestionLease({
+            scopedDb,
+            sourceId,
+          });
+          expect(replacement?.leaseToken).not.toBe(lease?.ingestionLeaseToken);
+          expect(replacement).not.toBeNull();
+          try {
+            latePage.resolve({ items: [], totalPages: 1, publisherCount: 0 });
+            await finishedLate.promise;
+            await new Promise<undefined>((resolve) => {
+              setImmediate(() => resolve(undefined));
+            });
+            expect(await db.select().from(caseLawCoverageSlices)).toEqual(
+              initial,
+            );
+            expect(await db.select().from(caseLawCompletenessCensus)).toEqual(
+              [],
+            );
+          } finally {
+            await replacement?.release();
+          }
+        },
+      );
+    });
+
+    test("a transaction paused after taking the fence rolls back its late write", async () => {
+      await withFixture(async ({ db, scopedDb, sourceId }) => {
+        const controller = new AbortController();
+        const insideFence = Promise.withResolvers<undefined>();
+        const resume = Promise.withResolvers<undefined>();
+        const refused = Promise.withResolvers<unknown>();
+        const initial = await db.select().from(caseLawCoverageSlices);
+        const turn = withRenewingCaseLawSourceIngestionLease(
+          {
+            scopedDb,
+            sourceId,
+            signal: undefined,
+            waitForTimer: undefined,
+            turn: {
+              signal: controller.signal,
+              assertTime: () => controller.signal.throwIfAborted(),
+            },
+          },
+          async ({ lease }) => {
+            const write = lease.fencedDb(async (tx) => {
+              insideFence.resolve(undefined);
+              await resume.promise;
+              await tx
+                .update(caseLawCoverageSlices)
+                .set({ reported: 1 })
+                .where(eq(caseLawCoverageSlices.sourceId, sourceId));
+            });
+            refused.resolve(await rejectionOf(write));
+          },
+        );
+        await insideFence.promise;
+        const expired = new DOMException("Test turn expired", "TimeoutError");
+        controller.abort(expired);
+        resume.resolve(undefined);
+        expect(await refused.promise).toBe(expired);
+        expect(await turn).toMatchObject({ type: "failed", error: expired });
+        expect(await db.select().from(caseLawCoverageSlices)).toEqual(initial);
+      });
+    });
+
     test("a subsequent publication turn retires annual items beyond its first page", async () => {
       await withPublicationFixture(
         async ({ db, scopedDb, sourceId, now, slice }) => {

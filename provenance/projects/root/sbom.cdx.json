@@ -593,10 +593,13 @@
             "location": "apps/web/src/features/chat/browser-control/use-browser-extension-store-url.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#8"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#9"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#2"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-suggest-chat-thread-title.ts#1"
@@ -1268,6 +1271,9 @@
             "location": "apps/mobile/src/components/answer-steps.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/case-law-list.tsx#1"
           },
           {
@@ -1307,7 +1313,16 @@
             "location": "apps/mobile/src/components/chat-thread-reader.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chat-thread-view.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
@@ -1367,6 +1382,9 @@
             "location": "apps/mobile/src/components/kept-dictations.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/load-failure.tsx#1"
           },
           {
@@ -1413,6 +1431,9 @@
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/role.tsx#1"
@@ -1941,6 +1962,9 @@
           },
           {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/needs-matter-card.tsx#1"
@@ -7414,10 +7438,13 @@
             "location": "apps/web/src/features/chat/browser-control/use-browser-extension-store-url.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#8"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#9"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#2"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-suggest-chat-thread-title.ts#1"
@@ -8089,6 +8116,9 @@
             "location": "apps/mobile/src/components/answer-steps.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/case-law-list.tsx#1"
           },
           {
@@ -8128,7 +8158,16 @@
             "location": "apps/mobile/src/components/chat-thread-reader.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chat-thread-view.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
@@ -8188,6 +8227,9 @@
             "location": "apps/mobile/src/components/kept-dictations.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/load-failure.tsx#1"
           },
           {
@@ -8234,6 +8276,9 @@
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/role.tsx#1"
@@ -8762,6 +8807,9 @@
           },
           {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/needs-matter-card.tsx#1"
@@ -13917,6 +13965,9 @@
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/switch-direction.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
           },
           {
@@ -14059,6 +14110,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/switch-direction.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
@@ -14706,7 +14760,7 @@
             "location": "apps/api/scripts/typst-invoice-spike.ts#11"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#72"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#77"
           },
           {
             "location": "apps/api/src/lib/bbox/generate-b-boxes-shared.ts#1"
@@ -15436,13 +15490,16 @@
             "location": "apps/api/src/lib/markdown/sanitize-html.ts#1"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/plain-text.ts#7"
+            "location": "packages/case-law-ingestion-core/src/plain-text.ts#8"
+          },
+          {
+            "location": "packages/case-law-ingestion-core/src/shared-text-rule-identity.ts#4"
           },
           {
             "location": "packages/case-law-parsers/src/entity-residue.ts#1"
           },
           {
-            "location": "packages/case-law-parsers/src/markup-residue.ts#2"
+            "location": "packages/case-law-parsers/src/markup-residue.ts#3"
           }
         ]
       },
@@ -15927,6 +15984,9 @@
             "location": "apps/api/evals/agent-orientation.ts#1"
           },
           {
+            "location": "apps/api/evals/statute-coverage.ts#33"
+          },
+          {
             "location": "apps/api/src/handlers/chat/tools/auto-apply-suggest-changes-tools.ts#4"
           },
           {
@@ -16405,6 +16465,9 @@
           },
           {
             "location": "apps/web/dev-route-build-guard.ts#2"
+          },
+          {
+            "location": "apps/web/scripts/boot-chain-preloads-plugin.ts#6"
           },
           {
             "location": "apps/web/scripts/chunk-modules-plugin.ts#8"
@@ -17392,6 +17455,12 @@
           },
           {
             "location": "apps/api/evals/playbook-builder.ts#27"
+          },
+          {
+            "location": "apps/api/evals/statute-coverage.ts#34"
+          },
+          {
+            "location": "apps/api/evals/statute-coverage.ts#35"
           },
           {
             "location": "apps/api/evals/suggest-changes-precision.ts#32"
@@ -18813,7 +18882,7 @@
             "location": "apps/web/src/features/chat/chat-rejoin-messages.ts#2"
           },
           {
-            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#1"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#3"
           },
           {
             "location": "apps/web/src/features/chat/chat-tool-grants.ts#1"
@@ -18837,7 +18906,7 @@
             "location": "apps/web/src/features/chat/hooks/use-chat-session-reader-annotation-write.logic.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#11"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#4"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-chat-thread-runtime.ts#1"
@@ -19708,6 +19777,9 @@
           },
           {
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#4"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#3"
           },
           {
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#4"
@@ -21084,7 +21156,7 @@
             "location": "apps/web/src/features/case-law/use-main-decision.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#12"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#5"
           },
           {
             "location": "apps/web/src/features/chat/thread-shares/use-continue-in-own-chat.ts#4"
@@ -21232,6 +21304,9 @@
           },
           {
             "location": "apps/web/src/app-providers.tsx#7"
+          },
+          {
+            "location": "apps/web/src/boot/chain-preloads.server.tsx#1"
           },
           {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#4"
@@ -22525,6 +22600,9 @@
             "location": "apps/web/src/security/ssr-options.ts#1"
           },
           {
+            "location": "apps/web/src/routes/__root.tsx#17"
+          },
+          {
             "location": "apps/web/src/lib/account/presentation-prefs/server.ts#6"
           },
           {
@@ -22959,7 +23037,7 @@
       "version": "1.169.0"
     },
     {
-      "bom-ref": "pkg:npm/@tauri-apps/api@2.12.5",
+      "bom-ref": "pkg:npm/@tauri-apps/api@2.13.0",
       "description": "Tauri API definitions",
       "evidence": {
         "identity": [
@@ -23183,13 +23261,13 @@
           "value": "apps/desktop/node_modules/@tauri-apps/api/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tauri-apps/api@2.12.5",
+      "purl": "pkg:npm/%40tauri-apps/api@2.13.0",
       "scope": "required",
       "tags": [
         "api"
       ],
       "type": "library",
-      "version": "2.12.5"
+      "version": "2.13.0"
     },
     {
       "authors": [
@@ -23651,10 +23729,13 @@
             "location": "apps/web/src/features/chat/browser-control/use-browser-extension-store-url.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#8"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#9"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#2"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-suggest-chat-thread-title.ts#1"
@@ -24326,6 +24407,9 @@
             "location": "apps/mobile/src/components/answer-steps.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/case-law-list.tsx#1"
           },
           {
@@ -24365,7 +24449,16 @@
             "location": "apps/mobile/src/components/chat-thread-reader.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chat-thread-view.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
@@ -24425,6 +24518,9 @@
             "location": "apps/mobile/src/components/kept-dictations.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/load-failure.tsx#1"
           },
           {
@@ -24471,6 +24567,9 @@
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/role.tsx#1"
@@ -24999,6 +25098,9 @@
           },
           {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/needs-matter-card.tsx#1"
@@ -30234,10 +30336,13 @@
             "location": "apps/web/src/features/chat/browser-control/use-browser-extension-store-url.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#8"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#9"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#2"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-suggest-chat-thread-title.ts#1"
@@ -30909,6 +31014,9 @@
             "location": "apps/mobile/src/components/answer-steps.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/case-law-list.tsx#1"
           },
           {
@@ -30948,7 +31056,16 @@
             "location": "apps/mobile/src/components/chat-thread-reader.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chat-thread-view.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
@@ -31008,6 +31125,9 @@
             "location": "apps/mobile/src/components/kept-dictations.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/load-failure.tsx#1"
           },
           {
@@ -31054,6 +31174,9 @@
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/role.tsx#1"
@@ -31582,6 +31705,9 @@
           },
           {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/needs-matter-card.tsx#1"
@@ -36640,6 +36766,9 @@
             "location": "apps/api/evals/recording-cleanup.ts#15"
           },
           {
+            "location": "apps/api/evals/statute-coverage.ts#36"
+          },
+          {
             "location": "apps/api/evals/suggest-changes-precision.ts#34"
           },
           {
@@ -36733,6 +36862,9 @@
             "location": "apps/api/scripts/generate-case-law-decision-view-grants.ts#1"
           },
           {
+            "location": "apps/api/scripts/generate-case-law-projection-title-golden.ts#6"
+          },
+          {
             "location": "apps/api/scripts/generate-dd-report-template.ts#24"
           },
           {
@@ -36743,6 +36875,9 @@
           },
           {
             "location": "apps/api/scripts/generate-polarity-kind-migration.ts#1"
+          },
+          {
+            "location": "apps/api/scripts/generate-schema-index.ts#1"
           },
           {
             "location": "apps/api/scripts/generate-status-tables.ts#1"
@@ -36989,6 +37124,9 @@
           },
           {
             "location": "apps/api/scripts/test-lanes.ts#1"
+          },
+          {
+            "location": "apps/api/scripts/test-preloads.ts#1"
           },
           {
             "location": "apps/api/scripts/test-process-supervisor.ts#1"
@@ -37441,6 +37579,9 @@
             "location": "apps/api/src/handlers/case-law/decisions/coverage-health.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/decisions/coverage-verdict-sentences.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decisions/coverage.ts#1"
           },
           {
@@ -37522,10 +37663,10 @@
             "location": "apps/api/src/handlers/case-law/erasure.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry-lazy.ts#13"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry-lazy.ts#14"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry.ts#5"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry.ts#6"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok-throttle.ts#7"
@@ -37570,13 +37711,13 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records.ts#7"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir-feed.ts#23"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir-feed.ts#25"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir-removal.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#73"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#78"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#52"
@@ -37585,25 +37726,22 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns.ts#18"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss-documents.ts#8"
-          },
-          {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts#17"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts#18"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-regional.ts#20"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#14"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#15"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-bench.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#18"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#19"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts#24"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts#25"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/health-check.ts#16"
@@ -37615,16 +37753,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy.ts#17"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio-attribute-budget.ts#1"
-          },
-          {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio-response-budget.ts#3"
-          },
-          {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts#17"
-          },
-          {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-uokik.ts#3"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts#18"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-collection-parser.ts#3"
@@ -37636,7 +37765,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-court-directory.ts#6"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-courts.ts#19"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-courts.ts#20"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-us.ts#24"
@@ -37663,13 +37792,16 @@
             "location": "apps/api/src/handlers/case-law/ingestion/background-replay.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/citation-extractor.ts#1"
+            "location": "apps/api/src/handlers/case-law/ingestion/citation-extractor.ts#3"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/coverage-ledger.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/cz-appeal-reviews.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/cz-isir-attachment-raw-scan.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/cz-regional-chain-backfill.ts#28"
@@ -37697,6 +37829,21 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/eu-ecj-language-backfill.ts#30"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-legacy-refusals.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-input.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-record.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-runner.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-store.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/get.ts#1"
@@ -37771,7 +37918,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/failure-evidence.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-decision-attachment.ts#1"
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-decision-attachment.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-publisher-part.ts#1"
@@ -37828,7 +37975,13 @@
             "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-internal-failures.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-plan.ts#12"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-walk-store.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts#1"
@@ -37900,7 +38053,10 @@
             "location": "apps/api/src/handlers/case-law/ingestion/retention/sources/us-courtlistener.ts#18"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/slice-listing.ts#7"
+            "location": "apps/api/src/handlers/case-law/ingestion/slice-listing.ts#8"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/source-total-poll-once.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/source-totals.ts#1"
@@ -37927,7 +38083,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/us-citation-antecedents.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/us-citation-bundles.ts#16"
+            "location": "apps/api/src/handlers/case-law/ingestion/us-citation-bundles.ts#17"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/us-citation-occurrences.ts#13"
@@ -38302,7 +38458,13 @@
             "location": "apps/api/src/handlers/chat/messages/revisions/prepare-span-rewrite.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/messages/revisions/read-message.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/messages/revisions/revert.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/messages/revisions/revision-on-tx.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/messages/revisions/revision-settlement.ts#1"
@@ -38312,6 +38474,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/messages/revisions/span-markdown.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/messages/rewrites/get.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/older-messages/list.ts#1"
@@ -38483,6 +38648,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/remove.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/role.ts#1"
@@ -39487,6 +39655,9 @@
             "location": "apps/api/src/handlers/folio-collab/room-credentials.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/folio-collab/room-records.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/folio-collab/service-credentials.ts#1"
           },
           {
@@ -39719,6 +39890,9 @@
           },
           {
             "location": "apps/api/src/handlers/legislation/provision-preview.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/legislation/provision-text.ts#1"
           },
           {
             "location": "apps/api/src/handlers/legislation/provision-wording-change.ts#1"
@@ -42019,7 +42193,7 @@
             "location": "apps/api/src/lib/case-law/analysis-store.ts#15"
           },
           {
-            "location": "apps/api/src/lib/case-law/citation-storage-bounds.ts#1"
+            "location": "apps/api/src/lib/case-law/citation-storage-bounds.ts#2"
           },
           {
             "location": "apps/api/src/lib/case-law/completeness-census-contract.ts#1"
@@ -42877,6 +43051,9 @@
             "location": "apps/api/src/lib/entity-versions/document-reference-lookup.ts#16"
           },
           {
+            "location": "apps/api/src/lib/entity-versions/folio-collab-room-records.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/entity-versions/insert-entity-version.ts#1"
           },
           {
@@ -43675,6 +43852,12 @@
             "location": "apps/api/src/lib/legal-search/cycle-deadline.ts#1"
           },
           {
+            "location": "apps/api/src/lib/legal-search/cz-isir-attachment-raw-store.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/cz-isir-attachment-raw-sweep.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/legal-search/cz-ns-collection-entry.ts#1"
           },
           {
@@ -43723,7 +43906,7 @@
             "location": "apps/api/src/lib/legal-search/index-naming.ts#1"
           },
           {
-            "location": "apps/api/src/lib/legal-search/ingestion-normalization.ts#1"
+            "location": "apps/api/src/lib/legal-search/ingestion-normalization.ts#2"
           },
           {
             "location": "apps/api/src/lib/legal-search/legislation-act-number.ts#1"
@@ -43895,6 +44078,9 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/source-registry-membership.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/statute-defined-terms.ts#1"
           },
           {
             "location": "apps/api/src/lib/legal-search/stored-ast-outcome.ts#1"
@@ -45286,10 +45472,16 @@
             "location": "apps/api/src/mcp/static-tool-definitions.ts#1"
           },
           {
+            "location": "apps/api/src/mcp/statute-provision-search.ts#1"
+          },
+          {
             "location": "apps/api/src/mcp/stella-tools-case-law-helpers.ts#1"
           },
           {
             "location": "apps/api/src/mcp/stella-tools.ts#1"
+          },
+          {
+            "location": "apps/api/src/mcp/surface-vocabulary.ts#1"
           },
           {
             "location": "apps/api/src/mcp/template-condition-decisions.ts#19"
@@ -45416,6 +45608,9 @@
           },
           {
             "location": "apps/api/src/scripts/case-law-raw-layout.ts#28"
+          },
+          {
+            "location": "apps/api/src/scripts/case-law-shared-text-rule-backlog.ts#1"
           },
           {
             "location": "apps/api/src/scripts/case-law-source-backfill.ts#1"
@@ -45919,7 +46114,7 @@
             "location": "apps/legal-atlas-runner/src/runners/source-total-outcomes.ts#9"
           },
           {
-            "location": "apps/legal-atlas-runner/src/runners/source-total-poll.ts#24"
+            "location": "apps/legal-atlas-runner/src/runners/source-total-poll.ts#25"
           },
           {
             "location": "apps/mobile/modules/quick-dictation/plugin.ts#1"
@@ -46270,6 +46465,9 @@
             "location": "apps/web/dev-route-build-guard.ts#1"
           },
           {
+            "location": "apps/web/scripts/boot-chain-preloads-plugin.ts#4"
+          },
+          {
             "location": "apps/web/scripts/check-route-fallbacks.ts#1"
           },
           {
@@ -46295,6 +46493,12 @@
           },
           {
             "location": "apps/web/scripts/test-run-plan.ts#1"
+          },
+          {
+            "location": "apps/web/src/boot/chain-preloads.ts#1"
+          },
+          {
+            "location": "apps/web/src/boot-prefetch.ts#36"
           },
           {
             "location": "apps/web/src/components/ai-config-role-models.logic.ts#1"
@@ -46612,9 +46816,6 @@
             "location": "apps/web/src/components/legal-reader/annotations/use-reader-annotations.ts#4"
           },
           {
-            "location": "apps/web/src/components/legal-reader/citation-copy.logic.ts#1"
-          },
-          {
             "location": "apps/web/src/components/legal-reader/margin-notes.logic.ts#15"
           },
           {
@@ -46930,7 +47131,7 @@
             "location": "apps/web/src/features/chat/chat-request-error.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#2"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#4"
           },
           {
             "location": "apps/web/src/features/chat/chat-runtime.ts#11"
@@ -46951,7 +47152,7 @@
             "location": "apps/web/src/features/chat/hooks/use-chat-session-playbook-save.logic.ts#2"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#13"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#6"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts#3"
@@ -47159,6 +47360,9 @@
           },
           {
             "location": "apps/web/src/lib/account/user-scoped-storage.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/ai-execution/ran-on-line.ts#1"
           },
           {
             "location": "apps/web/src/lib/analytics/deferred-analytics.ts#1"
@@ -47533,6 +47737,12 @@
             "location": "apps/web/src/lib/workspaces/workspace-mutation.ts#2"
           },
           {
+            "location": "apps/web/src/response-compression.ts#1"
+          },
+          {
+            "location": "apps/web/src/root-redirect.ts#1"
+          },
+          {
             "location": "apps/web/src/route-response-policy.ts#1"
           },
           {
@@ -47708,6 +47918,9 @@
           },
           {
             "location": "apps/web/src/security/content-security-policy.server.ts#1"
+          },
+          {
+            "location": "apps/web/src/server.ts#9"
           },
           {
             "location": "apps/web/src/ssr-admission.server.ts#1"
@@ -48088,13 +48301,13 @@
             "location": "packages/api-contract/src/decision-docket-filing-year.fixtures.ts#1"
           },
           {
-            "location": "packages/api-contract/src/decision-docket-grammar.ts#11"
+            "location": "packages/api-contract/src/decision-docket-grammar.ts#12"
           },
           {
             "location": "packages/api-contract/src/decision-paragraph-range.ts#1"
           },
           {
-            "location": "packages/api-contract/src/decision-query-intent.ts#1"
+            "location": "packages/api-contract/src/decision-query-intent.ts#2"
           },
           {
             "location": "packages/api-contract/src/decision-reporter-grammar.ts#1"
@@ -48322,6 +48535,9 @@
             "location": "packages/case-law-adapters/src/calendar-day-slice-walk.ts#2"
           },
           {
+            "location": "packages/case-law-adapters/src/cz-nss-documents.ts#8"
+          },
+          {
             "location": "packages/case-law-adapters/src/internal-helpers.ts#2"
           },
           {
@@ -48334,6 +48550,12 @@
             "location": "packages/case-law-adapters/src/pl-courts.ts#22"
           },
           {
+            "location": "packages/case-law-adapters/src/pl-kio-attribute-budget.ts#1"
+          },
+          {
+            "location": "packages/case-law-adapters/src/pl-kio-response-budget.ts#3"
+          },
+          {
             "location": "packages/case-law-adapters/src/pl-kis.ts#15"
           },
           {
@@ -48343,7 +48565,7 @@
             "location": "packages/case-law-adapters/src/pl-nsa-dataset.ts#6"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-nsa.ts#12"
+            "location": "packages/case-law-adapters/src/pl-nsa.ts#13"
           },
           {
             "location": "packages/case-law-adapters/src/pl-sn.ts#12"
@@ -48355,7 +48577,10 @@
             "location": "packages/case-law-adapters/src/pl-uodo.ts#15"
           },
           {
-            "location": "packages/case-law-adapters/src/publisher-read.ts#44"
+            "location": "packages/case-law-adapters/src/pl-uokik.ts#8"
+          },
+          {
+            "location": "packages/case-law-adapters/src/publisher-read.ts#46"
           },
           {
             "location": "packages/case-law-adapters/src/read-capped-publisher-bytes.ts#4"
@@ -48367,6 +48592,9 @@
             "location": "packages/case-law-ingestion-core/src/adapter-manifest.ts#10"
           },
           {
+            "location": "packages/case-law-ingestion-core/src/citation-storage-bounds-hook.ts#2"
+          },
+          {
             "location": "packages/case-law-ingestion-core/src/cz-ecli-courts.ts#23"
           },
           {
@@ -48376,7 +48604,7 @@
             "location": "packages/case-law-ingestion-core/src/document-stage-observation.ts#3"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/ingestion-types.ts#3"
+            "location": "packages/case-law-ingestion-core/src/ingestion-types.ts#7"
           },
           {
             "location": "packages/case-law-ingestion-core/src/internal-helpers.ts#1"
@@ -48385,13 +48613,16 @@
             "location": "packages/case-law-ingestion-core/src/metadata-urls.ts#2"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/ordered-document-hold.ts#4"
+            "location": "packages/case-law-ingestion-core/src/ordered-document-hold.ts#5"
           },
           {
             "location": "packages/case-law-ingestion-core/src/parser-reparse-scopes.ts#1"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/plain-text.ts#6"
+            "location": "packages/case-law-ingestion-core/src/plain-text.ts#7"
+          },
+          {
+            "location": "packages/case-law-ingestion-core/src/publisher-failure-evidence.ts#2"
           },
           {
             "location": "packages/case-law-ingestion-core/src/publisher-field-coverage.ts#1"
@@ -48400,7 +48631,7 @@
             "location": "packages/case-law-ingestion-core/src/publisher-nalus.ts#8"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#14"
+            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#16"
           },
           {
             "location": "packages/case-law-ingestion-core/src/publisher-policy.ts#33"
@@ -48412,7 +48643,7 @@
             "location": "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts#2"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-response.ts#2"
+            "location": "packages/case-law-ingestion-core/src/publisher-response.ts#3"
           },
           {
             "location": "packages/case-law-ingestion-core/src/publisher-retry.ts#39"
@@ -48421,10 +48652,13 @@
             "location": "packages/case-law-ingestion-core/src/publisher-target.ts#13"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-transport-internal.ts#2"
+            "location": "packages/case-law-ingestion-core/src/publisher-transport-internal.ts#3"
           },
           {
             "location": "packages/case-law-ingestion-core/src/read-outcome.ts#22"
+          },
+          {
+            "location": "packages/case-law-ingestion-core/src/shared-text-rule-identity.ts#3"
           },
           {
             "location": "packages/case-law-ingestion-core/src/sk-collection-enrichment.ts#1"
@@ -49012,7 +49246,7 @@
             "location": "packages/legal-ast/src/citation-passage.ts#12"
           },
           {
-            "location": "packages/legal-ast/src/decision-identifier.ts#32"
+            "location": "packages/legal-ast/src/decision-identifier.ts#33"
           },
           {
             "location": "packages/legal-ast/src/document-ast.ts#31"
@@ -49073,6 +49307,9 @@
           },
           {
             "location": "packages/legal-atlas/src/eu-provision-path.ts#21"
+          },
+          {
+            "location": "packages/legal-atlas/src/failure-backoff.ts#8"
           },
           {
             "location": "packages/legal-atlas/src/link-recall-reference.ts#1"
@@ -49444,6 +49681,9 @@
             "location": "packages/scripts/src/import-dependents.ts#1"
           },
           {
+            "location": "packages/scripts/src/merge-i18n-source-lock.ts#11"
+          },
+          {
             "location": "packages/scripts/src/model-catalog-benchmarks-gen.ts#16"
           },
           {
@@ -49594,6 +49834,9 @@
             "location": "packages/template-packs/src/catalogue.ts#8"
           },
           {
+            "location": "packages/test-state/src/env-write-guard.ts#1"
+          },
+          {
             "location": "packages/test-state/src/test-state.ts#1"
           },
           {
@@ -49702,7 +49945,7 @@
             "location": "scripts/check-dead-columns.ts#12"
           },
           {
-            "location": "scripts/check-desktop-rust-inputs.ts#24"
+            "location": "scripts/check-desktop-rust-inputs.ts#45"
           },
           {
             "location": "scripts/check-gh-retry.ts#1"
@@ -49855,9 +50098,6 @@
             "location": "scripts/ci-job-classification/yaml.ts#1"
           },
           {
-            "location": "scripts/ci-plan-selector.ts#6"
-          },
-          {
             "location": "scripts/ci-postgres-selector-miss.ts#1"
           },
           {
@@ -49895,6 +50135,9 @@
           },
           {
             "location": "scripts/dated-waiver-fix-task.ts#1"
+          },
+          {
+            "location": "scripts/dated-waiver-healing-signal.fixture.ts#7"
           },
           {
             "location": "scripts/dated-waiver-healing.ts#1"
@@ -49955,6 +50198,9 @@
           },
           {
             "location": "scripts/env-catalog.ts#1"
+          },
+          {
+            "location": "scripts/env-source-readers.ts#8"
           },
           {
             "location": "scripts/env-tool.ts#2"
@@ -50218,6 +50464,9 @@
             "location": "scripts/source-fingerprint-baseline.ts#30"
           },
           {
+            "location": "scripts/source-globs.ts#8"
+          },
+          {
             "location": "scripts/sql-perf-baseline.ts#3"
           },
           {
@@ -50249,6 +50498,9 @@
           },
           {
             "location": "scripts/test-subject-reachability.ts#1"
+          },
+          {
+            "location": "scripts/theme-contrast.ts#4"
           },
           {
             "location": "scripts/transfer-read-guard.ts#1"
@@ -50521,7 +50773,13 @@
             "location": "apps/mobile/src/components/chat-thread-row.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/chat-thread-view.tsx#3"
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#3"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#3"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/chats-list.tsx#3"
@@ -51232,6 +51490,9 @@
             "location": "apps/web/src/features/case-law/components/case-decision-inspector-view.tsx#5"
           },
           {
+            "location": "apps/web/src/features/case-law/components/case-law-health-signal.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/case-law/components/case-law-results-summary.tsx#1"
           },
           {
@@ -51424,7 +51685,7 @@
             "location": "apps/web/src/routes/-invoice-link.page.tsx#9"
           },
           {
-            "location": "apps/web/src/routes/__root.tsx#17"
+            "location": "apps/web/src/routes/__root.tsx#18"
           },
           {
             "location": "apps/web/src/routes/_protected.chat/-components/chat-file-stack.tsx#3"
@@ -51908,6 +52169,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#4"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/switch-direction.fixture.tsx#4"
           },
           {
             "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#4"
@@ -53295,6 +53559,12 @@
             "location": "apps/api/src/db/better-auth-oauth-resource-repair.ts#60"
           },
           {
+            "location": "apps/api/src/db/case-law-parsed-input-state.ts#12"
+          },
+          {
+            "location": "apps/api/src/db/case-law-parsed-input-state.ts#13"
+          },
+          {
             "location": "apps/api/src/db/citation-identifier-match-key-backfill.ts#21"
           },
           {
@@ -53844,6 +54114,15 @@
             "location": "apps/api/src/handlers/case-law/ingestion/coverage-ledger.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/cz-isir-attachment-raw-scan.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/cz-isir-proceeding-removal.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/cz-isir-proceeding-removal.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/cz-regional-chain-backfill.ts#30"
           },
           {
@@ -53851,6 +54130,9 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/decision-identifier-citation-context.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts#2"
@@ -53862,10 +54144,28 @@
             "location": "apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts#18"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/get.ts#17"
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-legacy-refusals.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-record.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-record.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-runner.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-store.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-store.ts#3"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/get.ts#18"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/get.ts#19"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/import-snapshot.ts#2"
@@ -53916,13 +54216,13 @@
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts#12"
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts#13"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/failure-evidence-persistence.ts#12"
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/failure-evidence-persistence.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-decision-attachment.ts#2"
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-decision-attachment.ts#3"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-publisher-part.ts#2"
@@ -53958,13 +54258,19 @@
             "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.ts#41"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-walk-store.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts#11"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/replay.ts#17"
+            "location": "apps/api/src/handlers/case-law/ingestion/replay.ts#20"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/replay.ts#18"
+            "location": "apps/api/src/handlers/case-law/ingestion/replay.ts#21"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/shared-text-rule-replay.ts#11"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/source-total-hold.ts#1"
@@ -54216,10 +54522,13 @@
             "location": "apps/api/src/handlers/chat/messages/revisions/list.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/chat/messages/revisions/read-message.ts#1"
+            "location": "apps/api/src/handlers/chat/messages/revisions/read-message.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/messages/revisions/revision-on-tx.ts#2"
+            "location": "apps/api/src/handlers/chat/messages/revisions/revision-on-tx.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/messages/rewrites/get.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/older-messages/list.ts#2"
@@ -54295,6 +54604,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/share.ts#2"
@@ -56202,7 +56514,7 @@
             "location": "apps/api/src/lib/case-law/citation-evidence.ts#2"
           },
           {
-            "location": "apps/api/src/lib/case-law/citation-storage-bounds.ts#2"
+            "location": "apps/api/src/lib/case-law/citation-storage-bounds.ts#3"
           },
           {
             "location": "apps/api/src/lib/case-law/citation-text-revision.ts#1"
@@ -56931,6 +57243,12 @@
             "location": "apps/api/src/lib/document-translation/version-language.ts#3"
           },
           {
+            "location": "apps/api/src/lib/document-understanding/active-matter.ts#8"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/description-census.ts#17"
+          },
+          {
             "location": "apps/api/src/lib/document-understanding/description-run.ts#8"
           },
           {
@@ -56956,6 +57274,12 @@
           },
           {
             "location": "apps/api/src/lib/document-understanding/structure-run.ts#9"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/text-reading.ts#8"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/text-reading.ts#9"
           },
           {
             "location": "apps/api/src/lib/docx/resolve-clause-slots.ts#9"
@@ -57079,6 +57403,9 @@
           },
           {
             "location": "apps/api/src/lib/entity-versions/document-reference-lookup.ts#18"
+          },
+          {
+            "location": "apps/api/src/lib/entity-versions/folio-collab-room-records.ts#2"
           },
           {
             "location": "apps/api/src/lib/entity-versions/insert-entity-batch.ts#1"
@@ -57384,7 +57711,7 @@
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-sql.ts#2"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts#13"
+            "location": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts#14"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-unserved.ts#2"
@@ -57424,6 +57751,18 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-tombstones.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/cz-isir-attachment-raw-store.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/cz-isir-attachment-raw-sweep.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/cz-isir-attachment-raw-sweep.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/cz-isir-proceeding-store.ts#1"
           },
           {
             "location": "apps/api/src/lib/legal-search/deferred-document-source-ownership.ts#3"
@@ -57561,7 +57900,7 @@
             "location": "apps/api/src/lib/legal-search/reader-annotations/matter-document.ts#9"
           },
           {
-            "location": "apps/api/src/lib/legal-search/reconciliation-store.ts#30"
+            "location": "apps/api/src/lib/legal-search/reconciliation-store.ts#31"
           },
           {
             "location": "apps/api/src/lib/legal-search/removal-reconciliation-store.ts#2"
@@ -57570,7 +57909,7 @@
             "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#31"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#44"
+            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#45"
           },
           {
             "location": "apps/api/src/lib/legal-search/sk-document-outstanding-index.ts#1"
@@ -57591,7 +57930,7 @@
             "location": "apps/api/src/lib/legal-search/sk-document-pending-sql.ts#2"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-emptied-document-repair.ts#13"
+            "location": "apps/api/src/lib/legal-search/sk-emptied-document-repair.ts#14"
           },
           {
             "location": "apps/api/src/lib/legal-search/soft-law-ingestion-store.ts#2"
@@ -58506,7 +58845,7 @@
             "location": "apps/api/src/scripts/apply-reviewed-citation-labels-plan.ts#8"
           },
           {
-            "location": "apps/api/src/scripts/backfill-citation-keys.ts#29"
+            "location": "apps/api/src/scripts/backfill-citation-keys.ts#12"
           },
           {
             "location": "apps/api/src/scripts/backfill-corpus-storage.ts#13"
@@ -58555,6 +58894,9 @@
           },
           {
             "location": "apps/api/src/scripts/case-law-reconciliation-items.ts#1"
+          },
+          {
+            "location": "apps/api/src/scripts/case-law-shared-text-rule-backlog.ts#2"
           },
           {
             "location": "apps/api/src/scripts/case-law-source-backfill.ts#15"
@@ -58857,13 +59199,19 @@
             "location": "apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts#18"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/get.ts#18"
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-record.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-store.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/get.ts#19"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/replay.ts#18"
+            "location": "apps/api/src/handlers/case-law/ingestion/replay.ts#21"
           },
           {
             "location": "apps/api/src/handlers/case-law/polarity/rule-engine.ts#14"
@@ -59262,13 +59610,16 @@
             "location": "apps/api/src/lib/markdown/sanitize-html.ts#1"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/plain-text.ts#7"
+            "location": "packages/case-law-ingestion-core/src/plain-text.ts#8"
+          },
+          {
+            "location": "packages/case-law-ingestion-core/src/shared-text-rule-identity.ts#4"
           },
           {
             "location": "packages/case-law-parsers/src/entity-residue.ts#1"
           },
           {
-            "location": "packages/case-law-parsers/src/markup-residue.ts#2"
+            "location": "packages/case-law-parsers/src/markup-residue.ts#3"
           }
         ]
       },
@@ -60039,6 +60390,9 @@
             "location": "apps/mobile/src/app/archived-matters.tsx#4"
           },
           {
+            "location": "apps/mobile/src/app/chat-share/[threadId].tsx#1"
+          },
+          {
             "location": "apps/mobile/src/app/dictation.tsx#6"
           },
           {
@@ -60096,22 +60450,19 @@
             "location": "apps/mobile/src/app/thread/[threadId].tsx#1"
           },
           {
-            "location": "apps/mobile/src/app/thread/[threadId].tsx#2"
-          },
-          {
             "location": "apps/mobile/src/app/timers/index.tsx#4"
           },
           {
             "location": "apps/mobile/src/app/timers/new.tsx#4"
           },
           {
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#4"
+          },
+          {
             "location": "apps/mobile/src/components/decision-reader.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/decision-row.tsx#1"
-          },
-          {
-            "location": "apps/mobile/src/components/detail-panes.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/dictate-button.tsx#2"
@@ -60151,12 +60502,6 @@
           },
           {
             "location": "apps/mobile/src/app/(tabs)/more.tsx#3"
-          },
-          {
-            "location": "apps/mobile/src/app/thread/[threadId].tsx#2"
-          },
-          {
-            "location": "apps/mobile/src/components/detail-panes.tsx#1"
           },
           {
             "location": "apps/mobile/src/app/(tabs)/_layout.tsx#1"
@@ -64123,6 +64468,9 @@
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/switch-direction.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
           },
           {
@@ -64265,6 +64613,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/switch-direction.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
@@ -64431,7 +64782,7 @@
             "location": "apps/mobile/src/app/sign-in.tsx#7"
           },
           {
-            "location": "apps/mobile/src/app/thread/[threadId].tsx#4"
+            "location": "apps/mobile/src/app/thread/[threadId].tsx#2"
           },
           {
             "location": "apps/mobile/src/components/chat-draft-document.tsx#5"
@@ -64578,7 +64929,7 @@
         ],
         "occurrences": [
           {
-            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#2"
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#4"
           },
           {
             "location": "packages/ui/src/components/document-mark.native.tsx#12"
@@ -64711,6 +65062,9 @@
             "location": "apps/mobile/src/app/archived-matters.tsx#5"
           },
           {
+            "location": "apps/mobile/src/app/chat-share/[threadId].tsx#2"
+          },
+          {
             "location": "apps/mobile/src/app/dictation.tsx#7"
           },
           {
@@ -64762,9 +65116,6 @@
             "location": "apps/mobile/src/app/task/new.tsx#5"
           },
           {
-            "location": "apps/mobile/src/app/thread/[threadId].tsx#3"
-          },
-          {
             "location": "apps/mobile/src/app/timers/index.tsx#5"
           },
           {
@@ -64777,7 +65128,7 @@
             "location": "apps/mobile/src/components/answer-steps.tsx#4"
           },
           {
-            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#1"
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#3"
           },
           {
             "location": "apps/mobile/src/components/case-law-list.tsx#4"
@@ -64816,7 +65167,13 @@
             "location": "apps/mobile/src/components/chat-thread-row.tsx#2"
           },
           {
-            "location": "apps/mobile/src/components/chat-thread-view.tsx#4"
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#5"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#4"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#5"
           },
           {
             "location": "apps/mobile/src/components/composer-attach-menu.ios.tsx#9"
@@ -64829,9 +65186,6 @@
           },
           {
             "location": "apps/mobile/src/components/decision-row.tsx#2"
-          },
-          {
-            "location": "apps/mobile/src/components/detail-panes.tsx#2"
           },
           {
             "location": "apps/mobile/src/components/dictate-button.tsx#3"
@@ -64862,6 +65216,12 @@
           },
           {
             "location": "apps/mobile/src/components/kept-dictations.tsx#5"
+          },
+          {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#10"
+          },
+          {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#11"
           },
           {
             "location": "apps/mobile/src/components/keyboard-setting-row.tsx#2"
@@ -64910,6 +65270,12 @@
           },
           {
             "location": "apps/mobile/src/components/quick-dictation-sync.tsx#3"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#3"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#8"
           },
           {
             "location": "apps/mobile/src/components/role.tsx#4"
@@ -65534,10 +65900,13 @@
             "location": "apps/web/src/features/chat/browser-control/use-browser-extension-store-url.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#8"
+            "location": "apps/web/src/features/chat/chat-runtime-registry.ts#1"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#9"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#2"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-suggest-chat-thread-title.ts#1"
@@ -66209,6 +66578,9 @@
             "location": "apps/mobile/src/components/answer-steps.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/case-law-list.tsx#1"
           },
           {
@@ -66248,7 +66620,16 @@
             "location": "apps/mobile/src/components/chat-thread-reader.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chat-thread-view.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
@@ -66308,6 +66689,9 @@
             "location": "apps/mobile/src/components/kept-dictations.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/load-failure.tsx#1"
           },
           {
@@ -66354,6 +66738,9 @@
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/reading-anchor.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/role.tsx#1"
@@ -66882,6 +67269,9 @@
           },
           {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/needs-matter-card.tsx#1"
@@ -70844,7 +71234,7 @@
         ],
         "occurrences": [
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir-feed.ts#24"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir-feed.ts#26"
           },
           {
             "location": "apps/api/src/lib/business-registries/sk-tax-snapshot.ts#2"
@@ -71201,7 +71591,7 @@
             "location": "apps/api/src/lib/files/document-properties.ts#14"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#15"
+            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#17"
           },
           {
             "location": "packages/case-law-parsers/src/coe-echr-notes.ts#1"
@@ -71824,6 +72214,9 @@
             "location": "packages/workspace-ui/src/feature-previews/format.ts#1"
           },
           {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#5"
+          },
+          {
             "location": "apps/mobile/src/components/timer-activity-sync.tsx#8"
           },
           {
@@ -72020,6 +72413,9 @@
           },
           {
             "location": "packages/workspace-ui/src/feature-previews/format.ts#1"
+          },
+          {
+            "location": "apps/mobile/src/components/auth-backdrop-view.tsx#5"
           },
           {
             "location": "apps/mobile/src/components/timer-activity-sync.tsx#8"
@@ -73010,6 +73406,9 @@
             "location": "apps/mobile/src/components/open-link.ts#3"
           },
           {
+            "location": "apps/mobile/src/components/shared-chat-refusal.ts#1"
+          },
+          {
             "location": "apps/mobile/src/components/use-chat-attachments.ts#6"
           },
           {
@@ -73133,7 +73532,7 @@
             "location": "apps/web/src/features/case-law/use-provision-part-renderer.ts#2"
           },
           {
-            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#14"
+            "location": "apps/web/src/features/chat/hooks/use-chat-session.ts#7"
           },
           {
             "location": "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts#4"
@@ -73538,6 +73937,9 @@
             "location": "apps/mobile/src/app/archived-matters.tsx#6"
           },
           {
+            "location": "apps/mobile/src/app/chat-share/[threadId].tsx#3"
+          },
+          {
             "location": "apps/mobile/src/app/dictation.tsx#8"
           },
           {
@@ -73595,7 +73997,7 @@
             "location": "apps/mobile/src/app/task/new.tsx#6"
           },
           {
-            "location": "apps/mobile/src/app/thread/[threadId].tsx#5"
+            "location": "apps/mobile/src/app/thread/[threadId].tsx#3"
           },
           {
             "location": "apps/mobile/src/app/timers/index.tsx#6"
@@ -73643,7 +74045,13 @@
             "location": "apps/mobile/src/components/chat-thread-row.tsx#3"
           },
           {
-            "location": "apps/mobile/src/components/chat-thread-view.tsx#5"
+            "location": "apps/mobile/src/components/chat-thread-share-bar.tsx#6"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-share-sheet.tsx#5"
+          },
+          {
+            "location": "apps/mobile/src/components/chat-thread-view.tsx#6"
           },
           {
             "location": "apps/mobile/src/components/composer-attach-menu.ios.tsx#10"
@@ -73661,7 +74069,7 @@
             "location": "apps/mobile/src/components/decision-row.tsx#3"
           },
           {
-            "location": "apps/mobile/src/components/detail-panes.tsx#3"
+            "location": "apps/mobile/src/components/detail-panes.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/dictate-button.tsx#4"
@@ -74127,6 +74535,9 @@
           },
           {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#5"
+          },
+          {
+            "location": "apps/web/src/components/chat/message-rewrite-note.tsx#4"
           },
           {
             "location": "apps/web/src/components/chat/needs-matter-card.tsx#4"
@@ -75044,7 +75455,7 @@
             "location": "apps/web/src/features/case-law/components/case-decision-inspector-view.tsx#6"
           },
           {
-            "location": "apps/web/src/features/case-law/components/case-law-health-signal.tsx#1"
+            "location": "apps/web/src/features/case-law/components/case-law-health-signal.tsx#2"
           },
           {
             "location": "apps/web/src/features/case-law/components/case-law-no-results.tsx#1"
@@ -77065,6 +77476,9 @@
             "location": "apps/api/src/handlers/case-law/citations/check.ts#22"
           },
           {
+            "location": "apps/api/src/handlers/case-law/citations/decision-references.ts#15"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decision-body-restoration-read.ts#3"
           },
           {
@@ -77173,13 +77587,16 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/record.ts#14"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#74"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir-raw-action.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#79"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#53"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#15"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#16"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints.ts#2"
@@ -77194,10 +77611,19 @@
             "location": "apps/api/src/handlers/case-law/ingestion/cz-appeal-reviews.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/cz-isir-attachment-raw-scan.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/failure-evidence-retry-input.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/listing-census.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-decision-attachment.ts#3"
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts#14"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/held-decision-attachment.ts#4"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts#22"
@@ -77365,6 +77791,9 @@
             "location": "apps/api/src/handlers/chat/messages/revisions/span-edit.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/chat/messages/rewrites/get.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/chat/older-messages/list.ts#3"
           },
           {
@@ -77444,6 +77873,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/role.ts#2"
@@ -78101,6 +78533,9 @@
           },
           {
             "location": "apps/api/src/handlers/folio-collab/room-credentials.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/folio-collab/room-records.ts#2"
           },
           {
             "location": "apps/api/src/handlers/folio-collab/snapshot-load.ts#2"
@@ -79987,6 +80422,9 @@
             "location": "apps/api/src/lib/legal-search/corpus-storage.ts#4"
           },
           {
+            "location": "apps/api/src/lib/legal-search/cz-isir-proceeding-store.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/legal-search/cz-ns-collection-entry.ts#16"
           },
           {
@@ -80422,10 +80860,19 @@
             "location": "apps/api/src/mcp/soft-law-tools.ts#1"
           },
           {
+            "location": "apps/api/src/mcp/static-tool-definitions.ts#2"
+          },
+          {
+            "location": "apps/api/src/mcp/statute-provision-search.ts#2"
+          },
+          {
             "location": "apps/api/src/mcp/stella-tools-case-law-helpers.ts#2"
           },
           {
             "location": "apps/api/src/mcp/stella-tools.ts#3"
+          },
+          {
+            "location": "apps/api/src/mcp/surface-vocabulary.ts#2"
           },
           {
             "location": "apps/api/src/mcp/template-condition-decisions.ts#20"
@@ -81595,16 +82042,16 @@
             "location": "packages/case-law-adapters/src/pl-courts.ts#23"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-nsa.ts#29"
+            "location": "packages/case-law-adapters/src/pl-nsa.ts#30"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/ordered-document-hold-state.ts#3"
+            "location": "packages/case-law-ingestion-core/src/ordered-document-hold-state.ts#4"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/plain-text.ts#8"
+            "location": "packages/case-law-ingestion-core/src/plain-text.ts#9"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-retry-after.ts#2"
+            "location": "packages/case-law-ingestion-core/src/publisher-retry-after.ts#3"
           },
           {
             "location": "packages/case-law-ingestion-core/src/read-outcome.ts#23"
@@ -81688,7 +82135,7 @@
             "location": "packages/legal-ast/src/cz-isir-decision.ts#11"
           },
           {
-            "location": "packages/legal-ast/src/decision-identifier.ts#33"
+            "location": "packages/legal-ast/src/decision-identifier.ts#34"
           },
           {
             "location": "packages/legal-ast/src/document-ast.ts#45"
@@ -81697,7 +82144,7 @@
             "location": "packages/legal-ast/src/document-types.ts#2"
           },
           {
-            "location": "packages/legal-ast/src/inline.ts#28"
+            "location": "packages/legal-ast/src/inline.ts#29"
           },
           {
             "location": "packages/legal-ast/src/provision-reference.ts#1"
@@ -81928,7 +82375,7 @@
             "location": "scripts/env-catalog.ts#2"
           },
           {
-            "location": "scripts/env-tool.ts#13"
+            "location": "scripts/env-tool.ts#14"
           },
           {
             "location": "scripts/fast-required-predicates.ts#12"
@@ -82366,6 +82813,9 @@
           },
           {
             "location": "apps/web/dev-route-build-guard.ts#2"
+          },
+          {
+            "location": "apps/web/scripts/boot-chain-preloads-plugin.ts#6"
           },
           {
             "location": "apps/web/scripts/chunk-modules-plugin.ts#8"

@@ -661,6 +661,23 @@ type PersistedChatPart = PersistedChatMessage["parts"][number];
 export const isApprovalRequestPart = (part: ChatPartAtAnyDepth): boolean =>
   part.type === "tool-call" && part.state === "approval-requested";
 
+/** Whether `messages` still ask the member to answer approval `approvalId`:
+ *  a card, a suspended sub-agent run's included, that no answer resolved. */
+export const awaitsApprovalAnswer = (
+  messages: readonly PersistedChatMessage[],
+  approvalId: string,
+): boolean =>
+  messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      withWaitingSubagentRunParts(message.parts).some(
+        (part) =>
+          isApprovalPart(part) &&
+          part.state === "approval-requested" &&
+          part.approval.id === approvalId,
+      ),
+  );
+
 /** Whether `parts`, a suspended sub-agent run's included, hold a card only
  *  the member can answer (`isMemberAnsweredPart`). */
 export const hasUserAnswerablePart = (

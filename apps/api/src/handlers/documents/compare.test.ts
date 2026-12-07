@@ -642,7 +642,7 @@ describe("documents.compare", () => {
     const harness = createHarness();
     const result = await harness.definition.handler({
       ...harness.context,
-      body: { ...harness.context.body, include_text: true },
+      body: { ...harness.context.body, includeText: true },
     });
     expect(result).toMatchObject({
       results: [

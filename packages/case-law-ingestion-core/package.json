@@ -27,6 +27,10 @@
       "types": "./src/census-listing-identity.ts",
       "import": "./src/census-listing-identity.ts"
     },
+    "./citation-storage-bounds-hook": {
+      "types": "./src/citation-storage-bounds-hook.ts",
+      "import": "./src/citation-storage-bounds-hook.ts"
+    },
     "./cz-ecli-courts": {
       "types": "./src/cz-ecli-courts.ts",
       "import": "./src/cz-ecli-courts.ts"
@@ -103,6 +107,10 @@
       "types": "./src/public-read-io-hook.ts",
       "import": "./src/public-read-io-hook.ts"
     },
+    "./publisher-failure-evidence": {
+      "types": "./src/publisher-failure-evidence.ts",
+      "import": "./src/publisher-failure-evidence.ts"
+    },
     "./publisher-field-coverage": {
       "types": "./src/publisher-field-coverage.ts",
       "import": "./src/publisher-field-coverage.ts"
@@ -131,6 +139,10 @@
       "types": "./src/restrict-outbound-url.ts",
       "import": "./src/restrict-outbound-url.ts"
     },
+    "./shared-text-rule-identity": {
+      "types": "./src/shared-text-rule-identity.ts",
+      "import": "./src/shared-text-rule-identity.ts"
+    },
     "./sk-collection-enrichment": {
       "types": "./src/sk-collection-enrichment.ts",
       "import": "./src/sk-collection-enrichment.ts"
@@ -158,6 +170,10 @@
     "./stored-raw-reparse-boundary": {
       "types": "./src/stored-raw-reparse-boundary.ts",
       "import": "./src/stored-raw-reparse-boundary.ts"
+    },
+    "./stored-raw-reparse-rejection": {
+      "types": "./src/stored-raw-reparse-rejection.ts",
+      "import": "./src/stored-raw-reparse-rejection.ts"
     },
     "./ordered-document-hold": {
       "types": "./src/ordered-document-hold.ts",

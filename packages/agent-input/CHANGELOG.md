@@ -1,5 +1,11 @@
 # @stll/agent-input
 
+## 0.6.0
+
+### Minor Changes
+
+- [#10101](https://github.com/stella/stella/pull/10101) [`f23e9bb`](https://github.com/stella/stella/commit/f23e9bb48f5b06ae4de99c5bc456af5e5e2638b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Recognize `COE` as the Council of Europe corpus jurisdiction in country normalization and CLI case-law filters. For a corpus jurisdiction without a region code, `CountryValue.alpha2` and the alpha-2 result of `countryCodeIn` can be `null`.
+
 ## 0.5.1
 
 ### Patch Changes

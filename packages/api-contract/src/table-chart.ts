@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { aiRanOnAcrossCallsSchema } from "./ai-execution";
+
 export const TABLE_CHART_LIMITS = {
   columns: 20,
   rows: 200,
@@ -101,7 +103,11 @@ export const tableChartPlanSchema = v.pipe(
   ),
 );
 export const tableChartResponseSchema = v.variant("status", [
-  v.strictObject({ status: v.literal("ready"), plan: tableChartPlanSchema }),
+  v.strictObject({
+    status: v.literal("ready"),
+    plan: tableChartPlanSchema,
+    ranOn: aiRanOnAcrossCallsSchema,
+  }),
   v.strictObject({ status: v.literal("unavailable") }),
 ]);
 export type TableChartRequest = v.InferOutput<typeof tableChartRequestSchema>;

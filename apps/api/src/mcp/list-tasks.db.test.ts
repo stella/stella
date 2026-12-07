@@ -18,9 +18,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { TASK_ASSIGNEE_FILTER } from "@/api/lib/tasks/assigned";
 import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
-import { MATTER_TOOL_HANDLERS } from "@/api/mcp/matter-tools";
+import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import {
+  mcpToolHandler,
+  type McpToolSetInput,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -145,9 +149,12 @@ type ListedPage = { tasks: ListedTask[]; nextCursor: string | null };
 
 const listTasks = async (
   context: AuthorizedMcpRequestContext,
-  args: Record<string, unknown>,
+  args: McpToolSetInput<typeof MATTER_TOOL_SET, "list_tasks">,
 ): Promise<ListedPage> => {
-  const response = await MATTER_TOOL_HANDLERS.list_tasks({ args, context });
+  const response = await mcpToolHandler(
+    MATTER_TOOL_SET,
+    "list_tasks",
+  )({ args, context });
   if (!("egress" in response) || !("tasks" in response.payload)) {
     throw new Error(`list_tasks did not list: ${JSON.stringify(response)}`);
   }
@@ -270,7 +277,10 @@ describe("list_tasks with matter_id", () => {
       memberRole: "member",
     });
 
-    const response = await MATTER_TOOL_HANDLERS.list_tasks({
+    const response = await mcpToolHandler(
+      MATTER_TOOL_SET,
+      "list_tasks",
+    )({
       args: { matter_id: ids.wsA1 },
       context,
     });

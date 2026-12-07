@@ -42,6 +42,7 @@ import {
   handleMcpToolCall,
   listMcpTools,
 } from "@/api/mcp/tools";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw, readTestJson } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
@@ -356,7 +357,10 @@ describe("registry narrowing is resolved only for discovery", () => {
     const call = await handleMcpToolCall({
       args: { registry: "ares", unexpected: true },
       context,
-      toolName: "lookup_business_registry",
+      toolName: uncheckedMcpToolName(
+        "lookup_business_registry",
+        "sends unexpected, a key the business registry lookup schema refuses",
+      ),
     });
     expect(call.isError).toBe(true);
     expect(resolve).not.toHaveBeenCalled();

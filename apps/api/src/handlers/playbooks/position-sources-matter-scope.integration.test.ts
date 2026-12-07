@@ -205,7 +205,7 @@ const listPlaybook = async (
   playbookId: SafeId<"playbookDefinition">,
 ) => {
   const result = await handleMcpToolCall({
-    args: { playbook_id: playbookId },
+    args: { ids: [playbookId], detail: "full" },
     context,
     toolName: "list_playbooks",
   });

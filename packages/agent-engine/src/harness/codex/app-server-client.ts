@@ -10,6 +10,7 @@ import type { HarnessSpawnError } from "../process-tree";
 import type { Detached, HarnessExit } from "../turn-lifecycle";
 import {
   type CodexClientNotificationMethod,
+  type CodexClientRequestCall,
   type CodexClientRequestMethod,
   type CodexRequestId,
   JsonRpcMessageSchema,
@@ -73,9 +74,7 @@ export type AppServerClient = {
    * dispatched; an awaited result only arrives after them.
    */
   request: (
-    method: CodexClientRequestMethod,
-    params: unknown,
-    onAnswer?: (answer: AppServerAnswer) => void,
+    ...call: CodexClientRequestCall<(answer: AppServerAnswer) => void>
   ) => Promise<AppServerAnswer>;
   notify: (method: CodexClientNotificationMethod, params?: unknown) => void;
   respond: (id: CodexRequestId, result: unknown) => void;
@@ -162,7 +161,10 @@ export const startAppServer = ({
 
   return Result.ok({
     pid: server.pid,
-    request: async (method, params, onAnswer) => {
+    request: async (
+      ...call: CodexClientRequestCall<(answer: AppServerAnswer) => void>
+    ) => {
+      const [method, params, onAnswer] = call;
       const id = state.nextId;
       state.nextId += 1;
       if (onAnswer !== undefined) {

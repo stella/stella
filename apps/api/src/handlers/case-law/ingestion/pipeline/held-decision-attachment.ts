@@ -74,6 +74,13 @@ import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { isirAttachmentRawWindow } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
+import {
+  czIsirProceedingFromMetadata,
+  isirProceedingWriteDb,
+  isIsirProceedingStruckOffTx,
+  isIsirProceedingWithdrawal,
+} from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { HELD_DECISION_ATTACHMENTS } from "@/api/lib/legal-search/held-decision-attachment";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
@@ -1387,6 +1394,33 @@ const attachmentPublisherIdentity = (
   return Result.ok(sourceDocumentId);
 };
 
+type AttachmentVersion = {
+  stored: StoredAttachment | undefined;
+  rawHash: string;
+  declared: ReturnType<typeof declaredIdentifiersOf>;
+  documentPart: PlanAttachmentOptions["documentPart"];
+  encodedBody: Uint8Array | null;
+  metadata: PlanAttachmentOptions["metadata"];
+};
+
+const sameAttachmentVersion = ({
+  stored,
+  rawHash,
+  declared,
+  documentPart,
+  encodedBody,
+  metadata,
+}: AttachmentVersion): boolean =>
+  stored?.sourceHash === rawHash &&
+  JSON.stringify(sortDeep(stored.documentPart)) ===
+    JSON.stringify(sortDeep(documentPart)) &&
+  stored.documentBodySha256 ===
+    (encodedBody === null ? null : sha256Hex(encodedBody)) &&
+  JSON.stringify(sortDeep(stored.declaredIdentifiers)) ===
+    JSON.stringify(sortDeep(declared)) &&
+  JSON.stringify(sortDeep(stored.metadata)) ===
+    JSON.stringify(sortDeep(metadata));
+
 /**
  * The write-time step of a source that declares `HeldDecisionAttachment`:
  * attach the record to the one held decision it names, park it when several
@@ -1424,9 +1458,14 @@ export const attachToHeldDecision = async (
     metadata: metadata.value,
     documentPart,
   };
+  const proceeding = czIsirProceedingFromMetadata(observed.metadata);
+  const writeDb = isirProceedingWriteDb(scopedDb, sourceId, proceeding);
   const plan = await runCitationGraphTransaction(
-    scopedDb,
-    async (tx) => await planAttachmentTx(tx, planOptions),
+    writeDb,
+    async (tx): Promise<AttachmentPlan> =>
+      (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+        ? { type: "settled", step: settled(null) }
+        : await planAttachmentTx(tx, planOptions),
   );
   if (plan.type === "refused") {
     return Result.err(plan.error);
@@ -1454,16 +1493,14 @@ export const attachToHeldDecision = async (
   }
   const declared = declaredIdentifiersOf(declaration, observed);
   if (
-    stored !== undefined &&
-    stored.sourceHash === observed.rawHash &&
-    JSON.stringify(sortDeep(stored.documentPart)) ===
-      JSON.stringify(sortDeep(documentPart)) &&
-    stored.documentBodySha256 ===
-      (encodedBody === null ? null : sha256Hex(encodedBody)) &&
-    JSON.stringify(sortDeep(stored.declaredIdentifiers)) ===
-      JSON.stringify(sortDeep(declared)) &&
-    JSON.stringify(sortDeep(stored.metadata)) ===
-      JSON.stringify(sortDeep(metadata.value))
+    sameAttachmentVersion({
+      stored,
+      rawHash: observed.rawHash,
+      declared,
+      documentPart,
+      encodedBody,
+      metadata: metadata.value,
+    })
   ) {
     return Result.ok(
       writeRoute === "own-row"
@@ -1474,8 +1511,18 @@ export const attachToHeldDecision = async (
 
   signal?.throwIfAborted();
   const contentType = observed.sourceRawContentType ?? "text/plain";
+  const rawWindow =
+    proceeding === null || host.sourceId === sourceId
+      ? options.rawWindow
+      : isirAttachmentRawWindow(scopedDb, options.rawWindow, {
+          ...proceeding,
+          sourceId,
+          sourceDocumentId,
+          hostDecisionId: host.id,
+          hostSourceId: host.sourceId,
+        });
   const raw = await writeAttachmentPayloads({
-    options,
+    options: { ...options, rawWindow },
     host,
     stored,
     encodedBody,
@@ -1483,6 +1530,9 @@ export const attachToHeldDecision = async (
   });
   if (Result.isError(raw)) {
     signal?.throwIfAborted();
+    if (isIsirProceedingWithdrawal(raw.error)) {
+      return Result.ok(settled(null));
+    }
     // Retryable: the record is not held yet, so the cursor holds it.
     observeFailure(raw.error, {
       sink: heldDecisionRawWriteFailed,
@@ -1503,23 +1553,25 @@ export const attachToHeldDecision = async (
   const rawKey = raw.value.rawKey ?? null;
 
   signal?.throwIfAborted();
-  const written = await runCitationGraphTransaction(
-    scopedDb,
-    async (tx) =>
-      await writeAttachmentTx(tx, {
-        ...planOptions,
-        host,
-        basis,
-        planned: stored,
-        raw: {
-          key: rawKey,
-          contentType: rawKey === null ? null : contentType,
-        },
-        body: raw.value.body,
-        declared,
-      }),
+  const written = await runCitationGraphTransaction(writeDb, async (tx) =>
+    (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+      ? { type: "proceeding-struck-off" as const }
+      : await writeAttachmentTx(tx, {
+          ...planOptions,
+          host,
+          basis,
+          planned: stored,
+          raw: {
+            key: rawKey,
+            contentType: rawKey === null ? null : contentType,
+          },
+          body: raw.value.body,
+          declared,
+        }),
   );
   switch (written.type) {
+    case "proceeding-struck-off":
+      return Result.ok(settled(null));
     case "contention":
       return Result.ok(settled(null, RECONCILE_CONTENTION));
     case "too-many-identifiers":

@@ -1,9 +1,13 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract";
-import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_MESSAGE_REWRITE_KIND,
+  CHAT_THREAD_CONTEXT_MODE,
+} from "@stll/api-contract/chat-thread-shares";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -13,6 +17,7 @@ import {
   chatTurns,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
@@ -27,6 +32,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -35,6 +41,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A send plans its turn on the history it read: the model's context, and for a
 // replay the rows it deletes. Another turn can run to its end between that
@@ -47,7 +55,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -111,7 +119,13 @@ const sendText = ({
 
 describe("a send whose thread changed between its read and its claim", () => {
   test("is refused, and its retry answers after the turn that won", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     try {
       harness.script(threadId, [
@@ -304,7 +318,10 @@ describe("a regeneration of the latest user turn", () => {
         messageId: regenerated,
         type: "update",
       },
-      placement: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+      placement: {
+        type: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+        kind: CHAT_MESSAGE_REWRITE_KIND.regenerate,
+      },
       plannedContextMode: CHAT_THREAD_CONTEXT_MODE.private,
       plannedOnHistory: target.value.snapshot,
       recordAuditEvent: async () => await Promise.resolve(),

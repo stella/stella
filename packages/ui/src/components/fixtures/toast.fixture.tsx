@@ -109,7 +109,7 @@ const position =
     : "bottom-right";
 
 const ToastFixture = () => (
-  <ToastProvider position={position}>
+  <ToastProvider closeLabel="Close notification" position={position}>
     <main>
       {Object.entries(createErrorToasts).map(([entry, create]) => (
         <button

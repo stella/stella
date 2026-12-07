@@ -56,6 +56,7 @@ const runProposal = async ({
           {
             message: {
               id: messageId,
+              userId,
               role: "assistant",
               revision,
               content: toPersistedChatMessageContentV3({
@@ -71,6 +72,11 @@ const runProposal = async ({
               chatModel: "openai::gpt-5.4-mini",
               chatReasoningEffort: null,
             },
+            // The caller's own thread, shared with no one.
+            ownerUserId: userId,
+            sharedRole: null,
+            shared: false,
+            coworkShared: false,
           },
         ]);
       }

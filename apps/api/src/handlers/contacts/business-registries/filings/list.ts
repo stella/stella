@@ -33,8 +33,8 @@ const filingIdSchema = v.pipe(
   v.check(isSbirkaFilingId, "Use a filing id from the company's filing list."),
 );
 
-const querySchema = v.object({
-  q: v.pipe(
+const querySchema = v.strictObject({
+  query: v.pipe(
     businessRegistryQuerySchema,
     v.description("Czech company number (IČO), including any leading zero."),
     v.transform(normalizeIco),
@@ -93,7 +93,7 @@ export const createBusinessRegistryFilingsRoute = (
       effect: "unverified",
       contract: "patch",
       description:
-        "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. " +
+        "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in query, optionally filtered by filing type and year; continue with cursor and the same filters. " +
         "Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -112,7 +112,7 @@ export const createBusinessRegistryFilingsRoute = (
         organizationId: session.activeOrganizationId,
         userId: user.id,
         permit: grantThirdPartyOutboundPermit(),
-        ico: query.q,
+        ico: query.query,
         ids: query.ids,
         type: query.type,
         year: query.year,
