@@ -49,7 +49,7 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@stll/agent-engine": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/scripts": "workspace:*",
