@@ -133,7 +133,7 @@ const renderReader = () => {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <ToastProvider>
+        <ToastProvider closeLabel="Close notification">
           <Reader writes={store.writes} />
         </ToastProvider>
       </IntlProvider>
@@ -197,7 +197,7 @@ test("Mod+Z after highlighting a passage removes that highlight", async () => {
   await selectPassage(view);
   fireEvent.click(
     view.getByRole("button", {
-      name: messages.legalReader.annotations.colorYellow,
+      name: messages.common.colorPicker.colors.yellow,
     }),
   );
   await waitFor(() => {
@@ -228,7 +228,7 @@ test("Mod+Z inside a text field leaves the marks alone", async () => {
   await selectPassage(view);
   fireEvent.click(
     view.getByRole("button", {
-      name: messages.legalReader.annotations.colorGreen,
+      name: messages.common.colorPicker.colors.green,
     }),
   );
   await waitFor(() => {
@@ -273,7 +273,7 @@ test("Mod+Z after pressing outside the reader does not reach its marks", async (
   await selectPassage(view);
   fireEvent.click(
     view.getByRole("button", {
-      name: messages.legalReader.annotations.colorRed,
+      name: messages.common.colorPicker.colors.red,
     }),
   );
   await waitFor(() => {
@@ -328,7 +328,9 @@ const scopeHistory = (initialProps: ScopeHistoryProps) =>
       initialProps,
       wrapper: ({ children }) => (
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider closeLabel="Close notification">
+            {children}
+          </ToastProvider>
         </IntlProvider>
       ),
     },

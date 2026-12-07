@@ -83,7 +83,7 @@ const stubSigningApi = ({
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <QueryClientProvider client={new QueryClient()}>
     <IntlProvider locale="en" messages={en}>
-      <ToastProvider>{children}</ToastProvider>
+      <ToastProvider closeLabel="Close notification">{children}</ToastProvider>
     </IntlProvider>
   </QueryClientProvider>
 );

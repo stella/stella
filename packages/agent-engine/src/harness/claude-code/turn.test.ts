@@ -132,21 +132,28 @@ const PROMPT_UUID = "prompt-uuid";
 
 /** The uuid stella's context for the prompt went to the CLI with. */
 const CONTEXT_UUID = "context-uuid";
+/** The `--plugin-dir` a turn with skills passed. */
+const SKILL_PLUGIN_DIR = "/config/stella-skill-plugins/turn-1";
 
 /**
  * A turn of the adapter fed `messages`, then `last`: what it emits. With
- * `context`, the turn wrote stella's context ahead of its prompt.
+ * `context`, the turn wrote stella's context ahead of its prompt;
+ * `skillPluginDir` is the plugin its skills travel in, if it has any.
  */
 const eventsOf = async (
   messages: readonly CliMessage[],
   last: CliMessage = SUCCESS,
-  { context = false }: { context?: boolean } = {},
+  {
+    context = false,
+    skillPluginDir = null,
+  }: { context?: boolean; skillPluginDir?: string | null } = {},
 ): Promise<HarnessEvent[]> => {
   const session = new ClaudeCodeTurnSession({
     gracePeriodMs: 10,
     detached: () => undefined,
     stellaServer: "stella",
     sandboxNetworkHosts: new Set<string>(),
+    skillPluginDir,
     approvedPlanMode: null,
     background: {
       keep: async () => await Promise.resolve(null),
@@ -416,5 +423,82 @@ describe("stella's context ahead of a Claude Code turn's prompt", () => {
       { context: true },
     );
     expect(failed.at(-1)?.type).toBe("turn.failed");
+  });
+});
+
+describe("what a Claude Code session says about itself", () => {
+  const init = (pluginErrors: unknown): CliMessage => ({
+    type: "system",
+    subtype: "init",
+    session_id: "session-1",
+    plugins: [],
+    plugin_errors: pluginErrors,
+  });
+  const notices = (events: readonly HarnessEvent[]) =>
+    events.filter(({ type }) => type === "notice");
+  const SKILLS_UNAVAILABLE: HarnessEvent = {
+    type: "notice",
+    notice: { kind: "capability_unavailable", capability: "skills" },
+  };
+
+  test("a skill plugin that did not load, or loaded without its skills, is said once", async () => {
+    const notLoaded = {
+      plugin: "inline[0]",
+      type: "path-not-found",
+      message: "Plugin directory not found",
+      path: SKILL_PLUGIN_DIR,
+    };
+    const partlyLoaded = {
+      plugin: "local-skills@inline",
+      type: "generic-error",
+      message: "A skill failed to load",
+    };
+    for (const errors of [
+      [notLoaded],
+      [partlyLoaded],
+      [notLoaded, partlyLoaded],
+    ]) {
+      const events = await eventsOf([init(errors), init(errors)], SUCCESS, {
+        skillPluginDir: SKILL_PLUGIN_DIR,
+      });
+      expect(notices(events)).toEqual([SKILLS_UNAVAILABLE]);
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    }
+  });
+
+  test("another plugin's error, a turn without skills or a start of another shape says nothing", async () => {
+    const otherPlugin = {
+      plugin: "inline[1]",
+      type: "path-not-found",
+      message: "Plugin directory not found",
+      path: "/elsewhere/plugin",
+    };
+    const cases: [CliMessage, string | null][] = [
+      [init([otherPlugin]), SKILL_PLUGIN_DIR],
+      [init([{ ...otherPlugin, path: SKILL_PLUGIN_DIR }]), null],
+      [init("not a list"), SKILL_PLUGIN_DIR],
+      [init([{ plugin: 7, path: [] }]), SKILL_PLUGIN_DIR],
+    ];
+    for (const [message, dir] of cases) {
+      const events = await eventsOf([message], SUCCESS, {
+        skillPluginDir: dir,
+      });
+      expect(notices(events)).toEqual([]);
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    }
+  });
+
+  test("a session the CLI could not save is no step of the turn", async () => {
+    const events = await eventsOf([
+      { type: "system", subtype: "session_writes_lost", session_id: "s" },
+    ]);
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "tool.completed" &&
+          event.toolCall.name === HARNESS_TOOL_NAMES.unsupportedItem,
+      ),
+    ).toEqual([]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
   });
 });

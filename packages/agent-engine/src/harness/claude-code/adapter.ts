@@ -53,7 +53,7 @@ import {
   type HarnessTurnParts,
 } from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
-import { ClaudeProcess } from "./background";
+import { ClaudeProcess, isSessionUnsaved } from "./background";
 import {
   type ClaudeCliClient,
   type ClaudeCliHandlers,
@@ -841,12 +841,15 @@ const startTimedOut = (failure: OpenFailure) =>
     ? failure.failure.timedOut === true
     : failure.timedOut === true;
 
-/** A turn's session on `cli`, which hands it the process's messages. */
+/**
+ * A turn's session on `cli`, which hands it the process's messages; `skills`
+ * is the plugin the process was started with.
+ */
 const turnSession = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   cli: ClaudeProcess,
-  sessionId: HarnessSessionId,
+  skills: SkillPlugin | null,
 ) => {
   const session = new ClaudeCodeTurnSession({
     gracePeriodMs: options.gracePeriodMs,
@@ -856,9 +859,10 @@ const turnSession = (
     sandboxNetworkHosts: new Set(
       input.policy.approvals === "full_auto" ? input.networkHosts : [],
     ),
+    skillPluginDir: skills?.dir ?? null,
     approvedPlanMode:
       input.policy.approvals === "plan" ? APPROVED_PLAN_MODE : null,
-    background: cli.turnBackground(sessionId),
+    background: cli.turnBackground(),
   });
   cli.route(session.handlers);
   return session;
@@ -874,8 +878,9 @@ const openSession = async (
   const cli = new ClaudeProcess({
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
+    sessionId: target.sessionId,
   });
-  const session = turnSession(options, input, cli, target.sessionId);
+  const session = turnSession(options, input, cli, skills);
   const connected = await connect({
     options,
     cwd: input.workspaceDir,
@@ -973,15 +978,34 @@ const startError = (failure: OpenFailure): HarnessStartError =>
         message: failure.failure.message,
       });
 
+/** What the turn reports when the session it was to continue was not saved. */
+const SESSION_NOT_SAVED_MESSAGE =
+  "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.";
+
 /**
  * The session a new process opens for `request`, and what the turn reports
  * once it did. A fork gets a session id of its own up front, so the turn
- * names its session before the CLI does.
+ * names its session before the CLI does. A session whose process could not
+ * save it would resume without its latest turns, so the turn starts fresh
+ * from the chat's messages instead.
  */
 const openingOf = (
   request: HarnessContinuationRequest,
   fresh: () => SessionTarget,
 ): { target: SessionTarget; continuation: HarnessContinuation } => {
+  if (
+    (request.type === "resume" || request.type === "fork") &&
+    isSessionUnsaved(request.sessionId)
+  ) {
+    return {
+      target: fresh(),
+      continuation: {
+        type: "resume_unavailable",
+        reason: "session_not_saved",
+        message: SESSION_NOT_SAVED_MESSAGE,
+      },
+    };
+  }
   switch (request.type) {
     case "fresh":
       return { target: fresh(), continuation: { type: "fresh" } };
@@ -1317,7 +1341,7 @@ const continueTurn = async (
   if (Result.isError(reset)) {
     return relaunch();
   }
-  const session = turnSession(options, input, cli, live.sessionId);
+  const session = turnSession(options, input, cli, held.skills);
   session.attach(client);
   const prompt = buildTurnParts({
     transcript: input.transcript,
@@ -1451,18 +1475,20 @@ const startCompletion = async (
   if (Result.isError(prompt)) {
     return prompt;
   }
+  const sessionId = harnessSessionId(crypto.randomUUID());
   const cli = new ClaudeProcess({
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
+    sessionId,
   });
-  const sessionId = harnessSessionId(crypto.randomUUID());
   const session = new ClaudeCodeTurnSession({
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,
     sandboxNetworkHosts: new Set(),
+    skillPluginDir: null,
     approvedPlanMode: null,
-    background: cli.turnBackground(sessionId),
+    background: cli.turnBackground(),
     structuredAnswer: input.outputSchema !== null,
   });
   cli.route(session.handlers);

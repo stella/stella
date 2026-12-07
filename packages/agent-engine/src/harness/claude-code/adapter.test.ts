@@ -69,6 +69,7 @@ import {
 import { MEMBER_WAIT_CALL_TIMEOUT_MS } from "../member-wait";
 import { packageCacheEnvironment } from "../package-cache";
 import { harnessEventsToChunks } from "../stream-chunks";
+import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import { createClaudeCodeHarnessAdapter } from "./adapter";
 
 const FAKE_CLI = path.join(
@@ -1362,6 +1363,54 @@ describe("Claude Code adapter over stream-json stdio", () => {
       type: "session.started",
       continuation: { type: "resume_unavailable", reason: "resume_rejected" },
     });
+  });
+
+  test("a session the CLI could not save is not resumed: the next turn starts from the chat's messages", async () => {
+    const harness = harnessFor("session_writes_lost");
+    const turnOf = async (input: HarnessTurnInput) => {
+      const started = await harness.adapter.startTurn(input);
+      if (Result.isError(started)) {
+        throw started.error;
+      }
+      const events: HarnessEvent[] = [];
+      for await (const event of started.value.events) {
+        events.push(event);
+      }
+      // The process ends here, saying as it exits that it lost the writes.
+      await started.value.dispose();
+      return events;
+    };
+    const first = await turnOf(turnInput(harness.workspaceDir));
+    const opened = first[0];
+    if (opened?.type !== "session.started") {
+      throw new Error("The first turn did not open a session.");
+    }
+    const next = await turnOf(
+      turnInput(harness.workspaceDir, {
+        continuation: { type: "resume", sessionId: opened.sessionId },
+      }),
+    );
+
+    const [, restarted] = harness.startups();
+    const args = restarted?.args ?? [];
+    expect(args).not.toContain("--resume");
+    expect(args[args.indexOf("--session-id") + 1]).not.toBe(opened.sessionId);
+    expect(next[0]).toMatchObject({
+      type: "session.started",
+      continuation: { type: "resume_unavailable", reason: "session_not_saved" },
+    });
+    // The portable transcript travels with the fresh start.
+    const prompts = harness.received().filter(({ type }) => type === "user");
+    expect(JSON.stringify(prompts[1]?.message)).toContain("Find the leases.");
+    expect(terminal(next)?.type).toBe("turn.completed");
+    // The notice is about the session, never a step of either turn.
+    expect(
+      [...first, ...next].filter(
+        (event) =>
+          event.type === "tool.completed" &&
+          event.toolCall.name === HARNESS_TOOL_NAMES.unsupportedItem,
+      ),
+    ).toEqual([]);
   });
 
   test("the turn's images and PDFs open its user message as blocks the CLI accepts", async () => {
@@ -2782,6 +2831,32 @@ describe("Claude Code skill folders", () => {
     await finished();
     expect(existsSync(plugin)).toBe(false);
     expect(contentsOf(skill.path)).toEqual(before);
+  });
+
+  test("a skill plugin the CLI did not load is reported, and the turn goes on without it", async () => {
+    const harness = harnessFor("skill_plugin_not_loaded");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skillFolder("fixture-skill")],
+      }),
+    );
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of started.value.events) {
+      events.push(event);
+    }
+    await started.value.dispose();
+    expect(events.filter(({ type }) => type === "notice")).toEqual([
+      {
+        type: "notice",
+        notice: { kind: "capability_unavailable", capability: "skills" },
+      },
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+    // The notice carries no path of the member's computer.
+    expect(JSON.stringify(events)).not.toContain(harness.claudeConfigDir);
   });
 
   test("a turn without skill folders has no plugin and no extra settings", async () => {

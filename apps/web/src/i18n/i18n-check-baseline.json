@@ -440,6 +440,28 @@
     "common.clauses": [
       "fr"
     ],
+    "common.colorPicker.colors.cyan": [
+      "de",
+      "fr"
+    ],
+    "common.colorPicker.colors.fuchsia": [
+      "de",
+      "fr"
+    ],
+    "common.colorPicker.colors.indigo": [
+      "de",
+      "et",
+      "fr",
+      "lt",
+      "lv"
+    ],
+    "common.colorPicker.colors.orange": [
+      "de",
+      "fr"
+    ],
+    "common.colorPicker.colors.violet": [
+      "fr"
+    ],
     "common.date": [
       "fr"
     ],

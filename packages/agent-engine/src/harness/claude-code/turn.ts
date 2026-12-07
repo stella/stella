@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import path from "node:path";
 import type { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
@@ -71,6 +72,8 @@ import {
   CommandLifecycleSchema,
   ContentBlockSchema,
   InformationalMessageSchema,
+  InitMessageSchema,
+  inlinePluginName,
   isClaudeContentBlockType,
   isClaudeControlRequestSubtype,
   isClaudeMessageType,
@@ -84,6 +87,7 @@ import {
   ToolResultBlockSchema,
   UserMessageSchema,
 } from "./protocol";
+import { SKILL_PLUGIN_NAME } from "./skill-plugin";
 
 /**
  * One Claude Code turn: routes the CLI's stream-json messages and control
@@ -447,6 +451,11 @@ type ClaudeCodeTurnSessionOptions = {
    */
   sandboxNetworkHosts: ReadonlySet<string>;
   /**
+   * The `--plugin-dir` the member's skills reach the CLI through, or `null`
+   * for a turn without skills.
+   */
+  skillPluginDir: string | null;
+  /**
    * The CLI mode a turn started in plan mode switches to once the member
    * approves its plan; `null` for a turn at any other level, where an
    * approved plan returns the CLI to the mode it planned from.
@@ -526,10 +535,13 @@ export class ClaudeCodeTurnSession {
   private textBlocks = 0;
   private reasoningBlocks = 0;
   private unsupportedItems = 0;
+  /** The member's skills were reported as not loaded. */
+  private skillsUnavailable = false;
 
   private readonly lifecycle: HarnessTurnLifecycle<ClaudeCliClient>;
   private readonly stellaServer: string;
   private readonly sandboxNetworkHosts: ReadonlySet<string>;
+  private readonly skillPluginDir: string | null;
   private readonly approvedPlanMode: string | null;
   private readonly structuredAnswer: boolean;
   private readonly detached: Detached;
@@ -539,6 +551,7 @@ export class ClaudeCodeTurnSession {
     detached,
     stellaServer,
     sandboxNetworkHosts,
+    skillPluginDir,
     approvedPlanMode,
     background,
     structuredAnswer = false,
@@ -551,6 +564,7 @@ export class ClaudeCodeTurnSession {
     });
     this.stellaServer = stellaServer;
     this.sandboxNetworkHosts = sandboxNetworkHosts;
+    this.skillPluginDir = skillPluginDir;
     this.approvedPlanMode = approvedPlanMode;
     this.structuredAnswer = structuredAnswer;
     this.detached = detached;
@@ -857,12 +871,44 @@ export class ClaudeCodeTurnSession {
         }
         return;
       }
+      case "init":
+        this.init(raw);
+        return;
       case "ignore":
         return;
       default:
         handling satisfies never;
         panic("Unhandled Claude system handling");
     }
+  }
+
+  /**
+   * The session's start: when the plugin that carries the member's skills
+   * did not load, or loaded without its skills, the agent works without
+   * them and the member is told once. A start of another shape says nothing
+   * about the skills, so it never fails the turn.
+   */
+  private init(raw: unknown) {
+    const dir = this.skillPluginDir;
+    const init = v.safeParse(InitMessageSchema, raw);
+    if (dir === null || this.skillsUnavailable || !init.success) {
+      return;
+    }
+    const ownPlugin = inlinePluginName(SKILL_PLUGIN_NAME);
+    const skillsFailed = init.output.plugin_errors?.some(
+      (error) =>
+        error.plugin === ownPlugin ||
+        (error.path !== undefined &&
+          path.normalize(error.path) === path.normalize(dir)),
+    );
+    if (skillsFailed !== true) {
+      return;
+    }
+    this.skillsUnavailable = true;
+    this.emit({
+      type: "notice",
+      notice: { kind: "capability_unavailable", capability: "skills" },
+    });
   }
 
   /**

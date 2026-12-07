@@ -245,7 +245,7 @@ const mountWorkflow = async (
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
             <TooltipProvider>
-              <ToastProvider>
+              <ToastProvider closeLabel="Close notification">
                 <AuthenticatedUserProvider
                   user={{
                     id: session.user.id,

@@ -195,7 +195,7 @@ const mount = (seeded: Row[]) => {
       <QueryClientProvider client={client}>
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={me}>
-            <ToastProvider>
+            <ToastProvider closeLabel="Close notification">
               <DecisionComments />
             </ToastProvider>
           </AuthenticatedUserProvider>

@@ -126,6 +126,7 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
+import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { useReaderProvisionMode } from "@/hooks/use-reader-provision-mode";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -514,6 +515,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     hasIncomingCitations(citationSummary.items);
   const t = useTranslations();
   const format = useFormatter();
+  const outlineLabels = useOutlineRailLabels();
   const ast = parseDocumentAst(decision.documentAst);
   const astBlocks = decisionBlocks(ast);
   // The case's citable name, for the legal copy modes.
@@ -1160,6 +1162,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
               <OutlineRail
                 ariaLabel={t("statutes.outline")}
                 items={[...railOutline.items]}
+                labels={outlineLabels}
                 // The shared breadcrumb and zoom row owns the top band.
                 topOffset={READER_BREADCRUMB_CLEARANCE}
                 onJump={(id, container) => {

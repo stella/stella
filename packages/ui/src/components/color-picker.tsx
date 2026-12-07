@@ -8,6 +8,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { CheckIcon, ChevronDownIcon } from "../icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { cn } from "../lib/utils";
+import type { HexColorPickerLabels } from "./hex-color-picker";
 
 const HexColorPicker = lazy(async () => {
   const m = await import("./hex-color-picker");
@@ -27,21 +28,31 @@ type ColorPreset = {
   color?: string;
 };
 
-type ColorPickerProps = {
+/** The picker's accessible names and text, in the consumer's language. */
+type ColorPickerLabels = HexColorPickerLabels & {
+  /** Expands (popover) or opens (inline) the custom color controls. */
+  more: string;
+  /** Names the custom hex text input. */
+  customHex: string;
+};
+
+/** A "no color" button that is shown carries its own label. */
+type ColorPickerClearProps =
+  | { onClear?: undefined; clearLabel?: never }
+  | { onClear: () => void; clearLabel: string };
+
+type ColorPickerProps = ColorPickerClearProps & {
   /** Currently selected value (matches a preset value, or a hex without #) */
   value?: string | undefined;
   /** Called with the preset value on selection, or a hex string from the input */
   onSelect?: (value: string) => void;
-  /** Show "No Color" button; fires on click */
-  onClear?: () => void;
-  /** Color presets. Falls back to DEFAULT_PRESETS when omitted. */
-  presets?: ColorPreset[];
+  /** Color presets with labels; label DEFAULT_PRESETS for the curated set. */
+  presets: ColorPreset[];
   /** Grid columns (default 9) */
   columns?: number;
   /** Start with hex input visible (default false) */
   defaultExpanded?: boolean;
-  /** Localized label for expanding the custom color controls. */
-  moreLabel: string;
+  labels: ColorPickerLabels;
   /**
    * The popover trigger: one focusable element (normally a named button)
    * that becomes the trigger itself, so the picker never wraps it in a
@@ -64,51 +75,54 @@ type ColorPickerContentBaseProps = {
   value?: string | undefined;
   onSelect?: ((value: string) => void) | undefined;
   presets: ColorPreset[];
-  moreLabel: string;
+  labels: ColorPickerLabels;
 };
 
 type ColorPickerContentProps = ColorPickerContentBaseProps &
   (
-    | {
+    | (ColorPickerClearProps & {
         columns: number;
         defaultExpanded: boolean;
-        onClear?: (() => void) | undefined;
         /** Popover content closes on preset selection. */
         presentation?: "popover";
-      }
+      })
     | {
         columns?: never;
         defaultExpanded?: never;
         onClear?: never;
+        clearLabel?: never;
         /** Inline content stays mounted and reserves its popup for custom color. */
         presentation: "inline";
       }
   );
 
 // ---------------------------------------------------------------------------
-// Default presets — 18 curated colors using semantic CSS variables
+// Default presets — 18 curated colors using semantic CSS variables. Each is
+// keyed by `name`; the consumer supplies the label in its own language.
 // ---------------------------------------------------------------------------
 
-const DEFAULT_PRESETS: ColorPreset[] = [
-  { label: "Black", value: "000000", color: "#000000" },
-  { label: "White", value: "FFFFFF", color: "#FFFFFF" },
-  { label: "Red", value: "red", color: "var(--option-red)" },
-  { label: "Orange", value: "orange", color: "var(--option-orange)" },
-  { label: "Amber", value: "amber", color: "var(--option-amber)" },
-  { label: "Yellow", value: "yellow", color: "var(--option-yellow)" },
-  { label: "Lime", value: "lime", color: "var(--option-lime)" },
-  { label: "Green", value: "green", color: "var(--option-green)" },
-  { label: "Emerald", value: "emerald", color: "var(--option-emerald)" },
-  { label: "Teal", value: "teal", color: "var(--option-teal)" },
-  { label: "Cyan", value: "cyan", color: "var(--option-cyan)" },
-  { label: "Sky", value: "sky", color: "var(--option-sky)" },
-  { label: "Blue", value: "blue", color: "var(--option-blue)" },
-  { label: "Indigo", value: "indigo", color: "var(--option-indigo)" },
-  { label: "Violet", value: "violet", color: "var(--option-violet)" },
-  { label: "Purple", value: "purple", color: "var(--option-purple)" },
-  { label: "Fuchsia", value: "fuchsia", color: "var(--option-fuchsia)" },
-  { label: "Gray", value: "gray", color: "var(--option-gray)" },
-];
+const DEFAULT_PRESETS = [
+  { name: "black", value: "000000", color: "#000000" },
+  { name: "white", value: "FFFFFF", color: "#FFFFFF" },
+  { name: "red", value: "red", color: "var(--option-red)" },
+  { name: "orange", value: "orange", color: "var(--option-orange)" },
+  { name: "amber", value: "amber", color: "var(--option-amber)" },
+  { name: "yellow", value: "yellow", color: "var(--option-yellow)" },
+  { name: "lime", value: "lime", color: "var(--option-lime)" },
+  { name: "green", value: "green", color: "var(--option-green)" },
+  { name: "emerald", value: "emerald", color: "var(--option-emerald)" },
+  { name: "teal", value: "teal", color: "var(--option-teal)" },
+  { name: "cyan", value: "cyan", color: "var(--option-cyan)" },
+  { name: "sky", value: "sky", color: "var(--option-sky)" },
+  { name: "blue", value: "blue", color: "var(--option-blue)" },
+  { name: "indigo", value: "indigo", color: "var(--option-indigo)" },
+  { name: "violet", value: "violet", color: "var(--option-violet)" },
+  { name: "purple", value: "purple", color: "var(--option-purple)" },
+  { name: "fuchsia", value: "fuchsia", color: "var(--option-fuchsia)" },
+  { name: "gray", value: "gray", color: "var(--option-gray)" },
+] as const satisfies readonly (Omit<ColorPreset, "label"> & { name: string })[];
+
+type DefaultColorName = (typeof DEFAULT_PRESETS)[number]["name"];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -207,6 +221,7 @@ type CustomColorControlsProps = {
   handleInputChange: (raw: string) => void;
   handlePickerChange: (hex: string) => void;
   inputHex: string;
+  labels: ColorPickerLabels;
   pickerHex: string;
 };
 
@@ -214,6 +229,7 @@ const CustomColorControls = ({
   handleInputChange,
   handlePickerChange,
   inputHex,
+  labels,
   pickerHex,
 }: CustomColorControlsProps) => (
   <>
@@ -228,13 +244,14 @@ const CustomColorControls = ({
       <HexColorPicker
         className="ring-border/30 !h-[140px] !w-full overflow-hidden rounded-lg ring-1"
         color={pickerHex}
+        labels={labels}
         onChange={(hex) => handlePickerChange(hex.replace("#", ""))}
       />
     </Suspense>
     <div className="flex items-center gap-1.5">
       <span className="text-muted-foreground text-2xs">#</span>
       <input
-        aria-label="Custom hex color"
+        aria-label={labels.customHex}
         className="border-input bg-background text-foreground text-2xs h-6 flex-1 rounded-sm border px-1.5 font-mono outline-none"
         dir="ltr"
         maxLength={6}
@@ -265,7 +282,7 @@ type InlineCustomColorProps = {
   handleInputChange: (raw: string) => void;
   handlePickerChange: (hex: string) => void;
   inputHex: string;
-  label: string;
+  labels: ColorPickerLabels;
   pickerHex: string;
   presets: ColorPreset[];
 };
@@ -275,7 +292,7 @@ const InlineCustomColor = ({
   handleInputChange,
   handlePickerChange,
   inputHex,
-  label,
+  labels,
   pickerHex,
   presets,
 }: InlineCustomColorProps) => {
@@ -290,7 +307,7 @@ const InlineCustomColor = ({
       <PopoverPrimitive.Trigger
         render={
           <button
-            aria-label={label}
+            aria-label={labels.more}
             aria-pressed={customSelected}
             className={cn(
               "ring-offset-popover relative grid size-11 shrink-0 place-items-center rounded-full border border-transparent ring-offset-2 transition-transform outline-none hover:scale-105 focus-visible:ring-2",
@@ -324,6 +341,7 @@ const InlineCustomColor = ({
               handleInputChange={handleInputChange}
               handlePickerChange={handlePickerChange}
               inputHex={inputHex}
+              labels={labels}
               pickerHex={pickerHex}
             />
           </PopoverPrimitive.Popup>
@@ -341,10 +359,11 @@ const ColorPickerContent = ({
   value,
   onSelect,
   onClear,
+  clearLabel,
   presets,
   columns,
   defaultExpanded,
-  moreLabel,
+  labels,
   presentation,
 }: ColorPickerContentProps) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -402,7 +421,7 @@ const ColorPickerContent = ({
           handleInputChange={handleInputChange}
           handlePickerChange={handlePickerChange}
           inputHex={inputHex}
-          label={moreLabel}
+          labels={labels}
           pickerHex={pickerHex}
           presets={presets}
         />
@@ -417,7 +436,6 @@ const ColorPickerContent = ({
         <PopoverPrimitive.Close
           render={
             <button
-              aria-label="No color"
               className="text-muted-foreground hover:bg-accent hover:text-accent-foreground text-2xs flex h-6 w-full items-center gap-1.5 rounded-sm px-1"
               onClick={onClear}
               type="button"
@@ -427,7 +445,7 @@ const ColorPickerContent = ({
           <span className="bg-popover border-border relative flex size-4 items-center justify-center rounded-sm border">
             <span className="bg-destructive absolute h-px w-[140%] rotate-[-45deg]" />
           </span>
-          No Color
+          {clearLabel}
         </PopoverPrimitive.Close>
       )}
 
@@ -459,7 +477,7 @@ const ColorPickerContent = ({
           onClick={() => setExpanded(true)}
           type="button"
         >
-          {moreLabel}
+          {labels.more}
           <ChevronDownIcon className="size-3" />
         </button>
       ) : (
@@ -468,6 +486,7 @@ const ColorPickerContent = ({
             handleInputChange={handleInputChange}
             handlePickerChange={handlePickerChange}
             inputHex={inputHex}
+            labels={labels}
             pickerHex={pickerHex}
           />
         </div>
@@ -483,16 +502,16 @@ const ColorPickerContent = ({
 const ColorPicker = ({
   value,
   onSelect,
-  onClear,
-  presets = DEFAULT_PRESETS,
+  presets,
   columns = 9,
   defaultExpanded = false,
-  moreLabel,
+  labels,
   nativeButton = true,
   trigger,
   side = "bottom",
   align = "start",
   className,
+  ...clear
 }: ColorPickerProps) => (
   <PopoverPrimitive.Root>
     <PopoverPrimitive.Trigger
@@ -515,10 +534,10 @@ const ColorPicker = ({
           data-slot="color-picker-popup"
         >
           <ColorPickerContent
+            {...clear}
             columns={columns}
             defaultExpanded={defaultExpanded}
-            moreLabel={moreLabel}
-            onClear={onClear}
+            labels={labels}
             onSelect={onSelect}
             presentation="popover"
             presets={presets}
@@ -535,6 +554,8 @@ export {
   ColorPickerContent,
   DEFAULT_PRESETS,
   type ColorPickerContentProps,
+  type ColorPickerLabels,
   type ColorPickerProps,
   type ColorPreset,
+  type DefaultColorName,
 };

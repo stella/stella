@@ -6,6 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { panic } from "better-result";
+import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ToastProvider } from "@stll/ui/toast";
@@ -77,6 +78,16 @@ const AnalyticsAuthIdentity = () => {
   return null;
 };
 
+/** Names every toast's close button in the reader's language. */
+const TranslatedToastProvider = ({ children }: PropsWithChildren) => {
+  const t = useTranslations();
+  return (
+    <ToastProvider closeLabel={t("common.closeNotification")}>
+      {children}
+    </ToastProvider>
+  );
+};
+
 export const AppProviders = ({
   analyticsValue,
   children,
@@ -98,12 +109,12 @@ export const AppProviders = ({
           >
             <ThemeProvider>
               <TooltipProvider>
-                <ToastProvider>
+                <TranslatedToastProvider>
                   <WebHangRecoveryNotice />
                   <WebReaderPresentationProvider>
                     {children}
                   </WebReaderPresentationProvider>
-                </ToastProvider>
+                </TranslatedToastProvider>
               </TooltipProvider>
             </ThemeProvider>
           </HotkeysProvider>

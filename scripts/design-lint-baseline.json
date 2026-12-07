@@ -139,7 +139,6 @@
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-entity-chip.tsx": 9,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.pending.tsx": 4,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-week-header.tsx": 3,
-    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/entity-pagination.tsx": 4,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx": 9,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx": 1,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx": 1,

@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "K této pasáži z {citation}:\n\n„{quote}“\n\n",
-      "colorGreen": "Zelená",
-      "colorRed": "Červená",
-      "colorSky": "Modrá",
-      "colorViolet": "Fialová",
-      "colorYellow": "Žlutá",
       "commentPlaceholder": "Napište komentář…",
       "commentText": "Text komentáře",
       "commentedPassage": "Okomentovaná pasáž",

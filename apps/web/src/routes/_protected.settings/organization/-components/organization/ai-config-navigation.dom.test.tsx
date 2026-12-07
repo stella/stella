@@ -416,7 +416,7 @@ const mount = async (
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <PendingTextIntlScope formattingLocale="en">
             <FormattingProvider locale="en" timeZone="UTC">
-              <ToastProvider>
+              <ToastProvider closeLabel="Close notification">
                 <router.RouterProvider router={appRouter} />
               </ToastProvider>
             </FormattingProvider>
