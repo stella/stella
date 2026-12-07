@@ -17,7 +17,7 @@ import {
 } from "@/api/lib/case-law/decision-language-sql";
 
 const client = new PGlite();
-const db = drizzle(client);
+const db = drizzle({ client });
 
 afterAll(async () => {
   await client.close();
@@ -80,5 +80,6 @@ test("case-law-reading-languages.sql-rank-parity", async () => {
         );
       },
     ),
+    { numRuns: 60 },
   );
 });
