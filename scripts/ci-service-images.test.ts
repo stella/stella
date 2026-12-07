@@ -1606,6 +1606,39 @@ jobs:
     );
   });
 
+  test("never re-pins a stale entry of another tag variant of the repository", async () => {
+    // The audit image moves to an alpine variant; node-26-bookworm is then
+    // unused, but a bookworm entry must not silently copy an alpine image.
+    const alpine = pin("docker.io/library/node:26.15.0-alpine", "f");
+    const root = repository({
+      ...unchanged,
+      audit: audit(alpine, base.postgres),
+    });
+
+    const result = sync(root);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain(
+      `::error title=ci-image-sync::${alpine}: no unused ${INVENTORY_FILE} entry of docker.io/library/node has its tag variant (unused: node-26-bookworm)`,
+    );
+    expect(inventory(root)).toBe(inventoryText(base));
+  });
+
+  test("re-pins the only entry of a repository across a tag variant change", async () => {
+    const postgres = pin("docker.io/library/postgres:19-trixie", "9");
+    const root = repository({
+      ...unchanged,
+      compose: compose(base.valkey, postgres),
+      audit: audit(base["node-26-bookworm"], postgres),
+    });
+
+    const { changes, problems } = await syncInventoryFile(root);
+    expect(problems).toEqual([]);
+    expect(changes).toEqual([
+      { name: "postgres", from: base.postgres, to: postgres },
+    ]);
+  });
+
   test("never re-pins an entry another reference still uses", async () => {
     // The Compose service moves, the audit image keeps the reviewed pin: one
     // repository now needs two pins, which only a reviewed entry may add.

@@ -938,19 +938,33 @@ export const syncInventorySources = (
     }
     const unused = family.filter(({ name }) => !used.has(name));
     for (const source of sources) {
+      // A repository with one entry has one pin, whatever its tag says. With
+      // more entries, each keeps its tag variant: an unused entry of another
+      // variant (a stale one, which the static check does not report) is
+      // never re-pinned to it.
       const candidates =
-        sources.length === 1 && unused.length === 1
+        family.length === 1
           ? unused
           : unused.filter(
               (image) => tagShape(image.source) === tagShape(source),
             );
       const entry = candidates.length === 1 ? candidates.at(0) : undefined;
       if (entry === undefined) {
-        problems.push(
-          unused.length === 0
-            ? `${source}: every ${INVENTORY_FILE} entry of ${identity} (${family.map(({ name }) => name).join(", ")}) is still referenced; a second pin of one repository needs its own entry, added by hand`
-            : `${source}: cannot tell which unused ${INVENTORY_FILE} entry of ${identity} it replaces (${unused.map(({ name }) => name).join(", ")}); edit the inventory by hand`,
-        );
+        const names = (group: readonly MirrorImage[]) =>
+          group.map(({ name }) => name).join(", ");
+        if (unused.length === 0) {
+          problems.push(
+            `${source}: every ${INVENTORY_FILE} entry of ${identity} (${names(family)}) is still referenced; a second pin of one repository needs its own entry, added by hand`,
+          );
+        } else if (candidates.length === 0) {
+          problems.push(
+            `${source}: no unused ${INVENTORY_FILE} entry of ${identity} has its tag variant (unused: ${names(unused)}); edit the inventory by hand`,
+          );
+        } else {
+          problems.push(
+            `${source}: cannot tell which unused ${INVENTORY_FILE} entry of ${identity} it replaces (${names(candidates)}); edit the inventory by hand`,
+          );
+        }
         continue;
       }
       unused.splice(unused.indexOf(entry), 1);
