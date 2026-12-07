@@ -31,6 +31,30 @@ const isdoc = {
   relationship: "Alternative",
 } as const;
 
+// From a bare number to one longer than any metadata line.
+const REFERENCES = [
+  "0987654321",
+  "Smlouva o dílo ze dne 21. 9. 2026",
+  "Rámcová smlouva o poskytování právních služeb č. 2026/014 ze dne 21. 9. 2026 ve znění dodatku č. 1",
+];
+
+test("every dot-separated run in a layout goes through dot-joined", async () => {
+  // dot-joined is the one place that breaks such a run, so a dot printed
+  // anywhere else could start or end a line.
+  const occurrences = await Promise.all(
+    ["common.typ", "clarity.typ", "chambers.typ"].map(async (file) => {
+      const source = await Bun.file(`${import.meta.dir}/${file}`).text();
+      const dots = source.match(/sym\.dot\.c|·/gu) ?? [];
+      return [file, dots.length] as const;
+    }),
+  );
+  expect(Object.fromEntries(occurrences)).toEqual({
+    "common.typ": 1,
+    "clarity.typ": 0,
+    "chambers.typ": 0,
+  });
+});
+
 // Extraction may turn the no-break spaces of formatted amounts into spaces.
 const spaces = (value: string) => value.replaceAll(/[\u00A0\u202F]/gu, " ");
 
@@ -180,6 +204,25 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
     test("round-trips Central European diacritics through text extraction", async () => {
       const { pages } = await render(1, layout);
       expect(pages.join("\n")).toContain(CEE_DIACRITICS);
+    });
+
+    test("a separator dot never starts or ends a line, however long the reference", async () => {
+      const fixture = invoiceFixture(3, layout);
+      for (const reference of REFERENCES) {
+        for (const language of ["cs", "en"]) {
+          const { pages } = await renderInvoice({
+            ...fixture,
+            invoice: { ...fixture.invoice, reference, language },
+          });
+          for (const line of pages.join("\n").split("\n")) {
+            const trimmed = line.trim();
+            expect(
+              trimmed.startsWith("·") || trimmed.endsWith("·"),
+              `${language} ${reference}: ${trimmed}`,
+            ).toBe(false);
+          }
+        }
+      }
     });
 
     test("breaks 60 lines over pages and repeats the table header on each", async () => {
