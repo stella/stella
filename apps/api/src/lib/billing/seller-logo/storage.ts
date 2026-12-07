@@ -227,7 +227,7 @@ export const readSellerLogo = async (
         status: 409,
         code: SELLER_LOGO_REFUSAL_CODE.unreadable,
         message: "The issuer logo could not be read.",
-        hint: "Upload the logo again or remove it from the issuer profile in the organization settings.",
+        hint: "The stored logo is damaged: upload the logo again or remove it from the issuer profile in the organization settings.",
       }),
     );
   }
