@@ -10,7 +10,10 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/handlers/case-law/citation-resolution-status";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { runDecisionIdentifierBackfill } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -49,6 +52,7 @@ const aliasHolder = createSafeId<"caseLawDecision">();
 const respelledCitation = createSafeId<"caseLawCitation">();
 const unidentifiedCitation = createSafeId<"caseLawCitation">();
 const aliasCitation = createSafeId<"caseLawCitation">();
+const aliasLinkedCitation = createSafeId<"caseLawCitation">();
 
 const attemptedAt = new Date("2026-11-01T10:00:00.000Z");
 
@@ -106,6 +110,17 @@ beforeAll(async () => {
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
       resolutionAttemptedAt: attemptedAt,
     },
+    // The same docket, linked earlier and naming the rule that linked it.
+    {
+      id: aliasLinkedCitation,
+      citingDecisionId: citingId,
+      citationText: "sp. zn. II. ÚS 7/18",
+      citationKey: citationFixtureKeyOf("II. ÚS 7/18"),
+      citedDecisionId: aliasHolder,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+      resolutionAttemptedAt: attemptedAt,
+    },
   ]);
   await runDecisionIdentifierBackfill(rootDb(), { batchSize: 10 });
 });
@@ -150,5 +165,24 @@ test("an identifier a decision did not answer under still reopens its citations"
   expect(await rowOf(aliasCitation)).toEqual({
     cited: null,
     status: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+});
+
+test("a linked citation the identifier reopens keeps its link and drops its rule", async () => {
+  expect(
+    (
+      await db
+        .select({
+          cited: caseLawCitations.citedDecisionId,
+          status: caseLawCitations.resolutionStatus,
+          rule: caseLawCitations.resolutionRuleId,
+        })
+        .from(caseLawCitations)
+        .where(eq(caseLawCitations.id, aliasLinkedCitation))
+    ).at(0),
+  ).toEqual({
+    cited: aliasHolder,
+    status: CITATION_RESOLUTION_STATUS.PENDING,
+    rule: null,
   });
 });

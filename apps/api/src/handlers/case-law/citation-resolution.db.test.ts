@@ -16,6 +16,7 @@ import {
 import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
+  reopenCitations,
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
@@ -1611,6 +1612,92 @@ test("every resolution transition keeps a rule only on a resolved citation", asy
       },
     );
   expect(refused).toContain("citations_resolution_rule_requires_resolved");
+});
+
+test("every writer that reopens a linked citation drops its rule", async () => {
+  // Each reopen writer starts from a citation resolved with a rule and must
+  // leave it pending with none; the CHECK refuses anything else.
+  const citer = createSafeId<"caseLawDecision">();
+  const target = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values([
+    {
+      ...base,
+      id: citer,
+      caseNumber: "93 Cdo 9/2023",
+      citationKey: "93cdo/9/2023",
+      country: "CZE",
+      decisionDate: "2023-06-01",
+      slug: "rule-drop-citer",
+      languageGroupKey: "rule-drop-citer",
+    },
+    {
+      ...base,
+      id: target,
+      caseNumber: "93 Cdo 1/2020",
+      citationKey: "93cdo/1/2020",
+      country: "CZE",
+      decisionDate: "2020-03-01",
+      slug: "rule-drop-target",
+      languageGroupKey: "rule-drop-target",
+    },
+  ]);
+  const citation = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawCitations).values({
+    id: citation,
+    citingDecisionId: citer,
+    citationText: "sp. zn. 93 Cdo 1/2020",
+    citationKey: citationFixtureKeyOf("93cdo/1/2020"),
+  });
+  const stateOf = async () =>
+    (
+      await db
+        .select({
+          status: caseLawCitations.resolutionStatus,
+          rule: caseLawCitations.resolutionRuleId,
+        })
+        .from(caseLawCitations)
+        .where(eq(caseLawCitations.id, citation))
+    ).at(0);
+  type GraphTx = Parameters<typeof reopenCitations>[0];
+  const inGraph = async (write: (tx: GraphTx) => Promise<unknown>) => {
+    await runCitationGraphTransaction(db.transaction.bind(db), write);
+  };
+  const writers: readonly (readonly [
+    string,
+    (tx: GraphTx) => Promise<unknown>,
+  ])[] = [
+    ["reopenCitations", (tx) => reopenCitations(tx, [citation])],
+    [
+      "reopenCitationsForKeys",
+      (tx) => reopenCitationsForKeys(tx, ["93cdo/1/2020"]),
+    ],
+    [
+      "reopenCitationsResolvedTo",
+      (tx) => reopenCitationsResolvedTo(tx, [target], () => undefined),
+    ],
+    [
+      "reopenCitationsForDecisionKey",
+      (tx) =>
+        reopenCitationsForDecisionKey(tx, {
+          citationKey: "93cdo/1/2020",
+          decisionId: createSafeId<"caseLawDecision">(),
+          jurisdiction: "CZE",
+          decisionDate: "2020-03-01",
+        }),
+    ],
+  ];
+  for (const [name, write] of writers) {
+    await inGraph(async (tx) => resolveCitationsForDecision(tx, citer));
+    expect(await stateOf(), `${name} start`).toEqual({
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+    });
+    await inGraph(write);
+    expect(await stateOf(), name).toEqual({
+      status: CITATION_RESOLUTION_STATUS.PENDING,
+      rule: null,
+    });
+  }
 });
 
 test("the database refuses an empty citation key on either side", async () => {
