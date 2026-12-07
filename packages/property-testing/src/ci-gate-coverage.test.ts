@@ -507,7 +507,7 @@ const missingRunnerEnvironment = (
         )
         .map(
           (name) =>
-            `${workflow.path}: \`${run.trim().split("\n")[0]}\` needs ${name}`,
+            `${workflow.path}: \`${run.trim().split("\n", 1).join("")}\` needs ${name}`,
         ),
   );
 
