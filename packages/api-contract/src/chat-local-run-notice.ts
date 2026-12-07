@@ -18,7 +18,8 @@ import * as v from "valibot";
  * - `config_warning`: the harness warned about its own configuration on the
  *   computer and ran on.
  * - `capability_unavailable`: something the turn was offered could not be
- *   started for it (the browser's server), so the agent works without it.
+ *   started for it (the browser's server, the member's skills), so the agent
+ *   works without it.
  *
  * A later kind is added to this union, and every reader then has to decide
  * how it reads.
@@ -40,7 +41,10 @@ export type ChatLocalRunRetryStatus =
   (typeof CHAT_LOCAL_RUN_RETRY_STATUSES)[number];
 
 /** What a turn may be offered and then find unavailable. */
-export const CHAT_LOCAL_RUN_NOTICE_CAPABILITIES = ["browser"] as const;
+export const CHAT_LOCAL_RUN_NOTICE_CAPABILITIES = [
+  "browser",
+  "skills",
+] as const;
 export type ChatLocalRunNoticeCapability =
   (typeof CHAT_LOCAL_RUN_NOTICE_CAPABILITIES)[number];
 

@@ -120,6 +120,7 @@ describe("what the run on the person's computer said about itself", () => {
       recovered,
       warning,
       { kind: "capability_unavailable", capability: "browser" },
+      { kind: "capability_unavailable", capability: "skills" },
       { ...retrying, status: "ended" },
     ];
     expect(notices.map((notice) => localRunNoticeLine(notice))).toEqual([
@@ -134,6 +135,10 @@ describe("what the run on the person's computer said about itself", () => {
       {
         id: "capability_unavailable:browser",
         message: "localRun.notices.browserUnavailable",
+      },
+      {
+        id: "capability_unavailable:skills",
+        message: "localRun.notices.skillsUnavailable",
       },
       null,
     ]);
