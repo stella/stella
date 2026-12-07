@@ -6,8 +6,7 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
-import type { EditSession } from "./use-edit-session";
+import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
@@ -47,19 +46,19 @@ const renderUnchangedDesktopSession = (
   releaseFailure: InstanceType<typeof APIError>,
 ) => {
   const onClose = mock(() => {});
-  const editSession = {
+  const editSession: UseDocxSessionFinishOptions["editSession"] = {
     cancel: async () => Result.err(releaseFailure),
     finalize: async () => true,
     isDirty: false,
     saveCheckpoint: async () => ({ type: "saved" }),
-  } as unknown as EditSession;
-  const collaboration = {
+  };
+  const collaboration: UseDocxSessionFinishOptions["collaboration"] = {
     cancelCollaboration: () => {},
     collaborationSession: null,
-    collaborationState: { status: "idle" },
+    collaborationState: { status: "unavailable", room: null, message: null },
     isCollaborativeEditing: false,
     publishCollaborationVersion: async () => true,
-  } as unknown as DocxBrowserCollaboration;
+  };
   const { result } = renderHook(
     () =>
       useDocxSessionFinish({

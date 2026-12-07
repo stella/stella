@@ -122,10 +122,20 @@ export const useDocxEditSession = ({
     onCancelled: onClose,
   });
 
-type UseDocxSessionFinishOptions = {
+export type UseDocxSessionFinishOptions = {
   clearQueuedChangeCheckpoint: () => void;
-  collaboration: DocxBrowserCollaboration;
-  editSession: EditSession;
+  collaboration: Pick<
+    DocxBrowserCollaboration,
+    | "cancelCollaboration"
+    | "collaborationSession"
+    | "collaborationState"
+    | "isCollaborativeEditing"
+    | "publishCollaborationVersion"
+  >;
+  editSession: Pick<
+    EditSession,
+    "cancel" | "finalize" | "isDirty" | "saveCheckpoint"
+  >;
   editorRef: RefObject<DocxEditorRef | null>;
   entityId: string;
   fieldId: string;
