@@ -953,7 +953,14 @@ describe("harness holder over its socket", () => {
       outcome: "completed",
     });
 
-    const userMessage = holder.received().find(({ type }) => type === "user");
+    // The member's own message carries the files they attached.
+    const userMessage = holder
+      .received()
+      .find(
+        (entry) =>
+          entry.type === "user" &&
+          JSON.stringify(Reflect.get(entry, "origin")) === '{"kind":"human"}',
+      );
     expect(userMessage).toMatchObject({
       message: {
         content: [

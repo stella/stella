@@ -1889,6 +1889,31 @@ const UserInputSchema = v.looseObject({
   client_composed: v.literal(true),
 });
 
+/**
+ * Who wrote a user message: a person, stamped `origin: { kind: "human" }`,
+ * or the host, stamped `isSynthetic`. The fake refuses a message that says
+ * neither or both, as the CLI's trust checks would misread it.
+ */
+const ProvenanceSchema = v.union([
+  v.looseObject({
+    origin: v.strictObject({ kind: v.literal("human") }),
+    isSynthetic: v.optional(v.literal(false)),
+    shouldQuery: v.optional(v.literal(true)),
+  }),
+  v.looseObject({
+    origin: v.optional(v.undefined()),
+    isSynthetic: v.literal(true),
+    shouldQuery: v.optional(v.boolean()),
+  }),
+]);
+
+/** Host text kept in the conversation without a model turn of its own. */
+const ContextInputSchema = v.looseObject({
+  isSynthetic: v.literal(true),
+  shouldQuery: v.literal(false),
+  uuid: v.string(),
+});
+
 /** Environment variables the adapter sets or must drop, as the CLI saw them. */
 const OBSERVED_ENV =
   /^(?:ANTHROPIC_|CLAUDE|AWS_BEARER_TOKEN_BEDROCK$|DISABLE_AUTOUPDATER$|ENABLE_CLAUDEAI_MCP_SERVERS$|FAKE_KEEP$|BUN_INSTALL_CACHE_DIR$|npm_config_cache$|PIP_CACHE_DIR$|UV_CACHE_DIR$|PLAYWRIGHT_BROWSERS_PATH$|XDG_CACHE_HOME$)/u;
@@ -1997,12 +2022,41 @@ export const run = async (
           return "requests";
         case "control_response":
           return "responses";
-        case "user":
-          if (!v.is(UserInputSchema, message)) {
+        case "user": {
+          if (
+            !v.is(UserInputSchema, message) ||
+            !v.is(ProvenanceSchema, message)
+          ) {
             log({ refusedInput: "user" });
             process.exit(96);
           }
-          return "users";
+          const context = v.safeParse(ContextInputSchema, message);
+          if (!context.success) {
+            return "users";
+          }
+          // As the CLI does: taken into the conversation and echoed, then
+          // ended with a result of its own, without a model request.
+          write({
+            type: "user",
+            message: message.message,
+            parent_tool_use_id: null,
+            session_id: "s",
+            uuid: context.output.uuid,
+            isReplay: true,
+            isSynthetic: true,
+          });
+          write({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: "",
+            num_turns: 0,
+            session_id: "s",
+            user_message_uuid: context.output.uuid,
+            user_message_uuids: [context.output.uuid],
+          });
+          return null;
+        }
         default:
           return null;
       }

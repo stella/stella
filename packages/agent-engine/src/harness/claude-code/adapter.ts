@@ -46,7 +46,12 @@ import { packageCacheEnvironment } from "../package-cache";
 import { sandboxReads } from "../sandbox-reads";
 import { redactingSkillPaths } from "../skill-redaction";
 import { toolPathEnvironment } from "../tool-path";
-import { buildTurnPrompt } from "../transcript-handoff";
+import {
+  buildTurnParts,
+  buildTurnPrompt,
+  handoffText,
+  type HarnessTurnParts,
+} from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
 import { ClaudeProcess } from "./background";
 import {
@@ -1007,7 +1012,7 @@ const openTurn = async (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
-  standalone: string,
+  standalone: HarnessTurnParts,
 ): Promise<Result<HarnessTurn, HarnessStartError>> => {
   const fresh = (): SessionTarget => ({
     type: "fresh",
@@ -1039,7 +1044,7 @@ const openTurn = async (
   }
   const { session, client, cli, browserServed } = opened.value;
   const prompt = sessionHoldsHistory(continuation)
-    ? buildTurnPrompt({ transcript: input.transcript, mode: "resumed" })
+    ? buildTurnParts({ transcript: input.transcript, mode: "resumed" })
     : Result.ok(standalone);
   if (Result.isError(prompt)) {
     session.abandon();
@@ -1064,7 +1069,12 @@ const openTurn = async (
   return Result.ok(processTurn(input, session.turn(), held));
 };
 
-/** Announce the turn's session and send its user message. */
+/**
+ * Announce the turn's session and send its user messages: what stella tells
+ * the agent (the chat's earlier messages, a note about the turn) as context
+ * of its own, then the member's request as they wrote it, with the files
+ * they attached.
+ */
 const sendTurn = ({
   session,
   client,
@@ -1078,7 +1088,7 @@ const sendTurn = ({
   client: ClaudeCliClient;
   input: HarnessTurnInput;
   sessionId: HarnessSessionId;
-  prompt: string;
+  prompt: HarnessTurnParts;
   continuation: HarnessContinuation;
   /** The browser server the turn asked for runs in the process. */
   browserServed: boolean;
@@ -1097,16 +1107,29 @@ const sendTurn = ({
   if (session.ended) {
     return;
   }
-  const told = browserUnavailable
-    ? `${BROWSER_UNAVAILABLE_NOTE}\n\n${prompt}`
-    : prompt;
+  const context = [
+    ...(browserUnavailable ? [BROWSER_UNAVAILABLE_NOTE] : []),
+    ...(prompt.history === null ? [] : [handoffText(prompt.history)]),
+  ];
+  if (context.length > 0) {
+    const uuid = crypto.randomUUID();
+    session.contextWritten(uuid);
+    client.sendUser({
+      content: context.join("\n\n"),
+      sessionId,
+      uuid,
+      author: "stella",
+      context: true,
+    });
+  }
   // By its uuid, the turn knows its prompt in work the CLI started itself.
   const uuid = crypto.randomUUID();
   session.promptWritten(uuid);
   client.sendUser({
-    content: userContent(input.inputFiles, told),
+    content: userContent(input.inputFiles, prompt.request),
     sessionId,
     uuid,
+    author: "member",
   });
 };
 
@@ -1296,7 +1319,7 @@ const continueTurn = async (
   }
   const session = turnSession(options, input, cli, live.sessionId);
   session.attach(client);
-  const prompt = buildTurnPrompt({
+  const prompt = buildTurnParts({
     transcript: input.transcript,
     mode: "resumed",
   });
@@ -1325,7 +1348,7 @@ const startTurn = async (
   if (input.continuation.type === "live") {
     return continueTurn(options, input, input.continuation.session);
   }
-  const standalone = buildTurnPrompt({
+  const standalone = buildTurnParts({
     transcript: input.transcript,
     mode: "standalone",
   });
@@ -1483,6 +1506,9 @@ const startCompletion = async (
     content: userContent(input.inputFiles, prompt.value),
     sessionId,
     uuid,
+    // The task and its material are stella's, never the member's own word.
+    author: "stella",
+    context: false,
   });
   const turn = session.turn();
   return Result.ok({

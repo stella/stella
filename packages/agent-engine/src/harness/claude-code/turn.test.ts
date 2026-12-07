@@ -130,10 +130,17 @@ const SUCCESS: CliMessage = {
 /** The uuid the turn's prompt went to the CLI with. */
 const PROMPT_UUID = "prompt-uuid";
 
-/** A turn of the adapter fed `messages`, then `last`: what it emits. */
+/** The uuid stella's context for the prompt went to the CLI with. */
+const CONTEXT_UUID = "context-uuid";
+
+/**
+ * A turn of the adapter fed `messages`, then `last`: what it emits. With
+ * `context`, the turn wrote stella's context ahead of its prompt.
+ */
 const eventsOf = async (
   messages: readonly CliMessage[],
   last: CliMessage = SUCCESS,
+  { context = false }: { context?: boolean } = {},
 ): Promise<HarnessEvent[]> => {
   const session = new ClaudeCodeTurnSession({
     gracePeriodMs: 10,
@@ -153,6 +160,9 @@ const eventsOf = async (
     continuation: { type: "fresh" },
     unavailable: [],
   });
+  if (context) {
+    session.contextWritten(CONTEXT_UUID);
+  }
   session.promptWritten(PROMPT_UUID);
   for (const message of messages) {
     session.handlers.message(message.type, message);
@@ -347,5 +357,64 @@ describe("how a Claude Code result ends the turn", () => {
       user_message_uuids: [PROMPT_UUID],
     });
     expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+});
+
+describe("stella's context ahead of a Claude Code turn's prompt", () => {
+  const ANSWER: CliMessage = {
+    type: "assistant",
+    message: {
+      id: "msg-answer",
+      content: [{ type: "text", text: "Both folders hold leases." }],
+    },
+    parent_tool_use_id: null,
+  };
+  const contextResult = (extra: Readonly<Record<string, unknown>>) => ({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "",
+    num_turns: 0,
+    ...extra,
+  });
+
+  test("the result the CLI ends the context with is not the turn's end, however it names it", async () => {
+    for (const named of [
+      { user_message_uuids: [CONTEXT_UUID], user_message_uuid: CONTEXT_UUID },
+      { user_message_uuid: CONTEXT_UUID },
+      // A CLI that names no message: no model request, and a success.
+      {},
+    ]) {
+      const events = await eventsOf(
+        [contextResult(named), ANSWER],
+        { ...SUCCESS, user_message_uuids: [PROMPT_UUID] },
+        { context: true },
+      );
+      expect(events.map(({ type }) => type)).toEqual([
+        "session.started",
+        "text.completed",
+        "turn.completed",
+      ]);
+    }
+  });
+
+  test("a result that answers the prompt ends the turn, context written or not", async () => {
+    // A CLI that takes the context and the prompt in one turn.
+    const merged = await eventsOf(
+      [],
+      { ...SUCCESS, user_message_uuids: [CONTEXT_UUID, PROMPT_UUID] },
+      { context: true },
+    );
+    expect(merged.at(-1)?.type).toBe("turn.completed");
+    // Without context, a result without uuids is the turn's, as before.
+    const plain = await eventsOf([], contextResult({}));
+    expect(plain.at(-1)?.type).toBe("turn.completed");
+    // A failure that names nothing is never taken for the context's end.
+    const failed = await eventsOf(
+      [],
+      contextResult({ subtype: "error_during_execution", is_error: true }),
+      { context: true },
+    );
+    expect(failed.at(-1)?.type).toBe("turn.failed");
   });
 });
