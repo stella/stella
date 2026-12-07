@@ -23,6 +23,16 @@ impl HttpProxy {
   }
 }
 
+/// How the system routes a destination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemRoute {
+  Direct,
+  Proxy(HttpProxy),
+  /// The system names an auto-config script that failed or ran out of time
+  /// and nothing else answers: the route is not known.
+  Undetermined,
+}
+
 /// The scheme of a destination, which picks the proxy where the system names
 /// one per scheme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,21 +58,23 @@ impl TargetScheme {
   }
 }
 
-/// The proxy the system routes `url` through, or `None` to connect directly.
-/// Resolution can block for as long as fetching and running an auto-config
+/// How the system routes `url`. Resolution can block for as long as fetching and running an auto-config
 /// script takes, bounded by a timeout; callers cache the answer per host and
 /// reach this machine directly without asking.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn system_proxy_for(url: &url::Url) -> Option<HttpProxy> {
-  TargetScheme::of(url.scheme())?;
+pub fn system_proxy_for(url: &url::Url) -> SystemRoute {
+  // Only HTTP and HTTPS destinations with a host are routed.
+  let (Some(_), Some(host)) = (TargetScheme::of(url.scheme()), url.host_str()) else {
+    return SystemRoute::Direct;
+  };
   #[cfg(target_os = "macos")]
   {
-    url.host_str()?;
+    let _ = host;
     crate::system_proxy_macos::proxy_for(url)
   }
   #[cfg(target_os = "windows")]
   {
-    crate::windows_system_proxy::proxy_for(url, url.host_str()?)
+    crate::windows_system_proxy::proxy_for(url, host)
   }
 }
 

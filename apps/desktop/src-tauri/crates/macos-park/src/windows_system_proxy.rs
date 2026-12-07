@@ -28,7 +28,9 @@ use windows_sys::{
   core::PWSTR,
 };
 
-use crate::system_proxy::{HttpProxy, TargetScheme, bypassed, proxy_from_list};
+use crate::system_proxy::{
+  HttpProxy, SystemRoute, TargetScheme, bypassed, proxy_from_list,
+};
 
 /// Each step of fetching an auto-config script (name lookup, connect, send,
 /// receive) gives up after this long.
@@ -53,24 +55,40 @@ struct UserSettings {
 enum AutoProxy {
   Direct,
   Proxies(String),
-  /// Nothing to run, or detection or the script failed.
+  /// Nothing to run, or detection found no script on the network.
   NoAnswer,
+  /// A script to run that could not be fetched or run.
+  Failed,
 }
 
-pub(crate) fn proxy_for(url: &url::Url, host: &str) -> Option<HttpProxy> {
-  let scheme = TargetScheme::of(url.scheme())?;
+/// A failed auto-config script falls back to the manual proxy, then the
+/// machine-wide one; with neither, the route is undetermined.
+pub(crate) fn proxy_for(url: &url::Url, host: &str) -> SystemRoute {
+  let route =
+    |proxy: Option<HttpProxy>| proxy.map_or(SystemRoute::Direct, SystemRoute::Proxy);
+  let Some(scheme) = TargetScheme::of(url.scheme()) else {
+    return SystemRoute::Direct;
+  };
+  let mut script_failed = false;
   if let Some(user) = user_settings() {
     match auto_proxy(url.as_str(), &user) {
-      AutoProxy::Direct => return None,
-      AutoProxy::Proxies(list) => return proxy_from_list(&list, scheme),
+      AutoProxy::Direct => return SystemRoute::Direct,
+      AutoProxy::Proxies(list) => return route(proxy_from_list(&list, scheme)),
       AutoProxy::NoAnswer => {}
+      AutoProxy::Failed => script_failed = true,
     }
     if let Some(proxy) = user.proxy.as_deref() {
-      return listed_proxy(proxy, user.bypass.as_deref(), host, scheme);
+      return route(listed_proxy(proxy, user.bypass.as_deref(), host, scheme));
     }
   }
-  let (proxy, bypass) = machine_settings()?;
-  listed_proxy(&proxy, bypass.as_deref(), host, scheme)
+  if let Some((proxy, bypass)) = machine_settings() {
+    return route(listed_proxy(&proxy, bypass.as_deref(), host, scheme));
+  }
+  if script_failed {
+    SystemRoute::Undetermined
+  } else {
+    SystemRoute::Direct
+  }
 }
 
 fn listed_proxy(
@@ -120,7 +138,7 @@ fn auto_proxy(url: &str, user: &UserSettings) -> AutoProxy {
     return AutoProxy::NoAnswer;
   }
   let Some(session) = Session::open() else {
-    return AutoProxy::NoAnswer;
+    return AutoProxy::Failed;
   };
   let url = wide(url);
   let script_url = user.script_url.as_deref().map(wide);
@@ -164,14 +182,16 @@ fn auto_proxy(url: &str, user: &UserSettings) -> AutoProxy {
     }
     // SAFETY: Reads this thread's last error, set by the failed call above.
     let error = unsafe { GetLastError() };
+    // Detection alone that finds no script is an answer: there is none.
     if error == ERROR_WINHTTP_AUTODETECTION_FAILED && script_url.is_none() {
       remember_auto_detect_failed();
+      return AutoProxy::NoAnswer;
     }
     if error != ERROR_WINHTTP_LOGIN_FAILURE {
       break;
     }
   }
-  AutoProxy::NoAnswer
+  AutoProxy::Failed
 }
 
 fn auto_detect_recently_failed() -> bool {

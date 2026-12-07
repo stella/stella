@@ -15,7 +15,7 @@ use objc2_core_foundation::{
   CFRunLoopSource, CFStreamClientContext, CFString, CFType, CFURL,
 };
 
-use crate::system_proxy::HttpProxy;
+use crate::system_proxy::{HttpProxy, SystemRoute};
 
 /// The longest an auto-config script may take to download and run before the
 /// URL connects directly.
@@ -109,51 +109,61 @@ enum Entry {
   Unusable,
 }
 
-pub(crate) fn proxy_for(url: &url::Url) -> Option<HttpProxy> {
-  let target = CFURL::from_string(None, &CFString::from_str(url.as_str()), None)?;
+pub(crate) fn proxy_for(url: &url::Url) -> SystemRoute {
+  let Some(target) = CFURL::from_string(None, &CFString::from_str(url.as_str()), None)
+  else {
+    return SystemRoute::Undetermined;
+  };
   // SAFETY: The call takes no arguments and returns a dictionary the caller
   // owns, or null.
-  let settings = unsafe { CFNetworkCopySystemProxySettings() }?;
+  let Some(settings) = (unsafe { CFNetworkCopySystemProxySettings() }) else {
+    return SystemRoute::Undetermined;
+  };
   // SAFETY: The settings follow the Create rule; this takes that reference.
   let settings = unsafe { CFRetained::from_raw(settings) };
   // SAFETY: Both arguments are live CoreFoundation objects; the returned
   // array follows the Create rule.
-  let proxies = unsafe { CFNetworkCopyProxiesForURL(&target, &settings) }?;
+  let Some(proxies) = (unsafe { CFNetworkCopyProxiesForURL(&target, &settings) })
+  else {
+    return SystemRoute::Undetermined;
+  };
   // SAFETY: The array follows the Create rule; this takes that reference.
   let proxies = unsafe { CFRetained::from_raw(proxies) };
   first_route(&proxies, &target, true)
 }
 
-/// The first route in a proxy list this client can take: `None` for a direct
-/// connection, which is also the answer when no entry is usable. An
-/// auto-config entry is run for `target` when `run_scripts` is set; a failed
-/// run moves on to the next entry.
-fn first_route(
-  proxies: &CFArray,
-  target: &CFURL,
-  run_scripts: bool,
-) -> Option<HttpProxy> {
+/// The first route in a proxy list this client can take; a direct connection
+/// when no entry is usable. An auto-config entry is run for `target` when
+/// `run_scripts` is set; a failed run moves on to the next entry, and when
+/// none answers after one failed, the route is undetermined.
+fn first_route(proxies: &CFArray, target: &CFURL, run_scripts: bool) -> SystemRoute {
   let names = names();
   // SAFETY: Every element of a CFArray is a CoreFoundation object.
   let proxies = unsafe { proxies.cast_unchecked::<CFType>() };
+  let mut script_failed = false;
   for index in 0..proxies.len() {
     let Some(entry) = proxies.get(index) else {
       continue;
     };
     let resolved = match entry_of(&entry, &names) {
-      Entry::Direct => return None,
-      Entry::Proxy(proxy) => return Some(proxy),
+      Entry::Direct => return SystemRoute::Direct,
+      Entry::Proxy(proxy) => return SystemRoute::Proxy(proxy),
       Entry::ScriptUrl(script_url) if run_scripts => {
         run_script_url(&script_url, target)
       }
       Entry::Script(script) if run_scripts => run_script(&script, target),
       Entry::ScriptUrl(_) | Entry::Script(_) | Entry::Unusable => continue,
     };
-    if let Some(resolved) = resolved {
-      return first_route(&resolved, target, false);
+    match resolved {
+      Some(resolved) => return first_route(&resolved, target, false),
+      None => script_failed = true,
     }
   }
-  None
+  if script_failed {
+    SystemRoute::Undetermined
+  } else {
+    SystemRoute::Direct
+  }
 }
 
 fn entry_of(entry: &CFType, names: &Names) -> Entry {

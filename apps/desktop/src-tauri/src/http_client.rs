@@ -185,12 +185,24 @@ fn environment_names_a_proxy(
     .any(|name| read(name).is_some_and(|value| !value.is_empty()))
 }
 
-type ProxyResolver = Box<dyn Fn(&reqwest::Url) -> Option<reqwest::Url> + Send + Sync>;
+/// What the system answered for a destination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Route {
+  /// Connect through this proxy, or directly when `None`.
+  Known(Option<reqwest::Url>),
+  /// The system could not say, such as when its auto-config script failed
+  /// or ran out of time.
+  Undetermined,
+}
+
+type ProxyResolver = Box<dyn Fn(&reqwest::Url) -> Route + Send + Sync>;
 
 /// The proxy each destination (scheme, host and port) is reached through,
 /// as `resolve` chooses it, kept for `ttl`. reqwest asks for every new
 /// connection; only the first ask per destination in a `ttl` resolves, and
-/// asks that arrive while it resolves wait for its answer.
+/// asks that arrive while it resolves wait for its answer. An undetermined
+/// answer connects directly the asks that waited for it and is never kept:
+/// the next ask looks again.
 struct ProxyRoutes {
   resolve: ProxyResolver,
   ttl: Duration,
@@ -198,7 +210,7 @@ struct ProxyRoutes {
 }
 
 /// One destination's route, locked while it is being chosen.
-type RouteSlot = Mutex<Option<(Instant, Option<reqwest::Url>)>>;
+type RouteSlot = Mutex<Option<(Instant, Route)>>;
 
 impl ProxyRoutes {
   fn new(resolve: ProxyResolver, ttl: Duration) -> Self {
@@ -219,6 +231,7 @@ impl ProxyRoutes {
     if is_loopback(destination) {
       return None;
     }
+    let asked_at = Instant::now();
     let key = destination.as_str();
     let slot = {
       let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
@@ -240,15 +253,44 @@ impl ProxyRoutes {
         slot
       }
     };
-    let mut route = slot.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((resolved_at, proxy)) = route.as_ref()
-      && resolved_at.elapsed() < self.ttl
+    // A kept route answers without waiting.
+    if let Ok(route) = slot.try_lock()
+      && let Some(proxy) = self.answer(route.as_ref(), asked_at)
     {
-      return proxy.clone();
+      return proxy;
     }
-    let proxy = blocking_on_runtime(|| (self.resolve)(destination));
-    *route = Some((Instant::now(), proxy.clone()));
-    proxy
+    // Waiting for another ask's lookup and running one both block, so both
+    // happen off the runtime's workers.
+    blocking_on_runtime(|| {
+      let mut route = slot.lock().unwrap_or_else(PoisonError::into_inner);
+      if let Some(proxy) = self.answer(route.as_ref(), asked_at) {
+        return proxy;
+      }
+      let resolved = (self.resolve)(destination);
+      *route = Some((Instant::now(), resolved.clone()));
+      drop(route);
+      match resolved {
+        Route::Known(proxy) => proxy,
+        Route::Undetermined => None,
+      }
+    })
+  }
+
+  /// What a recorded route answers an ask made at `asked_at`: a known route
+  /// until it expires; an undetermined one only to asks that were waiting
+  /// for that lookup.
+  fn answer(
+    &self,
+    route: Option<&(Instant, Route)>,
+    asked_at: Instant,
+  ) -> Option<Option<reqwest::Url>> {
+    match route? {
+      (resolved_at, Route::Known(proxy)) if resolved_at.elapsed() < self.ttl => {
+        Some(proxy.clone())
+      }
+      (resolved_at, Route::Undetermined) if *resolved_at >= asked_at => Some(None),
+      _ => None,
+    }
   }
 }
 
@@ -289,19 +331,29 @@ fn blocking_on_runtime<T>(work: impl FnOnce() -> T) -> T {
 /// settings, auto-config script and, on Windows, auto-detection and the
 /// machine-wide WinHTTP proxy.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn system_proxy_for(destination: &reqwest::Url) -> Option<reqwest::Url> {
-  let proxy = stella_desktop_macos::system_proxy_for(destination)?;
-  reqwest::Url::parse(&proxy.url())
-    .inspect_err(|error| {
-      tracing::warn!(%error, "the system proxy is not a URL; connecting directly");
-    })
-    .ok()
+fn system_proxy_for(destination: &reqwest::Url) -> Route {
+  match stella_desktop_macos::system_proxy_for(destination) {
+    stella_desktop_macos::SystemRoute::Direct => Route::Known(None),
+    stella_desktop_macos::SystemRoute::Proxy(proxy) => Route::Known(
+      reqwest::Url::parse(&proxy.url())
+        .inspect_err(|error| {
+          tracing::warn!(%error, "the system proxy is not a URL; connecting directly");
+        })
+        .ok(),
+    ),
+    stella_desktop_macos::SystemRoute::Undetermined => {
+      tracing::warn!(
+        "the system proxy auto-config gave no answer; connecting directly and asking again next time"
+      );
+      Route::Undetermined
+    }
+  }
 }
 
 /// Elsewhere the environment is the only proxy configuration reqwest reads.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn system_proxy_for(_destination: &reqwest::Url) -> Option<reqwest::Url> {
-  None
+fn system_proxy_for(_destination: &reqwest::Url) -> Route {
+  Route::Known(None)
 }
 
 // Building consumes the unsigned builder; callers cannot change method or URL
@@ -403,11 +455,86 @@ mod tests {
     lookups: &Arc<std::sync::atomic::AtomicUsize>,
     route: impl Fn(&reqwest::Url) -> Option<reqwest::Url> + Send + Sync + 'static,
   ) -> ProxyResolver {
+    counting_route_resolver(lookups, move |destination| {
+      Route::Known(route(destination))
+    })
+  }
+
+  fn counting_route_resolver(
+    lookups: &Arc<std::sync::atomic::AtomicUsize>,
+    route: impl Fn(&reqwest::Url) -> Route + Send + Sync + 'static,
+  ) -> ProxyResolver {
     let lookups = Arc::clone(lookups);
     Box::new(move |destination| {
       lookups.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
       route(destination)
     })
+  }
+
+  /// A resolver whose lookups answer `route` only once the returned sender
+  /// releases them, one release per lookup.
+  fn gated_resolver(
+    lookups: &Arc<std::sync::atomic::AtomicUsize>,
+    route: Route,
+  ) -> (ProxyResolver, std::sync::mpsc::Sender<()>) {
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let resolver = counting_route_resolver(lookups, move |_| {
+      released
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .recv()
+        .unwrap();
+      route.clone()
+    });
+    (resolver, release)
+  }
+
+  /// Starts `count` asks for `destination` and returns once every one has
+  /// taken hold of the destination's route, so all of them asked before
+  /// the first lookup can answer.
+  fn concurrent_asks(
+    routes: &Arc<ProxyRoutes>,
+    destination: &reqwest::Url,
+    count: usize,
+  ) -> Vec<std::thread::JoinHandle<Option<reqwest::Url>>> {
+    let asks = (0..count)
+      .map(|_| {
+        let routes = Arc::clone(routes);
+        let destination = destination.clone();
+        std::thread::spawn(move || routes.proxy_for(&destination))
+      })
+      .collect();
+    while routes
+      .routes
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .get(destination.as_str())
+      .map_or(0, Arc::strong_count)
+      < count + 1
+    {
+      std::thread::yield_now();
+    }
+    asks
+  }
+
+  #[test]
+  fn an_undetermined_route_connects_directly_and_is_asked_again() {
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (resolver, release) = gated_resolver(&lookups, Route::Undetermined);
+    let routes = Arc::new(ProxyRoutes::new(resolver, Duration::from_secs(60)));
+    let destination = reqwest::Url::parse("https://api.stll.app").unwrap();
+    // Asks waiting on one lookup share its answer.
+    let asks = concurrent_asks(&routes, &destination, 4);
+    release.send(()).unwrap();
+    for ask in asks {
+      assert_eq!(ask.join().unwrap(), None);
+    }
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // A later ask looks again instead of reusing it.
+    release.send(()).unwrap();
+    assert_eq!(routes.proxy_for(&destination), None);
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
   }
 
   #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -480,27 +607,18 @@ mod tests {
   #[test]
   fn asks_for_a_destination_being_chosen_wait_for_that_answer() {
     let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let routes = Arc::new(ProxyRoutes::new(
-      counting_resolver(&lookups, |_| {
-        std::thread::sleep(Duration::from_millis(50));
-        None
-      }),
-      Duration::from_secs(60),
-    ));
+    let (resolver, release) = gated_resolver(&lookups, Route::Known(None));
+    let routes = Arc::new(ProxyRoutes::new(resolver, Duration::from_secs(60)));
     let destination = reqwest::Url::parse("https://api.stll.app").unwrap();
-    let asks: Vec<_> = (0..8)
-      .map(|_| {
-        let routes = Arc::clone(&routes);
-        let destination = destination.clone();
-        std::thread::spawn(move || routes.proxy_for(&destination))
-      })
-      .collect();
+    let asks = concurrent_asks(&routes, &destination, 8);
+    release.send(()).unwrap();
     for ask in asks {
       assert_eq!(ask.join().unwrap(), None);
     }
     assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
     // Another destination is chosen on its own.
     let other = reqwest::Url::parse("https://other.stll.app").unwrap();
+    release.send(()).unwrap();
     assert_eq!(routes.proxy_for(&other), None);
     assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
   }
