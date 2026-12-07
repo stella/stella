@@ -1626,6 +1626,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/resolve-promoted-release.ts",
       "scripts/promoted-release-policy.ts",
       "scripts/offline-check-startup.ts",
+      "packages/scripts/src/offline-check-startup.ts",
       "apps/landing/src/data/changelog-release-dates.json",
       "apps/api/src/db/online-migration-entries/*.ts",
     ],
