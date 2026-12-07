@@ -4,6 +4,7 @@ import {
   fixtureHasExpectedError,
   newGuardRolloutErrors,
   NON_PLUGIN_MODULES,
+  productionEnabledRuleIds,
   redeclaredSharedHelpers,
   ruleNamesFromSource,
 } from "./check-oxlint-plugin-registry.ts";
@@ -83,6 +84,23 @@ test("a new rule must ship a registered repair or dated changed-lines scope", ()
 });
 
 describe("plugin rule census", () => {
+  test("a rule enabled only on its own fixture is not enabled in production", () => {
+    const rule = "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery";
+    const fixtureScope = {
+      files: [
+        ".oxlint-plugins/__fixtures__/no-ad-hoc-file-delivery.fixture.ts",
+      ],
+      rules: { [rule]: "error" },
+    };
+    expect(productionEnabledRuleIds([fixtureScope]).has(rule)).toBe(false);
+    expect(
+      productionEnabledRuleIds([
+        fixtureScope,
+        { files: ["apps/api/src/mcp/**/*.ts"], rules: { [rule]: "error" } },
+      ]).has(rule),
+    ).toBe(true);
+  });
+
   test("recognizes suppression-free expect-error markers for the named rule", () => {
     const source =
       "// expect-error: searchable-long-select/searchable-long-select\nconst x = 1;";

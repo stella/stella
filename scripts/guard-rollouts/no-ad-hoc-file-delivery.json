@@ -1,8 +1,7 @@
 {
   "id": "no-ad-hoc-file-delivery",
   "rules": ["no-ad-hoc-file-delivery/no-ad-hoc-file-delivery"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-09T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",
