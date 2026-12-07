@@ -83,7 +83,7 @@ windows = { version = "0.62", default-features = false, features = [
   "std",
 ] }
 windows-future = "0.3"
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Networking_WinHttp",
