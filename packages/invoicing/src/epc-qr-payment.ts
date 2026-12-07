@@ -169,8 +169,17 @@ const fitBytes = (text: string, maxBytes: number): string => {
 };
 
 /** `1.00` as `1`, `12.30` as `12.3`: the standard drops trailing zeros. */
-const trimFraction = (amount: string): string =>
-  amount.includes(".") ? amount.replace(/\.?0+$/u, "") : amount;
+const trimFraction = (amount: string): string => {
+  const point = amount.indexOf(".");
+  if (point === -1) {
+    return amount;
+  }
+  let end = amount.length;
+  while (end > point + 1 && amount[end - 1] === "0") {
+    end -= 1;
+  }
+  return amount.slice(0, end === point + 1 ? point : end);
+};
 
 /** One line of free text: line breaks fold to spaces, within the limit. */
 const fieldText = (value: string, maxLength: number): string =>
