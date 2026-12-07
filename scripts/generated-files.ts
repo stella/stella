@@ -238,6 +238,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/smoke-session/store.ts",
     "apps/api/src/lib/templates/lookup-formats/resolve-default.ts",
     "apps/api/src/lib/uploads/document-naming/*",
+    "apps/api/src/lib/workspaces/status-transition.ts",
     "apps/api/src/lib/workspaces/vocabulary/*",
     "apps/api/src/tests/env-write-guard.ts",
     "packages/agent-engine/src/*",
