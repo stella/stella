@@ -263,13 +263,13 @@ export const hydrateRegistryToolOutputRefs = ({
   refRegistry,
   toolName,
 }: HydrateRegistryToolOutputRefsProps): unknown => {
-  const paths = OUTPUT_REF_PATHS_BY_TOOL.get(toolName);
-  if (paths === undefined) {
-    return output;
-  }
-
   // A result stored before an id was renamed carries the earlier key.
   const current = withCurrentOutputNames(toolName, output);
+  const paths = OUTPUT_REF_PATHS_BY_TOOL.get(toolName);
+  if (paths === undefined) {
+    return current;
+  }
+
   let hydrated = current;
   for (const path of paths) {
     hydrated = transformAtPath({
