@@ -1339,7 +1339,7 @@ const EvidenceRows = ({
           {row.matter === null || row.matter.id === matterId ? null : (
             // Under the title, past the icon's width and gap.
             <TruncatedText
-              className="text-foreground-subtle -mt-0.5 ps-6"
+              className="text-muted-foreground -mt-0.5 ps-6"
               data-activity-evidence-matter=""
               render={<bdi />}
             >

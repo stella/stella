@@ -37,3 +37,26 @@ test("accepts opacity on unrelated color utilities", async () => {
     ),
   ).toEqual([]);
 });
+
+test("rejects the 50% subtle attenuation as a text colour, with any variant", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        "const getRecencyClass = (age: number) =>",
+        '  age < 7 ? "text-muted-foreground text-xs" : "text-foreground-subtle text-xs";',
+        'const hover = "hover:text-foreground-subtle";',
+        `const tinted = \`md:text-foreground-subtle/80 \${extra}\`;`,
+      ].join("\n"),
+    ),
+  ).toEqual([2, 3, 4]);
+});
+
+test("accepts the subtle attenuation as a fill and muted text", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      'const swatch = "bg-foreground-subtle";\nconst text = "text-muted-foreground text-xs";',
+    ),
+  ).toEqual([]);
+});

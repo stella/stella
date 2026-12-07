@@ -48,7 +48,7 @@ export const OnboardingSidebarFrame = ({
     </div>
     <div className="border-b px-4 py-2.5">
       {organization ?? (
-        <div className="text-foreground-subtle text-sm font-medium">
+        <div className="text-muted-foreground text-sm font-medium">
           {label("onboarding.orgNameLabel")}
         </div>
       )}

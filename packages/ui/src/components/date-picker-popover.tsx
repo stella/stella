@@ -1301,7 +1301,7 @@ const YearGrid = ({
                   cellClassName,
                   "hover:bg-muted cursor-pointer",
                   "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
-                  isOutside && !isSelected && "text-foreground-subtle",
+                  isOutside && !isSelected && "text-muted-foreground",
                   isNow && !isSelected && "ring-foreground font-medium ring-1",
                   isSelected &&
                     "bg-primary text-primary-foreground hover:bg-primary/90",

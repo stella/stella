@@ -90,3 +90,34 @@ export const contrastRatio = (a: string, b: string): number => {
   );
   return ((lighter ?? 0) + 0.05) / ((darker ?? 0) + 0.05);
 };
+
+// `#rgb` and `#rgba` written out as `#rrggbb` and `#rrggbbaa`.
+const expandHex = (color: string) =>
+  /^#[\da-f]{3,4}$/u.test(color)
+    ? `#${[...color.slice(1)].map((digit) => digit + digit).join("")}`
+    : color;
+
+/**
+ * `color` as it paints over the opaque `surface`: a translucent token
+ * (`#rrggbbaa`) blended in sRGB, as the browser composites it.
+ */
+export const compositeOver = (color: string, surface: string): string => {
+  const top = expandHex(color);
+  const bottom = expandHex(surface);
+  if (!/^#[\da-f]{6}(?:[\da-f]{2})?$/u.test(top)) {
+    return panic(`Expected a hex colour, got ${color}`);
+  }
+  if (!/^#[\da-f]{6}$/u.test(bottom)) {
+    return panic(`Expected an opaque surface, got ${surface}`);
+  }
+  const byte = (hex: string, index: number) =>
+    Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
+  const alpha = top.length === 9 ? byte(top, 3) / 255 : 1;
+  return `#${[0, 1, 2]
+    .map((index) =>
+      Math.round(byte(top, index) * alpha + byte(bottom, index) * (1 - alpha))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+};

@@ -177,7 +177,7 @@ export const InspectorTabHeader = ({
                 <>
                   <span
                     aria-hidden="true"
-                    className="text-foreground-subtle hidden text-xs md:inline"
+                    className="text-muted-foreground hidden text-xs md:inline"
                   >
                     ·
                   </span>

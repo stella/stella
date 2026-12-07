@@ -493,7 +493,8 @@
   --secondary: #e6e4d9;
   --secondary-foreground: #100f0f;
   --muted: #e6e4d9;
-  --muted-foreground: #6f6e69;
+  /* base-700: base-600 stood under 4.5:1 on the card (#f2f0e5). */
+  --muted-foreground: #575653;
   --accent: #e6e4d9;
   --accent-foreground: #100f0f;
   --destructive: #af3029;
@@ -579,6 +580,9 @@
   --secondary-foreground: #2e3440;
   --muted: #e5e9f0;
   --muted-foreground: #4c566a;
+  /* The 60% default stands under 4.5:1 on Nord's tinted surfaces; text
+     needs it (scripts/theme-text-contrast.test.ts). */
+  --foreground-muted: color-mix(in srgb, var(--foreground) 72%, transparent);
   --accent: #e5e9f0;
   --accent-foreground: #2e3440;
   --destructive: #bf616a;
@@ -619,7 +623,9 @@
   --secondary: #3b4252;
   --secondary-foreground: #d8dee9;
   --muted: #3b4252;
-  --muted-foreground: #6d7a8f;
+  /* Text on the card and popover surfaces (#3b4252) at 4.5:1. */
+  --muted-foreground: #a7b0c0;
+  --foreground-muted: color-mix(in srgb, var(--foreground) 72%, transparent);
   --accent: #3b4252;
   --accent-foreground: #d8dee9;
   --destructive: #bf616a;
