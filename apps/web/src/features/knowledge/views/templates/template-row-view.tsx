@@ -23,6 +23,7 @@ import { cn } from "@stll/ui/utils";
 
 import Tooltip from "@/components/tooltip";
 import { UserIdentityAvatar } from "@/components/user-avatar";
+import { LibraryUsageMark } from "@/features/knowledge/views/library-usage-mark";
 import { TEMPLATE_ROW_SPACING } from "@/features/knowledge/views/templates/template-list-shape";
 import type {
   KnowledgeTemplate,
@@ -274,25 +275,15 @@ type RowStatsProps = {
   lang: string;
 };
 
-// Always-visible secondary stats (comfortable density only): language chips
-// plus field/usage counts and the last-updated time. Usage and times the
-// source does not know are left out.
+// Always-visible secondary stats (comfortable density only): language chips,
+// the field count and last-updated time, then the use over the last 90 days.
+// Usage and times the source does not know are left out.
 const RowStats = ({ template, lang }: RowStatsProps) => {
   const t = useTranslations();
 
   const segments: string[] = [
     t("templates.fieldCount", { count: template.fieldCount }),
   ];
-  if (template.useCount !== undefined && template.useCount > 0) {
-    segments.push(t("templates.usedTimes", { count: template.useCount }));
-  }
-  if (template.lastUsedAt) {
-    segments.push(
-      t("templates.lastUsedAgo", {
-        time: formatRelativeTime(template.lastUsedAt),
-      }),
-    );
-  }
   if (template.updatedAt !== undefined) {
     segments.push(
       t("templates.updatedAgo", {
@@ -318,6 +309,9 @@ const RowStats = ({ template, lang }: RowStatsProps) => {
         </span>
       )}
       <TruncatedText>{segments.join(" · ")}</TruncatedText>
+      {template.usage !== undefined && (
+        <LibraryUsageMark usage={template.usage} />
+      )}
     </span>
   );
 };

@@ -63,11 +63,12 @@ import {
   LIBRARY_TOOLBAR_SLOT,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
+import { LibraryUsageMark } from "@/features/knowledge/views/library-usage-mark";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import {
-  LIBRARY_SORT_KEYS,
   LIBRARY_TABS,
+  librarySortKeysForTab,
 } from "@/lib/knowledge/intelligence-library.logic";
 import type {
   LibraryEntry,
@@ -238,6 +239,7 @@ const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
       <ListItemActions>
         <span className="text-muted-foreground flex items-center gap-3 text-xs tabular-nums">
           {entry.meta !== null && <EntryMeta meta={entry.meta} />}
+          {entry.usage !== null && <LibraryUsageMark usage={entry.usage} />}
           {entry.updatedAt !== null && (
             <Timestamp
               className="w-24 text-end max-sm:hidden"
@@ -540,7 +542,7 @@ export const IntelligenceLibraryView = ({
             <MenuPopup align="end">
               <MenuGroup>
                 <MenuGroupLabel>{t("common.sort")}</MenuGroupLabel>
-                {LIBRARY_SORT_KEYS.map((key) => (
+                {librarySortKeysForTab(tab).map((key) => (
                   <MenuItem key={key} onClick={() => onSortChange(key)}>
                     <span className="flex-1">
                       {t(LIBRARY_SORT_LABEL_KEYS[key])}

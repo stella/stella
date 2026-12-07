@@ -11,6 +11,7 @@ import type {
   LibraryKind,
   LibraryKindRead,
   LibraryTab,
+  LibraryUsage,
 } from "@/lib/knowledge/intelligence-library.logic";
 
 import type { LibraryKindStatus } from "./intelligence-library-view";
@@ -42,10 +43,17 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** Thirteen weekly counts, oldest first, summing to 54. */
+const BUSY_WEEKS = [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8] as const;
+const UNUSED_WEEKS = Array.from({ length: 13 }, () => 0);
+
 const entry = (
   kind: LibraryKind,
   index: number,
   title: string,
+  usage: LibraryUsage | null = kind === "clauses"
+    ? null
+    : { uses: 0, people: 0, weekly: UNUSED_WEEKS },
 ): LibraryEntry => ({
   kind,
   id: `${kind}-${String(index)}`,
@@ -53,13 +61,18 @@ const entry = (
   description: `${title}, as the organization keeps it`,
   detail: null,
   updatedAt: `2026-11-${String(10 + index)}T09:00:00.000Z`,
+  usage,
   meta: null,
 });
 
 const ENTRIES = {
   skills: [entry("skills", 1, "Summarize a lease")],
   templates: [
-    entry("templates", 1, "Engagement letter"),
+    entry("templates", 1, "Engagement letter", {
+      uses: 54,
+      people: 8,
+      weekly: BUSY_WEEKS,
+    }),
     entry("templates", 2, "Non-disclosure agreement"),
   ],
   styles: [entry("styles", 1, "Firm letterhead")],
@@ -469,5 +482,71 @@ describe("the library's reads", () => {
     ).not.toBeNull();
     expect(clauses?.querySelector("a")).toBeNull();
     expect(clauses?.querySelector('[data-slot="list-group-count"]')).toBeNull();
+  });
+});
+
+/** What each row of a kind's group draws at its end: the use mark's
+ *  sparkline name and count, where it has one. */
+const usageMarks = (root: ParentNode, kind: LibraryKind) =>
+  [
+    ...root.querySelectorAll(`[data-kind="${kind}"] [data-slot="list-item"]`),
+  ].map((row) => {
+    const mark = row.querySelector('[data-slot="library-usage"]');
+    if (mark === null) {
+      return null;
+    }
+    return {
+      name: mark
+        .querySelector('[data-slot="sparkline"]')
+        ?.getAttribute("aria-label"),
+      count: mark.querySelector('[aria-hidden="true"]')?.textContent,
+      flat: mark.querySelector('[data-slot="sparkline"][data-flat]') !== null,
+    };
+  });
+
+/** The kinds whose rows end with a use mark. */
+const kindsWithUsage = (root: ParentNode) =>
+  [...root.querySelectorAll('[data-slot="list-group"]')]
+    .filter(
+      (group) => group.querySelector('[data-slot="library-usage"]') !== null,
+    )
+    .map((group) =>
+      group instanceof HTMLElement ? group.dataset["kind"] : undefined,
+    );
+
+describe("a row's use over the last 90 days", () => {
+  test("draws the weekly line and the count, named by the tooltip's sentence", async () => {
+    const root = await loadedPage("all");
+    expect(usageMarks(root, "templates")).toEqual([
+      {
+        name: "54 uses by 8 people in the last 90 days",
+        count: "54",
+        flat: false,
+      },
+      { name: "Not used in the last 90 days", count: "0", flat: true },
+    ]);
+  });
+
+  test("a clause row has none, as clause uses are not counted", async () => {
+    const root = await loadedPage("all");
+    expect(usageMarks(root, "clauses")).toEqual([null]);
+  });
+
+  test("the loading rows hold its place in the same kinds' rows", async () => {
+    const loaded = kindsWithUsage(await loadedPage("all"));
+    await act(async () => cleanup());
+    const loading = kindsWithUsage(await loadingView("all"));
+    expect(loaded).toEqual(SHOWN.filter((kind) => kind !== "clauses"));
+    expect(loading).toEqual(loaded);
+  });
+
+  test("the line mirrors with a right-to-left layout", async () => {
+    const root = await loadedPage("all");
+    const line = root.querySelector(
+      '[data-kind="templates"] [data-slot="sparkline"]',
+    );
+    expect(line?.getAttribute("class")?.split(/\s+/u)).toContain(
+      "rtl:-scale-x-100",
+    );
   });
 });

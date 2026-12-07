@@ -44,8 +44,11 @@ const CONTENT_ONLY: KnowledgeTemplate = {
 const LIBRARY_TEMPLATE: KnowledgeTemplate = {
   ...CONTENT_ONLY,
   updatedAt: "2026-02-01T00:00:00.000Z",
-  lastUsedAt: "2026-02-02T00:00:00.000Z",
-  useCount: 3,
+  usage: {
+    uses: 3,
+    people: 2,
+    weekly: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2],
+  },
   authorName: "A Person",
   authorImage: null,
 };
@@ -54,8 +57,8 @@ describe("template row", () => {
   test("shows usage, times and the author a library records", () => {
     const html = render(LIBRARY_TEMPLATE);
     expect(html).toContain("7 fields");
-    expect(html).toContain("Used 3 times");
-    expect(html).toContain("Last used");
+    expect(html).toContain("3 uses by 2 people in the last 90 days");
+    expect(html).toContain('data-slot="sparkline"');
     expect(html).toContain("Updated");
     expect(html).toContain(AUTHOR_AVATAR);
   });
@@ -66,8 +69,8 @@ describe("template row", () => {
     const html = render(CONTENT_ONLY);
     expect(html).toContain("7 fields");
     expect(html).toContain("Before sharing confidential information");
-    expect(html).not.toContain("Used");
-    expect(html).not.toContain("Last used");
+    expect(html).not.toContain("in the last 90 days");
+    expect(html).not.toContain('data-slot="sparkline"');
     expect(html).not.toContain("Updated");
     expect(html).not.toContain(AUTHOR_AVATAR);
   });

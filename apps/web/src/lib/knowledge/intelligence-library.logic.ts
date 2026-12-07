@@ -62,24 +62,74 @@ export type LibrarySortKey = (typeof LIBRARY_SORT_KEYS)[number];
 
 export type LibrarySort = { key: LibrarySortKey; desc: boolean };
 
-/** Each order's natural direction: newest change first, names A to Z. */
+/** Each order's natural direction: most used first, newest change first,
+ *  names A to Z. */
 export const LIBRARY_SORT_DEFAULT_DESC = {
+  used: true,
   updated: true,
   name: false,
 } as const satisfies Record<LibrarySortKey, boolean>;
 
+/** The library's order when the address names none. */
 export const DEFAULT_LIBRARY_SORT: LibrarySort = {
+  key: "used",
+  desc: LIBRARY_SORT_DEFAULT_DESC.used,
+};
+
+/** The order a kind falls back to where its uses are not counted. */
+const UNCOUNTED_KIND_SORT: LibrarySort = {
   key: "updated",
   desc: LIBRARY_SORT_DEFAULT_DESC.updated,
 };
 
-/** The sort an address names, its direction defaulting to the natural one. */
+/** The kinds whose uses are counted; a clause has no use to count. */
+export const LIBRARY_USAGE_COUNTED = {
+  skills: true,
+  templates: true,
+  styles: true,
+  clauses: false,
+  playbooks: true,
+} as const satisfies Record<LibraryKind, boolean>;
+
+/** The order a kind's group draws under the library's order: a kind whose
+ *  uses are not counted orders `used` by last change instead. */
+export const librarySortForKind = (
+  sort: LibrarySort,
+  kind: LibraryKind,
+): LibrarySort =>
+  sort.key === "used" && !LIBRARY_USAGE_COUNTED[kind]
+    ? UNCOUNTED_KIND_SORT
+    : sort;
+
+/** The orders a tab offers: a kind's own tab offers no order its items
+ *  cannot be told apart by. */
+export const librarySortKeysForTab = (
+  tab: LibraryTab,
+): readonly LibrarySortKey[] =>
+  tab === "all" || LIBRARY_USAGE_COUNTED[tab]
+    ? LIBRARY_SORT_KEYS
+    : LIBRARY_SORT_KEYS.filter((key) => key !== "used");
+
+/** The sort an address names on a tab, its direction defaulting to the
+ *  natural one; an order the tab does not offer falls back to last change. */
 export const librarySortFromSearch = (search: {
+  type?: LibraryKind | undefined;
   by?: LibrarySortKey | undefined;
   desc?: boolean | undefined;
 }): LibrarySort => {
   const key = search.by ?? DEFAULT_LIBRARY_SORT.key;
-  return { key, desc: search.desc ?? LIBRARY_SORT_DEFAULT_DESC[key] };
+  const sort = { key, desc: search.desc ?? LIBRARY_SORT_DEFAULT_DESC[key] };
+  return search.type === undefined
+    ? sort
+    : librarySortForKind(sort, search.type);
+};
+
+/** An item's use over the last 90 days: how often, by how many people, and
+ *  per week, oldest week first. */
+export type LibraryUsage = {
+  uses: number;
+  people: number;
+  weekly: readonly number[];
 };
 
 /** A row's quiet trailing fact, where the item's data carries one. */
@@ -98,6 +148,9 @@ export type LibraryEntry = {
   detail: string | null;
   /** ISO timestamp of the last change; `null` for a built-in item. */
   updatedAt: string | null;
+  /** Its use over the last 90 days; `null` for a kind whose uses are not
+   *  counted (a clause). */
+  usage: LibraryUsage | null;
   meta: LibraryEntryMeta | null;
   /** A built-in item every organization has (the stella style), which
    *  leads its group in every order. */

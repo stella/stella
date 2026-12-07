@@ -868,11 +868,13 @@
           "loadFailed": "Vzory se nenačetly."
         }
       },
+      "mostUsed": "Nejpoužívanější",
       "new": "Vytvořit",
       "newLabel": "Vytvořit položku",
       "noMatches": "V knihovně nic neodpovídá „{query}“",
       "searchPlaceholder": "Hledat v knihovně",
-      "templateDetail": "{fields, plural, one {# pole} few {# pole} many {# pole} other {# polí}} · {uses, plural, =0 {zatím nepoužit} one {použit jednou} few {použit #krát} many {použit #krát} other {použit #krát}}",
+      "usage": "{uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}} od {people, plural, one {# osoby} few {# osob} many {# osoby} other {# osob}} za posledních 90 dní",
+      "usageNone": "Za posledních 90 dní nepoužito",
       "viewAll": "Zobrazit vše ({count})"
     },
     "mcp": {
