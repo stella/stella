@@ -1408,7 +1408,7 @@ describe("MCP adversarial runtime isolation", () => {
             source: {
               type: "temporary",
               uploadId,
-              workspaceId: matterA_accessible,
+              workspaceId: owner === ownerB ? fx.matterB : matterA_accessible,
             },
           },
         }).downloadUrl;
@@ -1472,6 +1472,7 @@ describe("MCP adversarial runtime isolation", () => {
           }),
           "a rename beside the version",
         );
+        const archivedVersions = await versionsOf(docA_arch);
         expectDenied(
           await callTool(ownerA, "save_document", {
             download_url: await deliver(ownerA, "Archived draft"),
@@ -1480,6 +1481,7 @@ describe("MCP adversarial runtime isolation", () => {
           "document in an archived matter",
         );
         expect(await versionsOf(documentId)).toHaveLength(2);
+        expect(await versionsOf(docA_arch)).toEqual(archivedVersions);
       } finally {
         store.stop();
         for (const uploadId of uploadIds) {
