@@ -528,7 +528,10 @@ describe("Dependabot dependency groups", () => {
         files
           .filter((file) => {
             const name = file.split("/").at(-1) ?? "";
-            return /dockerfile/iu.test(name) && !name.endsWith(".dockerignore");
+            return (
+              /^Dockerfile(\.[^.]+)?$|\.Dockerfile$/u.test(name) &&
+              !name.endsWith(".dockerignore")
+            );
           })
           .map((file) => `/${file.split("/").slice(0, -1).join("/")}`),
       ),
