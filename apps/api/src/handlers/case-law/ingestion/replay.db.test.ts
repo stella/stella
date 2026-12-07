@@ -1694,7 +1694,7 @@ describe("replay of a source", () => {
             // character.
             metadata: {
               ...reparsedMetadata(stored.metadata),
-              ...(isRefused ? { note: "&#​1;" } : {}),
+              ...(isRefused ? { note: "&#\u200B1;" } : {}),
             },
             textFields: absentDecisionTextFields(
               TEXT_ABSENCE_REASON.NOT_PUBLISHED,
