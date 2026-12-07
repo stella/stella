@@ -123,12 +123,18 @@ test("shards with no stamp are refused, not assumed fresh", async () => {
 });
 
 // One export command runs from the script path to the end of its argument
-// list or shell command; `--out` sends its shards elsewhere.
-const shardExports = (source: string) =>
+// list (TypeScript) or shell command (a line, joining `\` continuations);
+// `--out` sends its shards elsewhere.
+const COMMAND_END = {
+  typescript: /\]|&&|;|\n\s*\n/u,
+  shell: /\]|&&|;|\n/u,
+} as const;
+const shardExports = (source: string, syntax: keyof typeof COMMAND_END) =>
   source
+    .replaceAll(/\\\r?\n/gu, " ")
     .split("export-capability-catalog.ts")
     .slice(1)
-    .map((rest) => rest.split(/\]|&&|;|\n\s*\n/u).at(0) ?? "")
+    .map((rest) => rest.split(COMMAND_END[syntax]).at(0) ?? "")
     .some(
       (command) =>
         command.includes("--catalog-only") && !command.includes("--out"),
@@ -138,21 +144,37 @@ test("an export command is told apart from one writing elsewhere", () => {
   expect(
     shardExports(
       "bun apps/api/scripts/export-capability-catalog.ts --catalog-only && bun x",
+      "shell",
     ),
   ).toBe(true);
   expect(
     shardExports(
       '["bun", "apps/api/scripts/export-capability-catalog.ts", "--catalog-only"],',
+      "typescript",
     ),
   ).toBe(true);
   expect(
     shardExports(
       '[\n "apps/api/scripts/export-capability-catalog.ts",\n "--catalog-only",\n "--out",\n output,\n],\n["bun", "apps/api/scripts/export-capability-catalog.ts", "--catalog-only"]',
+      "typescript",
     ),
   ).toBe(true);
   expect(
     shardExports(
       '[\n "apps/api/scripts/export-capability-catalog.ts",\n "--catalog-only",\n "--out",\n output,\n]',
+      "typescript",
+    ),
+  ).toBe(false);
+  expect(
+    shardExports(
+      "bun apps/api/scripts/export-capability-catalog.ts --catalog-only\nbun x --out y",
+      "shell",
+    ),
+  ).toBe(true);
+  expect(
+    shardExports(
+      "bun apps/api/scripts/export-capability-catalog.ts --catalog-only \\\n  --out y",
+      "shell",
     ),
   ).toBe(false);
 });
@@ -173,7 +195,10 @@ test("every export into the repository's shard directory stamps", () => {
         file !== "apps/api/scripts/export-capability-catalog.ts",
     )
     .filter((file) =>
-      shardExports(readFileSync(path.join(repoRoot, file), "utf-8")),
+      shardExports(
+        readFileSync(path.join(repoRoot, file), "utf-8"),
+        file.endsWith(".ts") ? "typescript" : "shell",
+      ),
     );
   expect(exporters.length).toBeGreaterThan(0);
   const unstamped = exporters.filter(
