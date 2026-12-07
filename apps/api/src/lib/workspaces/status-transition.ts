@@ -110,9 +110,14 @@ export const lockMatterForArchive = async ({
     aggregate: "workspace",
     id: { id: workspaceId, organizationId },
     mode: "update",
+    // The aggregate lock requires its physical and tenant columns projected.
     select: (lockTx) =>
       lockTx
-        .select({ id: workspaces.id, status: workspaces.status })
+        .select({
+          id: workspaces.id,
+          organizationId: workspaces.organizationId,
+          status: workspaces.status,
+        })
         .from(workspaces),
   });
   const matter = acquisition.rows.at(0);
