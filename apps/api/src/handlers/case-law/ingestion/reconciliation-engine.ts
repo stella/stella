@@ -158,6 +158,7 @@ import {
   SLICE_LISTING_PROOF,
   type SliceListingCheckpoint,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
+import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
   setSourceReportedTotal,
   sourceTotalOriginOf,
@@ -385,8 +386,8 @@ export type ReconciliationUnitOutcome =
           };
     }
   /**
-   * The source states something no unit can act on — today, a sweep floor
-   * that is no slice of this source. Nothing was walked, and nothing will be
+   * The source states something no unit can act on: a sweep floor that is no
+   * slice of this source, or a row without the controls its adapter declares. Nothing was walked, and nothing will be
    * until an operator changes the row: obeying the value would sweep a range
    * nobody chose, and ignoring it would sweep the range the source excluded
    * while every turn still reported success.
@@ -1471,7 +1472,9 @@ const selectSourceReconciliationState = async (
       async (tx) =>
         await tx
           .select({
+            adapterKey: caseLawSources.adapterKey,
             config: caseLawSources.config,
+            descriptor: caseLawSources.descriptor,
             crawlHeld: sql<boolean>`coalesce(
               ${caseLawSources.ingestionLeaseToken} IS NOT NULL
               AND ${caseLawSources.ingestionLeaseExpiresAt} > now()
@@ -1485,6 +1488,37 @@ const selectSourceReconciliationState = async (
           .limit(1),
     )
   ).at(0);
+
+/**
+ * Whether the turn's source row lacks the controls the adapter declares. The
+ * lease binds the proceeding check from the row's own adapter key, so an
+ * absent row or one of another key carries none of them.
+ */
+const reconciliationControlsRefused = ({
+  adapterKey,
+  sourceId,
+  state,
+}: {
+  adapterKey: string;
+  sourceId: SafeId<"caseLawSource">;
+  state: Awaited<ReturnType<typeof selectSourceReconciliationState>>;
+}): boolean => {
+  const row = state?.adapterKey === adapterKey ? state : undefined;
+  const refusal = sourceControlRefusal({
+    adapterKey,
+    descriptor: row?.descriptor ?? null,
+    config: row?.config ?? null,
+    checkPublisherProceedings: "bound-by-entry",
+  });
+  if (refusal !== null) {
+    logger.error("case_law.reconciliation.source_controls_refused", {
+      adapterKey,
+      sourceId,
+      refusal,
+    });
+  }
+  return refusal !== null;
+};
 
 /** Whether any parked item for this source has come due. */
 const hasDueParkedItems = async (
@@ -4957,6 +4991,9 @@ const planAndRunReconciliationUnit = async ({
     return { type: "crawl-held" };
   }
   const config = state?.config;
+  if (reconciliationControlsRefused({ adapterKey, sourceId, state })) {
+    return { type: "misconfigured" };
+  }
   turn.progress();
 
   // Everything below reads the floored walk, so the configured floor is
