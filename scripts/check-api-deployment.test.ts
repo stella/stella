@@ -1582,6 +1582,18 @@ describe("desktop release workflows", () => {
       });
     }
 
+    test("a re-run attempt's repeated manifest resolves to its tag", () => {
+      const result = resolve({
+        upstreamRunId: "7",
+        artifacts: [
+          ...releaseRunArtifacts("v1.2.3-rc.2"),
+          "release-manifest-v1.2.3-rc.2",
+        ],
+      });
+      expect(result.exit).toBe(0);
+      expect(result.stdout).toBe("v1.2.3-rc.2\n");
+    });
+
     test("refuses a run without exactly one release manifest", () => {
       for (const [artifacts, manifests] of [
         [["release-notes"], 0],

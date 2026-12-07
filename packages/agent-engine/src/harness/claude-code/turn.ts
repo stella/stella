@@ -262,6 +262,11 @@ const toolUseIdsOf = (
       : [],
   );
 
+/** The messages written to the CLI that `result` answered, by uuid. */
+const answeredBy = (result: ClaudeResultMessage): readonly string[] =>
+  result.user_message_uuids ??
+  (result.user_message_uuid === undefined ? [] : [result.user_message_uuid]);
+
 /**
  * Whether the CLI started the work `result` ends on its own, a background
  * task's notification among others, with none of the turn's `written`
@@ -275,10 +280,22 @@ const isAutonomousResult = (
   if (kind === undefined || !CLAUDE_AUTONOMOUS_ORIGINS.has(kind)) {
     return false;
   }
-  const answered =
-    result.user_message_uuids ??
-    (result.user_message_uuid === undefined ? [] : [result.user_message_uuid]);
-  return !answered.some((uuid) => written.has(uuid));
+  return !answeredBy(result).some((uuid) => written.has(uuid));
+};
+
+/**
+ * Whether `result` ends the context the turn wrote as `context`, which the
+ * CLI keeps in the conversation without a model turn: it names that message
+ * alone, or, from a CLI that names none, made no model request and
+ * succeeded. The member's request after it is the turn.
+ */
+const endsContext = (result: ClaudeResultMessage, context: string): boolean => {
+  const answered = answeredBy(result);
+  return answered.length > 0
+    ? answered.every((uuid) => uuid === context)
+    : result.num_turns === 0 &&
+        result.subtype === "success" &&
+        !result.is_error;
 };
 
 /** Anthropic reports cache reads and writes apart from `input_tokens`. */
@@ -472,6 +489,11 @@ export class ClaudeCodeTurnSession {
   /** Every message the turn wrote to the CLI, its prompt and steers, by uuid. */
   private readonly written = new Set<string>();
   /**
+   * The context stella wrote ahead of the prompt, by uuid, until the result
+   * the CLI ends it with arrives; that result is not the turn's.
+   */
+  private context: string | null = null;
+  /**
    * The calls of each assistant message by its transcript entry, for the
    * CLI to take back by that entry.
    */
@@ -600,6 +622,14 @@ export class ClaudeCodeTurnSession {
   }
 
   /**
+   * Context for the prompt went to the CLI as the message `uuid`, ahead of
+   * the prompt, to be kept without a model turn of its own.
+   */
+  contextWritten(uuid: string) {
+    this.context = uuid;
+  }
+
+  /**
    * The session is open: announce it, and what the turn was offered and
    * goes without, then release held messages.
    */
@@ -683,6 +713,7 @@ export class ClaudeCodeTurnSession {
       sessionId: this.sessionId,
       uuid,
       priority: CLAUDE_STEER_PRIORITY,
+      author: "member",
     });
   }
 
@@ -1325,6 +1356,12 @@ export class ClaudeCodeTurnSession {
     // A cycle the CLI ran on its own between the turn's steps, such as the
     // answer to a background task's notification: the turn goes on.
     if (isAutonomousResult(parsed, this.written)) {
+      return;
+    }
+    // The context the turn wrote ahead of its prompt, kept without a model
+    // turn: the prompt's own result ends the turn.
+    if (this.context !== null && endsContext(parsed, this.context)) {
+      this.context = null;
       return;
     }
     this.stopHolding();

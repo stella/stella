@@ -36,6 +36,7 @@ import type { AcpAgentDefinition } from "./definition";
 import {
   ACP_CLIENT_INFO,
   ACP_CLIENT_SESSION_CAPABILITIES,
+  ACP_CLIENT_SUBAGENT_CAPABILITIES,
   ACP_ERROR,
   ACP_PROTOCOL_VERSION,
   type AcpConfigOption,
@@ -246,6 +247,7 @@ const connect = async ({
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
       session: ACP_CLIENT_SESSION_CAPABILITIES,
+      subagents: ACP_CLIENT_SUBAGENT_CAPABILITIES,
     },
     clientInfo: { ...ACP_CLIENT_INFO, version: options.clientVersion },
   });
