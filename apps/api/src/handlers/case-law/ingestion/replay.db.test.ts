@@ -1488,8 +1488,8 @@ describe("replay of a source", () => {
         sourceHash: `stored-hash-${row.sub}`,
       });
     }
-    const [, refused, last] = rows;
-    if (refused === undefined || last === undefined) {
+    const [first, refused, last] = rows;
+    if (first === undefined || refused === undefined || last === undefined) {
       throw new TypeError("Expected three fixture rows");
     }
     const walkThrowing = async (reason: PlainTextError["reason"]) =>
@@ -1553,6 +1553,98 @@ describe("replay of a source", () => {
     }
     expect(unruled.report.haltReason).toContain(refused.caseNumber);
     expect(unruled.report.visited).toBe(1);
+    expect(unruled.report.resumeAfter).toBe(first.id);
+    expect(unruled.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
+  });
+
+  test("a quarantined text is recorded, or stops the walk, before the identity check", async () => {
+    const sourceId = await createSource();
+    // Keyed by docket, with no publisher document the adapter could vouch
+    // a stored spelling for: the placeholder docket would fail the identity.
+    const rows = [91, 92, 93].map((n) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sub: n,
+      caseNumber: `C-${n}/26`,
+    }));
+    for (const row of rows) {
+      await insertDecision({
+        sourceId,
+        ...row,
+        storedRaw: true,
+        sourceHash: `stored-hash-${row.sub}`,
+      });
+    }
+    const [first, refused, last] = rows;
+    if (first === undefined || refused === undefined || last === undefined) {
+      throw new TypeError("Expected three fixture rows");
+    }
+    const walk = async (ruled: boolean) =>
+      await replayCaseLawSource({
+        fieldPreview: false,
+        adapter: stubAdapter({
+          reparse: (stored) => {
+            const isRefused = stored.caseNumber === refused.caseNumber;
+            const result = plainTextIngestionResult({
+              caseNumber: stored.caseNumber,
+              court: stored.court,
+              country: "EU",
+              language: stored.language,
+              // A non-finite number is no JSON value: refused, under no
+              // shared text rule.
+              metadata: {
+                ...reparsedMetadata(stored.metadata),
+                ...(isRefused && !ruled
+                  ? { score: Number.POSITIVE_INFINITY }
+                  : {}),
+              },
+              textFields: absentDecisionTextFields(
+                TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+              ),
+              rawHash: `new-${stored.caseNumber}`,
+              documentAst: EMPTY_AST,
+              fulltext: isRefused && ruled ? "Rozhodnut\u0001 \u0002" : "",
+            });
+            if (isRefused) {
+              expect(result.plainTextOutcome).toMatchObject({
+                type: "item_build_failed",
+                error: {
+                  reason: ruled ? "control-character" : "unsupported-metadata",
+                },
+              });
+            }
+            return { type: "parsed", result };
+          },
+        }),
+        scopedDb,
+        sourceId,
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        readStoredRaw: storedRawReader([]),
+        sourceLease: null,
+        bound: { type: "all" },
+        pageSize: 10,
+      });
+
+    const ruled = await walk(true);
+    if (ruled.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(ruled.report.haltReason).toBeNull();
+    expect(ruled.report.resumeAfter).toBe(last.id);
+    expect(ruled.report.problems).toEqual([
+      expect.objectContaining({
+        id: refused.id,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: "no-document",
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+      }),
+    ]);
+
+    const unruled = await walk(false);
+    if (unruled.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(unruled.report.haltReason).toContain(refused.caseNumber);
+    expect(unruled.report.resumeAfter).toBe(first.id);
     expect(unruled.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
   });
 

@@ -187,7 +187,9 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
  * stands however wrong a later parser says it was. Under
  * `REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT` such a row has its document
  * taken back instead — the row, its metadata and its stored payload are
- * kept, so a parser fix can still replay it into a document later.
+ * kept, so a parser fix can still replay it into a document later. A row a
+ * shared text rule refused keeps its document under either policy: the
+ * refusal says nothing about whether the source holds one.
  */
 
 import {
@@ -1487,6 +1489,7 @@ const rowHoldsDocument = async ({
 /**
  * Take back the document of a row whose payload re-parses to none.
  *
+ * Never reached for a refusal under a shared text rule ({@link refusedTextRow}).
  * A rejection is reported and nothing else, unless this run opted into
  * withdrawing and the adapter's reason is that the payload holds no
  * document at all: every other rejection says the replay could not read
@@ -2385,6 +2388,17 @@ const refusedTextRow = (
   detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
 });
 
+/** A plain-text refusal recorded as the row's, or the error that stops the run. */
+const plainTextRefusalResult = (
+  row: ReplayDecisionRow,
+  error: PlainTextError,
+): Result<ReplayRowReport, PlainTextError> => {
+  const refusal = textRuleRefusal(error);
+  return refusal === null
+    ? Result.err(error)
+    : Result.ok(refusedTextRow(row, refusal));
+};
+
 /**
  * Apply one re-parsed result, or say what applying it would do.
  *
@@ -2455,15 +2469,13 @@ const replayRow = async ({
     );
   }
 
-  // A text layer a shared text rule refused: the adapter kept the record as
-  // a quarantined observation under a placeholder docket. Asked before the
-  // identity, which that placeholder would fail.
+  // Text the text rules refused: the adapter kept the record as a
+  // quarantined observation under a placeholder docket. Asked before the
+  // identity, which that placeholder would fail, so every adapter's
+  // refusal is recorded, or stops the run, the same way.
   const { plainTextOutcome } = reparsed.result;
   if (plainTextOutcome.type === "item_build_failed") {
-    const refusal = textRuleRefusal(plainTextOutcome.error);
-    if (refusal !== null) {
-      return Result.ok(refusedTextRow(row, refusal));
-    }
+    return plainTextRefusalResult(row, plainTextOutcome.error);
   }
 
   // A legacy spelling the adapter vouched for stands in for the regenerated
@@ -2505,7 +2517,11 @@ const replayRow = async ({
     sourceId,
   });
   if (reading.isErr()) {
-    return reading;
+    // The same refusal can first surface in the projection of the composed
+    // decision, after sanitizing or with the stored supplements.
+    return reading.error instanceof PlainTextError
+      ? plainTextRefusalResult(row, reading.error)
+      : reading;
   }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row

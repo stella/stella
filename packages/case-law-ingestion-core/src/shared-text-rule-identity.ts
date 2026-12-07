@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import { isStringObject } from "node:util/types";
 
+import type { PlainTextError } from "./plain-text";
 import {
   containsPlainTextControlCharacter,
   DISALLOWED_PLAIN_TEXT_CONTROL_CHARACTERS,
@@ -18,10 +19,24 @@ export const PLAIN_TEXT_CONTROL_CHARACTER_RULE_VERSION = 2;
 export const STORED_PLAIN_TEXT_CONTROL_CHARACTERS =
   DISALLOWED_PLAIN_TEXT_CONTROL_CHARACTERS.slice(1);
 
-export const sharedTextRuleForPlainTextRefusal = (reason: string) =>
-  reason === "rtf-syntax" || reason === PLAIN_TEXT_CONTROL_CHARACTER_REASON
-    ? RTF_RESIDUE_RULE_ID
-    : undefined;
+/** The shared text rule a plain-text refusal falls under, when one does. */
+export const sharedTextRuleForPlainTextRefusal = (
+  reason: PlainTextError["reason"],
+): SharedTextRuleId | undefined => {
+  switch (reason) {
+    case "rtf-syntax":
+    case PLAIN_TEXT_CONTROL_CHARACTER_REASON:
+      return RTF_RESIDUE_RULE_ID;
+    case "unsupported-metadata":
+    case "empty-present-text":
+    case "entity-decode-failed":
+    case "address-as-label":
+      return undefined;
+    default:
+      reason satisfies never;
+      return panic(`Unhandled plain-text refusal: ${String(reason)}`);
+  }
+};
 
 export type SharedTextRuleVersionVector = Readonly<
   Partial<Record<SharedTextRuleId, number>>
