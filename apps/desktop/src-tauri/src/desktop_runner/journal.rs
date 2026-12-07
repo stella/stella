@@ -718,12 +718,14 @@ fn numbered(run_id: String, seq: NonZeroU32, output: RunOutput) -> DesktopMessag
       outcome,
       harness_session_id,
       harness_boundary,
+      harness_session_lost,
     } => DesktopMessage::RunFinished(RunFinished {
       run_id,
       seq,
       outcome,
       harness_session_id,
       harness_boundary,
+      harness_session_lost,
     }),
   }
 }

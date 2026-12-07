@@ -31,6 +31,7 @@ import {
   DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_REASONING_EFFORTS,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
 } from "./desktop-runner-stored";
 import type {
   DesktopRunnerApprovalMode,
@@ -38,6 +39,7 @@ import type {
   DesktopRunnerFolderRestoreRefusal,
   DesktopRunnerLimits,
   DesktopRunnerReasoningEffort,
+  DesktopRunnerSessionLossReason,
 } from "./desktop-runner-stored";
 
 /**
@@ -426,11 +428,13 @@ export {
   DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_REASONING_EFFORTS,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
   type DesktopRunnerApprovalMode,
   type DesktopRunnerFolderRestoreOutcome,
   type DesktopRunnerFolderRestoreRefusal,
   type DesktopRunnerLimits,
   type DesktopRunnerReasoningEffort,
+  type DesktopRunnerSessionLossReason,
 };
 
 /**
@@ -491,6 +495,11 @@ const instantSchema = v.pipe(
 const harnessSchema = v.picklist(AGENT_HARNESSES);
 const harnessSessionIdSchema = v.nullable(
   v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+);
+
+const harnessSessionLostSchema = v.optional(
+  v.nullable(v.picklist(DESKTOP_RUNNER_SESSION_LOSS_REASONS)),
+  null,
 );
 
 /**
@@ -888,9 +897,18 @@ export const desktopRunnerDesktopMessageSchema = v.variant("type", [
       runId: runIdSchema,
       seq: seqSchema,
       outcome: v.literal(DESKTOP_RUNNER_RUN_OUTCOME.completed),
-      /** The harness session a later run resumes; `null` if none started. */
+      /**
+       * The harness session a later run resumes; `null` when the run names
+       * none, and the API keeps the one the run reported opening.
+       */
       harnessSessionId: harnessSessionIdSchema,
       harnessBoundary: v.optional(v.nullable(harnessBoundarySchema), null),
+      /**
+       * Set when the run's session cannot be resumed: the API drops the
+       * session the run opened, whatever else the message names, and the
+       * chat's next turn starts from its messages, told why.
+       */
+      harnessSessionLost: harnessSessionLostSchema,
     }),
     v.object({
       type: v.literal(DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished),
@@ -899,6 +917,7 @@ export const desktopRunnerDesktopMessageSchema = v.variant("type", [
       outcome: v.picklist(DESKTOP_RUNNER_UNCOMPLETED_RUN_OUTCOMES),
       harnessSessionId: harnessSessionIdSchema,
       harnessBoundary: v.optional(v.null(), null),
+      harnessSessionLost: harnessSessionLostSchema,
     }),
   ]),
   /** How a `folder.restore` ended; it names no file. */
@@ -1013,6 +1032,12 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
        * command queued before the field existed reads as that.
        */
       harnessForkBoundary: v.optional(v.nullable(harnessBoundarySchema), null),
+      /**
+       * Set only without `harnessSessionId`: the session the chat's last turn
+       * ran in cannot be resumed (an earlier run's `harnessSessionLost`), so
+       * the run starts a new one and its turn says why.
+       */
+      harnessSessionLost: harnessSessionLostSchema,
       instructions: instructionsSchema,
       messages: runMessagesSchema,
       attachments: v.pipe(
