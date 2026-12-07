@@ -13,7 +13,7 @@ import {
   type MemberExpression,
   type Node,
   type ObjectExpression,
-  type ObjectProperty as Property,
+  type ObjectLiteralProperty as Property,
   parseSource,
   type SpreadElement,
   type Statement,
