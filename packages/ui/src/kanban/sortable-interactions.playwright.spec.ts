@@ -828,16 +828,28 @@ test("drops on a row the keyboard reached while it was still offscreen", async (
   await page.keyboard.press("ArrowUp");
   await expect.poll(draggedOver).toBe("first");
 
-  // ArrowUp scrolls "first" into view two frames after it commits the target,
-  // which can land after a single scroll away and bring "third" back. Scroll
-  // on every poll so the cell ends at the bottom whenever that scroll lands.
+  // ArrowUp scrolls "first" into view two frames after it commits the target.
+  // Let those frames run first, or that scroll lands after ours and brings
+  // "third" back; one scroll away must then stay put.
+  await page.evaluate(
+    async () =>
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        });
+      }),
+  );
+  await sourceCell.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
   await expect
-    .poll(async () => {
-      await sourceCell.evaluate((element) => {
-        element.scrollTop = element.scrollHeight;
-      });
-      return await page.locator('[data-sortable-item="third"]').count();
-    })
+    .poll(
+      async () => await page.locator('[data-sortable-item="third"]').count(),
+    )
     .toBe(0);
 
   // The next row is unmounted, so this arrow only requests a virtual scroll.
