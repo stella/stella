@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { compareCheckouts } from "./parser-output-diff";
 import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
@@ -200,6 +201,9 @@ const OUTPUT_SHAPING_ROOTS = [
   "packages/text-normalize/",
   "packages/sha256/",
 ];
+// A new marker stands in for a bump only once `--prove-unchanged-output`
+// (the parser-output-proof CI step) shows every source it speaks for parsing
+// its fixtures identically; a source without fixtures takes the bump.
 const OUTPUT_UNCHANGED =
   /^\s*\/\/\s*parser-output-unchanged:\s+(?:\[([a-z\d-]+)\]\s+\S.*|(?!\[)(\S.*))$/u;
 const transpiler = new Bun.Transpiler({ loader: "ts" });
@@ -1436,12 +1440,26 @@ type OwnerComparison = {
   scope: "source" | "record";
 };
 
-export const checkParserVersions = ({
+type ParserVersionCheck = {
+  errors: string[];
+  /**
+   * Sources whose version stayed while a changed file they reach carries a
+   * new unchanged-output marker. Each is a claim the fixture diff must prove.
+   */
+  unchangedClaims: string[];
+};
+
+export const checkParserVersions = (
+  options: CheckParserVersionsOptions,
+): string[] => readParserVersionCheck(options).errors;
+
+export const readParserVersionCheck = ({
   base,
   head,
   boundaries = PARSER_OUTPUT_BOUNDARIES,
   packageBoundaries = PARSER_PACKAGE_BOUNDARIES,
-}: CheckParserVersionsOptions): string[] => {
+}: CheckParserVersionsOptions): ParserVersionCheck => {
+  const markedFiles = new Set<string>();
   const baseTree = new StaticTree(base, { boundaries, packageBoundaries });
   const headTree = new StaticTree(head, { boundaries, packageBoundaries });
   const before = baseTree.owners();
@@ -1581,9 +1599,14 @@ export const checkParserVersions = ({
           return marker !== null && (owner === undefined || owner === key);
         })
       ) {
+        markedFiles.add(movedDestination);
         return false;
       }
-      return !hasNewUnchangedMarker(file, key);
+      if (hasNewUnchangedMarker(file, key)) {
+        markedFiles.add(file);
+        return false;
+      }
+      return true;
     });
     const unexplained = [...unexempted, ...changedPatches, ...changedReads];
     if (unexplained.length > 0) {
@@ -1633,7 +1656,17 @@ export const checkParserVersions = ({
       );
     }
   }
-  return errors;
+  // A marker on a file speaks for every source reaching it that kept its
+  // version, record streams included, so each such source must prove it.
+  const unchangedClaims = [...after.owners]
+    .filter(
+      ([key, owner]) =>
+        before.owners.get(key)?.version === owner.version &&
+        [...owner.parsers].some((file) => markedFiles.has(file)),
+    )
+    .map(([key]) => key)
+    .toSorted();
+  return { errors, unchangedClaims };
 };
 
 type GitResult =
@@ -1716,6 +1749,19 @@ const fetchMissingObjects = (
     ],
     `${missing.join("\n")}\n`,
   );
+};
+
+/** Fetches every blob of a commit in one round trip, so it can be checked out. */
+const prefetchCommit = (ref: string, runGit: typeof git): GitResult => {
+  const listing = runGit(["ls-tree", "-r", "-z", ref]);
+  if (listing.type === "failed") {
+    return listing;
+  }
+  const blobs = new TextDecoder()
+    .decode(listing.output)
+    .split("\0")
+    .flatMap((row) => /^\d+ blob ([a-f0-9]+)\t/u.exec(row)?.slice(1, 2) ?? []);
+  return fetchMissingObjects(blobs, runGit);
 };
 
 type ReadGitTreeResult =
@@ -1864,7 +1910,60 @@ export const comparisonBase = ({
   return runGit(["merge-base", base === "" ? "origin/main" : base, head]);
 };
 
-const main = (): number => {
+const PROVE_UNCHANGED_OUTPUT = "--prove-unchanged-output";
+
+type ProveUnchangedOutputOptions = {
+  base: string;
+  head: string;
+  claims: readonly string[];
+};
+
+/**
+ * An unchanged-output marker stands in for a version bump only when every
+ * source it speaks for parses its fixtures identically at base and head, and
+ * the same at two clock instants. Anything else takes the bump.
+ */
+const proveUnchangedOutput = async ({
+  base,
+  head,
+  claims,
+}: ProveUnchangedOutputOptions): Promise<string[]> => {
+  if (claims.length === 0) {
+    return [];
+  }
+  for (const ref of [base, head]) {
+    const fetched = prefetchCommit(ref, git);
+    if (fetched.type === "failed") {
+      return [`cannot check out ${ref}: ${fetched.detail}`];
+    }
+  }
+  const results = await compareCheckouts({
+    root: REPOSITORY_ROOT,
+    base,
+    head,
+    adapters: claims,
+  });
+  return results.flatMap((result) => {
+    if (result.status === "identical") {
+      return [];
+    }
+    if (result.status === "uncovered") {
+      return [
+        `${result.adapter}: no parser fixture exercises it, so its marker cannot be proven; bump its parser version instead`,
+      ];
+    }
+    if (result.status === "different") {
+      return [
+        `${result.adapter}: fixture ${result.fixture} differs at ${result.field}; bump its parser version instead of the marker`,
+      ];
+    }
+    return [
+      `${result.adapter}: fixture ${result.fixture} depends on the clock at ${result.field}; parsed output must not read the clock`,
+    ];
+  });
+};
+
+const main = async (): Promise<number> => {
   const head = process.env["HEAD_SHA"] ?? "HEAD";
   const base = comparisonBase({
     event: process.env["EVENT_NAME"] ?? "workflow_dispatch",
@@ -1876,7 +1975,8 @@ const main = (): number => {
     console.error(base.detail);
     return 1;
   }
-  const before = readGitTree(new TextDecoder().decode(base.output).trim());
+  const baseRevision = new TextDecoder().decode(base.output).trim();
+  const before = readGitTree(baseRevision);
   const after = readGitTree(head);
   if (before.type === "failed") {
     console.error(before.detail);
@@ -1902,7 +2002,35 @@ const main = (): number => {
     console.log(JSON.stringify(consumers, null, 2));
     return 0;
   }
-  const errors = checkParserVersions({ base: before.files, head: after.files });
+  const check = readParserVersionCheck({
+    base: before.files,
+    head: after.files,
+  });
+  if (Bun.argv.includes(PROVE_UNCHANGED_OUTPUT)) {
+    // The guard step reports the guard's own errors; this step proves claims.
+    const failures = await proveUnchangedOutput({
+      base: baseRevision,
+      head,
+      claims: check.unchangedClaims,
+    });
+    for (const failure of failures) {
+      console.error(`parser-output-proof: ${failure}`);
+    }
+    if (failures.length === 0) {
+      console.log(
+        check.unchangedClaims.length === 0
+          ? "parser-output-proof: no unchanged-output marker to prove"
+          : `parser-output-proof: fixtures parse identically for ${check.unchangedClaims.join(", ")}`,
+      );
+    }
+    return failures.length === 0 ? 0 : 1;
+  }
+  const { errors } = check;
+  if (check.unchangedClaims.length > 0) {
+    console.log(
+      `parser-version-guard: unchanged-output markers for ${check.unchangedClaims.join(", ")} are proven by parser-output-proof`,
+    );
+  }
   for (const error of errors) {
     console.error(`parser-version-guard: ${error}`);
   }
@@ -1916,7 +2044,7 @@ const main = (): number => {
 
 if (import.meta.main) {
   try {
-    process.exitCode = main();
+    process.exitCode = await main();
   } catch (error) {
     console.error(
       `parser-version-guard: static source analysis failed: ${String(error)}`,

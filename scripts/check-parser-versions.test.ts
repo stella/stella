@@ -16,6 +16,7 @@ import {
   PARSER_REPLAY_DECLARATIONS_PATH,
   type ParserReplayDeclaration,
   readGitTree,
+  readParserVersionCheck,
   valueImportGraph,
 } from "./check-parser-versions";
 import {
@@ -331,6 +332,54 @@ test("registered versions cannot decrease, including unchanged and exempted outp
       "test-a: parser version 1 must not be lower than base 2",
     ]);
   }
+});
+
+test("an accepted unchanged marker names every source it must prove, and a bump none", () => {
+  const base = fixture();
+  const marked = readParserVersionCheck({
+    base,
+    head: fixture({
+      parserSources: {
+        A: "// parser-output-unchanged: refactor only\nexport const parseA = () => String(helper());\n",
+      },
+    }),
+  });
+  expect(marked).toEqual({ errors: [], unchangedClaims: ["test-a"] });
+  // A marker on code that did not change claims nothing.
+  expect(
+    readParserVersionCheck({
+      base,
+      head: fixture({
+        parserSources: {
+          A: "// parser-output-unchanged: refactor only\nexport const parseA = () => helper();\n",
+        },
+      }),
+    }).unchangedClaims,
+  ).toEqual([]);
+
+  // A marker on a shared helper speaks for each source reaching it.
+  const shared = readParserVersionCheck({
+    base,
+    head: fixture({
+      markerSource: "// parser-output-unchanged: helper refactor only\n",
+      helperSource: "export const helper = () => 'changed';\n",
+    }),
+  });
+  expect(shared).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a", "test-b"],
+  });
+
+  // A bumped source owes no proof; its output may change.
+  expect(
+    readParserVersionCheck({
+      base,
+      head: fixture({
+        versions: { A: 2 },
+        parserSources: { A: "export const parseA = () => 'changed';\n" },
+      }),
+    }).unchangedClaims,
+  ).toEqual([]);
 });
 
 test("an owner-scoped unchanged marker exempts only its registered source", () => {

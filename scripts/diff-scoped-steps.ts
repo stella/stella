@@ -224,6 +224,8 @@ export const DIFF_SCOPED_STEPS = {
     diffComplete(DATED_WAIVER),
   "ci.yml:pr-heavy-gate#Check workflow job classifications":
     fullTree(JOB_CLASSIFICATION),
+  "ci.yml:ci-checks-generated#parser-output-proof: Prove unchanged parser output":
+    expands(PARSER_VERSIONS),
   "ci.yml:ci-checks-generated#Load merge base measurement": operational(
     "Loads the type-cost measurement of the merge base.",
   ),
