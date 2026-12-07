@@ -6,7 +6,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import type { ReaderAnswer } from "@stll/api-contract/reader-answers";
-import { annotationTextAnchors } from "@stll/decision-reader/annotation-anchors";
+import {
+  annotationTextAnchors,
+  AnswerActivationProvider,
+} from "@stll/decision-reader/annotation-anchors";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -75,14 +78,10 @@ const ReopenHarness = () => {
   );
   return (
     <IntlProvider locale="en" messages={messages}>
-      <div
-        onClick={(event) => {
-          const mark =
-            event.target instanceof Element
-              ? event.target.closest<HTMLElement>("[data-annotation-id]")
-              : null;
+      <AnswerActivationProvider
+        activate={(id) => {
           openReaderAnswerFromMark({
-            id: mark?.dataset["annotationId"] ?? null,
+            id,
             answers: [answer],
             onOpen: () => setRevision((value) => value + 1),
           });
@@ -91,7 +90,7 @@ const ReopenHarness = () => {
         {anchors.at(0)?.render(answer.anchor.spans[0].quote, {
           isRangeStart: true,
         })}
-      </div>
+      </AnswerActivationProvider>
       <ReaderAnswerCard
         answer={answer}
         generationMode="enabled"
@@ -189,4 +188,27 @@ test("paragraph markers reopen answers when another mark overlaps, and detach cl
   expect(open).toHaveBeenCalledWith(answer.id);
   detach();
   expect(view.queryByRole("button", { name: "Open answer" })).toBeNull();
+});
+
+test("answers on the same words are named apart by their question, else their reply", () => {
+  const [first] = answer.messages;
+  const asked = {
+    ...answer,
+    id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000006"),
+    kind: "ask",
+    messages: [
+      { ...first, role: "user", content: "  Is the appeal\nadmissible?  " },
+      first,
+    ],
+  } satisfies ReaderAnswer;
+  const empty = {
+    ...answer,
+    id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000007"),
+    messages: [],
+  } satisfies ReaderAnswer;
+  expect(
+    readerAnswerAnchors([answer, asked, empty], "Expand answer").map(
+      (anchor) => anchor.activationTitle,
+    ),
+  ).toEqual(["Contextual answer", "Is the appeal admissible?", undefined]);
 });

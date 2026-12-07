@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import { createContext, useContext, useRef, useState } from "react";
+import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import type {
   ReaderAnnotationColor as AnnotationColor,
@@ -7,13 +8,16 @@ import type {
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { readerTextQuoteMatchesAt } from "@stll/legal-ast/reader-text-quote";
-import { ButtonTextRun } from "@stll/ui/button";
+import { Button, ButtonTextRun } from "@stll/ui/button";
+import { MessageSquareTextIcon } from "@stll/ui/icons";
+import { Menu, MenuAnchor, MenuItem, MenuPopup } from "@stll/ui/menu";
 import { TextMark } from "@stll/ui/text-mark";
 import type {
   TextMarkOptions,
   TextMarkTone,
   TextMarkVariant,
 } from "@stll/ui/text-mark";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import type { TextAnchor } from "./document-ast-text";
@@ -32,7 +36,181 @@ export type AnnotationAnchorSource = {
   style: AnnotationStyle | null;
   /** Accessible activation label for an anchored answer. */
   activationLabel?: string | undefined;
+  /** What tells this answer apart from others on the same words (its
+   *  question, or the start of its reply); the quote when absent. */
+  activationTitle?: string | undefined;
 };
+
+/**
+ * Opens an answer by its id. A reader that takes no activation provides
+ * none, and its answers are drawn as plain marks: a control that can do
+ * nothing is never drawn.
+ */
+const AnswerActivationContext = createContext<((id: string) => void) | null>(
+  null,
+);
+
+/** Lets the answers drawn inside open through `activate`. */
+export const AnswerActivationProvider = ({
+  activate,
+  children,
+}: {
+  activate: ((id: string) => void) | undefined;
+  children: ReactNode;
+}) => (
+  <AnswerActivationContext.Provider value={activate ?? null}>
+    {children}
+  </AnswerActivationContext.Provider>
+);
+
+/** Marks every answer control, so the reader's own press handling leaves
+ *  them to their buttons. */
+export const READER_ANSWER_ATTRIBUTE = "data-reader-answer";
+export const READER_ANSWER_SELECTOR = `[${READER_ANSWER_ATTRIBUTE}]`;
+
+const answerTitle = (answer: AnnotationAnchorSource): string =>
+  answer.activationTitle ?? answer.quote;
+
+const isAnswer = (annotation: AnnotationAnchorSource): boolean =>
+  annotation.activationLabel !== undefined;
+
+/**
+ * The answers on some words: one opens at once; several offer a choice, each
+ * answer named apart, from a menu at those words.
+ */
+const useAnswerPress = (
+  answers: readonly AnnotationAnchorSource[],
+  anchor: RefObject<HTMLElement | null>,
+) => {
+  const activate = useContext(AnswerActivationContext);
+  const [choosing, setChoosing] = useState(false);
+  const press = (event: MouseEvent<HTMLElement>) => {
+    // Words dragged over to select them are a selection, not a press.
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (
+      selection !== null &&
+      !selection.isCollapsed &&
+      anchor.current?.contains(selection.anchorNode ?? null) === true
+    ) {
+      return;
+    }
+    const [only, ...others] = answers;
+    if (only !== undefined && others.length === 0) {
+      activate?.(only.id);
+      return;
+    }
+    setChoosing(true);
+  };
+  const choice =
+    answers.length > 1 ? (
+      <Menu onOpenChange={setChoosing} open={choosing}>
+        <MenuAnchor />
+        <MenuPopup
+          anchor={anchor}
+          finalFocus={() =>
+            anchor.current?.querySelector<HTMLElement>("button") ?? true
+          }
+        >
+          {answers.map((answer) => (
+            <MenuItem
+              key={answer.id}
+              onClick={() => {
+                activate?.(answer.id);
+              }}
+            >
+              <TruncatedText className="max-w-80" dir="auto" lines={2}>
+                {answerTitle(answer)}
+              </TruncatedText>
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+  return { activate, choice, press };
+};
+
+/**
+ * Words carrying one or more answers: a run of the law's text that wraps
+ * across lines and is one button, its label forwarding a press anywhere on
+ * the words.
+ */
+const AnswerRun = ({
+  answers,
+  children,
+}: {
+  answers: readonly AnnotationAnchorSource[];
+  children: ReactNode;
+}) => {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const { activate, choice, press } = useAnswerPress(answers, anchor);
+  const [first] = answers;
+  if (activate === null || first === undefined) {
+    return children;
+  }
+  return (
+    <span {...{ [READER_ANSWER_ATTRIBUTE]: "" }} ref={anchor}>
+      <ButtonTextRun
+        aria-haspopup={answers.length > 1 ? "menu" : undefined}
+        aria-label={first.activationLabel}
+        onClick={press}
+        variant="plain"
+      >
+        {children}
+      </ButtonTextRun>
+      {choice}
+    </span>
+  );
+};
+
+/**
+ * The answers on a link's words, as their own small button after the link:
+ * the link stays the control for its words, and the answers sit beside it.
+ */
+export const LinkAnswers = ({
+  annotations,
+}: {
+  annotations: readonly AnnotationAnchorSource[];
+}) => {
+  const answers = annotations.filter(isAnswer);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const { activate, choice, press } = useAnswerPress(answers, anchor);
+  const [first] = answers;
+  if (activate === null || first === undefined) {
+    return null;
+  }
+  return (
+    <span
+      className="inline-flex align-middle"
+      {...{ [READER_ANSWER_ATTRIBUTE]: "" }}
+      ref={anchor}
+    >
+      <Button
+        aria-haspopup={answers.length > 1 ? "menu" : undefined}
+        aria-label={first.activationLabel}
+        onClick={press}
+        size="icon-2xs"
+        variant="ghost"
+      >
+        <MessageSquareTextIcon aria-hidden />
+      </Button>
+      {choice}
+    </span>
+  );
+};
+
+/** A link's own rendering, followed by the answers on its words. */
+export const withLinkAnswers = (
+  annotations: readonly AnnotationAnchorSource[],
+  link: ReactElement,
+): ReactElement =>
+  annotations.some(isAnswer) ? (
+    <>
+      {link}
+      <LinkAnswers annotations={annotations} />
+    </>
+  ) : (
+    link
+  );
 
 const STYLE_VARIANT = {
   highlight: "fill",
@@ -74,22 +252,14 @@ const annotationMark = ({
  */
 const READER_HIGHLIGHT_WASH = "bg-(--text-mark)/18 dark:bg-(--text-mark)/14";
 
-/**
- * Where a mark is drawn: as the run's one control (an answer the reader can
- * open), or as a plain mark. Only one mark on a run may be the control, and
- * none inside a link: a control holds no other. A plain mark still carries
- * its id, so a press on it reaches the reader's handler, and every answer
- * keeps its own button in the reader's list of annotations.
- */
-type MarkRole = "control" | "mark";
-
+/** A mark drawn on the text. It carries its id, so a press on it reaches the
+ *  reader's handler; an answer's control is the run around it. */
 const renderAnnotation = (
   annotation: AnnotationAnchorSource,
   children: ReactNode,
-  role: MarkRole,
 ): ReactElement => {
   const mark = annotationMark(annotation);
-  const drawn = (
+  return (
     <TextMark
       {...mark}
       className={cn(
@@ -100,21 +270,6 @@ const renderAnnotation = (
     >
       {children}
     </TextMark>
-  );
-  if (role === "mark" || annotation.activationLabel === undefined) {
-    return drawn;
-  }
-  // A run of the law's text that wraps across lines: the label around it
-  // forwards a press to the button it holds, which the reader's handler
-  // finds by the same id.
-  return (
-    <ButtonTextRun
-      aria-label={annotation.activationLabel}
-      data-annotation-id={annotation.id}
-      variant="plain"
-    >
-      {drawn}
-    </ButtonTextRun>
   );
 };
 
@@ -244,23 +399,17 @@ export const annotationTextAnchors = (
       end: offset + end,
       key: `annotation:${annotation.id}:${String(start)}`,
       render: (children): ReactElement => {
-        // The innermost answer is the run's control; a press on the run
-        // reaches the innermost mark, as it always has.
-        const control = [annotation, ...overlays].findLast(
-          (mark) => mark.activationLabel !== undefined,
-        );
         let marked = children;
         for (const overlay of overlays.toReversed()) {
-          marked = renderAnnotation(
-            overlay,
-            marked,
-            overlay === control ? "control" : "mark",
-          );
+          marked = renderAnnotation(overlay, marked);
         }
-        return renderAnnotation(
-          annotation,
-          marked,
-          annotation === control ? "control" : "mark",
+        marked = renderAnnotation(annotation, marked);
+        // Every answer on the run, under one control: none holds another.
+        const answers = [annotation, ...overlays].filter(isAnswer);
+        return answers.length === 0 ? (
+          marked
+        ) : (
+          <AnswerRun answers={answers}>{marked}</AnswerRun>
         );
       },
       start: offset + start,
@@ -322,8 +471,9 @@ export const renderLinkAnnotations = ({
   for (let index = annotations.length - 1; index >= 0; index -= 1) {
     const annotation = annotations.at(index);
     if (annotation !== undefined) {
-      // Inside a link: the link is the control.
-      marked = renderAnnotation(annotation, marked, "mark");
+      // Inside a link the link is the control; withLinkAnswers puts the
+      // answers on its words beside it.
+      marked = renderAnnotation(annotation, marked);
     }
   }
   return marked;

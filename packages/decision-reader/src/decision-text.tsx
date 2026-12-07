@@ -32,7 +32,9 @@ import { cn } from "@stll/ui/utils";
 import {
   annotationsDrawnIn,
   annotationTextAnchors,
+  AnswerActivationProvider,
   renderLinkAnnotations,
+  withLinkAnswers,
 } from "./annotation-anchors";
 import type { AnnotationAnchorSource } from "./annotation-anchors";
 import { ExternalCitationLink } from "./citation-link";
@@ -625,11 +627,13 @@ const unresolvedCitationTextAnchors = ({
     return {
       end: span.end,
       key: `unresolved-citation:${span.source.id}`,
-      render: (children): ReactElement => (
-        <UnresolvedCitation citation={span.source}>
-          {renderLinkAnnotations({ annotations: linkAnnotations, children })}
-        </UnresolvedCitation>
-      ),
+      render: (children): ReactElement =>
+        withLinkAnswers(
+          linkAnnotations,
+          <UnresolvedCitation citation={span.source}>
+            {renderLinkAnnotations({ annotations: linkAnnotations, children })}
+          </UnresolvedCitation>,
+        ),
       start: span.start,
     };
   });
@@ -715,17 +719,19 @@ const appendInstrumentTextAnchors = ({
         start: span.start,
         end: span.end,
         key,
-        render: (children): ReactElement =>
-          render(
-            span.targets,
-            renderLinkAnnotations({
-              annotations: annotationsOverlappingTextSpan(
-                blockAnnotations ?? [],
-                span,
-              ),
-              children,
-            }),
-          ),
+        render: (children): ReactElement => {
+          const linkAnnotations = annotationsOverlappingTextSpan(
+            blockAnnotations ?? [],
+            span,
+          );
+          return withLinkAnswers(
+            linkAnnotations,
+            render(
+              span.targets,
+              renderLinkAnnotations({ annotations: linkAnnotations, children }),
+            ),
+          );
+        },
       });
     }
   }
@@ -851,16 +857,19 @@ const buildAnchorsByPieceId = ({
             annotations: linkAnnotations,
             children,
           });
-          return adapters.renderDecisionLink({
-            className: cn(
-              decisionReferenceTintClassName(span.source.treatment),
-            ),
-            decision: span.source.decision,
-            citation: span.source,
-            treatment: span.source.treatment,
-            blockId,
-            children: marked,
-          });
+          return withLinkAnswers(
+            linkAnnotations,
+            adapters.renderDecisionLink({
+              className: cn(
+                decisionReferenceTintClassName(span.source.treatment),
+              ),
+              decision: span.source.decision,
+              citation: span.source,
+              treatment: span.source.treatment,
+              blockId,
+              children: marked,
+            }),
+          );
         },
         start: span.start,
       });
@@ -891,11 +900,14 @@ const buildAnchorsByPieceId = ({
             annotations: linkAnnotations,
             children,
           });
-          return adapters.renderStatuteLink({
-            type: "provision",
-            provision: span.source.target,
-            children: marked,
-          });
+          return withLinkAnswers(
+            linkAnnotations,
+            adapters.renderStatuteLink({
+              type: "provision",
+              provision: span.source.target,
+              children: marked,
+            }),
+          );
         },
         start: span.start,
       });
@@ -905,17 +917,21 @@ const buildAnchorsByPieceId = ({
         start: span.start,
         end: span.end,
         key: `provision:${span.source.id}`,
-        render: (children): ReactElement => (
-          <ExternalCitationLink href={span.source.target.href}>
-            {renderLinkAnnotations({
-              annotations: annotationsOverlappingTextSpan(
-                blockAnnotations ?? [],
-                span,
-              ),
-              children,
-            })}
-          </ExternalCitationLink>
-        ),
+        render: (children): ReactElement => {
+          const linkAnnotations = annotationsOverlappingTextSpan(
+            blockAnnotations ?? [],
+            span,
+          );
+          return withLinkAnswers(
+            linkAnnotations,
+            <ExternalCitationLink href={span.source.target.href}>
+              {renderLinkAnnotations({
+                annotations: linkAnnotations,
+                children,
+              })}
+            </ExternalCitationLink>,
+          );
+        },
       });
     }
     const instrumentGroups = new Map<string, InstrumentProvisionAnchorSpan>();
@@ -939,11 +955,14 @@ const buildAnchorsByPieceId = ({
             annotations: linkAnnotations,
             children,
           });
-          return adapters.renderStatuteLink({
-            type: "statute",
-            target: span.target,
-            children: marked,
-          });
+          return withLinkAnswers(
+            linkAnnotations,
+            adapters.renderStatuteLink({
+              type: "statute",
+              target: span.target,
+              children: marked,
+            }),
+          );
         },
         start: span.start,
       });
@@ -963,13 +982,14 @@ const buildAnchorsByPieceId = ({
           });
           // A decision the corpus does not hold is still a decision the
           // reader is scanning for, so it carries the neutral wash.
-          return (
+          return withLinkAnswers(
+            linkAnnotations,
             <ExternalCitationLink
               className={cn(decisionReferenceTintClassName())}
               href={span.href}
             >
               {marked}
-            </ExternalCitationLink>
+            </ExternalCitationLink>,
           );
         },
         start: span.start,
@@ -1472,7 +1492,9 @@ export const DecisionText = ({
                   {annotation.activationLabel ??
                     (annotation.kind === "comment"
                       ? messages["folio.comment"]
-                      : messages["legalReader.annotations.highlight"])}
+                      : messages["legalReader.annotations.highlight"])}{" "}
+                  {/* Named by its own words, so marks of one kind differ. */}
+                  <q>{annotation.activationTitle ?? annotation.quote}</q>
                 </Button>
               ))}
             </div>
@@ -1657,7 +1679,9 @@ export const DecisionText = ({
       ]}
     >
       <div className="reader-case-law">
-        {body}
+        <AnswerActivationProvider activate={onAnnotationActivate}>
+          {body}
+        </AnswerActivationProvider>
         {trailingNotes.map(([anchorId, note]) => (
           <Fragment key={anchorId}>{note}</Fragment>
         ))}

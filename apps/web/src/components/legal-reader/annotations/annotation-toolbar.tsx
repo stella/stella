@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -357,10 +358,10 @@ export const AnnotationToolbar = ({
       if (event.key !== "Enter" && event.key !== " ") {
         return;
       }
-      // An answer's button presses itself: its click reaches onClick below.
+      // An answer opens from its own button.
       if (
-        event.target instanceof HTMLButtonElement &&
-        event.target.dataset["annotationId"] !== undefined
+        event.target instanceof Element &&
+        event.target.closest(READER_ANSWER_SELECTOR) !== null
       ) {
         return;
       }
@@ -400,13 +401,11 @@ export const AnnotationToolbar = ({
       ) {
         element = clicked.parentElement;
       }
-      // A press on an answer's text is forwarded by its label to the
-      // answer's button, whose own click is the one that counts.
-      const answerRun =
-        element
-          ?.closest('[data-slot="button-text-run"]')
-          ?.querySelector(":scope > button[data-annotation-id]") ?? null;
-      if (answerRun !== null && element !== answerRun) {
+      // An answer's words are its button's: the button opens it.
+      if (
+        element !== null &&
+        element.closest(READER_ANSWER_SELECTOR) !== null
+      ) {
         return;
       }
       const mark =
@@ -497,7 +496,7 @@ export const AnnotationToolbar = ({
     }
     const updateGeometry = () => {
       const element = root.querySelector(
-        `[data-annotation-id="${CSS.escape(activeAnnotationId)}"]`,
+        `[data-annotation-id="${CSS.escape(activeAnnotationId)}"]:not(button)`,
       );
       if (element === null) {
         setActiveGeometry(null);
