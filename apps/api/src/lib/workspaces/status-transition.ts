@@ -26,7 +26,21 @@ export const WORKSPACE_TRANSITIONS = defineTransitions(
     archived: [WORKSPACE_STATUS.active, WORKSPACE_STATUS.deleting],
     deleting: [],
   },
-  { terminal: [WORKSPACE_STATUS.deleting] },
+  {
+    terminal: [WORKSPACE_STATUS.deleting],
+    stateIndependentColumns: [
+      "externalSource",
+      "externalId",
+      "externalChangeKey",
+      "importedAt",
+      "clientId",
+      "leadUserId",
+      "billingNarrativeLanguage",
+      "billingReference",
+      "color",
+      "visibility",
+    ],
+  },
 );
 
 /**
