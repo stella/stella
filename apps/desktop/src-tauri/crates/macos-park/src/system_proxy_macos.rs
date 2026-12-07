@@ -508,11 +508,11 @@ mod tests {
     (format!("http://{address}/wpad.dat"), requests)
   }
 
-  fn no_discovery() -> Discovery<'static> {
-    static NEVER_FAILED: Mutex<Option<Instant>> = Mutex::new(None);
+  /// Discovery that the settings under test never turn on.
+  fn no_discovery(failed_at: &Mutex<Option<Instant>>) -> Discovery<'_> {
     Discovery {
       script_url: "http://127.0.0.1:9/wpad.dat",
-      failed_at: &NEVER_FAILED,
+      failed_at,
     }
   }
 
@@ -532,12 +532,13 @@ mod tests {
 
   #[test]
   fn settings_that_name_a_script_route_through_its_answer_alone() {
+    let never_failed = Mutex::new(None);
     let settings = settings_with_script(FIXTURE_SCRIPT);
     assert_eq!(
       route_for(
         &url("https://api.stll.app/"),
         settings.as_ref(),
-        &no_discovery()
+        &no_discovery(&never_failed)
       ),
       SystemRoute::Listed(fixture_hops())
     );
@@ -550,7 +551,7 @@ mod tests {
       route_for(
         &url("https://api.stll.app/"),
         proxies_only.as_ref(),
-        &no_discovery()
+        &no_discovery(&never_failed)
       ),
       SystemRoute::Listed(vec![Hop::Proxy(Proxy {
         protocol: ProxyProtocol::Http,
