@@ -44,6 +44,10 @@ import {
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
 
+// Dynamic reads consume temporary fixtures (step summaries, command logs,
+// synced inventories) and the repository's JSON inventory, never Markdown.
+export const CI_MARKDOWN_READER_INPUTS = [] as const;
+
 const fixtureRoots: string[] = [];
 
 afterEach(() => {
