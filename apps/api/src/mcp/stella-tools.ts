@@ -2012,7 +2012,7 @@ const searchCaseLawWork = async ({
         ? mergedCursor
         : single.nextCursor,
     paginationOutcome: mergedCaseLawPaginationOutcome(pages),
-    results: caseLawSearchResults(merged, searchArgs),
+    results: await caseLawSearchResults(merged, searchArgs, context),
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });
   return toolDataResult(projectionPayload(SEARCH_CASE_LAW_PROJECTION, payload));
