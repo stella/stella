@@ -10,6 +10,8 @@ import interBoldPath from "./fonts/Inter-Bold.ttf" with { type: "file" };
 import interRegularPath from "./fonts/Inter-Regular.ttf" with { type: "file" };
 import interSemiBoldPath from "./fonts/Inter-SemiBold.ttf" with { type: "file" };
 
+import typstWasmPath from "#typst-ts-web-compiler.wasm" with { type: "file" };
+
 /**
  * The only fonts a template can use. Inter covers Latin with full Central
  * European diacritics and tabular figures; DejaVu Sans is the fallback for
@@ -45,9 +47,9 @@ type TypstWasmCompiler = {
 let initialized: Promise<InitOutput> | null = null;
 
 const initialize = async () => {
-  initialized ??= Bun.file(
-    new URL(import.meta.resolve("@myriaddreamin/typst-ts-web-compiler/wasm")),
-  )
+  // A file import, so the bundle carries the WASM beside itself instead of
+  // resolving the package from a node_modules the runner image does not ship.
+  initialized ??= Bun.file(typstWasmPath)
     .arrayBuffer()
     .then(async (bytes) => initCompiler({ module_or_path: bytes }));
   return initialized;

@@ -1,0 +1,19 @@
+{
+  "id": "no-source-relative-runtime-path",
+  "rules": ["no-source-relative-runtime-path/no-source-relative-runtime-path"],
+  "type": "full",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-source-relative-runtime-path/no-source-relative-runtime-path",
+    "apps/api/src",
+    "apps/collab/src",
+    "apps/legal-atlas-runner/src"
+  ]
+}

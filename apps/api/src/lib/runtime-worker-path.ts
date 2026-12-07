@@ -19,7 +19,10 @@ export const RUNTIME_WORKER_FILES = {
   pdf: "pdf-worker.js",
   recordingReader: "recording-reader-worker.js",
   sanctionsMatcher: "sanctions-matcher-worker.js",
+  typstRenderer: "typst-renderer-worker.js",
 } as const;
+
+export type RuntimeWorkerKey = keyof typeof RUNTIME_WORKER_FILES;
 
 export type RuntimeWorkerFile =
   (typeof RUNTIME_WORKER_FILES)[keyof typeof RUNTIME_WORKER_FILES];
@@ -28,7 +31,6 @@ export type RuntimeWorkerFile =
 // apps/api/Dockerfile copies them into the same runtime worker directory.
 export const RUNTIME_WORKER_SIDECAR_FILES = [
   "heic_decoder_bg.wasm",
-  "latin-v5-dict.txt",
   "pdfium.wasm",
   "pptx_parser_bg.wasm",
   "pst_reader_bg.wasm",
@@ -87,14 +89,24 @@ export const runtimeOcrPdfFontPath = (): string | undefined =>
 export const runtimeYaraRulesDir = (): string | undefined =>
   physicalRuntimePath(process.env[YARA_RULES_DIR_ENV]);
 
+/**
+ * Where a runtime path lives in a source checkout: the caller's
+ * `import.meta.dir` and a path relative to it. Only this module turns one into
+ * a path, and only when the image's environment names none, so no other
+ * module reads its own source location at runtime (lint rule
+ * `no-source-relative-runtime-path`).
+ */
+type SourceCheckoutPath = {
+  sourceDir: string;
+  sourceFile: string;
+};
+
 export const resolveRuntimeWorkerPath = ({
   outputFile,
   sourceDir,
   sourceFile,
-}: {
+}: SourceCheckoutPath & {
   outputFile: RuntimeWorkerFile;
-  sourceDir: string;
-  sourceFile: string;
 }): string => {
   const workerDir = runtimeWorkerDir();
   if (workerDir) {
@@ -104,5 +116,14 @@ export const resolveRuntimeWorkerPath = ({
   return path.resolve(sourceDir, sourceFile);
 };
 
-export const resolveOcrPdfFontPath = (localPath: string): string =>
-  runtimeOcrPdfFontPath() || localPath;
+export const resolveOcrPdfFontPath = ({
+  sourceDir,
+  sourceFile,
+}: SourceCheckoutPath): string =>
+  runtimeOcrPdfFontPath() || path.resolve(sourceDir, sourceFile);
+
+export const resolveYaraRulesDir = ({
+  sourceDir,
+  sourceFile,
+}: SourceCheckoutPath): string =>
+  runtimeYaraRulesDir() || path.resolve(sourceDir, sourceFile);

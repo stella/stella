@@ -5,7 +5,8 @@
   "module": "src/server.ts",
   "imports": {
     "#quickjs-release-asyncify.wasm": "@jitl/quickjs-wasmfile-release-asyncify/wasm",
-    "#text-shaper.wasm": "@stll/folio-core/text-shaping/wasm"
+    "#text-shaper.wasm": "@stll/folio-core/text-shaping/wasm",
+    "#typst-ts-web-compiler.wasm": "@myriaddreamin/typst-ts-web-compiler/wasm"
   },
   "scripts": {
     "build": "bun run generate:capability-runtime && bun run build:visual-sandbox",
