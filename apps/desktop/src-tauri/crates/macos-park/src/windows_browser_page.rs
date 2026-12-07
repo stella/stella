@@ -292,7 +292,7 @@ fn window_chrome_labels(
       let control = unsafe { child.CachedControlType() }?;
       if CHROME_LABELLED_CONTROLS.contains(&control) {
         // SAFETY: As above.
-        let name = unsafe { child.CachedName() }?.to_string();
+        let name = String::from_utf16_lossy(&unsafe { child.CachedName() }?);
         if !name.trim().is_empty() {
           labels.push(name);
         }
