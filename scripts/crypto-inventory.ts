@@ -12,6 +12,8 @@
 // never hides a site.
 //
 //   bun scripts/crypto-inventory.ts --check
+//
+// CI runs it as the "Crypto algorithm census" policy check.
 
 import { panic, Result } from "better-result";
 import {

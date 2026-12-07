@@ -3,10 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import {
-  CRYPTO_ALGORITHM_OWNERS,
-  type CryptoOwner,
-} from "./crypto-algorithm-owners.ts";
+import type { CryptoOwner } from "./crypto-algorithm-owners.ts";
 import { type CensusSite, censusSites, reconcile } from "./crypto-inventory.ts";
 
 const at = (file: string, line = 1) => ({
@@ -153,7 +150,6 @@ test("an owner without a remaining site of a claimed kind or algorithm is stale"
   ]);
 });
 
-// timeout: lints a temporary tree with a fresh oxlint process.
 test("the census sees suppressed sites and reads relative constants", () => {
   const root = mkdtempSync(path.join(tmpdir(), "crypto-census-test-"));
   const write = (file: string, text: string) => {
@@ -189,11 +185,4 @@ test("the census sees suppressed sites and reads relative constants", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
-
-// The gate itself: every crypto site in the checkout reconciles with the
-// registry.
-// timeout: lints every tracked source that mentions cryptography.
-test("the repository's crypto sites reconcile with the owner registry", () => {
-  expect(reconcile(censusSites(), CRYPTO_ALGORITHM_OWNERS)).toEqual([]);
-}, 600_000);
+});
