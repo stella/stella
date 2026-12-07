@@ -62,7 +62,6 @@ class MatterClosingLock {
     return this.#workspaceIds;
   }
 }
-export type { MatterClosingLock };
 
 type LockMattersOptions = {
   tx: Transaction;
