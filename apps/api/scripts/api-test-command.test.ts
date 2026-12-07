@@ -61,7 +61,12 @@ test("strict fixture runtime", () => {
         testFiles: [file],
         timingsDirectory: directory,
       }),
-      { stdout: "pipe", stderr: "pipe" },
+      // From the package, as every runner spawns, so its bunfig preloads load.
+      {
+        cwd: path.join(import.meta.dirname, ".."),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
     );
     const [exitCode, stderr] = await Promise.all([
       child.exited,
