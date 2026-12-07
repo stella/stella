@@ -118,7 +118,8 @@ const ReaderAnswerCitationChip = ({
         </>
       );
     case "unresolved":
-      return prose.citingText;
+      // Nothing is drawn at the marker, so the space before it goes too.
+      return withoutTrailingBlanks(prose.citingText);
     default:
       target satisfies never;
       return panic("Unhandled reader answer citation target");

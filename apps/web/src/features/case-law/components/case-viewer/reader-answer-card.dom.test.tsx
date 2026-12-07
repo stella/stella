@@ -262,6 +262,24 @@ const withAssistantContent = (content: string): ReaderAnswer => ({
   messages: answer.messages.map((message) => ({ ...message, content })),
 });
 
+test("a citation the open text cannot show leaves no space before the next word", () => {
+  const missing = {
+    decisionId: answer.decisionId,
+    paragraphId: "p-missing",
+  } satisfies ReaderAnswerCitation;
+  const view = mount({
+    answer: {
+      ...answer,
+      messages: answer.messages.map((message) => ({
+        ...message,
+        content: `Soud uvedl [[${missing.decisionId}#${missing.paragraphId}]], že nelze.`,
+        citations: [missing],
+      })),
+    },
+  });
+  expect(view.container.textContent).toContain("Soud uvedl, že nelze.");
+});
+
 test("a cited paragraph reads as its number and the collapsed preview as plain words", async () => {
   const anchor = answer.messages.at(0)?.citations.at(0);
   if (anchor === undefined) {
@@ -315,8 +333,8 @@ test("the link takes the space before its marker along", async () => {
     name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
   });
   expect(link.textContent).toContain("SYN 12/2026");
-  // The comma follows the link's last words, with no space left before it.
-  expect(view.container.textContent).toContain("6, kde zdůraznil");
+  // The comma follows the link's paragraph pinpoint, with no space before it.
+  expect(view.container.textContent).toMatch(/¶\s6, kde zdůraznil/u);
   expect(view.container.textContent).not.toMatch(/\s,/u);
 });
 

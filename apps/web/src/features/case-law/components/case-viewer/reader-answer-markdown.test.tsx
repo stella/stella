@@ -135,6 +135,8 @@ test.each([
     `Soud uvedl: „Nelze.“\n\n(Viz výše.)\n\n- Bod jedna;\n- bod dva`,
     "Soud uvedl: „Nelze.“ (Viz výše.) Bod jedna; bod dva",
   ],
+  // An ellipsis closes a block as a full stop does.
+  [`Soud váhal…\n\nNakonec rozhodl.`, "Soud váhal… Nakonec rozhodl."],
 ])(
   "a preview reads the answer's words, not its Markdown: %#",
   (content, text) => {

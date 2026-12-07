@@ -10,6 +10,7 @@ import { detectChatLinks } from "@stll/chat/link-detection";
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { messageFallbackSegments } from "@/components/ai-elements/message-fallback.logic";
+import type { MessageFallbackSeparators } from "@/components/ai-elements/message-fallback.logic";
 import type { MessageResponseProps } from "@/components/ai-elements/message-response";
 import {
   CITATION_LEAD_IN_PROPERTY,
@@ -325,18 +326,18 @@ const readerAnswerFallbackSource = ({
 // lines end, apart from the soft line breaks inside a paragraph.
 const PREVIEW_BLOCK_END = String.fromCodePoint(0x20_29);
 const PREVIEW_LINE_END = String.fromCodePoint(0x20_28);
-const PREVIEW_SEPARATORS = {
+const PREVIEW_SEPARATORS: MessageFallbackSeparators = {
   block: PREVIEW_BLOCK_END,
   line: PREVIEW_LINE_END,
 };
 
 /**
- * Text that closes with punctuation, before any closing quote or bracket.
- * Initial quotes count as closers too: Czech and German close a quote with
- * the mark that opens one in English ("„Nelze.“").
+ * Text that closes with punctuation or an ellipsis, before any closing quote
+ * or bracket. Initial quotes count as closers too: Czech and German close a
+ * quote with the mark that opens one in English ("„Nelze.“").
  */
 const CLOSES_WITH_PUNCTUATION =
-  /\p{Terminal_Punctuation}[\p{Pe}\p{Pf}\p{Pi}"']*$/u;
+  /[\p{Terminal_Punctuation}…][\p{Pe}\p{Pf}\p{Pi}"']*$/u;
 
 /**
  * The answer's words as one line of plain text, for a preview of it: what
