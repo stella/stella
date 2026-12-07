@@ -385,6 +385,19 @@ test("names each check whose peak RSS exceeds its reservation", async () => {
   ]);
 });
 
+test("runs the environment examples check alone under the full budget", async () => {
+  const checks = [generator("env-examples"), generator("cloud-setup")];
+  const active = new Set<string>();
+  const failures = await runGeneratorChecks(checks, async ({ id }) => {
+    active.add(id);
+    expect(active.size).toBe(1);
+    await Promise.resolve();
+    active.delete(id);
+    return { exit: 0, peakMiB: id === "env-examples" ? 1536 : 0 };
+  });
+  expect(failures).toEqual([]);
+});
+
 test("preserves dependency barriers through unchecked families even after upstream failure", async () => {
   const upstream = Promise.withResolvers<undefined>();
   const started = Promise.withResolvers<undefined>();
