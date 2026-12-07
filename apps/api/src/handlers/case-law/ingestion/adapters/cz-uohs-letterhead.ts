@@ -109,12 +109,21 @@ type FileHead = {
 const cleaned = (value: string) =>
   value.replaceAll(ZERO_WIDTH, "").trim().replace(LEADING_OFFICE_PREFIX, "");
 
-const serialKeyOf = (serial: string): string => {
+const serialPartsOf = (serial: string) => {
   const first = serial.replaceAll(GAPS, "").toUpperCase().split(",")[0] ?? "";
   const parts = SERIAL_PARTS.exec(first)?.groups;
-  return parts === undefined
-    ? first
-    : `${parts["register"] || "S"}${parts["number"]}${(parts["rest"] ?? "").toLowerCase()}`;
+  return {
+    register: parts?.["register"] ?? "",
+    number:
+      parts === undefined
+        ? first
+        : `${parts["number"]}${(parts["rest"] ?? "").toLowerCase()}`,
+  };
+};
+
+const serialKeyOf = (serial: string): string => {
+  const { register, number } = serialPartsOf(serial);
+  return `${register || "S"}${number}`;
 };
 
 const fileHeadOf = (reference: string): FileHead | undefined => {
@@ -135,8 +144,11 @@ const fileHeadOf = (reference: string): FileHead | undefined => {
   };
 };
 
-const fileNumberOf = (head: FileHead, serial: string): string =>
-  `ÚOHS-${head.agenda === undefined ? "" : `${head.agenda}/`}${serial}${head.appeal ? "-R" : ""}/${head.year}${head.section === undefined ? "" : `/${head.section}`}`;
+const fileNumberOf = (
+  head: FileHead,
+  { serial, appeal }: { serial: string; appeal: boolean },
+): string =>
+  `ÚOHS-${head.agenda === undefined ? "" : `${head.agenda}/`}${serial}${appeal ? "-R" : ""}/${head.year}${head.section === undefined ? "" : `/${head.section}`}`;
 
 /** A four-digit year outranks two digits; a named agenda or section adds one. */
 const fullness = (head: FileHead) =>
@@ -150,7 +162,13 @@ const sameFile = (left: FileHead, right: FileHead) =>
 /** What the export's file-number field states. */
 type StatedFileNumber =
   | { type: "file"; head: FileHead }
-  | { type: "serial"; serialKey: string; printed: string }
+  | {
+      type: "serial";
+      /** The register letter, or "" where the export leaves it out ("0096"). */
+      register: string;
+      number: string;
+      printed: string;
+    }
   | { type: "reference"; value: string }
   | { type: "none" };
 
@@ -166,11 +184,22 @@ const statedFileNumberOf = (stated: string): StatedFileNumber => {
   const serial = STATED_SERIAL.exec(stated)?.groups?.["serial"];
   return serial === undefined
     ? { type: "none" }
-    : {
-        type: "serial",
-        serialKey: serialKeyOf(serial),
-        printed: serial,
-      };
+    : { type: "serial", ...serialPartsOf(serial), printed: serial };
+};
+
+/**
+ * Whether a head names the serial the export states. A serial stated without
+ * its register letter ("0096") names that number in any register.
+ */
+const namesStatedSerial = (
+  head: FileHead,
+  stated: Extract<StatedFileNumber, { type: "serial" }>,
+): boolean => {
+  const { register, number } = serialPartsOf(head.serial);
+  return (
+    number === stated.number &&
+    (stated.register === "" || (register || "S") === stated.register)
+  );
 };
 
 type LetterheadReference = { reference: string; head: FileHead };
@@ -232,24 +261,20 @@ type CzUohsIdentity = {
  * wins and keeps the export's serial spelling, so every decision of one file
  * keeps one spelling; on a tie the export's reading stays.
  */
-export const czUohsIdentity = (
-  record: CzUohsListedNumbers,
-  body: string | undefined,
-): CzUohsIdentity => {
-  const statedValue = cleaned(record.spisová_značka);
-  const stated = statedFileNumberOf(statedValue);
-  const listed = cleaned(record.číslo_jednací);
-  const fromListing = fileHeadOf(listed);
-  const exportHeads = [
+/** The export's readings its file-number field vouches for. */
+const vouchedExportHeads = (
+  stated: StatedFileNumber,
+  fromListing: FileHead | undefined,
+): FileHead[] =>
+  [
     ...(stated.type === "file" ? [stated.head] : []),
     ...(fromListing === undefined ? [] : [fromListing]),
-  ];
-  let accepted = exportHeads.filter((head) => {
+  ].filter((head) => {
     switch (stated.type) {
       case "file":
         return sameFile(head, stated.head);
       case "serial":
-        return head.serialKey === stated.serialKey;
+        return namesStatedSerial(head, stated);
       case "reference":
       case "none":
         return head === fromListing;
@@ -259,46 +284,94 @@ export const czUohsIdentity = (
       }
     }
   });
-  let fromDocument: LetterheadReference | undefined;
-  for (const candidate of letterheadReferences(body)) {
-    const vouched =
+
+/**
+ * The first letterhead reference naming the export's file, and the export
+ * readings that stand with it.
+ */
+const letterheadReading = ({
+  stated,
+  fromListing,
+  accepted,
+  candidates,
+}: {
+  stated: StatedFileNumber;
+  fromListing: FileHead | undefined;
+  accepted: FileHead[];
+  candidates: LetterheadReference[];
+}): { accepted: FileHead[]; fromDocument?: LetterheadReference } => {
+  // A serial alone vouches for a letterhead year only when every letterhead
+  // reference of that serial prints the same year: a serial repeats yearly.
+  const serialOnly =
+    stated.type === "serial"
+      ? candidates.filter(({ head }) => namesStatedSerial(head, stated))
+      : [];
+  const serialYearAgreed = serialOnly.every(({ head }) =>
+    sameFile(head, serialOnly[0]?.head ?? head),
+  );
+  for (const candidate of candidates) {
+    if (
       accepted.length > 0
         ? accepted.every((head) => sameFile(head, candidate.head))
-        : stated.type === "serial" &&
-          candidate.head.serialKey === stated.serialKey;
+        : serialYearAgreed && serialOnly.includes(candidate)
+    ) {
+      return { accepted, fromDocument: candidate };
+    }
     // An export serial with a typo is outvoted where the letterhead and the
     // export's own reference name the same file.
-    const outvotes =
-      !vouched &&
+    if (
       accepted.length === 0 &&
       fromListing !== undefined &&
-      sameFile(fromListing, candidate.head);
-    if (vouched || outvotes) {
-      if (outvotes) {
-        accepted = [fromListing];
-      }
-      fromDocument = candidate;
-      break;
+      sameFile(fromListing, candidate.head)
+    ) {
+      return { accepted: [fromListing], fromDocument: candidate };
     }
   }
+  return { accepted };
+};
+
+/** The fullest reading; the letterhead's only where strictly fuller. */
+const fullestReading = (
+  accepted: FileHead[],
+  documentHead: FileHead | undefined,
+): FileHead | undefined => {
   let best: FileHead | undefined;
   for (const head of accepted) {
     if (best === undefined || fullness(head) > fullness(best)) {
       best = head;
     }
   }
-  const documentHead = fromDocument?.head;
-  if (
-    documentHead !== undefined &&
+  return documentHead !== undefined &&
     (best === undefined || fullness(documentHead) > fullness(best))
-  ) {
-    best = documentHead;
-  }
+    ? documentHead
+    : best;
+};
+
+export const czUohsIdentity = (
+  record: CzUohsListedNumbers,
+  body: string | undefined,
+): CzUohsIdentity => {
+  const statedValue = cleaned(record.spisová_značka);
+  const stated = statedFileNumberOf(statedValue);
+  const listed = cleaned(record.číslo_jednací);
+  const fromListing = fileHeadOf(listed);
+  const { accepted, fromDocument } = letterheadReading({
+    stated,
+    fromListing,
+    accepted: vouchedExportHeads(stated, fromListing),
+    candidates: letterheadReferences(body),
+  });
+  const best = fullestReading(accepted, fromDocument?.head);
   // The serial keeps the export's spelling ("S005" over a printed "S 5"); a
   // serial only the letterhead spells loses the gaps its text layer prints.
+  // An appeal mark comes only from the export, so an appeal decision's
+  // letterhead ("S 245-R/00") keeps the file its siblings name.
+  const exportHead = accepted.find(
+    (head) => head.serialKey === best?.serialKey,
+  );
   const exportSerial =
-    accepted.find((head) => head.serialKey === best?.serialKey)?.serial ??
-    (stated.type === "serial" && /\p{Lu}/u.test(stated.printed)
+    exportHead?.serial ??
+    (stated.type === "serial" && stated.register !== ""
       ? stated.printed
       : best?.serial.replaceAll(GAPS, ""));
   const ownReference =
@@ -311,13 +384,18 @@ export const czUohsIdentity = (
   // single document.
   const exportReferences = [
     listed,
-    ...(stated.type === "reference" ? [stated.value] : []),
+    ...(stated.type === "reference" || stated.type === "file"
+      ? [statedValue]
+      : []),
   ].filter((value) => value !== "" && fileHeadOf(value)?.printed !== value);
   return {
     fileNumber:
       best === undefined
         ? exportFileNumber(statedValue, listed)
-        : fileNumberOf(best, exportSerial ?? best.serial),
+        : fileNumberOf(best, {
+            serial: exportSerial ?? best.serial,
+            appeal: exportHead?.appeal ?? false,
+          }),
     referenceNumbers: [
       ...new Set([
         ...(ownReference === undefined ? [] : [ownReference]),
@@ -365,8 +443,11 @@ const MONTH_WORDS = Object.keys(LETTERHEAD_MONTHS)
 const NUMERIC_DATE = String.raw`(?<day>\d${H}?\d?)${H}*\.${H}*(?<month>\d${H}?\d?)${H}*\.${H}*(?<year>(?:1${H}?9|2${H}?0)${H}?\d${H}?\d)`;
 const WORDED_DATE = String.raw`(?<wordDay>\d{1,2})${H}*\.${H}*(?<wordMonth>${MONTH_WORDS})\.?${H}*(?<wordYear>(?:19|20)\d\d)`;
 const ISO_DATE = String.raw`(?<isoYear>(?:19|20)\d\d)-(?<isoMonth>\d\d)-(?<isoDay>\d\d)`;
-/** A date that goes on into a number ("2022/162", "2 0 2 2 3") is none. */
-const DATE = String.raw`(?:${NUMERIC_DATE}|${WORDED_DATE}|${ISO_DATE})(?![\p{L}\p{N}/]|\.\d|${H}+\d)`;
+/**
+ * A date that goes on into a number ("2022/162") is none; a numeric one, whose
+ * digits may be spaced, also not where a spaced digit follows ("2 0 2 2 3").
+ */
+const DATE = String.raw`(?:${NUMERIC_DATE}(?!${H}+\d)|${WORDED_DATE}|${ISO_DATE})(?![\p{L}\p{N}/]|\.\d)`;
 /** Letter-spaced type opens gaps inside a word ("VBrně d ne"). */
 const spaced = (word: string) => [...word].join(`${H}?`);
 const DNE = spaced("dne");
@@ -396,6 +477,16 @@ const PLACED_DATE = new RegExp(
   "mu",
 );
 /**
+ * "Brno" right after a labelled office reference, wherever the line opens
+ * ("ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024"), the
+ * date possibly on the next line ("… Brno:\n1. 10. 2024"). The "V Brně dne"
+ * form keeps its date on its own line.
+ */
+const LABELLED_REFERENCE_DATE = new RegExp(
+  String.raw`${LABEL}:?\s*${OFFICE_PREFIX}\S+\s*Brno(?:${H}*:)?\s*${DATE}`,
+  "u",
+);
+/**
  * A reference line ending in its bare date ("S 40/99 - 890/99-210 19. května
  * 1999"): the date follows a number of the reference. One after "dne" or
  * after a word ("ze dne …", "z …") is a date the line cites.
@@ -419,6 +510,7 @@ export const czUohsLetterheadDate = (text: string): string | undefined => {
   const groups = (
     LABELLED_DATE.exec(head) ??
     PLACED_DATE.exec(head) ??
+    LABELLED_REFERENCE_DATE.exec(head) ??
     REFERENCE_LINE_DATE.exec(
       head.split("\n").slice(0, REFERENCE_LINE_SPAN).join("\n"),
     )

@@ -880,6 +880,40 @@ describe("ÚOHS JSON-LD", () => {
         fileNumber: "ÚOHS-S0699",
         references: ["ÚOHS-S0669/2019/VZ-1/2019/500/AB"],
       },
+      // A serial alone vouches for no year its letterhead lines disagree on.
+      {
+        record: { spisová_značka: "S0245", číslo_jednací: "777/140/Hs" },
+        body: "Č.j.: S 245/99-100/140/Hs\nČ.j.: S 245/00-1616/140/Hs\n",
+        fileNumber: "ÚOHS-S0245",
+        references: ["ÚOHS-777/140/Hs"],
+      },
+      // A serial stated without its register names that number in any.
+      {
+        record: { spisová_značka: "0096", číslo_jednací: "555/2020/321" },
+        body: "Č. j.: ÚOHS-R0096/2020/VZ-555/2020/321 Brno 1. 2. 2020\n",
+        fileNumber: "ÚOHS-R0096/2020/VZ",
+        references: ["ÚOHS-R0096/2020/VZ-555/2020/321", "ÚOHS-555/2020/321"],
+      },
+      // An appeal decision's letterhead keeps the file its siblings name.
+      {
+        record: { spisová_značka: "S0245", číslo_jednací: "S0245/00" },
+        body: "Č.j.: VZ/S 245-R/00-1616/140/Hs\n",
+        fileNumber: "ÚOHS-VZ/S0245/00",
+        references: ["ÚOHS-VZ/S 245-R/00-1616/140/Hs"],
+      },
+      // A whole reference in the file-number field stays a reference.
+      {
+        record: {
+          spisová_značka: "S0312/2021/KS-12345/2021/840/AB",
+          číslo_jednací: "99/2021/840",
+        },
+        body: undefined,
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: [
+          "ÚOHS-99/2021/840",
+          "ÚOHS-S0312/2021/KS-12345/2021/840/AB",
+        ],
+      },
       // Only the first twelve lines are the letterhead.
       {
         record: { spisová_značka: "S0312", číslo_jednací: "S0312/2021" },
@@ -957,6 +991,12 @@ describe("ÚOHS JSON-LD", () => {
       "Č. j.:ÚOHS-S404/2012/VZ-1323/2013/512/JHl Brno21.ledna2013",
       "2013-01-21",
     ],
+    [
+      "ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024",
+      "2024-10-01",
+    ],
+    ["Číslo jednací: ÚOHS-37007/2024/163 Brno:\n1. 10. 2024", "2024-10-01"],
+    ["V Brně dne 2. února 2001 1", "2001-02-02"],
   ])("reads the issue date beside the place alone: %s", (text, iso) => {
     expect(czUohsLetterheadDate(text)).toBe(iso);
   });
