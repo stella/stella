@@ -1,4 +1,7 @@
-import type { StatedEcliIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type {
+  DecisionLanguageIdentity,
+  StatedEcliIdentity,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -216,6 +219,8 @@ export type ProcessDecisionAttemptOptions = {
   metadataUrlSchema?: unknown;
   datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
   heldDecisionPayloadWriter?: AttachToHeldDecisionOptions["rawPayloadWriter"];

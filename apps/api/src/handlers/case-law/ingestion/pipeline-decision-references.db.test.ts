@@ -45,6 +45,7 @@ import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/deci
 import { planDecisionWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import {
   CITATION_REVIEW_ORIGIN,
@@ -404,6 +405,7 @@ const plannedContent = async (
 ): Promise<string[]> => {
   const planned = await planDecisionWrite({
     adapterKey: "test",
+    languageIdentity: languageIdentityForAdapter("test"),
     result: input,
     existing: undefined,
     decisionId: citingDecisionId,

@@ -317,7 +317,11 @@ if (!databaseUrl || !runPostgresTests) {
       const sourceDocumentId = "publisher-record";
       const input = observation({ sourceDocumentId });
       await store(sourceId, input, hostContract, 1);
-      const observed = observeDecision({ input, sourceId }).unwrap();
+      const observed = observeDecision({
+        input,
+        sourceId,
+        languageIdentity: hostContract.languageIdentity,
+      }).unwrap();
       const resolved = await scopedDb(
         async (tx) =>
           await resolveDecisionIdentityTx(tx, {

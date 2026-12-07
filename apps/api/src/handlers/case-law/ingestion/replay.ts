@@ -1839,6 +1839,7 @@ const readReplayRowChange = async ({
   corpus,
   explain,
   heldDecisionAttachment,
+  languageIdentity,
   metadataUrlSchema,
   reparsed,
   row,
@@ -1849,6 +1850,7 @@ const readReplayRowChange = async ({
   explain: boolean;
   /** The source's attachment declaration, as the writer reads it. */
   heldDecisionAttachment: SourceContract["heldDecisionAttachment"];
+  languageIdentity: SourceContract["languageIdentity"];
   metadataUrlSchema?: unknown;
   reparsed: IngestionResult;
   row: ReplayDecisionRow;
@@ -1857,6 +1859,7 @@ const readReplayRowChange = async ({
 }): Promise<Result<ReplayRowReading, unknown>> => {
   const observation = readObservedDecision({
     heldDecisionAttachment,
+    languageIdentity,
     metadataUrlSchema,
     input: reparsed,
   });
@@ -1920,6 +1923,7 @@ const readReplayRowChange = async ({
   }
   // What the write stores, planned by the writer's own projection.
   const projected = planDecisionProjection({
+    languageIdentity,
     metadataUrlSchema,
     result: composed,
     sourceId,
@@ -2619,13 +2623,15 @@ const replayRow = async ({
     reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
       ? reparsed.legacyCaseNumber
       : reparsed.result.caseNumber;
-  const regeneratedIdentity = decisionReplayIdentity(row.country, {
+  const { heldDecisionAttachment, languageIdentity } =
+    await resolveSourceContract(sourceId);
+  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
     caseNumber: identityCaseNumber,
     country: reparsed.result.country,
     language: reparsed.result.language,
     sourceDocumentId: reparsed.result.sourceDocumentId ?? null,
   });
-  const selectedIdentity = decisionReplayIdentity(row.country, row);
+  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
   if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
     return Result.ok({
       ...base,
@@ -2639,11 +2645,11 @@ const replayRow = async ({
   // the inspection that precedes one, pay for no reading beyond the first
   // reason to write.
   const previews = fieldPreview && sourceLease === null;
-  const { heldDecisionAttachment } = await resolveSourceContract(sourceId);
   const reading = await readReplayRowChange({
     corpus,
     explain: previews,
     heldDecisionAttachment,
+    languageIdentity,
     metadataUrlSchema,
     reparsed: reparsed.result,
     row,

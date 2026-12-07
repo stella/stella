@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -26,6 +27,7 @@ const candidateDate = "2020-06-12";
 const observed = (date: string | undefined) =>
   observeDecision({
     sourceId,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     input: plainTextIngestionResult({
       caseNumber: "K.12345/2020/2",
       sourceDocumentId: "date-policy-example",

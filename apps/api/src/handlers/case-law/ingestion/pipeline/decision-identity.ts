@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 
 import { isPrintedCourtJurisdiction } from "@stll/api-contract/court-identity";
 import {
+  type DecisionLanguageIdentity,
   STATED_ECLI_IDENTITY,
   type StatedEcliIdentity,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -55,6 +56,7 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
+import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   observedDocketOf,
@@ -92,6 +94,8 @@ export type ObservedDecision = {
 
 type ObserveDecisionOptions = {
   metadataUrlSchema?: unknown;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   input: IngestionResult;
   sourceId: SafeId<"caseLawSource">;
   heldDecisionAttachment?: HeldDecisionAttachment<string> | null;
@@ -165,6 +169,7 @@ const reportObservation = ({
  */
 export const readObservedDecision = ({
   metadataUrlSchema,
+  languageIdentity,
   input,
   heldDecisionAttachment,
   report,
@@ -176,6 +181,10 @@ export const readObservedDecision = ({
   if (sanitized.isErr()) {
     return sanitized;
   }
+  assertDecisionLanguageIdentity({
+    languageIdentity,
+    sourceDocumentId: sanitized.value.sourceDocumentId,
+  });
   if (sanitized.value.plainTextOutcome.type === "item_build_failed") {
     return Result.err(sanitized.value.plainTextOutcome.error);
   }

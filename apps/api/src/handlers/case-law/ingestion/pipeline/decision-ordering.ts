@@ -41,7 +41,7 @@ const decisionKey = (decisionId: string): string =>
 
 type OrderingContract = Pick<
   SourceContract,
-  "metadataUrlSchema" | "heldDecisionAttachment"
+  "metadataUrlSchema" | "heldDecisionAttachment" | "languageIdentity"
 >;
 
 /**
@@ -91,7 +91,11 @@ const statedKeys = ({
 const recordOrdering = (
   record: CaseLawIngestionBatchRecord,
   sourceId: SafeId<"caseLawSource">,
-  { metadataUrlSchema, heldDecisionAttachment }: OrderingContract,
+  {
+    metadataUrlSchema,
+    heldDecisionAttachment,
+    languageIdentity,
+  }: OrderingContract,
 ): RecordOrdering => {
   if (record.type === "rejected") {
     return { keys: [], lookup: NO_LOOKUP };
@@ -101,6 +105,7 @@ const recordOrdering = (
   const observed = Result.try(() =>
     observeDecision({
       metadataUrlSchema,
+      languageIdentity,
       input: decision,
       sourceId,
       heldDecisionAttachment,

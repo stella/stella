@@ -292,6 +292,7 @@ if (!databaseUrl || !runPostgresTests) {
         expect(twins).toHaveLength(2);
 
         const third = observeDecision({
+          languageIdentity: contract.languageIdentity,
           input: observation({ registration, sourceDocumentId: "doc-c", ecli }),
           sourceId,
           metadataUrlSchema: contract.metadataUrlSchema,

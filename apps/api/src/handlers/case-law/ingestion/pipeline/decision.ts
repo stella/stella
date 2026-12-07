@@ -273,7 +273,11 @@ const provenanceDecisionId = (
  */
 const unresolvedFallbackIdentity = (
   observation: ObservedDecision,
-  { sourceId, inputProvenance }: ProcessDecisionAttemptOptions,
+  {
+    sourceId,
+    inputProvenance,
+    languageIdentity,
+  }: ProcessDecisionAttemptOptions,
 ): Result<ProcessResult, UnpersistableDecisionFieldError> | null => {
   if (observation.storageIdentity.type !== "unkeyable") {
     return null;
@@ -286,7 +290,7 @@ const unresolvedFallbackIdentity = (
     // An oversized field is the cause the ledger names, as the write plan
     // would have named it.
     return Result.err(
-      fitsDecisionSearchCandidateRow(observation.observed)
+      fitsDecisionSearchCandidateRow(observation.observed, languageIdentity)
         ? new UnpersistableDecisionFieldError({
             message: "Decision has no storable fallback identity",
             field: UNPERSISTABLE_DECISION_FIELDS.FALLBACK_IDENTITY,
@@ -633,6 +637,7 @@ const runDecisionAttempt = async (
     heldDecisionPayloadWriter,
     retention,
     statedEcliIdentity,
+    languageIdentity,
     inputProvenance,
     datePolicy,
     judges,
@@ -732,6 +737,7 @@ const runDecisionAttempt = async (
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
         adapterKey,
+        languageIdentity,
         metadataUrlSchema,
         result: prepared.result,
         existing,
@@ -1039,6 +1045,7 @@ const processDecisionFromInput = async (
     retention,
     sourceFingerprintVersion,
     statedEcliIdentity,
+    languageIdentity,
     heldDecisionAttachment,
     datePolicy,
   } = await resolveSourceContract(options.sourceId);
@@ -1050,6 +1057,7 @@ const processDecisionFromInput = async (
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw: readStoredFingerprint,
     statedEcliIdentity,
+    languageIdentity,
     heldDecisionAttachment,
     ...(datePolicy === undefined ? {} : { datePolicy }),
     contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,

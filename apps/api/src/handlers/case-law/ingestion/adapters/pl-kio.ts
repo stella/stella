@@ -1099,7 +1099,11 @@ const plKioCourtStorage = ({
     sourceDocumentId,
   };
   const courtTooLong =
-    statedCourt !== undefined && decisionCourtExceedsStorage(candidate);
+    statedCourt !== undefined &&
+    decisionCourtExceedsStorage(
+      candidate,
+      ADAPTER_MANIFESTS[ADAPTER_KEYS.PL_KIO].languageIdentity,
+    );
   const court = courtTooLong ? "" : (statedCourt ?? "");
   const unavailableCourt = statedCourt === undefined || courtTooLong;
   let quarantineReason:
