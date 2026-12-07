@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+
 import { clauses, entities, templates } from "@/api/db/schema";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 
@@ -11,6 +13,9 @@ declare const tx: {
   update: (table: unknown) => Builder;
 };
 declare const editorId: string;
+declare const member: { id: string } | null;
+declare const updates: Record<string, unknown>;
+declare const db: { execute: (query: unknown) => Promise<unknown> };
 
 // A library write that does not name its editor.
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
@@ -19,6 +24,12 @@ export const _unstamped = tx.update(templates).set({ name: "x", updatedAt: new D
 export const _anonymous = tx.insert(clauses).values({ title: "x" });
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
 export const _nobody = tx.insert(clauses).values({ title: "x", updatedBy: null });
+// oxlint-disable-next-line require-library-last-editor/require-library-last-editor
+export const _overwritten = tx.update(templates).set({ ...libraryEdit(editorId), ...updates });
+// oxlint-disable-next-line require-library-last-editor/require-library-last-editor
+export const _maybeNobody = tx.insert(clauses).values({ title: "x", updatedBy: member?.id });
+// oxlint-disable-next-line require-library-last-editor/require-library-last-editor
+export const _raw = db.execute(sql`UPDATE templates SET name = 'x'`);
 // last-editor: none - a usage counter, not a change to the item
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
 export const _counterMovesTime = tx.update(templates).set({ useCount: 1, updatedAt: new Date() });
@@ -31,6 +42,8 @@ export const _stamped = tx.update(templates).set({ name: "x", ...libraryEdit(edi
 export const _created = tx.insert(clauses).values({ title: "x", updatedBy: editorId });
 // last-editor: none - a usage counter, not a change to the item
 export const _counter = tx.update(templates).set({ useCount: 1 });
+// last-editor: none - a usage counter, not a change to the item
+export const _rawCounter = db.execute(sql`UPDATE templates SET use_count = use_count + 1`);
 // expect-clean: require-library-last-editor/require-library-last-editor
 export const _other = tx.update(entities).set({ name: "x" });
 

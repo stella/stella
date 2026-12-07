@@ -355,7 +355,8 @@ const executeScopedUpsertWrites = async <
   const insertRows =
     spec.initial.length === 0
       ? []
-      : await tx.execute(sql`
+      : // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
+        await tx.execute(sql`
           INSERT INTO ${spec.table} (${sql.join(
             insertColumns.map((column) => sql.identifier(column.name)),
             sql`, `,
@@ -400,7 +401,8 @@ const executeScopedUpsertWrites = async <
   const transitionRows =
     priorStates.length === 0
       ? []
-      : await tx.execute(sql`
+      : // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
+        await tx.execute(sql`
           UPDATE ${spec.table} AS current
           SET ${sql.join(
             updateColumns.map(
@@ -431,6 +433,7 @@ const executeScopedUpsertWrites = async <
           RETURNING ${returningUpdated}
         `);
   if (spec.sameStateUpsert === "update" && updateColumns.length > 0) {
+    // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
     await tx.execute(sql`
       UPDATE ${spec.table} AS current
       SET ${sql.join(
@@ -575,6 +578,7 @@ export const transitionScopedCount = async <
   recordTransitionAuditEvent: (tx: TTx, count: number) => void | Promise<void>;
 }) => {
   const { state, assignments } = scopedTransitionAssignments(spec, options);
+  // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
   const rows = await tx.execute(sql`
     WITH changed AS (
       UPDATE ${spec.table}
@@ -666,6 +670,7 @@ export const transitionScopedBatch = async <
         sql` AND `,
       )})`,
   );
+  // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
   const rows = await tx.execute(sql`
     UPDATE ${table}
     SET ${sql.join(assignments, sql`, `)}

@@ -51,8 +51,11 @@ type PendingRowBackfill = {
   batch: PendingRowBatch;
   /**
    * Finish once: the end of a pass is recorded and never reopened. `owed` is
-   * a cheap predicate over `tableName` that holds for every pending row; it
-   * decides, before any pass has finished, whether the database owes one.
+   * a cheap predicate over `tableName` that holds for every row a pass owes
+   * and that no later write can make hold, such as a row stored before the
+   * migration; it decides, before any pass has finished, whether the
+   * database owes one, so a database that owes none reads complete for good
+   * though no pass ever records it.
    */
   finishedOnce?: { owed: string };
 };

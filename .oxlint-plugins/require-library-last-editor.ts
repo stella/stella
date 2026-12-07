@@ -7,15 +7,22 @@
 //   - `.set({ ...libraryEdit(editorId), ... })`, or both `updatedBy` and
 //     `updatedAt` in the `.set()` object; an `updatedBy` in the `.values()`
 //     object. Directly, through a `const` holding the object literal, or in
-//     each element an array or `.map()` builds. `updatedBy: null` (or
-//     `undefined`) names no one;
+//     each element an array or `.map()` builds. Only the `libraryEdit`
+//     imported from its owner counts, and a later spread or computed key the
+//     rule cannot read may replace it. An editor that can be absent (`null`,
+//     `undefined`, `a?.b`, `a && b`, a nullable or optional local) names no
+//     one;
 //   - an `onConflictDoUpdate({ set })` on such an insert names both too, also
 //     when the insert builder is held in a variable and continued there;
 //   - a write no person makes (a counter, a derived column, storage cleanup)
 //     carries `// last-editor: none - <reason>` in the line comments directly
 //     above the write, with a reason of at least three words, and leaves
 //     `updatedAt` alone: the time a list shows belongs to the editor beside
-//     it.
+//     it;
+//   - raw SQL through `.execute(sql\`...\`)` that inserts into or updates
+//     these tables cannot show its editor and is reported, unless it is a
+//     write no person makes, carries the directive and leaves `updated_at`
+//     alone.
 //
 // Anything the rule cannot see through (a payload built elsewhere, a table
 // held in a local or a parameter, a builder handed elsewhere) is reported:
@@ -50,6 +57,19 @@ const SCHEMA_MODULE = (moduleId: string) =>
   moduleId === "apps/api/src/db/schema" ||
   moduleId.startsWith("apps/api/src/db/schema/");
 const STAMP_HELPER = "libraryEdit";
+const STAMP_MODULE = "apps/api/src/lib/library/last-editor";
+// The library tables by their SQL names, for raw SQL writes.
+const LIBRARY_SQL_TABLES: ReadonlySet<string> = new Set([
+  "agent_skills",
+  "clauses",
+  "playbook_definitions",
+  "style_sets",
+  "templates",
+]);
+// Each table a raw SQL statement inserts into or updates.
+const RAW_SQL_WRITE = /\b(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?)\s+([\w."]+)/giu;
+const RAW_SQL_SLOT = /^__slot_(\d+)__$/u;
+const RAW_SQL_TIME = /\bupdated_at\b/iu;
 const EDITOR_KEY = "updatedBy";
 const TIME_KEY = "updatedAt";
 type StampKey = typeof EDITOR_KEY | typeof TIME_KEY;
@@ -88,36 +108,206 @@ const propertyKeyName = (property: AstNode): string | null => {
     : null;
 };
 
-const isStampCall = (node: unknown): boolean => {
+const stableValue = (context: RuleContext, identifier: AstNode): unknown => {
+  if (!isIdentifierReference(identifier)) {
+    return null;
+  }
+  const variable = resolveVariable(context, identifier);
+  return variable === null ? null : stableInitializer(variable);
+};
+
+// The static text of a raw `sql\`...\`` statement, each interpolation as
+// `__slot_<n>__`, with the interpolated expressions.
+const rawSqlStatement = (
+  context: RuleContext,
+  node: unknown,
+  depth = 0,
+): { text: string; slots: unknown[] } | null => {
+  const statement = unwrapExpression(node);
+  if (statement === null || depth > MAX_RESOLVE_DEPTH) {
+    return null;
+  }
+  if (isIdentifier(statement)) {
+    return rawSqlStatement(context, stableValue(context, statement), depth + 1);
+  }
+  const quasi = statement.quasi;
+  if (
+    statement.type !== "TaggedTemplateExpression" ||
+    !isAstNode(quasi) ||
+    !Array.isArray(quasi.quasis) ||
+    !Array.isArray(quasi.expressions)
+  ) {
+    return null;
+  }
+  const text = quasi.quasis
+    .map((part: unknown, index: number) => {
+      const value = isAstNode(part) ? part.value : null;
+      const raw =
+        typeof value === "object" &&
+        value !== null &&
+        "raw" in value &&
+        typeof value.raw === "string"
+          ? value.raw
+          : "";
+      return index === 0 ? raw : ` __slot_${index - 1}__ ${raw}`;
+    })
+    .join("");
+  return { text, slots: quasi.expressions };
+};
+
+// Which tables a raw write touches: a library table, only others, or one
+// neither its text nor an imported schema table names.
+const rawSqlTarget = (
+  context: RuleContext,
+  statement: { text: string; slots: unknown[] },
+): TableTarget => {
+  let target: TableTarget = "other";
+  for (const match of statement.text.matchAll(RAW_SQL_WRITE)) {
+    const table = (match[1] ?? "").replaceAll('"', "").split(".").at(-1) ?? "";
+    const slot = RAW_SQL_SLOT.exec(table)?.[1];
+    const named =
+      slot === undefined
+        ? LIBRARY_SQL_TABLES.has(table)
+          ? "library"
+          : "other"
+        : tableTarget(context, statement.slots[Number(slot)]);
+    if (named === "library") {
+      return "library";
+    }
+    if (named === "unresolved") {
+      target = "unresolved";
+    }
+  }
+  return target;
+};
+
+// A call of the real `libraryEdit`, imported from its owner, however it is
+// named locally.
+const isStampCall = (context: RuleContext, node: unknown): boolean => {
   const call = unwrapExpression(node);
   if (call?.type !== "CallExpression") {
     return false;
   }
-  const callee = unwrapExpression(call.callee);
-  return isIdentifier(callee) && callee.name === STAMP_HELPER;
+  const resolved = resolveImport(context, call.callee);
+  return (
+    resolved !== null &&
+    resolved.imported === STAMP_HELPER &&
+    resolved.moduleId === STAMP_MODULE
+  );
 };
 
-// `null`, `undefined`, `void x`, or a conditional with such a branch: a value
-// that can name no one.
-const canBeAbsent = (node: unknown): boolean => {
+const NULLISH_TYPES: ReadonlySet<string> = new Set([
+  "TSNullKeyword",
+  "TSUndefinedKeyword",
+  "TSVoidKeyword",
+  "TSAnyKeyword",
+  "TSUnknownKeyword",
+]);
+
+// Whether a type annotation admits null or undefined.
+const admitsNullish = (annotation: unknown): boolean => {
+  const type = unwrapExpression(annotation);
+  if (type === null) {
+    return false;
+  }
+  if (type.type === "TSTypeAnnotation") {
+    return admitsNullish(type.typeAnnotation);
+  }
+  if (NULLISH_TYPES.has(type.type)) {
+    return true;
+  }
+  return (
+    type.type === "TSUnionType" &&
+    Array.isArray(type.types) &&
+    type.types.some((member: unknown) => admitsNullish(member))
+  );
+};
+
+// Whether an optional chain (`a?.b`) leads to the value.
+const isOptionalChain = (node: unknown): boolean => {
+  let current = unwrapExpression(node);
+  while (
+    current !== null &&
+    (current.type === "MemberExpression" || current.type === "CallExpression")
+  ) {
+    if (current.optional === true) {
+      return true;
+    }
+    current = unwrapExpression(
+      current.type === "MemberExpression" ? current.object : current.callee,
+    );
+  }
+  return false;
+};
+
+// Whether a local's declaration lets it hold no one: an optional or nullable
+// parameter, a nullable annotation, or an initializer that can be absent.
+// Without type information a property read is taken at its word.
+const identifierCanBeAbsent = (
+  context: RuleContext,
+  identifier: AstNode,
+  depth: number,
+): boolean => {
+  if (!isIdentifierReference(identifier)) {
+    return false;
+  }
+  const variable = resolveVariable(context, identifier);
+  const definition = variable?.defs.at(0);
+  if (variable === null || definition === undefined) {
+    return false;
+  }
+  const declared: unknown = definition.name;
+  if (isAstNode(declared)) {
+    if (declared.optional === true || admitsNullish(declared.typeAnnotation)) {
+      return true;
+    }
+    const pattern = declared.parent;
+    if (isAstNode(pattern) && pattern.type === "AssignmentPattern") {
+      return false;
+    }
+  }
+  const initializer = stableInitializer(variable);
+  return initializer !== null && canBeAbsent(context, initializer, depth + 1);
+};
+
+// `null`, `undefined`, `void x`, an optional chain, a nullable local, `a && b`,
+// or a conditional or fallback with such a branch: a value that can name no
+// one.
+const canBeAbsent = (
+  context: RuleContext,
+  node: unknown,
+  depth = 0,
+): boolean => {
+  if (isOptionalChain(node)) {
+    return true;
+  }
   const value = unwrapExpression(node);
-  if (value === null) {
+  if (value === null || depth > MAX_RESOLVE_DEPTH) {
     return true;
   }
   if (value.type === "Literal") {
     return value.value === null;
   }
   if (isIdentifier(value)) {
-    return value.name === "undefined";
+    return (
+      value.name === "undefined" || identifierCanBeAbsent(context, value, depth)
+    );
   }
   if (value.type === "UnaryExpression") {
     return value.operator === "void";
   }
   if (value.type === "ConditionalExpression") {
-    return canBeAbsent(value.consequent) || canBeAbsent(value.alternate);
+    return (
+      canBeAbsent(context, value.consequent, depth + 1) ||
+      canBeAbsent(context, value.alternate, depth + 1)
+    );
   }
   if (value.type === "LogicalExpression") {
-    return canBeAbsent(value.right);
+    // `a && b` yields a falsy `a`; `a || b` and `a ?? b` yield `b` when `a`
+    // names no one.
+    return (
+      value.operator === "&&" || canBeAbsent(context, value.right, depth + 1)
+    );
   }
   return false;
 };
@@ -152,14 +342,6 @@ const mapCallback = (call: AstNode): AstNode | null => {
     : null;
 };
 
-const stableValue = (context: RuleContext, identifier: AstNode): unknown => {
-  if (!isIdentifierReference(identifier)) {
-    return null;
-  }
-  const variable = resolveVariable(context, identifier);
-  return variable === null ? null : stableInitializer(variable);
-};
-
 // Whether a `.set()` / `.values()` payload surely writes `key`, with a value
 // that names someone for the editor.
 const surelyWrites = (
@@ -185,15 +367,24 @@ const surelyWrites = (
         }
         if (property.type === "SpreadElement") {
           if (
-            isStampCall(property.argument) ||
+            isStampCall(context, property.argument) ||
             surelyWrites(context, property.argument, key, depth + 1)
           ) {
             named = true;
+          } else if (mayWrite(context, property.argument, key, depth + 1)) {
+            // A later spread the rule cannot read may replace the key.
+            named = false;
           }
           continue;
         }
-        if (property.type === "Property" && propertyKeyName(property) === key) {
-          named = key !== EDITOR_KEY || !canBeAbsent(property.value);
+        if (property.type === "Property") {
+          const name = propertyKeyName(property);
+          if (name === key) {
+            named = key !== EDITOR_KEY || !canBeAbsent(context, property.value);
+          } else if (name === null) {
+            // A computed key may be this one.
+            named = false;
+          }
         }
       }
       return named;
@@ -208,7 +399,7 @@ const surelyWrites = (
       );
     }
     case "CallExpression": {
-      if (isStampCall(payload)) {
+      if (isStampCall(context, payload)) {
         return true;
       }
       const callback = mapCallback(payload);
@@ -251,7 +442,7 @@ const mayWrite = (
         }
         if (property.type === "SpreadElement") {
           return (
-            isStampCall(property.argument) ||
+            isStampCall(context, property.argument) ||
             mayWrite(context, property.argument, key, depth + 1)
           );
         }
@@ -266,7 +457,7 @@ const mayWrite = (
       );
     }
     case "CallExpression": {
-      if (isStampCall(payload)) {
+      if (isStampCall(context, payload)) {
         return true;
       }
       const callback = mapCallback(payload);
@@ -323,33 +514,32 @@ const chainFrom = (context: RuleContext, start: AstNode, depth = 0): Chain => {
     ) {
       return { calls, escapes: false };
     }
-    if (depth > MAX_RESOLVE_DEPTH || !isIdentifier(declarator.id)) {
+    const variable = isIdentifierReference(declarator.id)
+      ? resolveVariable(context, declarator.id)
+      : null;
+    if (depth > MAX_RESOLVE_DEPTH || variable === null) {
       return { calls, escapes: true };
     }
     let escapes = false;
-    for (const variable of context.sourceCode.getDeclaredVariables(
-      declarator,
-    )) {
-      for (const reference of variable.references) {
-        if (reference.init === true) {
-          continue;
-        }
-        const identifier: unknown = reference.identifier;
-        const use = isAstNode(identifier) ? identifier.parent : null;
-        if (
-          reference.isWrite() ||
-          !isAstNode(identifier) ||
-          !isAstNode(use) ||
-          use.type !== "MemberExpression" ||
-          use.object !== identifier
-        ) {
-          escapes = true;
-          continue;
-        }
-        const continued = chainFrom(context, identifier, depth + 1);
-        calls.push(...continued.calls);
-        escapes ||= continued.escapes;
+    for (const reference of variable.references) {
+      if (reference.init === true) {
+        continue;
       }
+      const identifier: unknown = reference.identifier;
+      const use = isAstNode(identifier) ? identifier.parent : null;
+      if (
+        reference.isWrite() ||
+        !isAstNode(identifier) ||
+        !isAstNode(use) ||
+        use.type !== "MemberExpression" ||
+        use.object !== identifier
+      ) {
+        escapes = true;
+        continue;
+      }
+      const continued = chainFrom(context, identifier, depth + 1);
+      calls.push(...continued.calls);
+      escapes ||= continued.escapes;
     }
     return { calls, escapes };
   }
@@ -428,6 +618,11 @@ export default eslintCompatPlugin({
             "This write's table is not an imported schema table, so the " +
             "rule cannot tell whether it is a library table that must name " +
             "its editor. Write to the imported table directly.",
+          rawLibraryWrite:
+            "Raw SQL cannot show who made a write to a library table: write " +
+            "through the query builder with `libraryEdit(editorId)`. A write " +
+            "no person makes carries `// last-editor: none - <reason>` on " +
+            "the line above it and leaves `updated_at` alone.",
         },
       },
       createOnce(context) {
@@ -475,6 +670,35 @@ export default eslintCompatPlugin({
               callee?.type === "MemberExpression"
                 ? memberPropertyName(callee)
                 : null;
+            if (
+              method === "execute" &&
+              isAstNode(node) &&
+              isDatabaseWriteCall(context, node)
+            ) {
+              const statement = rawSqlStatement(context, node.arguments.at(0));
+              const target =
+                statement === null
+                  ? "unresolved"
+                  : rawSqlTarget(context, statement);
+              if (target === "other") {
+                return;
+              }
+              const line = context.sourceCode.getLocFromIndex(
+                node.range[0],
+              ).line;
+              if (target === "unresolved" || !excused(line)) {
+                context.report({
+                  node,
+                  messageId:
+                    target === "unresolved"
+                      ? "unresolvedTable"
+                      : "rawLibraryWrite",
+                });
+              } else if (RAW_SQL_TIME.test(statement?.text ?? "")) {
+                context.report({ node, messageId: "excusedMovesTime" });
+              }
+              return;
+            }
             if (
               (method !== "insert" && method !== "update") ||
               !isAstNode(node) ||

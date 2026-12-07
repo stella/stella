@@ -24,8 +24,11 @@
  * Only an item without an editor that history can attribute is pending. Each
  * batch writes only `updated_by`, guarded by `updated_by IS NULL`, so an edit
  * that lands first keeps its editor and a re-run changes nothing. The pass
- * finishes once: items stored later without an editor (a system write) do
- * not reopen it, and a finished repair reads its checkpoint, not the table.
+ * finishes once, and only items stored before the migration added the column
+ * owe one: an item stored since without an editor (a starter skill stella
+ * seeds, a system write) never reopens it, nor makes a database that never
+ * held an older item owe one. A finished repair reads its checkpoint, not the
+ * table.
  */
 
 import { panic } from "better-result";
@@ -45,6 +48,15 @@ const BATCH = 500;
 const AUDIT_WINDOW = "interval '60 seconds'";
 /** How far apart `created_at` and `updated_at` lie on a never-edited item. */
 const NEVER_EDITED = "interval '1 second'";
+/**
+ * When the migration that added `updated_by` ran: items stored before it are
+ * the ones a pass may owe. A ledger without the time owes every item.
+ */
+const COLUMN_ADDED = `COALESCE(
+  (SELECT ledger.applied_at
+     FROM drizzle.__drizzle_migrations AS ledger
+    WHERE ledger.name = '${LIBRARY_LAST_EDITOR_MIGRATION}'),
+  'infinity'::timestamptz)`;
 
 type LibraryTable = {
   tableName: string;
@@ -149,7 +161,10 @@ const createLibraryLastEditorBackfill = (
       pending,
       reason: `${table} stored before last editors await the editor history names`,
       batchSize,
-      finishedOnce: { owed: `${table}.updated_by IS NULL` },
+      finishedOnce: {
+        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
+        owed: `${table}.updated_by IS NULL AND ${table}.created_at < ${COLUMN_ADDED}`,
+      },
       batch: async ({ tx, size, cursor }) => {
         const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;
         const ids = (

@@ -4,6 +4,8 @@
  * creator of an item never changed since it was created, else no one, and
  * never an erased account. It writes nothing else, keeps an editor already
  * recorded, a second pass changes nothing, and a finished pass stays finished.
+ * Only items stored before the migration owe a pass, so a database that held
+ * none reads complete for good.
  */
 
 import { Result } from "better-result";
@@ -22,7 +24,10 @@ import type {
 } from "@/api/tests/security/test-utils";
 
 import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
-import { createLibraryLastEditorBackfills } from "./library-last-editor-backfill";
+import {
+  createLibraryLastEditorBackfills,
+  LIBRARY_LAST_EDITOR_MIGRATION,
+} from "./library-last-editor-backfill";
 
 type FixtureIds = Awaited<ReturnType<typeof getRlsFixture>>["ids"];
 let database: TestDatabase;
@@ -47,6 +52,11 @@ const LATE_EVENT = "2026-04-01T10:00:30.000Z";
 const AFTER_WINDOW_EVENT = "2026-04-01T10:01:30.000Z";
 /** An event a day before the last change: a later change went unrecorded. */
 const STALE_EVENT = "2026-03-31T10:00:00.000Z";
+/** When the migration that added `updated_by` ran, after every item above. */
+const MIGRATED = "2026-05-01T00:00:00.000Z";
+/** A starter skill stella seeded once the column existed. */
+const SEEDED = "2026-06-01T10:00:00.000Z";
+const SEEDED_TOGGLE = "2026-06-01T10:00:20.000Z";
 
 const translateTransactionControl = (query: string) => {
   switch (query) {
@@ -95,6 +105,19 @@ const withFixture = async (
         await transaction.execute(
           sql`DELETE FROM database_backfill_states WHERE name LIKE 'library-last-editor-%'`,
         );
+        // The test database is pushed, not migrated: record the migration in
+        // a ledger as the migrate run does.
+        await transaction.execute(sql`CREATE SCHEMA IF NOT EXISTS drizzle`);
+        await transaction.execute(sql`
+          CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (
+            id serial PRIMARY KEY, hash text NOT NULL, created_at bigint,
+            name text, applied_at timestamptz DEFAULT now())`);
+        await transaction.execute(sql`
+          DELETE FROM drizzle.__drizzle_migrations
+           WHERE name = ${LIBRARY_LAST_EDITOR_MIGRATION}`);
+        await transaction.execute(sql`
+          INSERT INTO drizzle.__drizzle_migrations (hash, name, applied_at)
+          VALUES ('fixture', ${LIBRARY_LAST_EDITOR_MIGRATION}, ${MIGRATED})`);
         await work(transaction);
         transaction.rollback();
       }),
@@ -451,6 +474,41 @@ test("a finished pass stays finished when later items lack an editor", async () 
     }
     expect(
       (await editorsOf(transaction, "templates", [later]))[later]?.updatedBy,
+    ).toBeNull();
+  });
+});
+
+test("a database with no item older than the column never owes a pass", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    // The phase reads complete and runs no pass, so none is ever recorded.
+    for (const backfill of backfills()) {
+      expect((await backfill.readCompletion(connection)).type).toBe("complete");
+    }
+    // A starter skill seeded later names no one, and the member's change of
+    // a setting soon after leaves an event in the window of its seeding.
+    const starter = newId();
+    await transaction.execute(sql`
+      INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body, created_at, updated_at)
+      VALUES (${starter}, ${ids.orgA}, ${ids.userA1}, 'private', 'default', 'starter-fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture', ${SEEDED}, ${SEEDED})`);
+    for (const [action, at] of [
+      ["create", SEEDED],
+      ["update", SEEDED_TOGGLE],
+    ] as const) {
+      await insertEvent(transaction, {
+        resourceType: "agent_skill",
+        resourceId: starter,
+        userId: ids.userA1,
+        at,
+        action,
+      });
+    }
+    for (const backfill of backfills()) {
+      expect((await backfill.readCompletion(connection)).type).toBe("complete");
+    }
+    expect(
+      (await editorsOf(transaction, "agent_skills", [starter]))[starter]
+        ?.updatedBy,
     ).toBeNull();
   });
 });

@@ -273,6 +273,38 @@ describe("a write no person makes leaves the updated time alone", () => {
       .where(eq(agentSkills.id, skillId));
     expect(await editorOf(agentSkills, skillId)).toEqual(before);
   });
+
+  test("switching a skill off or choosing how it runs is no edit of it", async () => {
+    const skillId = await seedSkill(ids.userA2, "private");
+    const before = await editorOf(agentSkills, skillId);
+    await updateSkill.handler(
+      contextFor<Parameters<typeof updateSkill.handler>[0]>(ids.userA1, {
+        params: { skillId },
+        body: { enabled: false, invocation: "manual" },
+      }),
+    );
+    const [setting] = await testDb
+      .select({
+        enabled: agentSkills.enabled,
+        invocation: agentSkills.invocation,
+      })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, skillId));
+    expect(setting).toEqual({ enabled: false, invocation: "manual" });
+    expect(await editorOf(agentSkills, skillId)).toEqual(before);
+
+    await updateSkill.handler(
+      contextFor<Parameters<typeof updateSkill.handler>[0]>(ids.userA1, {
+        params: { skillId },
+        body: { enabled: true, description: "Edited by its owner" },
+      }),
+    );
+    const edited = await editorOf(agentSkills, skillId);
+    expect(edited?.updatedBy).toBe(ids.userA1);
+    expect(edited?.updatedAt.getTime()).toBeGreaterThan(
+      before?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
+    );
+  });
 });
 
 describe("each library list returns the last editor as a member here", () => {

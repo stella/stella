@@ -168,6 +168,59 @@ describe.serial("require-library-last-editor", () => {
     ).toEqual([5, 6, 12, 14, 16, 20].map(lineAfterPreamble));
   });
 
+  test("reads only the real stamp, the last spread and a sure editor", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        'import { libraryEdit as stamp } from "@/api/lib/library/last-editor";',
+        "declare const member: { id: string } | null;",
+        "declare const maybeId: string | null;",
+        "declare const fallbackId: string;",
+        "export const f = (optionalId?: string) => {",
+        "  const libraryEdit = (id: string) => ({ updatedBy: id, updatedAt: new Date() });",
+        "  return [",
+        "    tx.update(templates).set({ name: 'x', ...libraryEdit(editorId) }),",
+        "    tx.update(templates).set({ ...stamp(editorId), name: 'x' }),",
+        "    tx.update(templates).set({ ...stamp(editorId), ...updates }),",
+        "    tx.update(templates).set({ ...updates, ...stamp(editorId) }),",
+        "    tx.insert(clauses).values({ title: 'x', updatedBy: member?.id }),",
+        "    tx.insert(clauses).values({ title: 'x', updatedBy: maybeId }),",
+        "    tx.insert(clauses).values({ title: 'x', updatedBy: optionalId }),",
+        "    tx.insert(clauses).values({ title: 'x', updatedBy: rows.length > 0 && editorId }),",
+        "    tx.insert(clauses).values({ title: 'x', updatedBy: maybeId ?? fallbackId }),",
+        "    tx.update(templates).set({ ...stamp(editorId), [maybeId ?? 'k']: 'x' }),",
+        "  ];",
+        "};",
+      ]),
+    ).toEqual(
+      [8, 10, 12, 13, 14, 15, 17].map((line) => lineAfterPreamble(line)),
+    );
+  });
+
+  test("reads raw SQL writes to the library tables", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        'import { sql } from "drizzle-orm";',
+        "declare const db: { execute: (query: unknown) => Promise<unknown> };",
+        "const renameAll = sql`UPDATE public.clauses SET title = 'x'`;",
+        "export const g = async () => {",
+        "  await db.execute(sql`UPDATE templates SET name = 'x'`);",
+        "  await db.execute(sql`INSERT INTO \"agent_skills\" (name) VALUES ('x')`);",
+        `  await db.execute(sql\`UPDATE \${playbookDefinitions} SET name = 'x'\`);`,
+        "  await db.execute(renameAll);",
+        `  await db.execute(sql\`UPDATE \${entities} SET name = 'x'\`);`,
+        `  await db.execute(sql\`DELETE FROM templates WHERE id = \${editorId}\`);`,
+        "  // last-editor: none - a usage counter, not a change to the item",
+        "  await db.execute(sql`UPDATE templates SET use_count = use_count + 1`);",
+        "  // last-editor: none - a usage counter, not a change to the item",
+        "  await db.execute(sql`UPDATE templates SET use_count = 1, updated_at = now()`);",
+        `  await db.execute(sql\`UPDATE \${updates} SET name = 'x'\`);`,
+        "};",
+      ]),
+    ).toEqual([5, 6, 7, 8, 14, 15].map((line) => lineAfterPreamble(line)));
+  });
+
   test("ignores tables outside the library", async () => {
     expect(
       await lint([

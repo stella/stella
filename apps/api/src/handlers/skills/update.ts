@@ -357,10 +357,23 @@ const updateSkill = createSafeRootHandler(
           });
         }
 
-        await tx
-          .update(agentSkills)
-          .set({ ...updates, ...libraryEdit(user.id) })
-          .where(eq(agentSkills.id, params.skillId));
+        const {
+          enabled: enabledSetting,
+          invocation: invocationSetting,
+          ...edits
+        } = updates;
+        if (Object.keys(edits).length > 0) {
+          await tx
+            .update(agentSkills)
+            .set({ ...updates, ...libraryEdit(user.id) })
+            .where(eq(agentSkills.id, params.skillId));
+        } else {
+          // last-editor: none - enabling, disabling or choosing how the skill runs is a setting, not an edit of it
+          await tx
+            .update(agentSkills)
+            .set({ enabled: enabledSetting, invocation: invocationSetting })
+            .where(eq(agentSkills.id, params.skillId));
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
