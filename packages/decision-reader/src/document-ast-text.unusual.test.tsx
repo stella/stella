@@ -234,3 +234,17 @@ test("paragraph rendering preserves arbitrary long Unicode wording", () => {
     { numRuns: 40 },
   );
 });
+
+test("a published paragraph number is named by its own attribute", () => {
+  const markup = renderBlocks([
+    paragraph("p-13", "The court held.", { number: 13 }),
+    paragraph("p-unnumbered", "No number here."),
+  ]);
+  // Exactly one box, the numbered paragraph's, and it holds only the number.
+  expect(markup.match(/data-paragraph-number=""/gu)).toHaveLength(1);
+  const box =
+    /<span[^>]*\bdata-paragraph-number=""[^>]*>(?<inner>.*?)<\/span><\/span>/u.exec(
+      markup,
+    );
+  expect(box?.groups?.["inner"]?.replaceAll(/<[^>]*>/gu, "")).toBe("13");
+});
