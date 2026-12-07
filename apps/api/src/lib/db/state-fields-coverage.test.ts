@@ -90,22 +90,25 @@ const stateIndependenceMismatches = () =>
     specsOf(decision)
       .filter(isRecord)
       .flatMap((spec) => {
-        const declared = stateIndependentColumnsOf(spec);
+        const declared = stateIndependentColumnsOf(spec)?.map(String);
         const { table } = spec;
         if (declared === undefined) {
           return [];
         }
-        if (!is(table, PgTable)) {
-          return [{ name, declared, nullable: [] }];
-        }
-        const nullable = Object.entries(getColumns(table))
-          .filter(([, column]) => !column.notNull)
-          .map(([key]) => key)
-          .toSorted();
-        const sorted = declared.map(String).toSorted();
-        return Bun.deepEquals(sorted, nullable)
+        const nullable = is(table, PgTable)
+          ? Object.entries(getColumns(table))
+              .filter(([, column]) => !column.notNull)
+              .map(([key]) => key)
+          : [];
+        const mismatch = {
+          name,
+          declared: declared.toSorted(),
+          nullable: nullable.toSorted(),
+        };
+        return is(table, PgTable) &&
+          Bun.deepEquals(mismatch.declared, mismatch.nullable)
           ? []
-          : [{ name, declared: sorted, nullable }];
+          : [mismatch];
       }),
   );
 
