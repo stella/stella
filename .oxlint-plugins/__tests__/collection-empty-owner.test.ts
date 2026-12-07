@@ -1,0 +1,97 @@
+import { expect, test } from "bun:test";
+
+import { lintSingleRule } from "./lint-single-rule.ts";
+
+const RULE = "collection-empty-owner";
+const PAGE = "apps/web/src/routes/_protected.contacts/-contacts.page.tsx";
+
+test("rejects a first-use screen a search miss could reach", async () => {
+  const source = [
+    "const A = ({ empty, query }) =>",
+    '  empty && query === "" ? (',
+    '    <EmptyScreen title={t("contacts.emptyTitle")} />',
+    "  ) : null;",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([3]);
+});
+
+test("accepts the first-use screen as the owner's noRecords, however nested", async () => {
+  const source = [
+    "const A = ({ canCreate, search }) => (",
+    "  <CollectionEmpty",
+    '    layout="page"',
+    "    search={search}",
+    "    filters={null}",
+    "    noRecords={",
+    '      canCreate ? <EmptyScreen title={t("contacts.emptyTitle")} /> : "None"',
+    "    }",
+    "  />",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([]);
+});
+
+test("rejects the first-use screen in another element's noRecords", async () => {
+  const source = [
+    "const A = () => (",
+    '  <Other noRecords={<EmptyScreen title={t("contacts.emptyTitle")} />} />',
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([2]);
+});
+
+test("rejects a hand-built Clear search action, with any translator", async () => {
+  const source = [
+    "const A = ({ clear }) => (",
+    "  <ListEmpty>",
+    '    <span>{t("common.noResults")}</span>',
+    '    <Button onClick={clear}>{t("common.clearSearch")}</Button>',
+    '    <Button onClick={clear}>{tCommon("clearSearch")}</Button>',
+    "  </ListEmpty>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([
+    4, 5,
+  ]);
+});
+
+test("accepts the search field's own clear label", async () => {
+  const source = [
+    "const A = ({ value }) => (",
+    "  <SearchField",
+    '    clearLabel={t("common.clearSearch")}',
+    '    aria-label={t("common.search")}',
+    "    value={value}",
+    "  />",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([]);
+});
+
+test("the owner, tests and the reasoned unnarrowed screens may render it", async () => {
+  const source = [
+    "const A = ({ clear }) => (",
+    "  <>",
+    '    <EmptyScreen title={t("workspaces.emptyDocuments.title")} />',
+    '    <Button onClick={clear}>{t("common.clearSearch")}</Button>',
+    "  </>",
+    ");",
+  ].join("\n");
+  const results = await Promise.all(
+    [
+      "apps/web/src/components/collection-empty.tsx",
+      "apps/web/src/routes/_protected.contacts/contacts.dom.test.tsx",
+    ].map(
+      async (sourcePath) =>
+        await lintSingleRule(RULE, source, { cwd: "scratch", sourcePath }),
+    ),
+  );
+  expect(results).toEqual([[], []]);
+  expect(
+    await lintSingleRule(RULE, source, {
+      cwd: "scratch",
+      sourcePath:
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx",
+    }),
+  ).toEqual([4]);
+});

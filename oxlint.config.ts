@@ -638,6 +638,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-adhoc-outcome-screen.fixture.tsx", [
     "no-adhoc-outcome-screen/no-adhoc-outcome-screen",
   ]),
+  fixtureRuleOverride("collection-empty-owner.fixture.tsx", [
+    "collection-empty-owner/collection-empty-owner",
+  ]),
   fixtureRuleOverride("no-dialog-trigger-menu-item.fixture.tsx", [
     "no-dialog-trigger-menu-item/no-dialog-trigger-menu-item",
   ]),
@@ -2305,6 +2308,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-ref-mirror.ts",
     "./.oxlint-plugins/no-adhoc-loader.ts",
     "./.oxlint-plugins/no-adhoc-outcome-screen.ts",
+    "./.oxlint-plugins/collection-empty-owner.ts",
     "./.oxlint-plugins/no-shared-suspense-query.ts",
     "./.oxlint-plugins/no-raw-query-error-capture.ts",
     "./.oxlint-plugins/no-bare-chrome-query.ts",
@@ -3473,6 +3477,13 @@ const config = defineConfig({
       ],
       rules: {
         "no-adhoc-outcome-screen/no-adhoc-outcome-screen": "error",
+      },
+    },
+    {
+      // Where a collection's empty state is drawn: the web app's pages.
+      files: ["apps/web/src/**/*.tsx"],
+      rules: {
+        "collection-empty-owner/collection-empty-owner": "error",
       },
     },
     {
