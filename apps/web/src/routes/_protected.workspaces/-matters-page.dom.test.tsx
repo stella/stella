@@ -1,0 +1,318 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { toSafeId } from "@/lib/safe-id";
+import type { WorkspacesData } from "@/lib/workspaces/queries";
+import type { Workspace } from "@/lib/workspaces/types";
+import type { OrganizationSettings } from "@/queries/organization-settings";
+
+// Wide enough that the toolbar shows its labels.
+GlobalRegistrator.register({
+  url: "http://localhost:3000/workspaces",
+  width: 1280,
+});
+// A hung test fails instead of holding the run. Assertions compare strings
+// and booleans, never DOM nodes: a failing match on a node makes the runner
+// print the whole document graph.
+
+const previousFetch = globalThis.fetch;
+const testing = await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const { default: messages } = await import("@/i18n/langs/en.json");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { AnalyticsContext } = await import("@/lib/analytics/provider");
+const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { useConfigStore } = await import("@/stores/config-store");
+const { Route: MattersRoute } = await import("./index");
+const { MattersPage } = await import("./-matters.page");
+
+const initialMatters = useConfigStore.getState().matters;
+
+const user = {
+  activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
+  id: "00000000-0000-7000-8000-00000000fffe",
+  email: "reader@example.test",
+  image: null,
+  name: "Reader",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
+const matter = (id: string, name: string, reference: string): Workspace => ({
+  client: null,
+  clientId: null,
+  color: null,
+  createdAt: "2026-09-01T09:00:00.000Z",
+  entityCount: 0,
+  id: toSafeId<"workspace">(id),
+  lastActivityAt: "2026-10-01T09:00:00.000Z",
+  leadUserId: null,
+  members: [],
+  name,
+  nextDeadline: null,
+  openTaskCount: 0,
+  reference,
+  status: "active",
+  visibility: MATTER_VISIBILITY.allMembers,
+});
+
+const LEASE = matter(
+  "00000000-0000-7000-8000-0000000000a1",
+  "Lease renewal Vinohrady",
+  "M-2026-001",
+);
+const DISPUTE = matter(
+  "00000000-0000-7000-8000-0000000000a2",
+  "Kroupa a Hejl shareholder dispute",
+  "M-2026-002",
+);
+const BOTH = [LEASE, DISPUTE];
+
+const listRequests: URL[] = [];
+const unexpected: string[] = [];
+const clients: InstanceType<typeof QueryClient>[] = [];
+
+/** Serves the organization's matters; the page searches them itself. */
+const serve = (workspaces: readonly Workspace[]) => {
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/workspaces") && request.method === "GET") {
+        listRequests.push(url);
+        const body: WorkspacesData = {
+          creationCapacity: { canCreate: true, limit: 1000 },
+          workspaces: [...workspaces],
+        };
+        return Response.json(body);
+      }
+      // Each card asks whether the organization numbers its matters; the
+      // page reads nothing else of the settings.
+      if (url.pathname.endsWith("/organization-settings")) {
+        return Response.json({
+          matterNumberingEnabled: false,
+        } satisfies Pick<OrganizationSettings, "matterNumberingEnabled">);
+      }
+      unexpected.push(`${request.method} ${url.pathname}`);
+      return Response.json(
+        { message: `Unexpected matters test request: ${url.pathname}` },
+        { status: 500 },
+      );
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+};
+
+afterEach(() => {
+  testing.cleanup();
+  for (const client of clients) {
+    client.clear();
+  }
+  clients.length = 0;
+  globalThis.fetch = previousFetch;
+  listRequests.length = 0;
+  unexpected.length = 0;
+  useConfigStore.setState({ matters: initialMatters });
+});
+
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const createClient = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(client);
+  // The owner may create matters, so the empty list offers its first-use
+  // screen.
+  client.setQueryData(roleOptions.queryKey, "owner");
+  return client;
+};
+
+/** The page as its route mounts it: the index route under /workspaces. */
+const openMatters = async () => {
+  // One flat grid, no client groups or alphabet index between the cards.
+  useConfigStore.setState({
+    matters: { ...initialMatters, groupBy: "none", viewMode: "grid" },
+  });
+  const root = router.createRootRoute({ component: router.Outlet });
+  const protectedRoute = router.createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+    beforeLoad: () => ({ user }),
+    component: router.Outlet,
+  });
+  const workspacesRoute = router.createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/workspaces",
+    component: router.Outlet,
+  });
+  const mattersRoute = router.createRoute({
+    getParentRoute: () => workspacesRoute,
+    path: "/",
+    validateSearch: MattersRoute.options.validateSearch,
+    component: MattersPage,
+  });
+  const routes = [
+    router.createRoute({
+      getParentRoute: () => workspacesRoute,
+      path: "/$workspaceId",
+      component: () => null,
+    }),
+    router.createRoute({
+      getParentRoute: () => protectedRoute,
+      path: "/contacts/$contactId",
+      component: () => null,
+    }),
+  ];
+  const appRouter = router.createRouter({
+    routeTree: root.addChildren([
+      protectedRoute.addChildren([
+        workspacesRoute.addChildren([mattersRoute, ...routes.slice(0, 1)]),
+        ...routes.slice(1),
+      ]),
+    ]),
+    history: router.createMemoryHistory({ initialEntries: ["/workspaces"] }),
+    isServer: false,
+  });
+  await appRouter.load();
+  return testing.render(
+    <AnalyticsContext value={noopAnalytics}>
+      <QueryClientProvider client={createClient()}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuthenticatedUserProvider user={user}>
+              <router.RouterProvider router={appRouter} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    </AnalyticsContext>,
+  );
+};
+
+type Ui = Awaited<ReturnType<typeof openMatters>>;
+
+const shows = (ui: Ui, text: string) => ui.queryAllByText(text).length > 0;
+
+/** Which of the given matters the page lists. */
+const listed = (ui: Ui, matters: readonly Workspace[] = BOTH) =>
+  matters.filter(({ name }) => shows(ui, name)).map(({ name }) => name);
+
+const searchBox = (ui: Ui) =>
+  ui.getByRole("searchbox", { name: messages.common.search });
+
+/** A text field's value; an element that is not one reads as null. */
+const inputValue = (element: Element) =>
+  element instanceof HTMLInputElement ? element.value : null;
+
+const type = async (ui: Ui, value: string) => {
+  await testing.act(async () => {
+    testing.fireEvent.change(searchBox(ui), { target: { value } });
+  });
+};
+
+const missLine = (query: string) =>
+  messages.search.noResults.replace("{query}", () => query);
+
+/** The miss line up to its query: "No results found for". */
+const MISS_PREFIX = messages.search.noResults.split("{query}")[0] ?? "";
+
+/** Which empty state shows (`no-matches`, `filtered`), or null for none. */
+const emptyStateKind = (ui: Ui) =>
+  ui.container.querySelector<HTMLElement>("[data-collection-empty]")?.dataset[
+    "collectionEmpty"
+  ] ?? null;
+
+describe("matters page empty states", () => {
+  test("a search that matches nothing names the query, not the first-use screen", async () => {
+    serve(BOTH);
+    const ui = await openMatters();
+    await testing.waitFor(() =>
+      expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]),
+    );
+
+    await type(ui, "  arbitration  ");
+
+    expect(shows(ui, missLine("arbitration"))).toBe(true);
+    expect(emptyStateKind(ui)).toBe("no-matches");
+    expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(false);
+    expect(listed(ui)).toEqual([]);
+    // The page searches the list it holds: no read per keystroke.
+    expect(listRequests.length).toBe(1);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("the empty state's clear search brings the matters back and refocuses the field", async () => {
+    serve(BOTH);
+    const ui = await openMatters();
+    await testing.waitFor(() =>
+      expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]),
+    );
+    await type(ui, "arbitration");
+    expect(shows(ui, missLine("arbitration"))).toBe(true);
+    await testing.act(async () => {
+      searchBox(ui).blur();
+    });
+    expect(document.activeElement === searchBox(ui)).toBe(false);
+
+    // The search field's own clear shares the label; take the empty state's.
+    const emptyState = ui.container.querySelector("[data-collection-empty]");
+    expect(emptyState === null).toBe(false);
+    const clear = testing
+      .within(emptyState instanceof HTMLElement ? emptyState : ui.container)
+      .getByRole("button", { name: messages.common.clearSearch });
+    await testing.act(async () => {
+      testing.fireEvent.click(clear);
+    });
+
+    expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]);
+    expect(inputValue(searchBox(ui))).toBe("");
+    expect(document.activeElement === searchBox(ui)).toBe(true);
+    expect(emptyStateKind(ui)).toBeNull();
+    expect(shows(ui, missLine("arbitration"))).toBe(false);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("a blank search keeps the matters listed", async () => {
+    serve(BOTH);
+    const ui = await openMatters();
+    await testing.waitFor(() =>
+      expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]),
+    );
+
+    await type(ui, "   ");
+
+    expect(inputValue(searchBox(ui))).toBe("   ");
+    expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]);
+    expect(emptyStateKind(ui)).toBeNull();
+    expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(false);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("a blank search over no matters shows the first-use screen, not a miss", async () => {
+    serve([]);
+    const ui = await openMatters();
+    await testing.waitFor(() =>
+      expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true),
+    );
+
+    await type(ui, "   ");
+
+    expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true);
+    expect(emptyStateKind(ui)).toBeNull();
+    expect(ui.container.textContent?.includes(MISS_PREFIX)).toBe(false);
+    expect(unexpected).toEqual([]);
+  });
+});
