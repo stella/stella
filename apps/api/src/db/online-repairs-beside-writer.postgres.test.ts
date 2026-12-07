@@ -1531,6 +1531,27 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_citations" },
   },
+  "case-law-citation-rule-state": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-citation-rule-state",
+      "SELECT resolution_rule_id IS NULL AS repaired FROM case_law_citations WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: the CHECK not installed yet, no walk begun, and
+      // an unmatched citation still carrying the rule of an earlier match.
+      await exec(client, [
+        'ALTER TABLE case_law_citations DROP CONSTRAINT IF EXISTS "citations_resolution_rule_requires_resolved"',
+        "DELETE FROM database_backfill_states WHERE name = 'case-law-citation-rule-state'",
+      ]);
+      await withoutFixtureGuards(client, ["case_law_citations"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, resolution_status, resolution_rule_id) VALUES ('${ID}', '${ID_2}', '1 As 1/2026', 'unmatched', 'unique-key')`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_citations" },
+  },
   case_law_source_string_config: {
     kind: "row-work",
     ...repairedWhen(

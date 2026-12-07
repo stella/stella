@@ -204,32 +204,33 @@ for (const fixture of ["memory-allocation.ts", "memory-allocation-parent.ts"]) {
     const readBytes = await createProcessMemoryReader();
     const filename = `test-fixtures/${fixture}`;
     const limitBytes = 128 * 1024 ** 2;
-    const { child, windowsProcesses } = spawnTestProcess({
-      // Leave startup headroom for every Bun runtime; the watchdog's lower
-      // reporting threshold still proves measurement and whole-job termination.
-      limitBytes: process.platform === "win32" ? 512 * 1024 ** 2 : limitBytes,
-      command: [process.execPath, `${import.meta.dir}/${filename}`],
-      options: {
-        stdout: "ignore",
-        stderr: "inherit",
-        detached: process.platform !== "win32",
-      },
-      onWarning: (message) => {
-        throw new TypeError(message);
-      },
-    });
+    const spawn = () =>
+      spawnTestProcess({
+        // Leave startup headroom for every Bun runtime; the watchdog's lower
+        // reporting threshold still proves measurement and whole-job termination.
+        limitBytes: process.platform === "win32" ? 512 * 1024 ** 2 : limitBytes,
+        command: [process.execPath, `${import.meta.dir}/${filename}`],
+        options: {
+          stdout: "ignore",
+          stderr: "inherit",
+          detached: process.platform !== "win32",
+        },
+        onWarning: (message) => {
+          throw new TypeError(message);
+        },
+      });
     const failures: string[] = [];
     const shutdown =
       process.platform === "win32"
         ? attachTestProcessShutdown({
-            child,
-            windowsProcesses,
+            spawn,
             termination: "process",
             onWarning: (message) => {
               throw new TypeError(message);
             },
           })
         : undefined;
+    const { child } = shutdown ?? spawn();
     const watchdog = watchTestProcessMemory({
       windowsProcesses: shutdown?.windowsProcesses,
       child,

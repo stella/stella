@@ -490,6 +490,7 @@ test("re-adjudication reopens settled ambiguous rows and is idempotent", async (
     .set({
       citedDecisionId: null,
       resolutionStatus: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+      resolutionRuleId: null,
     })
     .where(eq(caseLawCitations.id, oneFileCitation));
 
