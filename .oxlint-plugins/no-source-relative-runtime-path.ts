@@ -85,8 +85,7 @@ const isOwnedSourceDir = (context: Context, member: AstNode): boolean => {
     property = parentOf(value);
   }
   if (
-    property === null ||
-    property.type !== "Property" ||
+    property?.type !== "Property" ||
     property.computed === true ||
     getPropertyName(property.key) !== "sourceDir"
   ) {
@@ -95,10 +94,8 @@ const isOwnedSourceDir = (context: Context, member: AstNode): boolean => {
   const object = parentOf(property);
   const call = object === null ? null : parentOf(object);
   return (
-    object !== null &&
-    object.type === "ObjectExpression" &&
-    call !== null &&
-    call.type === "CallExpression" &&
+    object?.type === "ObjectExpression" &&
+    call?.type === "CallExpression" &&
     Array.isArray(call.arguments) &&
     call.arguments.at(0) === object &&
     isImportedFrom({
@@ -135,9 +132,7 @@ export default eslintCompatPlugin({
             }
             const parent = parentOf(node);
             const member =
-              parent !== null &&
-              parent.type === "MemberExpression" &&
-              parent.object === node
+              parent?.type === "MemberExpression" && parent.object === node
                 ? parent
                 : null;
             const property =
