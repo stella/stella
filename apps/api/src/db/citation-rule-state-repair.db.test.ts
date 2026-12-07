@@ -21,7 +21,7 @@ import type {
   CitationResolutionStatus,
 } from "@/api/handlers/case-law/citation-resolution-status";
 import type { SafeId } from "@/api/lib/branded-types";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -381,8 +381,8 @@ test("a stray the walk could not see fails validation once, and the next walk cl
   const { citing, seeded } = await setUp();
   // Below every generated key, so it lands behind the walk's cursor.
   const behind: Seeded = {
-    // SAFETY: a literal UUID chosen to sort below every generated key.
-    id: "00000000-0000-7000-8000-000000000001" as SafeId<"caseLawCitation">,
+    // A literal UUID chosen to sort below every generated key.
+    id: toSafeId<"caseLawCitation">("00000000-0000-7000-8000-000000000001"),
     resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
     resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
   };

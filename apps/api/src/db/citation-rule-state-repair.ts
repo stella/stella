@@ -117,7 +117,7 @@ const countOf = (row: Record<string, unknown>, key: string): number => {
 
 /** One batch's summary; a miss is a bug, never an empty window. */
 const summaryOf = (rows: unknown) => {
-  const row = Array.isArray(rows) ? rows.at(0) : undefined;
+  const row: unknown = Array.isArray(rows) ? rows.at(0) : undefined;
   if (
     !isRecord(row) ||
     !(row["last"] === null || typeof row["last"] === "string")

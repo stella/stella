@@ -1666,18 +1666,18 @@ test("every writer that reopens a linked citation drops its rule", async () => {
     string,
     (tx: GraphTx) => Promise<unknown>,
   ])[] = [
-    ["reopenCitations", (tx) => reopenCitations(tx, [citation])],
+    ["reopenCitations", async (tx) => reopenCitations(tx, [citation])],
     [
       "reopenCitationsForKeys",
-      (tx) => reopenCitationsForKeys(tx, ["93cdo/1/2020"]),
+      async (tx) => reopenCitationsForKeys(tx, ["93cdo/1/2020"]),
     ],
     [
       "reopenCitationsResolvedTo",
-      (tx) => reopenCitationsResolvedTo(tx, [target], () => undefined),
+      async (tx) => reopenCitationsResolvedTo(tx, [target], () => undefined),
     ],
     [
       "reopenCitationsForDecisionKey",
-      (tx) =>
+      async (tx) =>
         reopenCitationsForDecisionKey(tx, {
           citationKey: "93cdo/1/2020",
           decisionId: createSafeId<"caseLawDecision">(),
