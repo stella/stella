@@ -94,7 +94,7 @@ export const contrastRatio = (a: string, b: string): number => {
 // `#rgb` and `#rgba` written out as `#rrggbb` and `#rrggbbaa`.
 const expandHex = (color: string) =>
   /^#[\da-f]{3,4}$/u.test(color)
-    ? `#${[...color.slice(1)].map((digit) => digit + digit).join("")}`
+    ? color.replaceAll(/[\da-f]/gu, (digit) => digit + digit)
     : color;
 
 /**
