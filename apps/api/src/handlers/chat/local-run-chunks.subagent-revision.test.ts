@@ -56,9 +56,11 @@ const completedStep = (id: string, report: string): HarnessEvent => ({
       result: { status: "completed" },
     }),
     status: "succeeded",
+    // As the ACP turn ends a step: the subagent's report, nothing dropped.
     localOutput: {
       type: "conversation",
-      entries: [{ role: "message", text: report }],
+      entries: [{ role: "report", text: report }],
+      droppedBytes: 0,
     },
   },
 });
@@ -92,8 +94,8 @@ const turnEvents: readonly HarnessEvent[] = [
         name: CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool,
         result: { status: "completed" },
       }),
+      // The call that started the subagent keeps no output of its own.
       status: "succeeded",
-      localOutput: null,
     },
   },
   { type: "text.delta", messageId: "answer", delta: "The leases end " },
