@@ -177,6 +177,7 @@ export const INVOICE_SELLER_COLUMNS = {
   accountNumber: true,
   defaultCurrency: true,
   footerNotes: true,
+  invoiceLayout: true,
 } as const;
 
 export const INVOICE_SELLER_PROJECTION = {
@@ -198,4 +199,5 @@ export const INVOICE_SELLER_PROJECTION = {
   accountNumber: sellerProfiles.accountNumber,
   defaultCurrency: sellerProfiles.defaultCurrency,
   footerNotes: sellerProfiles.footerNotes,
+  invoiceLayout: sellerProfiles.invoiceLayout,
 } as const satisfies Record<keyof typeof INVOICE_SELLER_COLUMNS, unknown>;

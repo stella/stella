@@ -461,6 +461,17 @@
       "invalidBic": "Wprowadź prawidłowy BIC.",
       "invalidCurrency": "Wprowadź trzyliterowy kod waluty.",
       "invalidIban": "Wprowadź prawidłowy IBAN.",
+      "invoiceLayout": "Układ faktury",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Wyśrodkowany nagłówek szeryfową czcionką, nazwy sekcji w bocznej kolumnie, pozycje zapisane jako akapity.",
+          "title": "Klasyczny"
+        },
+        "clarity": {
+          "description": "Czcionka bezszeryfowa, u góry kwota do zapłaty obok obu stron, dane do płatności w stopce.",
+          "title": "Przejrzysty"
+        }
+      },
       "legalName": "Nazwa prawna",
       "registerEntry": "Wpis do rejestru",
       "registrationId": "Numer rejestracyjny",

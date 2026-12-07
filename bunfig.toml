@@ -83,9 +83,6 @@ minimumReleaseAgeExcludes = [
   "@stll/stdnum-win32-x64-msvc", # quarantine-excluded-since: 2026-07-26T19:50:26.000Z
   "@stll/text-search", # quarantine-excluded-since: 2026-10-14T16:29:50.763Z
   "@stll/text-search-wasm", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
-  # pin-project-lite 0.2.19 is taken early in the desktop and pst-reader
-  # Cargo.lock files to replace the yanked 0.2.18.
-  "cargo:pin-project-lite", # quarantine-expires: 2026-12-07T16:29:14.589Z
   # serde_json 1.0.157 is taken ahead of the quarantine for the desktop app.
   "cargo:serde_json", # quarantine-expires: 2026-12-12T03:08:15.108Z
 ]

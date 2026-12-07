@@ -184,6 +184,12 @@ const settleRowWriteStatus = async ({
         inserted: false,
         reason: PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH,
       };
+    case DECISION_ROW_WRITE_STATUS.NEWER_PARSER_VERSION:
+      return {
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        inserted: false,
+        reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+      };
     case DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER:
       // Only an update of a stored row reports this, and a row's owner
       // never changes, so the row identity resolution read names it.

@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { classifyFailure } from "@stll/errors";
 
-import { INVOICE_STATUS } from "@/api/db/schema";
+import { INVOICE_BILLING_PURPOSE, INVOICE_STATUS } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   INVOICE_DETAIL_RELATIONS,
@@ -12,7 +13,10 @@ import {
 import { readInvoiceDocumentLines } from "@/api/lib/billing/invoice-lines";
 import { invoicePaymentState } from "@/api/lib/billing/invoice-payment-amounts";
 import { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payments";
-import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
+import type {
+  InvoiceLineKind,
+  RenderInvoicePdfOptions,
+} from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import {
   openTypstSession,
@@ -140,6 +144,46 @@ export type InvoiceDocumentLedger = {
   creditedAmount: number;
 };
 
+type StoredLine = InvoiceDocumentSource["invoice"]["lines"][number];
+
+type LineKindSource = {
+  /** Null for a legacy invoice's line, read from its attached entry. */
+  source: StoredLine["source"] | null;
+  billingPurpose: StoredLine["billingPurpose"] | null;
+  timeEntryId: string | null;
+  expenseId: string | null;
+};
+
+/** What a line bills, from where it came; see InvoiceLineKind. */
+const lineKindOf = ({
+  source,
+  billingPurpose,
+  timeEntryId,
+  expenseId,
+}: LineKindSource): InvoiceLineKind => {
+  if (source === null) {
+    if (expenseId !== null) {
+      return "expense";
+    }
+    return timeEntryId === null ? "unclassified" : "fee";
+  }
+  switch (source) {
+    case "time_entry":
+      return "fee";
+    case "expense":
+      return "expense";
+    case "manual":
+      return billingPurpose === INVOICE_BILLING_PURPOSE.FLAT_FEE
+        ? "fee"
+        : "unclassified";
+    case "credited_line":
+      return "unclassified";
+    default:
+      source satisfies never;
+      return panic("Unknown invoice line source");
+  }
+};
+
 /** The render input for a loaded invoice, with its lines and totals. */
 export const invoiceDocumentRenderOptions = (
   loaded: InvoiceDocumentSource,
@@ -180,11 +224,21 @@ export const invoiceDocumentRenderOptions = (
           vatRateBps: line.vatRateBps,
           vatTreatment: line.vatTreatment,
           exemptionReason: line.exemptionReason,
+          kind: lineKindOf({
+            source: stored?.source ?? null,
+            billingPurpose: stored?.billingPurpose ?? null,
+            timeEntryId: line.timeEntryId,
+            expenseId: line.expenseId,
+          }),
         };
       }),
     },
     advanceDeductions: loaded.invoice.advanceDeductions,
     totals: amounts.totals,
+    // Seller profiles hold no logo yet; the name heads the document.
+    sellerLogo: null,
+    // An invoice issued without a profile prints in the default layout.
+    layout: loaded.seller?.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
   };
 };
 
