@@ -1,3 +1,4 @@
+// parser-output-unchanged: regExpEscape returns the same output as native RegExp.escape, which every moved call site used before.
 /**
  * The one escaper for text that becomes part of a pattern.
  *
