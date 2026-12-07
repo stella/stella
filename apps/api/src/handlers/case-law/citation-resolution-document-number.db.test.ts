@@ -611,6 +611,115 @@ test("a later holder arriving with its number under the old type answers a refer
   });
 });
 
+test("a second later holder under the old type contests a link the exemption made", async () => {
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const first = createSafeId<"caseLawDecision">();
+  const second = createSafeId<"caseLawDecision">();
+  const linked = createSafeId<"caseLawCitation">();
+  const record = {
+    spisová_značka: "R0916/2019/VZ",
+    číslo_jednací: "R0916/2019/VZ-01616/2020/310/ZAb",
+  };
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "S0917/2019/VZ", číslo_jednací: "29500/2019/521" },
+    "2019-10-06",
+  );
+  await storeDecision(first, record, "2020-02-06");
+  const [citation] = citationsOf(
+    "rozhodnutím předsedy Úřadu č. j. ÚOHS-R0916/2019/VZ-01616/2020/310/ZAb",
+  );
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: linked,
+    citingDecisionId: citingOwn,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, citingOwn),
+  );
+  expect(await outcomeOf(linked)).toEqual({
+    cited: first,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+
+  // A second decision with the same whole number, written before the
+  // retype and also dated after the citing text: the number no longer
+  // names one decision.
+  await storePreRetypeDecision(second, record, "2020-04-06");
+  const rows = await db
+    .select({
+      type: caseLawDecisionIdentifiers.type,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, second));
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    const reopened = await reopenCitationsForDecisionIdentifiers(tx, {
+      identifiers: rows,
+      decisionId: second,
+      jurisdiction: "CZE",
+      decisionDate: "2020-04-06",
+    });
+    expect(reopened.citationIds).toEqual([linked]);
+    await settleReopenedCitations(tx, [reopened]);
+  });
+  expect(await outcomeOf(linked)).toEqual({
+    cited: null,
+    status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+    rule: null,
+  });
+});
+
+test("a later holder of a reference number leaves a link made by a file number", async () => {
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const holder = createSafeId<"caseLawDecision">();
+  const later = createSafeId<"caseLawDecision">();
+  const linked = createSafeId<"caseLawCitation">();
+  const reference = "S0918/2019/VZ-01818/2019/520/BCd";
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "R0919/2019/VZ", číslo_jednací: "29600/2019/321" },
+    "2019-10-07",
+  );
+  await storeDecision(
+    holder,
+    { spisová_značka: "S0918/2019/VZ", číslo_jednací: reference },
+    "2019-06-07",
+  );
+  const [citation] = citationsOf(
+    "Řízení vede Úřad pro ochranu hospodářské soutěže pod sp. zn. ÚOHS-S0918/2019/VZ.",
+  );
+  expect(citation?.identifierType).toBe(
+    DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+  );
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: linked,
+    citingDecisionId: citingOwn,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, citingOwn),
+  );
+  const before = await outcomeOf(linked);
+  expect(before?.cited).toBe(holder);
+
+  // A later decision that holds the holder's reference number answers no
+  // citation of its file number, whatever the dates say.
+  expect(
+    await arrive(
+      later,
+      { spisová_značka: "R0920/2019/VZ", číslo_jednací: reference },
+      "2020-05-07",
+    ),
+  ).toEqual([]);
+  expect(await outcomeOf(linked)).toEqual(before);
+});
+
 test("the linked types read in SQL are the ones an arrival is expanded to", async () => {
   for (const type of Object.values(DECISION_IDENTIFIER_TYPES)) {
     const [row] = (

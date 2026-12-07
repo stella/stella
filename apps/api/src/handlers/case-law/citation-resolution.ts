@@ -168,6 +168,7 @@ import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import {
   identifierTypeReadSql,
   retypeLinkedTypes,
+  retypeLinkedTypesSql,
 } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
@@ -1828,17 +1829,34 @@ export const reopenCitationsForDecisionKey = async (
 /**
  * A citation the arrival can answer: reached through its jurisdiction's
  * declared reach when unmarked, through its court-country marker when marked,
- * and not older than the arrival unless the arriving identifier is a document
- * number, which a citation names whatever the dates say
- * (`order-exempt-document-number`). Where the citation is joined by its own
- * number, a document-number citation is exempt as well, whichever type of a
- * retype pair the arriving row still stores its number under.
+ * and not older than the arrival unless the citation names the arriving
+ * number itself as a document number, which it names whatever the dates say
+ * (`order-exempt-document-number`), whichever type of a retype pair the
+ * arriving row still stores the number under. A citation linked by another
+ * number keeps the date rule: the arrival cannot answer it differently.
  */
 const citingReachedSql = ({
   joinedByOwnNumber,
 }: {
   joinedByOwnNumber: boolean;
-}): SQL => sql`
+}): SQL => {
+  const documentNumber = sql`citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})`;
+  // The arms joined by the citation's own number already hold it to the
+  // arrival's key and linked type; the contest arm joins by the holder.
+  const namesArrival = joinedByOwnNumber
+    ? documentNumber
+    : sql`(
+            ${documentNumber}
+        AND ${effectiveCitationIdentifierTypeSql(sql.raw("citation.identifier_type"))}
+              = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
+        AND ${citationIdentifierMatchKeySql({
+          normalizedIdentifierValue: sql.raw(
+            "citation.normalized_identifier_value",
+          ),
+          citationKey: sql.raw("citation.citation_key"),
+        })} = arriving.match_key
+      )`;
+  return sql`
   (
        (
              citation.cited_court_country IS NULL
@@ -1851,13 +1869,9 @@ const citingReachedSql = ({
         citing.decision_date IS NULL
      OR arriving.decision_date IS NULL
      OR citing.decision_date >= arriving.decision_date
-     OR arriving.type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
-     ${
-       joinedByOwnNumber
-         ? sql`OR citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})`
-         : sql``
-     }
+     OR ${namesArrival}
       )`;
+};
 
 /** One arrival as the reopen statement reads it. */
 export type ArrivingRow = {
