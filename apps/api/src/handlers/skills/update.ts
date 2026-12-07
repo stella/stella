@@ -23,6 +23,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
@@ -356,10 +357,23 @@ const updateSkill = createSafeRootHandler(
           });
         }
 
-        await tx
-          .update(agentSkills)
-          .set(updates)
-          .where(eq(agentSkills.id, params.skillId));
+        const {
+          enabled: enabledSetting,
+          invocation: invocationSetting,
+          ...edits
+        } = updates;
+        if (Object.keys(edits).length > 0) {
+          await tx
+            .update(agentSkills)
+            .set({ ...updates, ...libraryEdit(user.id) })
+            .where(eq(agentSkills.id, params.skillId));
+        } else {
+          // last-editor: none - enabling, disabling or choosing how the skill runs is a setting, not an edit of it
+          await tx
+            .update(agentSkills)
+            .set({ enabled: enabledSetting, invocation: invocationSetting })
+            .where(eq(agentSkills.id, params.skillId));
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

@@ -182,11 +182,13 @@
       "limitResumeContinue": "Continue automatically when it resets",
       "limitResumeScheduled": "Continues automatically at {time}.",
       "notices": {
+        "agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
         "browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
         "configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
         "recovered": "The model responded again after the coding agent on your computer retried.",
         "retrying": "The model is not responding. The coding agent on your computer is trying again.",
-        "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number})."
+        "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
+        "skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them."
       },
       "output": {
         "arriving": "Still arriving from the computer that ran this step",

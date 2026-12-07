@@ -485,11 +485,13 @@
       "limitResumeContinue": "Pokračovať automaticky, keď sa obnoví",
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
+        "agentNotice": "Programovací agent vo vašom počítači nahlásil problém a pokračoval ďalej. Ak vám odpoveď nesedí, skontrolujte agenta v tom počítači alebo správu pošlite znova.",
         "browserUnavailable": "Prehliadač sa pre túto správu nepodarilo spustiť, agent preto pracoval bez neho.",
         "configWarning": "Programovací agent vo vašom počítači upozornil na problém vo svojich nastaveniach a pokračoval ďalej. Ak vám niečo nesedí, skontrolujte jeho nastavenia v tom počítači.",
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
-        "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number})."
+        "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
+        "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "permissionAboveLimit": "Vaša organizácia to nepovoľuje",
       "permissionAskDescription": "Súbory v priečinku chatu upravuje sám; na všetko ostatné sa opýta.",

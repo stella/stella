@@ -11,7 +11,7 @@ import {
   GUARD_ROLLOUTS,
   type GuardRollout,
 } from "./guard-rollout-policy.ts";
-import { readScopes } from "./oxlint-config-scopes.ts";
+import { readScopes, type ScopeConfig } from "./oxlint-config-scopes.ts";
 import { severityOf } from "./oxlint-effective-config.ts";
 
 const PLUGIN_DIRECTORY = ".oxlint-plugins";
@@ -47,13 +47,24 @@ const fixtureFiles = readdirSync(FIXTURE_DIRECTORY).filter((file) =>
   file.includes(".fixture."),
 );
 const config = readFileSync(CONFIG_PATH, "utf-8");
-const enabledRuleIds = new Set(
-  readScopes(oxlintConfig).flatMap((scope) =>
-    Object.entries(scope.rules)
-      .filter(([, value]) => severityOf(value) === "error")
-      .map(([ruleId]) => ruleId),
-  ),
-);
+// A scope that covers only rule fixtures proves the rule fires, not that it
+// guards any product file, so it does not count as enabling the rule.
+export const productionEnabledRuleIds = (
+  scopes: readonly Pick<ScopeConfig, "files" | "rules">[],
+): ReadonlySet<string> =>
+  new Set(
+    scopes
+      .filter(({ files }) =>
+        files.some((file) => !file.startsWith(`${FIXTURE_DIRECTORY}/`)),
+      )
+      .flatMap((scope) =>
+        Object.entries(scope.rules)
+          .filter(([, value]) => severityOf(value) === "error")
+          .map(([ruleId]) => ruleId),
+      ),
+  );
+
+const enabledRuleIds = productionEnabledRuleIds(readScopes(oxlintConfig));
 const readme = readFileSync(README_PATH, "utf-8");
 const errors: string[] = [];
 let ruleCount = 0;

@@ -77,7 +77,10 @@ export const AppBreadcrumbs = () => {
   );
 
   return (
-    <Breadcrumb className="flex min-w-0 flex-1">
+    <Breadcrumb
+      className="flex min-w-0 flex-1"
+      aria-label={t("common.breadcrumb")}
+    >
       <BreadcrumbList className={APP_CRUMB_LIST_CLASS}>
         <BreadcrumbItem className="shrink-0" data-crumb-fold="">
           <BreadcrumbEllipsis />

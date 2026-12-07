@@ -134,6 +134,11 @@ export const knowledgeFixtureResponse = (
       nextCursor: null,
       limit: 50,
       styleSetsCountLimit: 100,
+      builtInStyleUsage: {
+        uses: 0,
+        people: 0,
+        weekly: Array.from({ length: 13 }, () => 0),
+      },
     } satisfies NonNullable<
       Awaited<ReturnType<(typeof api)["style-sets"]["get"]>>["data"]
     >);

@@ -868,11 +868,14 @@
           "loadFailed": "Nem sikerült betölteni a sablonokat."
         }
       },
+      "lastChangedBy": "Utoljára módosította: {name}",
+      "mostUsed": "Leggyakrabban használt",
       "new": "Új",
       "newLabel": "Új elem",
       "noMatches": "A könyvtárban semmi sem felel meg ennek: „{query}”",
       "searchPlaceholder": "Keresés a könyvtárban",
-      "templateDetail": "{fields, plural, one {# mező} other {# mező}} · {uses, plural, =0 {még nem használták} one {egyszer használták} other {# alkalommal használták}}",
+      "usage": "{people, plural, one {# személy} other {# személy}} {uses, plural, one {# alkalommal} other {# alkalommal}} használta az elmúlt 90 napban",
+      "usageNone": "Az elmúlt 90 napban nem használták",
       "viewAll": "Összes megtekintése ({count})"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "A(z) {citation} alábbi részletéről:\n\n„{quote}”\n\n",
-      "colorGreen": "Zöld",
-      "colorRed": "Piros",
-      "colorSky": "Kék",
-      "colorViolet": "Lila",
-      "colorYellow": "Sárga",
       "commentPlaceholder": "Írjon megjegyzést…",
       "commentText": "Megjegyzés szövege",
       "commentedPassage": "Megjegyzéssel ellátott részlet",

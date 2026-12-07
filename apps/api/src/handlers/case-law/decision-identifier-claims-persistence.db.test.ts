@@ -17,15 +17,15 @@ import {
   relations,
 } from "@/api/db/schema";
 import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
-import {
   declareDecisionIdentifiersTx,
   refreshHostDecisionIdentifiersTx,
   withdrawAttachmentIdentifiersTx,
 } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {

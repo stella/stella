@@ -115,23 +115,23 @@ const CATALOGUE_STARTER = {
   positionCount: 3,
 };
 
-const libraryTemplate = (name: string) => ({
-  id: name.toLowerCase().replaceAll(" ", "-"),
-  name,
+const libraryTemplate = (organization: "org-a" | "org-b") => ({
+  id: LIBRARY_NAME[organization].toLowerCase().replaceAll(" ", "-"),
+  name: LIBRARY_NAME[organization],
   fileName: "lease.docx",
   fieldCount: 3,
   sizeBytes: 100,
   categoryId: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-02T00:00:00.000Z",
-  lastUsedAt: null,
-  useCount: 0,
   tags: null,
   languages: ["en"],
   whenToUse: null,
   whenNotToUse: null,
   authorName: "Member",
   authorImage: null,
+  updatedBy: LIBRARY_EDITOR[organization],
+  usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
 });
 
 /** A member of organization A. */
@@ -141,6 +141,23 @@ const LIBRARY_NAME: Record<"org-a" | "org-b", string> = {
   "org-a": "Alpha lease",
   "org-b": "Bravo lease",
 };
+
+/** Who last changed each organization's template. */
+const LIBRARY_EDITOR: Record<
+  "org-a" | "org-b",
+  { id: string; name: string; image: null }
+> = {
+  "org-a": { id: "user-kovarova", name: "Alena Kovářová", image: null },
+  "org-b": { id: "user-svoboda", name: "Bořek Svoboda", image: null },
+};
+
+const editorLine = (organization: "org-a" | "org-b") =>
+  `Last changed by ${LIBRARY_EDITOR[organization].name}`;
+
+/** Whether a template row's open button is described by `line`, the
+ *  sentence its editor avatar holds. */
+const openButtonDescribedBy = (line: HTMLElement) =>
+  document.querySelector(`button[aria-describedby~="${line.id}"]`) !== null;
 
 const sessionBody = () => {
   if (session === "org-a" || session === "org-b") {
@@ -231,7 +248,7 @@ globalThis.fetch = Object.assign(
       (askedAs === "org-a" || askedAs === "org-b")
     ) {
       const body = {
-        items: [libraryTemplate(LIBRARY_NAME[askedAs])],
+        items: [libraryTemplate(askedAs)],
         nextCursor: null,
       };
       if (holdMemberTemplates) {
@@ -336,7 +353,9 @@ const createApp = (initialEntry = "/knowledge/templates") => {
               <HotkeysProvider>
                 <ThemeProvider>
                   <TooltipProvider>
-                    <ToastProvider>{children}</ToastProvider>
+                    <ToastProvider closeLabel="Close notification">
+                      {children}
+                    </ToastProvider>
                   </TooltipProvider>
                 </ThemeProvider>
               </HotkeysProvider>
@@ -699,6 +718,9 @@ describe("Knowledge for every visitor, on one live client", () => {
     expect(cachedKeys(queryClient).some((key) => key.includes("org-a"))).toBe(
       true,
     );
+    expect(openButtonDescribedBy(view.getByText(editorLine("org-a")))).toBe(
+      true,
+    );
 
     session = "org-b";
     await testing.act(async () => {
@@ -707,6 +729,10 @@ describe("Knowledge for every visitor, on one live client", () => {
     await testing.waitFor(() => view.getByText("Bravo lease"), MEMBER_WAIT);
 
     expect(view.queryByText("Alpha lease")).toBeNull();
+    expect(view.queryByText(editorLine("org-a"))).toBeNull();
+    expect(openButtonDescribedBy(view.getByText(editorLine("org-b")))).toBe(
+      true,
+    );
     expect(
       cachedKeys(queryClient).filter((key) => key.includes("org-a")),
     ).toEqual([]);

@@ -10,6 +10,8 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   desktopEditSessions,
@@ -17,6 +19,7 @@ import {
   entityVersions,
   fields,
   properties,
+  workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createEntitiesHandler } from "@/api/handlers/entities/create";
@@ -225,6 +228,36 @@ describe("file encryption across versions", () => {
     }
 
     expect(recorded).toEqual([false, true, false]);
+  });
+});
+
+describe("matter status", () => {
+  test("refuses a new version once the matter is archived", async () => {
+    const entityId = await createEmptyEntity("document");
+    // The writer reads the status under its own lock, so a matter archived
+    // after the caller's earlier check still refuses the version.
+    await testDb
+      .update(workspaces)
+      .set({ status: WORKSPACE_STATUS.archived })
+      .where(eq(workspaces.id, ids.wsA1));
+    try {
+      const written = await writeTestFile(entityId);
+      if (Result.isError(written)) {
+        throw written.error;
+      }
+      expect(written.value).toEqual({ status: "workspace-not-active" });
+    } finally {
+      await testDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.active })
+        .where(eq(workspaces.id, ids.wsA1));
+    }
+    expect(
+      await testDb.$count(
+        entityVersions,
+        eq(entityVersions.entityId, entityId),
+      ),
+    ).toBe(1);
   });
 });
 

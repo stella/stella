@@ -2,6 +2,11 @@ import type { DragEvent } from "react";
 
 import type { ContextMenuAction } from "@stll/ui/context-menu";
 
+import type {
+  LibraryEditor,
+  LibraryUsage,
+} from "@/lib/knowledge/intelligence-library.logic";
+
 export type TemplateDensity = "compact" | "comfortable";
 
 /**
@@ -21,11 +26,11 @@ export type KnowledgeTemplate = {
   whenToUse: string | null;
   whenNotToUse: string | null;
   updatedAt?: string | undefined;
-  lastUsedAt?: string | null | undefined;
-  useCount?: number | undefined;
-  /** Present, even as `null`, when the source records who added the template. */
-  authorName?: string | null | undefined;
-  authorImage?: string | null | undefined;
+  /** Its use over the last 90 days. */
+  usage?: LibraryUsage | undefined;
+  /** Who last changed it: present, even as `null` (no member known), when
+   *  the source records it. */
+  updatedBy?: LibraryEditor | null | undefined;
 };
 
 type KnowledgeTemplateCategory = {

@@ -96,6 +96,8 @@ mod dictation_retype;
 #[cfg(dictation)]
 mod dictation_sounds;
 mod dictation_spelling;
+#[cfg(dictation)]
+mod dictation_stream_format;
 mod dictation_trace;
 mod dictation_voice_commands;
 mod dictation_words;

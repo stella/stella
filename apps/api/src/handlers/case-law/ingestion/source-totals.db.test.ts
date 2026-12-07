@@ -53,6 +53,7 @@ import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 // The trio is nullable in the schema and only this module keeps it whole, so
@@ -2886,11 +2887,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
             description: "the hold waits on the claim lock",
             timeoutMs: 3000,
             read: async () =>
-              (
-                await locker.unsafe<{ waiting: boolean }[]>(
-                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
-                )
-              ).at(0)?.waiting === true,
+              (await countHeldLockWaiters(
+                async (text) => await locker.unsafe<unknown[]>(text),
+                { locktypes: ["advisory"] },
+              )) > 0,
           });
           // Only the first-slot transaction has read the clock.
           expect(clockReads).toBe(1);
@@ -2977,11 +2977,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
             description: "the first slot waits on the held row",
             timeoutMs: 3000,
             read: async () =>
-              (
-                await rowHolder.unsafe<{ waiting: boolean }[]>(
-                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype IN ('transactionid', 'tuple') AND NOT granted",
-                )
-              ).at(0)?.waiting === true,
+              (await countHeldLockWaiters(
+                async (text) => await rowHolder.unsafe<unknown[]>(text),
+                { locktypes: ["transactionid", "tuple"] },
+              )) > 0,
           });
           // A real claim takes its lock at once meanwhile.
           await prober.unsafe("BEGIN");

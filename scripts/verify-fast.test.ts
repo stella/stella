@@ -22,9 +22,15 @@ test("planFastPreflightSteps returns empty plan for empty diff", () => {
   ]);
 });
 
-test("planFastPreflightSteps runs type-aware oxlint only on changed existing .ts/.tsx files", () => {
+test("planFastPreflightSteps runs type-aware oxlint only on changed existing .ts/.tsx files outside rule fixtures", () => {
   const steps = planFastPreflightSteps(
-    ["README.md", "scripts/foo.ts", "apps/web/src/App.tsx", "scripts/gone.ts"],
+    [
+      "README.md",
+      "scripts/foo.ts",
+      "apps/web/src/App.tsx",
+      "scripts/gone.ts",
+      ".oxlint-plugins/__fixtures__/some-rule.fixture.ts",
+    ],
     "origin/main",
     { deletedFiles: new Set(["scripts/gone.ts"]) },
   );

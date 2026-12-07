@@ -166,7 +166,7 @@ describe("buildChatCodeMode", () => {
       await discover({ toolNames: ["read_document"] }),
     );
     expect(discovered).toContain("Returns:");
-    expect(discovered).toContain("entityId");
+    expect(discovered).toContain("documentId");
     expect(discovered).toContain("propertyId");
     expect(discovered).toContain("versions?");
     expect(discovered).toContain("diff");

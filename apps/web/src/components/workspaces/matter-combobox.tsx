@@ -174,6 +174,8 @@ export const MatterCombobox = ({
           startAddon={
             value === null ? <SearchIcon /> : <MatterIcon matter={value} />
           }
+          triggerLabel={t("common.showOptions")}
+          clearLabel={t("common.clearSelection")}
         />
         <ComboboxPopup>
           <ComboboxList>

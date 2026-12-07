@@ -478,7 +478,7 @@ describe("MCP anonymization canary corpus", () => {
             name: "Fixture matter",
             detail: {
               contacts: [
-                { workspaceContactId: "wc_1", displayName: "Visible party" },
+                { matterContactId: "wc_1", displayName: "Visible party" },
               ],
               contactsOverflow: true,
             },

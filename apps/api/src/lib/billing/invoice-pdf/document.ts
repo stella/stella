@@ -14,8 +14,12 @@ import { invoicePaymentState } from "@/api/lib/billing/invoice-payment-amounts";
 import { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payments";
 import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
-import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/session";
-import type { TypstRenderOutcome } from "@/api/lib/billing/invoice-pdf/typst/session";
+import {
+  openTypstSession,
+  typstRendererExitCode,
+  TypstRendererExitError,
+  type TypstRenderOutcome,
+} from "@/api/lib/billing/invoice-pdf/typst/session";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -217,10 +221,12 @@ type InvoiceRenderRejection = Extract<
 >;
 
 // Renderer infrastructure failures are retryable; any other rejection names
-// invoice data the user must correct.
-const invoiceRenderRejection = ({
+// invoice data the user must correct. A renderer that ended without
+// answering becomes the cause, so the request log names how it ended.
+export const invoiceRenderRejection = ({
   reason,
   diagnostics,
+  exit,
 }: InvoiceRenderRejection) => {
   const infrastructureFailure = ["timeout", "crashed", "memory"].includes(
     reason,
@@ -236,6 +242,14 @@ const invoiceRenderRejection = ({
         ? "Try exporting the invoice again later."
         : "Check the seller payment details and invoice dates before exporting.",
       retryable: infrastructureFailure,
+      ...(exit === undefined
+        ? {}
+        : {
+            cause: new TypstRendererExitError({
+              message: diagnostics.join("\n"),
+              code: typstRendererExitCode(exit),
+            }),
+          }),
     }),
     infrastructureFailure ? "invoice_renderer_failed" : "conflict",
   );

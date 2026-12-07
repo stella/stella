@@ -47,7 +47,7 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     const name = yield* normalizeStyleSetName(body.name);
     const stored = yield* Result.await(
       readStyleSetPackage({
@@ -88,6 +88,7 @@ export default createSafeRootHandler(
         replacementName: { type: "replace", value: name },
         file,
         expectedUpdatedAt: body.expectedUpdatedAt,
+        editorId: user.id,
         recordAuditEvent,
       }),
     );

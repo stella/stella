@@ -654,6 +654,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-decorative-heading-accent.fixture.tsx", [
     "no-decorative-heading-accent/no-decorative-heading-accent",
   ]),
+  fixtureRuleOverride("no-literal-aria-label.fixture.tsx", [
+    "no-literal-aria-label/no-literal-aria-label",
+  ]),
   fixtureRuleOverride("no-custom-account-modal.fixture.tsx", [
     "no-custom-account-modal/no-custom-account-modal",
   ]),
@@ -789,6 +792,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-chat-table-write.fixture.ts", [
     "no-chat-table-write/no-chat-table-write",
   ]),
+  fixtureRuleOverride("require-library-last-editor.fixture.ts", [
+    "require-library-last-editor/require-library-last-editor",
+  ]),
   fixtureRuleOverride("no-chat-turn-time-order.fixture.ts", [
     "no-chat-turn-time-order/no-chat-turn-time-order",
   ]),
@@ -855,6 +861,7 @@ const fixtureRuleOverrides = [
     "test-timing/no-literal-wait-timeout",
     "test-timing/no-unreasoned-timeout",
     "test-timing/no-file-existence-wait",
+    "test-timing/no-unpinned-lock-wait",
   ]),
   fixtureRuleOverride("no-untyped-updates.fixture.ts", [
     "no-untyped-updates/no-untyped-updates",
@@ -878,6 +885,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("require-running-entry-guard.fixture.ts", [
     "require-running-entry-guard/require-running-entry-guard",
+  ]),
+  fixtureRuleOverride("no-source-relative-runtime-path.fixture.ts", [
+    "no-source-relative-runtime-path/no-source-relative-runtime-path",
   ]),
   fixtureRuleOverride("require-worker-database-login-posture.fixture.ts", [
     "require-worker-database-login-posture/require-worker-database-login-posture",
@@ -2375,7 +2385,9 @@ const config = defineConfig({
     "./.oxlint-plugins/require-complete-compaction-generation.ts",
     "./.oxlint-plugins/no-model-timeout-abort-signal.ts",
     "./.oxlint-plugins/no-module-url-pathname.ts",
+    "./.oxlint-plugins/no-source-relative-runtime-path.ts",
     "./.oxlint-plugins/require-audit-on-mutation.ts",
+    "./.oxlint-plugins/require-library-last-editor.ts",
     "./.oxlint-plugins/require-running-entry-guard.ts",
     "./.oxlint-plugins/require-worker-database-login-posture.ts",
     "./.oxlint-plugins/require-billing-cap-crossings.ts",
@@ -2481,6 +2493,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
+    "./.oxlint-plugins/no-literal-aria-label.ts",
     "./.oxlint-plugins/no-ad-hoc-chat-link.ts",
     "./.oxlint-plugins/no-font-utility-in-reader.ts",
     "./.oxlint-plugins/no-auto-hyphenation-in-reader.ts",
@@ -2711,6 +2724,14 @@ const config = defineConfig({
         "gdp-ts/no-matter-proof-forgery": "error",
         "gdp-ts/no-matter-proof-kind-outside-owner": "error",
         "gdp-ts/no-matter-access-context-escape": "error",
+      },
+    },
+    {
+      // Downloads go out through the shared FileDelivery owner, which keeps
+      // file identity, expiry and text paging the same on every surface.
+      files: ["apps/api/src/mcp/**/*.ts", "apps/api/src/handlers/**/*.ts"],
+      rules: {
+        "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery": "error",
       },
     },
     {
@@ -2985,6 +3006,19 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      // A lock wait a test observes names its session: the Postgres suites
+      // share one server, and `pg_locks` lists every session on it.
+      files: [
+        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
+        "apps/api/src/tests/**/*.ts",
+      ],
+      // The rule's own tests hold the rejected SQL as input text.
+      excludeFiles: [".oxlint-plugins/__tests__/**"],
+      rules: {
+        "test-timing/no-unpinned-lock-wait": "error",
       },
     },
     {
@@ -3899,6 +3933,47 @@ const config = defineConfig({
       rules: { "no-module-url-pathname/no-module-url-pathname": "error" },
     },
     {
+      // The API image runs bundles from /app without the source tree or
+      // node_modules, so every module the server, collab, the workers and the
+      // bundled scripts load resolves runtime paths through the runtime path
+      // owner or a file import. Excluded: modules that only ever run from a
+      // source checkout (build-time generators, operator tools that are not
+      // bundled into the image, test helpers and fixtures).
+      files: [
+        "apps/api/src/**/*.ts",
+        "apps/collab/src/**/*.ts",
+        "apps/legal-atlas-runner/src/**/*.ts",
+        // The operator scripts outside src that the image's script build takes.
+        "apps/api/scripts/classify-citations.ts",
+        "apps/api/scripts/replay-provider-events*.ts",
+        "apps/api/scripts/seed-usage-policies.ts",
+      ],
+      excludeFiles: [
+        "**/*.test.ts",
+        "**/*.test-helpers.ts",
+        "**/test-fixtures/**",
+        "**/__fixtures__/**",
+        "apps/api/src/tests/**",
+        // Read by tests and the generators in apps/api/scripts only.
+        "apps/api/src/db/entity-feature-gate-migrations.ts",
+        "apps/api/src/lib/db/pending-contract-migrations/registry.ts",
+        "apps/api/src/lib/db/role-privilege-census.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records.ts",
+        "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
+        // Source-checkout tools; none is an entry of the image's script build.
+        "apps/api/src/scripts/generate-spa-filled.ts",
+        "apps/api/src/scripts/materialize-runtime-worker-native-assets.ts",
+        "apps/api/src/scripts/prepare-spa-template.ts",
+        "apps/api/src/scripts/subset-stamp-fonts.ts",
+        "apps/api/src/scripts/update-qualified-tsa-trust.ts",
+      ],
+      rules: {
+        "no-source-relative-runtime-path/no-source-relative-runtime-path":
+          "error",
+      },
+    },
+    {
       // Tests, browser bundle tests included, run in Bun, where
       // import.meta.url is a file: URL; suites that run in a real browser
       // stay out of scope.
@@ -4343,6 +4418,20 @@ const config = defineConfig({
         "prefer-bun-native/no-buffer-string-encoding": "error",
         "prefer-bun-native/no-headers-from-entries": "error",
         "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
+      },
+    },
+    {
+      // A library item records who last changed it beside when: every write
+      // to one names its editor (`lib/library/last-editor.ts`), seed scripts
+      // included.
+      files: ["apps/api/src/**/*.ts", "apps/api/scripts/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/**/*.test.ts",
+        "apps/api/src/tests/**",
+        "apps/api/scripts/**/*.test.ts",
+      ],
+      rules: {
+        "require-library-last-editor/require-library-last-editor": "error",
       },
     },
     {
@@ -5029,6 +5118,23 @@ const config = defineConfig({
       ],
       rules: {
         "no-decorative-heading-accent/no-decorative-heading-accent": "error",
+      },
+    },
+    {
+      // @stll/ui renders in every shipped language: the text a primitive
+      // announces comes from a required label prop the consumer translates.
+      // Fixtures and tests stand in for that consumer.
+      files: [
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-literal-aria-label.fixture.tsx",
+      ],
+      excludeFiles: [
+        "packages/ui/src/**/fixtures/**",
+        "packages/ui/src/**/*.{test,spec}.{ts,tsx}",
+        "packages/ui/src/testing/**",
+      ],
+      rules: {
+        "no-literal-aria-label/no-literal-aria-label": "error",
       },
     },
     {

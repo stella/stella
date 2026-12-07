@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import type { HarnessImageMediaType } from "../adapter";
@@ -124,7 +125,10 @@ const CLAUDE_MESSAGE_TYPE_SET: ReadonlySet<string> = new Set(
 export const isClaudeMessageType = (type: string): type is ClaudeMessageType =>
   CLAUDE_MESSAGE_TYPE_SET.has(type);
 
-/** Every `system` message subtype the pinned CLI writes. */
+/**
+ * Every `system` message subtype the pinned CLI writes, and the later ones
+ * stella reads ahead of a pin bump (`session_writes_lost`).
+ */
 const CLAUDE_SYSTEM_SUBTYPES = [
   "init",
   "api_retry",
@@ -154,6 +158,7 @@ const CLAUDE_SYSTEM_SUBTYPES = [
   "permission_denied",
   "mirror_error",
   "informational",
+  "session_writes_lost",
 ] as const;
 export type ClaudeSystemSubtype = (typeof CLAUDE_SYSTEM_SUBTYPES)[number];
 
@@ -338,6 +343,8 @@ export const ResultMessageSchema = v.object({
   user_message_uuid: v.optional(v.string()),
   /** The calls of the turn the CLI refused without asking. */
   permission_denials: v.optional(v.array(PermissionDenialSchema)),
+  /** Model requests the work made; none for context kept without a turn. */
+  num_turns: v.optional(v.number()),
 });
 
 /**
@@ -367,6 +374,39 @@ export type ClaudeResultMessage = v.InferOutput<typeof ResultMessageSchema>;
 export const SystemMessageSchema = v.object({
   type: v.literal("system"),
   subtype: v.string(),
+});
+
+/**
+ * The session's start, read only for the plugins that did not load. An
+ * entry names a `--plugin-dir` that did not load at all by its `path`
+ * (resolved against the working directory), and a plugin that loaded
+ * without one of its parts by `plugin` (`<name>@inline` for a
+ * `--plugin-dir`). Every other field, and any later shape of these, is left
+ * as it comes.
+ */
+export const InitMessageSchema = v.looseObject({
+  plugin_errors: v.optional(
+    v.array(
+      v.looseObject({
+        plugin: v.optional(v.string()),
+        path: v.optional(v.string()),
+      }),
+    ),
+  ),
+});
+
+/** The plugin name a `--plugin-dir` plugin is reported under. */
+export const inlinePluginName = (name: string) => `${name}@inline`;
+
+/**
+ * The CLI could not save the session's transcript (a full disk, a quota):
+ * the session on disk lacks what the process last held, so resuming it
+ * would lose the latest turns. Written after the last result (from 2.1.317;
+ * from 2.1.319 only as the process exits).
+ */
+export const SessionWritesLostSchema = v.object({
+  type: v.literal("system"),
+  subtype: v.literal("session_writes_lost"),
 });
 
 /**
@@ -491,6 +531,25 @@ export type ClaudeUserContentBlock =
       source: { type: "base64"; media_type: "application/pdf"; data: string };
     };
 
+/**
+ * Who wrote a user message's text. `member`: the member typed it (their
+ * message, a steer). `stella`: stella composed it (the chat's earlier
+ * messages handed over, a note about the turn, a completion's task), so the
+ * CLI never takes it as the member's own word, which its auto mode reads as
+ * their approval.
+ */
+type ClaudeUserAuthorship =
+  | { author: "member" }
+  | {
+      author: "stella";
+      /**
+       * Context for the member's message that follows: kept in the
+       * conversation without a model turn of its own, which the next message
+       * that asks for one takes in. The CLI still ends it with a result.
+       */
+      context: boolean;
+    };
+
 /** What a user message written to stdin says, and where it goes. */
 export type ClaudeUserInput = {
   content: string | readonly ClaudeUserContentBlock[];
@@ -499,14 +558,23 @@ export type ClaudeUserInput = {
   uuid: string;
   /** Omitted: the CLI's own default, `later`. */
   priority?: typeof CLAUDE_STEER_PRIORITY;
-};
+} & ClaudeUserAuthorship;
+
+/** The origin of text a person typed; without one the CLI treats it as unattributed. */
+const CLAUDE_HUMAN_ORIGIN = { kind: "human" } as const;
+
+/** How a user frame says who wrote it. */
+type ClaudeUserProvenance =
+  | { origin: typeof CLAUDE_HUMAN_ORIGIN }
+  | { isSynthetic: true; shouldQuery?: false };
 
 /**
  * A user message as written to stdin. `client_composed` asks the CLI to take
  * the text as written: it otherwise reads an `@/path` in it as a file to
  * inline and a leading `/name` as a command, and a prompt carries text the
  * member did not type (an earlier tool result, a page, a document). Every
- * user message goes out in this shape, built by the CLI client alone.
+ * user message goes out in this shape, built by the CLI client alone, and
+ * says who wrote it.
  */
 export type ClaudeUserFrame = {
   type: "user";
@@ -516,21 +584,33 @@ export type ClaudeUserFrame = {
   uuid: string;
   priority?: typeof CLAUDE_STEER_PRIORITY;
   client_composed: true;
+} & ClaudeUserProvenance;
+
+const provenanceOf = (
+  authorship: ClaudeUserAuthorship,
+): ClaudeUserProvenance => {
+  switch (authorship.author) {
+    case "member":
+      return { origin: CLAUDE_HUMAN_ORIGIN };
+    case "stella":
+      return authorship.context
+        ? { isSynthetic: true, shouldQuery: false }
+        : { isSynthetic: true };
+    default:
+      authorship satisfies never;
+      return panic("Unhandled Claude user message author");
+  }
 };
 
-export const claudeUserFrame = ({
-  content,
-  sessionId,
-  uuid,
-  priority,
-}: ClaudeUserInput): ClaudeUserFrame => ({
+export const claudeUserFrame = (input: ClaudeUserInput): ClaudeUserFrame => ({
   type: "user",
-  message: { role: "user", content },
+  message: { role: "user", content: input.content },
   parent_tool_use_id: null,
-  session_id: sessionId,
-  uuid,
-  ...(priority === undefined ? {} : { priority }),
+  session_id: input.sessionId,
+  uuid: input.uuid,
+  ...(input.priority === undefined ? {} : { priority: input.priority }),
   client_composed: true,
+  ...provenanceOf(input),
 });
 
 /** The control requests Stella sends the CLI. */

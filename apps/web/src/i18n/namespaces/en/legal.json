@@ -868,11 +868,14 @@
           "loadFailed": "Templates didn't load."
         }
       },
+      "lastChangedBy": "Last changed by {name}",
+      "mostUsed": "Most used",
       "new": "New",
       "newLabel": "New item",
       "noMatches": "Nothing in the library matches “{query}”",
       "searchPlaceholder": "Search the library",
-      "templateDetail": "{fields, plural, one {# field} other {# fields}} · {uses, plural, =0 {not used yet} one {used once} other {used # times}}",
+      "usage": "{uses, plural, one {# use} other {# uses}} by {people, plural, one {# person} other {# people}} in the last 90 days",
+      "usageNone": "Not used in the last 90 days",
       "viewAll": "View all {count}"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "About this passage of {citation}:\n\n“{quote}”\n\n",
-      "colorGreen": "Green",
-      "colorRed": "Red",
-      "colorSky": "Blue",
-      "colorViolet": "Violet",
-      "colorYellow": "Yellow",
       "commentPlaceholder": "Write a comment…",
       "commentText": "Comment text",
       "commentedPassage": "Commented passage",

@@ -241,7 +241,11 @@ export const importHandler = async function* ({
           await tx.insert(clauseCategories).values(categoriesToInsert);
         }
 
-        await tx.insert(clauses).values(prepared.map(({ clause }) => clause));
+        await tx
+          .insert(clauses)
+          .values(
+            prepared.map(({ clause }) => ({ ...clause, updatedBy: userId })),
+          );
         await tx
           .insert(clauseVersions)
           .values(prepared.map(({ version }) => version));
@@ -451,7 +455,11 @@ export const importHandler = async function* ({
 
   const result = yield* Result.await(
     safeDb(async (tx) => {
-      await tx.insert(clauses).values(prepared.map(({ clause }) => clause));
+      await tx
+        .insert(clauses)
+        .values(
+          prepared.map(({ clause }) => ({ ...clause, updatedBy: userId })),
+        );
       await tx
         .insert(clauseVersions)
         .values(prepared.map(({ version }) => version));

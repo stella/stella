@@ -291,15 +291,14 @@ describe.serial("confine-owner literal patterns", () => {
     expect(
       await lintSingleRule("confine-owner", source, {
         ...options,
-        sourcePath:
-          "apps/api/src/handlers/case-law/citation-graph-transaction.ts",
+        sourcePath: "apps/api/src/lib/case-law/citation-graph-transaction.ts",
       }),
     ).toEqual([]);
     expect(
       await lintSingleRule("confine-owner", source, {
         ...options,
         sourcePath:
-          "apps/api/src/handlers/case-law/citation-graph-transaction-copy.ts",
+          "apps/api/src/lib/case-law/citation-graph-transaction-copy.ts",
       }),
     ).toEqual([1, 2, 3]);
   });

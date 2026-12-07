@@ -62,9 +62,9 @@ import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-is
 import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   reconcilePublisherRemovals,
-  REMOVAL_RECONCILIATION_CONFIG_KEY,
   REMOVAL_SWEEP_INTERVAL_MS,
 } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
+import { REMOVAL_RECONCILIATION_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/source-controls";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { CITATION_REVIEW_ORIGIN } from "@/api/handlers/case-law/polarity/consts";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";

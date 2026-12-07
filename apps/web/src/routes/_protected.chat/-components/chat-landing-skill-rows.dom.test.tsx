@@ -62,7 +62,7 @@ test("loaded skills replace the placeholders with their rows", () => {
           name: "Review the lease",
           command: "review-lease",
           body: "Check the break clause and the rent review.",
-          lastEdit: null,
+          lastChange: { type: "unknown" },
         },
       ],
     }),

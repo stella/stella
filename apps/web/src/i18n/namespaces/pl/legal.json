@@ -868,11 +868,14 @@
           "loadFailed": "Nie udało się wczytać szablonów."
         }
       },
+      "lastChangedBy": "Ostatnia zmiana: {name}",
+      "mostUsed": "Najczęściej używane",
       "new": "Utwórz",
       "newLabel": "Utwórz element",
       "noMatches": "Nic w bibliotece nie pasuje do „{query}”",
       "searchPlaceholder": "Szukaj w bibliotece",
-      "templateDetail": "{fields, plural, one {# pole} few {# pola} many {# pól} other {# pola}} · {uses, plural, =0 {jeszcze nieużywany} one {użyty raz} few {użyty # razy} many {użyty # razy} other {użyty # razy}}",
+      "usage": "{uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}} przez {people, plural, one {# osobę} few {# osoby} many {# osób} other {# osoby}} w ciągu ostatnich 90 dni",
+      "usageNone": "Nieużywane w ciągu ostatnich 90 dni",
       "viewAll": "Pokaż wszystkie ({count})"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "W sprawie tego fragmentu {citation}:\n\n„{quote}”\n\n",
-      "colorGreen": "Zielony",
-      "colorRed": "Czerwony",
-      "colorSky": "Niebieski",
-      "colorViolet": "Fioletowy",
-      "colorYellow": "Żółty",
       "commentPlaceholder": "Napisz komentarz…",
       "commentText": "Treść komentarza",
       "commentedPassage": "Skomentowany fragment",

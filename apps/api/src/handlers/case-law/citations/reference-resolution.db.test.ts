@@ -33,7 +33,6 @@ import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
 } from "@/api/handlers/case-law/citation-decision-type-hint";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   classifyCitationsBeforeWrite,
   resolveCitationsForDecision,
@@ -51,6 +50,7 @@ import type { ReferenceResolution } from "@/api/handlers/case-law/citations/refe
 import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";

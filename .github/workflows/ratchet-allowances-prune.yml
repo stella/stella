@@ -54,7 +54,9 @@ jobs:
             exit 0
           fi
 
-          git rm -q -- "${inert_files[@]}"
+          # Leave the index alone: the decision script and the signed-commit
+          # action read the removal from the working tree.
+          rm -f -- "${inert_files[@]}"
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "count=${#inert_files[@]}" >> "$GITHUB_OUTPUT"
 

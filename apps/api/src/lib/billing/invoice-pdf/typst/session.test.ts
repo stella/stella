@@ -1,6 +1,12 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { createTestState } from "@stll/test-state";
+
+import { RUNTIME_WORKER_FILES } from "@/api/lib/runtime-worker-path";
 
 import {
   openTypstSession,
@@ -15,6 +21,7 @@ import type {
 } from "./session";
 
 const MIB = 1024 * 1024;
+const state = createTestState({ file: import.meta.path, config: {} });
 // timeout: Worker startup instantiates WASM and fonts; the render limits under
 // test are much shorter than this per-test bound.
 setDefaultTimeout(60_000);
@@ -163,5 +170,32 @@ describe("sandboxed Typst rendering of an untrusted template", () => {
     expect(opened.renderers()).toEqual({ started: 1, exited: 1, pid: null });
     expect((await opened.render(request("Second"))).status).toBe("rendered");
     expect(opened.renderers()).toMatchObject({ started: 2, exited: 1 });
+  });
+});
+
+describe("a renderer that cannot start", () => {
+  test("reports how it exited and what it wrote to stderr", async () => {
+    // A runtime worker directory without the renderer bundle: the image
+    // layout a missing build step leaves behind.
+    const emptyWorkers = await mkdtemp(path.join(tmpdir(), "typst-workers-"));
+    try {
+      state.setEnv("STELLA_WORKER_DIR", emptyWorkers);
+      const opened = session();
+      const outcome = await opened.render(request("Hello"));
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: "crashed",
+        exit: { stage: "start", exitCode: 1, signalCode: null },
+      });
+      const diagnostics =
+        outcome.status === "rejected" ? outcome.diagnostics : [];
+      expect(diagnostics.at(0)).toBe(
+        "The Typst renderer exited before it was ready (start_exit_1)",
+      );
+      expect(diagnostics.at(1)).toContain(RUNTIME_WORKER_FILES.typstRenderer);
+      expect(opened.renderers()).toMatchObject({ started: 1, exited: 1 });
+    } finally {
+      await rm(emptyWorkers, { recursive: true, force: true });
+    }
   });
 });

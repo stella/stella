@@ -110,7 +110,7 @@ const PlaybookVersionHistorySheetBody = ({
   });
 
   return (
-    <SheetPopup side="inline-end">
+    <SheetPopup side="inline-end" closeLabel={t("common.close")}>
       <SheetHeader>
         <SheetTitle>
           {t("knowledge.playbooks.versions.versionHistory")}

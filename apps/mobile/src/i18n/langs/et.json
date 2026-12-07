@@ -182,11 +182,13 @@
       "limitResumeContinue": "Jätka automaatselt, kui limiit lähtestub",
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
+        "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
-        "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st)."
+        "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
+        "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "output": {
         "arriving": "Saabub endiselt arvutist, kus see samm käivitati",

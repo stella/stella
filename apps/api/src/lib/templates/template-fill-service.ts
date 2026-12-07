@@ -99,7 +99,6 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import type { BindingContext } from "@/api/lib/template-binding/apply-source-fields";
 import { buildBindingContext } from "@/api/lib/template-binding/build-binding-context";
-import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   readStoredTemplateFile,
   STORED_TEMPLATE_FILE_COLUMNS,
@@ -135,7 +134,6 @@ export type { MissingRequiredField } from "./template-optional-defaults";
 type FillValues = Record<string, unknown>;
 
 type UnusedValuePolicy = "allow" | "reject";
-type TemplateUseRecording = "after-fill" | "caller";
 
 type TemplateInputRejection = {
   type: "unused-values";
@@ -151,8 +149,9 @@ type FillRejection<TUsageRejection> =
 /**
  * An already-resolved DOCX to fill: the scanned file plus display metadata.
  * A stored template also carries its `templateId`, which enables clause-slot
- * resolution and use recording; a built-in / in-memory template (e.g. the
- * report layout) omits it — it has no linked clauses and no row to increment.
+ * resolution; a built-in / in-memory template (e.g. the report layout) omits
+ * it, as it has no linked clauses. Filling records no use: the boundary that
+ * delivers the document or download records it.
  */
 export type FillTemplateSource = {
   name: string;
@@ -589,10 +588,6 @@ type FillServiceOptions<TRejection = never> = {
   aiFill?: AiFillAdmission<TRejection> | undefined;
   /** Registry transport seam; ordinary callers use the organization's dispatch. */
   lookupResolver?: LookupResolver | undefined;
-  /** A caller that records the fill itself (document persistence, or an agent
-   *  tool returning the text) defers use-count recording into its own atomic
-   *  transaction. Other fill callers retain the after-fill default. */
-  useRecording?: TemplateUseRecording | undefined;
   /** The matter being filled into. When set and the manifest declares any
    *  data-bound field ({@link FieldMeta.source}), the matter's client, parties,
    *  attorneys, matter fields, and firm are resolved into a binding context and
@@ -1795,7 +1790,8 @@ const fillWithinAiAdmission = async <TRejection>({
  * Shared fill recipe over an already-loaded DOCX: discover linked content,
  * gate required fields, run manifest fill steps (lookups, composites, formulas,
  * dependent selects), draft/adapt AI fields, resolve clause directives, then
- * substitute. Records the template use when a `templateId` is present.
+ * substitute. Records no use: a text fill is a draft, and the boundary that
+ * delivers a document or download records the use itself.
  * Backs every fill boundary, so a template fills identically at each of them.
  */
 const fillTemplateDocxWithPolicy = async <TRejection = never>(
@@ -1811,11 +1807,9 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
     clauseOverrides,
     aiFill,
     lookupResolver,
-    useRecording = "after-fill",
     workspaceId,
     unusedValuePolicy,
   } = snapshotOperationInput(options);
-  const { templateId } = source;
   const { manifest, discovered, slots, bodies, clauses } =
     await discoverTemplateSource({
       source,
@@ -1979,12 +1973,6 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
       ...settled.clauseWarnings,
       ...rendered.value.clauseWarnings,
     ];
-
-    if (templateId !== undefined && useRecording === "after-fill") {
-      await scopedDb(async (tx) => {
-        await recordTemplateUse({ tx, templateId });
-      });
-    }
 
     return {
       templateName: source.name,

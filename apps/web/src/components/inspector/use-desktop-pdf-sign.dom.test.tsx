@@ -116,7 +116,9 @@ const mountSign = () => {
       wrapper: ({ children }: { children: ReactNode }) => (
         <IntlProvider locale="en" messages={en}>
           <QueryClientProvider client={client}>
-            <ToastProvider>{children}</ToastProvider>
+            <ToastProvider closeLabel="Close notification">
+              {children}
+            </ToastProvider>
           </QueryClientProvider>
         </IntlProvider>
       ),

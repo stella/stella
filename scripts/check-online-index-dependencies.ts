@@ -43,6 +43,12 @@ type CheckSourceOptions = {
    * drain, so a release may run before they exist.
    */
   pendingIndexes?: ReadonlySet<string>;
+  /**
+   * The file runs only inside pending online steps of a phase after the
+   * indexes phase (`pendingStepModules`), which builds every pending and
+   * newest index first, so it may depend on them.
+   */
+  pendingStepModule?: boolean;
 };
 const snakeCase = (name: string) =>
   name.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`);
@@ -206,6 +212,7 @@ export const checkOnlineIndexDependencySource = ({
   indexes,
   newestMigration,
   pendingIndexes = new Set<string>(),
+  pendingStepModule = false,
 }: CheckSourceOptions): OnlineIndexDependency[] => {
   if (
     file === OWNER ||
@@ -325,6 +332,9 @@ export const checkOnlineIndexDependencySource = ({
     }
     const name = exportedNames.get(aliases.get(node.text) ?? node.text);
     const index = name === undefined ? undefined : byName.get(name);
+    if (pendingStepModule) {
+      return;
+    }
     if (index?.introducedBy === newestMigration) {
       add(node, index, `depends on newest migration ${newestMigration}`);
     }
@@ -386,6 +396,148 @@ export const checkOnlineIndexDependencySource = ({
   return findings;
 };
 
+const isTestFile = (file: string) => /\.(?:test|spec)\.tsx?$/u.test(file);
+
+/**
+ * The modules only pending online steps of a phase after the indexes phase
+ * run: those steps' entry modules, and every module whose importers outside
+ * tests are all such modules. The phase and its drain build every index
+ * before any later phase, so these may depend on a pending index.
+ *
+ * The import graph covers one tree, so it fails closed for importers it
+ * cannot see: a module qualifies only when every repository file outside
+ * tests that names it (another package, a script, a computed path's literal
+ * part) is already a pending step module.
+ */
+export const pendingStepModules = ({
+  imports,
+  pendingStepEntries,
+  namedBy,
+}: {
+  /** Each module's imports, resolved to repository paths. */
+  imports: ReadonlyMap<string, readonly string[]>;
+  pendingStepEntries: ReadonlySet<string>;
+  /** Every repository file, tests included, whose text names `module`. */
+  namedBy: (module: string) => readonly string[];
+}): ReadonlySet<string> => {
+  const importers = new Map<string, string[]>();
+  for (const [file, targets] of imports) {
+    if (isTestFile(file)) {
+      continue;
+    }
+    for (const target of targets) {
+      importers.set(target, [...(importers.get(target) ?? []), file]);
+    }
+  }
+  const modules = new Set(pendingStepEntries);
+  const grow = (): void => {
+    const added = [...importers].filter(
+      ([file, from]) =>
+        !modules.has(file) &&
+        from.every((importer) => modules.has(importer)) &&
+        namedBy(file).every(
+          (other) => other === file || isTestFile(other) || modules.has(other),
+        ),
+    );
+    for (const [file] of added) {
+      modules.add(file);
+    }
+    if (added.length > 0) {
+      grow();
+    }
+  };
+  grow();
+  return modules;
+};
+
+/** The name an import of `module` spells: its file stem, or its folder's. */
+export const moduleImportName = (module: string): string => {
+  const stem = path.posix.basename(module).replace(/\.tsx?$/u, "");
+  return stem === "index"
+    ? path.posix.basename(path.posix.dirname(module))
+    : stem;
+};
+
+/**
+ * For each name, the script and source files anywhere in the repository,
+ * tracked or not, whose text contains it: one search for every name.
+ */
+const repositoryFilesNaming = (
+  names: readonly string[],
+): ReadonlyMap<string, readonly string[]> => {
+  const naming = new Map<string, string[]>();
+  if (names.length === 0) {
+    return naming;
+  }
+  const listed = Bun.spawnSync(
+    [
+      "git",
+      // The parser expects `path\0match`; user config must not add fields.
+      "-c",
+      "grep.lineNumber=false",
+      "-c",
+      "grep.column=false",
+      "grep",
+      "--no-color",
+      "--no-recurse-submodules",
+      "-z",
+      "--only-matching",
+      "--untracked",
+      "--fixed-strings",
+      ...names.flatMap((name) => ["-e", name]),
+      "--",
+      "*.ts",
+      "*.tsx",
+      "*.mts",
+      "*.cts",
+      "*.js",
+      "*.jsx",
+      "*.mjs",
+      "*.cjs",
+    ],
+    { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+  );
+  // git grep exits 1 when nothing matches; anything else is unreadable.
+  if (listed.exitCode !== 0 && listed.exitCode !== 1) {
+    return panic(`git grep failed: ${listed.stderr.toString()}`);
+  }
+  // Each match is `path NUL match` on its own line.
+  for (const line of listed.stdout.toString().split("\n")) {
+    const separator = line.indexOf("\0");
+    if (separator === -1) {
+      continue;
+    }
+    const file = line.slice(0, separator);
+    const name = line.slice(separator + 1);
+    const files = naming.get(name) ?? [];
+    if (!files.includes(file)) {
+      naming.set(name, [...files, file]);
+    }
+  }
+  return naming;
+};
+
+/** A module's relative and `@/api/` imports, resolved among `files`. */
+export const resolveModuleImports = (
+  file: string,
+  source: string,
+  files: ReadonlySet<string>,
+): string[] =>
+  ts
+    .preProcessFile(source, true, true)
+    .importedFiles.flatMap(({ fileName }) => {
+      const alias = "@/api/";
+      if (!fileName.startsWith(".") && !fileName.startsWith(alias)) {
+        return [];
+      }
+      const base = fileName.startsWith(alias)
+        ? `apps/api/src/${fileName.slice(alias.length)}`
+        : path.posix.join(path.posix.dirname(file), fileName);
+      return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]
+        .filter((candidate) => files.has(candidate))
+        .slice(0, 1);
+    });
+
 const sourceFiles = (directory: string): string[] =>
   readdirSync(path.resolve(ROOT, directory), { withFileTypes: true }).flatMap(
     (entry) => {
@@ -396,6 +548,48 @@ const sourceFiles = (directory: string): string[] =>
       return /\.tsx?$/u.test(file) ? [file] : [];
     },
   );
+
+/** The API sources, their imports and the pending step modules among them. */
+export const readPendingStepGraph = () => {
+  const sources = new Map(
+    sourceFiles("apps/api/src").map((file) => [
+      file,
+      readFileSync(path.resolve(ROOT, file), "utf-8"),
+    ]),
+  );
+  const files = new Set(sources.keys());
+  const imports = new Map(
+    [...sources].map(([file, source]) => [
+      file,
+      resolveModuleImports(file, source, files),
+    ]),
+  );
+  const pendingStepEntries = new Set(
+    ONLINE_MIGRATION_ENTRIES.filter(
+      (entry) =>
+        entry.lifecycle === ONLINE_LIFECYCLE.pending &&
+        entry.type !== "indexes",
+    ).map(({ id }) => `apps/api/src/db/online-migration-entries/${id}.ts`),
+  );
+  // What the graph alone admits bounds the modules, so their names are all
+  // the search needs.
+  const bound = pendingStepModules({
+    imports,
+    pendingStepEntries,
+    namedBy: () => [],
+  });
+  const naming = repositoryFilesNaming(
+    [...bound]
+      .filter((module) => !pendingStepEntries.has(module))
+      .map(moduleImportName),
+  );
+  const stepModules = pendingStepModules({
+    imports,
+    pendingStepEntries,
+    namedBy: (module) => naming.get(moduleImportName(module)) ?? [],
+  });
+  return { sources, imports, stepModules };
+};
 
 if (import.meta.main) {
   const newestMigration = readdirSync(path.resolve(ROOT, "apps/api/drizzle"), {
@@ -427,14 +621,16 @@ if (import.meta.main) {
         : [],
     ),
   );
-  const findings = sourceFiles("apps/api/src")
-    .flatMap((file) =>
+  const { sources, stepModules } = readPendingStepGraph();
+  const findings = [...sources]
+    .flatMap(([file, source]) =>
       checkOnlineIndexDependencySource({
         file,
-        source: readFileSync(path.resolve(ROOT, file), "utf-8"),
+        source,
         indexes: ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS,
         newestMigration,
         pendingIndexes,
+        pendingStepModule: stepModules.has(file),
       }),
     )
     // The pending-index rule enforces changed lines only during its rollout.

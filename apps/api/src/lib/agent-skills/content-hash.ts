@@ -6,6 +6,7 @@ import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 
 /**
  * `agent_skills.content_hash` identifies everything a skill row installs: its
@@ -187,14 +188,18 @@ export const lockSkillForResourceWrite = async (
   return { [LOCKED_SKILL]: true, skillId };
 };
 
-/** Store the content hash after a write to a skill's resources. */
+/**
+ * Store the content hash after `editorId` wrote the skill's resources; the
+ * resource write is a change to the skill, so it also records its editor.
+ */
 export const refreshSkillContentHash = async (
   tx: Transaction,
   { skillId }: LockedSkill,
+  editorId: SafeId<"user">,
 ): Promise<void> => {
   const contentHash = await skillContentHashAfter(tx, { skillId });
   await tx
     .update(agentSkills)
-    .set({ contentHash })
+    .set({ contentHash, ...libraryEdit(editorId) })
     .where(eq(agentSkills.id, skillId));
 };

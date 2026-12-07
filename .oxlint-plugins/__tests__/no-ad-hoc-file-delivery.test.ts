@@ -50,7 +50,7 @@ describe.serial("no-ad-hoc-file-delivery", () => {
     ).toEqual([]);
   });
 
-  test("leaves the owner module, tests, generated files and host inputs alone", async () => {
+  test("leaves the owner module, tests, generated files, host inputs and upstream records alone", async () => {
     const source = [
       'export const a = { downloadUrl: "https://example.test/a" };',
     ];
@@ -60,6 +60,7 @@ describe.serial("no-ad-hoc-file-delivery", () => {
         "apps/api/src/mcp/document-tools.test.ts",
         "apps/api/src/mcp/registry.gen.ts",
         "apps/api/src/mcp/document-file-upload.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/plan.ts",
         "apps/api/src/handlers/entities/open-desktop-edit-session.ts",
         "apps/api/src/handlers/entities/checkpoint-folio-collab-room.ts",
       ].map(async (sourcePath) => await lint(source, sourcePath)),

@@ -85,6 +85,7 @@ const fixture = async () => {
     safeDb,
     organizationId: ids.orgA,
     templateId,
+    editorId: ids.userA1,
     recordAuditEvent,
   };
   // One more marker than the document the pointer currently names, so a
@@ -160,8 +161,7 @@ const fixture = async () => {
 };
 
 const WRITE_MODES = ["new-version", "current-version"] as const;
-const modeFor = (type: (typeof WRITE_MODES)[number]) =>
-  type === "new-version" ? { type, userId: ids.userA1 } : { type };
+const modeFor = (type: (typeof WRITE_MODES)[number]) => ({ type });
 
 test.each(
   WRITE_MODES.flatMap((first) =>
@@ -259,7 +259,7 @@ test("a lost commit acknowledgement cannot reclaim the committed object's bytes"
     writeStoredTemplate({
       ...f.options,
       safeDb: uncertainDb,
-      mode: { type: "new-version", userId: ids.userA1 },
+      mode: { type: "new-version" },
       prepare: f.prepare,
       writeObject: f.writeObject,
     }),
@@ -306,7 +306,7 @@ test("failed audit rolls back publication and retains recovery ownership", async
   const result = await Result.gen(() =>
     writeStoredTemplate({
       ...f.options,
-      mode: { type: "new-version", userId: ids.userA1 },
+      mode: { type: "new-version" },
       prepare: f.prepare,
       writeObject: f.writeObject,
       async recordAuditEvent(tx, event) {
@@ -367,7 +367,7 @@ test("storage and preparation never run inside a database transaction", async ()
     writeStoredTemplate({
       ...f.options,
       safeDb: observedDb,
-      mode: { type: "new-version", userId: ids.userA1 },
+      mode: { type: "new-version" },
       async prepare(snapshot) {
         expect(active).toBe(0);
         return await f.prepare(snapshot);
@@ -494,7 +494,7 @@ test("the version limit is enforced at publication and leaves the candidate reco
   const result = await Result.gen(() =>
     writeStoredTemplate({
       ...f.options,
-      mode: { type: "new-version", userId: ids.userA1 },
+      mode: { type: "new-version" },
       prepare: f.prepare,
       writeObject: f.writeObject,
     }),
@@ -517,7 +517,7 @@ test("repeated competing writes exhaust a bounded retry budget without publishin
   const result = await Result.gen(() =>
     writeStoredTemplate({
       ...f.options,
-      mode: { type: "new-version", userId: ids.userA1 },
+      mode: { type: "new-version" },
       prepare: f.prepare,
       async writeObject(object, ownership) {
         await f.writeObject(object, ownership);

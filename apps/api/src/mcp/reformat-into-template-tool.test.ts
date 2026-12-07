@@ -1,9 +1,8 @@
 import { Result } from "better-result";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { templates } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import type { scanFile } from "@/api/lib/file-scan/scan";
@@ -20,7 +19,7 @@ import {
   reformatTemplateFixture,
 } from "@/api/tests/helpers/reformat-docx-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import { createScopedDbMock, withSavepoints } from "@/api/tests/scoped-db-mock";
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
 const WORKSPACE_ID = toSafeId<"workspace">(
@@ -55,22 +54,22 @@ const harness = async ({
   >;
 } = {}) => {
   const deliveries: StoreFileDeliveryOptions[] = [];
-  const recordTemplateUseUpdate = mock(() => ({
-    set: () => ({ where: async () => await Promise.resolve() }),
-  }));
-  const { safeDb, scopedDb } = createScopedDbMock({
-    update: recordTemplateUseUpdate,
-    query: {
-      entities: {
-        findFirst: async () =>
-          await Promise.resolve({
-            workspaceId: WORKSPACE_ID,
-            kind: "document",
-            name: "Services agreement",
-          }),
+  const { safeDb, scopedDb } = createScopedDbMock(
+    withSavepoints({
+      // A download records its template's use in one statement.
+      execute: async () => await Promise.resolve([]),
+      query: {
+        entities: {
+          findFirst: async () =>
+            await Promise.resolve({
+              workspaceId: WORKSPACE_ID,
+              kind: "document",
+              name: "Services agreement",
+            }),
+        },
       },
-    },
-  });
+    }),
+  );
   const context = asTestRaw<AuthorizedMcpRequestContext>({
     accessibleWorkspaceIds: accessible ? [WORKSPACE_ID] : [],
     accessibleWorkspaceIdSet: new Set<string>(accessible ? [WORKSPACE_ID] : []),
@@ -145,7 +144,7 @@ const harness = async ({
       });
     },
   };
-  return { context, deliveries, dependencies, recordTemplateUseUpdate };
+  return { context, deliveries, dependencies };
 };
 
 describe("reformat_into_template", () => {
@@ -168,8 +167,8 @@ describe("reformat_into_template", () => {
     expect(result).toMatchObject({
       status: "success",
       data: {
-        entityId: "00000000-0000-4000-8000-000000000008",
-        entityVersionId: "00000000-0000-4000-8000-000000000009",
+        documentId: "00000000-0000-4000-8000-000000000008",
+        versionId: "00000000-0000-4000-8000-000000000009",
         fileName: "Services agreement (Agreement).docx",
       },
     });
@@ -190,8 +189,9 @@ describe("reformat_into_template", () => {
   });
 
   test("delivers a DOCX with the house style and its formatting note", async () => {
-    const { context, deliveries, dependencies, recordTemplateUseUpdate } =
-      await harness({ matterStatus: "archived" });
+    const { context, deliveries, dependencies } = await harness({
+      matterStatus: "archived",
+    });
     const result = await handleReformatIntoTemplateDownloadTool(
       { args: { document_id: ENTITY_ID }, context },
       dependencies,
@@ -218,9 +218,9 @@ describe("reformat_into_template", () => {
       },
     });
 
+    // The use it records is asserted against a real database in
+    // reformat-into-template-tool.integration.test.ts.
     expect(deliveries).toHaveLength(1);
-    expect(recordTemplateUseUpdate).toHaveBeenCalledTimes(1);
-    expect(recordTemplateUseUpdate).toHaveBeenCalledWith(templates);
     const [delivered] = deliveries;
     expect(delivered).toMatchObject({
       kind: "delivery",

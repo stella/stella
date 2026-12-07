@@ -29,7 +29,10 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
-import { fileDeliveryTextInput } from "@/api/lib/file-delivery/delivery";
+import {
+  fileDeliverySchema,
+  fileDeliveryTextInput,
+} from "@/api/lib/file-delivery/delivery";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -61,7 +64,6 @@ import {
   recordLibraryUses,
   templateUse,
 } from "@/api/lib/templates/library-usage/record";
-import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   CHANGES_NOT_KEEPABLE_REASON,
   reformatDocxOntoTemplate,
@@ -283,11 +285,22 @@ export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
     scope: "stella:read",
   });
 
+/**
+ * The chat reads the delivery through its own projection; a client is handed
+ * the file as every other file tool hands it.
+ */
+const REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA = v.strictObject({
+  ...REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION.entries,
+  download: fileDeliverySchema,
+});
+
 export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT =
-  defineChatProjectionMcpToolOutput(REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION);
+  defineChatProjectionMcpToolOutput(
+    REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA,
+  );
 
 type ReformatIntoTemplateDownloadOutput = v.InferInput<
-  typeof REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION
+  typeof REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA
 >;
 
 /** The version a reformat reads, with its one DOCX file. */
@@ -569,7 +582,6 @@ const saveReformattedDocument = async ({
     parentId: source.parentId,
     scanWarnings: scanWarnings ?? undefined,
     afterCreate: async (tx, persisted) => {
-      await recordTemplateUse({ tx, templateId });
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.EXECUTE,
         resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
@@ -839,8 +851,8 @@ export const handleReformatIntoTemplateTool = async (
   }
   return toolDataResult(
     projectionPayload(REFORMAT_INTO_TEMPLATE_PROJECTION, {
-      entityId: saved.entityId,
-      entityVersionId: saved.entityVersionId,
+      documentId: saved.entityId,
+      versionId: saved.entityVersionId,
       fileName: saved.fileName,
       template: rendered.template,
       note: rendered.note,
@@ -904,7 +916,6 @@ export const handleReformatIntoTemplateDownloadTool = async (
   const recorded = await Result.tryPromise(
     async () =>
       await context.scopedDb(async (tx) => {
-        await recordTemplateUse({ tx, templateId: template.templateId });
         await context.recordAuditEvent(tx, {
           action: AUDIT_ACTION.EXECUTE,
           resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
@@ -917,6 +928,19 @@ export const handleReformatIntoTemplateDownloadTool = async (
             sourceVersionId: source.versionId,
           },
         });
+        // The delivered DOCX is the template's use, named by its delivery so
+        // a replayed record of the same download counts once.
+        await recordLibraryUses({
+          tx,
+          organizationId: context.organizationId,
+          userId: context.userId,
+          uses: [
+            templateUse(
+              template.templateId,
+              libraryUseOperationKey("download", stored.value.uploadId),
+            ),
+          ],
+        });
       }),
   );
   if (Result.isError(recorded)) {
@@ -927,7 +951,7 @@ export const handleReformatIntoTemplateDownloadTool = async (
   }
 
   return toolDataResult(
-    projectionPayload(REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION, {
+    projectionPayload(REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA, {
       download: stored.value.delivery,
       ...fileDeliveryOutputAliases.fileName.project(stored.value.delivery),
       template,

@@ -868,11 +868,14 @@
           "loadFailed": "Malle ei õnnestunud laadida."
         }
       },
+      "lastChangedBy": "Viimati muutis {name}",
+      "mostUsed": "Enim kasutatud",
       "new": "Uus",
       "newLabel": "Uus üksus",
       "noMatches": "Teegis ei vasta miski päringule „{query}“",
       "searchPlaceholder": "Otsi teegist",
-      "templateDetail": "{fields, plural, one {# väli} other {# välja}} · {uses, plural, =0 {veel kasutamata} one {kasutatud üks kord} other {kasutatud # korda}}",
+      "usage": "Viimase 90 päeva jooksul {uses, plural, one {# kasutus} other {# kasutust}}, {people, plural, one {# kasutaja} other {# kasutajat}}",
+      "usageNone": "Viimase 90 päeva jooksul kasutamata",
       "viewAll": "Kuva kõik ({count})"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Selle {citation} lõigu kohta:\n\n„{quote}“\n\n",
-      "colorGreen": "Roheline",
-      "colorRed": "Punane",
-      "colorSky": "Sinine",
-      "colorViolet": "Lilla",
-      "colorYellow": "Kollane",
       "commentPlaceholder": "Kirjuta kommentaar…",
       "commentText": "Kommentaari tekst",
       "commentedPassage": "Kommenteeritud lõik",

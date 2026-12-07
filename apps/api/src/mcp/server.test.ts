@@ -1295,10 +1295,13 @@ describe("handleMcpHttpRequest", () => {
     if (definitions.length !== 2) {
       panic("Canonical upload and picker tool definitions are missing");
     }
+    // A served result carries each renamed id under its earlier key too.
     const pickerResult = {
+      documentId: "00000000-0000-4000-8000-0000000e0001",
+      matterId: "workspace_1",
+      nextStep: "Have the user choose a file in the upload panel.",
       entityId: "00000000-0000-4000-8000-0000000e0001",
       workspaceId: "workspace_1",
-      nextStep: "Have the user choose a file in the upload panel.",
     };
 
     authenticateMcpRequestMock.mockResolvedValue(
@@ -1328,6 +1331,8 @@ describe("handleMcpHttpRequest", () => {
               structuredContent: {
                 finalizedResult: {
                   type: "entity_version",
+                  documentId: "00000000-0000-4000-8000-0000000e0001",
+                  versionId: "version_1",
                   entityId: "00000000-0000-4000-8000-0000000e0001",
                   entityVersionId: "version_1",
                   versionNumber: 2,
@@ -1391,6 +1396,8 @@ describe("handleMcpHttpRequest", () => {
       expect(uploaded.structuredContent).toEqual({
         finalizedResult: {
           type: "entity_version",
+          documentId: "00000000-0000-4000-8000-0000000e0001",
+          versionId: "version_1",
           entityId: "00000000-0000-4000-8000-0000000e0001",
           entityVersionId: "version_1",
           versionNumber: 2,

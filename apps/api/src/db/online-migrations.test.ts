@@ -20,6 +20,10 @@ import {
   CASE_LAW_SITEMAP_PACKING_ENROLLMENT,
   CASE_LAW_SITEMAP_RANGE_ENROLLMENT,
 } from "./case-law-sitemap-packing-enrollment";
+import {
+  CLIENT_INVOICE_TENANT_KEY,
+  INVOICE_TENANT_KEY,
+} from "./client-invoice-backfill";
 import { CORPUS_PROJECTION_CLEANUP_STALL_REPAIR } from "./corpus-projection-cleanup-stall-repair";
 import { CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR } from "./corpus-projection-delete-receipt-repair";
 import {
@@ -28,9 +32,16 @@ import {
 } from "./decision-date-ceiling-repair";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
 import { IMPORT_PROVENANCE_CONSTRAINT_VALIDATIONS } from "./import-provenance-constraint-validation";
+import {
+  LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
+  LIBRARY_USAGE_ORGANIZATION_KEYS,
+} from "./library-usage-org-keys";
 import type { MigrationTimingRecord } from "./migration-timing";
-import type { OnlineIndexDeclaration } from "./online-ddl";
-import { declaresOnlineBuild } from "./online-ddl";
+import type { OnlineIndexDeclaration, TenantKey } from "./online-ddl";
+import {
+  declaresOnlineBuild,
+  OnlineConstraintViolatedError,
+} from "./online-ddl";
 import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import type {
@@ -160,6 +171,12 @@ const reportOnlineMigrations = async (
 };
 
 /** The repairs a startup report says regressed, none when it says nothing. */
+/** Every tenant key a registered repair installs. */
+const TENANT_KEYS: readonly TenantKey[] = [
+  INVOICE_TENANT_KEY,
+  ...LIBRARY_USAGE_ORGANIZATION_KEYS,
+];
+
 const regressedOf = (report: StartupReport): readonly RegressedOnlineRepair[] =>
   report.regressed ?? [];
 
@@ -974,6 +991,52 @@ describe("online migrations", () => {
     },
   );
 
+  test.each([
+    { repair: CLIENT_INVOICE_TENANT_KEY, key: INVOICE_TENANT_KEY },
+    ...LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS.map((repair, offset) => ({
+      repair,
+      key: LIBRARY_USAGE_ORGANIZATION_KEYS[offset],
+    })),
+  ])(
+    "installs tenant key $key.foreignKey.name once from its catalog state and reports startup incomplete until then",
+    async ({ repair, key }) => {
+      if (key === undefined) {
+        throw new TypeError("Every library usage repair has its key");
+      }
+      const { name } = key.foreignKey;
+      // The invoice key's references are validated by repairs of their own.
+      const validatesItself = repair !== CLIENT_INVOICE_TENANT_KEY;
+      const harness = createHarness({
+        uninstalledTenantKeys: [name],
+        unvalidatedConstraints: validatesItself ? [name] : [],
+      });
+      const reported = await reportOnlineMigrations(harness.pool, {
+        repairs: [repair],
+      });
+      expect(regressedOf(reported).map((regressed) => regressed.name)).toEqual([
+        repair.name,
+      ]);
+      await runOnlineMigrations(harness.pool, { repairs: [repair] });
+      await runOnlineMigrations(harness.pool, { repairs: [repair] });
+      expect(
+        harness.statements.filter((statement) =>
+          statement.includes(`ADD CONSTRAINT "${name}"`),
+        ),
+      ).toHaveLength(1);
+      expect(
+        harness.statements.filter((statement) =>
+          statement.includes(`VALIDATE CONSTRAINT "${name}"`),
+        ),
+      ).toHaveLength(validatesItself ? 1 : 0);
+      expect(
+        regressedOf(
+          await reportOnlineMigrations(harness.pool, { repairs: [repair] }),
+        ),
+      ).toEqual([]);
+      expect(harness.released()).toBe(true);
+    },
+  );
+
   test("validates the account audit event check once and reports incomplete startup", async () => {
     const { name } = ACCOUNT_AUDIT_CONSTRAINT_VALIDATION;
     const harness = createHarness({ unvalidatedConstraints: [name] });
@@ -1331,6 +1394,98 @@ describe("online migrations", () => {
         outcome: { type: "held", reason: "fixture hold" },
       });
       expect(completions).toEqual([]);
+    });
+
+    test("sets a repair blocked on its rows aside, typed, so the next call reaches the units after it", async () => {
+      const [skillKey, styleSetKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      if (skillKey === undefined || styleSetKey === undefined) {
+        throw new TypeError("Expected both library item key repairs");
+      }
+      const blockingKey =
+        'Key (skill_id, organization_id)=(00000000-0000-4000-8000-000000000001, other) is not present in table "agent_skills".';
+      const incomplete = async () =>
+        await Promise.resolve({
+          type: "incomplete",
+          reason: "fixture key not validated",
+        } as const);
+      const violated = {
+        ...skillKey,
+        readCompletion: incomplete,
+        repair: async () => {
+          await Promise.resolve();
+          throw new OnlineConstraintViolatedError({
+            message: "fixture rows break the key",
+            tableName: "library_usage_items",
+            constraintName: skillKey.name,
+            blockingKey,
+            cause: undefined,
+          });
+        },
+      } satisfies OnlineRepair;
+      let laterRepaired = false;
+      const later = {
+        ...styleSetKey,
+        readCompletion: async () =>
+          laterRepaired ? { type: "complete" as const } : await incomplete(),
+        repair: async () => {
+          laterRepaired = true;
+          return await Promise.resolve({ type: "complete" } as const);
+        },
+      } satisfies OnlineRepair;
+      const run = async (skip: ReadonlySet<string>) =>
+        await runNextPendingOnlineUnit(createHarness().pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [violated, later],
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+          skip,
+        });
+      expect(await run(new Set())).toEqual({
+        type: "ran",
+        step: {
+          kind: "repair",
+          name: skillKey.name,
+          introducedBy: skillKey.introducedBy,
+        },
+        outcome: {
+          type: "blocked",
+          reason: "fixture rows break the key",
+          tableName: "library_usage_items",
+          constraintName: skillKey.name,
+          blockingKey,
+        },
+      });
+      expect(laterRepaired).toBe(false);
+      const blocked = pendingOnlineUnitKey({
+        kind: "repair",
+        name: skillKey.name,
+      });
+      expect(await run(new Set([blocked]))).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: styleSetKey.name },
+        outcome: { type: "complete" },
+      });
+      expect(laterRepaired).toBe(true);
+      // Any other failure still fails the run.
+      const failing = {
+        ...violated,
+        repair: async () => {
+          await Promise.resolve();
+          throw new TypeError("fixture failure");
+        },
+      } satisfies OnlineRepair;
+      expect(
+        await rejectionOf(
+          runNextPendingOnlineUnit(createHarness().pool, {
+            indexGate: healthyIndexGate,
+            timing: { clock: () => 0, emit: () => undefined },
+            repairs: [failing],
+            reserveObserver: reserveHealthyObserver,
+            log: () => undefined,
+          }),
+        ),
+      ).toMatchObject({ message: "fixture failure" });
     });
 
     test("leaves a missing finalized index to migrate", async () => {
@@ -2671,6 +2826,11 @@ type HarnessOptions = {
    * VALIDATE statement runs; the rest are validated from the start.
    */
   unvalidatedConstraints?: readonly string[];
+  /**
+   * Tenant keys (by foreign key name) the catalog reports missing, their
+   * replaced reference still there, until their installation runs.
+   */
+  uninstalledTenantKeys?: readonly string[];
   emptyRepairTables?: boolean;
   timeoutRepairBatch?: boolean;
   indexStates?: IndexStates;
@@ -2702,12 +2862,19 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.
   "SELECT 1 FROM public.case_law_citations",
+  // No library item is left whose last editor history can still name.
+  "SELECT 1 FROM public.templates",
+  "SELECT 1 FROM public.clauses",
+  "SELECT 1 FROM public.style_sets",
+  "SELECT 1 FROM public.agent_skills",
+  "SELECT 1 FROM public.playbook_definitions",
 ] as const;
 
 const createHarness = ({
   newestAppliedMigration = "99999999999999_later_release",
   artifacts = {},
   unvalidatedConstraints = [],
+  uninstalledTenantKeys = [],
   indexStates = {},
   missingIndexes = [],
   emptyRepairTables = false,
@@ -2738,6 +2905,7 @@ const createHarness = ({
     ]),
   );
   const pendingConstraints = new Set(unvalidatedConstraints);
+  const uninstalledKeys = new Set(uninstalledTenantKeys);
   const indexOffsets = new Map<string, number>();
   const pendingIndexes = new Set(missingIndexes);
   const remainingArtifacts = new Map(
@@ -2749,6 +2917,35 @@ const createHarness = ({
    * has statistics unless a test injects some without. A freshly built
    * declared index is a plain column index here.
    */
+  /**
+   * A tenant key's catalog state: installed once its installation ran (or
+   * from the start), validated once its VALIDATE ran.
+   */
+  const answerTenantKeyRead = (query: string): unknown[] | undefined => {
+    if (!query.includes('AS "legacyPresent"')) {
+      return undefined;
+    }
+    const key = TENANT_KEYS.find(({ foreignKey }) =>
+      query.includes(`'${foreignKey.name}'`),
+    );
+    if (key === undefined) {
+      throw new TypeError("Unknown tenant key state query");
+    }
+    const installed = !uninstalledKeys.has(key.foreignKey.name);
+    return [
+      {
+        tablesPresent: true,
+        indexReady: true,
+        uniquePresent: installed && key.attachUnique,
+        uniqueReady: installed && key.attachUnique,
+        foreignPresent: installed,
+        foreignReady: installed,
+        foreignValidated:
+          installed && !pendingConstraints.has(key.foreignKey.name),
+        legacyPresent: !installed && key.replaces !== undefined,
+      },
+    ];
+  };
   const answerStatisticsRead = (query: string): unknown[] | undefined => {
     if (query.includes('AS "hasExpressions"')) {
       return [{ hasExpressions: false }];
@@ -2880,6 +3077,11 @@ const createHarness = ({
               pendingIndexes.delete(name);
             }
           }
+          for (const key of uninstalledKeys) {
+            if (query.includes(`ADD CONSTRAINT "${key}"`)) {
+              uninstalledKeys.delete(key);
+            }
+          }
           for (const constraint of pendingConstraints) {
             if (query.includes(`VALIDATE CONSTRAINT "${constraint}"`)) {
               pendingConstraints.delete(constraint);
@@ -2914,19 +3116,9 @@ const createHarness = ({
           if (query.includes("FROM drizzle.__drizzle_migrations")) {
             return [{ name: newestAppliedMigration }];
           }
-          if (
-            query.includes('AS "uniquePresent"') &&
-            query.includes('AS "foreignReady"')
-          ) {
-            return [
-              {
-                indexReady: true,
-                uniquePresent: true,
-                uniqueReady: true,
-                foreignPresent: true,
-                foreignReady: true,
-              },
-            ];
+          const tenantKeyRead = answerTenantKeyRead(query);
+          if (tenantKeyRead !== undefined) {
+            return tenantKeyRead;
           }
           if (query.includes("pg_backend_pid() AS pid")) {
             return [{ pid: 1, database: "test" }];

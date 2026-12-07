@@ -483,6 +483,7 @@ export const installSkill = async (props: InstallSkillProps) => {
             enabled,
             invocation: parsed.invocation,
             ...binding,
+            updatedBy: user.id,
           });
           const rows = urlReplayIdentity
             ? await insert

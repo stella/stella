@@ -67,6 +67,8 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
  * How the turn's conversation context was established. `resume_unavailable`
  * is the visible fallback: the requested native session could not be resumed,
  * so the turn started a new session from the portable transcript instead.
+ * `session_not_saved`: the harness reported it could not save the session's
+ * latest turns, so resuming it would lose them.
  */
 export type HarnessContinuation =
   | { type: "fresh" }
@@ -75,7 +77,7 @@ export type HarnessContinuation =
   | { type: "forked" }
   | {
       type: "resume_unavailable";
-      reason: "session_not_found" | "resume_rejected";
+      reason: "session_not_found" | "resume_rejected" | "session_not_saved";
       message: string;
     };
 
@@ -272,12 +274,15 @@ export type HarnessFailure =
  * - `retrying`: a model request failed and the harness retries it on its
  *   own; the attempt and its bound where the harness counts them.
  * - `config_warning`: the harness warned about its own configuration.
+ * - `agent_notice`: the agent the harness runs reported a problem of its
+ *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
  *   be started, so the agent works without it.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
   | { kind: "config_warning" }
+  | { kind: "agent_notice" }
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;

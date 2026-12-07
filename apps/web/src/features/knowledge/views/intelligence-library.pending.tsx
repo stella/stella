@@ -10,7 +10,7 @@ import {
   ListGroupTitle,
   ListItemMedia,
 } from "@stll/ui/list-shell";
-import { InlineSkeleton } from "@stll/ui/skeleton";
+import { InlineSkeleton, Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -25,6 +25,7 @@ import type { PendingTextKey } from "@/components/pending-text";
 import {
   ALL_TAB_GROUP_PREVIEW,
   LIBRARY_KIND_ICONS,
+  LIBRARY_USAGE_COUNTED,
 } from "@/lib/knowledge/intelligence-library.logic";
 import type {
   LibraryKind,
@@ -80,9 +81,23 @@ export const LIBRARY_KIND_PRESENTATION = {
 
 /** The message each order is named by, in the sort chip and its menu. */
 export const LIBRARY_SORT_LABEL_KEYS = {
+  used: "knowledge.library.mostUsed",
   updated: "common.lastUpdated",
   name: "common.name",
 } as const satisfies Record<LibrarySortKey, PendingTextKey>;
+
+/*
+ * The places at a row's end, in both phases, held even where the item has
+ * nothing to put in them, so the rows of a list keep their columns.
+ */
+
+/** The date of the last change, which a phone's row leaves out. */
+export const LIBRARY_UPDATED_SLOT_CLASS =
+  "flex w-24 shrink-0 justify-end max-sm:hidden";
+
+/** The avatar of the member who made that change, which a phone's row
+ *  leaves out with the date. */
+export const LIBRARY_EDITOR_SLOT_CLASS = "flex size-6 shrink-0 max-sm:hidden";
 
 /** The library's toolbar row, for both phases. */
 export const LIBRARY_TOOLBAR_SLOT = "intelligence-library-toolbar";
@@ -135,11 +150,14 @@ const titleWidth = (index: number) => (index % 2 === 0 ? "w-56" : "w-44");
 const descriptionWidth = (index: number) => (index % 2 === 0 ? "w-72" : "w-60");
 
 /** A row of a kind while it loads: the kind's real tile, bars for the
- *  title, line and date. */
+ *  title, line, use (where the kind's uses are counted) and date, and a
+ *  disc for who last changed it. */
 const LibraryRowPending = ({
+  counted,
   icon: Icon,
   index,
 }: {
+  counted: boolean;
   icon: KindPresentation["icon"];
   index: number;
 }) => (
@@ -160,10 +178,27 @@ const LibraryRowPending = ({
           />
         </span>
       </div>
-      {/* The date, which a phone's row leaves out. */}
-      <span className="flex h-4 shrink-0 items-center max-sm:hidden">
-        <InlineSkeleton className="h-3 w-16" />
-      </span>
+      <div className="flex shrink-0 items-center gap-3">
+        {/* The weekly line and the count, as wide as the loaded ones. */}
+        {counted && (
+          <span
+            className="flex h-4 items-center gap-1.5"
+            data-slot="library-usage"
+          >
+            <InlineSkeleton className="h-3 w-12" />
+            <InlineSkeleton className="h-3 w-6" />
+          </span>
+        )}
+        <span
+          className={cn(LIBRARY_UPDATED_SLOT_CLASS, "h-4 items-center")}
+          data-slot="library-updated"
+        >
+          <InlineSkeleton className="h-3 w-16" />
+        </span>
+        <div className={LIBRARY_EDITOR_SLOT_CLASS} data-slot="library-editor">
+          <Skeleton className="size-6 rounded-full" />
+        </div>
+      </div>
     </div>
   </li>
 );
@@ -288,6 +323,7 @@ export const IntelligenceLibraryPendingView = ({
               <List key={kind}>
                 {pendingRowKeys(rowCount).map((key, index) => (
                   <LibraryRowPending
+                    counted={LIBRARY_USAGE_COUNTED[kind]}
                     icon={presentation.icon}
                     index={index}
                     key={key}

@@ -1,6 +1,11 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import type { Subprocess } from "bun";
-import { fileURLToPath } from "node:url";
+
+import {
+  resolveRuntimeWorkerPath,
+  RUNTIME_WORKER_FILES,
+} from "@/api/lib/runtime-worker-path";
+import { drainStreamTail } from "@/api/lib/subprocess";
 
 import type { TypstOutputFormat } from "./compiler";
 import { TYPST_MEMORY_SIGNAL } from "./protocol";
@@ -38,6 +43,8 @@ export const TYPST_RENDER_LIMITS = {
 } as const satisfies TypstRenderLimits;
 
 const START_TIMEOUT_MS = 30_000;
+/** The end of the renderer's stderr kept for a start or crash diagnosis. */
+const STDERR_TAIL_BYTES = 4096;
 
 export type TypstSessionOptions = {
   /**
@@ -60,6 +67,44 @@ type TypstRenderRejection =
   | "memory"
   | "crashed";
 
+/**
+ * How a renderer process ended without answering: before it reported ready
+ * (`start`) or while a render waited on it (`render`). Neither code nor
+ * signal means it never reported ready within the start timeout.
+ */
+export type TypstRendererExit = {
+  stage: "start" | "render";
+  exitCode: Subprocess["exitCode"];
+  /** As Bun reports it; the log token spells it as `SubprocessError` does. */
+  signalCode: Subprocess["signalCode"];
+};
+
+/** A bounded token for logs: `start_exit_1`, `render_SIGSEGV`, `start_timeout`. */
+export const typstRendererExitCode = ({
+  stage,
+  exitCode,
+  signalCode,
+}: TypstRendererExit) => {
+  if (signalCode !== null) {
+    return `${stage}_${String(signalCode)}`;
+  }
+  return exitCode === null
+    ? `${stage}_timeout`
+    : `${stage}_exit_${String(exitCode)}`;
+};
+
+/**
+ * The renderer process ended without answering. Its `code` is the exit
+ * token, which request logs carry as the cause code; the message holds the
+ * diagnostics and stderr tail, which never leave the process.
+ */
+export class TypstRendererExitError extends TaggedError(
+  "TypstRendererExitError",
+)<{
+  message: string;
+  code: string;
+}> {}
+
 export type TypstRenderOutcome =
   | {
       status: "rendered";
@@ -72,6 +117,8 @@ export type TypstRenderOutcome =
       status: "rejected";
       reason: TypstRenderRejection;
       diagnostics: string[];
+      /** Set when the renderer process ended without answering. */
+      exit?: TypstRendererExit;
     };
 
 export type TypstRenderRequest = {
@@ -87,9 +134,15 @@ export type TypstSession = {
   renderers: () => { started: number; exited: number; pid: number | null };
 };
 
+type RendererStart =
+  | { status: "ready" }
+  | { status: "failed"; exit: TypstRendererExit; diagnostics: string[] };
+
 type Renderer = {
   process: Subprocess;
-  ready: Promise<boolean>;
+  ready: Promise<RendererStart>;
+  /** The end of what the process wrote to stderr; whole once it exited. */
+  stderrTail: Promise<string>;
   /** Receives the renderer's replies after it reported ready. */
   listen: (listener: ((reply: TypstWorkerReply) => void) | null) => void;
   /** Resolves after the process exited and every exit callback ran. */
@@ -100,7 +153,39 @@ type Renderer = {
   watchExit: (listener: (() => void) | null) => void;
 };
 
-const RENDERER_PATH = fileURLToPath(new URL("worker.ts", import.meta.url));
+/**
+ * The renderer entry: the bundle the image ships in its runtime worker
+ * directory, or this directory's source file in a checkout.
+ */
+const rendererPath = () =>
+  resolveRuntimeWorkerPath({
+    outputFile: RUNTIME_WORKER_FILES.typstRenderer,
+    sourceDir: import.meta.dir,
+    sourceFile: "worker.ts",
+  });
+
+/**
+ * A pipe a grandchild inherited can outlive the renderer; its tail is
+ * diagnosis, so an exit is reported without it after this long.
+ */
+const STDERR_CLOSE_WAIT_MS = 1000;
+
+const exitDiagnostics = async (
+  stderrTail: Promise<string>,
+  summary: string,
+) => {
+  let timer: Timer | undefined;
+  const stderr = await Promise.race([
+    stderrTail,
+    new Promise<string>((resolve) => {
+      timer = setTimeout(() => {
+        resolve("");
+      }, STDERR_CLOSE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  return stderr === "" ? [summary] : [summary, `stderr: ${stderr}`];
+};
 
 const isReply = (value: unknown): value is TypstWorkerReply =>
   typeof value === "object" &&
@@ -117,7 +202,7 @@ const startRenderer = (
   let listener: ((reply: TypstWorkerReply) => void) | null = null;
   let exitListener: (() => void) | null = null;
   let resolveReady: (ready: boolean) => void = () => undefined;
-  const ready = new Promise<boolean>((resolve) => {
+  const reported = new Promise<boolean>((resolve) => {
     resolveReady = resolve;
   });
   const timer = setTimeout(() => {
@@ -133,12 +218,17 @@ const startRenderer = (
     resolveReady(value);
   };
   const child = Bun.spawn({
-    cmd: [process.execPath, RENDERER_PATH, String(limits.maxMemoryGrowthBytes)],
+    cmd: [
+      process.execPath,
+      rendererPath(),
+      String(limits.maxMemoryGrowthBytes),
+    ],
     stdin: "ignore",
     stdout: "ignore",
-    // Typst's in-memory file model logs refused reads; diagnostics reach the
-    // caller through IPC instead.
-    stderr: "ignore",
+    // Compile diagnostics reach the caller through IPC. Only the tail is
+    // kept, for a renderer that exits without answering: Typst's in-memory
+    // file model also logs every refused read here.
+    stderr: "pipe",
     ipc: (message: unknown) => {
       if (!isReply(message)) {
         return;
@@ -157,9 +247,41 @@ const startRenderer = (
       markGone();
     },
   });
+  // Never rejects: a stream error leaves the diagnosis without a tail.
+  const stderrTail = Result.tryPromise(
+    async () => await drainStreamTail(child.stderr, STDERR_TAIL_BYTES),
+  ).then((tail) => (tail.isOk() ? tail.value : ""));
+  const ready = reported.then(async (value): Promise<RendererStart> => {
+    if (value) {
+      return { status: "ready" };
+    }
+    if (!exited) {
+      return {
+        status: "failed",
+        exit: { stage: "start", exitCode: null, signalCode: null },
+        diagnostics: [
+          `The Typst renderer did not report ready within ${String(START_TIMEOUT_MS)} ms`,
+        ],
+      };
+    }
+    const exit: TypstRendererExit = {
+      stage: "start",
+      exitCode: child.exitCode,
+      signalCode: child.signalCode,
+    };
+    return {
+      status: "failed",
+      exit,
+      diagnostics: await exitDiagnostics(
+        stderrTail,
+        `The Typst renderer exited before it was ready (${typstRendererExitCode(exit)})`,
+      ),
+    };
+  });
   return {
     process: child,
     ready,
+    stderrTail,
     gone,
     isGone: () => exited,
     listen: (next) => {
@@ -168,6 +290,41 @@ const startRenderer = (
     watchExit: (next) => {
       exitListener = next;
     },
+  };
+};
+
+/**
+ * The outcome of a render whose renderer exited before answering. The stderr
+ * tail is whole only once the pipe closed, which `exitDiagnostics` waits for
+ * within STDERR_CLOSE_WAIT_MS.
+ */
+const renderExitOutcome = async (
+  renderer: Renderer,
+  limits: TypstRenderLimits,
+): Promise<TypstRenderOutcome> => {
+  const exit: TypstRendererExit = {
+    stage: "render",
+    exitCode: renderer.process.exitCode,
+    signalCode: renderer.process.signalCode,
+  };
+  if (exit.signalCode === TYPST_MEMORY_SIGNAL) {
+    return {
+      status: "rejected",
+      reason: "memory",
+      diagnostics: [
+        `Render grew memory past ${String(limits.maxMemoryGrowthBytes)} bytes`,
+      ],
+      exit,
+    };
+  }
+  return {
+    status: "rejected",
+    reason: "crashed",
+    diagnostics: await exitDiagnostics(
+      renderer.stderrTail,
+      `The Typst renderer exited (${typstRendererExitCode(exit)})`,
+    ),
+    exit,
   };
 };
 
@@ -210,25 +367,40 @@ export const openTypstSession = (
       });
     }
     const current = live;
-    return (await current.ready) ? current : null;
+    const start = await current.ready;
+    return start.status === "ready"
+      ? ({ status: "ready", current } as const)
+      : start;
   };
 
   const attempt = async (
     request: TypstRenderRequest,
   ): Promise<(TypstRenderOutcome & { memoryBytes?: number }) | "unsent"> => {
-    const current = await acquire();
-    if (current === null) {
+    const acquired = await acquire();
+    if (acquired.status === "failed") {
       await retire();
       return {
         status: "rejected",
         reason: "crashed",
-        diagnostics: ["The Typst renderer did not start"],
+        diagnostics: acquired.diagnostics,
+        exit: acquired.exit,
       };
     }
+    const { current } = acquired;
     nextId += 1;
     const id = nextId;
     return await new Promise((resolve) => {
-      const state: { settled: boolean; timer?: Timer } = { settled: false };
+      const state: {
+        settled: boolean;
+        timer?: Timer;
+        /**
+         * Settles a render whose renderer exited, once its stderr closed. It
+         * never rejects (the tail is read into a Result) and is held here
+         * rather than handed to `detached`, which would load the API's
+         * environment into every caller of the renderer session.
+         */
+        exited?: Promise<void>;
+      } = { settled: false };
       const finish = (
         value: (TypstRenderOutcome & { memoryBytes?: number }) | "unsent",
       ) => {
@@ -267,16 +439,13 @@ export const openTypstSession = (
         }
       });
       current.watchExit(() => {
-        const memory = current.process.signalCode === TYPST_MEMORY_SIGNAL;
-        finish({
-          status: "rejected",
-          reason: memory ? "memory" : "crashed",
-          diagnostics: [
-            memory
-              ? `Render grew memory past ${String(limits.maxMemoryGrowthBytes)} bytes`
-              : `The Typst renderer exited (${String(current.process.signalCode ?? current.process.exitCode)})`,
-          ],
-        });
+        // The renderer already ended this render: waiting for its stderr
+        // (bounded by STDERR_CLOSE_WAIT_MS) must not turn the exit into a
+        // timeout.
+        clearTimeout(state.timer);
+        state.exited = (async () => {
+          finish(await renderExitOutcome(current, limits));
+        })();
       });
       if (current.isGone()) {
         // Exited between acquiring it and sending: its exit callback already

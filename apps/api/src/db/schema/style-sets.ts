@@ -29,6 +29,12 @@ export const styleSets = p.pgTable(
       .text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
+    // Who last changed the style set, written with `updated_at` by every
+    // person's edit (`libraryEdit` in lib/library/last-editor.ts). Null when
+    // no person is known, as for older rows history cannot attribute.
+    updatedBy: p
+      .text("updated_by")
+      .references(() => user.id, { onDelete: "restrict" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
     deletedAt: timestamptz("deleted_at"),
@@ -44,6 +50,10 @@ export const styleSets = p.pgTable(
   },
   (table) => [
     p.index("style_sets_organization_id_idx").on(table.organizationId),
+    // The style set's identity within its organization: a row that counts or
+    // references a style set names both, so it cannot point into another
+    // organization. Built by the online phase.
+    p.uniqueIndex("style_sets_id_org_uidx").on(table.id, table.organizationId),
     p
       .index("style_sets_organization_id_updated_at_idx")
       .on(table.organizationId, table.updatedAt, table.id),

@@ -182,11 +182,13 @@
       "limitResumeContinue": "Continuar automaticamente quando for renovado",
       "limitResumeScheduled": "Continuará automaticamente a partir de {time}.",
       "notices": {
+        "agentNotice": "O agente de programação do seu computador relatou um problema e continuou. Se a resposta parecer estranha, confira o agente nesse computador ou envie sua mensagem de novo.",
         "browserUnavailable": "Não foi possível abrir o navegador para esta mensagem, então o agente trabalhou sem ele.",
         "configWarning": "O agente de programação do seu computador avisou sobre um problema nas próprias configurações e continuou. Se algo parecer estranho, confira as configurações dele nesse computador.",
         "recovered": "O modelo voltou a responder depois que o agente de programação do seu computador tentou de novo.",
         "retrying": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo.",
-        "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number})."
+        "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number}).",
+        "skillsUnavailable": "Não foi possível carregar suas habilidades para esta mensagem, então o agente trabalhou sem elas."
       },
       "output": {
         "arriving": "Ainda chegando do computador que executou esta etapa",

@@ -868,11 +868,14 @@
           "loadFailed": "Vorlagen konnten nicht geladen werden."
         }
       },
+      "lastChangedBy": "Zuletzt geändert von {name}",
+      "mostUsed": "Am häufigsten verwendet",
       "new": "Neu",
       "newLabel": "Neues Element",
       "noMatches": "Nichts in der Bibliothek passt zu „{query}“",
       "searchPlaceholder": "Bibliothek durchsuchen",
-      "templateDetail": "{fields, plural, one {# Feld} other {# Felder}} · {uses, plural, =0 {noch nicht verwendet} one {einmal verwendet} other {#-mal verwendet}}",
+      "usage": "{uses, plural, one {# Verwendung} other {# Verwendungen}} durch {people, plural, one {# Person} other {# Personen}} in den letzten 90 Tagen",
+      "usageNone": "In den letzten 90 Tagen nicht verwendet",
       "viewAll": "Alle {count} anzeigen"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Zu dieser Passage aus {citation}:\n\n„{quote}“\n\n",
-      "colorGreen": "Grün",
-      "colorRed": "Rot",
-      "colorSky": "Blau",
-      "colorViolet": "Violett",
-      "colorYellow": "Gelb",
       "commentPlaceholder": "Kommentar schreiben…",
       "commentText": "Kommentartext",
       "commentedPassage": "Kommentierte Textstelle",

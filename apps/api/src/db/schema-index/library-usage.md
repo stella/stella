@@ -10,29 +10,29 @@ One library item's usage over the last ninety days, for one organization: how of
 
 ```text
 library_usage_items.organization_id  safeOrganizationId  fk,not null             library-usage.ts:66
-library_usage_items.item_kind        text                not null                library-usage.ts:70   The library kind of the item.
-library_usage_items.item_id          uuid                not null                library-usage.ts:73   The item, whatever its kind: the id in the kind's own column, or `BUILT_IN_STYLE_USAGE_ITEM_ID` for the built-in stella style.
-library_usage_items.skill_id         safeUuid            fk,null                 library-usage.ts:75   The skill this row counts; set exactly when the kind is `skill`.
-library_usage_items.template_id      safeUuid            fk,null                 library-usage.ts:80   The template this row counts; set exactly when the kind is `template`.
-library_usage_items.playbook_id      safeUuid            fk,null                 library-usage.ts:82   The playbook this row counts; set exactly when the kind is `playbook`.
-library_usage_items.style_set_id     safeUuid            fk,null                 library-usage.ts:84   The saved style set this row counts; null for the built-in style.
-library_usage_items.uses_90d         integer             default,not null        library-usage.ts:89   Uses in the ninety days ending on `window_end_on`.
-library_usage_items.people_90d       integer             default,not null        library-usage.ts:91   Distinct people behind `uses_90d`.
-library_usage_items.weekly_uses      integer             array,default,not null  library-usage.ts:93   Uses per week of the same window, oldest week first.
-library_usage_items.window_end_on    date                null                    library-usage.ts:99   The UTC day the counted window ends on; null until first counted.
-library_usage_items.refresh_due_at   timestamptz         null                    library-usage.ts:102  When the counts must be derived again: a use was recorded, the window moves to the next day, or an account was erased.
-library_usage_items.refreshed_at     timestamptz         null                    library-usage.ts:104  When the counts were last derived.
+library_usage_items.item_kind        text                not null                library-usage.ts:70  The library kind of the item.
+library_usage_items.item_id          uuid                not null                library-usage.ts:73  The item, whatever its kind: the id in the kind's own column, or `BUILT_IN_STYLE_USAGE_ITEM_ID` for the built-in stella style.
+library_usage_items.skill_id         safeUuid            fk,null                 library-usage.ts:75  The skill this row counts; set exactly when the kind is `skill`.
+library_usage_items.template_id      safeUuid            fk,null                 library-usage.ts:77  The template this row counts; set exactly when the kind is `template`.
+library_usage_items.playbook_id      safeUuid            fk,null                 library-usage.ts:79  The playbook this row counts; set exactly when the kind is `playbook`.
+library_usage_items.style_set_id     safeUuid            fk,null                 library-usage.ts:81  The saved style set this row counts; null for the built-in style.
+library_usage_items.uses_90d         integer             default,not null        library-usage.ts:83  Uses in the ninety days ending on `window_end_on`.
+library_usage_items.people_90d       integer             default,not null        library-usage.ts:85  Distinct people behind `uses_90d`.
+library_usage_items.weekly_uses      integer             array,default,not null  library-usage.ts:87  Uses per week of the same window, oldest week first.
+library_usage_items.window_end_on    date                null                    library-usage.ts:93  The UTC day the counted window ends on; null until first counted.
+library_usage_items.refresh_due_at   timestamptz         null                    library-usage.ts:96  When the counts must be derived again: a use was recorded, the window moves to the next day, or an account was erased.
+library_usage_items.refreshed_at     timestamptz         null                    library-usage.ts:98  When the counts were last derived.
 ```
 
-## library_usage_events · `libraryUsageEvents` · library-usage.ts:204 · rls
+## library_usage_events · `libraryUsageEvents` · library-usage.ts:214 · rls
 
 One counted use of a library item: a fill that delivered a document or a download, a skill handed to an agent, a playbook run, a document or template started f…
 
 ```text
-library_usage_events.organization_id  safeOrganizationId  fk,not null       library-usage.ts:207
-library_usage_events.item_kind        text                fk,not null       library-usage.ts:209  The library kind of the item used.
-library_usage_events.item_id          uuid                fk,not null       library-usage.ts:211  The item used, as `library_usage_items` names it.
-library_usage_events.operation_key    varchar             not null          library-usage.ts:213  The operation that used the item, `source:id`: one use per operation.
-library_usage_events.user_id          text                fk,not null       library-usage.ts:215  Who used it.
-library_usage_events.occurred_at      timestamptz         default,not null  library-usage.ts:220  When the use happened.
+library_usage_events.organization_id  safeOrganizationId  fk,not null       library-usage.ts:217
+library_usage_events.item_kind        text                fk,not null       library-usage.ts:219  The library kind of the item used.
+library_usage_events.item_id          uuid                fk,not null       library-usage.ts:221  The item used, as `library_usage_items` names it.
+library_usage_events.operation_key    varchar             not null          library-usage.ts:223  The operation that used the item, `source:id`: one use per operation.
+library_usage_events.user_id          text                fk,not null       library-usage.ts:225  Who used it.
+library_usage_events.occurred_at      timestamptz         default,not null  library-usage.ts:230  When the use happened.
 ```

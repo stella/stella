@@ -868,11 +868,14 @@
           "loadFailed": "Neizdevās ielādēt veidnes."
         }
       },
+      "lastChangedBy": "Pēdējās izmaiņas veica {name}",
+      "mostUsed": "Visvairāk izmantotie",
       "new": "Izveidot",
       "newLabel": "Izveidot vienumu",
       "noMatches": "Bibliotēkā nekas neatbilst vaicājumam “{query}”",
       "searchPlaceholder": "Meklēt bibliotēkā",
-      "templateDetail": "{fields, plural, zero {# lauki} one {# lauks} other {# lauki}} · {uses, plural, =0 {vēl nav izmantota} zero {izmantota # reizes} one {izmantota # reizi} other {izmantota # reizes}}",
+      "usage": "Pēdējās 90 dienās {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}, {people, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
+      "usageNone": "Pēdējās 90 dienās nav izmantots",
       "viewAll": "Skatīt visus ({count})"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Par šo {citation} fragmentu:\n\n„{quote}”\n\n",
-      "colorGreen": "Zaļš",
-      "colorRed": "Sarkans",
-      "colorSky": "Zils",
-      "colorViolet": "Violets",
-      "colorYellow": "Dzeltens",
       "commentPlaceholder": "Rakstiet komentāru…",
       "commentText": "Komentāra teksts",
       "commentedPassage": "Komentētais fragments",

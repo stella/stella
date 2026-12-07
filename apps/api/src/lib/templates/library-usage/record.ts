@@ -38,9 +38,10 @@ export type LibraryStyleItem = Extract<
 
 /**
  * What a use's operation key is derived from. A key that names a durable
- * result (the document, version, export or run the use produced) makes a
- * retry or replay of the same operation one use; `download` and `mcp-call`
- * name operations that leave nothing durable, so each gets a fresh key.
+ * result (the document, version, export, run or staged delivery the use
+ * produced) makes a retry or replay of the same operation one use. A
+ * `download` streamed straight back and an `mcp-call` leave nothing durable,
+ * so each gets a fresh key.
  */
 const LIBRARY_USE_OPERATION_SOURCES = [
   "chat-message",

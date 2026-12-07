@@ -1,12 +1,14 @@
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  caseLawSources,
   legislationDocuments,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import type { CorpusResourceCountryResolver } from "@/api/handlers/chat/tools/corpus-scope";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
@@ -16,7 +18,9 @@ const uuidSchema = v.pipe(v.string(), v.uuid());
  * The stored country of the public resources a scoped keyed read names: one
  * indexed select per read, on the same public read boundary the read itself
  * uses. A decision id that is not a UUID cannot exist, so it is left out (and
- * so refused) rather than sent to a uuid column.
+ * so refused) rather than sent to a uuid column. A decision whose source may
+ * not be redistributed is left out the same way: the read would not serve it,
+ * so its country is not this resolver's to state either.
  */
 export const corpusResourceCountries: CorpusResourceCountryResolver = {
   decisions: async (ids) => {
@@ -32,10 +36,17 @@ export const corpusResourceCountries: CorpusResourceCountryResolver = {
             country: publishedCaseLawDecisions.country,
           })
           .from(publishedCaseLawDecisions)
+          .innerJoin(
+            caseLawSources,
+            eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+          )
           .where(
-            inArray(
-              publishedCaseLawDecisions.id,
-              known.map(brandPersistedCaseLawDecisionId),
+            and(
+              inArray(
+                publishedCaseLawDecisions.id,
+                known.map(brandPersistedCaseLawDecisionId),
+              ),
+              redistributableCaseLawSource,
             ),
           ),
     );

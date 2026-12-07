@@ -53,6 +53,7 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   "createdAt",
   // Edit bookkeeping does not affect handle eligibility.
   "updatedAt",
+  "updatedBy",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 type MissingSkillHandleColumn = UnprojectedColumns<

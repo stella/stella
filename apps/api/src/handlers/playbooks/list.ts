@@ -2,8 +2,8 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
 import {
-  listPlaybookDefinitionsHandler,
   listPlaybookDefinitionsQuerySchema,
+  listPlaybookDefinitionsWithUsageHandler,
 } from "./read";
 
 const config = {
@@ -23,7 +23,9 @@ const config = {
 const listPlaybookDefinitions = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, query }) {
-    return yield* listPlaybookDefinitionsHandler({
+    // The library shows each playbook's use; the MCP projection reads the
+    // same page without it.
+    return yield* listPlaybookDefinitionsWithUsageHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       query,

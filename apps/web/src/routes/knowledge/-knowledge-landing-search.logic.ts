@@ -22,7 +22,7 @@ export const knowledgeLandingSearchSchema = routeSearchSchema({
   /** The library tab a member has open; All when absent. */
   type: v.fallback(v.optional(v.picklist(LIBRARY_KINDS)), undefined),
   /** The library's order (`by`, as `sort` and `order` already name other
-   *  pages' orders); last change when absent. */
+   *  pages' orders); most used when absent. */
   by: v.fallback(v.optional(v.picklist(LIBRARY_SORT_KEYS)), undefined),
   /** The order's direction; the order's natural one when absent. */
   desc: optionalFlagSearchSchema,
@@ -36,6 +36,10 @@ export const libraryAddress = (
   const output = parsed.success ? parsed.output : {};
   return {
     tab: output.type ?? "all",
-    sort: librarySortFromSearch({ by: output.by, desc: output.desc }),
+    sort: librarySortFromSearch({
+      type: output.type,
+      by: output.by,
+      desc: output.desc,
+    }),
   };
 };

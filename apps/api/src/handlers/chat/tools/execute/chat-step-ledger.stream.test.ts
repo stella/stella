@@ -381,7 +381,7 @@ const matterHit = ({
   entityId: string;
   workspaceId: string;
   name: string;
-}) => ({ entityId, workspaceId, name, kind: "document" });
+}) => ({ documentId: entityId, matterId: workspaceId, name, kind: "document" });
 
 /**
  * Matter reads in a turn whose registry is `refRegistry` and whose matter is

@@ -46,9 +46,15 @@ import { packageCacheEnvironment } from "../package-cache";
 import { sandboxReads } from "../sandbox-reads";
 import { redactingSkillPaths } from "../skill-redaction";
 import { toolPathEnvironment } from "../tool-path";
-import { buildTurnPrompt } from "../transcript-handoff";
+import {
+  buildTurnParts,
+  buildTurnPrompt,
+  handoffText,
+  type HarnessTurnParts,
+} from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
-import { ClaudeProcess } from "./background";
+import { CLAUDE_SETTINGS_FLAG, type ClaudeArg } from "./argv";
+import { ClaudeProcess, isSessionUnsaved } from "./background";
 import {
   type ClaudeCliClient,
   type ClaudeCliHandlers,
@@ -220,7 +226,7 @@ const PERMISSION_MODE = {
  */
 const NETWORK_ARGS = {
   open: [],
-} as const satisfies Record<HarnessRunPolicy["network"], readonly string[]>;
+} as const satisfies Record<HarnessRunPolicy["network"], readonly ClaudeArg[]>;
 
 /**
  * Where the CLI's OS sandbox runs: macOS (Seatbelt). The pinned release's
@@ -310,14 +316,15 @@ const approvalModes = (
   );
 
 /**
- * The turn's `--settings`, which load even with `--setting-sources ""`: the
- * sandbox in full auto and the rules for its skill folders.
+ * The turn's `--settings`, which load even with an empty `--setting-sources`:
+ * the sandbox in full auto and the rules for its skill folders. They stay on
+ * the command line: the pinned release reads no settings from `initialize`.
  */
 const settingsArgs = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
-) => {
+): ClaudeArg[] => {
   const settings = {
     ...(input.policy.approvals === "full_auto"
       ? sandboxSettings(options, input, skills)
@@ -328,7 +335,7 @@ const settingsArgs = (
   };
   return Object.keys(settings).length === 0
     ? []
-    : ["--settings", JSON.stringify(settings)];
+    : [{ flag: CLAUDE_SETTINGS_FLAG, settings }];
 };
 
 /**
@@ -372,7 +379,7 @@ const allowedToolsArgs = ({
   /** The run's browser server; `null` when it has none. */
   browserServerName: string | null;
   serverName: string;
-}): string[] => {
+}): ClaudeArg[] => {
   if (approvals === "plan") {
     return [];
   }
@@ -380,34 +387,32 @@ const allowedToolsArgs = ({
     CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS["claude-code"][approvals] ===
     CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
   return [
-    "--allowedTools",
-    [
-      `mcp__${serverName}`,
-      ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
-      ...(searchesUnasked ? [WEB_SEARCH_TOOL] : []),
-    ].join(","),
+    {
+      flag: "--allowedTools",
+      value: [
+        `mcp__${serverName}`,
+        ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
+        ...(searchesUnasked ? [WEB_SEARCH_TOOL] : []),
+      ].join(","),
+    },
   ];
 };
 
 const PROTOCOL_ARGS = [
-  "--output-format",
-  "stream-json",
-  "--verbose",
-  "--input-format",
-  "stream-json",
+  { flag: "--output-format", value: "stream-json" },
+  { flag: "--verbose" },
+  { flag: "--input-format", value: "stream-json" },
   // Permission prompts arrive as `can_use_tool` control requests.
-  "--permission-prompt-tool",
-  "stdio",
+  { flag: "--permission-prompt-tool", value: "stdio" },
   // No settings, memory files, hooks or plugins from the workspace or a
   // home directory: a document folder cannot reconfigure the harness.
-  "--setting-sources",
-  "",
+  { flag: "--setting-sources", value: "" },
   // Only the MCP servers stella registers.
-  "--strict-mcp-config",
+  { flag: "--strict-mcp-config" },
   // A user message written mid-turn is echoed back with its uuid once the
   // turn takes it, which is how a steer learns it was taken.
-  "--replay-user-messages",
-] as const;
+  { flag: "--replay-user-messages" },
+] as const satisfies readonly ClaudeArg[];
 
 /**
  * The CLI's row for its recommended model. It is not a model: it names,
@@ -502,7 +507,7 @@ const resumeFallbackReason = (
 type ConnectOptions = {
   options: ClaudeCodeHarnessAdapterOptions;
   cwd: string;
-  args: readonly string[];
+  args: readonly ClaudeArg[];
   /** Set over the base environment for this process. */
   environment: Readonly<Record<string, string>>;
   handlers: ClaudeCliHandlers;
@@ -711,7 +716,7 @@ const probe = async (
   const connected = await connect({
     options,
     cwd: options.claudeConfigDir,
-    args: [...PROTOCOL_ARGS, "--no-session-persistence"],
+    args: [...PROTOCOL_ARGS, { flag: "--no-session-persistence" }],
     environment: {},
     handlers: refusingHandlers(holder),
     initialize: {},
@@ -752,6 +757,17 @@ const probe = async (
   return result;
 };
 
+/** The model, then the reasoning effort that applies to it. */
+const modelArgs = ({
+  model,
+  reasoningEffort,
+}: Pick<HarnessTurnInput, "model" | "reasoningEffort">): ClaudeArg[] => [
+  { flag: "--model", value: model },
+  ...(reasoningEffort === null
+    ? []
+    : ([{ flag: "--effort", value: reasoningEffort }] satisfies ClaudeArg[])),
+];
+
 type SessionTarget =
   | { type: "fresh"; sessionId: HarnessSessionId }
   | { type: "resume"; sessionId: HarnessSessionId }
@@ -763,21 +779,18 @@ type SessionTarget =
       boundary: HarnessBoundary;
     };
 
-const sessionArgs = (target: SessionTarget): string[] => {
+const sessionArgs = (target: SessionTarget): ClaudeArg[] => {
   switch (target.type) {
     case "fresh":
-      return ["--session-id", target.sessionId];
+      return [{ flag: "--session-id", value: target.sessionId }];
     case "resume":
-      return ["--resume", target.sessionId];
+      return [{ flag: "--resume", value: target.sessionId }];
     case "fork":
       return [
-        "--session-id",
-        target.sessionId,
-        "--fork-session",
-        "--resume",
-        target.source,
-        "--resume-session-at",
-        target.boundary,
+        { flag: "--session-id", value: target.sessionId },
+        { flag: "--fork-session" },
+        { flag: "--resume", value: target.source },
+        { flag: "--resume-session-at", value: target.boundary },
       ];
     default:
       target satisfies never;
@@ -790,13 +803,14 @@ const turnArgs = (
   input: HarnessTurnInput,
   target: SessionTarget,
   skills: SkillPlugin | null,
-) => [
+): ClaudeArg[] => [
   ...PROTOCOL_ARGS,
-  "--include-partial-messages",
-  "--permission-mode",
-  PERMISSION_MODE[input.policy.approvals],
+  { flag: "--include-partial-messages" },
+  { flag: "--permission-mode", value: PERMISSION_MODE[input.policy.approvals] },
   ...settingsArgs(options, input, skills),
-  ...(skills === null ? [] : ["--plugin-dir", skills.dir]),
+  ...(skills === null
+    ? []
+    : ([{ flag: "--plugin-dir", value: skills.dir }] satisfies ClaudeArg[])),
   ...NETWORK_ARGS[input.policy.network],
   // The stella MCP server enforces its own approvals for destructive
   // calls, and the browser server asks by the run's approval mode. In plan
@@ -809,11 +823,7 @@ const turnArgs = (
     serverName: input.mcp.serverName,
   }),
   ...sessionArgs(target),
-  "--model",
-  input.model,
-  ...(input.reasoningEffort === null
-    ? []
-    : ["--effort", input.reasoningEffort]),
+  ...modelArgs(input),
 ];
 
 type OpenedSession = {
@@ -836,12 +846,15 @@ const startTimedOut = (failure: OpenFailure) =>
     ? failure.failure.timedOut === true
     : failure.timedOut === true;
 
-/** A turn's session on `cli`, which hands it the process's messages. */
+/**
+ * A turn's session on `cli`, which hands it the process's messages; `skills`
+ * is the plugin the process was started with.
+ */
 const turnSession = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   cli: ClaudeProcess,
-  sessionId: HarnessSessionId,
+  skills: SkillPlugin | null,
 ) => {
   const session = new ClaudeCodeTurnSession({
     gracePeriodMs: options.gracePeriodMs,
@@ -851,9 +864,10 @@ const turnSession = (
     sandboxNetworkHosts: new Set(
       input.policy.approvals === "full_auto" ? input.networkHosts : [],
     ),
+    skillPluginDir: skills?.dir ?? null,
     approvedPlanMode:
       input.policy.approvals === "plan" ? APPROVED_PLAN_MODE : null,
-    background: cli.turnBackground(sessionId),
+    background: cli.turnBackground(),
   });
   cli.route(session.handlers);
   return session;
@@ -869,8 +883,9 @@ const openSession = async (
   const cli = new ClaudeProcess({
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
+    sessionId: target.sessionId,
   });
-  const session = turnSession(options, input, cli, target.sessionId);
+  const session = turnSession(options, input, cli, skills);
   const connected = await connect({
     options,
     cwd: input.workspaceDir,
@@ -968,15 +983,34 @@ const startError = (failure: OpenFailure): HarnessStartError =>
         message: failure.failure.message,
       });
 
+/** What the turn reports when the session it was to continue was not saved. */
+const SESSION_NOT_SAVED_MESSAGE =
+  "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.";
+
 /**
  * The session a new process opens for `request`, and what the turn reports
  * once it did. A fork gets a session id of its own up front, so the turn
- * names its session before the CLI does.
+ * names its session before the CLI does. A session whose process could not
+ * save it would resume without its latest turns, so the turn starts fresh
+ * from the chat's messages instead.
  */
 const openingOf = (
   request: HarnessContinuationRequest,
   fresh: () => SessionTarget,
 ): { target: SessionTarget; continuation: HarnessContinuation } => {
+  if (
+    (request.type === "resume" || request.type === "fork") &&
+    isSessionUnsaved(request.sessionId)
+  ) {
+    return {
+      target: fresh(),
+      continuation: {
+        type: "resume_unavailable",
+        reason: "session_not_saved",
+        message: SESSION_NOT_SAVED_MESSAGE,
+      },
+    };
+  }
   switch (request.type) {
     case "fresh":
       return { target: fresh(), continuation: { type: "fresh" } };
@@ -1007,7 +1041,7 @@ const openTurn = async (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
-  standalone: string,
+  standalone: HarnessTurnParts,
 ): Promise<Result<HarnessTurn, HarnessStartError>> => {
   const fresh = (): SessionTarget => ({
     type: "fresh",
@@ -1039,7 +1073,7 @@ const openTurn = async (
   }
   const { session, client, cli, browserServed } = opened.value;
   const prompt = sessionHoldsHistory(continuation)
-    ? buildTurnPrompt({ transcript: input.transcript, mode: "resumed" })
+    ? buildTurnParts({ transcript: input.transcript, mode: "resumed" })
     : Result.ok(standalone);
   if (Result.isError(prompt)) {
     session.abandon();
@@ -1064,7 +1098,12 @@ const openTurn = async (
   return Result.ok(processTurn(input, session.turn(), held));
 };
 
-/** Announce the turn's session and send its user message. */
+/**
+ * Announce the turn's session and send its user messages: what stella tells
+ * the agent (the chat's earlier messages, a note about the turn) as context
+ * of its own, then the member's request as they wrote it, with the files
+ * they attached.
+ */
 const sendTurn = ({
   session,
   client,
@@ -1078,7 +1117,7 @@ const sendTurn = ({
   client: ClaudeCliClient;
   input: HarnessTurnInput;
   sessionId: HarnessSessionId;
-  prompt: string;
+  prompt: HarnessTurnParts;
   continuation: HarnessContinuation;
   /** The browser server the turn asked for runs in the process. */
   browserServed: boolean;
@@ -1097,16 +1136,29 @@ const sendTurn = ({
   if (session.ended) {
     return;
   }
-  const told = browserUnavailable
-    ? `${BROWSER_UNAVAILABLE_NOTE}\n\n${prompt}`
-    : prompt;
+  const context = [
+    ...(browserUnavailable ? [BROWSER_UNAVAILABLE_NOTE] : []),
+    ...(prompt.history === null ? [] : [handoffText(prompt.history)]),
+  ];
+  if (context.length > 0) {
+    const uuid = crypto.randomUUID();
+    session.contextWritten(uuid);
+    client.sendUser({
+      content: context.join("\n\n"),
+      sessionId,
+      uuid,
+      author: "stella",
+      context: true,
+    });
+  }
   // By its uuid, the turn knows its prompt in work the CLI started itself.
   const uuid = crypto.randomUUID();
   session.promptWritten(uuid);
   client.sendUser({
-    content: userContent(input.inputFiles, told),
+    content: userContent(input.inputFiles, prompt.request),
     sessionId,
     uuid,
+    author: "member",
   });
 };
 
@@ -1294,9 +1346,9 @@ const continueTurn = async (
   if (Result.isError(reset)) {
     return relaunch();
   }
-  const session = turnSession(options, input, cli, live.sessionId);
+  const session = turnSession(options, input, cli, held.skills);
   session.attach(client);
-  const prompt = buildTurnPrompt({
+  const prompt = buildTurnParts({
     transcript: input.transcript,
     mode: "resumed",
   });
@@ -1325,7 +1377,7 @@ const startTurn = async (
   if (input.continuation.type === "live") {
     return continueTurn(options, input, input.continuation.session);
   }
-  const standalone = buildTurnPrompt({
+  const standalone = buildTurnParts({
     transcript: input.transcript,
     mode: "standalone",
   });
@@ -1383,27 +1435,19 @@ const startTurn = async (
  * that would ask. With an output schema, the CLI answers through its
  * structured output tool, the one call the turn may make.
  */
-const completionArgs = (input: HarnessCompletionInput) => [
+const completionArgs = (input: HarnessCompletionInput): ClaudeArg[] => [
   ...PROTOCOL_ARGS,
-  "--tools",
-  "",
-  "--disable-slash-commands",
-  "--no-session-persistence",
-  "--permission-mode",
-  "dontAsk",
+  { flag: "--tools", value: "" },
+  { flag: "--disable-slash-commands" },
+  { flag: "--no-session-persistence" },
+  { flag: "--permission-mode", value: "dontAsk" },
   ...(input.outputSchema === null
     ? []
-    : [
-        "--json-schema",
-        JSON.stringify(input.outputSchema),
-        "--allowedTools",
-        STRUCTURED_OUTPUT_TOOL,
-      ]),
-  "--model",
-  input.model,
-  ...(input.reasoningEffort === null
-    ? []
-    : ["--effort", input.reasoningEffort]),
+    : ([
+        { flag: "--json-schema", value: JSON.stringify(input.outputSchema) },
+        { flag: "--allowedTools", value: STRUCTURED_OUTPUT_TOOL },
+      ] satisfies ClaudeArg[])),
+  ...modelArgs(input),
 ];
 
 /** The tool the CLI answers through when it runs with `--json-schema`. */
@@ -1428,25 +1472,30 @@ const startCompletion = async (
   if (Result.isError(prompt)) {
     return prompt;
   }
+  const sessionId = harnessSessionId(crypto.randomUUID());
   const cli = new ClaudeProcess({
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
+    sessionId,
   });
-  const sessionId = harnessSessionId(crypto.randomUUID());
   const session = new ClaudeCodeTurnSession({
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,
     sandboxNetworkHosts: new Set(),
+    skillPluginDir: null,
     approvedPlanMode: null,
-    background: cli.turnBackground(sessionId),
+    background: cli.turnBackground(),
     structuredAnswer: input.outputSchema !== null,
   });
   cli.route(session.handlers);
   const connected = await connect({
     options,
     cwd: input.workspaceDir,
-    args: [...completionArgs(input), "--session-id", sessionId],
+    args: [
+      ...completionArgs(input),
+      { flag: "--session-id", value: sessionId },
+    ],
     environment: toolPathEnvironment(options.environment, []),
     handlers: cli.handlers,
     // Instructions travel over stdio, never on the command line.
@@ -1483,6 +1532,9 @@ const startCompletion = async (
     content: userContent(input.inputFiles, prompt.value),
     sessionId,
     uuid,
+    // The task and its material are stella's, never the member's own word.
+    author: "stella",
+    context: false,
   });
   const turn = session.turn();
   return Result.ok({

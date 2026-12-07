@@ -21,6 +21,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -160,16 +161,17 @@ if (!databaseUrl || !runPostgresTests) {
 
     test("two senders storing a turn at once get distinct, consecutive positions", async () => {
       const threadId = await newThread();
-      const firstStored = Promise.withResolvers<undefined>();
+      const firstStored = Promise.withResolvers<Sender>();
       const releaseFirst = Promise.withResolvers<undefined>();
 
       const first = db.transaction(async (sender) => {
         const id = await storeTurn(sender, threadId);
-        firstStored.resolve(undefined);
+        firstStored.resolve(sender);
         await releaseFirst.promise;
         return id;
       });
-      await firstStored.promise;
+      // The first sender's session, which holds the thread's row lock.
+      const holder = await firstStored.promise;
       // Blocks in the trigger on the thread's row until the first commits.
       const second = db.transaction(
         async (sender) => await storeTurn(sender, threadId),
@@ -177,12 +179,11 @@ if (!databaseUrl || !runPostgresTests) {
       try {
         await waitForExternalState({
           description: "the second sender waiting on the thread's row lock",
-          read: async () => {
-            const waiting = await db.execute(
-              sql`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple') LIMIT 1`,
-            );
-            return waiting.at(0) !== undefined;
-          },
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await holder.execute(sql.raw(text)),
+              { locktypes: ["transactionid", "tuple"] },
+            )) > 0,
         });
       } finally {
         // The first sender holds the thread's row lock until it is released.

@@ -868,11 +868,14 @@
           "loadFailed": "Nepavyko įkelti šablonų."
         }
       },
+      "lastChangedBy": "Paskutinį kartą keitė {name}",
+      "mostUsed": "Dažniausiai naudojami",
       "new": "Kurti",
       "newLabel": "Kurti elementą",
       "noMatches": "Bibliotekoje niekas neatitinka „{query}“",
       "searchPlaceholder": "Ieškoti bibliotekoje",
-      "templateDetail": "{fields, plural, one {# laukas} few {# laukai} many {# lauko} other {# laukų}} · {uses, plural, =0 {dar nenaudotas} one {panaudotas # kartą} few {panaudotas # kartus} many {panaudotas # karto} other {panaudotas # kartų}}",
+      "usage": "Per pastarąsias 90 dienų {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, {people, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
+      "usageNone": "Per pastarąsias 90 dienų nenaudota",
       "viewAll": "Rodyti visus ({count})"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Dėl šios {citation} ištraukos:\n\n„{quote}“\n\n",
-      "colorGreen": "Žalia",
-      "colorRed": "Raudona",
-      "colorSky": "Mėlyna",
-      "colorViolet": "Violetinė",
-      "colorYellow": "Geltona",
       "commentPlaceholder": "Rašykite komentarą…",
       "commentText": "Komentaro tekstas",
       "commentedPassage": "Pakomentuota ištrauka",

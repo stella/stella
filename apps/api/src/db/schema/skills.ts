@@ -69,11 +69,17 @@ export const agentSkills = p.pgTable(
     // unique per (org, user). Null means "no command" and never
     // collides.
     command: p.varchar({ length: 50 }),
+    // Who last changed the skill, written with `updated_at` by every
+    // person's edit (`libraryEdit` in lib/library/last-editor.ts). Null when
+    // no person is known: system writes (starter seeding) and older rows
+    // history cannot attribute.
+    updatedBy: p.text("updated_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at")
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    // Set only by a person's edit, together with `updatedBy`: no automatic
+    // update stamp, so a system write leaves the time a list shows alone.
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
     // The scope decides who may read and write the row (see
@@ -127,6 +133,12 @@ export const agentSkills = p.pgTable(
       .on(table.organizationId, table.userId, table.slug)
       .where(sql`scope = 'private'`),
     p.index("agent_skills_org_scope_idx").on(table.organizationId, table.scope),
+    // The skill's identity within its organization: a row that counts or
+    // references a skill names both, so it cannot point into another
+    // organization. Built by the online phase.
+    p
+      .uniqueIndex("agent_skills_id_org_uidx")
+      .on(table.id, table.organizationId),
     p
       .index("agent_skills_org_enabled_idx")
       .on(table.organizationId, table.enabled),

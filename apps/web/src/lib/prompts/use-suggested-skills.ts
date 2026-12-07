@@ -1,7 +1,7 @@
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { commandShortcutRowsFromSkillPages } from "@/components/chat-editor-slash-items";
-import type { SkillLastEdit } from "@/components/chat-editor-slash-items";
+import type { SkillLastChange } from "@/components/chat-editor-slash-items";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -16,7 +16,7 @@ import type { ChatPrompt } from "./types";
 
 const MAX_SUGGESTIONS = 4;
 
-export type SuggestedSkill = ChatPrompt & { lastEdit: SkillLastEdit };
+export type SuggestedSkill = ChatPrompt & { lastChange: SkillLastChange };
 
 /**
  * Where the suggestions stand. `pending` is not "none": a surface shows
@@ -103,7 +103,7 @@ export const useSuggestedSkills = (): SuggestedSkills => {
       name: row.name,
       command: row.command,
       body: row.prompt,
-      lastEdit: row.lastEdit,
+      lastChange: row.lastChange,
     })),
     view: skillPagesView,
   });

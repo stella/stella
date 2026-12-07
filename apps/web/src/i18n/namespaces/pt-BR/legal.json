@@ -868,11 +868,14 @@
           "loadFailed": "Não foi possível carregar os modelos."
         }
       },
+      "lastChangedBy": "Última alteração por {name}",
+      "mostUsed": "Mais usados",
       "new": "Novo",
       "newLabel": "Novo item",
       "noMatches": "Nada na biblioteca corresponde a “{query}”",
       "searchPlaceholder": "Pesquisar na biblioteca",
-      "templateDetail": "{fields, plural, one {# campo} many {# campos} other {# campos}} · {uses, plural, =0 {ainda não usado} one {usado uma vez} many {usado # vezes} other {usado # vezes}}",
+      "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} por {people, plural, one {# pessoa} many {# pessoas} other {# pessoas}} nos últimos 90 dias",
+      "usageNone": "Sem uso nos últimos 90 dias",
       "viewAll": "Ver todos ({count})"
     },
     "mcp": {
@@ -1218,11 +1221,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Sobre esta passagem de {citation}:\n\n“{quote}”\n\n",
-      "colorGreen": "Verde",
-      "colorRed": "Vermelho",
-      "colorSky": "Azul",
-      "colorViolet": "Violeta",
-      "colorYellow": "Amarelo",
       "commentPlaceholder": "Escreva um comentário…",
       "commentText": "Texto do comentário",
       "commentedPassage": "Passagem comentada",

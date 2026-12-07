@@ -97,12 +97,6 @@
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
-    "fingerprint": "0a40a7f4f3dd78b309c6b5692b814b8337598f057bda3f86d061c6dc0b43ba4d",
-    "count": 1,
-    "reason": "The general due diligence playbook seed inserts the same row, now built by an exported builder the seed test validates."
-  },
-  {
-    "file": "apps/api/scripts/seed-dev.ts",
     "fingerprint": "0f0556ddff0a0353c8e9733fcd221854b54c55dc49a0fc05e42757c4b6ac48f3",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
@@ -169,12 +163,6 @@
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
-    "fingerprint": "50efad9df54010f4c637b1529c6538656a8e97e81495de144cd349cdbebd33d9",
-    "count": 1,
-    "reason": "The Czech commercial playbook seed inserts the same row, now built by an exported builder the seed test validates."
-  },
-  {
-    "file": "apps/api/scripts/seed-dev.ts",
     "fingerprint": "5251b07f424eac17e0071b1ffec0e3680c17103deb8f2fb7cbe57d2c9b0f0eba",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
@@ -190,6 +178,12 @@
     "fingerprint": "82888682803f362eba58da0b33eaa8d9d55cbb8aed3015fb0945cb83bc910cee",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+  },
+  {
+    "file": "apps/api/scripts/seed-dev.ts",
+    "fingerprint": "847fa62570e6d0be2816d6a2b4fb42471558b2a6dd374194036de8269cf7dd33",
+    "count": 1,
+    "reason": "The general due diligence playbook seed inserts the same row, built by an exported builder the seed test validates, with its seeding member as the last editor."
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
@@ -226,6 +220,12 @@
     "fingerprint": "c30e74ba80d5dfbeb2e7fd369261867a65cd93e719281a5a75392b23a5d8e8b4",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+  },
+  {
+    "file": "apps/api/scripts/seed-dev.ts",
+    "fingerprint": "c6450f43e908419f8dab760f1da256069c639d9eb384be80564c36b37685c548",
+    "count": 1,
+    "reason": "The Czech commercial playbook seed inserts the same row, built by an exported builder the seed test validates, with its seeding member as the last editor."
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
@@ -373,6 +373,12 @@
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
+    "fingerprint": "0aca6921a40018fe2bcfe044bf987d7b8901e8c1affc9c125c54fac051d42db6",
+    "count": 1,
+    "reason": "Existing seed template insert transaction; it now also records each seeded clause's and template's author as its last editor, with the same transaction boundary."
+  },
+  {
+    "file": "apps/api/scripts/seed-templates.ts",
     "fingerprint": "1f323bc4f283a02a25eb297fe647d1069dbee3d7d7e302f2761b87ab47bc99c6",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
@@ -391,9 +397,9 @@
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
-    "fingerprint": "6f8c56856cf6faddd27896a2bee44976f60188b743ab819257ce2e0f51b99df0",
+    "fingerprint": "b0fc02774ac582499f698c3a425a3704f82d768216f6798b7b35da9e9f8c9449",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+    "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module. Its inserts now name each seeded item's author as its last editor; no additional acquisition."
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
@@ -406,12 +412,6 @@
     "fingerprint": "d5ea75becb4da8290a1025fd5a9830a5d78c59be0417e4f2dff95be62967eb35",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/scripts/seed-templates.ts",
-    "fingerprint": "fd4162922e93a331f728a0cebb86836d387d0324c19d0285fa1a803312d55fdf",
-    "count": 1,
-    "reason": "Existing seed template insert transaction; reading names from the locale content pack changes its fingerprint without changing the transaction boundary."
   },
   {
     "file": "apps/api/scripts/seed-test-user.ts",
@@ -548,9 +548,9 @@
   },
   {
     "file": "apps/api/src/db/migration-runner.ts",
-    "fingerprint": "3a246ee5e2905dfb05ad059d85c62d13efcc33803c66f50861cb4af1f23331c8",
+    "fingerprint": "6d448128bfd999fecc73552bfb6e6440f6723109b6a07aa352349d3b597297c5",
     "count": 1,
-    "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition."
+    "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition. A line comment above the ledger write marks it as no library edit."
   },
   {
     "file": "apps/api/src/db/migration-runner.ts",
@@ -599,18 +599,6 @@
     "fingerprint": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
     "count": 1,
     "reason": "pg_try_advisory_xact_lock( in apps/api/src/handlers/case-law/citation-authority.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/citation-graph-transaction.ts",
-    "fingerprint": "86c495eef09f62db4521037d38a6c47d8a0970728e1c5f1e734dd6fbe995e932",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/citation-graph-transaction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/citation-graph-transaction.ts",
-    "fingerprint": "b7ac1d2969bbf06bab6cce23978ba815fe7f0df325e4064362fdbfb29989c70d",
-    "count": 1,
-    "reason": "pg_try_advisory_xact_lock( in apps/api/src/handlers/case-law/citation-graph-transaction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
@@ -1479,9 +1467,9 @@
   },
   {
     "file": "apps/api/src/handlers/skills/resources/update.ts",
-    "fingerprint": "07a25acf766baa7c2d674cce6a23b8b4b2d512d6ad2f1c4050ac4a95746782b8",
+    "fingerprint": "d03272de8dee93374670abe532dd5a91ef27e8fed1db0dd138a3ec873b03262b",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/skills/resources/update.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
+    "reason": "transaction-boundary in apps/api/src/handlers/skills/resources/update.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained. The content hash refresh now records the editing member as the skill's last editor; no additional acquisition."
   },
   {
     "file": "apps/api/src/handlers/skills/update.ts",
@@ -1922,6 +1910,18 @@
     "fingerprint": "faf7f8b1d56c5748a563e4838ceb38e3f1a7b6678bc5b25bcb9b7e5cd58b0f8c",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/buffer-intent-reconciliation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/case-law/citation-graph-transaction.ts",
+    "fingerprint": "86c495eef09f62db4521037d38a6c47d8a0970728e1c5f1e734dd6fbe995e932",
+    "count": 1,
+    "reason": "The citation graph owner moved from handlers to lib/case-law unchanged; same advisory lock, same acquisition, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/case-law/citation-graph-transaction.ts",
+    "fingerprint": "b7ac1d2969bbf06bab6cce23978ba815fe7f0df325e4064362fdbfb29989c70d",
+    "count": 1,
+    "reason": "The citation graph owner moved from handlers to lib/case-law unchanged; same conditional advisory lock, same acquisition, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/case-law/maintenance-lane.ts",

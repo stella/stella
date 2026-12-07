@@ -250,8 +250,8 @@ describe("a chat read of a linked document", () => {
       return {
         status: "success",
         data: {
-          entityId,
-          workspaceId: document.workspaceId,
+          documentId: entityId,
+          matterId: document.workspaceId,
           kind: "document",
           name: document.name,
           text: document.text,
@@ -284,7 +284,7 @@ describe("a chat read of a linked document", () => {
 
     const viaMention = await read(linkedRef);
     expect(viaMention.unwrap()).toMatchObject({
-      entityId: linkedRef,
+      documentId: linkedRef,
       text: "Čl. 1 Úvěr ve výši 12 500 000 Kč",
     });
     // The other matter's file never reached the read.

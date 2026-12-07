@@ -14,11 +14,11 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   runCitationGraphTransaction,
   tryCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
-import { createSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,

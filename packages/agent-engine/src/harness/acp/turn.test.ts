@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import type { HarnessEvent } from "../events";
 import {
@@ -8,8 +9,8 @@ import {
 } from "./antigravity";
 import { AcpRequestError } from "./client";
 import type { AcpAnswer, AcpClient } from "./client";
-import { ACP_AGENT_NOTIFICATIONS } from "./protocol";
-import { AcpTurnSession } from "./turn";
+import { ACP_AGENT_NOTIFICATIONS, type AcpRequestId } from "./protocol";
+import { type AcpTurnOptions, AcpTurnSession } from "./turn";
 
 const createFakeClient = (stderrText = "") => {
   const notifications: { method: string; params: unknown }[] = [];
@@ -731,11 +732,684 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
     update({ sessionUpdate: "notice", severity: "critical", title: "New" });
     const events = await stop("end_turn");
     expect(events.filter(({ type }) => type === "notice")).toEqual([
-      { type: "notice", notice: { kind: "config_warning" } },
-      { type: "notice", notice: { kind: "config_warning" } },
+      { type: "notice", notice: { kind: "agent_notice" } },
+      { type: "notice", notice: { kind: "agent_notice" } },
     ]);
     expect(events.some(({ type }) => type === "text.delta")).toBe(false);
     expect(JSON.stringify(events)).not.toContain("/home/member");
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
+});
+
+describe("AcpTurnSession child sessions", () => {
+  const childSession = (
+    overrides: Partial<
+      Pick<
+        AcpTurnOptions,
+        | "policy"
+        | "unreadablePaths"
+        | "toolOutlivesPrompt"
+        | "backgroundSettleMs"
+      >
+    > = {},
+  ) => {
+    const { client } = createFakeClient();
+    /** What the client answered each request of the agent. */
+    const answers: { id: AcpRequestId; result: unknown }[] = [];
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: (p) => {
+        void p;
+      },
+      displayName: "Fake agent",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+      ...overrides,
+    });
+    session.attach({
+      ...client,
+      respond: (id, result) => {
+        answers.push({ id, result });
+      },
+    });
+    const send = (sessionId: string, update: Record<string, unknown>) => {
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId,
+        update,
+      });
+    };
+    const toolCall = (sessionId: string, toolCallId: string) => {
+      send(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "Search",
+        kind: "search",
+        status: "in_progress",
+      });
+    };
+    /** The agent asks about `asked`, a call made in `sessionId`. */
+    const ask = (
+      id: number,
+      sessionId: string,
+      asked: Record<string, unknown>,
+    ) => {
+      session.handlers.request(id, "session/request_permission", {
+        sessionId,
+        toolCall: asked,
+        options: [
+          { optionId: "yes", kind: "allow_once" },
+          { optionId: "no", kind: "reject_once" },
+        ],
+      });
+    };
+    /** The option the client picked for request `id`, or how it answered. */
+    const answerOf = (id: number) => {
+      const found = answers.find((answer) => answer.id === id)?.result;
+      const parsed = v.safeParse(
+        v.object({
+          outcome: v.variant("outcome", [
+            v.object({ outcome: v.literal("selected"), optionId: v.string() }),
+            v.object({ outcome: v.literal("cancelled") }),
+          ]),
+        }),
+        found,
+      );
+      if (!parsed.success) {
+        return null;
+      }
+      const { outcome } = parsed.output;
+      return outcome.outcome === "selected" ? outcome.optionId : "cancelled";
+    };
+    return { session, send, toolCall, ask, answerOf };
+  };
+
+  /** The turn's events as they arrive, and a wait for one. */
+  const watch = (turn: ReturnType<AcpTurnSession["turn"]>) => {
+    const events: HarnessEvent[] = [];
+    let arrived = Promise.withResolvers<undefined>();
+    const done = (async () => {
+      for await (const event of turn.events) {
+        events.push(event);
+        arrived.resolve(undefined);
+        arrived = Promise.withResolvers<undefined>();
+      }
+    })();
+    const until = async (found: (event: HarnessEvent) => boolean) => {
+      while (!events.some(found)) {
+        await arrived.promise;
+      }
+    };
+    return { events, done, until };
+  };
+
+  const completed = (events: readonly HarnessEvent[]) =>
+    events.flatMap((event) =>
+      event.type === "tool.completed"
+        ? [[event.toolCall.id, event.result.status]]
+        : [],
+    );
+
+  const started = (events: readonly HarnessEvent[]) =>
+    events.flatMap((event) =>
+      event.type === "tool.started"
+        ? [{ id: event.toolCall.id, parentCallId: event.toolCall.parentCallId }]
+        : [],
+    );
+
+  test("a child announced while the session's history replays is read live after the load, and nothing replayed shows", async () => {
+    const { session, send, toolCall, ask, answerOf } = childSession({
+      policy: { approvals: "ask", network: "open", fs: "workspace" },
+      unreadablePaths: ["/tmp/other"],
+    });
+    session.loading("sess-main");
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-old",
+      cwd: "/tmp/other",
+      state: { state: "running" },
+    });
+    send("child-old", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild-old",
+    });
+    toolCall("child-old", "replayed");
+    toolCall("grandchild-old", "replayed");
+    // A replayed state is history: it ends nothing of this turn.
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-old",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    session.loaded();
+    session.begin("sess-main", { type: "fresh" });
+    const { events, done, until } = watch(session.turn());
+    toolCall("child-old", "live");
+    ask(1, "grandchild-old", {
+      toolCallId: "rm",
+      title: "rm -rf build",
+      kind: "execute",
+    });
+    // Read against the folder the replay reported for the child.
+    ask(2, "child-old", {
+      toolCallId: "read",
+      title: "Read notes.md",
+      kind: "read",
+      locations: [{ path: "notes.md" }],
+    });
+    await until((event) => event.type === "approval.requested");
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    await done;
+    expect(started(events)).toEqual([
+      { id: "child-old:subagent:1", parentCallId: undefined },
+      { id: "child-old:live", parentCallId: "child-old:subagent:1" },
+      { id: "grandchild-old:subagent:2", parentCallId: "child-old:subagent:1" },
+      { id: "grandchild-old:rm", parentCallId: "grandchild-old:subagent:2" },
+      // The refused read shows as the turn ends it.
+      { id: "child-old:read", parentCallId: "child-old:subagent:1" },
+    ]);
+    // The member was asked, and the turn's end withdrew the question.
+    expect(answerOf(1)).toBe("cancelled");
+    expect(answerOf(2)).toBe("no");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a child whose work comes before the call that names it still shows in that call", async () => {
+    const { session, send, toolCall } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "running" },
+    });
+    toolCall("child-a", "call-1");
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "sess-main",
+      content: [{ type: "text", text: "Read the lease." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "tool_call",
+      toolCallId: "spawn-1",
+      title: "Task",
+      kind: "think",
+      status: "in_progress",
+      content: [{ type: "session", sessionId: "child-a" }],
+    });
+    toolCall("child-a", "call-2");
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "spawn-1", parentCallId: undefined },
+      { id: "child-a:subagent:1", parentCallId: "spawn-1" },
+      { id: "child-a:call-1", parentCallId: "child-a:subagent:1" },
+      { id: "child-a:call-2", parentCallId: "child-a:subagent:1" },
+    ]);
+    expect(completed(events)).toEqual([
+      ["child-a:call-1", "cancelled"],
+      ["child-a:call-2", "cancelled"],
+      ["child-a:subagent:1", "succeeded"],
+      ["spawn-1", "cancelled"],
+    ]);
+  });
+
+  test("a child no call names shows as soon as it asks a question", async () => {
+    const { session, send, toolCall, ask } = childSession({
+      policy: { approvals: "ask", network: "open", fs: "workspace" },
+    });
+    session.begin("sess-main", { type: "fresh" });
+    const prompt = Promise.withResolvers<AcpAnswer>();
+    const { events, done, until } = watch(session.turn());
+    session.prompted(prompt.promise);
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    toolCall("child-a", "call-1");
+    ask(1, "child-a", {
+      toolCallId: "call-1",
+      title: "rm -rf build",
+      kind: "execute",
+    });
+    await until((event) => event.type === "approval.requested");
+    expect(started(events)).toEqual([
+      { id: "child-a:subagent:1", parentCallId: undefined },
+      { id: "child-a:call-1", parentCallId: "child-a:subagent:1" },
+    ]);
+    prompt.resolve(Result.ok({ stopReason: "end_turn" }));
+    await done;
+  });
+
+  test("a child's own child shows under the child's step, a child is never moved to another parent, and the turn's end closes open steps", async () => {
+    const { session, send, toolCall } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-b",
+    });
+    send("child-a", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+      state: { state: "running" },
+    });
+    // child-b cannot claim child-a's child, nor announce the main session.
+    send("child-b", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+    });
+    send("child-b", {
+      sessionUpdate: "subagent_update",
+      sessionId: "sess-main",
+    });
+    toolCall("grandchild", "call-1");
+    // The same call id in another session is another call.
+    toolCall("sess-main", "call-1");
+    // Only the session that announced a child reports its state.
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    send("child-a", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+      state: { state: "idle", stopReason: "error" },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "call-1", parentCallId: undefined },
+      // No call named the subagents: their steps show as one goes idle.
+      { id: "child-a:subagent:1", parentCallId: undefined },
+      { id: "grandchild:subagent:2", parentCallId: "child-a:subagent:1" },
+      { id: "grandchild:call-1", parentCallId: "grandchild:subagent:2" },
+    ]);
+    expect(
+      events.flatMap((event) =>
+        event.type === "tool.completed"
+          ? [[event.toolCall.id, event.result.status]]
+          : [],
+      ),
+    ).toEqual([
+      // A subagent that stops ends the calls it left open with it.
+      ["grandchild:call-1", "failed"],
+      ["grandchild:subagent:2", "failed"],
+      ["call-1", "cancelled"],
+      ["child-a:subagent:1", "cancelled"],
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a child's step sits in the call of the announcing session that first named it", async () => {
+    const { session, send, toolCall } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-b",
+    });
+    const naming = (sessionId: string, toolCallId: string, child: string) => {
+      send(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "Task",
+        kind: "think",
+        status: "pending",
+        content: [{ type: "session", sessionId: child }],
+      });
+    };
+    // child-b did not announce child-a: its call says nothing of it.
+    naming("child-b", "wait-1", "child-a");
+    naming("sess-main", "spawn-1", "child-a");
+    // A later call naming the child (waiting on it) does not move it.
+    naming("sess-main", "wait-2", "child-a");
+    toolCall("child-a", "call-1");
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      // The pending call is shown before a step sits in it.
+      { id: "spawn-1", parentCallId: undefined },
+      { id: "child-a:subagent:1", parentCallId: "spawn-1" },
+      { id: "child-a:call-1", parentCallId: "child-a:subagent:1" },
+      // No call named child-b: its step shows as the prompt ends.
+      { id: "child-b:subagent:2", parentCallId: undefined },
+      // Calls still pending show as the turn ends them.
+      { id: "wait-2", parentCallId: undefined },
+      { id: "child-b:wait-1", parentCallId: "child-b:subagent:2" },
+    ]);
+  });
+
+  test("a call keeps its own id and its own updates whatever ids the sessions give their calls", async () => {
+    const { session, send, toolCall, ask } = childSession({
+      policy: { approvals: "ask", network: "open", fs: "workspace" },
+    });
+    session.begin("sess-main", { type: "fresh" });
+    const { events, done, until } = watch(session.turn());
+    for (const child of ["a", "a:b"]) {
+      send("sess-main", { sessionUpdate: "subagent_update", sessionId: child });
+    }
+    toolCall("a", "b:c");
+    toolCall("a:b", "c");
+    toolCall("a", "x");
+    // The turn's own session names a call as a child's call reads joined.
+    toolCall("sess-main", "a:x");
+    send("sess-main", {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "a:x",
+      status: "completed",
+    });
+    // A question about a call of the turn's own session stays with it.
+    ask(1, "sess-main", {
+      toolCallId: "a:b:c",
+      title: "rm -rf build",
+      kind: "execute",
+    });
+    await until((event) => event.type === "approval.requested");
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    await done;
+    const ids = started(events).map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // No call names the subagents: their calls take ids as the prompt's
+    // end shows them, after the turn's own session took its own.
+    expect(started(events)).toEqual([
+      { id: "a:x", parentCallId: undefined },
+      { id: "a:b:c", parentCallId: undefined },
+      { id: "a:subagent:1", parentCallId: undefined },
+      { id: "a:b:c~2", parentCallId: "a:subagent:1" },
+      { id: "a:x~2", parentCallId: "a:subagent:1" },
+      { id: "a:b:subagent:2", parentCallId: undefined },
+      { id: "a:b:c~3", parentCallId: "a:b:subagent:2" },
+    ]);
+    const asked = events.find((event) => event.type === "approval.requested");
+    expect(
+      asked?.type === "approval.requested" ? asked.request.toolCall.id : null,
+    ).toBe("a:b:c");
+    expect(completed(events)[0]).toEqual(["a:x", "succeeded"]);
+  });
+
+  test("a subagent's step never takes an id the agent gave a call", async () => {
+    const { session, send, toolCall } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    toolCall("sess-main", "child-a:subagent:1");
+    toolCall("child-a", "call-1");
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "child-a:subagent:1", parentCallId: undefined },
+      { id: "child-a:subagent:1~2", parentCallId: undefined },
+      { id: "child-a:call-1", parentCallId: "child-a:subagent:1~2" },
+    ]);
+  });
+
+  test("a message patched after its subagent went idle stays in the step it was in", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "sess-main",
+      content: [{ type: "text", text: "Read the lease." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: " Then summarise it." },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "sess-main",
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "child-a:subagent:1", parentCallId: undefined },
+    ]);
+    expect(completed(events)).toEqual([["child-a:subagent:1", "succeeded"]]);
+  });
+
+  test("a subagent that goes idle ends the calls it left running, and the turn stops waiting on them", async () => {
+    const { session, send, toolCall } = childSession({
+      toolOutlivesPrompt: () => true,
+      backgroundSettleMs: 5000,
+    });
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    toolCall("child-a", "call-1");
+    const prompt = Promise.withResolvers<AcpAnswer>();
+    session.prompted(prompt.promise);
+    prompt.resolve(Result.ok({ stopReason: "end_turn" }));
+    await prompt.promise;
+    await Promise.resolve();
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    // The context report settles a turn nothing holds any more.
+    send("sess-main", { sessionUpdate: "usage_update", used: 10, size: 100 });
+    const events = await collected;
+    expect(completed(events)).toEqual([
+      ["child-a:call-1", "cancelled"],
+      ["child-a:subagent:1", "succeeded"],
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a cancelled subagent's questions are answered cancelled, and other sessions' stay open", async () => {
+    const { session, send, ask, answerOf } = childSession({
+      policy: { approvals: "ask", network: "open", fs: "workspace" },
+    });
+    session.begin("sess-main", { type: "fresh" });
+    const turn = session.turn();
+    const { events, done, until } = watch(turn);
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    const command = (toolCallId: string) => ({
+      toolCallId,
+      title: "rm -rf build",
+      kind: "execute",
+    });
+    ask(1, "sess-main", command("main-call"));
+    ask(2, "child-a", command("child-call"));
+    const prompt = Promise.withResolvers<AcpAnswer>();
+    session.prompted(prompt.promise);
+    await until(
+      () =>
+        events.filter((event) => event.type === "approval.requested").length ===
+        2,
+    );
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "cancelled" },
+    });
+    const requests = events.flatMap((event) =>
+      event.type === "approval.requested"
+        ? [[event.request.toolCall.id, event.request.requestId]]
+        : [],
+    );
+    const requestOf = (id: string) =>
+      requests.find(([call]) => call === id)?.[1] ?? "";
+    await until(
+      (event) =>
+        event.type === "interaction.resolved" &&
+        event.requestId === requestOf("child-a:child-call"),
+    );
+    expect(answerOf(2)).toBe("cancelled");
+    expect(answerOf(1)).toBeNull();
+    const answered = await turn.respond({
+      type: "approval",
+      requestId: requestOf("main-call"),
+      decision: "approve",
+    });
+    expect(Result.isOk(answered)).toBe(true);
+    expect(answerOf(1)).toBe("yes");
+    prompt.resolve(Result.ok({ stopReason: "end_turn" }));
+    await done;
+    expect(completed(events)).toContainEqual([
+      "child-a:child-call",
+      "cancelled",
+    ]);
+  });
+
+  test("a subagent's relative path is read against the folder it works in, or its parent's when it reports none", async () => {
+    const { session, send, ask, answerOf } = childSession({
+      unreadablePaths: ["/tmp/other"],
+    });
+    session.begin("sess-main", { type: "fresh" });
+    const { events, done } = watch(session.turn());
+    const announce = (child: string, cwd?: string) => {
+      send("sess-main", {
+        sessionUpdate: "subagent_update",
+        sessionId: child,
+        ...(cwd === undefined ? {} : { cwd }),
+      });
+    };
+    announce("in-chat", "/tmp/chat/docs");
+    announce("elsewhere", "/tmp/other");
+    announce("unplaced");
+    announce("cleared", "/tmp/other");
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "cleared",
+      cwd: null,
+    });
+    send("elsewhere", {
+      sessionUpdate: "subagent_update",
+      sessionId: "nested",
+    });
+    // Not a folder stella can follow: the agent must report it absolute.
+    announce("relative", "docs");
+    const read = (toolCallId: string) => ({
+      toolCallId,
+      title: "Read notes.md",
+      kind: "read",
+      locations: [{ path: "notes.md" }],
+    });
+    // The same name is in the run's folder by name, outside it by the
+    // subagent's folder.
+    ask(1, "sess-main", read("main"));
+    ask(2, "in-chat", read("in"));
+    ask(3, "elsewhere", read("out"));
+    // No folder reported, or one cleared: the parent's.
+    ask(4, "unplaced", read("inherited"));
+    ask(5, "cleared", read("restored"));
+    ask(6, "nested", read("nested"));
+    ask(7, "relative", read("unknown"));
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    await done;
+    // The last went to the member, and the turn's end withdrew it.
+    expect([1, 2, 3, 4, 5, 6, 7].map(answerOf)).toEqual([
+      "yes",
+      "yes",
+      "no",
+      "yes",
+      "yes",
+      "no",
+      "cancelled",
+    ]);
+    expect(
+      events.flatMap((event) =>
+        event.type === "approval.requested" ? [event.request.toolCall.id] : [],
+      ),
+    ).toEqual(["relative:unknown"]);
+  });
+
+  for (const close of ["answered", "withdrawn"] as const) {
+    test(`a turn held for a finished command settles once its last question is ${close}`, async () => {
+      const { session, send, ask } = childSession({
+        policy: { approvals: "ask", network: "open", fs: "workspace" },
+        toolOutlivesPrompt: (call) => call.id === "cmd",
+        backgroundSettleMs: 5,
+      });
+      session.begin("sess-main", { type: "fresh" });
+      const turn = session.turn();
+      const { events, done, until } = watch(turn);
+      send("sess-main", {
+        sessionUpdate: "tool_call",
+        toolCallId: "cmd",
+        title: "bun test",
+        kind: "execute",
+        status: "in_progress",
+      });
+      const prompt = Promise.withResolvers<AcpAnswer>();
+      session.prompted(prompt.promise);
+      prompt.resolve(Result.ok({ stopReason: "end_turn" }));
+      await prompt.promise;
+      await Promise.resolve();
+      ask(1, "sess-main", {
+        toolCallId: "rm",
+        title: "rm -rf build",
+        kind: "execute",
+      });
+      await until((event) => event.type === "approval.requested");
+      send("sess-main", {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "cmd",
+        status: "completed",
+      });
+      if (close === "answered") {
+        const requested = events.find(
+          (event) => event.type === "approval.requested",
+        );
+        const answered = await turn.respond({
+          type: "approval",
+          requestId:
+            requested?.type === "approval.requested"
+              ? requested.request.requestId
+              : "",
+          decision: "approve",
+        });
+        expect(Result.isOk(answered)).toBe(true);
+      } else {
+        session.handlers.notification(ACP_AGENT_NOTIFICATIONS.cancelRequest, {
+          requestId: 1,
+        });
+      }
+      // Nothing more comes from the agent: the turn settles on its own
+      // (a turn that stays held never ends, and the test times out).
+      await done;
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    });
+  }
 });

@@ -59,8 +59,15 @@ const builtInRow = {
   resourceCount: 0,
 } as const;
 
+/** No use counted in the last 90 days: thirteen empty weeks. */
+const UNUSED = {
+  uses: 0,
+  people: 0,
+  weekly: Array.from({ length: 13 }, () => 0),
+};
+
 const installedRow = {
-  lastEdit: null,
+  updatedBy: null,
   id: toSafeId<"agentSkill">("skill-1"),
   scope: "team",
   origin: "authored",
@@ -80,6 +87,8 @@ const installedRow = {
   body: null,
   userId: USER_ID,
   createdAt: "2026-01-01T00:00:00.000Z",
+  usage: UNUSED,
+  updatedAt: "2026-01-01T00:00:00.000Z",
 } as const;
 
 const summarizeSeed = STARTER_SKILLS[0];

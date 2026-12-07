@@ -79,6 +79,7 @@ const createPlaybookFromStarter = createSafeRootHandler(
       managedAIResidency,
       orgAIConfigStatus,
       promptCachingEnabled,
+      editorId: user.id,
       recordAuditEvent,
       body: {
         name: starter.name,

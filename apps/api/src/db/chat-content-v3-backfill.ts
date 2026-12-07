@@ -159,6 +159,7 @@ export const backfillChatContentV3Batch = async ({
   if (updates.length > 0) {
     // The hash proves the row is unchanged since the read; jsonb equality with
     // the parsed copy proves the JavaScript round trip kept every number exact.
+    // last-editor: none - a chat content repair the migrate run makes
     const written = await tx.query(
       `WITH patch AS (
          SELECT * FROM jsonb_to_recordset($1::text::jsonb)
