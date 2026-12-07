@@ -267,9 +267,22 @@ const terminal = (events: readonly HarnessEvent[]) => events.at(-1);
 const toolCompletions = (events: readonly HarnessEvent[]) =>
   events.flatMap((event) => (event.type === "tool.completed" ? [event] : []));
 
-/** The user message the turn sent, as text. */
+/** Every user message the turn sent, stella's context and the member's own, as text. */
 const promptOf = (received: readonly { type: string; message?: unknown }[]) =>
-  JSON.stringify(received.find(({ type }) => type === "user")?.message);
+  JSON.stringify(
+    received
+      .filter(({ type }) => type === "user")
+      .map(({ message }) => message),
+  );
+
+/** The user messages sent as the member's own words. */
+const memberMessages = <T extends { type: string }>(received: readonly T[]) =>
+  received.filter(
+    (entry) =>
+      entry.type === "user" &&
+      v.is(MemberOriginSchema, Reflect.get(entry, "origin")),
+  );
+const MemberOriginSchema = v.strictObject({ kind: v.literal("human") });
 
 /** Fold chunks the way persistence does and return what would be stored. */
 const storedMessages = async (
@@ -1136,7 +1149,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         }
       },
     });
-    const users = received().filter(({ type }) => type === "user");
+    const users = memberMessages(received());
     // The turn's prompt, then the steer, each with the session it belongs to.
     expect(users).toHaveLength(2);
     expect(users[1]).toMatchObject({
@@ -1147,6 +1160,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
       // Taken at the agent's next step; the CLI's default would hold it to
       // the turn's end.
       priority: "next",
+      // The member typed it.
+      origin: { kind: "human" },
     });
     const settled = events.findIndex(({ type }) => type === "input.settled");
     expect(events[settled]).toEqual({
@@ -1370,6 +1385,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     if (opened?.type !== "session.started") {
       throw new Error("The first turn did not open a session.");
     }
+    const sentBefore = harness.received().length;
     const next = await turnOf(
       turnInput(harness.workspaceDir, {
         continuation: { type: "resume", sessionId: opened.sessionId },
@@ -1385,8 +1401,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
       continuation: { type: "resume_unavailable", reason: "session_not_saved" },
     });
     // The portable transcript travels with the fresh start.
-    const prompts = harness.received().filter(({ type }) => type === "user");
-    expect(JSON.stringify(prompts[1]?.message)).toContain("Find the leases.");
+    expect(promptOf(harness.received().slice(sentBefore))).toContain(
+      "Find the leases.",
+    );
     expect(terminal(next)?.type).toBe("turn.completed");
     // The notice is about the session, never a step of either turn.
     expect(
@@ -1404,11 +1421,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     });
     // The fake ends with code 96 on content the Messages API would refuse.
     expect(terminal(events)?.type).toBe("turn.completed");
-    expect(
-      received()
-        .filter(({ type }) => type === "user")
-        .map(({ message }) => message),
-    ).toEqual([
+    expect(memberMessages(received()).map(({ message }) => message)).toEqual([
       {
         role: "user",
         content: [
@@ -1599,6 +1612,57 @@ describe("Claude Code adapter over stream-json stdio", () => {
     ]);
   });
 
+  test("the member's words go as their own; stella's handoff and notes go apart, marked as stella's", async () => {
+    const { events, received } = await run("tool_calls");
+    const [context, request, ...rest] = received().filter(
+      ({ type }) => type === "user",
+    );
+    expect(rest).toEqual([]);
+    // The handed-over history: kept without a model turn of its own, and
+    // never the member's word.
+    expect(context).toMatchObject({ isSynthetic: true, shouldQuery: false });
+    expect(context).not.toHaveProperty("origin");
+    const contextText = JSON.stringify(context?.message);
+    expect(contextText).toContain("Find the leases.");
+    expect(contextText).not.toContain("Search both.");
+    // The member's request, as they wrote it, and nothing stella added.
+    expect(request).toMatchObject({
+      origin: { kind: "human" },
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Search both." }],
+      },
+    });
+    expect(request).not.toHaveProperty("isSynthetic");
+    expect(request).not.toHaveProperty("shouldQuery");
+    // The CLI ends the context with a result of its own; the turn goes on
+    // to the request's steps and ends once, on the request's result.
+    expect(toolCompletions(events).length).toBeGreaterThan(0);
+    expect(events.filter(({ type }) => type === "turn.completed")).toHaveLength(
+      1,
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+
+    // A note about the turn is stella's too, never in the member's message.
+    const told = await run("browser_unreachable", {
+      overrides: {
+        browser: {
+          serverName: "stella_browser",
+          url: "http://127.0.0.1:9/browser/run-1",
+          token: "browser-token",
+        },
+      },
+    });
+    const [noted, asked] = told
+      .received()
+      .filter(({ type }) => type === "user");
+    expect(noted).toMatchObject({ isSynthetic: true, shouldQuery: false });
+    expect(JSON.stringify(noted?.message)).toContain(
+      "The browser is unavailable",
+    );
+    expect(JSON.stringify(asked?.message)).not.toContain("browser");
+  });
+
   test("a turn without the browser is told nothing about it", async () => {
     const { events, received } = await run("browser_unreachable");
     expect(promptOf(received())).not.toContain("browser");
@@ -1622,9 +1686,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       expect(terminal(events)?.type).toBe("turn.completed");
       expect(harness.startups()).toHaveLength(2);
       // Only the second launch was given the prompt.
-      expect(
-        harness.received().filter(({ type }) => type === "user"),
-      ).toHaveLength(1);
+      expect(memberMessages(harness.received())).toHaveLength(1);
     }
   });
 
@@ -2018,9 +2080,12 @@ describe("Claude Code completions", () => {
       OUTPUT_SCHEMA,
     );
     expect(terminal(events)?.type).toBe("turn.completed");
-    expect(received().filter(({ type }) => type === "user")).toEqual([
-      expect.objectContaining({ client_composed: true }),
-    ]);
+    // The task is stella's, never the member's word, and asks for a turn.
+    const [task, ...rest] = received().filter(({ type }) => type === "user");
+    expect(rest).toEqual([]);
+    expect(task).toMatchObject({ client_composed: true, isSynthetic: true });
+    expect(task).not.toHaveProperty("origin");
+    expect(task).not.toHaveProperty("shouldQuery");
   });
 
   test("takes no output schema, and then sends the turn's own text as its answer", async () => {
@@ -3115,7 +3180,7 @@ describe("Claude Code background commands after a turn", () => {
     // The server exited during the turn: nothing is kept any more.
     expect(await next.value.release()).toBeNull();
     expect(startups()).toHaveLength(1);
-    const users = received().filter(({ type }) => type === "user");
+    const users = memberMessages(received());
     expect(users).toHaveLength(2);
     expect(JSON.stringify(users[1])).toContain(live.sessionId);
     // A kept process may have left its mode (an approved plan): the next
