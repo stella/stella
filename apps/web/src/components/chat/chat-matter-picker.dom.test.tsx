@@ -158,3 +158,50 @@ test("a search that matches no matter offers Clear search as a menu item", async
   expect(search instanceof HTMLInputElement && search.value).toBe("");
   expect(document.activeElement === search).toBe(true);
 });
+
+test("ArrowDown moves from the search into the rows, and typing stays in the field", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  search.focus();
+  // A letter is typing, not the menu's typeahead.
+  fireEvent.keyDown(search, { key: "M" });
+  expect(document.activeElement === search).toBe(true);
+
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  await waitFor(() =>
+    expect(
+      document.activeElement?.getAttribute("role")?.startsWith("menuitem"),
+    ).toBe(true),
+  );
+});
+
+test("ArrowDown from a missed search reaches Clear search, and Enter runs it", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  search.focus();
+  fireEvent.change(search, { target: { value: "zzz-no-matter" } });
+  const clear = await waitFor(() =>
+    screen.getByRole("menuitem", { name: en.common.clearSearch }),
+  );
+
+  // The field, then "All matters", then the miss's Clear search.
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toBe(
+      en.inspector.matterPicker.allMatters,
+    ),
+  );
+  fireEvent.keyDown(document.activeElement ?? search, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement === clear).toBe(true));
+  fireEvent.keyDown(clear, { key: "Enter" });
+
+  await waitFor(() => expect(screen.getByText("Matter 0")).toBeTruthy());
+  expect(search instanceof HTMLInputElement && search.value).toBe("");
+  // Back in the field once the menu has settled on the cleared list.
+  await waitFor(() => expect(document.activeElement === search).toBe(true));
+  expect(screen.queryByRole("menu") === null).toBe(false);
+});

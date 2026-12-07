@@ -113,9 +113,12 @@ export const CollectionEmpty = ({
             reason.search.onClear();
             const { field } = reason.search;
             field?.current?.focus();
-            // Inside a menu, focus moves again while the cleared list
-            // re-renders; hand it back once that has run.
+            // Inside a menu, focus moves twice more as the cleared list
+            // renders: off the unmounted Clear item (which would close the
+            // menu), then onto the row the menu highlights. Take it back
+            // after each.
             queueMicrotask(() => field?.current?.focus());
+            setTimeout(() => field?.current?.focus(), 0);
           },
         },
       };

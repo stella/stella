@@ -168,16 +168,19 @@ const MatterPickerSearch = ({
         clearLabel={t("common.clearSearch")}
         dir={contentDir(search)}
         onKeyDown={(e) => {
-          // base-ui's Menu listens for keystrokes (typeahead
-          // jumps to items, arrows move focus, etc.) which
-          // hijacks the user's typing in this search input.
-          // Stop every non-closing key so typed characters
-          // actually land here. Escape closes the picker from
-          // inside the field: SearchField would otherwise spend
-          // it on clearing a typed query and keep it from the
-          // menu.
+          // base-ui's Menu listens for keystrokes (typeahead jumps to
+          // items, arrows move focus), which would hijack typing in this
+          // field. The arrows go on to the menu, so they move from the
+          // field into its rows (and a miss's Clear search); every other
+          // key stays here so typed characters land in the field. Escape
+          // closes the picker from inside the field: SearchField would
+          // otherwise spend it on clearing a typed query and keep it from
+          // the menu.
           if (e.key === "Escape") {
             onDismiss();
+            return;
+          }
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             return;
           }
           e.stopPropagation();
