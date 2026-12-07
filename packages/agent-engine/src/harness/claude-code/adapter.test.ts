@@ -385,7 +385,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       ...packageCacheEnvironment(CACHE_DIR),
     });
     const args = startup?.args ?? [];
-    const sessionId = claudeArgValue(args, "--session-id");
+    const sessionId = claudeArgValue(args, "--session-id") ?? "";
     expect(sessionId).toMatch(/^[0-9a-f-]{36}$/u);
     expect(args).toEqual([
       "--output-format=stream-json",
@@ -426,7 +426,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(prompt).toContain("Search both.");
     expect(events[0]).toEqual({
       type: "session.started",
-      sessionId: harnessSessionId(sessionId ?? ""),
+      sessionId: harnessSessionId(sessionId),
       continuation: { type: "fresh" },
     });
     // The context is the main thread's last request, against the window of
