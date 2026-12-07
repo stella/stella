@@ -2388,14 +2388,23 @@ const refusedTextRow = (
   detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
 });
 
-/** A plain-text refusal recorded as the row's, or the error that stops the run. */
+/**
+ * A plain-text refusal recorded as the row's, or the adapter failure that
+ * stops the run: the same row-scoped failure as an adapter that throws it.
+ */
 const plainTextRefusalResult = (
   row: ReplayDecisionRow,
   error: PlainTextError,
-): Result<ReplayRowReport, PlainTextError> => {
+): Result<ReplayRowReport, ReplayStageError> => {
   const refusal = textRuleRefusal(error);
   return refusal === null
-    ? Result.err(error)
+    ? Result.err(
+        new ReplayStageError({
+          message: "Stored replay adapter result was refused",
+          cause: error,
+          failure: replayFailure("adapter-exception"),
+        }),
+      )
     : Result.ok(refusedTextRow(row, refusal));
 };
 

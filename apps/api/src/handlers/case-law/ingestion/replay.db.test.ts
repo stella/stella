@@ -1553,6 +1553,7 @@ describe("replay of a source", () => {
     }
     expect(unruled.report.haltReason).toContain(refused.caseNumber);
     expect(unruled.report.visited).toBe(1);
+    expect(unruled.report.failure?.code).toBe("adapter-exception");
     expect(unruled.report.resumeAfter).toBe(first.id);
     expect(unruled.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
   });
@@ -1578,6 +1579,8 @@ describe("replay of a source", () => {
     if (first === undefined || refused === undefined || last === undefined) {
       throw new TypeError("Expected three fixture rows");
     }
+    // What the assembly made of the refused row's text, read after each walk.
+    const refusedReasons: string[] = [];
     const walk = async (ruled: boolean) =>
       await replayCaseLawSource({
         fieldPreview: false,
@@ -1605,12 +1608,12 @@ describe("replay of a source", () => {
               fulltext: isRefused && ruled ? "Rozhodnut\u0001 \u0002" : "",
             });
             if (isRefused) {
-              expect(result.plainTextOutcome).toMatchObject({
-                type: "item_build_failed",
-                error: {
-                  reason: ruled ? "control-character" : "unsupported-metadata",
-                },
-              });
+              const outcome = result.plainTextOutcome;
+              refusedReasons.push(
+                outcome.type === "item_build_failed"
+                  ? outcome.error.reason
+                  : outcome.type,
+              );
             }
             return { type: "parsed", result };
           },
@@ -1628,6 +1631,7 @@ describe("replay of a source", () => {
     if (ruled.type !== "ran") {
       throw new TypeError("Expected the capable adapter to run");
     }
+    expect(refusedReasons).toEqual(["control-character"]);
     expect(ruled.report.haltReason).toBeNull();
     expect(ruled.report.resumeAfter).toBe(last.id);
     expect(ruled.report.problems).toEqual([
@@ -1639,13 +1643,93 @@ describe("replay of a source", () => {
       }),
     ]);
 
+    // No shared rule makes this refusal: the row's adapter failure stops
+    // the walk, the same failure as an adapter that throws it.
     const unruled = await walk(false);
     if (unruled.type !== "ran") {
       throw new TypeError("Expected the capable adapter to run");
     }
+    expect(refusedReasons).toEqual([
+      "control-character",
+      "unsupported-metadata",
+    ]);
+    expect(unruled.report.failure?.code).toBe("adapter-exception");
     expect(unruled.report.haltReason).toContain(refused.caseNumber);
     expect(unruled.report.resumeAfter).toBe(first.id);
     expect(unruled.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
+  });
+
+  test("a refusal that first surfaces once the decision is sanitized is recorded as the row's", async () => {
+    const sourceId = await createSource();
+    const rows = [95, 96, 97].map((n) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sub: n,
+      caseNumber: `C-${n}/26`,
+    }));
+    for (const row of rows) {
+      await insertDecision({
+        sourceId,
+        ...row,
+        storedRaw: true,
+        sourceHash: `stored-hash-${row.sub}`,
+      });
+    }
+    const [, refused, last] = rows;
+    if (refused === undefined || last === undefined) {
+      throw new TypeError("Expected three fixture rows");
+    }
+    const assembled: string[] = [];
+    const ran = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: stubAdapter({
+        reparse: (stored) => {
+          const isRefused = stored.caseNumber === refused.caseNumber;
+          const result = plainTextIngestionResult({
+            caseNumber: stored.caseNumber,
+            court: stored.court,
+            country: "EU",
+            language: stored.language,
+            // No entity while the zero-width space splits it; sanitizing
+            // strips that space, and the projection then decodes a control
+            // character.
+            metadata: {
+              ...reparsedMetadata(stored.metadata),
+              ...(isRefused ? { note: "&#​1;" } : {}),
+            },
+            textFields: absentDecisionTextFields(
+              TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+            ),
+            rawHash: `new-${stored.caseNumber}`,
+            documentAst: EMPTY_AST,
+          });
+          if (isRefused) {
+            assembled.push(result.plainTextOutcome.type);
+          }
+          return { type: "parsed", result };
+        },
+      }),
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: storedRawReader([]),
+      sourceLease: null,
+      bound: { type: "all" },
+      pageSize: 10,
+    });
+    if (ran.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(assembled).not.toContain("item_build_failed");
+    expect(ran.report.haltReason).toBeNull();
+    expect(ran.report.resumeAfter).toBe(last.id);
+    expect(ran.report.problems).toEqual([
+      expect.objectContaining({
+        id: refused.id,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: "no-document",
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+      }),
+    ]);
   });
 
   test("a row the sink cannot record halts the run with its result, and a resume continues after it", async () => {
