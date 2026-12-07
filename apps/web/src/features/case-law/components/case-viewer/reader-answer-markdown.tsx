@@ -285,7 +285,7 @@ type ReaderAnswerSource = {
 
 // A private-use character no answer contains, standing in for a marker
 // until the space before it is dropped with it.
-const DROPPED_MARKER = "";
+const DROPPED_MARKER = String.fromCodePoint(0xe0_00);
 
 /** `text` without the spaces and tabs it ends with. */
 const withoutTrailingBlanks = (text: string) => {
