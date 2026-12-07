@@ -624,24 +624,33 @@ describe("MCP surface vocabulary", () => {
     ).toEqual([]);
   });
 
-  test("a change that adds vocabulary changes no tool", () => {
-    const { revision, priorFile } = atBase();
-    const changed = git([
-      "diff",
-      "--name-only",
-      revision,
-      "HEAD",
-      "--",
-      ...TOOL_SURFACE_PATHS,
-    ]);
-    // A diff that cannot be read is a failure, never a pass.
-    expect(changed.ok).toBe(true);
-    const toolChanges = changed.out === "" ? [] : changed.out.split("\n");
-    expect(
-      toolChanges.length === 0 ? [] : surfaceVocabularyGrowth(FILE, priorFile),
-      `This change adds to the vocabulary of ${SURFACE_VOCABULARY_PATH} and changes the tool surface (${toolChanges.join(", ")}). Land the vocabulary on its own first, then the tools that use it.`,
-    ).toEqual([]);
-  });
+  // A merge group is compared with the target branch and holds every entry
+  // queued ahead of it, so a vocabulary change and a tool change that each
+  // landed apart can share one. Each pull request was held to this on its own
+  // before it was queued.
+  test.skipIf(process.env["GITHUB_EVENT_NAME"] === "merge_group")(
+    "a change that adds vocabulary changes no tool",
+    () => {
+      const { revision, priorFile } = atBase();
+      const changed = git([
+        "diff",
+        "--name-only",
+        revision,
+        "HEAD",
+        "--",
+        ...TOOL_SURFACE_PATHS,
+      ]);
+      // A diff that cannot be read is a failure, never a pass.
+      expect(changed.ok).toBe(true);
+      const toolChanges = changed.out === "" ? [] : changed.out.split("\n");
+      expect(
+        toolChanges.length === 0
+          ? []
+          : surfaceVocabularyGrowth(FILE, priorFile),
+        `This change adds to the vocabulary of ${SURFACE_VOCABULARY_PATH} and changes the tool surface (${toolChanges.join(", ")}). Land the vocabulary on its own first, then the tools that use it.`,
+      ).toEqual([]);
+    },
+  );
 
   test("added vocabulary is growth, removed or reworded vocabulary is not", () => {
     const base = {
