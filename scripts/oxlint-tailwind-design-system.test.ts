@@ -1,5 +1,4 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   cp,
@@ -331,7 +330,6 @@ test("concurrent declaration writers merge answers in the same shard", async () 
     await cp(generatedCache, cache, { recursive: true });
     const left = "cache-regression-9";
     const right = "cache-regression-22";
-    const shard = createHash("md5").update(left).digest("hex").slice(0, 2);
     const seeded = await lintFixture({
       cache,
       source: `const seed = <div className="${left}" />;`,
@@ -340,7 +338,9 @@ test("concurrent declaration writers merge answers in the same shard", async () 
     expect(seeded.exitCode).toBe(1);
     let shardFile: string | undefined;
     for (const name of await readdir(cache)) {
-      if (!name.endsWith(`.decl-${shard}.json`)) {
+      // The shard holding `left` is found by content, not by recomputing
+      // the dependency's shard hash.
+      if (!/\.decl-[0-9a-f]{2}\.json$/u.test(name)) {
         continue;
       }
       const candidate = path.join(cache, name);
