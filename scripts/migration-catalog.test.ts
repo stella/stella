@@ -154,6 +154,24 @@ describe("migration catalog", () => {
     ).toEqual(["status", "value"]);
   });
 
+  test("measured backfill controller state is excluded; which backfills ran stays compared", () => {
+    const columns = [
+      { name: "name", default: null },
+      { name: "cursor", default: null },
+      { name: "batch", default: null },
+      { name: "updated_at", default: "now()" },
+    ];
+    expect(
+      digestColumnNames(columns, "public.database_backfill_states"),
+    ).toEqual(["cursor", "name"]);
+    // Another table's column of the same name is still data.
+    expect(digestColumnNames(columns, "public.other_states")).toEqual([
+      "batch",
+      "cursor",
+      "name",
+    ]);
+  });
+
   test("ledger is a name and hash set, independent of receipt id and timestamp", () => {
     const leftRows = [
       { name: "b", hash: "2", id: 1, applied_at: "yesterday" },

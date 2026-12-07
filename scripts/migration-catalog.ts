@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 
 import { panic } from "better-result";
+import { getTableName } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
 
+import { databaseBackfillStates } from "../apps/api/src/db/schema/backfill-state";
 import { createSqlClient } from "../apps/api/src/db/sql-client";
 import { REHEARSAL_ROWS_PER_DECISION } from "../apps/api/src/scripts/seed-migration-rehearsal-plan";
 
@@ -23,16 +25,40 @@ const VOLATILE_DEFAULT =
   /\b(?:now|clock_timestamp|statement_timestamp|transaction_timestamp|gen_random_uuid|uuid_generate_v4|nextval)\s*\(/iu;
 const USER_SCHEMA = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
 
-/** A volatile default produces different values in the two disposable databases. */
+/**
+ * Columns that hold what a run measured rather than what a migration decided,
+ * by `schema.table`. The adaptive backfill controller stores the batch
+ * durations it observed, so two databases migrated by the same code differ
+ * there by timing alone; which backfills ran and how far (`name`, `cursor`)
+ * stay compared. Names come from the schema, so a rename cannot leave a stale
+ * entry that hides nothing.
+ */
+export const MEASURED_RUNTIME_COLUMNS: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    [
+      `public.${getTableName(databaseBackfillStates)}`,
+      [databaseBackfillStates.batch.name],
+    ],
+  ]);
+
+/**
+ * A volatile default produces different values in the two disposable
+ * databases, and a measured runtime column of the table differs by timing.
+ */
 export const digestColumnNames = (
   columns: readonly { name: string; default: string | null }[],
-): string[] =>
-  columns
+  table?: string,
+): string[] => {
+  const measured =
+    table === undefined ? [] : (MEASURED_RUNTIME_COLUMNS.get(table) ?? []);
+  return columns
     .filter(({ default: expression }) =>
       expression === null ? true : !VOLATILE_DEFAULT.test(expression),
     )
+    .filter(({ name }) => !measured.includes(name))
     .map(({ name }) => name)
     .toSorted();
+};
 
 export const ledgerPairs = (
   rows: readonly { name: string; hash: string }[],
@@ -183,6 +209,7 @@ const snapshotData = async (
           }
           return { name: String(column["name"]), default: expression };
         }),
+      `${schema}.${name}`,
     );
     const excluded = columns
       .filter(
