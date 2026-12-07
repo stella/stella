@@ -24,10 +24,12 @@ import {
 } from "./online-migration-registry";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
-const fixtureEntry = (id: string, revision: number) =>
+type FixtureOrder = { revision: number } | { introducedBy: string };
+const stamped = (stamp: string) => ({ introducedBy: `${stamp}_fixture` });
+const fixtureEntry = (id: string, order: FixtureOrder) =>
   ({
     id,
-    revision,
+    ...order,
     lifecycle: ONLINE_LIFECYCLE.pending,
     type: "indexes",
     values: [
@@ -79,7 +81,7 @@ const isProjection = (source: string) => {
 };
 
 describe("online migration entry contract", () => {
-  test("revisions strictly order entries with unique ids", () => {
+  test("legacy revisions run first, in strict order, with unique ids", () => {
     expect(ONLINE_MIGRATION_ENTRIES.length).toBeGreaterThan(0);
     const files = readdirSync(
       new URL("online-migration-entries/", import.meta.url),
@@ -93,27 +95,95 @@ describe("online migration entry contract", () => {
     expect(new Set(ONLINE_MIGRATION_ENTRIES.map(({ id }) => id)).size).toBe(
       ONLINE_MIGRATION_ENTRIES.length,
     );
+    const revisions = ONLINE_MIGRATION_ENTRIES.flatMap(({ revision }) =>
+      revision === undefined ? [] : [revision],
+    );
+    expect(
+      ONLINE_MIGRATION_ENTRIES.slice(0, revisions.length).every(
+        ({ revision }) => revision !== undefined,
+      ),
+    ).toBe(true);
     let previous = 0;
-    for (const entry of ONLINE_MIGRATION_ENTRIES) {
-      expect(entry.revision).toBeGreaterThan(previous);
-      previous = entry.revision;
+    for (const revision of revisions) {
+      expect(revision).toBeGreaterThan(previous);
+      previous = revision;
     }
     expect(
       orderOnlineMigrationEntries(ONLINE_MIGRATION_ENTRIES.toReversed()),
     ).toEqual(ONLINE_MIGRATION_ENTRIES);
   });
 
-  test("duplicate identities and invalid revisions fail explicitly", () => {
+  test("a new entry runs after every legacy entry", () => {
+    const fresh = fixtureEntry("a-new", stamped("00000000000000"));
+    const ordered = orderOnlineMigrationEntries([
+      fresh,
+      ...ONLINE_MIGRATION_ENTRIES,
+      fixtureEntry("z-legacy", { revision: Number.MAX_SAFE_INTEGER }),
+    ]);
+    const freshAt = ordered.indexOf(fresh);
+    const lastLegacyAt = ordered.findLastIndex(
+      ({ revision }) => revision !== undefined,
+    );
+    expect(ordered.at(lastLegacyAt)?.id).toBe("z-legacy");
+    expect(freshAt).toBeGreaterThan(lastLegacyAt);
+  });
+
+  test("entries order by their migration, then by id, whatever the input order", () => {
+    const entries = [
+      fixtureEntry("b", stamped("20261207000000")),
+      fixtureEntry("a", stamped("20261207000000")),
+      fixtureEntry("c", stamped("20261206000000")),
+      fixtureEntry("legacy", { revision: 9 }),
+    ];
+    for (const input of [
+      entries,
+      entries.toReversed(),
+      [...entries.slice(1), ...entries.slice(0, 1)],
+      [...entries.slice(2), ...entries.slice(0, 2)],
+    ]) {
+      expect(orderOnlineMigrationEntries(input).map(({ id }) => id)).toEqual([
+        "legacy",
+        "c",
+        "a",
+        "b",
+      ]);
+    }
+  });
+
+  test("duplicate identities and invalid order keys fail explicitly", () => {
     expect(() =>
-      orderOnlineMigrationEntries([fixtureEntry("a", 1), fixtureEntry("a", 2)]),
-    ).toThrow("ids and revisions must be unique");
+      orderOnlineMigrationEntries([
+        fixtureEntry("a", { revision: 1 }),
+        fixtureEntry("a", { revision: 2 }),
+      ]),
+    ).toThrow("id a is not unique");
     expect(() =>
-      orderOnlineMigrationEntries([fixtureEntry("a", 1), fixtureEntry("b", 1)]),
-    ).toThrow("ids and revisions must be unique");
+      orderOnlineMigrationEntries([
+        fixtureEntry("a", stamped("20261207000000")),
+        fixtureEntry("a", stamped("20261208000000")),
+      ]),
+    ).toThrow("id a is not unique");
+    expect(() =>
+      orderOnlineMigrationEntries([
+        fixtureEntry("a", { revision: 1 }),
+        fixtureEntry("b", { revision: 1 }),
+      ]),
+    ).toThrow("revision 1 is not unique");
     for (const revision of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(() =>
-        orderOnlineMigrationEntries([fixtureEntry("a", revision)]),
+        orderOnlineMigrationEntries([fixtureEntry("a", { revision })]),
       ).toThrow("positive integer revision");
+    }
+    for (const introducedBy of [
+      "",
+      "fixture",
+      "20261207000000",
+      "2026120700000_short",
+      "20261207000000_Upper",
+    ]) {
+      expect(() =>
+        orderOnlineMigrationEntries([fixtureEntry("a", { introducedBy })]),
+      ).toThrow("must name the migration folder");
     }
   });
 
@@ -139,6 +209,139 @@ describe("online migration entry contract", () => {
     expect(isProjection(inline)).toBe(false);
   });
 
+  // A throwaway repository holding only the registry and its generator, with
+  // `baseIds` committed on `base` as frozen legacy entries.
+  const baseIds = ["d", "h", "l", "p", "t", "x"];
+  const createFixtureRepository = (directory: string) => {
+    const db = path.join(directory, "apps/api/src/db");
+    mkdirSync(path.join(db, "online-migration-entries"), { recursive: true });
+    mkdirSync(path.join(directory, "apps/api/drizzle"), { recursive: true });
+    mkdirSync(path.join(directory, "scripts"));
+    for (const name of [
+      "online-migration-registry.ts",
+      "online-migration-entry.ts",
+    ]) {
+      copyFileSync(
+        path.join(root, "apps/api/src/db", name),
+        path.join(db, name),
+      );
+    }
+    copyFileSync(
+      path.join(root, "scripts/generate-online-migration-entries.ts"),
+      path.join(directory, "scripts/generate-online-migration-entries.ts"),
+    );
+    writeFileSync(
+      path.join(directory, "scripts/online-migration-legacy-revisions.json"),
+      JSON.stringify({ ids: baseIds }),
+    );
+    symlinkSync(
+      path.join(root, "node_modules"),
+      path.join(directory, "node_modules"),
+    );
+    writeFileSync(path.join(directory, ".gitignore"), "node_modules\n");
+    const git = (args: string[]) =>
+      run({
+        cwd: directory,
+        command: "git",
+        args: ["-c", "core.attributesFile=/dev/null", ...args],
+      });
+    const generateResult = () =>
+      spawnSync(
+        process.execPath,
+        ["scripts/generate-online-migration-entries.ts"],
+        { cwd: directory, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 },
+      );
+    const generate = () =>
+      run({
+        cwd: directory,
+        command: process.execPath,
+        args: ["scripts/generate-online-migration-entries.ts"],
+      });
+    const check = () =>
+      run({
+        cwd: directory,
+        command: process.execPath,
+        args: ["scripts/generate-online-migration-entries.ts", "--check"],
+      });
+    const write = (
+      id: string,
+      order: FixtureOrder,
+      { migration = true }: { migration?: boolean } = {},
+    ) => {
+      if ("introducedBy" in order && migration) {
+        const folder = path.join(
+          directory,
+          "apps/api/drizzle",
+          order.introducedBy,
+        );
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(path.join(folder, "migration.sql"), "SELECT 1;\n");
+      }
+      writeFileSync(
+        path.join(db, "online-migration-entries", `${id}.ts`),
+        `export default ${JSON.stringify(fixtureEntry(id, order), null, 2)};\n`,
+      );
+    };
+    const add = (id: string, order: FixtureOrder) => {
+      write(id, order);
+      generate();
+      check();
+    };
+    const commit = () => {
+      git(["add", "."]);
+      git([
+        "-c",
+        "user.name=Registry Test",
+        "-c",
+        "user.email=registry@example.test",
+        "commit",
+        "-m",
+        "entry",
+      ]);
+    };
+    git(["init", "-b", "base"]);
+    for (const [index, id] of baseIds.entries()) {
+      add(id, { revision: (index + 1) * 10 });
+    }
+    commit();
+    return { git, generate, generateResult, check, write, add, commit };
+  };
+
+  test("the generator admits only stamped new entries naming a real migration", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "online-entry-order-"));
+    try {
+      const { write, generateResult, add } = createFixtureRepository(directory);
+      const refused = (id: string, order: FixtureOrder, message: string) => {
+        write(id, order, { migration: false });
+        const result = generateResult();
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${id}: ${message}`);
+        rmSync(
+          path.join(
+            directory,
+            "apps/api/src/db/online-migration-entries",
+            `${id}.ts`,
+          ),
+        );
+      };
+      refused("n", { revision: 1000 }, "new entries take no revision");
+      refused(
+        "n",
+        stamped("20261207000000"),
+        "introducedBy names 20261207000000_fixture, which is not a migration",
+      );
+      add("n", stamped("20261207000000"));
+      // A legacy entry cannot trade its frozen revision for a stamp.
+      refused(
+        "d",
+        stamped("20261207000001"),
+        "a legacy entry keeps its frozen integer revision",
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   test.each([
     { placement: "separated", left: "a", right: "z", mergeStatus: 0 },
     { placement: "adjacent", left: "y", right: "z", mergeStatus: 1 },
@@ -147,78 +350,13 @@ describe("online migration entry contract", () => {
     ({ left, right, mergeStatus }) => {
       const directory = mkdtempSync(path.join(tmpdir(), "online-entry-merge-"));
       try {
-        const db = path.join(directory, "apps/api/src/db");
-        mkdirSync(path.join(db, "online-migration-entries"), {
-          recursive: true,
-        });
-        mkdirSync(path.join(directory, "scripts"));
-        for (const name of [
-          "online-migration-registry.ts",
-          "online-migration-entry.ts",
-        ]) {
-          copyFileSync(
-            path.join(root, "apps/api/src/db", name),
-            path.join(db, name),
-          );
-        }
-        copyFileSync(
-          path.join(root, "scripts/generate-online-migration-entries.ts"),
-          path.join(directory, "scripts/generate-online-migration-entries.ts"),
-        );
-        symlinkSync(
-          path.join(root, "node_modules"),
-          path.join(directory, "node_modules"),
-        );
-        writeFileSync(path.join(directory, ".gitignore"), "node_modules\n");
-        const git = (args: string[]) =>
-          run({
-            cwd: directory,
-            command: "git",
-            args: ["-c", "core.attributesFile=/dev/null", ...args],
-          });
-        const generate = () =>
-          run({
-            cwd: directory,
-            command: process.execPath,
-            args: ["scripts/generate-online-migration-entries.ts"],
-          });
-        const check = () =>
-          run({
-            cwd: directory,
-            command: process.execPath,
-            args: ["scripts/generate-online-migration-entries.ts", "--check"],
-          });
-        const add = (id: string, revision: number) => {
-          writeFileSync(
-            path.join(db, "online-migration-entries", `${id}.ts`),
-            `export default ${JSON.stringify(fixtureEntry(id, revision))};\n`,
-          );
-          generate();
-          check();
-        };
-        const commit = () => {
-          git(["add", "."]);
-          git([
-            "-c",
-            "user.name=Registry Test",
-            "-c",
-            "user.email=registry@example.test",
-            "commit",
-            "-m",
-            "entry",
-          ]);
-        };
-        git(["init", "-b", "base"]);
-        const baseIds = ["d", "h", "l", "p", "t", "x"];
-        for (const [index, id] of baseIds.entries()) {
-          add(id, (index + 1) * 10);
-        }
-        commit();
+        const { git, generate, check, add, commit } =
+          createFixtureRepository(directory);
         git(["checkout", "-b", "left"]);
-        add(left, 80);
+        add(left, stamped("20261202000000"));
         commit();
         git(["checkout", "-b", "right", "base"]);
-        add(right, 70);
+        add(right, stamped("20261201000000"));
         commit();
         const merge = spawnSync(
           "git",

@@ -1637,7 +1637,9 @@ const GENERATOR_DECLARATIONS = [
     outputs: ["apps/api/src/db/online-migration-entries.gen.ts"],
     inputs: [
       "scripts/generate-online-migration-entries.ts",
+      "scripts/online-migration-legacy-revisions.json",
       "apps/api/src/db/online-migration-entries/*.ts",
+      "apps/api/drizzle/*/migration.sql",
     ],
     write: ["bun", "scripts/generate-online-migration-entries.ts"],
     check: ["bun", "scripts/generate-online-migration-entries.ts", "--check"],
