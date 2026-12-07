@@ -136,6 +136,14 @@ describe("API and CLI release contract", () => {
     expect(cliPackage.scripts["codegen:registry"]).toContain(
       "bun run src/codegen-version.ts",
     );
+    // The shards are ignored by Git: the export stamps the inputs it read,
+    // and registry codegen refuses shards whose stamp no longer matches.
+    expect(cliPackage.scripts["generate:capabilities"]).toEndWith(
+      "export-capability-catalog.ts --catalog-only && bun scripts/capability-catalog-freshness.ts --stamp",
+    );
+    expect(cliPackage.scripts["codegen:registry"]).toStartWith(
+      "bun ../../scripts/capability-catalog-freshness.ts && ",
+    );
 
     // The baked version is written by `changeset version`, so a release that
     // did not carry it would ship a CLI reporting the previous version.

@@ -1000,6 +1000,9 @@
         "$TURBO_ROOT$/apps/api/src/**",
         "$TURBO_ROOT$/apps/api/scripts/export-capability-catalog.ts",
         "$TURBO_ROOT$/apps/api/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/capability-catalog-freshness.ts",
+        "$TURBO_ROOT$/scripts/generated-files.ts",
+        "$TURBO_ROOT$/bunfig.toml",
         "$TURBO_ROOT$/packages/**",
         "!$TURBO_ROOT$/packages/**/node_modules/**",
         "!$TURBO_ROOT$/packages/**/.cache/**",
@@ -1010,7 +1013,8 @@
         "!src/generated/route-map.ts",
         "!src/generated/tool-annotations.ts"
       ],
-      "outputs": ["capabilities/**"]
+      // The stamp binds the shards to the inputs they were exported from.
+      "outputs": ["capabilities/**", ".cache/capability-catalog-input-hash"]
     },
     "@stll/cli#build": {
       "dependsOn": ["^build", "codegen:runtime"]

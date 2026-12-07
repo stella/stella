@@ -1740,7 +1740,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "capability-catalog",
     outputKind: "derived",
-    outputs: ["packages/cli/capabilities/**"],
+    outputs: [
+      "packages/cli/capabilities/**",
+      "packages/cli/.cache/capability-catalog-input-hash",
+    ],
     inputs: [
       "apps/api/src/**",
       "apps/api/src/handlers/**",
@@ -1751,6 +1754,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/src/**",
       "packages/**",
       "bunfig.toml",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
     write: ["bun", "--cwd=packages/cli", "run", "generate:capabilities"],
@@ -1881,6 +1885,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/codegen.ts",
       "packages/cli/package.json",
       "packages/cli/capabilities/**",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [
       "apps/api/src/lib/write-contract/write-contract.ts",
