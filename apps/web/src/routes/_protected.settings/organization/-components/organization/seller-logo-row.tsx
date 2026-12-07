@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
@@ -13,6 +14,7 @@ import {
   sendSellerLogoCommand,
 } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { OrganizationProfileLogoRow } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
@@ -45,12 +47,18 @@ export const SellerLogoRow = ({
   logoFormat,
 }: SellerLogoRowProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const mutation = useSettingsMutation({
-    exceptionScope: (command) => ({
+    exceptionScope: (command: SellerLogoCommand) => ({
       type: "handler",
       handlerId: `settings.seller-profile.logo.${command.type}`,
     }),
-    mutationFn: sendSellerLogoCommand,
+    mutationFn: resourceMutation({
+      mutation: "changeSellerLogo",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: sendSellerLogoCommand,
+    }),
     invalidate: sellerProfilesKeys.all(organizationId),
     onSuccess: (_data, command) => {
       stellaToast.add({

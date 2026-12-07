@@ -1,7 +1,10 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { DOCUMENT_UPLOAD_PUT_TIMEOUT_MS } from "@stll/api-contract";
+import {
+  DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 import type { SellerLogoUploadMimeType } from "@stll/api-contract/seller-logo";
 import { fetchWithTimeout } from "@stll/fetch";
 import { sha256Hex } from "@stll/sha256/browser";
@@ -13,6 +16,7 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { sellerProfilesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 export const sellerProfilesKeys = {
   all: sellerProfilesQueryRoot,
@@ -30,13 +34,19 @@ const listSellerProfiles = async (
   );
 
 export const sellerProfilesOptions = (organizationId: string) =>
-  infiniteQueryOptions({
-    queryKey: sellerProfilesKeys.all(organizationId),
-    initialPageParam: stringCursorSeed(),
-    queryFn: async ({ pageParam, signal }) =>
-      listSellerProfiles(pageParam, signal),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: sellerProfilesKeys.all(organizationId),
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) =>
+        listSellerProfiles(pageParam, signal),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.SELLER_PROFILE],
+      scope: { type: "organization", organizationId },
+    },
+  );
 
 export const sellerProfileOptions = ({
   organizationId,
@@ -45,15 +55,21 @@ export const sellerProfileOptions = ({
   organizationId: string;
   id: string;
 }) =>
-  queryOptions({
-    queryKey: [...sellerProfilesKeys.all(organizationId), "profile", id],
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["seller-profiles"]({
-          sellerProfileId: toSafeId<"sellerProfile">(id),
-        }).get({ fetch: { signal } }),
-      ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [...sellerProfilesKeys.all(organizationId), "profile", id],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["seller-profiles"]({
+            sellerProfileId: toSafeId<"sellerProfile">(id),
+          }).get({ fetch: { signal } }),
+        ),
+    }),
+    {
+      resources: [RESOURCE_TYPE.SELLER_PROFILE],
+      scope: { type: "organization", organizationId },
+    },
+  );
 
 export type SellerProfile = Awaited<
   ReturnType<typeof listSellerProfiles>
