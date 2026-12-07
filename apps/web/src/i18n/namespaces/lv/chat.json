@@ -489,7 +489,8 @@
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
-        "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number})."
+        "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
+        "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "permissionAboveLimit": "Jūsu organizācija to neatļauj",
       "permissionAskDescription": "Tērzēšanas mapes failus rediģē pats; par visu citu jautā.",

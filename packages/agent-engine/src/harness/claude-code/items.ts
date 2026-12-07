@@ -94,17 +94,22 @@ export const claudeMessageHandling = (
 /** What stella does with each pinned `system` subtype. */
 export const claudeSystemHandling = (
   subtype: ClaudeSystemSubtype,
-): "retrying" | "rerouted" | "informational" | "ignore" => {
+): "retrying" | "rerouted" | "informational" | "init" | "ignore" => {
   switch (subtype) {
     case "api_retry":
       return "retrying";
     case "model_refusal_fallback":
       // The turn now runs on the fallback model, which it reports.
       return "rerouted";
-    // Each subtype below is dropped on purpose.
     case "init":
-      // The session id is chosen before the CLI starts, so `session.started`
-      // does not wait for this.
+      // Read for the plugins that did not load: the member's skills travel
+      // as one. The session id is chosen before the CLI starts, so
+      // `session.started` does not wait for this.
+      return "init";
+    // Each subtype below is dropped on purpose.
+    case "session_writes_lost":
+      // About the session, not the turn: the process records it (see
+      // `background.ts`), so a later turn starts from the chat's messages.
       return "ignore";
     case "permission_denied":
       // An automatic denial; the tool's failed result reports it.

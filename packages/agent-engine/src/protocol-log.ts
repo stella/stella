@@ -334,6 +334,18 @@ const CLAUDE_SYSTEM_FIELDS: Readonly<Record<ClaudeSystemSubtype, Fields>> = {
     agents: SIZE,
     skills: SIZE,
     plugins: SIZE,
+    plugin_errors: list({
+      plugin: OPAQUE,
+      type: vocabulary([
+        "path-not-found",
+        "generic-error",
+        "manifest-validation-error",
+        "dependency-unsatisfied",
+        "hook-load-failed",
+      ]),
+      message: SIZE,
+      path: SIZE,
+    }),
   },
   api_retry: {
     attempt: NUMBER,
@@ -388,6 +400,7 @@ const CLAUDE_SYSTEM_FIELDS: Readonly<Record<ClaudeSystemSubtype, Fields>> = {
   permission_denied: { tool_name: CLAUDE_TOOLS, tool_use_id: IDENTIFIER },
   mirror_error: {},
   informational: {},
+  session_writes_lost: {},
 };
 
 /** Control requests in both directions, by subtype. */

@@ -186,7 +186,8 @@
         "configWarning": "L’agent de code de votre ordinateur a signalé un problème dans ses propres réglages et a poursuivi. Si quelque chose vous semble anormal, vérifiez ses réglages sur cet ordinateur.",
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
-        "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number})."
+        "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
+        "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "output": {
         "arriving": "Toujours en cours de réception depuis l’ordinateur qui a exécuté cette étape",
