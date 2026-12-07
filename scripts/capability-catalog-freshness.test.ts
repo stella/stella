@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -110,6 +110,18 @@ test("a stamp restored without its shards is stale", async () => {
       recursive: true,
     });
     expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+});
+
+test("a tree without a Git index records no stamp and reports that it cannot compare", async () => {
+  await withRepository(async ({ options }) => {
+    await rm(path.join(options.root, STAMP));
+    await rm(path.join(options.root, ".git"), { recursive: true });
+    expect(writeCatalogInputStamp(options)).toEqual({ status: "unversioned" });
+    expect(existsSync(path.join(options.root, STAMP))).toBe(false);
+    expect(capabilityCatalogFreshness(options)).toEqual({
+      status: "unversioned",
+    });
   });
 });
 

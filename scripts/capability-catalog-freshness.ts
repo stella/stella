@@ -12,7 +12,9 @@
 // generator's outputs, which later generators rewrite without changing what
 // the export reads; the bytes hashed are the working tree's, so an edit, a
 // merge or a deleted handler all change the hash, and so does a shard edited,
-// removed or restored without the export.
+// removed or restored without the export. A source archive or image stage
+// has no Git index to inventory the inputs from: there the stamp records
+// nothing and the check reports that it cannot compare.
 
 import { panic } from "better-result";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -72,7 +74,12 @@ export const catalogInputHash = ({
 export const CI_MARKDOWN_READER_INPUTS = ["packages/cli/capabilities/**"];
 
 export type CatalogFreshness =
-  { status: "fresh" } | { status: "unstamped" } | { status: "stale" };
+  | { status: "fresh" }
+  | { status: "unstamped" }
+  | { status: "stale" }
+  | { status: "unversioned" };
+
+const hasGitIndex = (root: string) => existsSync(path.join(root, ".git"));
 
 type CatalogFreshnessOptions = CatalogInputHashOptions & {
   stamp: string;
@@ -104,6 +111,9 @@ export const capabilityCatalogFreshness = ({
   stamp,
   ...options
 }: CatalogFreshnessOptions): CatalogFreshness => {
+  if (!hasGitIndex(options.root)) {
+    return { status: "unversioned" };
+  }
   const stampPath = path.join(options.root, stamp);
   if (!existsSync(stampPath)) {
     return { status: "unstamped" };
@@ -114,13 +124,22 @@ export const capabilityCatalogFreshness = ({
     : { status: "stale" };
 };
 
+type CatalogStampOutcome = { status: "stamped" } | { status: "unversioned" };
+
 export const writeCatalogInputStamp = (
   options: CatalogFreshnessOptions,
-): void => {
+): CatalogStampOutcome => {
+  if (!hasGitIndex(options.root)) {
+    return { status: "unversioned" };
+  }
   const stampPath = path.join(options.root, options.stamp);
   mkdirSync(path.dirname(stampPath), { recursive: true });
   writeFileSync(stampPath, `${catalogStamp(options)}\n`);
+  return { status: "stamped" };
 };
+
+const UNVERSIONED_NOTE =
+  "capability-catalog-freshness: no Git index in this tree (source archive or image stage); the shards are not compared with their inputs.\n";
 
 const repositoryCatalogOptions = (root: string): CatalogFreshnessOptions => {
   const catalog =
@@ -148,12 +167,29 @@ if (import.meta.main) {
     path.resolve(import.meta.dirname, ".."),
   );
   if (process.argv.includes("--stamp")) {
-    writeCatalogInputStamp(options);
+    const outcome = writeCatalogInputStamp(options);
+    switch (outcome.status) {
+      case "stamped": {
+        break;
+      }
+      case "unversioned": {
+        process.stderr.write(UNVERSIONED_NOTE);
+        break;
+      }
+      default: {
+        outcome satisfies never;
+        panic("Unknown capability catalog stamp outcome");
+      }
+    }
     process.exit(0);
   }
   const freshness = capabilityCatalogFreshness(options);
   switch (freshness.status) {
     case "fresh": {
+      break;
+    }
+    case "unversioned": {
+      process.stderr.write(UNVERSIONED_NOTE);
       break;
     }
     case "unstamped":
