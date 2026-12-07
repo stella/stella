@@ -143,26 +143,35 @@ const renderRegion = (
  * canvas), only the ink inside them, drawn again at full resolution. Null
  * when it draws no visible pixel.
  */
+// Each render measures the ink at a finer scale than the one before; three
+// settle its edges to within a pixel of the stored box.
+const TRIM_RENDERS = 3;
+
 const drawTrimmed = (
   svg: Uint8Array | string,
   font: RendererFont | undefined,
   drawn: Region,
 ): RasterizedLogo | null => {
-  const first = renderRegion(svg, font, drawn);
-  const ink = inkRegion({ pixels: first.pixels, width: first.widthPx });
-  if (ink === null) {
-    return null;
+  let region = drawn;
+  let rendered = renderRegion(svg, font, region);
+  for (let round = 1; round < TRIM_RENDERS; round += 1) {
+    const ink = inkRegion({ pixels: rendered.pixels, width: rendered.widthPx });
+    if (ink === null) {
+      return null;
+    }
+    if (ink.width === rendered.widthPx && ink.height === rendered.heightPx) {
+      break;
+    }
+    const scale = zoomToFill(region);
+    region = {
+      x: region.x + ink.x / scale,
+      y: region.y + ink.y / scale,
+      width: ink.width / scale,
+      height: ink.height / scale,
+    };
+    rendered = renderRegion(svg, font, region);
   }
-  if (ink.width === first.widthPx && ink.height === first.heightPx) {
-    return { png: first.png, widthPx: first.widthPx, heightPx: first.heightPx };
-  }
-  const scale = zoomToFill(drawn);
-  const { png, widthPx, heightPx } = renderRegion(svg, font, {
-    x: drawn.x + ink.x / scale,
-    y: drawn.y + ink.y / scale,
-    width: ink.width / scale,
-    height: ink.height / scale,
-  });
+  const { png, widthPx, heightPx } = rendered;
   return { png, widthPx, heightPx };
 };
 
@@ -266,14 +275,14 @@ export const rasterizeRasterLogo = async ({
   Result<RasterizedLogo, SellerLogoInvalidError>
 > => {
   await initialize();
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${widthPx}" height="${heightPx}"><image width="${widthPx}" height="${heightPx}" preserveAspectRatio="none" href="data:${mimeType};base64,${base64(bytes)}"/></svg>`;
+  // Laid out at its fitted size, at least a pixel on each side, so a raster
+  // a pixel high still draws; a trim zooms back into the source's pixels.
+  const zoom = zoomToFill({ x: 0, y: 0, width: widthPx, height: heightPx });
+  const width = Math.max(1, Math.round(widthPx * zoom));
+  const height = Math.max(1, Math.round(heightPx * zoom));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" preserveAspectRatio="none" href="data:${mimeType};base64,${base64(bytes)}"/></svg>`;
   const drawn = Result.try(() =>
-    drawTrimmed(svg, undefined, {
-      x: 0,
-      y: 0,
-      width: widthPx,
-      height: heightPx,
-    }),
+    drawTrimmed(svg, undefined, { x: 0, y: 0, width, height }),
   );
   if (drawn.isErr() || drawn.value === null) {
     return Result.err(
