@@ -571,6 +571,30 @@ test("reports a covered function handed to a binding the rule cannot follow", as
   ).toEqual([2]);
 });
 
+test("reports a destructured binding the rule cannot follow", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'import * as nodeCrypto from "node:crypto";',
+        "let { createHash } = nodeCrypto;",
+        'createHash("sha1"); createHash = other;',
+        "let { createHash: renamed = fallback } = nodeCrypto;",
+        "renamed = other;",
+        "const { webcrypto: { subtle } } = nodeCrypto;",
+        'subtle.digest("SHA-1", bytes);',
+        "const { createHash: own, ...rest } = nodeCrypto;",
+        "const [first] = nodeCrypto;",
+        "let { randomUUID } = nodeCrypto; randomUUID = other;",
+        "export const { createSign } = nodeCrypto;",
+        'const { createHash: kept } = nodeCrypto; kept("sha384");',
+        "const { call } = nodeCrypto.createHash;",
+        "const { webcrypto: { randomUUID: uuid } } = nodeCrypto;",
+      ),
+    ),
+  ).toEqual([2, 4, 6, 8, 9, 11, 13]);
+});
+
 test("resolves a computed namespace key to its canonical path", async () => {
   expect(
     await lintSingleRule(

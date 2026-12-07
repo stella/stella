@@ -93,6 +93,7 @@ import {
   isIdentifier,
   isIdentifierReference,
   isSingleAssignment,
+  isStringLiteral,
   isTestFile,
   memberPropertyName,
   NAMESPACE_IMPORT,
@@ -2180,13 +2181,103 @@ const checkCall = (
 
 // Whether the rule follows a declarator's binding to its calls: a name
 // declared once and never reassigned, or a destructuring pattern.
-const isFollowedDeclarator = (context: ScopeContext, declarator: AstNode) => {
-  const id = declarator.id;
+const isFollowedBinding = (context: ScopeContext, id: unknown) => {
   if (!isIdentifierReference(id)) {
-    return isAstNode(id) && id.type === "ObjectPattern";
+    return false;
   }
   const variable = resolveVariable(context, id);
   return variable?.defs.length === 1 && isSingleAssignment(variable);
+};
+
+const isFollowedDeclarator = (context: ScopeContext, declarator: AstNode) =>
+  isFollowedBinding(context, declarator.id);
+
+// The declarator that destructures a value, when the value is its initializer.
+const destructuringDeclarator = (node: AstNode): AstNode | null => {
+  let child: AstNode = node;
+  let parent: unknown = node.parent;
+  while (isAstNode(parent) && TRANSPARENT_WRAPPERS.has(parent.type)) {
+    child = parent;
+    parent = parent.parent;
+  }
+  return isAstNode(parent) &&
+    parent.type === "VariableDeclarator" &&
+    parent.init === child &&
+    isAstNode(parent.id) &&
+    (parent.id.type === "ObjectPattern" || parent.id.type === "ArrayPattern")
+    ? parent
+    : null;
+};
+
+// Whether a path reaches something the rule covers.
+const reachesCovered = (path: string) =>
+  isCoveredApi(path) || NAMESPACE_PATHS.has(path);
+
+// `const { createHash } = nodeCrypto`: the rule follows a top-level property
+// bound once to a name in this module. A binding that is reassigned,
+// exported, nested, a rest element or an array element hands what it holds
+// somewhere the rule cannot follow, and is reported when that can be covered.
+// A nested pattern is checked member by member, so `{ webcrypto: { randomUUID
+// } }` stays clean.
+const checkDestructuring = (
+  checker: Checker,
+  pattern: unknown,
+  base: string,
+  followed: boolean,
+) => {
+  const { context, record } = checker;
+  if (!isAstNode(pattern)) {
+    return;
+  }
+  // A covered function's own members (`call`, `bind`) reach it too.
+  if (
+    isCoveredApi(base) ||
+    pattern.type !== "ObjectPattern" ||
+    !Array.isArray(pattern.properties)
+  ) {
+    if (reachesCovered(base)) {
+      record({ type: "indirect-use", node: pattern, api: apiLabel(base) });
+    }
+    return;
+  }
+  for (const property of pattern.properties) {
+    if (!isAstNode(property)) {
+      continue;
+    }
+    if (property.type !== "Property") {
+      // `...rest` holds every member the base has.
+      if (NAMESPACE_PATHS.has(base)) {
+        record({ type: "indirect-use", node: property, api: apiLabel(base) });
+      }
+      continue;
+    }
+    const key =
+      property.computed === true && !isStringLiteral(property.key)
+        ? null
+        : getPropertyName(property.key);
+    const path = key === null ? null : joinPath(base, key);
+    if (path === null ? !NAMESPACE_PATHS.has(base) : !reachesCovered(path)) {
+      continue;
+    }
+    const value = isAstNode(property.value) ? property.value : null;
+    const binding =
+      value?.type === "AssignmentPattern" ? value.left : (value ?? null);
+    if (
+      path !== null &&
+      isAstNode(binding) &&
+      (binding.type === "ObjectPattern" || binding.type === "ArrayPattern")
+    ) {
+      checkDestructuring(checker, binding, path, false);
+      continue;
+    }
+    if (path === null || !followed || !isFollowedBinding(context, binding)) {
+      record({
+        type: "indirect-use",
+        node: property,
+        api: path === null ? `${apiLabel(base)}[…]` : apiLabel(path),
+      });
+    }
+  }
 };
 
 const isExportedDeclarator = (declarator: AstNode) => {
@@ -2255,6 +2346,19 @@ const escapes = (context: ScopeContext, node: AstNode): boolean => {
 };
 
 const checkReference = (checker: Checker, node: AstNode) => {
+  const declarator = destructuringDeclarator(node);
+  if (declarator !== null) {
+    const base = cryptoPath(checker.context, node);
+    if (base !== null) {
+      checkDestructuring(
+        checker,
+        declarator.id,
+        base,
+        !isExportedDeclarator(declarator),
+      );
+    }
+    return;
+  }
   if (!escapes(checker.context, node)) {
     return;
   }
