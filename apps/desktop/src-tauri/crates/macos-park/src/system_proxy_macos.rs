@@ -6,7 +6,7 @@ use std::{
   cell::Cell,
   ffi::c_void,
   ptr::NonNull,
-  sync::{Mutex, PoisonError},
+  sync::{Mutex, PoisonError, TryLockError},
   time::{Duration, Instant},
 };
 
@@ -20,6 +20,8 @@ use crate::system_proxy::HttpProxy;
 /// The longest an auto-config script may take to download and run before the
 /// URL connects directly.
 const AUTO_CONFIG_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often a lookup checks whether the script ahead of it has finished.
+const AUTO_CONFIG_LOCK_POLL: Duration = Duration::from_millis(10);
 /// A run loop mode of our own, so running it handles only the script run.
 const AUTO_CONFIG_RUN_LOOP_MODE: &str = "app.stll.desktop.proxy-auto-config";
 
@@ -235,11 +237,23 @@ unsafe extern "C" fn script_finished(
 
 /// Downloads and runs the auto-config script at `script_url` for `target`, on
 /// this thread's run loop in a mode of its own, for at most
-/// `AUTO_CONFIG_TIMEOUT`.
+/// `AUTO_CONFIG_TIMEOUT` including the wait for a script another lookup runs.
 fn run_script_url(script_url: &CFURL, target: &CFURL) -> Option<CFRetained<CFArray>> {
-  let running = AUTO_CONFIG_RUNS
-    .lock()
-    .unwrap_or_else(PoisonError::into_inner);
+  let deadline = Instant::now() + AUTO_CONFIG_TIMEOUT;
+  // One script runs at a time; waiting for the one ahead spends this
+  // lookup's own budget, so queued lookups never stack their timeouts.
+  let running = loop {
+    match AUTO_CONFIG_RUNS.try_lock() {
+      Ok(running) => break running,
+      Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+      Err(TryLockError::WouldBlock) => {
+        if Instant::now() >= deadline {
+          return None;
+        }
+        std::thread::sleep(AUTO_CONFIG_LOCK_POLL);
+      }
+    }
+  };
   let run = ScriptRun {
     outcome: Cell::new(None),
   };
@@ -266,7 +280,6 @@ fn run_script_url(script_url: &CFURL, target: &CFURL) -> Option<CFRetained<CFArr
   let run_loop = CFRunLoop::current()?;
   let mode = CFString::from_static_str(AUTO_CONFIG_RUN_LOOP_MODE);
   run_loop.add_source(Some(&*source), Some(&*mode));
-  let deadline = Instant::now() + AUTO_CONFIG_TIMEOUT;
   let outcome = loop {
     if let Some(outcome) = run.outcome.take() {
       break outcome;

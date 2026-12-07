@@ -34,8 +34,10 @@ use crate::system_proxy::{HttpProxy, TargetScheme, bypassed, proxy_from_list};
 /// receive) gives up after this long.
 const AUTO_CONFIG_STEP_TIMEOUT_MS: i32 = 5_000;
 /// After auto-detection finds no script on the network, later lookups skip it
-/// for this long instead of waiting for it again for every new host.
-const AUTO_DETECT_RETRY: Duration = Duration::from_secs(300);
+/// for this long instead of waiting for it again for every new host. Kept no
+/// longer than the lifetime callers give a route, so a network that starts
+/// offering a script is found within two route lifetimes.
+const AUTO_DETECT_RETRY: Duration = Duration::from_secs(60);
 
 static AUTO_DETECT_FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 

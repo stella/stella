@@ -49,33 +49,21 @@ impl TargetScheme {
 }
 
 /// The proxy the system routes `url` through, or `None` to connect directly.
-/// Loopback destinations always connect directly. Resolution can block for as
-/// long as fetching and running an auto-config script takes, bounded by a
-/// timeout; callers cache the answer per host.
+/// Resolution can block for as long as fetching and running an auto-config
+/// script takes, bounded by a timeout; callers cache the answer per host and
+/// reach this machine directly without asking.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn system_proxy_for(url: &url::Url) -> Option<HttpProxy> {
-  let host = url.host_str()?;
-  if TargetScheme::of(url.scheme()).is_none() || is_loopback(host) {
-    return None;
-  }
+  TargetScheme::of(url.scheme())?;
   #[cfg(target_os = "macos")]
   {
+    url.host_str()?;
     crate::system_proxy_macos::proxy_for(url)
   }
   #[cfg(target_os = "windows")]
   {
-    crate::windows_system_proxy::proxy_for(url, host)
+    crate::windows_system_proxy::proxy_for(url, url.host_str()?)
   }
-}
-
-fn is_loopback(host: &str) -> bool {
-  let host = host.trim_start_matches('[').trim_end_matches(']');
-  let lower = host.to_ascii_lowercase();
-  lower == "localhost"
-    || lower.ends_with(".localhost")
-    || host
-      .parse::<std::net::IpAddr>()
-      .is_ok_and(|address| address.is_loopback())
 }
 
 /// The proxy a WinHTTP proxy list names for `scheme`. The list holds entries
@@ -274,22 +262,6 @@ mod tests {
     }
     for host in ["api.stll.app", "corp.test.example", "110.1.2.3", "[::2]"] {
       assert!(!bypassed(bypass, host), "{host}");
-    }
-  }
-
-  #[test]
-  fn loopback_destinations_are_recognised() {
-    for host in [
-      "localhost",
-      "app.localhost",
-      "127.0.0.1",
-      "127.8.9.1",
-      "[::1]",
-    ] {
-      assert!(is_loopback(host), "{host}");
-    }
-    for host in ["localhost.test", "10.0.0.1", "[::2]", "api.stll.app"] {
-      assert!(!is_loopback(host), "{host}");
     }
   }
 

@@ -22,8 +22,9 @@ const LOCAL_CLIENT_IDENTITY: &str = concat!("desktop/", env!("CARGO_PKG_VERSION"
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the proxy the system chose for a destination is reused. Choosing
 /// can mean fetching and running an auto-config script; a network change,
-/// such as a VPN connecting, reaches new connections within this long.
-const PROXY_ROUTE_TTL: Duration = Duration::from_secs(120);
+/// such as a VPN connecting, reaches new connections within this long, or
+/// twice this long where Windows auto-detection found nothing just before.
+const PROXY_ROUTE_TTL: Duration = Duration::from_secs(60);
 /// The variables reqwest reads a proxy from. When one is set, the
 /// environment is the whole proxy configuration, as before system routing.
 const PROXY_ENVIRONMENT: [&str; 6] = [
@@ -188,12 +189,16 @@ type ProxyResolver = Box<dyn Fn(&reqwest::Url) -> Option<reqwest::Url> + Send + 
 
 /// The proxy each destination (scheme, host and port) is reached through,
 /// as `resolve` chooses it, kept for `ttl`. reqwest asks for every new
-/// connection; only the first ask per destination in a `ttl` resolves.
+/// connection; only the first ask per destination in a `ttl` resolves, and
+/// asks that arrive while it resolves wait for its answer.
 struct ProxyRoutes {
   resolve: ProxyResolver,
   ttl: Duration,
-  routes: Mutex<HashMap<String, (Instant, Option<reqwest::Url>)>>,
+  routes: Mutex<HashMap<String, Arc<RouteSlot>>>,
 }
+
+/// One destination's route, locked while it is being chosen.
+type RouteSlot = Mutex<Option<(Instant, Option<reqwest::Url>)>>;
 
 impl ProxyRoutes {
   fn new(resolve: ProxyResolver, ttl: Duration) -> Self {
@@ -215,21 +220,34 @@ impl ProxyRoutes {
       return None;
     }
     let key = destination.as_str();
-    let cached = self
-      .routes
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .get(key)
-      .filter(|(resolved_at, _)| resolved_at.elapsed() < self.ttl)
-      .map(|(_, proxy)| proxy.clone());
-    if let Some(proxy) = cached {
-      return proxy;
+    let slot = {
+      let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+      if let Some(slot) = routes.get(key) {
+        Arc::clone(slot)
+      } else {
+        // Routes nobody is choosing that have expired go; a slot another
+        // ask holds stays until that ask is done with it.
+        routes.retain(|_, slot| {
+          Arc::strong_count(slot) > 1
+            || slot
+              .try_lock()
+              .ok()
+              .and_then(|route| route.as_ref().map(|(resolved_at, _)| *resolved_at))
+              .is_some_and(|resolved_at| resolved_at.elapsed() < self.ttl)
+        });
+        let slot = Arc::new(RouteSlot::new(None));
+        routes.insert(key.to_owned(), Arc::clone(&slot));
+        slot
+      }
+    };
+    let mut route = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((resolved_at, proxy)) = route.as_ref()
+      && resolved_at.elapsed() < self.ttl
+    {
+      return proxy.clone();
     }
     let proxy = blocking_on_runtime(|| (self.resolve)(destination));
-    let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-    routes.retain(|_, (resolved_at, _)| resolved_at.elapsed() < self.ttl);
-    routes.insert(key.to_owned(), (Instant::now(), proxy.clone()));
-    drop(routes);
+    *route = Some((Instant::now(), proxy.clone()));
     proxy
   }
 }
@@ -457,6 +475,34 @@ mod tests {
     let remote = reqwest::Url::parse("https://localhost.example.com/").unwrap();
     assert!(routes.proxy_for(&remote).is_some());
     assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn asks_for_a_destination_being_chosen_wait_for_that_answer() {
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let routes = Arc::new(ProxyRoutes::new(
+      counting_resolver(&lookups, |_| {
+        std::thread::sleep(Duration::from_millis(50));
+        None
+      }),
+      Duration::from_secs(60),
+    ));
+    let destination = reqwest::Url::parse("https://api.stll.app").unwrap();
+    let asks: Vec<_> = (0..8)
+      .map(|_| {
+        let routes = Arc::clone(&routes);
+        let destination = destination.clone();
+        std::thread::spawn(move || routes.proxy_for(&destination))
+      })
+      .collect();
+    for ask in asks {
+      assert_eq!(ask.join().unwrap(), None);
+    }
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // Another destination is chosen on its own.
+    let other = reqwest::Url::parse("https://other.stll.app").unwrap();
+    assert_eq!(routes.proxy_for(&other), None);
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
   }
 
   #[test]
