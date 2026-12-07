@@ -138,7 +138,7 @@ const uploadSellerLogo = async ({
   const body = {
     mimeType,
     size: file.size,
-    sha256Hex: await sha256Hex(await file.arrayBuffer()),
+    sha256Hex: await sha256Hex(file),
   };
   const upload = await invokeCapability(
     "seller-profiles.logo.uploads.create",
