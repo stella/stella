@@ -98,6 +98,22 @@ const releaseEditSession = async ({
   return Result.flatten(result);
 };
 
+/**
+ * Releases a lock nobody holds any more (the editor went away, or the file
+ * never downloaded). Nobody waits on the answer, so a failure is reported here.
+ */
+const releaseAbandonedEditSession = async (
+  context: EditSessionReleaseContext,
+): Promise<void> => {
+  const released = await releaseEditSession(context);
+  if (Result.isError(released)) {
+    getAnalytics().captureError(released.error, {
+      fingerprintKey: "releaseEditSession:failure",
+      scope: { type: "handler", handlerId: "releaseEditSession:failure" },
+    });
+  }
+};
+
 export const useEditSession = ({
   workspaceId,
   entityId,
@@ -159,7 +175,7 @@ export const useEditSession = ({
     sessionRef.current = { fileName, sessionId, sessionToken };
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       return false;
     }
 
@@ -174,7 +190,7 @@ export const useEditSession = ({
     });
     if (!fileResponse?.ok) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       if (!isMounted()) {
         return false;
       }
@@ -188,14 +204,14 @@ export const useEditSession = ({
 
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       return false;
     }
 
     const downloadedBuffer = await fileResponse.arrayBuffer();
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       return false;
     }
 
@@ -306,7 +322,7 @@ export const useEditSession = ({
       sessionRef.current = null;
       const context = releaseContextRef.current;
       detached(
-        releaseEditSession(context),
+        releaseAbandonedEditSession(context),
         "use-edit-session.release-edit-session",
       );
     };
