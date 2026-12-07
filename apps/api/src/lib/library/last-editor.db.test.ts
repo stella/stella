@@ -24,7 +24,7 @@ import { createSafeDb } from "@/api/db/scoped";
 import { createClauseHandler } from "@/api/handlers/clauses/create";
 import { listClausesHandler } from "@/api/handlers/clauses/read";
 import { updateClauseHandler } from "@/api/handlers/clauses/update";
-import { listPlaybookDefinitionsHandler } from "@/api/handlers/playbooks/read";
+import { listPlaybookDefinitionsPage } from "@/api/handlers/playbooks/read";
 import listSkills from "@/api/handlers/skills/list";
 import updateSkill from "@/api/handlers/skills/update";
 import listStyleSets from "@/api/handlers/style-sets/list";
@@ -394,7 +394,7 @@ describe("each library list returns the last editor as a member here", () => {
 
     const playbookPage = (
       await Result.gen(() =>
-        listPlaybookDefinitionsHandler({
+        listPlaybookDefinitionsPage({
           safeDb,
           organizationId: ids.orgA,
           query: {},

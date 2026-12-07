@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "repairs-library-last-editor-backfills",
-  revision: 1649,
+  revision: 1651,
   lifecycle: "pending",
   type: "repairs",
   values: [...LIBRARY_LAST_EDITOR_BACKFILLS],
