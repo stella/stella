@@ -157,17 +157,23 @@ const WRITE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
  * reading inside the run's folder never asks; writing inside it and fetching
  * from the web do not ask in auto; anything else (a command, a step outside
  * the folder, an MCP tool the agent asks about) goes to the member.
+ *
+ * A relative path is read against `cwd`, the folder the asking session
+ * works in (the run's folder for the turn's own session); with no folder
+ * known, it is a path stella cannot follow.
  */
 export const permissionDisposition = ({
   call,
   policy,
   workspaceDir,
+  cwd,
   unreadablePaths,
   mcpNames,
 }: {
   call: AcpToolCallState;
   policy: HarnessRunPolicy;
   workspaceDir: string;
+  cwd: string | null;
   unreadablePaths: readonly string[];
   mcpNames: AcpMcpNames;
 }): PermissionDisposition => {
@@ -175,16 +181,13 @@ export const permissionDisposition = ({
   // the folder to somewhere else is judged by where it leads.
   const workspace = realPathOf(workspaceDir) ?? workspaceDir;
   const unreadable = unreadablePaths.map((root) => realPathOf(root) ?? root);
-  const resolved = toolCallPaths(call).map((file) =>
+  const resolved = toolCallPaths(call).map((file) => {
+    if (path.isAbsolute(file)) {
+      return realPathOf(file);
+    }
     // Joined as written: resolving `..` by name first could skip a link.
-    realPathOf(
-      path.isAbsolute(file) ? file : `${workspaceDir}${path.sep}${file}`,
-    ),
-  );
-  // A path stella cannot follow is never allowed without asking.
-  if (resolved.includes(null)) {
-    return "ask";
-  }
+    return cwd === null ? null : realPathOf(`${cwd}${path.sep}${file}`);
+  });
   const files = resolved.filter((file) => file !== null);
   if (
     files.some((file) =>
@@ -194,6 +197,10 @@ export const permissionDisposition = ({
     )
   ) {
     return "deny";
+  }
+  // A path stella cannot follow is never allowed without asking.
+  if (resolved.includes(null)) {
+    return "ask";
   }
   // An MCP tool's own kind is the agent's guess; the member decides. A
   // title that names a registered server at all is taken as one.
@@ -238,11 +245,14 @@ const approvalKindOf = (
 
 type PendingPermission = {
   jsonRpcId: AcpRequestId;
-  toolCallId: string;
+  call: TrackedCall;
   options: readonly HarnessApprovalOption[];
 };
 
 type TrackedCall = {
+  /** The session that made the call. */
+  session: string;
+  /** `state.id` is the call's id in the turn, which `TurnStepIds` gave it. */
   state: AcpToolCallState;
   /** The call as chat shows it, fixed once it was opened. */
   shown: HarnessToolCall | null;
@@ -267,6 +277,29 @@ type SubagentStep = {
 };
 
 /**
+ * The ids a turn shows its steps under, unique in the turn. Each session
+ * names its calls itself and stella names plans and subagent steps, so any
+ * two could pick the same text: every id is claimed here, and one already
+ * taken gets the first free `~n` suffix.
+ */
+class TurnStepIds {
+  private readonly taken = new Set<string>();
+
+  claim(preferred: string): string {
+    let id = preferred;
+    for (let suffix = 2; this.taken.has(id); suffix += 1) {
+      id = `${preferred}~${String(suffix)}`;
+    }
+    this.taken.add(id);
+    return id;
+  }
+}
+
+/** A call's key in the turn: the session that made it and the id it gave. */
+const callKey = (session: string, toolCallId: string) =>
+  JSON.stringify([session, toolCallId]);
+
+/**
  * A child session the agent announced in this turn (`subagent_update`): the
  * only sessions besides the turn's own whose updates the turn reads.
  */
@@ -277,24 +310,22 @@ type ChildSession = {
   title: string | null;
   description: string | null;
   /**
+   * The folder the child works in, as its announcing session said; its
+   * relative paths are read against it. `null` while none is known.
+   */
+  cwd: string | null;
+  /**
    * The call of the announcing session that first named this child in its
    * content (`session`): the call that started it, which its steps sit in.
    */
-  startedBy: string | null;
+  startedBy: TrackedCall | null;
   step: SubagentStep | null;
+  /**
+   * The step each message of the child's transcript first showed in: a
+   * later change to the message stays there, after that step ended too.
+   */
+  messageSteps: Map<string, SubagentStep>;
 };
-
-/**
- * `fields` as the turn tracks them: a child's call ids are its own, so they
- * are kept apart from the main session's and other children's.
- */
-const scopedToolCall = (
-  fields: AcpToolCallFields,
-  child: ChildSession | null,
-): AcpToolCallFields =>
-  child === null
-    ? fields
-    : { ...fields, toolCallId: `${child.id}:${fields.toolCallId}` };
 
 /**
  * How a subagent's work ended, by the stop reason its idle state gives. No
@@ -477,7 +508,9 @@ export class AcpTurnSession {
   private sessionId: string | null = null;
   /** Updates for a session being loaded replay its history: not this turn's. */
   private replaying: string | null = null;
+  /** Calls by `callKey`: each session's call ids are its own. */
   private readonly calls = new Map<string, TrackedCall>();
+  private readonly stepIds = new TurnStepIds();
   /** Child sessions announced in this turn, by session id. */
   private readonly children = new Map<string, ChildSession>();
   private subagentStepCount = 0;
@@ -772,13 +805,13 @@ export class AcpTurnSession {
       return;
     }
     if (child === null) {
-      this.update(known.output);
+      this.update(sessionId, known.output);
     } else {
       this.childUpdate(child, known.output);
     }
   }
 
-  private update(update: AcpSessionUpdate) {
+  private update(sessionId: string, update: AcpSessionUpdate) {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = acpBlockText(update.content);
@@ -816,7 +849,7 @@ export class AcpTurnSession {
       case "tool_call_update": {
         this.reachedModel = true;
         const { sessionUpdate: _kind, ...fields } = update;
-        this.toolCall(fields, null);
+        this.toolCall(fields, sessionId, null);
         this.maybeSettleBackground(false);
         return;
       }
@@ -842,9 +875,7 @@ export class AcpTurnSession {
         return;
       }
       case "subagent_update":
-        if (this.sessionId !== null) {
-          this.subagentUpdate(this.sessionId, update);
-        }
+        this.subagentUpdate(sessionId, update);
         return;
       case "session_message":
       case "session_message_chunk":
@@ -877,7 +908,7 @@ export class AcpTurnSession {
           this.finishWriting(child.step);
         }
         const { sessionUpdate: _kind, ...fields } = update;
-        this.toolCall(fields, child);
+        this.toolCall(fields, child.id, child);
         this.maybeSettleBackground(false);
         return;
       }
@@ -891,7 +922,7 @@ export class AcpTurnSession {
         this.subagentUpdate(child.id, update);
         return;
       case "session_message": {
-        const step = this.subagentStep(child);
+        const step = this.messageStep(child, update.messageId);
         const message = step.messages.get(update.messageId);
         step.messages.set(update.messageId, {
           sender:
@@ -910,7 +941,7 @@ export class AcpTurnSession {
         if (text === null) {
           return;
         }
-        const step = this.subagentStep(child);
+        const step = this.messageStep(child, update.messageId);
         const message = step.messages.get(update.messageId);
         step.messages.set(update.messageId, {
           sender: message?.sender ?? null,
@@ -957,14 +988,19 @@ export class AcpTurnSession {
       parent: outer,
       title: null,
       description: null,
+      cwd: null,
       startedBy: null,
       step: null,
+      messageSteps: new Map(),
     };
     if (update.title !== undefined) {
       child.title = update.title;
     }
     if (update.description !== undefined) {
       child.description = update.description;
+    }
+    if (update.cwd !== undefined) {
+      child.cwd = update.cwd;
     }
     this.children.set(child.id, child);
     const state = update.state?.state;
@@ -980,10 +1016,7 @@ export class AcpTurnSession {
       case "requires_action":
         return;
       case "idle":
-        this.endSubagentStep(
-          child,
-          subagentEnding(update.state?.stopReason ?? null),
-        );
+        this.childIdle(child, subagentEnding(update.state?.stopReason ?? null));
         return;
       case "unknown":
         return;
@@ -998,26 +1031,23 @@ export class AcpTurnSession {
    * session announced: the first call to name one started it. A call of
    * another session, or a later one, says nothing about where it started.
    */
-  private linkStartedChildren(call: TrackedCall, of: ChildSession | null) {
-    const session = of === null ? this.sessionId : of.id;
+  private linkStartedChildren(call: TrackedCall) {
     for (const entry of call.state.content) {
       if (entry.type !== "session") {
         continue;
       }
       const child = this.children.get(entry.sessionId);
-      if (child?.parent === session && child.startedBy === null) {
-        child.startedBy = call.state.id;
+      if (child?.parent === call.session && child.startedBy === null) {
+        child.startedBy = call;
       }
     }
   }
 
   /** Where a new step of `child` sits, as `subagentStep` says. */
   private stepParentOf(child: ChildSession): string | null {
-    const startedBy =
-      child.startedBy === null ? undefined : this.calls.get(child.startedBy);
-    if (startedBy !== undefined) {
+    if (child.startedBy !== null) {
       // A step never sits in a call chat has not been shown.
-      return this.open(startedBy).id;
+      return this.open(child.startedBy).id;
     }
     const parent = this.children.get(child.parent);
     return parent === undefined ? null : this.subagentStep(parent).call.id;
@@ -1036,16 +1066,21 @@ export class AcpTurnSession {
     this.flushText();
     this.subagentStepCount += 1;
     const call = stepOfSubagent(
-      nativeToolCall(`${child.id}:subagent:${String(this.subagentStepCount)}`, {
-        name: HARNESS_TOOL_NAMES.nativeTool,
-        input: {
-          tool: SUBAGENT_TOOL,
-          detail: {
-            kind: "subagent",
-            description: child.description ?? child.title ?? "",
+      nativeToolCall(
+        this.stepIds.claim(
+          `${child.id}:subagent:${String(this.subagentStepCount)}`,
+        ),
+        {
+          name: HARNESS_TOOL_NAMES.nativeTool,
+          input: {
+            tool: SUBAGENT_TOOL,
+            detail: {
+              kind: "subagent",
+              description: child.description ?? child.title ?? "",
+            },
           },
         },
-      }),
+      ),
       parentCallId,
     );
     const step: SubagentStep = {
@@ -1057,6 +1092,31 @@ export class AcpTurnSession {
     child.step = step;
     this.emit({ type: "tool.started", toolCall: call });
     return step;
+  }
+
+  /**
+   * The step a message of `child`'s transcript belongs to: the one it first
+   * showed in, else the child's open step.
+   */
+  private messageStep(child: ChildSession, messageId: string): SubagentStep {
+    const owner = child.messageSteps.get(messageId) ?? this.subagentStep(child);
+    child.messageSteps.set(messageId, owner);
+    return owner;
+  }
+
+  /**
+   * `child` reports itself idle: it waits on nothing any more. Its open
+   * questions are answered `cancelled`, the calls it left without a result
+   * end, and then its step.
+   */
+  private childIdle(child: ChildSession, ending: AcpToolEnding) {
+    this.cancelPermissions((pending) => pending.call.session === child.id);
+    this.closeCallsWhere(
+      (call) => call.session === child.id,
+      ending === "failed" ? "failed" : "interrupted",
+    );
+    this.endSubagentStep(child, ending);
+    this.maybeSettleBackground(false);
   }
 
   private finishWriting(step: SubagentStep) {
@@ -1136,26 +1196,59 @@ export class AcpTurnSession {
     return child === null ? null : this.subagentStep(child).call.id;
   }
 
-  private toolCall(raw: AcpToolCallFields, child: ChildSession | null) {
-    const fields = scopedToolCall(raw, child);
-    const tracked = this.calls.get(fields.toolCallId);
-    if (tracked?.done === true) {
-      // Output arriving after the call ended does not reopen it.
-      return;
+  /**
+   * `fields` merged into the call `session` gave their id, tracked from now
+   * on if it is new. A new call takes its id in the turn here: the agent's
+   * own for the turn's session, prefixed with the child's for a child's,
+   * either way claimed so that no two steps of the turn share one.
+   */
+  private trackCall(
+    fields: AcpToolCallFields,
+    session: string,
+    child: ChildSession | null,
+  ): { call: TrackedCall; changed: boolean } {
+    const key = callKey(session, fields.toolCallId);
+    const tracked = this.calls.get(key);
+    const id =
+      tracked?.state.id ??
+      this.stepIds.claim(
+        child === null ? fields.toolCallId : `${child.id}:${fields.toolCallId}`,
+      );
+    const state = mergeToolCall(tracked?.state ?? null, {
+      ...fields,
+      toolCallId: id,
+    });
+    if (tracked !== undefined) {
+      const changed = toolCallChanged(tracked.state, state);
+      tracked.state = state;
+      return { call: tracked, changed };
     }
-    const state = mergeToolCall(tracked?.state ?? null, fields);
-    if (tracked !== undefined && !toolCallChanged(tracked.state, state)) {
-      return;
-    }
-    const call: TrackedCall = tracked ?? {
+    const call: TrackedCall = {
+      session,
       state,
       shown: null,
       done: false,
       parentCallId: this.parentCallOf(child),
     };
-    call.state = state;
-    this.calls.set(state.id, call);
-    this.linkStartedChildren(call, child);
+    this.calls.set(key, call);
+    return { call, changed: true };
+  }
+
+  private toolCall(
+    fields: AcpToolCallFields,
+    session: string,
+    child: ChildSession | null,
+  ) {
+    if (this.calls.get(callKey(session, fields.toolCallId))?.done === true) {
+      // Output arriving after the call ended does not reopen it.
+      return;
+    }
+    const { call, changed } = this.trackCall(fields, session, child);
+    if (!changed) {
+      return;
+    }
+    const { state } = call;
+    this.linkStartedChildren(call);
     // A call opens once it runs: the input an agent streams in while the
     // call is pending is then complete.
     if (state.status !== "pending") {
@@ -1196,16 +1289,28 @@ export class AcpTurnSession {
     });
   }
 
+  /** Each call `which` picks that has no result yet ends with `ending`. */
+  private closeCallsWhere(
+    which: (call: TrackedCall) => boolean,
+    ending: "interrupted" | "failed",
+  ) {
+    for (const call of this.calls.values()) {
+      if (
+        which(call) &&
+        !call.done &&
+        (call.shown !== null || call.state.title !== "")
+      ) {
+        this.complete(call, ending);
+      }
+    }
+  }
+
   /**
    * Every call the turn left open ends with it, then every subagent step,
    * a nested one before the step it sits under.
    */
   private closeCalls(ending: "interrupted" | "failed") {
-    for (const call of this.calls.values()) {
-      if (!call.done && (call.shown !== null || call.state.title !== "")) {
-        this.complete(call, ending);
-      }
-    }
+    this.closeCallsWhere(() => true, ending);
     for (const child of [...this.children.values()].toReversed()) {
       this.endSubagentStep(child, ending);
     }
@@ -1220,7 +1325,9 @@ export class AcpTurnSession {
     this.planCount += 1;
     const toolCall = stepOfSubagent(
       nativeToolCall(
-        `${this.sessionId ?? "acp"}:plan:${String(this.planCount)}`,
+        this.stepIds.claim(
+          `${this.sessionId ?? "acp"}:plan:${String(this.planCount)}`,
+        ),
         {
           name: HARNESS_TOOL_NAMES.nativeTool,
           input: {
@@ -1272,18 +1379,9 @@ export class AcpTurnSession {
       return;
     }
     const request = parsed.output;
-    const fields = scopedToolCall(request.toolCall, child);
-    const tracked = this.calls.get(fields.toolCallId);
-    const state = mergeToolCall(tracked?.state ?? null, fields);
-    const call: TrackedCall = tracked ?? {
-      state,
-      shown: null,
-      done: false,
-      parentCallId: this.parentCallOf(child),
-    };
-    call.state = state;
-    this.calls.set(state.id, call);
-    this.linkStartedChildren(call, child);
+    const { call } = this.trackCall(request.toolCall, request.sessionId, child);
+    const { state } = call;
+    this.linkStartedChildren(call);
     const optionOf = (kind: string) =>
       request.options.find((option) => option.kind === kind)?.optionId ?? null;
     const answer = (outcome: AcpPermissionOutcome) => {
@@ -1297,6 +1395,8 @@ export class AcpTurnSession {
       call: state,
       policy: this.options.policy,
       workspaceDir: this.options.workspaceDir,
+      // The turn's own session works in the run's folder.
+      cwd: child === null ? this.options.workspaceDir : child.cwd,
       unreadablePaths: this.options.unreadablePaths,
       mcpNames: this.options.mcpNames,
     });
@@ -1333,11 +1433,7 @@ export class AcpTurnSession {
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
     this.clearBackgroundSettle();
-    this.permissions.set(requestId, {
-      jsonRpcId: id,
-      toolCallId: state.id,
-      options,
-    });
+    this.permissions.set(requestId, { jsonRpcId: id, call, options });
     this.emit({
       type: "approval.requested",
       request: {
@@ -1381,10 +1477,7 @@ export class AcpTurnSession {
     });
     this.emit({ type: "interaction.resolved", requestId: response.requestId });
     if (response.decision === "deny") {
-      const call = this.calls.get(pending.toolCallId);
-      if (call !== undefined) {
-        this.complete(call, "declined");
-      }
+      this.complete(pending.call, "declined");
     }
     return Result.ok();
   }
@@ -1413,15 +1506,23 @@ export class AcpTurnSession {
     }
   }
 
-  /** Every pending permission request is withdrawn, as ACP asks on cancel. */
-  private cancelPermissions() {
+  /**
+   * Every pending permission request `which` picks (all by default) is
+   * withdrawn, as ACP asks on cancel.
+   */
+  private cancelPermissions(
+    which: (pending: PendingPermission) => boolean = () => true,
+  ) {
     for (const [requestId, pending] of this.permissions) {
+      if (!which(pending)) {
+        continue;
+      }
+      this.permissions.delete(requestId);
       this.lifecycle.client?.respond(pending.jsonRpcId, {
         outcome: { outcome: "cancelled" },
       });
       this.emit({ type: "interaction.resolved", requestId });
     }
-    this.permissions.clear();
   }
 
   /** The turn's usage: every prompt's tokens, the last context reported. */

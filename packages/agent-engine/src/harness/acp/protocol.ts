@@ -431,6 +431,8 @@ export const AcpSessionUpdateSchema = v.variant("sessionUpdate", [
     state: v.nullish(
       v.object({ state: v.string(), stopReason: v.nullish(v.string()) }),
     ),
+    /** The folder the child works in; its relative paths are read there. */
+    cwd: v.nullish(v.string()),
   }),
   /**
    * A message one session sent another, as it stands in the transcript of
