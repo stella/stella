@@ -69,17 +69,16 @@ describe("tool routing table", () => {
 
   test("no two tools a listing shows share an intent", () => {
     const shared = listings.flatMap(({ listing, tools }) => {
-      const owners = new Map<string, Set<string>>();
+      // A row repeated on one tool counts twice, so it is reported too.
+      const owners = new Map<string, string[]>();
       for (const { name } of tools) {
         for (const { intent } of TOOL_ROUTES[name]) {
           const key = `${intent.verb} / ${intent.entity} / ${intent.selector}`;
-          owners.set(key, (owners.get(key) ?? new Set()).add(name));
+          owners.set(key, [...(owners.get(key) ?? []), name]);
         }
       }
       return [...owners].flatMap(([intent, names]) =>
-        names.size > 1
-          ? [`${listing}: ${intent}: ${[...names].join(", ")}`]
-          : [],
+        names.length > 1 ? [`${listing}: ${intent}: ${names.join(", ")}`] : [],
       );
     });
     expect(

@@ -101,7 +101,6 @@ const ROUTE_ENTITIES = [
 const ROUTE_SELECTORS = [
   "address",
   "anchor",
-  "changes",
   "citation",
   "country",
   "cursor",
@@ -171,9 +170,9 @@ export const TOOL_ROUTES = {
   ],
   compare_documents: [
     {
-      intent: { verb: "compare", entity: "document", selector: "changes" },
+      intent: { verb: "compare", entity: "document", selector: "save" },
       request:
-        "Using the comparison tool we already wired up, preview what changed between versions 2 and 3.",
+        "Save the redline between versions 2 and 3 straight back as a new version of the contract.",
       loser: "compare_documents_download",
     },
   ],
@@ -338,8 +337,8 @@ export const TOOL_ROUTES = {
   list_contacts: [
     {
       intent: { verb: "list", entity: "contact", selector: "query" },
-      request: "Find our contact record for Jana Dvořáková.",
-      loser: "lookup_business_registry",
+      request: "Find our contact record for the notary office.",
+      loser: "read_contact",
     },
   ],
   list_documents: [
@@ -390,7 +389,7 @@ export const TOOL_ROUTES = {
   ],
   list_tasks: [
     {
-      intent: { verb: "list", entity: "task", selector: "matter" },
+      intent: { verb: "list", entity: "task", selector: "filter" },
       request: "What tasks are due this week across my matters?",
       loser: "list_matters",
     },
@@ -561,7 +560,7 @@ export const TOOL_ROUTES = {
     {
       intent: { verb: "read", entity: "file delivery", selector: "download" },
       request: "Read the next page of the redline you just produced.",
-      loser: "fetch",
+      loser: "compare_documents_download",
     },
   ],
   read_guidance: [
@@ -655,7 +654,7 @@ export const TOOL_ROUTES = {
   ],
   save_clause: [
     {
-      intent: { verb: "save", entity: "clause", selector: "id" },
+      intent: { verb: "save", entity: "clause", selector: "values" },
       request: "Add this indemnity wording to our clause library.",
       loser: "save_document",
     },
@@ -664,7 +663,7 @@ export const TOOL_ROUTES = {
     {
       intent: { verb: "save", entity: "contact", selector: "id" },
       request: "Update the client's billing email address.",
-      loser: "lookup_business_registry",
+      loser: "link_matter_contact",
     },
   ],
   save_document: [
@@ -769,7 +768,7 @@ export const TOOL_ROUTES = {
     {
       intent: { verb: "search", entity: "legislation", selector: "query" },
       request: "Which Slovak statutes regulate short-term rentals?",
-      loser: "search_boe_legislation",
+      loser: "search",
     },
   ],
   set_field_value: [
