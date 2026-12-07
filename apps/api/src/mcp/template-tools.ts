@@ -939,8 +939,8 @@ const SAVE_FILLED_TEMPLATE_DIAGNOSTIC_OUTPUT_ENTRIES = {
 const SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA = v.variant("action", [
   v.strictObject({
     action: v.literal("create_document"),
-    entityId: v.string(),
-    entityVersionId: v.string(),
+    documentId: v.string(),
+    versionId: v.string(),
     fileName: v.string(),
     unmatchedPlaceholders: v.array(v.string()),
     unusedValues: v.array(v.string()),
@@ -948,8 +948,8 @@ const SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA = v.variant("action", [
   }),
   v.strictObject({
     action: v.literal("create_version"),
-    entityId: v.string(),
-    entityVersionId: v.string(),
+    documentId: v.string(),
+    versionId: v.string(),
     fileName: v.string(),
     unmatchedPlaceholders: v.array(v.string()),
     unusedValues: v.array(v.string()),
@@ -957,6 +957,25 @@ const SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA = v.variant("action", [
     versionNumber: v.pipe(v.number(), v.integer()),
   }),
 ]);
+
+/**
+ * A stored receipt as the tool returns it. The receipt keeps the storage
+ * names it was written under; the output names each id as inputs take it.
+ */
+const savedFillOutput = (
+  receipt: TemplatePersistenceResult,
+): v.InferInput<typeof SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA> => {
+  switch (receipt.action) {
+    case "create_document": {
+      const { entityId, entityVersionId, ...saved } = receipt;
+      return { ...saved, documentId: entityId, versionId: entityVersionId };
+    }
+    case "create_version": {
+      const { entityId, entityVersionId, ...saved } = receipt;
+      return { ...saved, documentId: entityId, versionId: entityVersionId };
+    }
+  }
+};
 
 /**
  * The completion gate both fill tools run over renderer diagnostics. Owning it
@@ -1648,7 +1667,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
         return toolDataResult(
           projectionPayload(
             SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA,
-            claim.value.result,
+            savedFillOutput(claim.value.result),
           ),
         );
       case "conflict":
@@ -2004,7 +2023,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   return toolDataResult(
     projectionPayload(
       SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA,
-      persistence.value.value,
+      savedFillOutput(persistence.value.value),
     ),
   );
 };

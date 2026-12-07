@@ -896,7 +896,7 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [
         "matters[].id",
         "matters[].detail.contacts[].contactId",
-        "matters[].detail.overview.recentEntities[].entityId",
+        "matters[].detail.overview.recentEntities[].documentId",
       ],
     },
   ],
@@ -953,7 +953,7 @@ const CONTRACT_CORPUS = {
           totalCount: 1,
         } satisfies SearchResult);
       },
-      expectRefPaths: ["hits[].workspaceId", "hits[].entityId"],
+      expectRefPaths: ["hits[].matterId", "hits[].documentId"],
     },
   ],
   read_content_across_matters: [
@@ -1049,7 +1049,7 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["workspaceId", "entityId"],
+      expectRefPaths: ["matterId", "documentId"],
       // Reached only by really decrypting the fixture envelope above.
       expectPayloadContains: [EXTRACTED_TEXT],
     },
@@ -1103,7 +1103,7 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["workspaceId", "entityId", "attachments[].entityId"],
+      expectRefPaths: ["matterId", "documentId", "attachments[].documentId"],
       expectPayloadContains: [DATA_BOX_TEXT],
     },
   ],
@@ -1262,7 +1262,7 @@ const CONTRACT_CORPUS = {
           ],
         ]),
       }),
-      expectRefPaths: ["entityId", "fields[].propertyId"],
+      expectRefPaths: ["documentId", "fields[].propertyId"],
     },
     {
       mode: "specific version",

@@ -80,11 +80,24 @@ export const OPEN_DOCUMENT_VERSION_UPLOAD_INPUT_SCHEMA = nullAsAbsent(
   }),
 );
 
-export const UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA = v.strictObject({
+/** What the upload route answers once the version is written. */
+const FINALIZED_ENTITY_VERSION_SCHEMA = v.strictObject({
   finalizedResult: v.strictObject({
     type: v.literal("entity_version"),
     entityId: v.string(),
     entityVersionId: v.string(),
+    versionNumber: v.pipe(v.number(), v.integer()),
+    fileId: v.string(),
+    fileName: v.string(),
+  }),
+});
+
+/** The version as the tool returns it, its ids named as inputs take them. */
+export const UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA = v.strictObject({
+  finalizedResult: v.strictObject({
+    type: v.literal("entity_version"),
+    documentId: v.string(),
+    versionId: v.string(),
     versionNumber: v.pipe(v.number(), v.integer()),
     fileId: v.string(),
     fileName: v.string(),
@@ -398,7 +411,7 @@ export const uploadRemoteDocumentVersion = async ({
     return finalized.result;
   }
   const parsedFinalized = v.safeParse(
-    UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA,
+    FINALIZED_ENTITY_VERSION_SCHEMA,
     finalized.payload,
   );
   if (!parsedFinalized.success) {
@@ -407,8 +420,15 @@ export const uploadRemoteDocumentVersion = async ({
       "mcp.documentUpload.invalidFinalizedResult",
     );
   }
+  const {
+    entityId: documentId,
+    entityVersionId: versionId,
+    ...version
+  } = parsedFinalized.output.finalizedResult;
   return structuredEgressPlan({
-    payload: { finalizedResult: parsedFinalized.output.finalizedResult },
+    payload: {
+      finalizedResult: { ...version, documentId, versionId },
+    } satisfies v.InferInput<typeof UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA>,
     textFields: [],
   });
 };

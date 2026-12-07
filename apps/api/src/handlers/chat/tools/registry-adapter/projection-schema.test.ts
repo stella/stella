@@ -577,7 +577,7 @@ describe("projectForChat", () => {
         resolvedEntityParams: { document_id: toSafeId<"workspace">(WS_UUID) },
       },
       payload: {
-        entityId: ENTITY_UUID,
+        documentId: ENTITY_UUID,
         name: fileName,
         version: {
           id: "version-1",
@@ -721,7 +721,7 @@ describe("projectForChat", () => {
         resolvedEntityParams: { document_id: toSafeId<"workspace">(WS_UUID) },
       },
       payload: {
-        entityId: ENTITY_UUID,
+        documentId: ENTITY_UUID,
         name: "Lease",
         version: {
           id: "version-1",
@@ -787,7 +787,7 @@ describe("projectForChat", () => {
                 taskCount: 0,
                 recentEntities: [
                   {
-                    entityId: ENTITY_UUID,
+                    documentId: ENTITY_UUID,
                     name: `Scan ${ROGUE_UUID}.pdf`,
                     kind: "document",
                     status: null,
@@ -960,11 +960,11 @@ describe("projectForChat", () => {
       payload: {
         hits: [
           {
-            entityId: ENTITY_UUID,
+            documentId: ENTITY_UUID,
             headline: null,
             kind: "document",
             name: `scan-${ROGUE_UUID}.pdf`,
-            workspaceId: WS_UUID,
+            matterId: WS_UUID,
             workspaceName: "Lindqvist lease renewal",
           },
         ],
@@ -1333,7 +1333,7 @@ describe("renderProjectionShape", () => {
   test("read_document renders a terse shape naming the model-facing keys", () => {
     const shape = renderProjectionShape(READ_DOCUMENT_PROJECTION);
 
-    expect(shape).toContain("entityId");
+    expect(shape).toContain("documentId");
     expect(shape).toContain("fields: { id, propertyId, content: … }[]");
     expect(shape).toContain("versions?");
     expect(shape).toContain("nextVersionsCursor?");
@@ -1351,7 +1351,7 @@ describe("renderProjectionShape", () => {
     );
     expect(shape).not.toContain(" | ");
     expect(shape).toContain(
-      "contacts: { workspaceContactId, contactId, displayName, role, type }[]",
+      "contacts: { matterContactId, contactId, displayName, role, type }[]",
     );
     // Stripped overview plumbing must not be advertised either.
     expect(shape).not.toContain("fieldId");

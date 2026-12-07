@@ -1091,7 +1091,7 @@ const readMatterDetail = async ({
       {
         // The matter-contact link id, so link_matter_contact can unlink a
         // precise role even when the contact holds several.
-        workspaceContactId: workspaceContact.id,
+        matterContactId: workspaceContact.id,
         contactId: workspaceContact.contact.id,
         displayName: workspaceContact.contact.displayName,
         role: workspaceContact.role,
@@ -1118,8 +1118,9 @@ const readMatterDetail = async ({
       ({
         assignedToImage: _assignedToImage,
         createdByImage: _createdByImage,
+        entityId,
         ...entity
-      }) => entity,
+      }) => ({ documentId: entityId, ...entity }),
     ),
   };
   return {
@@ -1162,8 +1163,8 @@ const handleSearchAcrossMattersTool: TypedMcpToolHandler<
   });
 
   const hits = result.hits.map((hit) => ({
-    entityId: brandPersistedEntityId(hit.entityId),
-    workspaceId: brandPersistedWorkspaceId(hit.workspaceId),
+    documentId: brandPersistedEntityId(hit.entityId),
+    matterId: brandPersistedWorkspaceId(hit.workspaceId),
     workspaceName: hit.workspaceName,
     name: hit.title,
     kind: hit.kind,
@@ -1367,11 +1368,12 @@ const documentContentWindow = ({
   name,
   text,
   workspaceId,
-}: Pick<
-  ReadContentProjection,
-  "attachments" | "entityId" | "kind" | "name" | "text" | "workspaceId"
-> & {
+}: Pick<ReadContentProjection, "kind" | "name" | "text"> & {
+  /** Attachments as the legal file reader names them. */
+  attachments?: readonly { entityId: string; position: number }[];
   cursor: string | undefined;
+  entityId: string;
+  workspaceId: string;
 }) => {
   // Carry the FULL text and window it in the egress pipeline, so an
   // anonymized read redacts the whole document before slicing (slicing raw text
@@ -1379,15 +1381,22 @@ const documentContentWindow = ({
   // prefix). Default mode leaves name/text as-is and windows the same way.
   const initialNextCursor = (): string | null => null;
   const payload = {
-    ...(attachments === undefined ? {} : { attachments }),
+    ...(attachments === undefined
+      ? {}
+      : {
+          attachments: attachments.map((attachment) => ({
+            position: attachment.position,
+            documentId: attachment.entityId,
+          })),
+        }),
     charCount: text.length,
-    entityId,
+    documentId: entityId,
     kind,
     name,
     text,
     truncated: false,
     nextCursor: initialNextCursor(),
-    workspaceId,
+    matterId: workspaceId,
   };
   // The egress window's `apply` below mutates this object in place, so the tie
   // cannot ride on the literal: a `satisfies` clause would contextually pin
