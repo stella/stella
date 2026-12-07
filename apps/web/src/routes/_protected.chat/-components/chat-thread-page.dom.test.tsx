@@ -38,7 +38,7 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { CHAT_THREAD_SHARE_REFUSAL_CODE } =
+const { CHAT_THREAD_PARTICIPANT_ROLES, CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
 const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
   await import("@stll/api-contract/chat");
@@ -200,7 +200,12 @@ type ServeOptions = {
   queuedBy?: readonly string[];
   /** The refusal every send answers with, as the API sends it. */
   refuseSend?: Record<string, unknown> & { status: number };
+  /** What a kept rewrite's read answers, as the API sends it. */
+  rewrite?: unknown;
 };
+
+/** Each kept rewrite the page read, by its path. */
+const rewriteReads: string[] = [];
 
 /** Each fork the page asked for, by its body. */
 const forks: unknown[] = [];
@@ -215,6 +220,7 @@ const serveSavedBuilder = ({
   threadGone = () => false,
   queuedBy = [],
   refuseSend,
+  rewrite,
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -246,6 +252,14 @@ const serveSavedBuilder = ({
       }
       if (pathname.endsWith("/chat/tool-grants")) {
         return Response.json({ grants: [] });
+      }
+      if (
+        rewrite !== undefined &&
+        pathname.includes(`/chat/threads/${threadRef.threadId}/messages/`) &&
+        pathname.includes("/rewrites/")
+      ) {
+        rewriteReads.push(pathname);
+        return Response.json(rewrite);
       }
       // An owner's chat with answers asks for its recap; it has none.
       if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/recap`)) {
@@ -1026,32 +1040,219 @@ const turnBy = (
     },
   }) satisfies ThreadResponse;
 
-/** The per-turn actions the page offers on the chat's one turn. */
+/** Editing the owner's message, as its pencil names the edit. */
+const EDIT_OWNERS_MESSAGE = messages.chat.share.editOthersMessage.replace(
+  "{name}",
+  () => OWNER_PERSON.name,
+);
+
+/** The rewrite actions the page offers on the chat's one turn. */
 const turnActions = async (thread: ThreadResponse) => {
   serveSavedBuilder({ thread });
   const ui = await openThreadPage(createClient());
   await ui.findByText(ANSWER);
-  const offered = [messages.common.retry, messages.chat.editMessage].filter(
-    (name) => ui.queryAllByRole("button", { name }).length > 0,
-  );
+  const offered = [
+    messages.common.retry,
+    messages.chat.editMessage,
+    EDIT_OWNERS_MESSAGE,
+  ].filter((name) => ui.queryAllByRole("button", { name }).length > 0);
   expect(unexpected).toEqual([]);
   testing.cleanup();
   return offered;
 };
 
-test("only a turn's sender may retry or edit it, the owner included", async () => {
-  // The owner on a co-worker's turn, and a co-worker on the owner's turn:
-  // neither is offered anything on the other's turn.
-  expect(await turnActions(turnBy(OWNER_PERSON, "owner"))).toEqual([]);
-  expect(await turnActions(turnBy(OWNER_PERSON, "cowork"))).toEqual([]);
-  // Each on their own turn gets retry back.
-  expect(await turnActions(turnBy(SELF_PERSON, "owner"))).toContain(
+test("any writer may answer again or edit anyone's message, the edit naming whose it is", async () => {
+  // On another person's turn, the owner and a co-worker alike get retry and
+  // an edit that says it changes someone else's message.
+  expect(await turnActions(turnBy(OWNER_PERSON, "owner"))).toEqual([
     messages.common.retry,
-  );
-  expect(await turnActions(turnBy(SELF_PERSON, "cowork"))).toContain(
+    EDIT_OWNERS_MESSAGE,
+  ]);
+  expect(await turnActions(turnBy(OWNER_PERSON, "cowork"))).toEqual([
     messages.common.retry,
-  );
+    EDIT_OWNERS_MESSAGE,
+  ]);
+  // On their own turn, the plain edit.
+  expect(await turnActions(turnBy(SELF_PERSON, "owner"))).toEqual([
+    messages.common.retry,
+    messages.chat.editMessage,
+  ]);
+  expect(await turnActions(turnBy(SELF_PERSON, "cowork"))).toEqual([
+    messages.common.retry,
+    messages.chat.editMessage,
+  ]);
 });
+
+/** The owner's question as it stood before the co-worker edited it. */
+const ORIGINAL_QUESTION = "Which consents does the lease need?";
+
+const REWRITE_ID = "00000000-0000-7000-8000-0000000000d1";
+
+const COWORKER_PERSON = {
+  type: "member" as const,
+  id: "00000000-0000-7000-8000-0000000000b2",
+  name: "Tomáš Beneš",
+  image: null,
+};
+
+/** The chat after the co-worker edited the owner's question and it ran. */
+const editedByCoworker = (role: "view" | "cowork") =>
+  ({
+    ...coworkThread(),
+    access: { ...coworkThread().access, role },
+    authorship: {
+      type: "shared" as const,
+      owner: OWNER_PERSON,
+      authors: [
+        {
+          messageId: QUESTION_ID,
+          author: OWNER_PERSON,
+          edit: {
+            rewriteId: REWRITE_ID,
+            editor: COWORKER_PERSON,
+            editedAt: "2026-10-10T12:05:00.000Z",
+          },
+          rewrite: {
+            rewriteId: REWRITE_ID,
+            kind: "edit" as const,
+            editor: COWORKER_PERSON,
+            editedAt: "2026-10-10T12:05:00.000Z",
+          },
+        },
+        {
+          messageId: ANSWER_ID,
+          author: COWORKER_PERSON,
+          edit: null,
+          rewrite: null,
+        },
+      ],
+    },
+  }) satisfies ThreadResponse;
+
+const keptRewrite = {
+  rewriteId: REWRITE_ID,
+  kind: "edit",
+  editor: COWORKER_PERSON,
+  editedAt: "2026-10-10T12:05:00.000Z",
+  previousRewriteId: null,
+  replaced: {
+    author: OWNER_PERSON,
+    message: {
+      id: QUESTION_ID,
+      role: "user",
+      createdAt: "2026-10-10T12:00:00.000Z",
+      parts: [{ type: "text", content: ORIGINAL_QUESTION }],
+    },
+  },
+  removed: [],
+};
+
+for (const role of CHAT_THREAD_PARTICIPANT_ROLES) {
+  test(`a ${role === "view" ? "reader" : "co-worker"} sees who edited a message and what it said before`, async () => {
+    rewriteReads.length = 0;
+    serveSavedBuilder({ thread: editedByCoworker(role), rewrite: keptRewrite });
+    const ui = await openThreadPage(
+      createClient(),
+      role === "view" ? { ready: "reader" } : {},
+    );
+    await ui.findByText(ANSWER);
+
+    const note = await ui.findByText(
+      messages.chat.share.editedBy.replace(
+        "{name}",
+        () => COWORKER_PERSON.name,
+      ),
+      { exact: false },
+    );
+    expect(note).toBeDefined();
+    // The answer says it answers the co-worker's edit, not the owner.
+    expect(ui.container.textContent).toContain(
+      messages.chat.share.answeringEdit.replace(
+        "{name}",
+        () => COWORKER_PERSON.name,
+      ),
+    );
+
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.share.seeOriginalMessage }),
+    );
+    await ui.findByText(ORIGINAL_QUESTION);
+    expect(rewriteReads).toEqual([
+      expect.stringContaining(
+        `/messages/${QUESTION_ID}/rewrites/${REWRITE_ID}`,
+      ),
+    ]);
+    testing.cleanup();
+  });
+}
+
+const KEPT_IMAGE = "smlouva-podpis.png";
+const KEPT_DOCUMENT = "kupni-smlouva.pdf";
+
+/** The kept rewrite, its original message made of `parts`. */
+const keptRewriteOf = (parts: readonly Record<string, unknown>[]) => ({
+  ...keptRewrite,
+  replaced: {
+    ...keptRewrite.replaced,
+    message: { ...keptRewrite.replaced.message, parts },
+  },
+});
+
+const ORIGINALS_WITH_FILES = [
+  {
+    name: "an image alone",
+    parts: [
+      {
+        type: "image",
+        source: {
+          type: "url",
+          value: "stella://file::file_kept_image",
+          mimeType: "image/png",
+        },
+        metadata: { filename: KEPT_IMAGE },
+      },
+    ],
+    shows: async (ui: Awaited<ReturnType<typeof openThreadPage>>) => {
+      expect(await ui.findByAltText(KEPT_IMAGE)).toBeDefined();
+    },
+  },
+  {
+    name: "a document beside its text",
+    parts: [
+      {
+        type: "document",
+        source: {
+          type: "url",
+          value: "stella://file::file_kept_document",
+          mimeType: "application/pdf",
+        },
+        metadata: { filename: KEPT_DOCUMENT },
+      },
+      { type: "text", content: ORIGINAL_QUESTION },
+    ],
+    shows: async (ui: Awaited<ReturnType<typeof openThreadPage>>) => {
+      expect(await ui.findByText(ORIGINAL_QUESTION)).toBeDefined();
+      expect(await ui.findByText(KEPT_DOCUMENT)).toBeDefined();
+    },
+  },
+] as const;
+
+for (const original of ORIGINALS_WITH_FILES) {
+  test(`an original message shows its files as the chat did: ${original.name}`, async () => {
+    serveSavedBuilder({
+      thread: editedByCoworker("cowork"),
+      rewrite: keptRewriteOf(original.parts),
+    });
+    const ui = await openThreadPage(createClient());
+    await ui.findByText(ANSWER);
+
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.share.seeOriginalMessage }),
+    );
+    await original.shows(ui);
+    testing.cleanup();
+  });
+}
 
 test("a co-worker's message on its way names them, and their composer keeps its placeholder", async () => {
   serveSavedBuilder({ thread: coworkThread() });

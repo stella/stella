@@ -35,6 +35,7 @@ import {
 import type { AcpAgentDefinition } from "./definition";
 import {
   ACP_CLIENT_INFO,
+  ACP_CLIENT_SESSION_CAPABILITIES,
   ACP_ERROR,
   ACP_PROTOCOL_VERSION,
   type AcpConfigOption,
@@ -44,6 +45,7 @@ import {
   AcpNewSessionResponseSchema,
   AcpOpenedSessionResponseSchema,
   type AcpSessionState,
+  type AcpSystemPrompt,
 } from "./protocol";
 import {
   isSessionBroken,
@@ -111,7 +113,10 @@ const ACP_INPUT_FILE_TYPES = [
 /** Why a turn did not start; the desktop names the agent and offers sign-in. */
 const SIGNED_OUT = "The agent is not signed in.";
 
-/** Wraps the turn's instructions, sent ahead of every prompt. */
+/**
+ * Wraps the turn's instructions, sent ahead of every prompt to an agent that
+ * takes no system prompt.
+ */
 const instructionsBlock = (instructions: string) =>
   `<stella-instructions>\n${instructions}\n</stella-instructions>`;
 
@@ -240,6 +245,7 @@ const connect = async ({
     clientCapabilities: {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
+      session: ACP_CLIENT_SESSION_CAPABILITIES,
     },
     clientInfo: { ...ACP_CLIENT_INFO, version: options.clientVersion },
   });
@@ -374,6 +380,29 @@ const steers = (agent: AcpInitializeResponse, definition: AcpAgentDefinition) =>
 
 const takesImages = (agent: AcpInitializeResponse) =>
   agent.agentCapabilities?.promptCapabilities?.image === true;
+
+/** Every agent that takes a system prompt takes it in `append` mode. */
+const takesSystemPrompt = (agent: AcpInitializeResponse) =>
+  agent.agentCapabilities?.sessionCapabilities?.systemPrompt !== undefined &&
+  agent.agentCapabilities.sessionCapabilities.systemPrompt !== null;
+
+/**
+ * The turn's instructions as the session's system prompt, after the agent's
+ * own, where the agent takes one. Sent each time a session is opened, so a
+ * resumed session gets this turn's instructions; else they go in the prompt.
+ */
+const systemPromptParams = (
+  agent: AcpInitializeResponse,
+  input: HarnessTurnInput,
+): { systemPrompt?: AcpSystemPrompt } =>
+  takesSystemPrompt(agent)
+    ? {
+        systemPrompt: {
+          mode: "append",
+          content: [{ type: "text", text: input.instructions }],
+        },
+      }
+    : {};
 
 const capabilities = (
   agent: AcpInitializeResponse,
@@ -687,6 +716,7 @@ const newSession = async ({
   const opened = await client.request("session/new", {
     cwd: input.workspaceDir,
     mcpServers: mcpServers(agent, options, input),
+    ...systemPromptParams(agent, input),
   });
   if (Result.isError(opened)) {
     return Result.err(
@@ -792,6 +822,7 @@ const openSession = async ({
     sessionId,
     cwd: input.workspaceDir,
     mcpServers: mcpServers(agent, options, input),
+    ...systemPromptParams(agent, input),
   });
   session.loaded();
   if (Result.isError(reopened)) {
@@ -987,13 +1018,18 @@ const configure = async (
   return Result.ok();
 };
 
-/** The prompt's content blocks: instructions, images, then the request. */
+/**
+ * The prompt's content blocks: the instructions (unless the session took
+ * them as its system prompt), images, then the request.
+ */
 const promptBlocks = (
   agent: AcpInitializeResponse,
   input: HarnessTurnInput,
   prompt: string,
 ) => [
-  { type: "text", text: instructionsBlock(input.instructions) },
+  ...(takesSystemPrompt(agent)
+    ? []
+    : [{ type: "text", text: instructionsBlock(input.instructions) }]),
   ...(takesImages(agent)
     ? input.inputFiles.flatMap((file) =>
         file.type === "image"

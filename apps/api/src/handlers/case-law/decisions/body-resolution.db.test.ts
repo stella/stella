@@ -51,6 +51,7 @@ const { STELLA_TOOL_SET } = await import("@/api/mcp/stella-tools");
 const { caseLawSourceRow } =
   await import("@/api/tests/helpers/case-law-source-row");
 const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { mcpToolHandler } = await import("@/api/tests/helpers/mcp-tool-args");
 const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
 const { createTestPglite, withPublicLawReaderRole } =
   await import("@/api/tests/pglite-test-db");
@@ -325,7 +326,10 @@ test.each(cases)(
       hasBody ? "available" : "unavailable",
     );
 
-    const result = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+    const result = await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "read_case_law_decision",
+    )({
       args: { decision_ids: [id], include: [] },
       context: asTestRaw<AuthorizedMcpRequestContext>({
         testDependencies: {

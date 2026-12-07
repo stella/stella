@@ -22,6 +22,7 @@ import {
   type HarnessContinuation,
   type HarnessEvent,
   type HarnessFailure,
+  type HarnessNotice,
   harnessSessionId,
   type HarnessToolCall,
   type HarnessUsage,
@@ -49,6 +50,8 @@ import {
   AcpSessionNotificationSchema,
   type AcpSessionUpdate,
   AcpSessionUpdateSchema,
+  isAcpNoticeSeverity,
+  isAcpStopReason,
 } from "./protocol";
 import {
   type AcpMcpNames,
@@ -233,21 +236,74 @@ type TrackedCall = {
   done: boolean;
 };
 
-const ACP_FAILURE_OF_STOP: Readonly<
-  Record<string, { code: string; message: string }>
-> = {
-  max_tokens: {
-    code: "max_tokens",
-    message: "The agent stopped: the model reached its output limit.",
-  },
-  max_turn_requests: {
-    code: "max_turn_requests",
-    message: "The agent stopped: the turn reached its limit of model requests.",
-  },
-  refusal: {
-    code: "refusal",
-    message: "The agent refused to continue this request.",
-  },
+/** How a prompt's stop reason ends the turn. */
+type AcpStopOutcome =
+  | { type: "completed" }
+  | { type: "interrupted" }
+  | { type: "failed"; code: string; message: string };
+
+/**
+ * Every stop reason the protocol names, and any other as a failure: a reason
+ * stella does not know never reads as a finished answer.
+ */
+const outcomeOfStop = (stopReason: string): AcpStopOutcome => {
+  if (!isAcpStopReason(stopReason)) {
+    return {
+      type: "failed",
+      code: "unknown_stop_reason",
+      message:
+        "The agent stopped for a reason stella does not recognize. Send the message again, and update the agent if this keeps happening.",
+    };
+  }
+  switch (stopReason) {
+    case "end_turn":
+      return { type: "completed" };
+    case "cancelled":
+      return { type: "interrupted" };
+    case "max_tokens":
+      return {
+        type: "failed",
+        code: "max_tokens",
+        message: "The agent stopped: the model reached its output limit.",
+      };
+    case "max_turn_requests":
+      return {
+        type: "failed",
+        code: "max_turn_requests",
+        message:
+          "The agent stopped: the turn reached its limit of model requests.",
+      };
+    case "refusal":
+      return {
+        type: "failed",
+        code: "refusal",
+        message: "The agent refused to continue this request.",
+      };
+    default:
+      stopReason satisfies never;
+      return panic("Unhandled ACP stop reason");
+  }
+};
+
+/**
+ * What an agent's notice tells the member: its severity only, never its
+ * text. An informational notice is dropped; a severity a later protocol adds
+ * is shown like a warning.
+ */
+const noticeOfSeverity = (severity: string): HarnessNotice | null => {
+  if (!isAcpNoticeSeverity(severity)) {
+    return { kind: "config_warning" };
+  }
+  switch (severity) {
+    case "info":
+      return null;
+    case "warning":
+    case "error":
+      return { kind: "config_warning" };
+    default:
+      severity satisfies never;
+      return panic("Unhandled ACP notice severity");
+  }
 };
 
 /** Milliseconds as `performance.now()` counts them, and a wait. */
@@ -673,6 +729,17 @@ export class AcpTurnSession {
       case "user_message_chunk":
       case "current_mode_update":
         return;
+      case "compaction_update":
+      case "compaction_summary_chunk":
+        // History compaction is the agent's bookkeeping, not answer text.
+        return;
+      case "notice": {
+        const notice = noticeOfSeverity(update.severity);
+        if (notice !== null) {
+          this.emit({ type: "notice", notice });
+        }
+        return;
+      }
       default:
         update satisfies never;
         panic("Unhandled ACP session update");
@@ -1139,7 +1206,8 @@ export class AcpTurnSession {
       return;
     }
     const { stopReason } = parsed.output;
-    if (stopReason === "cancelled" || this.lifecycle.interrupting) {
+    const stop = outcomeOfStop(stopReason);
+    if (stop.type === "interrupted" || this.lifecycle.interrupting) {
       this.flushText();
       this.closeCalls("interrupted");
       this.emit({ type: "turn.interrupted" });
@@ -1153,9 +1221,12 @@ export class AcpTurnSession {
       this.fail(classifiedStop.failure);
       return;
     }
-    const stopped = ACP_FAILURE_OF_STOP[stopReason];
-    if (stopped !== undefined) {
-      this.fail({ type: "provider_error", ...stopped });
+    if (stop.type === "failed") {
+      this.fail({
+        type: "provider_error",
+        code: stop.code,
+        message: stop.message,
+      });
       return;
     }
     if (this.hasOutlivingTools()) {

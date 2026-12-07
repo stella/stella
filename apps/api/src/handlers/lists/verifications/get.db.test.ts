@@ -36,6 +36,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 
@@ -330,7 +331,10 @@ const seed = async (db: GatedTestDb) => {
           result: await handleMcpToolCall({
             mode: "advanced",
             context,
-            toolName: params.name,
+            toolName: uncheckedMcpToolName(
+              params.name,
+              "forwards the tool name the stubbed MCP endpoint receives",
+            ),
             args: params.arguments ?? {},
           }),
         });

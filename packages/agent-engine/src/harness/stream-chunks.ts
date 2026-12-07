@@ -106,6 +106,7 @@ const FAILURE_CODE = {
   retry_stalled: "harness.retry_stalled",
   request_unanswered: "harness.request_unanswered",
   tools_unavailable: "harness.tools_unavailable",
+  actions_unchecked: "harness.actions_unchecked",
 } as const satisfies Record<HarnessFailure["type"], string>;
 
 const toTokenUsage = (usage: HarnessUsage): TokenUsage => {

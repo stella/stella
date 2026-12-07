@@ -4,20 +4,21 @@
  * text as PDFs stored beside the envelope. The projection reads those original
  * bytes independently of the parsed document.
  */
+import "@/api/lib/case-law/citation-storage-bounds";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-
-import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
-import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
-import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
 import {
   assemblePlUokikDecision as uncheckedAssemblePlUokikDecision,
   parsePlUokikDetail,
   PL_UOKIK_FILE_STATUS,
   plUokikRawPartsOf,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
+} from "@stll/case-law-adapters/pl-uokik";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
+
 import {
   RETENTION_PROJECTION_FAILURE,
   RETENTION_TEXT_ABSENCE,
