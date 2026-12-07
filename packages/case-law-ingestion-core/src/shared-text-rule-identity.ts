@@ -19,6 +19,7 @@ export const PLAIN_TEXT_CONTROL_CHARACTER_RULE_VERSION = 2;
 export const STORED_PLAIN_TEXT_CONTROL_CHARACTERS =
   DISALLOWED_PLAIN_TEXT_CONTROL_CHARACTERS.slice(1);
 
+// parser-output-unchanged: the classifier reads the typed refusal reason exhaustively; every reason maps to the rule it did.
 /** The shared text rule a plain-text refusal falls under, when one does. */
 export const sharedTextRuleForPlainTextRefusal = (
   reason: PlainTextError["reason"],
