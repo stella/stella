@@ -1,10 +1,23 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import type { RecordingPiece, RecordingRefusal } from "@stll/recording-wasm";
+import type { RecordingPiece } from "@stll/recording-wasm";
+import { createTestState } from "@stll/test-state";
 
-import { openRecordingReader } from "./recording-reader";
+import { errorFields } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
+
+import {
+  openRecordingReader,
+  type RecordingReaderFailure,
+  RecordingReaderWorkerError,
+} from "./recording-reader";
 import { toneWav } from "./tone-wav.test-helper";
+
+const state = createTestState({ file: import.meta.path, config: {} });
 
 const readAll = async (
   bytes: Uint8Array,
@@ -12,7 +25,7 @@ const readAll = async (
 ): Promise<
   Result<
     { durationMs: number | null; pieces: RecordingPiece[] },
-    RecordingRefusal
+    RecordingReaderFailure
   >
 > => {
   const opened = await openRecordingReader({
@@ -62,5 +75,30 @@ describe("recording reader", () => {
   test("refuses bytes that are not a recording", async () => {
     const read = await readAll(new TextEncoder().encode("not audio"), "mp3");
     expect(Result.isError(read)).toBe(true);
+  });
+});
+
+describe("a reader whose worker cannot start", () => {
+  test("fails as this service's fault and names how the worker ended, never as an unreadable recording", async () => {
+    const workersDir = await mkdtemp(path.join(tmpdir(), "recording-reader-"));
+    try {
+      state.setEnv("STELLA_WORKER_DIR", workersDir);
+      const opened = await openRecordingReader({
+        bytes: toneWav(5).slice().buffer,
+        extension: "wav",
+      });
+
+      expect(Result.isError(opened)).toBe(true);
+      if (Result.isOk(opened)) {
+        return;
+      }
+      expect(opened.error).toBeInstanceOf(RecordingReaderWorkerError);
+      expect(errorFields(readEvidence(opened.error))).toMatchObject({
+        "error.type": "RecordingReaderWorkerError",
+        "error.code": "worker_error",
+      });
+    } finally {
+      await rm(workersDir, { recursive: true, force: true });
+    }
   });
 });

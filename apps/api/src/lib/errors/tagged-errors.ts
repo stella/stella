@@ -693,6 +693,19 @@ export class SubprocessError extends TaggedError("SubprocessError")<{
   static {
     declareFingerprintFields(this, ["termination.reason"]);
   }
+
+  /**
+   * How the process ended, as a token the failure log keeps (`exit_1`,
+   * `timeout_SIGKILL`); the message, which carries stderr, never reaches a
+   * sink. `no_exit` is a failure before an exit was observed (a pipe error,
+   * output past its bound), whose cause is chained.
+   */
+  get code(): string {
+    if (this.termination !== null) {
+      return `${this.termination.reason}_${this.termination.signalCode}`;
+    }
+    return this.exitCode === null ? "no_exit" : `exit_${this.exitCode}`;
+  }
 }
 
 export type ExtractionWorkerTermination = {
