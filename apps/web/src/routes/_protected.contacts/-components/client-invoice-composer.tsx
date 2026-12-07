@@ -50,7 +50,7 @@ export const ClientInvoiceComposer = ({
   const t = useTranslations();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetPopup side="block-end">
+      <SheetPopup side="block-end" closeLabel={t("common.close")}>
         <SheetHeader>
           <SheetTitle>{t("billing.clientComposer.title")}</SheetTitle>
           <SheetDescription>

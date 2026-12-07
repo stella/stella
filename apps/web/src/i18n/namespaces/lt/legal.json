@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Dėl šios {citation} ištraukos:\n\n„{quote}“\n\n",
-      "colorGreen": "Žalia",
-      "colorRed": "Raudona",
-      "colorSky": "Mėlyna",
-      "colorViolet": "Violetinė",
-      "colorYellow": "Geltona",
       "commentPlaceholder": "Rašykite komentarą…",
       "commentText": "Komentaro tekstas",
       "commentedPassage": "Pakomentuota ištrauka",

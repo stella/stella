@@ -29,7 +29,7 @@ afterAll(async () => {
 });
 
 test("permanent rejections show each safe reason without a Retry action", async () => {
-  const view = render(<ToastProvider />);
+  const view = render(<ToastProvider closeLabel="Close notification" />);
   let toastId = "";
   const failures = [
     ["contract.exe", 415],
@@ -123,7 +123,7 @@ test("a mixed upload batch explains an empty file without presigning or retrying
       .every(({ disposition }) => disposition === "permanent"),
   ).toBe(true);
 
-  const view = render(<ToastProvider />);
+  const view = render(<ToastProvider closeLabel="Close notification" />);
   await act(async () => {
     showUploadFailureToast({
       toastId: stellaToast.loading("Uploading"),
@@ -152,7 +152,7 @@ test("a mixed upload batch explains an empty file without presigning or retrying
 });
 
 test("a batch refused only by action admission keeps the refusal notice", async () => {
-  const view = render(<ToastProvider />);
+  const view = render(<ToastProvider closeLabel="Close notification" />);
   const code = ACTION_ADMISSION_CODES.periodExhausted;
   const failures = ["first.pdf", "second.pdf"].map((name) => ({
     file: new File(["x"], name),
@@ -190,7 +190,7 @@ test("a batch refused only by action admission keeps the refusal notice", async 
 });
 
 test("same-named files from different folders each keep their own row", async () => {
-  const view = render(<ToastProvider />);
+  const view = render(<ToastProvider closeLabel="Close notification" />);
   const failures = [415, 413].map((status) => ({
     file: new File(["x"], "contract.pdf"),
     error: toAPIError({ status, value: { message: "Private detail" } }),
@@ -220,7 +220,7 @@ test("same-named files from different folders each keep their own row", async ()
 });
 
 test("Retry runs once and leaves the toast open for the retried upload to report into", async () => {
-  const view = render(<ToastProvider />);
+  const view = render(<ToastProvider closeLabel="Close notification" />);
   let toastId = "";
   let retries = 0;
   const failures = [

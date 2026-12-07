@@ -654,6 +654,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-decorative-heading-accent.fixture.tsx", [
     "no-decorative-heading-accent/no-decorative-heading-accent",
   ]),
+  fixtureRuleOverride("no-literal-aria-label.fixture.tsx", [
+    "no-literal-aria-label/no-literal-aria-label",
+  ]),
   fixtureRuleOverride("no-custom-account-modal.fixture.tsx", [
     "no-custom-account-modal/no-custom-account-modal",
   ]),
@@ -2482,6 +2485,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
+    "./.oxlint-plugins/no-literal-aria-label.ts",
     "./.oxlint-plugins/no-ad-hoc-chat-link.ts",
     "./.oxlint-plugins/no-font-utility-in-reader.ts",
     "./.oxlint-plugins/no-auto-hyphenation-in-reader.ts",
@@ -5043,6 +5047,23 @@ const config = defineConfig({
       ],
       rules: {
         "no-decorative-heading-accent/no-decorative-heading-accent": "error",
+      },
+    },
+    {
+      // @stll/ui renders in every shipped language: the text a primitive
+      // announces comes from a required label prop the consumer translates.
+      // Fixtures and tests stand in for that consumer.
+      files: [
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-literal-aria-label.fixture.tsx",
+      ],
+      excludeFiles: [
+        "packages/ui/src/**/fixtures/**",
+        "packages/ui/src/**/*.{test,spec}.{ts,tsx}",
+        "packages/ui/src/testing/**",
+      ],
+      rules: {
+        "no-literal-aria-label/no-literal-aria-label": "error",
       },
     },
     {

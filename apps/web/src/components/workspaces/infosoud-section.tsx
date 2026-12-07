@@ -197,7 +197,11 @@ const InfoSoudForm = ({ workspaceId }: { workspaceId: string }) => {
               }}
               value={court}
             >
-              <ComboboxInput id={`${id}-court`} size="sm" />
+              <ComboboxInput
+                id={`${id}-court`}
+                size="sm"
+                triggerLabel={t("common.showOptions")}
+              />
               <ComboboxPopup>
                 <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>
                 <ComboboxList>

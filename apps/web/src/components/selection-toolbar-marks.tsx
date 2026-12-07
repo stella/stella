@@ -39,19 +39,19 @@ const STYLE_ICONS = {
 const markColorLabelKey = (color: ReaderAnnotationColor) => {
   switch (color) {
     case "yellow": {
-      return "legalReader.annotations.colorYellow" as const;
+      return "common.colorPicker.colors.yellow" as const;
     }
     case "green": {
-      return "legalReader.annotations.colorGreen" as const;
+      return "common.colorPicker.colors.green" as const;
     }
     case "sky": {
-      return "legalReader.annotations.colorSky" as const;
+      return "common.colorPicker.colors.blue" as const;
     }
     case "violet": {
-      return "legalReader.annotations.colorViolet" as const;
+      return "common.colorPicker.colors.violet" as const;
     }
     case "red": {
-      return "legalReader.annotations.colorRed" as const;
+      return "common.colorPicker.colors.red" as const;
     }
     default: {
       color satisfies never;

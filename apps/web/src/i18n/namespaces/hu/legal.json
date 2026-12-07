@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "A(z) {citation} alábbi részletéről:\n\n„{quote}”\n\n",
-      "colorGreen": "Zöld",
-      "colorRed": "Piros",
-      "colorSky": "Kék",
-      "colorViolet": "Lila",
-      "colorYellow": "Sárga",
       "commentPlaceholder": "Írjon megjegyzést…",
       "commentText": "Megjegyzés szövege",
       "commentedPassage": "Megjegyzéssel ellátott részlet",

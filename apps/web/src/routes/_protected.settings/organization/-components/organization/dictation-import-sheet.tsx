@@ -149,7 +149,7 @@ const DictationImportSheetBody = ({
   };
 
   return (
-    <SheetPopup side="inline-end">
+    <SheetPopup side="inline-end" closeLabel={t("common.close")}>
       <SheetHeader>
         <SheetTitle>{t("settings.organization.dictation.addMany")}</SheetTitle>
       </SheetHeader>

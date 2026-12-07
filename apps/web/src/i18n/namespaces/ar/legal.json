@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "بخصوص هذا المقطع من {citation}:\n\n«{quote}»\n\n",
-      "colorGreen": "أخضر",
-      "colorRed": "أحمر",
-      "colorSky": "أزرق",
-      "colorViolet": "بنفسجي",
-      "colorYellow": "أصفر",
       "commentPlaceholder": "اكتب تعليقًا…",
       "commentText": "نص التعليق",
       "commentedPassage": "المقطع المعلَّق عليه",
