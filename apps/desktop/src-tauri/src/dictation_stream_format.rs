@@ -3,8 +3,9 @@
 //! microphones, aggregate devices) open in it yet deliver only exact zeros.
 //! Opening tries the system's format first, then the other formats the
 //! device lists, listens to the start of each for sound, and keeps the
-//! format that delivered it for the rest of the session. A microphone stella
-//! is not allowed to hear is opened once, as it always was: its zeros are
+//! format that delivered it for the rest of the session. On macOS a stream
+//! sets the device's rate for every app, so there only formats at the rate
+//! the device runs at now are tried. A microphone stella is not allowed to hear is opened once, as it always was: its zeros are
 //! the permission notice's to tell, and it is never reopened.
 
 use std::{
@@ -21,6 +22,33 @@ const MOST_TRIED: usize = 4;
 /// The rate a format is opened at when the device's range allows it and the
 /// system names no rate of its own.
 const PREFERRED_RATE: u32 = 48_000;
+
+/// How a platform lets a stream's rate differ from the device's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Platform {
+  /// A stream sets the device's nominal rate for every app: only formats
+  /// at the rate it runs at now are opened.
+  MacOs,
+  /// The system converts between the stream's and the device's rates.
+  Windows,
+}
+
+impl Platform {
+  pub(crate) const CURRENT: Self = if cfg!(target_os = "macos") {
+    Self::MacOs
+  } else {
+    Self::Windows
+  };
+
+  /// Whether a stream at `rate` may open on a device the system runs at
+  /// `system`'s rate; without one, the device's rate is unknown.
+  fn opens_at(self, system: Option<Layout>, rate: u32) -> bool {
+    match self {
+      Self::MacOs => system.is_some_and(|system| system.rate == rate),
+      Self::Windows => true,
+    }
+  }
+}
 
 /// The sample types a stream is built with, in the order alternatives are
 /// tried: best precision first. Other formats are never tried.
@@ -79,8 +107,10 @@ struct Layout {
 
 /// The formats `supported` lists, closest to the system's `layout` first:
 /// its channels, then the nearest rate, then the most precise samples. Each
-/// range opens at the system's rate, or [`PREFERRED_RATE`], when it can.
+/// range opens at the system's rate, or [`PREFERRED_RATE`], when it can;
+/// on macOS only at the system's rate.
 fn alternatives(
+  platform: Platform,
   system: Option<Layout>,
   supported: impl IntoIterator<Item = SupportedStreamConfigRange>,
 ) -> Vec<Format> {
@@ -95,7 +125,9 @@ fn alternatives(
         sample: Sample::of(range.sample_format())?,
       })
     })
-    .filter(|format| format.channels > 0 && format.rate > 0)
+    .filter(|format| {
+      format.channels > 0 && format.rate > 0 && platform.opens_at(system, format.rate)
+    })
     .collect::<Vec<_>>();
   formats.sort_by_key(|format| {
     (
@@ -111,8 +143,10 @@ fn alternatives(
 
 /// The formats a stream is tried in, in order and each once, at most
 /// [`MOST_TRIED`]: the one that worked this session, the system's, then the
-/// device's others, listed only once the first ones did not do.
+/// device's others, listed only once the first ones did not do. This is the
+/// one place the order and the platform's rate rule are decided.
 pub(crate) struct Candidates<F> {
+  platform: Platform,
   head: vec::IntoIter<Candidate>,
   system: Option<Layout>,
   rest: Option<F>,
@@ -124,6 +158,7 @@ where
   F: FnOnce() -> Vec<SupportedStreamConfigRange>,
 {
   pub(crate) fn new(
+    platform: Platform,
     remembered: Option<Format>,
     system: Option<&SupportedStreamConfig>,
     rest: F,
@@ -133,6 +168,8 @@ where
       rate: config.sample_rate(),
     });
     let system = system.and_then(Format::of);
+    // A format remembered at another rate would move the device's rate now.
+    let remembered = remembered.filter(|format| platform.opens_at(layout, format.rate));
     let head = remembered
       .map(|format| Candidate {
         format,
@@ -145,6 +182,7 @@ where
       }))
       .collect::<Vec<_>>();
     Self {
+      platform,
       head: head.into_iter(),
       system: layout,
       rest: Some(rest),
@@ -165,7 +203,7 @@ where
         Some(candidate) => candidate,
         None => {
           let rest = self.rest.take()?;
-          self.head = alternatives(self.system, rest())
+          self.head = alternatives(self.platform, self.system, rest())
             .into_iter()
             .map(|format| Candidate {
               format,
@@ -375,7 +413,12 @@ mod tests {
   #[test]
   fn the_system_format_comes_first_then_the_closest_others() {
     let system = config(2, RATE, SampleFormat::F32);
-    let order = listed(Candidates::new(None, Some(&system), mix_device));
+    let order = listed(Candidates::new(
+      Platform::Windows,
+      None,
+      Some(&system),
+      mix_device,
+    ));
     assert_eq!(
       order,
       vec![
@@ -391,6 +434,7 @@ mod tests {
   fn a_remembered_format_comes_first_and_proven() {
     let system = config(2, RATE, SampleFormat::F32);
     let order = listed(Candidates::new(
+      Platform::Windows,
       Some(format(2, RATE, Sample::I16)),
       Some(&system),
       mix_device,
@@ -410,7 +454,7 @@ mod tests {
 
   #[test]
   fn without_a_system_format_the_device_list_is_tried() {
-    let order = listed(Candidates::new(None, None, || {
+    let order = listed(Candidates::new(Platform::Windows, None, None, || {
       vec![
         range(2, 8_000, 192_000, SampleFormat::F32),
         range(1, 44_100, 44_100, SampleFormat::I16),
@@ -430,10 +474,11 @@ mod tests {
   fn the_device_list_is_read_only_once_the_first_formats_did_not_do() {
     let read = RefCell::new(0);
     let system = config(1, RATE, SampleFormat::F32);
-    let mut candidates = Candidates::new(None, Some(&system), || {
-      *read.borrow_mut() += 1;
-      vec![range(1, RATE, RATE, SampleFormat::I16)]
-    });
+    let mut candidates =
+      Candidates::new(Platform::Windows, None, Some(&system), || {
+        *read.borrow_mut() += 1;
+        vec![range(1, RATE, RATE, SampleFormat::I16)]
+      });
     assert!(candidates.next().is_some());
     assert_eq!(*read.borrow(), 0);
     assert_eq!(
@@ -447,8 +492,97 @@ mod tests {
   #[test]
   fn an_unbuildable_system_format_is_skipped() {
     let system = config(2, RATE, SampleFormat::I24);
-    let order = listed(Candidates::new(None, Some(&system), mix_device));
+    let order = listed(Candidates::new(
+      Platform::Windows,
+      None,
+      Some(&system),
+      mix_device,
+    ));
     assert_eq!(order[0], (format(2, RATE, Sample::F32), false));
+  }
+
+  /// A macOS device the way it lists itself: float samples, a range of
+  /// rates, and a second channel layout.
+  fn mac_device() -> Vec<SupportedStreamConfigRange> {
+    vec![
+      range(2, 44_100, 44_100, SampleFormat::F32),
+      range(2, 8_000, 96_000, SampleFormat::F32),
+      range(1, 48_000, 48_000, SampleFormat::F32),
+      range(1, 96_000, 96_000, SampleFormat::F32),
+      range(2, 48_000, 48_000, SampleFormat::I16),
+    ]
+  }
+
+  #[test]
+  fn on_macos_only_formats_at_the_device_rate_are_tried() {
+    let system = config(2, RATE, SampleFormat::F32);
+    let order = listed(Candidates::new(
+      Platform::MacOs,
+      None,
+      Some(&system),
+      mac_device,
+    ));
+    assert_eq!(
+      order,
+      vec![
+        (format(2, RATE, Sample::F32), false),
+        (format(2, RATE, Sample::I16), false),
+        (format(1, RATE, Sample::F32), false),
+      ]
+    );
+    // Windows converts rates, so the same device offers its others too.
+    let order = listed(Candidates::new(
+      Platform::Windows,
+      None,
+      Some(&system),
+      mac_device,
+    ));
+    assert!(order.iter().any(|(listed, _)| listed.rate != RATE));
+  }
+
+  #[test]
+  fn on_macos_a_device_without_a_known_rate_tries_nothing_else() {
+    let order = listed(Candidates::new(Platform::MacOs, None, None, mac_device));
+    assert!(order.is_empty());
+    let order = listed(Candidates::new(Platform::Windows, None, None, mac_device));
+    assert!(!order.is_empty());
+  }
+
+  #[test]
+  fn on_macos_a_format_remembered_at_another_rate_is_not_reopened() {
+    let system = config(2, RATE, SampleFormat::F32);
+    let earlier = format(2, 44_100, Sample::F32);
+    let mac = listed(Candidates::new(
+      Platform::MacOs,
+      Some(earlier),
+      Some(&system),
+      mac_device,
+    ));
+    assert!(mac.iter().all(|(listed, _)| listed.rate == RATE));
+    let windows = listed(Candidates::new(
+      Platform::Windows,
+      Some(earlier),
+      Some(&system),
+      mac_device,
+    ));
+    assert_eq!(windows[0], (earlier, true));
+  }
+
+  #[test]
+  fn every_format_tried_on_macos_keeps_the_device_rate() {
+    for system_rate in [16_000, 44_100, 48_000, 96_000] {
+      let system = config(2, system_rate, SampleFormat::F32);
+      let tried = listed(Candidates::new(
+        Platform::MacOs,
+        None,
+        Some(&system),
+        mac_device,
+      ));
+      assert!(
+        tried.iter().all(|(listed, _)| listed.rate == system_rate),
+        "{system_rate}: {tried:?}"
+      );
+    }
   }
 
   /// A fault-injected sample source: `zeros` exact zeros, then sound, in
@@ -612,6 +746,20 @@ mod tests {
     let settled = device.settle(device.candidates(), true).expect("a stream");
     assert_eq!(settled.format, OTHER);
     assert!(settled.learned);
+  }
+
+  #[test]
+  fn a_format_that_fails_to_open_after_a_silent_one_leaves_the_rest_to_try() {
+    let second = RATE as usize;
+    let device = Device::new(vec![
+      (MIX, Some(source(2 * second, 0, 1))),
+      (OTHER, None),
+      (LAST, Some(source(0, second, 1))),
+    ]);
+    let settled = device.settle(device.candidates(), true).expect("a stream");
+    assert_eq!(settled.format, LAST);
+    assert!(settled.learned);
+    assert_eq!(*device.opened.borrow(), vec![MIX, OTHER, LAST]);
   }
 
   #[test]

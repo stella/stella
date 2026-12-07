@@ -49,7 +49,9 @@ use crate::{
   dictation_retype::LastDictation,
   dictation_sounds::{self, Cue},
   dictation_spelling,
-  dictation_stream_format::{self, Candidates, Format, Heard, Sample, SilenceProbe},
+  dictation_stream_format::{
+    self, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
+  },
   dictation_trace::{self, Cleanup, GlobeKey, Line, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, Response},
@@ -1746,9 +1748,10 @@ fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)
 
 /// Opens `choice` in the format that delivers its sound: the one it did
 /// this session, the system's, then the device's others (see
-/// [`dictation_stream_format`]). Only a microphone stella may hear is
-/// listened to: a denied one delivers zeros in every format, and opens once
-/// so its recording fails into the permission notice.
+/// [`dictation_stream_format`]); on macOS only at the device's current
+/// rate. Only a microphone stella may hear is listened to: a denied one
+/// delivers zeros in every format, and opens once so its recording fails
+/// into the permission notice.
 fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
   let (device, missing) = pick_device(choice)?;
   let key = device.id().ok().map(|id| id.to_string());
@@ -1759,15 +1762,16 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
       tracing::warn!(%error, "dictation microphone names no format; trying the ones it lists");
     })
     .ok();
-  let candidates = Candidates::new(remembered, system.as_ref(), || {
-    device
-      .supported_input_configs()
-      .map(Iterator::collect)
-      .unwrap_or_else(|error| {
-        tracing::warn!(%error, "dictation microphone lists no formats");
-        Vec::new()
-      })
-  });
+  let candidates =
+    Candidates::new(Platform::CURRENT, remembered, system.as_ref(), || {
+      device
+        .supported_input_configs()
+        .map(Iterator::collect)
+        .unwrap_or_else(|error| {
+          tracing::warn!(%error, "dictation microphone lists no formats");
+          Vec::new()
+        })
+    });
   let probe = remembered.is_none()
     && crate::permissions::microphone_status() == PermissionStatus::Granted;
   let name = listed(&device).map(|device| device.name);
