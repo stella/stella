@@ -57,7 +57,7 @@
     align(center, notes)
     v(1.5mm, weak: true)
   }
-  align(center, if document-name != none [#document-name #sym.dot.c #page-of] else { page-of })
+  align(center, if document-name != none { dot-joined((document-name, page-of)) } else { page-of })
 })
 
 // 1. Letterhead: the logo when there is one, then the seller's name; its address, IDs and VAT
@@ -73,7 +73,7 @@
   if data.seller != none {
     v(3mm, weak: true)
     let ids = data.seller.ids.map(f => box[#f.label #unbroken(f.value)])
-    text(size: 8pt, fill: muted, (..data.seller.address, ..ids).join[ #sym.dot.c ])
+    text(size: 8pt, fill: muted, dot-joined((..data.seller.address, ..ids)))
     if data.seller.vatStatus != none {
       linebreak()
       text(size: 8pt, fill: muted, data.seller.vatStatus)
@@ -85,8 +85,8 @@
 #v(0.8mm, weak: true)
 #line(length: 100%, stroke: 0.4pt + ink)
 
-// 2. Title and number, the document kind, then its dates as one line that
-// breaks only between them.
+// 2. Title and number, the document kind, then its dates, each label and
+// value kept together, a dot only between two on one line.
 #v(7mm, weak: true)
 #align(center, {
   text(size: 15pt, {
@@ -102,20 +102,20 @@
   }
   if data.dates.len() > 0 {
     v(2.5mm, weak: true)
-    text(size: 9pt, data.dates.map(d => {
+    text(size: 9pt, dot-joined(gap: 0.6em, data.dates.map(d => {
       let value = if d.wrap == "never" { unbroken(d.value) } else { prose(d.value) }
-      box[#text(fill: muted, d.label) #value]
-    }).join[ #h(0.6em) #sym.dot.c #h(0.6em) ])
+      [#text(fill: muted, d.label) #value]
+    })))
   }
 })
 #v(10mm, weak: true)
 
 // 3. The customer, as a letter is addressed.
 #section(data.buyer.heading, {
-  if data.buyer.name != none { block(below: 1.5mm, text(weight: "semibold", data.buyer.name)) }
-  for line in data.buyer.address [#line \ ]
+  address-lines(data.buyer.name, data.buyer.address, name-style: name => text(weight: "semibold", name))
   if data.buyer.ids.len() > 0 {
-    v(1.5mm, weak: true)
+    // A clear step from the address down to the IDs.
+    v(2mm)
     text(size: 9pt, field-rows(data.buyer.ids))
   }
   if data.buyer.vatStatus != none {
@@ -146,7 +146,7 @@
   )
   if details.len() > 0 {
     linebreak()
-    text(size: 8.5pt, fill: muted, details.join[ #sym.dot.c ])
+    text(size: 8.5pt, fill: muted, dot-joined(details))
   }
 }
 // Rows on the text axis: the hanging column stays empty beside them.
@@ -188,7 +188,8 @@
     field-label: field-label,
     muted: muted,
     figure: amount,
-    gross-label-style: t => text(size: 11pt, weight: "semibold", t),
+    // Dotted leaders carry the eye from the label to the amount.
+    gross-label-style: t => [#text(size: 11pt, weight: "semibold", t)#h(2mm)#box(width: 1fr, text(fill: muted, repeat[.#h(1.2mm)]))],
     gross-value-style: t => text(font: sans, size: 13pt, weight: "bold", number-width: "tabular", t),
   )
 }))
