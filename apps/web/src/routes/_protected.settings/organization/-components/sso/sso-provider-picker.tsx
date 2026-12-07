@@ -228,7 +228,8 @@ export const SsoProviderPicker = ({
         )}
         {genericView.noMatch && (
           <p className="text-muted-foreground text-sm">
-            {t("settings.organization.sso.picker.unlistedProvider")}
+            {/* oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- not an empty list: the generic providers below always show, and this points an unlisted provider to them */}
+            {t("settings.organization.sso.picker.noMatch")}
           </p>
         )}
       </div>

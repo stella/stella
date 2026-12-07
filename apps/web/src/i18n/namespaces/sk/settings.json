@@ -1057,6 +1057,7 @@
           "description": "Vyberte službu, v ktorej vaša organizácia spravuje používateľské účty. Pri Microsoft 365 je to Microsoft Entra ID.",
           "entraHint": "Microsoft 365, predtým Azure Active Directory",
           "googleHint": "Účty Google spravované vašou organizáciou",
+          "noMatch": "Tento poskytovateľ nie je v zozname. Pripojte ho nižšie cez všeobecné SAML 2.0 alebo OpenID Connect.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Iný poskytovateľ – OpenID Connect",
           "otherOidcHint": "URL adresa vydavateľa, ID klienta a tajný kľúč klienta",
@@ -1065,8 +1066,7 @@
           "searchLabel": "Hľadať poskytovateľov",
           "shareLink": "Kopírovať odkaz na návod na nastavenie",
           "shareQuestion": "Dokončí nastavenie iný správca?",
-          "title": "Poskytovateľ identity",
-          "unlistedProvider": "Tento poskytovateľ nie je v zozname. Pripojte ho nižšie cez všeobecné SAML 2.0 alebo OpenID Connect."
+          "title": "Poskytovateľ identity"
         },
         "saml": {
           "acsUrlLabel": "URL adresa ACS (URL adresa odpovede)",

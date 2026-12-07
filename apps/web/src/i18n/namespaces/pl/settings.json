@@ -1057,6 +1057,7 @@
           "description": "Wybierz usługę, w której organizacja zarządza kontami użytkowników. W przypadku Microsoft 365 jest to Microsoft Entra ID.",
           "entraHint": "Microsoft 365, dawniej Azure Active Directory",
           "googleHint": "Konta Google zarządzane przez organizację",
+          "noMatch": "Tego dostawcy nie ma na liście. Połącz go poniżej przez ogólny SAML 2.0 lub OpenID Connect.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Inny dostawca – OpenID Connect",
           "otherOidcHint": "Adres URL wystawcy, identyfikator klienta i klucz tajny klienta",
@@ -1065,8 +1066,7 @@
           "searchLabel": "Szukaj dostawców",
           "shareLink": "Skopiuj link do instrukcji konfiguracji",
           "shareQuestion": "Konfigurację dokończy inny administrator?",
-          "title": "Dostawca tożsamości",
-          "unlistedProvider": "Tego dostawcy nie ma na liście. Połącz go poniżej przez ogólny SAML 2.0 lub OpenID Connect."
+          "title": "Dostawca tożsamości"
         },
         "saml": {
           "acsUrlLabel": "Adres URL ACS (adres URL odpowiedzi)",

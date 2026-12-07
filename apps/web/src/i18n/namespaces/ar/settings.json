@@ -1057,6 +1057,7 @@
           "description": "اختر الخدمة التي تدير فيها مؤسستك حسابات المستخدمين. بالنسبة إلى Microsoft 365، هذه الخدمة هي Microsoft Entra ID.",
           "entraHint": "Microsoft 365، المعروف سابقا باسم Azure Active Directory",
           "googleHint": "حسابات Google التي تديرها مؤسستك",
+          "noMatch": "هذا الموفر غير مدرج. اربطه أدناه عبر SAML 2.0 أو OpenID Connect العام.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "موفر آخر – OpenID Connect",
           "otherOidcHint": "رابط المُصدر ومعرف العميل وسر العميل",
@@ -1065,8 +1066,7 @@
           "searchLabel": "البحث عن موفرين",
           "shareLink": "نسخ رابط دليل الإعداد",
           "shareQuestion": "هل سيُكمل مسؤول آخر الإعداد؟",
-          "title": "موفر الهوية",
-          "unlistedProvider": "هذا الموفر غير مدرج. اربطه أدناه عبر SAML 2.0 أو OpenID Connect العام."
+          "title": "موفر الهوية"
         },
         "saml": {
           "acsUrlLabel": "عنوان URL لخدمة ACS (عنوان URL للرد)",
