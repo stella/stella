@@ -298,8 +298,9 @@ const typedNoRowSeed = <TTable extends PgTable>(
   return noRowSeed(
     getTableName(table),
     constraint,
-    async (writer) =>
-      await writer`INSERT INTO ${writer(getTableName(table))} ${writer(record)}`,
+    async (writer) => {
+      await writer`INSERT INTO ${writer(getTableName(table))} ${writer(record)}`;
+    },
     options,
   );
 };
