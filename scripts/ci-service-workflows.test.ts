@@ -620,3 +620,25 @@ test("GHCR attestations run before the job logs out of GHCR", () => {
   ).not.toContain("docker logout");
   expect(violations).toEqual([]);
 });
+
+test("multiline step outputs are written in one append after they are computed", () => {
+  // An opening delimiter appended on its own is left unterminated when a later
+  // command fails, and the runner then reports a delimiter error instead.
+  const files = Bun.spawnSync(["git", "ls-files", ".github"], { cwd: root })
+    .stdout.toString()
+    .split("\n")
+    .filter((file) => /\.ya?ml$/u.test(file));
+  expect(files.length).toBeGreaterThan(0);
+  const splitOpeners = files.flatMap((file) =>
+    readFileSync(path.join(root, file), "utf-8")
+      .split("\n")
+      .flatMap((line, index) =>
+        /^\s*echo\s+["'][\w-]+<<\w+["']\s*>>\s*"?\$\{?GITHUB_(OUTPUT|ENV)\}?"?\s*$/u.test(
+          line,
+        )
+          ? [`${file}:${String(index + 1)}`]
+          : [],
+      ),
+  );
+  expect(splitOpeners).toEqual([]);
+});
