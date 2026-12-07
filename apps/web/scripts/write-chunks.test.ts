@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { writeChunks } from "./write-chunks";
+import { type ChunkTarget, writeChunks } from "./write-chunks";
 
 const MODULE_PATH = fileURLToPath(new URL("write-chunks.ts", import.meta.url));
 
@@ -31,13 +31,13 @@ test("buffered output written before exit reaches a slow reader in full", async 
 });
 
 test("no chunks resolves without writing", async () => {
-  const written: unknown[] = [];
-  const target = {
-    write: (chunk: unknown) => {
+  const written: Uint8Array[] = [];
+  const target: ChunkTarget = {
+    write: (chunk) => {
       written.push(chunk);
       return true;
     },
-  } as unknown as NodeJS.WritableStream;
+  };
   await writeChunks(target, []);
   expect(written).toEqual([]);
 });
