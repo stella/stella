@@ -109,10 +109,7 @@ import {
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import {
-  type PlainTextRefusal,
-  plainTextRefusalOf,
-} from "@/api/handlers/case-law/ingestion/plain-text-refusal";
+import { plainTextRefusalOf } from "@/api/handlers/case-law/ingestion/plain-text-refusal";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
   REPLAY_ROW_OUTCOME,
@@ -1125,10 +1122,7 @@ export type ReplayRowReport = {
   /** Present on `rejected`, `retryable` and `missing-payload`. */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
-  /**
-   * Present on a `rejected` row whose text a shared text rule refused: the
-   * rule whose next version readmits it.
-   */
+  /** Present on a `rejected` row whose text a shared text rule refused. */
   refusedTextRule?: SharedTextRuleId | undefined;
   /** Present on a dry run's `would-apply`: what the write would change. */
   fieldPreview?: ReplayFieldPreview | undefined;
@@ -1238,9 +1232,7 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     language: row.language,
     outcome: row.outcome,
     rejection: row.rejection ?? null,
-    ...(row.refusedTextRule === undefined
-      ? {}
-      : { refusedTextRule: row.refusedTextRule }),
+    refusedTextRule: row.refusedTextRule ?? null,
     detail: row.detail ?? null,
     fieldPreview: row.fieldPreview ?? null,
     ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
@@ -2351,35 +2343,47 @@ const rowStillAsWalked = async ({
 /** Bounded, printable context for a row's refusal or a failure that halted the run. */
 const FAILURE_DETAIL_LIMIT = 300;
 
+/** A row's input refused under a shared text rule. */
+type TextRuleRefusal = {
+  rejection: StoredRawReparseRejection;
+  refusedTextRule: SharedTextRuleId;
+  detail: string;
+};
+
 /**
- * A row whose text the text rules refused, recorded as every path that
- * re-derives a decision records it ({@link plainTextRefusalOf}). A fact about
- * the row's own input, so the walk records it and goes on: halting would hold
- * the cursor behind it, and every resume would stop there again. The stored
- * document stays, whatever the rejection policy: a refusal is no reading that
- * the source holds no document, and the refusing rule's next version
- * readmits the row.
+ * A plain-text refusal under a shared text rule, as every path that
+ * re-derives a decision maps it ({@link plainTextRefusalOf}); `null` for a
+ * refusal no shared rule makes, which is an adapter or projection defect
+ * and stops the run.
+ */
+const textRuleRefusal = (error: PlainTextError): TextRuleRefusal | null => {
+  const { reason, refusedTextRule } = plainTextRefusalOf(error);
+  return refusedTextRule === undefined
+    ? null
+    : { rejection: reason, refusedTextRule, detail: error.message };
+};
+
+/**
+ * A row whose input a shared text rule refused. A fact about the row's own
+ * input, so the walk records it and goes on: halting would hold the cursor
+ * behind it, and every resume would stop there again. The stored document
+ * stays, whatever the rejection policy: the refusal is no reading that the
+ * source holds no document, and only a later version of the rule or the
+ * parser changes the row's outcome.
  */
 const refusedTextRow = (
   row: ReplayDecisionRow,
-  { reason, refusedTextRule }: PlainTextRefusal,
-  detail: string,
+  { rejection, refusedTextRule, detail }: TextRuleRefusal,
 ): ReplayRowReport => ({
   id: row.id,
   caseNumber: row.caseNumber,
   language: row.language,
   replayedSourceRawS3Key: row.sourceRawS3Key,
   outcome: REPLAY_ROW_OUTCOME.REJECTED,
-  rejection: reason,
-  ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
+  rejection,
+  refusedTextRule,
   detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
 });
-
-const refusedPlainTextRow = (
-  row: ReplayDecisionRow,
-  error: PlainTextError,
-): ReplayRowReport =>
-  refusedTextRow(row, plainTextRefusalOf(error), error.message);
 
 /**
  * Apply one re-parsed result, or say what applying it would do.
@@ -2431,11 +2435,11 @@ const replayRow = async ({
       reparsed.status === undefined ? reparsed.refusedTextRule : undefined;
     if (refusedTextRule !== undefined) {
       return Result.ok(
-        refusedTextRow(
-          row,
-          { reason: reparsed.rejection, refusedTextRule },
-          reparsed.detail,
-        ),
+        refusedTextRow(row, {
+          rejection: reparsed.rejection,
+          refusedTextRule,
+          detail: reparsed.detail,
+        }),
       );
     }
     return Result.ok(
@@ -2449,6 +2453,17 @@ const replayRow = async ({
         withdraw,
       }),
     );
+  }
+
+  // A text layer a shared text rule refused: the adapter kept the record as
+  // a quarantined observation under a placeholder docket. Asked before the
+  // identity, which that placeholder would fail.
+  const { plainTextOutcome } = reparsed.result;
+  if (plainTextOutcome.type === "item_build_failed") {
+    const refusal = textRuleRefusal(plainTextOutcome.error);
+    if (refusal !== null) {
+      return Result.ok(refusedTextRow(row, refusal));
+    }
   }
 
   // A legacy spelling the adapter vouched for stands in for the regenerated
@@ -2490,9 +2505,7 @@ const replayRow = async ({
     sourceId,
   });
   if (reading.isErr()) {
-    return reading.error instanceof PlainTextError
-      ? Result.ok(refusedPlainTextRow(row, reading.error))
-      : reading;
+    return reading;
   }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row
@@ -2754,9 +2767,10 @@ const replayOneRow = async ({
       }),
   });
   if (parsed.isErr()) {
-    return parsed.error.cause instanceof PlainTextError
-      ? Result.ok(refusedPlainTextRow(row, parsed.error.cause))
-      : parsed;
+    const { cause } = parsed.error;
+    const refusal =
+      cause instanceof PlainTextError ? textRuleRefusal(cause) : null;
+    return refusal === null ? parsed : Result.ok(refusedTextRow(row, refusal));
   }
   signal?.throwIfAborted();
   return (

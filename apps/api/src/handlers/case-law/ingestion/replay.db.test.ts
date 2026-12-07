@@ -10,6 +10,7 @@ import type {
   SourceAdapter,
   StoredRawReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
@@ -1470,6 +1471,89 @@ describe("replay of a source", () => {
       rejection: "no-document",
       refusedTextRule: RTF_RESIDUE_RULE_ID,
     });
+  });
+
+  test("an adapter that throws a text-rule refusal has the row recorded, and one with no rule stops the walk", async () => {
+    const sourceId = await createSource();
+    const rows = [81, 82, 83].map((n) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sub: n,
+      caseNumber: `C-${n}/26`,
+    }));
+    for (const row of rows) {
+      await insertDecision({
+        sourceId,
+        ...row,
+        storedRaw: true,
+        sourceHash: `stored-hash-${row.sub}`,
+      });
+    }
+    const [, refused, last] = rows;
+    if (refused === undefined || last === undefined) {
+      throw new TypeError("Expected three fixture rows");
+    }
+    const walkThrowing = async (reason: PlainTextError["reason"]) =>
+      await replayCaseLawSource({
+        fieldPreview: false,
+        adapter: stubAdapter({
+          reparse: (stored) => {
+            if (stored.caseNumber === refused.caseNumber) {
+              throw new PlainTextError({
+                message: `refused: ${reason}`,
+                reason,
+              });
+            }
+            return {
+              type: "parsed",
+              result: plainTextIngestionResult({
+                caseNumber: stored.caseNumber,
+                court: stored.court,
+                country: "EU",
+                language: stored.language,
+                metadata: reparsedMetadata(stored.metadata),
+                textFields: absentDecisionTextFields(
+                  TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+                ),
+                rawHash: `new-${stored.caseNumber}`,
+                documentAst: EMPTY_AST,
+              }),
+            };
+          },
+        }),
+        scopedDb,
+        sourceId,
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        readStoredRaw: storedRawReader([]),
+        sourceLease: null,
+        bound: { type: "all" },
+        pageSize: 10,
+      });
+
+    const ruled = await walkThrowing("control-character");
+    if (ruled.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(ruled.report.haltReason).toBeNull();
+    expect(ruled.report.resumeAfter).toBe(last.id);
+    expect(ruled.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(2);
+    expect(ruled.report.problems).toEqual([
+      expect.objectContaining({
+        id: refused.id,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: "no-document",
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+      }),
+    ]);
+
+    // A refusal no shared text rule makes is the adapter's defect, not a
+    // fact about the row: the walk stops on it with the cursor behind it.
+    const unruled = await walkThrowing("unsupported-metadata");
+    if (unruled.type !== "ran") {
+      throw new TypeError("Expected the capable adapter to run");
+    }
+    expect(unruled.report.haltReason).toContain(refused.caseNumber);
+    expect(unruled.report.visited).toBe(1);
+    expect(unruled.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
   });
 
   test("a row the sink cannot record halts the run with its result, and a resume continues after it", async () => {
