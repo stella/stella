@@ -262,8 +262,6 @@ export const templates = p.pgTable(
     languages: p.text().array().notNull().default([]),
     whenToUse: p.text("when_to_use"),
     whenNotToUse: p.text("when_not_to_use"),
-    useCount: p.integer("use_count").notNull().default(0),
-    lastUsedAt: timestamptz("last_used_at"),
     /** Discriminator of `origin`, duplicated as a column so it can be
      *  filtered and constrained without JSONB operators. */
     originType: p
