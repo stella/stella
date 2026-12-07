@@ -198,7 +198,7 @@ const handleLawCompatFetchTool: McpToolHandler<
   return await compatCorpusFetchResponse({ compatId, context, cursor });
 };
 
-export const LAW_COMPAT_TOOL_HANDLERS = {
+const LAW_COMPAT_TOOL_HANDLERS = {
   fetch: handleLawCompatFetchTool,
   search: handleLawCompatSearchTool,
 } satisfies Record<

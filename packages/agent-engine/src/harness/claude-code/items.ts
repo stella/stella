@@ -94,7 +94,7 @@ export const claudeMessageHandling = (
 /** What stella does with each pinned `system` subtype. */
 export const claudeSystemHandling = (
   subtype: ClaudeSystemSubtype,
-): "retrying" | "rerouted" | "ignore" => {
+): "retrying" | "rerouted" | "informational" | "ignore" => {
   switch (subtype) {
     case "api_retry":
       return "retrying";
@@ -138,8 +138,11 @@ export const claudeSystemHandling = (
       // Hooks, plugins, slash commands and memory: no setting source that
       // enables them is loaded.
       return "ignore";
-    case "notification":
     case "informational":
+      // Read for the notices that concern the host (settings it dropped);
+      // the rest are banners for the CLI's own interface.
+      return "informational";
+    case "notification":
       // Terminal banners for the CLI's own interface.
       return "ignore";
     case "files_persisted":

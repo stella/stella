@@ -255,7 +255,13 @@ export type HarnessFailure =
   | { type: "request_unanswered"; message: string }
   /** The harness could not reach stella's MCP server, so it has none of
    *  stella's tools; the turn does not run without them. */
-  | { type: "tools_unavailable"; message: string };
+  | { type: "tools_unavailable"; message: string }
+  /**
+   * The harness's automatic approval could not check some of the turn's
+   * actions, so they did not run: not judged unsafe, only unchecked. The
+   * member runs them at a level that asks about them.
+   */
+  | { type: "actions_unchecked"; message: string };
 
 /**
  * What the harness says about its turn that is neither output nor a failure:
@@ -354,4 +360,5 @@ export const HARNESS_FAILURE_OUTCOME = {
   retry_stalled: "failed",
   request_unanswered: "failed",
   tools_unavailable: "failed",
+  actions_unchecked: "failed",
 } as const satisfies Record<HarnessFailure["type"], DesktopRunnerRunOutcome>;

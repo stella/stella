@@ -14,6 +14,7 @@ import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-tim
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -347,7 +348,10 @@ describe("set_practice_jurisdictions MCP tool", () => {
         jurisdictions: [{ country_code: "ZZZ", is_primary: true }],
       },
       context,
-      toolName: "set_practice_jurisdictions",
+      toolName: uncheckedMcpToolName(
+        "set_practice_jurisdictions",
+        "sends an unknown country code",
+      ),
     });
 
     expect(result.isError).toBe(true);
@@ -361,7 +365,10 @@ describe("set_practice_jurisdictions MCP tool", () => {
         jurisdictions: [{ countryCode: "CZ", isPrimary: true }],
       },
       context,
-      toolName: "set_practice_jurisdictions",
+      toolName: uncheckedMcpToolName(
+        "set_practice_jurisdictions",
+        "sends camelCase keys the schema refuses",
+      ),
     });
 
     expect(result.isError).toBe(true);
@@ -401,7 +408,10 @@ describe("set_practice_jurisdictions MCP tool", () => {
     const result = await handleMcpToolCall({
       args: {},
       context,
-      toolName: "set_practice_jurisdictions",
+      toolName: uncheckedMcpToolName(
+        "set_practice_jurisdictions",
+        "omits the required jurisdictions input",
+      ),
     });
 
     expect(result.isError).toBe(true);
@@ -416,7 +426,10 @@ describe("set_practice_jurisdictions MCP tool", () => {
     const result = await handleMcpToolCall({
       args: { jurisdictions: "CZ" },
       context,
-      toolName: "set_practice_jurisdictions",
+      toolName: uncheckedMcpToolName(
+        "set_practice_jurisdictions",
+        "sends jurisdictions as a string",
+      ),
     });
 
     expect(result.isError).toBe(true);

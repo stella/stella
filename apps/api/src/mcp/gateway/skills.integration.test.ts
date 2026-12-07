@@ -24,6 +24,7 @@ import {
 } from "@/api/mcp/gateway/skills";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -33,6 +34,13 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testId = <T extends SafeIdType>() => toSafeId<T>(Bun.randomUUIDv7());
+
+/** A skill's tool name, which the gateway registers per skill at run time. */
+const skillToolName = (slug: string) =>
+  uncheckedMcpToolName(
+    namespaceSkillToolName(slug),
+    "names a skill tool, which the gateway registers per skill at run time",
+  );
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -176,7 +184,7 @@ describe("MCP skill tools against the database", () => {
       sizeBytes: 19,
     });
     const { context } = createRecordingContext(ids.userA1);
-    const toolName = namespaceSkillToolName(slug);
+    const toolName = skillToolName(slug);
 
     const skillRead = await handleMcpToolCall({
       args: {},
@@ -231,7 +239,7 @@ describe("MCP skill tools against the database", () => {
       userId: ids.userA1,
     });
     const { context } = createRecordingContext(ids.userA1);
-    const toolName = namespaceSkillToolName(slug);
+    const toolName = skillToolName(slug);
 
     await handleMcpToolCall({ args: {}, context, toolName, mode: "advanced" });
     await handleMcpToolCall({
@@ -673,7 +681,7 @@ describe("skill tools for an agent run on the default surface", () => {
       userId: ids.userA1,
     });
     const { context } = agentRunContext(ids.userA1);
-    const toolName = namespaceSkillToolName(slug);
+    const toolName = skillToolName(slug);
     const served = await loadServedSkillTools({
       context,
       mode: "default",
@@ -732,7 +740,10 @@ describe("skill tools for an agent run on the default surface", () => {
       args: {},
       context,
       mode: "default",
-      toolName: builtIn.exposedName,
+      toolName: uncheckedMcpToolName(
+        builtIn.exposedName,
+        "names a built-in skill tool, which the gateway registers at run time",
+      ),
     });
     expect(read.isError).toBeUndefined();
     expect(read.structuredContent).toMatchObject({

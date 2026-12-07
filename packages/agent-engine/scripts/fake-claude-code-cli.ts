@@ -357,6 +357,14 @@ const proposePlan = (
 /** The host a sandboxed command reaches in the sandbox scenarios. */
 export const FAKE_SANDBOX_HOST = "registry.example.test";
 
+/** A missing-session refusal in words no release used, for a typed cause. */
+export const FAKE_REWORDED_RESUME_REFUSAL =
+  "That conversation could not be loaded.";
+
+/** A sandbox refusal in words no release used, for a typed cause. */
+export const FAKE_REWORDED_SANDBOX_REFUSAL =
+  "The required sandbox cannot run here.";
+
 /** A command that writes outside the workspace, so it asks to leave the sandbox. */
 export const FAKE_ESCAPE_COMMAND = "touch ~/.config/example-tool/settings.json";
 
@@ -1314,6 +1322,65 @@ export const FAKE_SCENARIOS = {
     ],
     fresh: [...freshTurn(), result()],
   },
+  /**
+   * A CLI that types the cause: the reason decides, whatever the text says
+   * (here worded unlike any release's).
+   */
+  resume_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
+  /** A fork whose source session the CLI no longer has, typed. */
+  fork_source_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
+  /** A typed cause other than a missing session, in missing-session words. */
+  resume_refused_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [
+            `No conversation found with session ID: ${FAKE_RESUMED_SESSION_ID}`,
+          ],
+          startup_failure_reason: "worktree_resume_refused",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
   resume_ok: [...freshTurn(), result()],
   /** The resumed session holds no entry with the boundary's uuid. */
   fork_missing: {
@@ -1533,6 +1600,112 @@ export const FAKE_SCENARIOS = {
       },
     },
     { exit: 1 },
+  ],
+  /** The same, from a CLI that types the cause and words it otherwise. */
+  sandbox_unavailable_typed: [
+    {
+      emit: {
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        num_turns: 0,
+        session_id: "s",
+        errors: [FAKE_REWORDED_SANDBOX_REFUSAL],
+        startup_failure_reason: "sandbox_required_unavailable",
+      },
+    },
+    { exit: 1 },
+  ],
+  /**
+   * The settings the CLI was started with failed validation and were
+   * dropped; the prompt, if it came, would run a command.
+   */
+  settings_not_in_effect: [
+    {
+      emit: {
+        type: "system",
+        subtype: "informational",
+        tag: "settings_not_in_effect",
+        content: "Some settings did not load or were skipped.",
+        level: "warning",
+        uuid: "info-1",
+        session_id: "s",
+      },
+    },
+    ...freshTurn(),
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "ls" })]),
+    result(),
+  ],
+  /** Another informational notice is the CLI's own: the turn runs. */
+  informational_other: [
+    {
+      emit: {
+        type: "system",
+        subtype: "informational",
+        tag: "some_other_notice",
+        content: "A banner.",
+        level: "info",
+        uuid: "info-1",
+        session_id: "s",
+      },
+    },
+    ...freshTurn(),
+    result(),
+  ],
+  /**
+   * Auto mode refused a call its safety check gave no verdict on (2.1.337):
+   * the result is an error although it carries the final text.
+   */
+  auto_unchecked: [
+    ...freshTurn(),
+    assistant("msg-1", [
+      { type: "text", text: "I could not run the command." },
+    ]),
+    result({
+      is_error: true,
+      result: "I could not run the command.",
+      errors: [
+        "1 action did not run because auto mode could not check it. To run them, try again or use another permission mode. [auto_mode_unchecked]",
+      ],
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "call-1",
+          tool_input: { command: "ls" },
+          auto_mode_unchecked: "no_verdict",
+        },
+        {
+          tool_name: "Write",
+          tool_use_id: "call-2",
+          tool_input: { file_path: "/w/a.md" },
+        },
+      ],
+    }),
+  ],
+  /** The same from a release that marks no call and says it in words. */
+  auto_unchecked_text: [
+    ...freshTurn(),
+    result({
+      is_error: true,
+      result:
+        "Auto mode could not check some actions Claude tried, so they did not run.",
+      permission_denials: [],
+    }),
+  ],
+  /** A failed turn with a call auto mode judged: not an unchecked one. */
+  auto_denied_error: [
+    ...freshTurn(),
+    result({
+      is_error: true,
+      result: "API Error: 500",
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "call-1",
+          tool_input: { command: "curl https://example.test" },
+        },
+      ],
+    }),
   ],
   /** A full window whose reset has already passed: the snapshot is stale. */
   /** An earlier release's subscription sign-in, named in `tokenSource`. */

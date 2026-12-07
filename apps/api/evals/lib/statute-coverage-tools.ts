@@ -17,6 +17,7 @@ import {
   BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS,
 } from "@/api/tests/fixtures/business-corporations-act-excerpt";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -116,7 +117,10 @@ export const callReadStatute = async (args: unknown) => {
   return await handleMcpToolCall({
     args: isRecord(args) ? args : {},
     context: authorizedMcpContextForTest(context),
-    toolName: READ_STATUTE,
+    toolName: uncheckedMcpToolName(
+      READ_STATUTE,
+      "forwards the model's raw input, which the tool's schema checks when it runs",
+    ),
   });
 };
 

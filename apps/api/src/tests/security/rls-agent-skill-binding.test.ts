@@ -34,6 +34,7 @@ import {
   handlerFailure,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -594,7 +595,10 @@ describe("bound agent skill RLS", () => {
         scopedDb: createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
         userId: ids.userA2,
       });
-      const toolName = namespaceSkillToolName(skill.slug);
+      const toolName = uncheckedMcpToolName(
+        namespaceSkillToolName(skill.slug),
+        "names a skill tool, which the gateway registers per skill at run time",
+      );
       const listed = await loadVisibleSkillTools({ context, mode });
       expect(listed.map(({ exposedName }) => exposedName)).not.toContain(
         toolName,

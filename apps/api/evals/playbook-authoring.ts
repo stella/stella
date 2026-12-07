@@ -33,6 +33,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import { playbookPositionsSchema } from "@/api/lib/workflow/playbook-positions";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import { handleMcpToolCall } from "@/api/mcp/tools";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 
 import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
@@ -445,7 +446,10 @@ const createTools = ({
       await handleMcpToolCall({
         args: isRecord(input) ? input : {},
         context: store.context,
-        toolName: name,
+        toolName: uncheckedMcpToolName(
+          name,
+          "forwards the model's raw input, which the tool's schema checks when it runs",
+        ),
       }),
     );
     // The raw input is kept whether or not the call was accepted: a pass rate

@@ -47,6 +47,7 @@ import {
   selectableOperations,
 } from "@/api/mcp/write-tool-authority";
 import { callMcpToolOverHttp } from "@/api/tests/helpers/mcp-http-tool-call";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -751,6 +752,10 @@ const ALL_STATIC_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
 
 /** An argument no tool declares: dispatch stops at input validation, after the gate. */
 const GATE_PROBE_ARGUMENT = "role_matrix_gate_probe";
+/** The whole input a gate probe sends: the one key no tool declares. */
+const GATE_PROBE_ARGS: { readonly [GATE_PROBE_ARGUMENT]: true } = {
+  [GATE_PROBE_ARGUMENT]: true,
+};
 
 type CallOutcome = "permission_denied" | "past_permission_gate";
 
@@ -769,17 +774,23 @@ const errorCodeOf = (result: CallToolResult): string | null => {
  * dispatch stopped. The direct dispatch entry point must answer the same.
  */
 const callOutcome = async ({
-  args,
   mode,
   role,
   tool,
 }: {
-  args: Record<string, unknown>;
   mode: McpMode;
   role: MemberRole;
   tool: string;
 }): Promise<{ outcome: CallOutcome; code: string | null }> => {
-  const call = { args, context: mcpContextFor(role), mode, toolName: tool };
+  const call = {
+    args: GATE_PROBE_ARGS,
+    context: mcpContextFor(role),
+    mode,
+    toolName: uncheckedMcpToolName(
+      tool,
+      "sends only the gate-probe key role_matrix_gate_probe, which no schema declares, to read where dispatch stops",
+    ),
+  };
   const code = errorCodeOf(await callMcpToolOverHttp(call));
   expect({ tool, role, mode, code }).toEqual({
     tool,
@@ -971,7 +982,6 @@ describe("model-visible write tool role matrix", () => {
         offered: offeredOn(role, mode).has(tool),
       }).toEqual({ tool, role, mode, offered: expected });
       const { outcome } = await callOutcome({
-        args: { [GATE_PROBE_ARGUMENT]: true },
         mode,
         role,
         tool,
@@ -1198,7 +1208,6 @@ describe("CLI and MCP write tool parity", () => {
         }
         // db-await-in-loop: no database; dispatch stops at the gate or input check.
         const { code, outcome } = await callOutcome({
-          args: { [GATE_PROBE_ARGUMENT]: true },
           mode: "advanced",
           role,
           tool: leaf.toolName,
@@ -1287,10 +1296,13 @@ describe("static feature tool enrolment boundary", () => {
           offered: enrolled,
         });
         const call = {
-          args: { [GATE_PROBE_ARGUMENT]: true },
+          args: GATE_PROBE_ARGS,
           context: principal,
           mode,
-          toolName: definition.name,
+          toolName: uncheckedMcpToolName(
+            definition.name,
+            "sends only the gate-probe key role_matrix_gate_probe, which no schema declares, so the gate or validation answers",
+          ),
         };
         const expected = enrolled ? "validation_error" : "unknown_tool";
         expect(errorCodeOf(await handleMcpToolCall(call))).toBe(expected);
@@ -1318,7 +1330,7 @@ describe("static feature tool enrolment boundary", () => {
           args: { capability: capabilityId },
           context,
           mode: "advanced" as const,
-          toolName: "describe_capability",
+          toolName: "describe_capability" as const,
         };
         const expected =
           enrolled || entry.featureAccess === "conditional"
@@ -1348,10 +1360,13 @@ describe("static feature tool enrolment boundary", () => {
           const context = mcpContextFor(role);
           const principal = enrolled ? context : unenrolledMcpContextFor(role);
           const call = {
-            args: { [GATE_PROBE_ARGUMENT]: true },
+            args: GATE_PROBE_ARGS,
             context: principal,
             mode,
-            toolName: definition.name,
+            toolName: uncheckedMcpToolName(
+              definition.name,
+              "sends only the gate-probe key role_matrix_gate_probe, which no schema declares, so the gate or validation answers",
+            ),
           };
           expect(errorCodeOf(await handleMcpToolCall(call))).toBe(
             "permission_denied",

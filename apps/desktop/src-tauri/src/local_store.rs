@@ -370,6 +370,8 @@ impl EncryptedJsonLog {
   }
 }
 
+#[cfg(any(windows, test))]
+mod contended_rename;
 #[cfg(unix)]
 #[path = "local_store/unix.rs"]
 mod platform;
