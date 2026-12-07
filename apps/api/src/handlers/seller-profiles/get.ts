@@ -38,6 +38,7 @@ const SELLER_PROFILE_GET_COLUMNS = {
   accountNumber: true,
   defaultCurrency: true,
   footerNotes: true,
+  invoiceLayout: true,
   isDefault: true,
   createdAt: true,
   updatedAt: true,

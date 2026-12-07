@@ -47,6 +47,7 @@ const SELLER_PROFILE_LIST_COLUMNS = {
   accountNumber: sellerProfiles.accountNumber,
   defaultCurrency: sellerProfiles.defaultCurrency,
   footerNotes: sellerProfiles.footerNotes,
+  invoiceLayout: sellerProfiles.invoiceLayout,
   isDefault: sellerProfiles.isDefault,
   createdAt: sellerProfiles.createdAt,
   updatedAt: sellerProfiles.updatedAt,

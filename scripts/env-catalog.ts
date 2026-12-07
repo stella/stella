@@ -644,7 +644,9 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   REDIS_TLS_REJECT_UNAUTHORIZED:
     "Whether a rediss:// connection verifies the server certificate chain. " +
     "Leave on unless the endpoint presents a certificate no trust anchor can " +
-    "validate and the private network is the boundary instead.",
+    "validate and the private network is the boundary instead. Ignored " +
+    "when REDIS_CONNECTION_ENFORCED is on, which always verifies against " +
+    "the pinned CA and server name.",
   REDIS_URL:
     "Valkey or Redis URL used for cross-instance broadcasts and rate limits. Set maxmemory-policy noeviction on the server for durable coordination, including queues, locks, reservations, and fences. Treated as secret because it may contain credentials.",
   S3_ACCESS_KEY_ID:
