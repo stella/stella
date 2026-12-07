@@ -125,12 +125,99 @@ type ValidateReaderAnswerCitationsOptions = {
   thread: readonly { content: string }[];
 };
 
-// Text in prose that is not words: code (a fence or a span of any number of
-// backticks, across lines; an unclosed run is code to the end), a link's
-// destination (one level of parentheses inside it), an address, or a marker
-// the stream left unclosed. Nothing in it is renamed.
-const VERBATIM_SPAN =
-  /(`+)(?:[\s\S]*?\1|[\s\S]*$)|\]\((?:[^()\s]|\([^()\s]*\))*\)|(?:https?:\/\/|www\.)\S+|\[\[[^\]\n]*/giu;
+const isWhitespace = (character: string | undefined) =>
+  character !== undefined && character.trim() === "";
+
+const ADDRESS_PREFIXES = ["https://", "http://", "www."] as const;
+
+/** Where a link destination opened just before `from` closes; null if not. */
+const linkDestinationEnd = (prose: string, from: number): number | null => {
+  let index = from;
+  while (index < prose.length) {
+    const character = prose[index];
+    if (character === ")") {
+      return index + 1;
+    }
+    if (isWhitespace(character)) {
+      return null;
+    }
+    if (character === "(") {
+      // One level of parentheses inside the destination.
+      index += 1;
+      while (
+        index < prose.length &&
+        prose[index] !== "(" &&
+        prose[index] !== ")" &&
+        !isWhitespace(prose[index])
+      ) {
+        index += 1;
+      }
+      if (prose[index] !== ")") {
+        return null;
+      }
+    }
+    index += 1;
+  }
+  return null;
+};
+
+/** Where text that is not words and starts at `start` ends; null if none. */
+const verbatimEnd = (prose: string, start: number): number | null => {
+  const character = prose[start];
+  if (character === "`") {
+    // Code: a fence or a span of any number of backticks, across lines,
+    // closed by the same run; an unclosed run is code to the end.
+    let runEnd = start;
+    while (prose[runEnd] === "`") {
+      runEnd += 1;
+    }
+    const closer = prose.indexOf(prose.slice(start, runEnd), runEnd);
+    return closer === -1 ? prose.length : closer + runEnd - start;
+  }
+  if (character === "]" && prose[start + 1] === "(") {
+    return linkDestinationEnd(prose, start + 2);
+  }
+  if (character === "[" && prose[start + 1] === "[") {
+    // A marker the stream left unclosed.
+    let end = start + 2;
+    while (end < prose.length && prose[end] !== "]" && prose[end] !== "\n") {
+      end += 1;
+    }
+    return end;
+  }
+  const head = prose.slice(start, start + 8).toLowerCase();
+  const prefix = ADDRESS_PREFIXES.find((candidate) =>
+    head.startsWith(candidate),
+  );
+  if (prefix === undefined) {
+    return null;
+  }
+  let end = start + prefix.length;
+  while (end < prose.length && !isWhitespace(prose[end])) {
+    end += 1;
+  }
+  return end > start + prefix.length ? end : null;
+};
+
+/**
+ * The ranges of prose that are not words, in one pass: code, a link's
+ * destination (one level of parentheses inside it), an address, or a marker
+ * the stream left unclosed. Nothing in them is renamed.
+ */
+const verbatimRanges = (prose: string) => {
+  const ranges: (readonly [number, number])[] = [];
+  let index = 0;
+  while (index < prose.length) {
+    const end = verbatimEnd(prose, index);
+    if (end === null) {
+      index += 1;
+    } else {
+      ranges.push([index, end]);
+      index = end;
+    }
+  }
+  return ranges;
+};
 
 const CITATION_MARKER = /\[\[([^#[\]\n]+)#([^[\]\n]+)\]\]/gu;
 
@@ -204,9 +291,9 @@ const proseNamingPrintedNumbers = ({
   return (prose: string) => {
     let renamed = "";
     let cursor = 0;
-    for (const span of prose.matchAll(VERBATIM_SPAN)) {
-      renamed += `${rename(prose.slice(cursor, span.index))}${span[0]}`;
-      cursor = span.index + span[0].length;
+    for (const [start, end] of verbatimRanges(prose)) {
+      renamed += `${rename(prose.slice(cursor, start))}${prose.slice(start, end)}`;
+      cursor = end;
     }
     return `${renamed}${rename(prose.slice(cursor))}`;
   };

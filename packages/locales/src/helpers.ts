@@ -142,6 +142,7 @@ const getLanguageDisplayNamesFormatter = (
   return formatter;
 };
 
+/** `Intl`'s name for `tag` in `displayLocale`; null when it has none. */
 const localizedLanguageName = (
   tag: string,
   displayLocale: string,
@@ -149,7 +150,8 @@ const localizedLanguageName = (
   try {
     return getLanguageDisplayNamesFormatter(displayLocale).of(tag) ?? null;
   } catch {
-    // A malformed display locale makes Intl throw; the list's names remain.
+    // A malformed tag or display locale makes Intl throw; the caller falls
+    // back to the canonical list or the tag itself.
     return null;
   }
 };
@@ -188,14 +190,5 @@ export const displayLanguageName = (
     }
   }
 
-  try {
-    const intlName = getLanguageDisplayNamesFormatter(displayLocale).of(tag);
-    if (intlName) {
-      return intlName;
-    }
-  } catch {
-    // Structurally malformed tags make Intl throw; fall through.
-  }
-
-  return tag.toUpperCase();
+  return localizedLanguageName(tag, displayLocale) ?? tag.toUpperCase();
 };

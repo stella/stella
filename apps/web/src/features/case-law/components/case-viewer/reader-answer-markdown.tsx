@@ -283,11 +283,20 @@ type ReaderAnswerSource = {
   citations: readonly ReaderAnswerCitation[];
 };
 
-/** The answer's Markdown without its citation markers, verified or not. */
 // A private-use character no answer contains, standing in for a marker
 // until the space before it is dropped with it.
 const DROPPED_MARKER = "";
 
+/** `text` without the spaces and tabs it ends with. */
+const withoutTrailingBlanks = (text: string) => {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === " " || text[end - 1] === "\t")) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+/** The answer's Markdown without its citation markers, verified or not. */
 const readerAnswerFallbackSource = ({
   content,
   citations,
@@ -301,7 +310,12 @@ const readerAnswerFallbackSource = ({
   }
   // A dropped marker takes the space before it along, so "uvedl [[…]], že"
   // reads "uvedl, že"; every other space stays as the answer wrote it.
-  return hidePendingReaderMarkers(fallback).replaceAll(/[ \t]*/gu, "");
+  const parts = hidePendingReaderMarkers(fallback).split(DROPPED_MARKER);
+  return parts
+    .map((part, index) =>
+      index < parts.length - 1 ? withoutTrailingBlanks(part) : part,
+    )
+    .join("");
 };
 
 /**
