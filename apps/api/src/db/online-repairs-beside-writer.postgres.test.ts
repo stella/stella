@@ -944,16 +944,7 @@ const SEEDS = {
     "number_series_allocations",
     "number_series_allocations_invoice_fk",
     `INSERT INTO number_series_allocations (organization_id, series_id, document_type, number, issued_at) VALUES ('org', '${ID_2}', 'invoice', 'INV-1', '2026-09-30T00:00:00Z')`,
-    {
-      parents: async (client) => {
-        await withFixtureAuthor(client, async (scoped) => {
-          await scoped.unsafe(
-            `INSERT INTO number_series (id, organization_id, document_type, name, pattern, padding) VALUES ('${ID_2}', 'org', 'invoice', 'Invoices', 'INV-{SEQ}', 1)`,
-          );
-        });
-      },
-      scoped: true,
-    },
+    { scoped: true },
   ),
   "number-allocation-owner": {
     kind: "row-work",
