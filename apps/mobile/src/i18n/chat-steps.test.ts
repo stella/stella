@@ -181,6 +181,11 @@ const WEB_FAILURE_KEYS = {
   errorLimitReached: ["chat", "localRun", "errorLimitReached"],
   errorLost: ["chat", "localRun", "errorLost"],
   errorNeedsLogin: ["chat", "localRun", "errorNeedsLogin"],
+  errorNetworkPolicyUnavailable: [
+    "chat",
+    "localRun",
+    "errorNetworkPolicyUnavailable",
+  ],
   errorNotReached: ["chat", "localRun", "errorNotReached"],
   errorRelinked: ["chat", "localRun", "errorRelinked"],
   errorRestoring: ["chat", "localRun", "errorRestoring"],

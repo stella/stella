@@ -248,6 +248,7 @@ fn run_start(model: &str) -> SidecarRunStart {
     session: SidecarRunSession::Fresh,
     policy: RunPolicy {
       network: NetworkPolicy::Open,
+      allowed_domains: None,
       fs: FsPolicy::Workspace,
       approvals: ApprovalMode::FullAuto,
       browser_site_grants: Vec::new(),

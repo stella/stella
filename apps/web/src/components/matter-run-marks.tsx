@@ -3,8 +3,8 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat";
-import type { ChatTurnInteractionType } from "@stll/api-contract/chat";
+import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
+import type { ChatTurnInteractionType } from "@stll/api-contract/chat-thread-state";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";

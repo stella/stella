@@ -394,7 +394,12 @@ describe("chat runtime emits while a response streams", () => {
     expect(requests).toBe(0);
     expect(error?.kind).toBe("preparation_failed");
     expect(error?.cause).toBe(failure);
-    expect(answerText(page.runtime.getSnapshot())).toBe("");
+    // The failed send shows no answer, not even an empty one.
+    expect(
+      page.runtime
+        .getSnapshot()
+        .messages.filter(({ role }) => role === "assistant"),
+    ).toEqual([]);
 
     contextReady = true;
     const server = installStream();

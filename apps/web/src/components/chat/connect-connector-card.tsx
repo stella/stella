@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import { CONNECT_CONNECTOR_NOT_CONNECTED_CODE } from "@stll/api-contract/chat-connector";
 import type {
   ConnectConnectorDecision,
@@ -321,7 +322,8 @@ export const ConnectConnectorCard = ({
   const [isContinuing, setIsContinuing] = useState(false);
   const hasAnswered = useRef(false);
   const input = part.state === "input-streaming" ? null : part.input;
-  const output = part.state === "complete" ? part.output : undefined;
+  const output =
+    part.state === "complete" ? toolReturnOf(part.output) : undefined;
   const shownOutput = output ?? heldReceipt;
   const isPending = isAwaitingUser && output === undefined;
   const connectorSlug = input?.connectorSlug;

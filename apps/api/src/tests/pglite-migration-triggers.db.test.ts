@@ -42,7 +42,6 @@ const TRIGGERS_NOT_INSTALLED_IN_TESTS = [
   "corpus_index_projection_intents.corpus_index_projection_intents_update_guard",
   "corpus_index_projection_states.corpus_index_projection_states_delete_guard",
   "corpus_index_projection_states.corpus_index_projection_states_guard",
-  "corpus_index_projection_states.corpus_index_projection_states_work_guard",
   "entities.entities_refresh_display_name_after_write",
   "fields.fields_refresh_entity_display_name_after_write",
   "legislation_documents.legislation_documents_projection_epoch_monotonic",

@@ -109,6 +109,7 @@ export const DESKTOP_RUNNER_STORED_REJECT_REASONS = [
   "harness_version_unavailable",
   "model_unavailable",
   "policy_unsupported",
+  "network_policy_unsupported",
   "at_capacity",
   "run_too_large",
   "unknown_run",

@@ -41,6 +41,7 @@ test("a turn whose harness names why it stopped reads its next step, stored and 
   for (const kind of [
     "local_runner_actions_unchecked",
     "local_runner_tools_unavailable",
+    "local_runner_network_policy_unavailable",
   ] as const) {
     expect(
       storedTurnFailure({ turnOutcome: { type: "failed", error: kind } }),

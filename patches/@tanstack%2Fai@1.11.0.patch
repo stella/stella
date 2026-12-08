@@ -10,7 +10,6 @@ Empty event metadata preserves the current assistant object without a spurious e
 Remove each hunk when upstream preserves the same behavior.
 
 diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/messages.js
-index d2f635cea46dc008706f89b340c987906b289dfe..8dd93524ca8eaf53bfde69504540aa68983d1bd9 100644
 --- a/dist/esm/activities/chat/messages.js
 +++ b/dist/esm/activities/chat/messages.js
 @@ -155,6 +155,7 @@ function convertOwnMessages(messages) {
@@ -46,7 +45,6 @@ index d2f635cea46dc008706f89b340c987906b289dfe..8dd93524ca8eaf53bfde69504540aa68
  				}] : []
  			});
 diff --git a/dist/esm/activities/chat/stream/message-updaters.js b/dist/esm/activities/chat/stream/message-updaters.js
-index ef03a755464f71539753a612166e3ae469577709..bd94c0250c45219e44e74b00a1ca185178734dea 100644
 --- a/dist/esm/activities/chat/stream/message-updaters.js
 +++ b/dist/esm/activities/chat/stream/message-updaters.js
 @@ -121,8 +121,9 @@ function updateToolResultPart(messages, messageId, toolCallId, content, state, e
@@ -61,7 +59,6 @@ index ef03a755464f71539753a612166e3ae469577709..bd94c0250c45219e44e74b00a1ca1851
  			const index = parts.indexOf(toolCallPart);
  			parts[index] = {
 diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/chat/stream/processor.js
-index 7d849b9df1d4b65c1c20501dd7aa4e570ea58880..69462702433cb6edb1a9f2a619029853192b7936 100644
 --- a/dist/esm/activities/chat/stream/processor.js
 +++ b/dist/esm/activities/chat/stream/processor.js
 @@ -794,6 +794,7 @@ var StreamProcessor = class StreamProcessor {
@@ -120,11 +117,20 @@ index 7d849b9df1d4b65c1c20501dd7aa4e570ea58880..69462702433cb6edb1a9f2a619029853
  				if (resolvedMessageId) {
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
+@@ -1692,7 +1708,8 @@ var StreamProcessor = class StreamProcessor {
+ 		const currentIds = runId !== void 0 ? this.callMessageIds.get(runId) ?? this.unassignedCallMessageIds : this.unassignedCallMessageIds;
+ 		if (runId) this.activeRuns.delete(runId);
+ 		else this.activeRuns.clear();
+-		const messageId = runId !== void 0 && this.callMessageIds.has(runId) && currentIds.size === 0 ? void 0 : this.ensureAssistantMessage([...currentIds].at(-1) ?? generateMessageId(), false).messageId;
++		// The run is known when the error names it or when it is the only active run (`runId` above). A known run that holds no message gets no carrier message, whether or not it recorded one before; an error with no known run still gets one.
++		const messageId = runId !== void 0 && currentIds.size === 0 ? void 0 : this.ensureAssistantMessage([...currentIds].at(-1) ?? generateMessageId(), false).messageId;
+ 		const ids = new Set(currentIds);
+ 		if (messageId !== void 0) ids.add(messageId);
+ 		for (const id of ids) this.mergeMessageMetadata(id, withTanstackMetadata(chunk, { stopReason: tanstackMetadata(chunk)?.stopReason ?? "error" }).metadata);
 diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/chat/tools/tool-calls.js
-index 9103bdbc16861555d9f942f8c5dc87f5dfe2efbc..7442fbe0d10fa2a16979b74172e840e48bee0edd 100644
 --- a/dist/esm/activities/chat/tools/tool-calls.js
 +++ b/dist/esm/activities/chat/tools/tool-calls.js
-@@ -613,11 +613,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
+@@ -621,11 +621,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
  			});
  			continue;
  		}
@@ -140,7 +146,6 @@ index 9103bdbc16861555d9f942f8c5dc87f5dfe2efbc..7442fbe0d10fa2a16979b74172e840e4
  				continue;
  			}
 diff --git a/dist/esm/activities/error-payload.js b/dist/esm/activities/error-payload.js
-index fdc53d9c7a6be667e6f215fa28d5d1d0935772c9..2810ebcd87176ab22465e5e7d85bf8d841878f11 100644
 --- a/dist/esm/activities/error-payload.js
 +++ b/dist/esm/activities/error-payload.js
 @@ -98,12 +98,52 @@ function toRunErrorPayload(error, fallbackMessage = "Unknown error occurred") {
@@ -200,10 +205,9 @@ index fdc53d9c7a6be667e6f215fa28d5d1d0935772c9..2810ebcd87176ab22465e5e7d85bf8d8
  /** Read one response header from the `headers` that an SDK error carries. */
  function responseHeader(error, name) {
 diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
-index 05ad198b2a7808ac621780fbfb46e739e619176a..d7be50ade170668291d81964a5a93ae7d7a947c1 100644
 --- a/dist/esm/stream-to-response.js
 +++ b/dist/esm/stream-to-response.js
-@@ -152,7 +152,7 @@ function toEncodedStream(stream, abortController, encodeChunk, encodeError, deta
+@@ -153,7 +153,7 @@ function toEncodedStream(stream, abortController, encodeChunk, encodeError, deta
  				let iteratorDone = false;
  				try {
  					while (!isAborted(cancellation.signal)) {
@@ -212,7 +216,7 @@ index 05ad198b2a7808ac621780fbfb46e739e619176a..d7be50ade170668291d81964a5a93ae7
  							resumePump = resolve;
  						});
  						if (isAborted(cancellation.signal)) break;
-@@ -387,7 +387,7 @@ function resolveBatchSize(batch) {
+@@ -388,7 +388,7 @@ function resolveBatchSize(batch) {
  * that same batch.
  */
  function isDurabilityFlushBoundary(chunk) {
@@ -222,7 +226,6 @@ index 05ad198b2a7808ac621780fbfb46e739e619176a..d7be50ade170668291d81964a5a93ae7
  /**
  * Name of the synthetic `CUSTOM` chunk a fresh durable producer appends to its
 diff --git a/dist/esm/utilities/ag-ui-wire.js b/dist/esm/utilities/ag-ui-wire.js
-index d0533e70035e8b91a529aa51927457672853c9f4..ba49ee4dbd181d7b9822555819fed1f08b44b9cb 100644
 --- a/dist/esm/utilities/ag-ui-wire.js
 +++ b/dist/esm/utilities/ag-ui-wire.js
 @@ -166,6 +166,7 @@ function uiMessagesToWire(messages, options) {

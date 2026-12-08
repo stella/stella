@@ -1,6 +1,11 @@
 import { panic, Result, TaggedError } from "better-result";
 
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type {
+  ApprovedCallStart,
+  EndedApprovedCallOutput,
+} from "@stll/api-contract/chat-approved-call";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -206,10 +211,15 @@ export const findUnsettledStoredToolCalls = ({
     parts,
   );
 
-/** What the model and the user see for an approved call whose run ended
- *  without storing its result. */
-export const UNFINISHED_APPROVED_CALL_ERROR =
-  "This approved action did not finish and its result was not saved. It may have taken effect; check before asking to run it again.";
+/**
+ * The approvals whose calls a settling run knows never started: the ones its
+ * continuation's member answered, while its production never began. Any
+ * other approved call without its result may have run.
+ */
+export type UnstartedApprovals = ReadonlySet<string>;
+
+/** A run that knows of no approved call that never started. */
+export const NO_UNSTARTED_APPROVALS: ReadonlySet<string> = new Set();
 
 const hasStoredResult = (
   call: ToolCallPart,
@@ -232,12 +242,25 @@ const isApprovedWithoutResult = (
   part.approval.approved === true &&
   !hasStoredResult(part, parts);
 
-/** The call as stored once its run ended: an error whose outcome is unknown.
- *  Each tool types its own output, so the part is checked, not asserted. */
-const unfinishedCall = (part: ToolCallPart): ChatPart => {
+/** Whether `part`, an approved call without its result, could have started. */
+const approvedCallStart = (
+  part: ToolCallPart,
+  unstarted: UnstartedApprovals,
+): ApprovedCallStart =>
+  "approval" in part && unstarted.has(part.approval.id)
+    ? "not-started"
+    : "may-have-started";
+
+/** The call as stored once its run ended: how it stands
+ *  (`EndedApprovedCallOutput`). Each tool types its own output, so the part
+ *  is checked, not asserted. */
+const unfinishedCall = (
+  part: ToolCallPart,
+  output: EndedApprovedCallOutput,
+): ChatPart => {
   const candidate: unknown = {
     ...part,
-    output: { error: UNFINISHED_APPROVED_CALL_ERROR },
+    output,
     state: "error",
   };
   return isChatPart(candidate)
@@ -319,29 +342,34 @@ const closeUnresolvedCallsForHistory = (
 
 /**
  * Close the approved calls a turn left without a result once it ended some
- * way other than waiting on the user. The run may have executed them, so they
- * are stored as unfinished, with an unknown outcome. A turn waiting on the
- * user keeps them: the engine holds an approved call back until every
- * approval in its step is answered.
+ * way other than waiting on the user. A call the run may have executed is
+ * stored as unfinished, with an unknown outcome; one in `unstarted` as never
+ * run (`CHAT_APPROVED_CALL_ENDED_ERROR`). A turn waiting on the user keeps
+ * them: the engine holds an approved call back until every approval in its
+ * step is answered.
  */
 export const settleOpenToolCallsForOutcome = ({
   outcome,
   parts,
+  unstarted,
 }: {
   outcome: OutcomeType;
   parts: readonly ChatPart[];
+  unstarted: UnstartedApprovals;
 }): ChatPart[] => {
   if (OUTCOME_POLICY[outcome] === "client-answerable") {
     return [...parts];
   }
-  return parts.flatMap((part): ChatPart[] =>
-    part.type === "tool-call" && isApprovedWithoutResult(part, parts)
-      ? [
-          continueStoredChatPart(part, unfinishedCall(part)),
-          errorToolResult(part.id, UNFINISHED_APPROVED_CALL_ERROR),
-        ]
-      : [part],
-  );
+  return parts.flatMap((part): ChatPart[] => {
+    if (part.type !== "tool-call" || !isApprovedWithoutResult(part, parts)) {
+      return [part];
+    }
+    const output = endedApprovedCallOutput(approvedCallStart(part, unstarted));
+    return [
+      continueStoredChatPart(part, unfinishedCall(part, output)),
+      errorToolResult(part.id, output.error),
+    ];
+  });
 };
 
 /**
@@ -352,6 +380,7 @@ export const settleOpenToolCallsForOutcome = ({
  */
 export const closeCutShortCalls = <TMessage extends PersistableChatMessage>(
   message: TMessage,
+  unstarted: UnstartedApprovals,
 ): TMessage => {
   const closed = cancelPendingChatToolCalls(message);
   return {
@@ -359,6 +388,7 @@ export const closeCutShortCalls = <TMessage extends PersistableChatMessage>(
     parts: settleOpenToolCallsForOutcome({
       outcome: "interrupted",
       parts: closed.parts,
+      unstarted,
     }),
   };
 };
@@ -421,10 +451,13 @@ export const settleHistoryForRun = ({
     if (message.role !== "assistant" || message.id === resumedMessageId) {
       return message;
     }
+    // A stored message's turn ended: whoever ran it may have started its
+    // approved calls.
     const parts = closeUnresolvedCallsForHistory(
       settleOpenToolCallsForOutcome({
         outcome: "interrupted",
         parts: message.parts,
+        unstarted: NO_UNSTARTED_APPROVALS,
       }),
     ).map(withEngineArguments);
     const settled =

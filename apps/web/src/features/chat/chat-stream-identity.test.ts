@@ -2,6 +2,7 @@ import { EventType } from "@tanstack/ai";
 import type { ModelMessage, StreamChunk } from "@tanstack/ai";
 import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
 import type { RunAgentInputContext, UIMessage } from "@tanstack/ai-client";
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -36,6 +37,10 @@ import {
 import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
+
+/** The payloadless approval the API describes each approval its tools ask
+ *  for with, which the page binds as a server tool approval. */
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 
 // A memoized message row or part card skips a render only when the chunk
 // leaves its object as it was. These tests drive the SDK client the runtime
@@ -514,8 +519,8 @@ const streamSession = async ({
                   toolCallId: awaited,
                   originalArgs: {},
                   inputSchemaHash: "server-owned",
-                  approvalSchemaHash: "server-owned",
-                  responseSchemaHash: "server-owned",
+                  approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                  responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
                 },
               },
             },

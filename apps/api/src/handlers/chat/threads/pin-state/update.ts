@@ -3,8 +3,8 @@ import { and, isNotNull, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
-import { CHAT_THREAD_PIN_STATE } from "@stll/api-contract/chat";
-import type { ChatThreadPinState } from "@stll/api-contract/chat";
+import { CHAT_THREAD_PIN_STATE } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";

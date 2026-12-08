@@ -32,9 +32,13 @@ import {
 import {
   CHAT_TURN_STATUS_OF_OUTCOME,
   closeCutShortCalls,
+  NO_UNSTARTED_APPROVALS,
   settleOpenToolCallsForOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
-import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
+import type {
+  CutShortOutcome,
+  UnstartedApprovals,
+} from "@/api/handlers/chat/chat-turn-settlement";
 import {
   chatTurnViewOf,
   planChatTurnTransition,
@@ -126,6 +130,7 @@ export const AI_ERROR_RETRYABLE = {
   local_runner_folder_not_approved: true,
   local_runner_tools_unavailable: true,
   local_runner_actions_unchecked: true,
+  local_runner_network_policy_unavailable: true,
   loop_detected: false,
   deadline_exceeded: true,
   model_unavailable: false,
@@ -166,6 +171,7 @@ export const AI_ERROR_FAILURE_CODE = {
   local_runner_folder_not_approved: "provider-error",
   local_runner_tools_unavailable: "provider-error",
   local_runner_actions_unchecked: "provider-error",
+  local_runner_network_policy_unavailable: "provider-error",
   loop_detected: "provider-error",
   deadline_exceeded: "provider-error",
   model_unavailable: "provider-error",
@@ -438,6 +444,7 @@ const settleInterruptedContinuationOnTx = async ({
   const parts = settleOpenToolCallsForOutcome({
     outcome: outcome.type,
     parts: message.parts,
+    unstarted: NO_UNSTARTED_APPROVALS,
   });
   // Settling adds a result part per closed call; no new part, nothing to do.
   if (parts.length === message.parts.length) {
@@ -682,12 +689,14 @@ export const reservePlannedChatTurnOnTx = async ({
 export const cutShortAssistantMessage = ({
   message,
   outcome,
+  unstarted,
 }: {
   message: PersistableChatMessage;
   outcome: CutShortOutcome;
+  unstarted: UnstartedApprovals;
 }): PersistableTerminalAssistantMessage =>
   attachTerminalTurnOutcome({
-    message: closeCutShortCalls(message),
+    message: closeCutShortCalls(message, unstarted),
     turnOutcome: outcome,
   });
 
@@ -724,9 +733,11 @@ const cutShortMessageOnTx = async ({
     panic("A chat turn's held message is not an assistant message");
   }
   await storeServerEndedMessageOnTx({
+    // Whoever ran the turn may have started its approved calls.
     message: cutShortAssistantMessage({
       message: chatMessageFromPersisted(stored),
       outcome,
+      unstarted: NO_UNSTARTED_APPROVALS,
     }),
     threadId,
     tx,
@@ -784,6 +795,7 @@ const cutShortHeldMessageOnTx = async ({
   const endedMessage = cutShortAssistantMessage({
     message: chatMessageFromPersisted(heldMessage),
     outcome,
+    unstarted: NO_UNSTARTED_APPROVALS,
   });
   await storeServerEndedMessageOnTx({
     message: endedMessage,

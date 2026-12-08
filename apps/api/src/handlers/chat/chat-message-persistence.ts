@@ -36,6 +36,7 @@ import {
   mergeAnonRestorations,
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
+import type { AnsweredInterrupts } from "@/api/handlers/chat/chat-schema";
 import {
   canAcceptChatTurnOnTx,
   ChatTurnNotOwnedError,
@@ -62,13 +63,16 @@ import {
   findDroppedParts,
   findUnsettledToolCallsForOutcome,
   isCutShortOutcome,
+  NO_UNSTARTED_APPROVALS,
   settleOpenToolCallsForOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
+import type { UnstartedApprovals } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
 import { planAssistantFinishPersistence } from "@/api/handlers/chat/persist-message";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
+import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
 import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import {
@@ -565,11 +569,13 @@ const toTerminalAssistantMessage = ({
 
 /**
  * The terminal message as stored: approved calls the run left without a
- * result are closed as unfinished once the turn stops for good.
+ * result are closed once the turn stops for good, as unfinished or, for the
+ * ones in `unstarted`, as never run.
  */
 const settleTerminalAssistantMessage = (
   message: PersistableTerminalAssistantMessage,
   outcome: ChatTurnOutcome,
+  unstarted: UnstartedApprovals,
 ): PersistableTerminalAssistantMessage =>
   attachTerminalTurnOutcome({
     message: toPersistableChatMessage({
@@ -577,6 +583,7 @@ const settleTerminalAssistantMessage = (
       parts: settleOpenToolCallsForOutcome({
         outcome: outcome.type,
         parts: message.parts,
+        unstarted,
       }),
     }),
     turnOutcome: outcome,
@@ -603,10 +610,11 @@ type FinalizedTurn = {
 const endTerminalAssistantMessage = (
   message: PersistableTerminalAssistantMessage,
   outcome: ChatTurnOutcome,
+  unstarted: UnstartedApprovals,
 ): PersistableTerminalAssistantMessage =>
   isCutShortOutcome(outcome)
-    ? cutShortAssistantMessage({ message, outcome })
-    : settleTerminalAssistantMessage(message, outcome);
+    ? cutShortAssistantMessage({ message, outcome, unstarted })
+    : settleTerminalAssistantMessage(message, outcome, unstarted);
 
 /**
  * What a turn stores once it ends: its own outcome, or the user's stop when
@@ -617,8 +625,11 @@ const terminalSettlement = ({
   owningAssistantMessage,
   responseMessage,
   stopped,
+  unstarted,
 }: TerminalAssistantMessageProps & {
   stopped: boolean;
+  /** The approvals whose calls the run knows never started. */
+  unstarted: UnstartedApprovals;
 }): TerminalSettlement => {
   const settledAs = stopped ? USER_STOP_OUTCOME : outcome;
   return {
@@ -629,6 +640,7 @@ const terminalSettlement = ({
         responseMessage,
       }),
       settledAs,
+      unstarted,
     ),
     outcome: settledAs,
   };
@@ -742,11 +754,13 @@ export const finalizeAssistantTurn = async ({
     async (
       stopped,
     ): Promise<Result<FinalizedTurn, HandlerError<409> | SafeDbError>> => {
+      // The run streamed: it may have started any approved call.
       const settlement = terminalSettlement({
         outcome,
         owningAssistantMessage,
         responseMessage,
         stopped,
+        unstarted: NO_UNSTARTED_APPROVALS,
       });
       const persistencePlan = planAssistantFinishPersistence({
         existingIds,
@@ -850,7 +864,7 @@ const reportStoredTurnDefects = ({
   }
 };
 
-type PersistTerminalAssistantTurnProps = {
+type StoreTerminalAssistantTurnProps = {
   execution: ChatTurnExecution;
   indexThread: PersistMessageProps["indexThread"];
   failure?:
@@ -864,11 +878,18 @@ type PersistTerminalAssistantTurnProps = {
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
+  /**
+   * The approvals whose calls the run knows never started: its
+   * continuation's answers while its production never began. The settled
+   * message says those did not run; every other approved call without its
+   * result may have.
+   */
+  unstarted: UnstartedApprovals;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 };
 
-export const persistTerminalAssistantTurn = async ({
+const storeTerminalAssistantTurn = async ({
   execution,
   indexThread,
   failure,
@@ -877,15 +898,17 @@ export const persistTerminalAssistantTurn = async ({
   recordAuditEvent,
   safeDb,
   threadId,
+  unstarted,
   userId,
   workspaceId,
-}: PersistTerminalAssistantTurnProps) =>
+}: StoreTerminalAssistantTurnProps) =>
   await settleHonouringStop(async (stopped) => {
     const settlement = terminalSettlement({
       outcome,
       owningAssistantMessage,
       responseMessage: undefined,
       stopped,
+      unstarted,
     });
     return await persistMessage({
       indexThread,
@@ -917,6 +940,39 @@ export const persistTerminalAssistantTurn = async ({
     });
   });
 
+type PersistTerminalAssistantTurnProps = Omit<
+  StoreTerminalAssistantTurnProps,
+  "outcome"
+> & {
+  /** A turn awaits its member again only through `persistRestoredAwaitingTurn`. */
+  outcome: Exclude<ChatTurnOutcome, { type: "awaiting-user" }>;
+};
+
+/** Store the turn's terminal outcome on its message. */
+export const persistTerminalAssistantTurn = async (
+  props: PersistTerminalAssistantTurnProps,
+) => await storeTerminalAssistantTurn(props);
+
+/**
+ * Store the turn as awaiting its member again, on the checkpoint a
+ * continuation resumed (`restore`). Only `ResumedAnswers` makes a restore, so
+ * the page always hears that the answers it sent are no longer kept.
+ */
+export const persistRestoredAwaitingTurn = async (
+  restore: CheckpointRestore,
+  owner: Omit<
+    StoreTerminalAssistantTurnProps,
+    "failure" | "outcome" | "owningAssistantMessage" | "unstarted"
+  >,
+) =>
+  await storeTerminalAssistantTurn({
+    ...owner,
+    outcome: { type: "awaiting-user", interaction: restore.interaction },
+    owningAssistantMessage: restore.checkpoint,
+    // A turn awaiting its member closes no approved call.
+    unstarted: NO_UNSTARTED_APPROVALS,
+  });
+
 /** How a turn released to another task was stored. */
 type HandedOverChatTurn =
   | { type: "handed-over"; turn: ReleasedChatTurn }
@@ -941,7 +997,10 @@ export const persistHandedOverChatTurn = async ({
   threadId,
   userId,
   workspaceId,
-}: Omit<PersistTerminalAssistantTurnProps, "failure" | "outcome"> & {
+}: Omit<
+  PersistTerminalAssistantTurnProps,
+  "failure" | "outcome" | "unstarted"
+> & {
   /** The released run's message as it stands. */
   responseMessage: PersistableChatMessage;
 }): Promise<Result<HandedOverChatTurn, HandlerError<409> | SafeDbError>> => {
@@ -956,6 +1015,7 @@ export const persistHandedOverChatTurn = async ({
         owningAssistantMessage,
         responseMessage,
         stopped,
+        unstarted: NO_UNSTARTED_APPROVALS,
       });
       const ended = await persistMessage({
         indexThread,
@@ -1063,6 +1123,7 @@ export const persistFailedChatTurn = async ({
   owningAssistantMessage,
   safeDb,
   threadId,
+  unstarted,
   userId,
   workspaceId,
 }: {
@@ -1076,6 +1137,7 @@ export const persistFailedChatTurn = async ({
   owningAssistantMessage?: PersistableChatMessage | undefined;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
+  unstarted: UnstartedApprovals;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 }) => {
@@ -1089,6 +1151,7 @@ export const persistFailedChatTurn = async ({
     recordAuditEvent,
     safeDb,
     threadId,
+    unstarted,
     userId,
     workspaceId,
   });
@@ -1102,6 +1165,7 @@ export const persistInterruptedChatTurn = async ({
   recordAuditEvent,
   safeDb,
   threadId,
+  unstarted,
   userId,
   workspaceId,
 }: Omit<PersistTerminalAssistantTurnProps, "failure" | "outcome">) =>
@@ -1113,6 +1177,7 @@ export const persistInterruptedChatTurn = async ({
     recordAuditEvent,
     safeDb,
     threadId,
+    unstarted,
     userId,
     workspaceId,
   });
@@ -1452,7 +1517,36 @@ type PersistClaimedReplayMessageProps = PersistMessageProps & {
   /** The member's answer under their client's id, receipted on the claim. */
   command?: ChatCommand | undefined;
   persistencePlan: Extract<MessagePersistencePlan, { type: "update" }>;
+  /** The interrupts the stored message answers (`validateMessage`). */
+  answeredInterrupts: AnsweredInterrupts;
 };
+
+/**
+ * Proof that accepting a continuation stored the member's answers to
+ * `interruptIds`. Only `persistClaimedReplayMessage` makes one, once its
+ * write committed, so no answer is named as kept before it is stored.
+ */
+class StoredContinuationAnswers {
+  readonly #interruptIds: readonly string[];
+
+  constructor(interruptIds: readonly string[]) {
+    this.#interruptIds = interruptIds;
+  }
+
+  get interruptIds(): readonly string[] {
+    return this.#interruptIds;
+  }
+}
+
+export type { StoredContinuationAnswers };
+
+/** What accepting a continuation claimed: its turn's execution and the
+ *  answers it stored, or nothing when the turn no longer waited. */
+type ClaimedReplay =
+  | { answers: StoredContinuationAnswers; execution: ChatTurnExecution }
+  | { answers: undefined; execution: null };
+
+const NOT_CLAIMED = { answers: undefined, execution: null } as const;
 
 const safeDbOnTransaction = (tx: Transaction): SafeDb =>
   async function transactionSafeDb(operation) {
@@ -1809,13 +1903,11 @@ export const persistAcceptedMessageWithClaim = async ({
 export const persistClaimedReplayMessage = async ({
   claim,
   command,
+  answeredInterrupts,
   safeDb,
   ...persistenceProps
 }: PersistClaimedReplayMessageProps): Promise<
-  Result<
-    ChatTurnExecution | null,
-    HandlerError | ChatCommandReplayedError | SafeDbError
-  >
+  Result<ClaimedReplay, HandlerError | ChatCommandReplayedError | SafeDbError>
 > => {
   const result = await withClaimedChatTurnExecution({
     claim,
@@ -1848,7 +1940,7 @@ export const persistClaimedReplayMessage = async ({
     // The turn no longer waits: when this answer's own first attempt took
     // it, its receipt says so.
     if (command === undefined) {
-      return Result.ok(null);
+      return Result.ok(NOT_CLAIMED);
     }
     const receipted = await readChatCommandReceiptOutcome({
       command,
@@ -1859,7 +1951,7 @@ export const persistClaimedReplayMessage = async ({
       return Result.err(receipted.error);
     }
     return receipted.value === undefined
-      ? Result.ok(null)
+      ? Result.ok(NOT_CLAIMED)
       : Result.err(receipted.value);
   }
   detached(
@@ -1875,5 +1967,8 @@ export const persistClaimedReplayMessage = async ({
         ),
     "chat-message-persistence.index-thread",
   );
-  return Result.ok(result.value.execution);
+  return Result.ok({
+    answers: new StoredContinuationAnswers(answeredInterrupts.interruptIds),
+    execution: result.value.execution,
+  });
 };

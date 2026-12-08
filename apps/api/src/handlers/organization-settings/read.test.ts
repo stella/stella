@@ -90,6 +90,8 @@ describe("projectOrganizationSettingsRow", () => {
         managedAIResidency: "us",
         memoryExtractionEnabled: false,
         localRunMaxApprovalMode: "full_auto",
+        localRunNetworkMode: "open",
+        localRunNetworkDomains: [],
         desktopAIActions: "preferred",
         timeMinimumUnitMinutes: 6,
         timeEditWindowDays: 90,

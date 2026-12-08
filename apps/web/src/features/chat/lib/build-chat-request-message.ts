@@ -1,9 +1,9 @@
 import type { MultimodalContent } from "@tanstack/ai-client";
 import { Panic, Result } from "better-result";
 
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import { hasChatModelContent } from "@stll/api-contract/chat-message-content";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 
 import type { ChatInputDraft } from "@/components/chat-editor-provider";
 import type {
