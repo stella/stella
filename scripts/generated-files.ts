@@ -3402,9 +3402,21 @@ export const globWitness = (glob: string) =>
     .replaceAll("**", "example/generated.ts")
     .replaceAll("*", "example");
 
-const outputFeedsInput = (output: string, input: string) =>
-  matchesGeneratedGlob(input, globWitness(output)) ||
-  matchesGeneratedGlob(output, globWitness(input));
+// The selection closure asks this for every generator pair on every pass.
+const feedsByGlobPair = new Map<string, boolean>();
+
+const outputFeedsInput = (output: string, input: string) => {
+  const key = `${output}\n${input}`;
+  const known = feedsByGlobPair.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const feeds =
+    matchesGeneratedGlob(input, globWitness(output)) ||
+    matchesGeneratedGlob(output, globWitness(input));
+  feedsByGlobPair.set(key, feeds);
+  return feeds;
+};
 
 export const generatorsForFiles = (files: readonly string[]) => {
   const selected = new Set<string>(
