@@ -92,6 +92,8 @@ test("a background apply writes only a row its dry run would change, derive agai
     REPLAY_ROW_OUTCOME.UNCHANGED,
     REPLAY_ROW_OUTCOME.WOULD_APPLY,
     REPLAY_ROW_OUTCOME.WOULD_REDERIVE,
+    // Its write reads whether the row is still held.
+    REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
   ];
   for (const outcome of Object.values(REPLAY_ROW_OUTCOME)) {
     expect({

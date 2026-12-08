@@ -69,6 +69,15 @@ export const PROCESS_DECISION_KEPT = {
 export type ProcessDecisionKept =
   (typeof PROCESS_DECISION_KEPT)[keyof typeof PROCESS_DECISION_KEPT];
 
+/**
+ * The versions of the derivations a row holds beside its parse: its
+ * citations and its appeal reviews. Null records none.
+ */
+export type DerivedOutputVersions = {
+  citationExtractionVersion: number | null;
+  reviewExtractionVersion: number | null;
+};
+
 export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
@@ -81,6 +90,11 @@ export type ProcessResult =
       kept: typeof PROCESS_DECISION_KEPT.OBSERVATION;
       /** Whether the observation write changed the row's metadata. */
       changed: boolean;
+      /**
+       * The derivations the row held as the write moved its observation,
+       * read from the write itself: that write derives neither.
+       */
+      derived: DerivedOutputVersions;
       searchVectorFailed: boolean;
     }
   | {

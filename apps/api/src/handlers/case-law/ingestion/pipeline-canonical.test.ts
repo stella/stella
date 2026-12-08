@@ -418,7 +418,14 @@ const scopedDb: ScopedDb = async (callback) => {
                 // A watermark write here records no read outcome, so its
                 // metadata stays as stored.
                 return mirrorSettlementApplied
-                  ? [{ id: "decision-id", metadataChanged: false }]
+                  ? [
+                      {
+                        id: "decision-id",
+                        metadataChanged: false,
+                        citationExtractionVersion: null,
+                        reviewExtractionVersion: null,
+                      },
+                    ]
                   : [];
               }
               return [{ cursor: values.syncCursor ?? null, order: 1n }];
@@ -1039,6 +1046,10 @@ describe("processDecision — canonical storage mode", () => {
       inserted: false,
       kept: "observation",
       changed: false,
+      derived: {
+        citationExtractionVersion: null,
+        reviewExtractionVersion: null,
+      },
       searchVectorFailed: false,
     });
     expect(events.filter((e) => e.startsWith("corpus-"))).toHaveLength(0);

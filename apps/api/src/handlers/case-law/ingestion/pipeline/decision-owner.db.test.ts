@@ -1221,6 +1221,8 @@ describe("source-declared date observations", () => {
       .returning({
         id: caseLawDecisions.id,
         metadataChanged: sql<boolean>`old."metadata" IS DISTINCT FROM new."metadata"`,
+        citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+        reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
       })
       .toSQL();
     const evidenceQueries: string[] = [];
@@ -1261,6 +1263,11 @@ describe("source-declared date observations", () => {
       inserted: false,
       kept: PROCESS_DECISION_KEPT.OBSERVATION,
       changed: false,
+      // The watermark leaves the row's derivations as stored.
+      derived: {
+        citationExtractionVersion: existing.citationExtractionVersion,
+        reviewExtractionVersion: existing.reviewExtractionVersion,
+      },
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);

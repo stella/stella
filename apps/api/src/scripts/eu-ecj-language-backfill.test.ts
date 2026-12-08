@@ -50,6 +50,10 @@ test.each([
         inserted: false,
         kept: PROCESS_DECISION_KEPT.OBSERVATION,
         changed,
+        derived: {
+          citationExtractionVersion: null,
+          reviewExtractionVersion: null,
+        },
       }) as const,
   ),
   { inserted: false, kept: PROCESS_DECISION_KEPT.TAKEN_DOWN },

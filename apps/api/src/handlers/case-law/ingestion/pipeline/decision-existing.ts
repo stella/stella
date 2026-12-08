@@ -18,6 +18,7 @@ import {
   supersedableUnreadDetailTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  type DerivedOutputVersions,
   PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -222,11 +223,14 @@ const METADATA_COLUMN = sql.identifier(caseLawDecisions.metadata.name);
 /**
  * What a watermark update reports of the row it advanced: whether it
  * changed the row's metadata, read from the update's own old and new row,
- * so no write is reported as changing what it did not.
+ * so no write is reported as changing what it did not, and the versions of
+ * the derivations the row holds, which the update leaves as they are.
  */
 const watermarkAdvance = {
   id: caseLawDecisions.id,
   metadataChanged: sql<boolean>`old.${METADATA_COLUMN} IS DISTINCT FROM new.${METADATA_COLUMN}`,
+  citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+  reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
 };
 
 /**
@@ -235,7 +239,7 @@ const watermarkAdvance = {
  * nothing, and the row stands.
  */
 const observationKept = (
-  advanced: { metadataChanged: boolean } | null,
+  advanced: ({ metadataChanged: boolean } & DerivedOutputVersions) | null,
 ): AttemptStep =>
   advanced === null
     ? {
@@ -249,6 +253,10 @@ const observationKept = (
         inserted: false,
         kept: PROCESS_DECISION_KEPT.OBSERVATION,
         changed: advanced.metadataChanged,
+        derived: {
+          citationExtractionVersion: advanced.citationExtractionVersion,
+          reviewExtractionVersion: advanced.reviewExtractionVersion,
+        },
         searchVectorFailed: false,
       };
 

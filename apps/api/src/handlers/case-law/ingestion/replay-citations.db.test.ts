@@ -931,7 +931,7 @@ const expectHeldUntilComplete = ({ report, row }: ReplayRun) => {
   expect(replayLeftWork(report)).toBe(true);
 };
 
-test("a stale row its write finds more detailed than the walk did is left standing, then held until a complete observation", async () => {
+test("a stale row its write finds more detailed than the walk did is held until a complete observation", async () => {
   const fixture = await storeDecision(CZECH_DECISION);
   const complete = czechAppealParser(5);
   expect(
@@ -984,9 +984,9 @@ test("a stale row its write finds more detailed than the walk did is left standi
     },
     { adapter: placeholder, apply: true },
   );
-  // The write moved only the watermark; the reviews it was to derive stay
-  // stale, which is work the run left.
-  expectNotWritten(raced, REPLAY_UNWRITTEN.STANDING);
+  // The write moved only the watermark and read the reviews it was to
+  // derive still stale: held, which is work the run left.
+  expectHeldUntilComplete(raced);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );
@@ -1003,6 +1003,51 @@ test("a stale row its write finds more detailed than the walk did is left standi
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );
+});
+
+test("a complete write that brings a held row's derivations current before the replay's write leaves it unchanged, not held", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const complete = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const placeholder = placeholderReading(complete);
+  // Read while the reviews are behind: held.
+  expectHeldUntilComplete(
+    await replay(fixture, { adapter: placeholder, apply: false }),
+  );
+  // After the walk read the row, and as the write starts, a complete write
+  // derives the reviews again and stamps their version.
+  let marks = 0;
+  const raced = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: placeholder, apply: true },
+  );
+  expect(marks).toBeGreaterThan(0);
+  expect(raced.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(raced.report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(0);
+  expect(replayLeftWork(raced.report)).toBe(false);
 });
 
 test("a row whose reviews are behind is held when its reading states no sections, from its fulltext segmented", async () => {

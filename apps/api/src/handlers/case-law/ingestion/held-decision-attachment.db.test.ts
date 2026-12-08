@@ -406,6 +406,10 @@ if (!databaseUrl || !runPostgresTests) {
         inserted: false,
         kept: PROCESS_DECISION_KEPT.OBSERVATION,
         changed: false,
+        derived: {
+          citationExtractionVersion: null,
+          reviewExtractionVersion: null,
+        },
         searchVectorFailed: false,
       });
       expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);
