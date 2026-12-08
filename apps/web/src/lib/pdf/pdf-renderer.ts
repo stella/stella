@@ -2,7 +2,10 @@ import { Result } from "better-result";
 
 import { EOC_CLASS_NAME } from "@/lib/pdf/consts";
 import type { RenderedPage } from "@/lib/pdf/pdf-context";
-import { PDFViewerError } from "@/lib/pdf/pdf-errors";
+import {
+  browserUnsupportedViewerError,
+  PDFViewerError,
+} from "@/lib/pdf/pdf-errors";
 import { isPdfRenderCancellation } from "@/lib/pdf/pdf-renderer.logic";
 import type { PdfCancellationClasses } from "@/lib/pdf/pdf-renderer.logic";
 import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
@@ -75,8 +78,12 @@ export const renderPage = async (
 
   return await Result.tryPromise({
     try: async (): Promise<Result<RenderedPage, PDFViewerError>> => {
+      const pdfjs = await loadPdfjs();
+      if (pdfjs.isErr()) {
+        return Result.err(browserUnsupportedViewerError(pdfjs.error));
+      }
       const { AbortException, RenderingCancelledException, TextLayer } =
-        await loadPdfjs();
+        pdfjs.value;
       cancellationClasses = { AbortException, RenderingCancelledException };
 
       signal.throwIfAborted();

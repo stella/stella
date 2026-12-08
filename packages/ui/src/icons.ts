@@ -344,7 +344,6 @@ export {
   ScanTextIcon,
   ScrollTextIcon,
   SearchIcon,
-  SearchXIcon,
   SendIcon,
   ServerIcon,
   Settings2Icon,

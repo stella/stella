@@ -65,10 +65,12 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { minimumVersions } from "@/lib/browser-support/browser-update";
+import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { UnsupportedAnonymizedExportError } from "@/lib/pdf/anonymized-export-errors";
 import { queryView } from "@/lib/query-view.logic";
@@ -672,6 +674,13 @@ export const AnonymizationFacet = ({
       });
     }).then((result) => (result.isErr() ? result : result.value));
     setDownloadStatus("idle");
+    // An anticipated answer, not a failure: say what to do, report nothing.
+    if (download.isErr() && BrowserFeatureUnsupportedError.is(download.error)) {
+      notifyUserProblem(t("browserUpdate.pdfTitle"), {
+        description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
+      });
+      return;
+    }
     if (download.isErr()) {
       analytics.captureError(download.error, {
         fingerprintKey: "AnonymizationFacet.handleDownloadAnonymized:failure",

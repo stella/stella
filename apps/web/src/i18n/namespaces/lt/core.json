@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Iš naujo įkelkite puslapį. Jei tai pasikartos, atidarykite programą stella kitoje naujausioje naršyklėje arba susisiekite su mumis.",
+    "title": "Įkeliant programą stella kažkas nepavyko"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Atnaujinę iš naujo įkelkite šį puslapį.",
+    "details": "Išsami informacija pagalbos tarnybai",
+    "minimums": "Palaikoma: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Trūksta: {features}",
+    "otherBrowser": "Arba atidarykite programą stella kitoje naujausioje naršyklėje.",
+    "pdfReason": "Jai trūksta funkcijų, kurių programai stella reikia PDF failams rodyti.",
+    "pdfTitle": "Jūsų naršyklė per sena PDF failams peržiūrėti programoje stella",
+    "pdfTitleNamed": "Jūsų naršyklė ({browser}) per sena PDF failams peržiūrėti programoje stella",
+    "reason": "Jai trūksta funkcijų, kurių reikia programai stella.",
+    "reload": "Iš naujo įkelti puslapį",
+    "title": "Jūsų naršyklė per sena programai stella",
+    "titleNamed": "Jūsų naršyklė ({browser}) per sena programai stella",
+    "updateBrowser": "Kaip atnaujinti {browser}",
+    "updateIos": "Kaip atnaujinti iOS arba iPadOS (Safari atnaujinama kartu)",
+    "updateMacos": "Kaip atnaujinti macOS (Safari atnaujinama kartu)"
+  },
   "common": {
     "accept": "Priimti",
     "accepting": "Priimama…",
@@ -104,6 +125,7 @@
     "connecting": "Jungiamasi…",
     "connectionLost": "Ryšys nutrūko",
     "connectionLostDescription": "Praradome ryšį su serveriu. Bandoma automatiškai iš naujo.",
+    "contactUs": "Susisiekite su mumis",
     "convertTo": "Konvertuoti į",
     "copied": "Nukopijuota",
     "copy": "Kopijuoti",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Vyksta kiti darbai. Netrukus bandykite dar kartą.",
       "configurationIncomplete": "Šis veiksmas nėra visiškai sukonfigūruotas. Kreipkitės į administratorių.",
-      "contact": "Susisiekite su mumis",
       "featureDisabled": "Ši funkcija laikinai išjungta.",
       "leaseLost": "Veiksmo rezervacijos galiojimas baigėsi. Bandykite dar kartą.",
       "notEnabled": "Šis veiksmas jūsų organizacijai neįjungtas.",

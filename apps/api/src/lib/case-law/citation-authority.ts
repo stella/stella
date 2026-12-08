@@ -197,6 +197,11 @@ export type CitationAuthorityBatchOptions = {
   courtWeightEntries: readonly CourtWeightEntry[];
   /** Defaults to `citationContributionWeight`. */
   contributionWeight?: CitationContributionWeight | undefined;
+  /**
+   * Recompute exactly these decisions instead of the keyset slice after
+   * `after`: a writer that just changed their incoming citations.
+   */
+  decisionIds?: readonly SafeId<"caseLawDecision">[] | undefined;
 };
 
 export type CitationAuthorityBatch = {
@@ -256,6 +261,7 @@ export const recomputeCitationAuthorityBatch = async (
     after,
     contributionWeight = citationContributionWeight,
     courtWeightEntries,
+    decisionIds,
     limit,
     now,
   }: CitationAuthorityBatchOptions,
@@ -269,7 +275,12 @@ export const recomputeCitationAuthorityBatch = async (
   // Omitted rather than bound as `$1 IS NULL OR ...`: an OR on a parameter is
   // not an index condition, and the first batch would filter from the start
   // of the primary key instead of ranging over it.
-  const afterClause = after === null ? sql`` : sql`WHERE d.id > ${after}::uuid`;
+  const keysetClause =
+    after === null ? sql`` : sql`WHERE d.id > ${after}::uuid`;
+  const afterClause =
+    decisionIds === undefined
+      ? keysetClause
+      : sql`WHERE d.id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])`;
 
   await setCorpusBackfillStatementTimeout(tx);
   // sql-perf-allow: bounded by batch CTE primary-key keyset page (ORDER BY d.id LIMIT limit) before GROUP BY bw.decision_id

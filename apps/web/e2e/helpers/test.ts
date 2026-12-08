@@ -3,6 +3,7 @@ import type { ConsoleMessage, Page } from "@playwright/test";
 
 import { RENDER_STORM_CANARY_TAG } from "../../src/lib/render-storm-canary";
 import { isRetriedBusyNavigationError } from "./busy-navigation";
+import { installRecoverableErrorEcho } from "./recoverable-error-echo";
 import { test as base } from "./storm-watch-fixture";
 
 // Every message the dev render-storm canary logs carries its tag. Such an
@@ -157,6 +158,14 @@ export const createBrowserErrorCollector = (
       expect(unmatched, `${label}\n\n${unmatched.join("\n\n")}`).toEqual([]);
     },
     trackPage: (page) => {
+      // Playwright sends commands in call order, so the echo is in place
+      // before the caller's first navigation of this page.
+      installRecoverableErrorEcho(page).catch((error: unknown) => {
+        errors.push({
+          entry: `recoverable-error echo not installed: ${String(error)}`,
+        });
+      });
+
       const onPageError = (error: Error) => {
         errors.push({ entry: `pageerror: ${error.message}` });
       };

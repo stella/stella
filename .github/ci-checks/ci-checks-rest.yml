@@ -287,30 +287,35 @@ checks:
 
   # Advisory: the script warns and exits 0; the release gate runs it with
   # --require. A failure of its own (a crash, its time budget) never blocks.
-  - name: Release queue history guard
+  # Whether this entry releases is read against the entry ahead of it (see
+  # the CLI coupling guard); the history itself is read up to the target.
+  - name: Release queue history guard per queue entry
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     continue-on-error: true
     env:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Reads base history and current GitHub release state."
       BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
+      ENTRY_BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
       GH_TOKEN: ${{ github.token }}
     run: |
-      if git diff --quiet "$BASE_SHA"...HEAD -- VERSION; then
+      if git diff --quiet "$ENTRY_BASE_SHA"...HEAD -- VERSION; then
         echo "VERSION unchanged; release queue history not required."
         exit 0
       fi
       bun scripts/check-release-queue-history.ts --base "$BASE_SHA"
 
   # Same verdict the tag workflow gives after merge, delivered while the
-  # release pull request can still wait for the Version Packages one.
-  - name: Release CLI coupling guard
+  # release pull request can still wait for the Version Packages one. A queue
+  # entry is checked against the entry ahead of it, so a release landing
+  # ahead in the queue is not read as this entry's own release.
+  - name: Release CLI coupling guard per queue entry
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     env:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
-      BASE_REF: ${{ github.base_ref || 'main' }}
-    run: bun scripts/check-cli-release-coupling.ts --base "origin/$BASE_REF"
+      BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+    run: bun scripts/check-cli-release-coupling.ts --base "$BASE_SHA"
 
   - name: CLI contract changeset guard
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
@@ -1583,7 +1588,8 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_116
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test aggregate inventories')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_116 != 'true') }}
-    run: bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-locks.test.ts scripts/check-aggregate-mutations.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts
+    # The mutation inventory seeds the API test environment: its own process.
+    run: bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-mutations.test.ts && bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-locks.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts
 
   - name: Test write contract inventories
     env:
@@ -1591,7 +1597,8 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_117
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_117 != 'true') }}
-    run: bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts
+    # The write contract inventory seeds the API test environment: its own process.
+    run: bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts
 
   - name: Office fixture metadata
     env:

@@ -100,6 +100,7 @@ apps/web/src/route-templates.gen.ts
 apps/web/src/i18n/langs/*.json
 apps/web/src/i18n/langs/messages.gen.ts
 apps/web/src/i18n/langs/loaders.gen.ts
+apps/web/src/boot/browser-gate.gen.ts
 
 # MCP runtime and browser outputs are prepared before use.
 apps/api/src/mcp/generated/

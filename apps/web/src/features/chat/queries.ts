@@ -1290,7 +1290,7 @@ export const groupedChatThreadsOptions = ({
   userId,
   workspaceId,
 }: GroupedChatThreadsKey) => {
-  const normalizedSearch = search?.trim() || undefined;
+  const normalizedSearch = search || undefined;
   return infiniteQueryOptions({
     queryKey: chatKeys.groupedThreads({
       activeOrganizationId,

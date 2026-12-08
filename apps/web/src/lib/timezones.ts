@@ -53,13 +53,13 @@ export const COMMON_TIMEZONES = [
  */
 export const jurisdictionTimeZones = (countryCode: string): string[] => {
   const locale = new Intl.Locale(`und-${countryCode}`);
+  // Read detected: the web program's built-in types leave the API out.
   const getTimeZones: unknown = Reflect.get(locale, "getTimeZones");
   if (typeof getTimeZones !== "function") {
     return [];
   }
-  const timeZones = locale.getTimeZones();
-  if (timeZones === undefined) {
-    return [];
-  }
-  return timeZones;
+  const timeZones: unknown = Reflect.apply(getTimeZones, locale, []);
+  return Array.isArray(timeZones)
+    ? timeZones.filter((zone): zone is string => typeof zone === "string")
+    : [];
 };

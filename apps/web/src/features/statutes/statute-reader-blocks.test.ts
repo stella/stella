@@ -291,3 +291,42 @@ describe("statute reader blocks", () => {
     expect(landing(["par_240-odst_9"])).toEqual(["par_240"]);
   });
 });
+
+describe("a long act's head", () => {
+  // The Charter's opening, then its structure: the preamble repair depends
+  // on where the first structural heading is, which may be after the head.
+  const charter: Block[] = [
+    heading("masthead", 1, "LISTINA ZÁKLADNÍCH PRÁV A SVOBOD"),
+    heading("preamble-1", 1, "pamětlivo trpkých zkušeností z dob,"),
+    heading("preamble-2", 1, "vkládajíc naděje do zabezpečení těchto práv,"),
+    paragraph(
+      "preamble-3",
+      "usnesla se Federální shromáždění na této Listině:",
+    ),
+    heading("hlava-1", 1, "HLAVA PRVNÍ\nOBECNÁ USTANOVENÍ"),
+    heading("cl-1", 2, "Čl. 1"),
+    paragraph("cl-1-text", "Lidé jsou svobodní a rovní v důstojnosti."),
+    heading("cl-2", 2, "Čl. 2"),
+    paragraph("cl-2-text", "Stát je založen na demokratických hodnotách."),
+  ];
+  const title = "2/1993 Sb., Listina základních práv a svobod";
+  const isHeading = (block: Block): block is HeadingBlock =>
+    block.type === "heading";
+
+  test.each(Array.from({ length: charter.length }, (_, cut) => cut))(
+    "renders as the whole act's opening when cut after block %i",
+    (cut) => {
+      const whole = prepareStatuteReader({
+        blocks: charter,
+        statuteTitle: title,
+      });
+      const head = prepareStatuteReader({
+        blocks: charter.slice(0, cut),
+        laterHeadings: charter.slice(cut).filter(isHeading),
+        statuteTitle: title,
+      });
+      expect(head.masthead).toEqual(whole.masthead);
+      expect(head.blocks).toEqual(whole.blocks.slice(0, head.blocks.length));
+    },
+  );
+});

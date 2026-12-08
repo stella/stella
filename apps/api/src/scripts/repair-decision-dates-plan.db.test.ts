@@ -451,7 +451,8 @@ test("the batch hands every written id to its projection reconciler", async () =
 
   const reconciled: string[] = [];
   const batch = await runCitationGraphTransaction(
-    async (run) => await run(db),
+    // In a transaction of its own, as the repair script runs each batch.
+    async (run) => await db.transaction(run),
     async (graphTx) =>
       await repairDecisionDateBatch(graphTx, 10, {
         reconcileProjection: async (entityId) => {
@@ -484,7 +485,7 @@ test("a batch given no reconciler reports the rows it left behind", async () => 
   });
 
   const batch = await runCitationGraphTransaction(
-    async (run) => await run(db),
+    async (run) => await db.transaction(run),
     async (graphTx) =>
       await repairDecisionDateBatch(graphTx, 10, {
         reconcileProjection: null,

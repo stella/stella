@@ -607,7 +607,12 @@ if (!databaseUrl || !runPostgresTests) {
   test("a rejected pipeline write is never reported as refreshed", async () => {
     await withFixture(async (options, { directory }) => {
       for (const written of [
-        { status: "complete", inserted: false, searchVectorFailed: false },
+        {
+          status: "complete",
+          inserted: false,
+          kept: "nothing",
+          searchVectorFailed: false,
+        },
         { status: "retryable", inserted: false, reason: "source-raw-write" },
       ] as const) {
         const results = await runEcjFormexRefresh({

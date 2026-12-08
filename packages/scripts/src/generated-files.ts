@@ -36,6 +36,7 @@ export const CI_GENERATED_OUTPUTS = {
     "packages/cli/src/generated/tool-annotations.ts",
   ],
   webMessages: [
+    "apps/web/src/boot/browser-gate.gen.ts",
     "apps/web/src/i18n/langs/messages.gen.ts",
     "apps/web/src/i18n/langs/loaders.gen.ts",
     "apps/web/src/i18n/langs/ar.json",

@@ -331,6 +331,7 @@ export const ENUM_COLUMNS = {
   case_law_calendar_counts: ["granularity"],
   case_law_calendar_deltas: ["granularity"],
   case_law_citation_doctrine_reviews: ["doctrinal_treatment", "origin"],
+  case_law_citation_host_reopens: ["last_failure", "reason"],
   case_law_citation_resolution_census: ["kind"],
   case_law_citation_reviews: ["origin"],
   case_law_citations: [
@@ -605,6 +606,7 @@ export const ENUM_COLUMNS = {
   rate_entries: ["role"],
   rate_tables: ["scope"],
   recording_transcription_runs: ["entity_feature_gate"],
+  reference_rate_series: ["last_failure_code"],
   registration_daily_budget: ["kind"],
   report_exports: ["entity_feature_gate", "format", "mode"],
   sanctions_contact_matches: ["disposition"],

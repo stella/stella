@@ -905,6 +905,60 @@ describe("extractCitations", () => {
     );
   });
 
+  describe("a docket printed with the words saying where it was published", () => {
+    test.each([
+      "uveřejněný pod",
+      "uveřejněné pod",
+      "publikovaný pod",
+      "který byl uveřejněn pod",
+    ])("%s: one citation, keyed by the collection entry", (published) => {
+      const text =
+        "srov. rozsudek Nejvyššího soudu ze dne 26. 6. 2013, " +
+        `sp. zn. 31 Cdo 3511/2010, ${published} č. 4/2014 Sb. rozh. obč., ` +
+        "a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "sp. zn. 31 Cdo 3511/2010",
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: "č. 4/2014 Sb. rozh. obč.",
+      });
+    });
+
+    test("a sheet-numbered docket keeps its own identity", () => {
+      const text =
+        "rozsudek ze dne 6. 1. 2010, č. j. 3 Ads 110/2009-49, " +
+        "publikovaný pod č. 2018/2010 Sb. NSS, a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "č. j. 3 Ads 110/2009",
+        citedSheetNumber: "49",
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      });
+    });
+
+    test("a collection number elsewhere in the sentence stays its own citation", () => {
+      const text =
+        "sp. zn. 31 Cdo 3511/2010, na který navazuje rozhodnutí " +
+        "uveřejněné pod č. 4/2014 Sb. rozh. obč.";
+
+      expect(extractCitations([{ index: 0, text }])).toHaveLength(2);
+    });
+  });
+
+  test("keeps the civil part of a Supreme Court collection number whole", () => {
+    const citations = extractCitations([
+      { index: 0, text: "viz rozhodnutí č. 4/2014 Sb. rozh. obč. a dále" },
+    ]);
+
+    expect(citations.map((citation) => citation.identifierValue)).toEqual([
+      "č. 4/2014 Sb. rozh. obč.",
+    ]);
+  });
+
   test("extracts a bare Cpjn plenary-opinion citation without sp. zn.", () => {
     // Verbatim prose quoted from a prod decision (CZE): the Supreme
     // Court's civil/commercial collegium opinion is cited without any
