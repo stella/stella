@@ -35,7 +35,7 @@ import { hashGeneratedSource as sha256 } from "./generated-source-hash";
 
 const SNOWBALL_REPO = "https://github.com/snowballstem/snowball";
 /** Commit the tag resolves to; recorded so the checkout is verifiable. */
-const SNOWBALL_COMMIT = "dfa0d1823b8dfed6ae4f16cdd04b523f281d245b";
+const SNOWBALL_COMMIT = "cd195b51e948a902a4312f023f4a14392516a543";
 
 const SNOWBALL_DATA_REPO = "https://github.com/snowballstem/snowball-data";
 /** snowball-data carries no tags; pin the commit the fixtures were cut from. */
