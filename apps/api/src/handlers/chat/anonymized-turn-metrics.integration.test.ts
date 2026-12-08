@@ -24,6 +24,7 @@ import {
   reapOwnerlessChatTurnOnTx,
   stopChatTurnOnTx,
 } from "@/api/handlers/chat/chat-turn-persistence";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import { ChatSendLifecycle } from "@/api/handlers/chat/send-message";
 import { createLazyExternalMcpToolsLoader } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -388,6 +389,7 @@ describe("a turn's settlement count", () => {
         return await safeDb(work, retry);
       };
       lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {}, resume: undefined }),
         organizationId: ids.orgA,
         scopedDb,
         startAdmission: async () =>
@@ -653,6 +655,7 @@ describe("a turn's settlement count", () => {
           return await work(tx);
         }, retry);
       const lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {}, resume: undefined }),
         organizationId: ids.orgA,
         scopedDb,
         externalMcpToolsLoader: createLazyExternalMcpToolsLoader(

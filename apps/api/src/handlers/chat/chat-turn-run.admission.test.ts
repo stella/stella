@@ -8,9 +8,11 @@ import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { CHAT_INTERRUPTS_COMMITTED_HEADER } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
 import { chatMessages, chatTurns } from "@/api/db/schema";
+import type { ResponseHeaders } from "@/api/http/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -38,6 +40,7 @@ import {
 } from "./chat-message-parts";
 import { ChatTurnOwnership, ChatTurnRun } from "./chat-turn-run";
 import { CHAT_TURN_OWNER_LOST_REASON } from "./chat-turn-run-cut";
+import { ResumedAnswers } from "./resumed-answers";
 import { processServerChatStream, toChatMessage } from "./stream-chat";
 import { createChatMessageIdMapper } from "./stream-message-identity";
 
@@ -779,7 +782,10 @@ describe("chat run admission follows owned settlement", () => {
             await Promise.resolve();
           },
         },
-        checkpoint,
+        continuation: {
+          answers: new ResumedAnswers({ headers: {}, resume: undefined }),
+          checkpoint,
+        },
         connectors: undefined,
         bound: { type: "provider-deadline", deadlineMs: 60_000 },
         mode: "raw",
@@ -890,6 +896,22 @@ describe("chat run admission follows owned settlement", () => {
           }),
         }),
       });
+      // The page's answer, which accepting the continuation kept.
+      const headers: ResponseHeaders = {};
+      const answers = new ResumedAnswers({
+        headers,
+        resume: [
+          {
+            interruptId: "approval-1",
+            status: "resolved",
+            payload: { approved: true },
+          },
+        ],
+      });
+      answers.kept();
+      expect(headers).toEqual({
+        [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval-1",
+      });
       const admission = new AbortController();
       let releases = 0;
       let discardedPersistence = 0;
@@ -905,7 +927,7 @@ describe("chat run admission follows owned settlement", () => {
             await Promise.resolve();
           },
         },
-        checkpoint,
+        continuation: { answers, checkpoint },
         connectors: undefined,
         bound: { type: "provider-deadline", deadlineMs: 60_000 },
         mode: "raw",
@@ -985,6 +1007,10 @@ describe("chat run admission follows owned settlement", () => {
         interactionToolCallId: "approval-1",
       });
       expect(releases).toBe(1);
+      // Restoring the checkpoint took the answer back: the response no
+      // longer says it is kept, and no stream would open with it.
+      expect(headers).toEqual({});
+      expect(run.committedAnswersChunk()).toBeNull();
     }
   });
   test("bounds a hanging upstream finalizer then releases real admission and stops renewing without losing stored settlement", async () => {

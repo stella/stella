@@ -187,6 +187,7 @@ import {
   loadRequestedSkillsPrompt,
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
   markChatCompactionDue,
@@ -628,6 +629,8 @@ type ChatSendLifecycleOptions = {
   mode: ChatTurnObservation["mode"];
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
+  /** What the response says of the answers a continuation resumed with. */
+  resumedAnswers: ResumedAnswers;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   threadId: SafeId<"chatThread">;
@@ -788,6 +791,9 @@ export class ChatSendLifecycle {
       execution,
       safeDb: this.options.safeDb,
     });
+    // Accepting the turn stored the member's answers: from here every
+    // answer to the request, a refusal included, says they are kept.
+    this.options.resumedAnswers.kept();
   }
 
   async admitExecution({
@@ -878,17 +884,22 @@ export class ChatSendLifecycle {
     }
     // No tools have executed before handoff. Restore only this original
     // awaiting snapshot, through the same execution fence as normal settlement.
-    const restored = await persistTerminalAssistantTurn({
-      indexThread: this.options.indexThread,
-      execution: this.claimedTurn.execution,
-      outcome: { type: "awaiting-user", interaction },
-      owningAssistantMessage: this.checkpoint,
-      recordAuditEvent: this.options.recordAuditEvent,
-      safeDb: this.options.safeDb,
-      threadId: this.options.threadId,
-      userId: this.options.userId,
-      workspaceId: this.options.workspaceId,
-    });
+    const restored = await ResumedAnswers.restoreAwaitingCheckpoint(
+      this.options.resumedAnswers,
+      {
+        checkpoint: this.checkpoint,
+        interaction,
+        owner: {
+          execution: this.claimedTurn.execution,
+          indexThread: this.options.indexThread,
+          recordAuditEvent: this.options.recordAuditEvent,
+          safeDb: this.options.safeDb,
+          threadId: this.options.threadId,
+          userId: this.options.userId,
+          workspaceId: this.options.workspaceId,
+        },
+      },
+    );
     if (Result.isError(restored)) {
       observeFailure(restored.error, {
         sink: CHECKPOINT_RESTORATION_FAILED,
@@ -919,7 +930,13 @@ export class ChatSendLifecycle {
     const run = new ChatTurnRun({
       ownership: this.ownership,
       admission: this.admission,
-      checkpoint: this.checkpoint,
+      continuation:
+        this.checkpoint === undefined
+          ? undefined
+          : {
+              answers: this.options.resumedAnswers,
+              checkpoint: this.checkpoint,
+            },
       connectors,
       bound: chatTurnRunBoundOf(runsOn),
       mode: this.options.mode,
@@ -2998,6 +3015,7 @@ export const createSendMessage = (
         mode: CHAT_TURN_BOUNDARY_MODE[body.sendMode],
         organizationId: session.activeOrganizationId,
         recordAuditEvent,
+        resumedAnswers: new ResumedAnswers({ headers: set.headers, resume }),
         safeDb,
         scopedDb,
         threadId: body.threadId,

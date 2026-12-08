@@ -292,6 +292,44 @@ export type ChatTurnIntent =
  */
 export const CHAT_TURN_ID_HEADER = "x-stella-chat-turn-id";
 
+/**
+ * The TanStack AG-UI custom event naming the interrupts whose answers the
+ * server keeps (`value: { interruptIds }`). A page whose continuation fails
+ * puts every answer it does not name back to unanswered.
+ */
+export const INTERRUPTS_COMMITTED_EVENT = "interrupts:committed";
+
+/**
+ * Response header of a refused continuation that names the interrupts whose
+ * answers the server kept: the refusal came after accepting the turn had
+ * stored them. A streamed continuation says the same in its stream
+ * (`INTERRUPTS_COMMITTED_EVENT`); a refusal without the header kept none.
+ */
+export const CHAT_INTERRUPTS_COMMITTED_HEADER =
+  "x-stella-chat-interrupts-committed";
+
+/** `CHAT_INTERRUPTS_COMMITTED_HEADER`'s value for `interruptIds`. */
+export const formatCommittedInterruptsHeader = (
+  interruptIds: readonly string[],
+): string => interruptIds.map((id) => encodeURIComponent(id)).join(",");
+
+/**
+ * The interrupt ids `CHAT_INTERRUPTS_COMMITTED_HEADER` names; none for an
+ * absent or unreadable value, which leaves every answer to be put back.
+ */
+export const parseCommittedInterruptsHeader = (
+  value: string | null,
+): string[] => {
+  if (value === null || value === "") {
+    return [];
+  }
+  try {
+    return value.split(",").map((id) => decodeURIComponent(id));
+  } catch {
+    return [];
+  }
+};
+
 /** Response header carrying the per-request correlation id (receipt). */
 export const REQUEST_ID_HEADER = "x-request-id";
 

@@ -34,6 +34,7 @@ import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts
 import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
 import { ChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   ChatSendLifecycle,
   createSendMessage,
@@ -686,6 +687,7 @@ describe("send message disconnect handling", () => {
         return Result.ok("owned");
       });
       const lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {}, resume: undefined }),
         organizationId,
         ownership,
         mode: "raw",

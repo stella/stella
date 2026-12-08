@@ -17,7 +17,6 @@ import { reportDeliveryFailuresByKind } from "@/api/handlers/chat/chat-delivery-
 import {
   persistFailedChatTurn,
   persistHandedOverChatTurn,
-  persistTerminalAssistantTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type { PersistMessageProps } from "@/api/handlers/chat/chat-message-persistence";
 import {
@@ -35,6 +34,7 @@ import {
   isCutByStopOrOwnerLoss,
 } from "@/api/handlers/chat/chat-turn-run-cut";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type {
   ChatTurnOutcome,
@@ -46,6 +46,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ringChatTurnAdopters } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { ChatRunLogRefusedError } from "@/api/lib/chat/run-log-refusal";
+import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -430,8 +431,13 @@ type ChatTurnRunControl = {
 
 type ChatTurnRunOptions = {
   admission?: ExecutionAdmission | undefined;
-  /** Pending interaction before accepting this continuation. */
-  checkpoint?: PersistableChatMessage | undefined;
+  /**
+   * A continuation's turn as it awaited the member before accepting it, and
+   * the answers it resumed with, which returning to that checkpoint takes
+   * back.
+   */
+  continuation?:
+    { answers: ResumedAnswers; checkpoint: PersistableChatMessage } | undefined;
   /** Closed by the run when it never produces; a producing run's agent
    *  loop closes them when it ends. */
   connectors: ChatTurnRunConnectors | undefined;
@@ -730,29 +736,27 @@ export class ChatTurnRun {
     ) {
       return undefined;
     }
-    const { checkpoint } = this.options;
+    const checkpoint = this.options.continuation?.checkpoint;
     return checkpoint !== undefined && memberWaitsOf(checkpoint).length > 0
       ? checkpoint
       : undefined;
   }
 
+  /** The event a continuation's stream opens production with, if any. */
+  committedAnswersChunk(): PublicStreamChunk | null {
+    return this.options.continuation?.answers.committedChunk() ?? null;
+  }
+
   private async restoreCheckpoint(checkpoint: PersistableChatMessage) {
     const interaction = memberWaitsOf(checkpoint).at(0);
-    if (interaction === undefined) {
+    const { continuation, owner } = this.options;
+    if (interaction === undefined || continuation === undefined) {
       return panic("A restorable chat checkpoint must await user input");
     }
-    const { owner } = this.options;
-    return await persistTerminalAssistantTurn({
-      indexThread: owner.indexThread,
-      execution: owner.execution,
-      outcome: { type: "awaiting-user", interaction },
-      owningAssistantMessage: checkpoint,
-      recordAuditEvent: owner.recordAuditEvent,
-      safeDb: owner.safeDb,
-      threadId: owner.threadId,
-      userId: owner.userId,
-      workspaceId: owner.workspaceId,
-    });
+    return await ResumedAnswers.restoreAwaitingCheckpoint(
+      continuation.answers,
+      { checkpoint, interaction, owner },
+    );
   }
 
   // Closing the owned output also closes the nested SDK iterator. Its async

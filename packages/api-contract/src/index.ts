@@ -140,12 +140,16 @@ export type {
   BusinessRegistrySearchCapabilities,
 } from "./business-registries";
 export {
+  CHAT_INTERRUPTS_COMMITTED_HEADER,
   CHAT_RUN_MODE,
   CHAT_THREAD_ORIGIN,
   CHAT_THREAD_PLACEHOLDER_TITLE,
   CHAT_TOOL_SCOPE,
   CHAT_TURN_ID_HEADER,
   CHAT_TURN_INTENT,
+  formatCommittedInterruptsHeader,
+  INTERRUPTS_COMMITTED_EVENT,
+  parseCommittedInterruptsHeader,
   REQUEST_ID_HEADER,
 } from "./chat";
 export type { ChatTurnIntent } from "./chat";
