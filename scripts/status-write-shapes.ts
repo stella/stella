@@ -11,7 +11,7 @@ import {
   type FormalParameterRest,
   type Node,
   type ObjectExpression,
-  type ObjectProperty as Property,
+  type ObjectLiteralProperty as Property,
   parseSource,
   type Program,
   type SpreadElement,

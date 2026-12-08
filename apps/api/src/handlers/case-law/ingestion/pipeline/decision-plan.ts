@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   CITATION_SCOPE_METADATA_KEY,
@@ -634,6 +635,8 @@ const planCorpusPayload = ({
 type PlanDecisionWriteOptions = {
   /** The source's registry key; names the source in the recall event. */
   adapterKey: string;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
@@ -771,13 +774,14 @@ const prepareDecisionResult = ({
  * would store through it.
  */
 export const planDecisionProjection = ({
+  languageIdentity,
   metadataUrlSchema,
   result,
   sourceId,
   onCitations,
 }: Pick<
   PlanDecisionWriteOptions,
-  "metadataUrlSchema" | "result" | "sourceId"
+  "languageIdentity" | "metadataUrlSchema" | "result" | "sourceId"
 > & {
   /** Told the citations the document makes, as soon as they are read. */
   onCitations?: (citations: DecisionCitationExtraction["citations"]) => void;
@@ -817,8 +821,8 @@ export const planDecisionProjection = ({
 
   const languageGroupKey = decisionLanguageGroupKey({
     caseNumber: result.caseNumber,
-    country: result.country,
     ecli: result.ecli,
+    languageIdentity,
     sourceDocumentId: result.sourceDocumentId,
     sourceId,
   });
@@ -915,6 +919,7 @@ export const planDecisionWrite = async ({
   polarityRules,
   signal,
   s3Policy,
+  languageIdentity,
 }: PlanDecisionWriteOptions) => {
   // A metadata-first source keeps refreshing a decision it has no
   // document for: the list endpoint's fields change, the hash moves, and
@@ -958,6 +963,7 @@ export const planDecisionWrite = async ({
   }
 
   const projected = planDecisionProjection({
+    languageIdentity,
     metadataUrlSchema,
     result,
     sourceId,

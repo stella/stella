@@ -66,6 +66,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import {
+  languageIdentityForAdapter,
   type SourceContract,
   sourceContractForAdapter,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -910,6 +911,7 @@ describe("an observation reaching another source's decision", () => {
     const plan = (
       await planDecisionWrite({
         adapterKey: foreign.adapterKey,
+        languageIdentity: languageIdentityForAdapter(foreign.adapterKey),
         result: observed.observed,
         existing,
         decisionId: existing.id,

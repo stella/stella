@@ -23,6 +23,8 @@
  */
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { isDecisionDocumentNumberType } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
@@ -94,6 +96,8 @@ export type ReferenceResolution =
  */
 export type ResolvableReference = {
   citationKey: string | null;
+  /** The stored identifier type; null on rows written before typing. */
+  identifierType: DecisionIdentifierType | null;
   hints: Omit<DecisionReferenceHints, "decisionType"> & {
     decisionType: string | null;
   };
@@ -184,7 +188,7 @@ const resolvedTo = (
  */
 export const resolveDecisionReference = ({
   citing,
-  reference: { citationKey, hints },
+  reference: { citationKey, identifierType, hints },
   holders,
 }: ResolveDecisionReferenceOptions): ReferenceResolution | null => {
   if (citationKey === null) {
@@ -215,6 +219,35 @@ export const resolveDecisionReference = ({
   const candidates = candidatesOf(eligible.filter(reachable), citing.language);
   const n = candidates.length;
   const bounded = n > 1 && n < CITATION_CANDIDATE_SCAN_CAP;
+
+  // What the time rule left out of a document-number citation: the later
+  // holders of that one document number.
+  const later =
+    n === 0 &&
+    identifierType !== null &&
+    isDecisionDocumentNumberType(identifierType)
+      ? candidatesOf(
+          holders.filter(
+            (holder) =>
+              holder.decisionId !== citing.decisionId &&
+              holder.decisionDate !== null &&
+              citing.decisionDate !== null &&
+              citing.decisionDate < holder.decisionDate &&
+              reachable(holder),
+          ),
+          citing.language,
+        )
+      : [];
+  const laterDocument = onlyOf(later);
+  if (laterDocument !== undefined) {
+    return resolvedTo(
+      laterDocument,
+      CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+    );
+  }
+  if (later.length > 1) {
+    return { status: CITATION_RESOLUTION_STATUS.AMBIGUOUS };
+  }
 
   const hint = CITATION_DECISION_TYPE_HINTS.find(
     (known) => known === hints.decisionType,

@@ -491,6 +491,7 @@
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
         "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
+        "signInEnding": "Programovací agent vo vašom počítači bude medzi {from} a {until} vyžadovať nové prihlásenie. Prihláste sa cez stella desktop ešte predtým.",
         "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "permissionAboveLimit": "Vaša organizácia to nepovoľuje",

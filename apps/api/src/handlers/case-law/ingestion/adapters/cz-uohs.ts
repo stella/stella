@@ -306,6 +306,13 @@ const FILE_NUMBER_TAIL = /^\/\d{4}(?:\/\p{Lu}+)?/u;
  * keys them for lookup (`normalized_value`); a value stays the printed
  * spelling a reader is shown.
  *
+ * The two are different identifiers. The file number names the proceeding
+ * and every document in it; the reference number ("číslo jednací") is the
+ * office's number for this one document. Where the office prints the
+ * reference number after the file number ("ÚOHS-R0003/2018/HS-31751/…"), the
+ * whole is still this document's reference number, as the export states it:
+ * its file-number part is stored separately as the file number.
+ *
  * The reference number of a joined proceeding lists every joined file and
  * can run past the identifier storage bound. It is a secondary lookup key,
  * so one the corpus cannot hold is left out rather than truncated; the file
@@ -314,16 +321,15 @@ const FILE_NUMBER_TAIL = /^\/\d{4}(?:\/\p{Lu}+)?/u;
 export const czUohsDecisionIdentifiers = (
   record: Pick<CzUohsRecord, "spisová_značka" | "číslo_jednací">,
 ) => {
-  const identifier = (printed: string) =>
-    ({
-      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-      value: printed,
-    }) as const;
-  const reference = identifier(
-    `ÚOHS-${record.číslo_jednací.replace(/^ÚOHS-/u, "")}`,
-  );
+  const reference = {
+    type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    value: `ÚOHS-${record.číslo_jednací.replace(/^ÚOHS-/u, "")}`,
+  } as const;
   return [
-    identifier(czUohsFileNumber(record)),
+    {
+      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+      value: czUohsFileNumber(record),
+    },
     ...(isDecisionIdentifier(reference) ? [reference] : []),
   ] as const;
 };
