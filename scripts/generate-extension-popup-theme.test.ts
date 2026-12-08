@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { BROWSER_SUITES } from "./ci-browser-suites";
+import { browserSuite, coveredBy } from "./ci-browser-suites";
 import {
   POPUP_APP_TOKENS,
   popupTheme,
@@ -21,12 +21,9 @@ test("an app theme change reaches the extension specs through the popup sheet", 
   const generator = GENERATORS.find(({ id }) => id === "extension-popup-theme");
   expect(generator?.outputs).toEqual([POPUP_SHEET]);
   expect(generator?.inputs).toContain("packages/ui/src/styles/theme.css");
-  const extension = BROWSER_SUITES.find(({ id }) => id === "extension");
-  expect(
-    extension?.inputs?.some(
-      (input) => POPUP_SHEET === input || POPUP_SHEET.startsWith(`${input}/`),
-    ),
-  ).toBe(true);
+  const suite = browserSuite("extension");
+  const inputs: readonly string[] = "inputs" in suite ? suite.inputs : [];
+  expect(inputs.some((input) => coveredBy(POPUP_SHEET, input))).toBe(true);
 });
 
 const APP_CSS = `:root {
@@ -66,21 +63,23 @@ const PALETTE = `@layer theme {
 describe("extension popup theme", () => {
   test("resolves every popup token from the app's light and dark tokens", () => {
     const theme = popupTheme(APP_CSS, PALETTE);
-    expect(Object.keys(theme.light)).toEqual(Object.keys(POPUP_APP_TOKENS));
-    expect(theme.light["--background"]).toBe("#fff");
+    expect([...theme.light.keys()]).toEqual(
+      POPUP_APP_TOKENS.map(([token]) => token),
+    );
+    expect(theme.light.get("--background")).toBe("#fff");
     // Spelled out in the app's own colour functions, for Chrome to paint.
-    expect(theme.dark["--background"]).toBe("oklch(14.5% 0 0)");
-    expect(theme.light["--muted-foreground"]).toBe(
+    expect(theme.dark.get("--background")).toBe("oklch(14.5% 0 0)");
+    expect(theme.light.get("--muted-foreground")).toBe(
       "color-mix(in srgb, oklch(55.6% 0 0) 90%, #000)",
     );
-    expect(theme.light["--border"]).toBe(
+    expect(theme.light.get("--border")).toBe(
       "color-mix(in oklab, #000 10%, transparent)",
     );
     // A dark scheme inherits what `.dark` does not set.
-    expect(theme.dark["--primary"]).toBe(theme.light["--primary"]);
+    expect(theme.dark.get("--primary")).toBe(theme.light.get("--primary"));
     // The idle dot takes the muted text colour.
-    expect(theme.light["--status-idle"]).toBe(
-      theme.light["--muted-foreground"],
+    expect(theme.light.get("--status-idle")).toBe(
+      theme.light.get("--muted-foreground"),
     );
     expect(renderPopupTheme(theme)).toContain(
       "@media (prefers-color-scheme: dark) {",
@@ -92,13 +91,12 @@ describe("extension popup theme", () => {
       path.join(REPO_ROOT, "apps/extension/src/entrypoints/popup/style.css"),
       "utf-8",
     );
+    const written = new Set<string>(POPUP_APP_TOKENS.map(([token]) => token));
     const used = new Set(
       [...style.matchAll(/var\((--[\w-]+)\)/gu)].map(([, name]) => name),
     );
     expect(
-      [...used].filter(
-        (name) => name === undefined || !(name in POPUP_APP_TOKENS),
-      ),
+      [...used].filter((name) => name === undefined || !written.has(name)),
     ).toEqual([]);
   });
 });
