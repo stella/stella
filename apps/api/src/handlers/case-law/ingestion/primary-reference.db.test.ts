@@ -10,7 +10,7 @@
  * exactly as it did before the type existed.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -20,7 +20,10 @@ import {
   DECISION_TEXT_FIELD,
 } from "@stll/api-contract/case-law-text-field";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import type {
   IngestionResult,
   SourceAdapter,
@@ -152,11 +155,29 @@ const ingest = async (
   expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
 };
 
-const newSource = async (): Promise<SafeId<"caseLawSource">> => {
+/**
+ * A source of the jurisdiction's decisions. A US source is the reporter
+ * import, which groups language versions by its publisher document; a Czech
+ * one is a seeded source without an adapter, grouped by ECLI or docket.
+ */
+const newSource = async (
+  jurisdiction: "CZE" | "USA",
+): Promise<SafeId<"caseLawSource">> => {
+  if (jurisdiction === "USA") {
+    // The adapter key is unique, so the source a previous test used gives
+    // it up and keeps its rows.
+    await db
+      .update(caseLawSources)
+      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+      .where(eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER));
+  }
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
-    adapterKey: `primary-reference-${sourceId}`,
+    adapterKey:
+      jurisdiction === "USA"
+        ? IMPORT_SOURCE_KEYS.COURTLISTENER
+        : `primary-reference-${sourceId}`,
     name: "Primary reference test",
   });
   return sourceId;
@@ -336,7 +357,7 @@ afterAll(async () => {
 });
 
 test("a docket primary of an existing jurisdiction is stored as it always was", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("CZE");
   await ingest(sourceId, czechDecision("cz-v1"));
   const first = await storedDecision(sourceId, "cz-1");
 
@@ -386,7 +407,7 @@ test("a docket primary of an existing jurisdiction is stored as it always was", 
 });
 
 test("a docket stored with its sheet is keyed by its case file", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("CZE");
   await ingest(
     sourceId,
     plainTextIngestionResult({
@@ -405,7 +426,7 @@ test("a docket stored with its sheet is keyed by its case file", async () => {
 });
 
 test("a refresh keys a row stored before the case-file key", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("CZE");
   await ingest(sourceId, czechDecision("cz-unkeyed-v1"));
   const first = await storedDecision(sourceId, "cz-1");
   await db
@@ -420,7 +441,7 @@ test("a refresh keys a row stored before the case-file key", async () => {
 });
 
 test("a reporter primary keeps its docket as an identifier and no docket key", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("USA");
   await ingest(sourceId, usReporterDecision("cluster-1"));
   const stored = await storedDecision(sourceId, "cluster-1");
 
@@ -438,7 +459,7 @@ test("a reporter primary keeps its docket as an identifier and no docket key", a
 });
 
 test("a docket upgraded to a reporter primary keeps the row and drops its docket key", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("USA");
   await ingest(sourceId, usDocketDecision("cluster-2"));
   const docket = await storedDecision(sourceId, "cluster-2");
   // The fixture reaches the fault: a docket primary does carry a key.
@@ -463,7 +484,7 @@ test("a docket upgraded to a reporter primary keeps the row and drops its docket
 test("a replay upgrading a docket primary to its reporter citation, the backfill and a second replay converge", async () => {
   const fake = startFakeS3();
   try {
-    const sourceId = await newSource();
+    const sourceId = await newSource("USA");
     // Written by a parser that took the docket as the primary.
     await ingest(sourceId, usDocketDecision("cluster-3"));
     const crawled = await storedDecision(sourceId, "cluster-3");
@@ -525,7 +546,7 @@ test("a replay upgrading a docket primary to its reporter citation, the backfill
 });
 
 test("a correction of the reference type alone is written under an unchanged source hash", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("USA");
   // A reporter citation first stored as though it were a docket.
   const mistyped = plainTextIngestionResult({
     ...usDocketDecision("cluster-4"),
@@ -555,7 +576,7 @@ test("a correction of the reference type alone is written under an unchanged sou
 });
 
 test("two spellings of one reporter citation become one identifier row", async () => {
-  const sourceId = await newSource();
+  const sourceId = await newSource("USA");
   // `A.` and `Atl.` name one reporter, so the two keys are one.
   await ingest(
     sourceId,
@@ -593,7 +614,7 @@ test("two spellings of one reporter citation become one identifier row", async (
 test("a replay correcting only the reference type is applied", async () => {
   const fake = startFakeS3();
   try {
-    const sourceId = await newSource();
+    const sourceId = await newSource("USA");
     const mistyped = plainTextIngestionResult({
       ...usDocketDecision("cluster-6"),
       caseNumber: REPORTER,

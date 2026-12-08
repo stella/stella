@@ -66,6 +66,10 @@ import {
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  lockMattersForSealing,
+  sealMattersForDeletion,
+} from "@/api/lib/workspaces/status-transition";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
@@ -999,14 +1003,15 @@ export const recordOrganizationStorageTeardown = async ({
   // already out. Without this an upload could publish after its keys were
   // read and survive the cascade with no row naming it.
   const workspaceIds = workspaceRows.map(({ id }) => id);
-  if (workspaceIds.length > 0) {
-    // audit: skip — internal seal wrapping the organization deletion the
-    // endpoint already answers for.
-    await tx
-      .update(workspaces)
-      .set({ status: WORKSPACE_STATUS.deleting })
-      .where(inArray(workspaces.id, workspaceIds));
-  }
+  // The organization row lock already keeps new matters out.
+  await sealMattersForDeletion({
+    lock: await lockMattersForSealing({ tx, organizationId, workspaceIds }),
+    from: [
+      WORKSPACE_STATUS.active,
+      WORKSPACE_STATUS.archived,
+      WORKSPACE_STATUS.deleting,
+    ],
+  });
   await cancelRecoverableUploads(tx, workspaceIds);
 
   await recordChatAttachmentPage(scope, record, { type: "organization" });

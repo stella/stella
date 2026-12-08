@@ -10,9 +10,9 @@ import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceByIdTx,
   lockActiveCorpusProjectionSourceTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 
 type WriteDecisionCourtIdentityOptions = {
   decisionId: SafeId<"caseLawDecision">;

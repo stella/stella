@@ -22,9 +22,6 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-resolution";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
   extractDecisionCitations,
@@ -44,6 +41,12 @@ import {
 import type { DecisionIdentifierBackfillProgress } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { CITATION_CONTEXT_HEAP_COST } from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -301,6 +304,7 @@ test("a completion receipt does not hide later projection drift", async () => {
       normalizedIdentifierValue: "drifted",
       citedDecisionId: decisionId,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
     })
     .where(eq(caseLawCitations.id, caseNumberCitationId));
 
@@ -326,16 +330,19 @@ test("a completion receipt does not hide later projection drift", async () => {
 
   // Queued for another answer and still linked: a pass reaching many citations
   // at once must not empty the decisions they point at until the walk returns.
+  // The rule goes with the answer: a pending row names none.
   const [reopened] = await db
     .select({
       citedDecisionId: caseLawCitations.citedDecisionId,
       resolutionStatus: caseLawCitations.resolutionStatus,
+      resolutionRuleId: caseLawCitations.resolutionRuleId,
     })
     .from(caseLawCitations)
     .where(eq(caseLawCitations.id, caseNumberCitationId));
   expect(reopened).toEqual({
     citedDecisionId: decisionId,
     resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    resolutionRuleId: null,
   });
 });
 

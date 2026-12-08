@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/mcp-tool-name";
 import type { PermissionInput } from "@stll/permissions";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { SKILL_SLUG_MAX_LENGTH } from "@/api/handlers/skills/slug";
@@ -574,6 +575,19 @@ describe.each(SURFACES)(
       // snapshot diff. Registry order is the advertised wire order, so
       // reorders are surface changes too.
       expect(serializeToolSurface(definitions)).toMatchSnapshot();
+    });
+
+    test("output schema digest snapshot", () => {
+      // The surface snapshot leaves output schemas out for size; a digest per
+      // tool still makes any change to one a reviewable line.
+      expect(
+        Object.fromEntries(
+          toMcpTools(definitions, { mode }).map((tool) => [
+            tool.name,
+            outputSchemaDigest(tool.outputSchema),
+          ]),
+        ),
+      ).toMatchSnapshot();
     });
 
     test("every wire tool carries a display title and explicit safety hints", () => {
@@ -1235,13 +1249,20 @@ describe("MCP wire schemas under an independent validator", () => {
     },
   );
 
-  test("every output schema accepts exactly what its uncompacted projection accepts", () => {
-    let compacted = 0;
-    for (const { tool, outputSchema, uncompacted } of outputContracts()) {
-      if (JSON.stringify(uncompacted) === JSON.stringify(outputSchema)) {
-        continue;
-      }
-      compacted += 1;
+  // One test per compacted contract: each draws its own values within its own
+  // time budget, and a disagreement names the contract it was drawn for.
+  const compactedContracts = outputContracts().filter(
+    ({ outputSchema, uncompacted }) =>
+      JSON.stringify(uncompacted) !== JSON.stringify(outputSchema),
+  );
+
+  test("some output schema is compacted", () => {
+    expect(compactedContracts.length).toBeGreaterThan(0);
+  });
+
+  test.each(compactedContracts.map((contract) => [contract.tool, contract]))(
+    "%s output schema accepts exactly what its uncompacted projection accepts",
+    (tool, { outputSchema, uncompacted }) => {
       expect(
         JSON.stringify(outputSchema).length,
         `${tool} compacted output schema`,
@@ -1252,7 +1273,7 @@ describe("MCP wire schemas under an independent validator", () => {
       let accepted = 0;
       let rejected = 0;
       assertProperty(
-        "every output schema accepts exactly what its uncompacted projection accepts",
+        "%s output schema accepts exactly what its uncompacted projection accepts",
         fc.property(
           schemaComparisonArbitrary([uncompacted, outputSchema]),
           (value) => {
@@ -1271,10 +1292,13 @@ describe("MCP wire schemas under an independent validator", () => {
       // Both verdicts must occur, or the comparison proved nothing.
       expect(accepted, `${tool} accepted no drawn value`).toBeGreaterThan(0);
       expect(rejected, `${tool} rejected no drawn value`).toBeGreaterThan(0);
-    }
-    expect(compacted).toBeGreaterThan(0);
-  });
+    },
+  );
 });
+
+/** A short digest of an advertised output schema, `null` where none is. */
+const outputSchemaDigest = (schema: unknown): string | null =>
+  schema === undefined ? null : sha256Hex(JSON.stringify(schema)).slice(0, 16);
 
 const serializeToolSurface = (
   definitions: readonly McpToolDefinition[],
@@ -1595,6 +1619,19 @@ describe("MCP dynamic tool-family coherence", () => {
       ),
     ).toBe("external_mcp");
     expect(dynamicToolNamespaceOf("list_matters")).toBeUndefined();
+  });
+
+  test("family output schema digest snapshot", () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(DYNAMIC_TOOL_FAMILY_POLICIES).map(([family, policy]) => [
+          family,
+          policy.owner === "stella"
+            ? outputSchemaDigest(policy.output.outputSchema)
+            : null,
+        ]),
+      ),
+    ).toMatchSnapshot();
   });
 
   test("every Stella-owned family derives its advertised schema from its runtime source", () => {

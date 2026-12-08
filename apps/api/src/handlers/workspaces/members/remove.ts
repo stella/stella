@@ -26,7 +26,11 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockChatOwnerStoredContentTransitionOnTx } from "@/api/lib/chat/thread-stored-content-egress";
-import { userIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import {
+  authProviderIdSchema,
+  userIdSchema,
+  workspaceParams,
+} from "@/api/lib/custom-schema";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -48,7 +52,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.standard,
   realtime: organizationWorkspaceRealtimeUpdates,
   mcp: { type: "tool", name: "remove_matter_member" },
-  params: workspaceParams({ userId: userIdSchema }),
+  params: workspaceParams({ userId: authProviderIdSchema }),
   body: v.optional(v.object({ reassign_to: v.optional(userIdSchema) })),
 } satisfies WorkspaceHandlerConfig;
 

@@ -17,7 +17,7 @@ import { caseLawIngestionFailureEvidence as evidence } from "@/api/db/schema";
 import {
   type CitationGraphTransaction,
   runCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   EVIDENCE_RETRY_HOLD_REASON,
   type EvidenceRetryHoldReason,

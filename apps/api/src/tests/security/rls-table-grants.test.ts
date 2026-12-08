@@ -175,6 +175,10 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "sanctions_editions",
   "sanctions_entry_payloads",
   "sanctions_edition_entries",
+  // Official interest-rate histories: calculations read them; only the
+  // scheduled refresh adds a change.
+  "reference_rate_series",
+  "reference_rate_changes",
 ]);
 
 // Request transactions append history and read it on later requests.

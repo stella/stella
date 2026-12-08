@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { apiDateTimeSchema } from "./api-date";
+
 // A leaf: the computer's sidecar writes a notice, the server keeps it on the
 // answer, and the web and the phone read it without the runner protocol.
 
@@ -17,9 +19,14 @@ import * as v from "valibot";
  *   ended still retrying (its failure or stop then says what happened).
  * - `config_warning`: the harness warned about its own configuration on the
  *   computer and ran on.
+ * - `agent_notice`: the agent the harness runs reported a problem of its own
+ *   (a warning or an error, not its settings) and the turn went on.
  * - `capability_unavailable`: something the turn was offered could not be
  *   started for it (the browser's server, the member's skills), so the agent
  *   works without it.
+ * - `sign_in_ending`: the harness's sign-in on the computer ends soon, at
+ *   some instant from `from` to `until`; the member signs in again before
+ *   then.
  *
  * A later kind is added to this union, and every reader then has to decide
  * how it reads.
@@ -27,7 +34,9 @@ import * as v from "valibot";
 export const CHAT_LOCAL_RUN_NOTICE_KINDS = [
   "retrying",
   "config_warning",
+  "agent_notice",
   "capability_unavailable",
+  "sign_in_ending",
 ] as const;
 export type ChatLocalRunNoticeKind =
   (typeof CHAT_LOCAL_RUN_NOTICE_KINDS)[number];
@@ -61,9 +70,15 @@ export const chatLocalRunNoticeSchema = v.variant("kind", [
     maxAttempts: attemptSchema,
   }),
   v.strictObject({ kind: v.literal("config_warning") }),
+  v.strictObject({ kind: v.literal("agent_notice") }),
   v.strictObject({
     kind: v.literal("capability_unavailable"),
     capability: v.picklist(CHAT_LOCAL_RUN_NOTICE_CAPABILITIES),
+  }),
+  v.strictObject({
+    kind: v.literal("sign_in_ending"),
+    from: apiDateTimeSchema,
+    until: apiDateTimeSchema,
   }),
 ]);
 export type ChatLocalRunNotice = v.InferOutput<typeof chatLocalRunNoticeSchema>;
@@ -77,13 +92,15 @@ export const DESKTOP_RUNNER_NOTICE_EVENT = "desktop-runner.notice";
 
 /**
  * Which notices are the same condition: one line per key. A retry collapses
- * into one line that updates; a config warning or a missing capability is
- * said once per run.
+ * into one line that updates; a config warning, an agent's notice, a
+ * missing capability or a sign-in that ends soon is said once per run.
  */
 export const chatLocalRunNoticeKey = (notice: ChatLocalRunNotice): string => {
   switch (notice.kind) {
     case "retrying":
     case "config_warning":
+    case "agent_notice":
+    case "sign_in_ending":
       return notice.kind;
     case "capability_unavailable":
       return `${notice.kind}:${notice.capability}`;

@@ -146,8 +146,9 @@ export const KNOWLEDGE_LIBRARY_KINDS = [
   "playbooks",
 ] as const;
 
-/** How the Intelligence library orders a group: by last change or by name. */
-export const KNOWLEDGE_LIBRARY_SORT_KEYS = ["updated", "name"] as const;
+/** How the Intelligence library orders a group: by uses over the last 90
+ *  days, by last change or by name. */
+export const KNOWLEDGE_LIBRARY_SORT_KEYS = ["used", "updated", "name"] as const;
 
 /** A link that opens one clause or playbook by id, or starts a new one. */
 export const knowledgeItemLinkSchema = v.union([

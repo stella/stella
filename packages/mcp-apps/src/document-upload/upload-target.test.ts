@@ -15,12 +15,12 @@ describe("document upload target lifecycle", () => {
 
     controller.handleToolInput("old-document");
     controller.handleToolResult({
-      entityId: "old-document",
-      workspaceId: "old-workspace",
+      documentId: "old-document",
+      matterId: "old-workspace",
     });
     expect(controller.snapshot()).toEqual({
-      entityId: "old-document",
-      workspaceId: "old-workspace",
+      documentId: "old-document",
+      matterId: "old-workspace",
     });
     expect(setTarget).toHaveBeenLastCalledWith(controller.snapshot());
 
@@ -30,12 +30,12 @@ describe("document upload target lifecycle", () => {
     expect(setTarget).toHaveBeenLastCalledWith(null);
 
     controller.handleToolResult({
-      entityId: "new-document",
-      workspaceId: "new-workspace",
+      documentId: "new-document",
+      matterId: "new-workspace",
     });
     expect(setTarget).toHaveBeenLastCalledWith({
-      entityId: "new-document",
-      workspaceId: "new-workspace",
+      documentId: "new-document",
+      matterId: "new-workspace",
     });
   });
 
@@ -47,24 +47,24 @@ describe("document upload target lifecycle", () => {
     });
     controller.handleToolInput("first-document");
     controller.handleToolResult({
-      entityId: "first-document",
-      workspaceId: "first-workspace",
+      documentId: "first-document",
+      matterId: "first-workspace",
     });
 
     const uploadTarget = controller.snapshot();
     controller.handleToolInput("second-document");
     controller.handleToolResult({
-      entityId: "second-document",
-      workspaceId: "second-workspace",
+      documentId: "second-document",
+      matterId: "second-workspace",
     });
 
     expect(uploadTarget).toEqual({
-      entityId: "first-document",
-      workspaceId: "first-workspace",
+      documentId: "first-document",
+      matterId: "first-workspace",
     });
     expect(controller.snapshot()).toEqual({
-      entityId: "second-document",
-      workspaceId: "second-workspace",
+      documentId: "second-document",
+      matterId: "second-workspace",
     });
   });
 
@@ -79,20 +79,20 @@ describe("document upload target lifecycle", () => {
     controller.handleToolInput("first-document");
     controller.handleToolInput("second-document");
     controller.handleToolResult({
-      entityId: "first-document",
-      workspaceId: "first-workspace",
+      documentId: "first-document",
+      matterId: "first-workspace",
     });
 
     expect(controller.snapshot()).toBeUndefined();
     expect(setTarget).toHaveBeenLastCalledWith(null);
 
     controller.handleToolResult({
-      entityId: "second-document",
-      workspaceId: "second-workspace",
+      documentId: "second-document",
+      matterId: "second-workspace",
     });
     expect(controller.snapshot()).toEqual({
-      entityId: "second-document",
-      workspaceId: "second-workspace",
+      documentId: "second-document",
+      matterId: "second-workspace",
     });
     expect(setTarget).toHaveBeenLastCalledWith(controller.snapshot());
   });

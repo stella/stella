@@ -10,7 +10,7 @@ import {
   effectiveCitationIdentifierTypeSql,
   effectiveCitationIdentifierValueSql,
   settledCitationSql,
-} from "@/api/handlers/case-law/citation-resolution-status";
+} from "@/api/lib/case-law/citation-resolution-status";
 
 const INDEX_NAME = "case_law_citations_identifier_backfill_identity_idx";
 const MIGRATION = nodePath.resolve(

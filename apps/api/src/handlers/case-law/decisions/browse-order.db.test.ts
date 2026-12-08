@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import {
   DECISION_LIST_SORTS,
   type DecisionListSort,
@@ -38,6 +39,11 @@ import {
  * second line of a row is derived from what the publisher stored.
  */
 
+/**
+ * Reading languages under which the multilingual groups below are read in
+ * their undated versions, so the walks exercise where undated rows list.
+ */
+const UNDATED_VERSIONS_FIRST = "cs,sk";
 const DB_TEST_TIMEOUT_MS = 120_000;
 
 const sourceId = createSafeId<"caseLawSource">();
@@ -205,6 +211,7 @@ const walk = async (
         country: "CZE",
         limit,
         sort,
+        readingLanguages: UNDATED_VERSIONS_FIRST,
         ...(cursor === undefined ? {} : { cursor }),
       },
       caseLawDb,
@@ -229,7 +236,13 @@ const walkByOffset = async (limit: number, sort: DecisionListSort) => {
   const items = [];
   for (let offset = 0; offset < 40; offset += limit) {
     const result = await listDecisionsHandler(
-      { country: "CZE", limit, offset, sort },
+      {
+        country: "CZE",
+        limit,
+        offset,
+        sort,
+        readingLanguages: UNDATED_VERSIONS_FIRST,
+      },
       caseLawDb,
       async () => courtWeightMapFromSeed(),
     );
@@ -342,7 +355,12 @@ test.each(DECISION_LIST_SORTS)(
     const all = await walk(50, sort);
     const datedCount = LISTED - UNDATED;
     const first = await listDecisionsHandler(
-      { country: "CZE", limit: datedCount, sort },
+      {
+        country: "CZE",
+        limit: datedCount,
+        sort,
+        readingLanguages: UNDATED_VERSIONS_FIRST,
+      },
       caseLawDb,
       async () => courtWeightMapFromSeed(),
     );
@@ -351,7 +369,13 @@ test.each(DECISION_LIST_SORTS)(
     }
     expect(first.items.at(-1)?.decisionDate).not.toBeNull();
     const next = await listDecisionsHandler(
-      { country: "CZE", limit: 1, sort, cursor: first.nextCursor },
+      {
+        country: "CZE",
+        limit: 1,
+        sort,
+        cursor: first.nextCursor,
+        readingLanguages: UNDATED_VERSIONS_FIRST,
+      },
       caseLawDb,
       async () => courtWeightMapFromSeed(),
     );
@@ -375,6 +399,7 @@ test("a cursor resumes only the order that issued it", async () => {
         country: "CZE",
         limit: 2,
         sort,
+        readingLanguages: UNDATED_VERSIONS_FIRST,
         ...(cursor === undefined ? {} : { cursor }),
       },
       caseLawDb,
@@ -458,9 +483,9 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
-// The group's first-stored version represents it in both orders, so an
-// undated first version lists the group once, with the undated, rather than
-// hiding it from the order that ends with them.
+// A group's version the reader reads first represents it in both orders, so
+// an undated one lists the group once, with the undated, rather than hiding
+// it from the order that ends with them.
 test("a language group whose first version is undated lists once in either order", async () => {
   for (const sort of ["newest", "oldest"] as const) {
     const result = await listDecisionsHandler(
@@ -469,6 +494,7 @@ test("a language group whose first version is undated lists once in either order
         court: "Okresný súd Košice I",
         limit: 10,
         sort,
+        readingLanguages: UNDATED_VERSIONS_FIRST,
       },
       caseLawDb,
       async () => courtWeightMapFromSeed(),
@@ -503,6 +529,7 @@ test(
   "the shelf lists each court's newest decisions once per judgment",
   async () => {
     const shelf = await readLatestDecisionsByCourt({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       courts: [
@@ -562,22 +589,24 @@ test(
       ]);
     };
 
-    expect(await listed()).toEqual([["C-131/12", "fr"]]);
-    expect(await listed("en,cs,fr")).toEqual([["C-131/12", "en"]]);
+    // English ends every order: a request that states no language, or only
+    // languages the decision lacks, lists the English version.
+    expect(await listed()).toEqual([["C-131/12", "en"]]);
     expect(await listed("cs,fr")).toEqual([["C-131/12", "cs"]]);
-    expect(await listed("de,el")).toEqual([["C-131/12", "fr"]]);
+    expect(await listed("fr,cs")).toEqual([["C-131/12", "fr"]]);
+    expect(await listed("de,el")).toEqual([["C-131/12", "en"]]);
 
     const shelfVersion = async (readingLanguages?: readonly string[]) => {
       const shelf = await readLatestDecisionsByCourt({
         caseLawDb,
         country: "CZE",
         courts: [{ court: "Court of Justice", tierLabel: "constitutional" }],
-        ...(readingLanguages === undefined ? {} : { readingLanguages }),
+        readingLanguages: parseCaseLawReadingLanguages(readingLanguages),
       });
       return shelf.flatMap((group) => group.decisions.map((d) => d.language));
     };
-    expect(await shelfVersion()).toEqual(["fr"]);
-    expect(await shelfVersion(["en", "cs", "fr"])).toEqual(["en"]);
+    expect(await shelfVersion()).toEqual(["en"]);
+    expect(await shelfVersion(["cs", "fr"])).toEqual(["cs"]);
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -603,6 +632,7 @@ test(
       { court: "Najvyšší súd Slovenskej republiky", tierLabel: "supreme" },
     ]);
     const shelf = await readLatestDecisionsByCourt({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "SVK",
       courts,

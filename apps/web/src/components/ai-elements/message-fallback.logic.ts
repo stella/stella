@@ -16,11 +16,17 @@ export type MessageFallbackSegment =
   | { type: "text"; text: string }
   | { type: "reference"; href: string; label: string; key: string };
 
-const BLOCK_SEPARATOR = "\n\n";
-const LINE_SEPARATOR = "\n";
+/** What the text puts between two blocks, and between two lines of one. */
+export type MessageFallbackSeparators = { block: string; line: string };
+
+const LINE_BREAK_SEPARATORS: MessageFallbackSeparators = {
+  block: "\n\n",
+  line: "\n",
+};
 const CELL_SEPARATOR = " ";
 
 type Collector = {
+  separators: MessageFallbackSeparators;
   segments: MessageFallbackSegment[];
   /** How often each href has been seen, for a key stable across renders. */
   hrefCounts: Map<string, number>;
@@ -65,8 +71,15 @@ const collectBlock = (collector: Collector, node: MarkdownNode): void => {
   collect(collector, node);
 };
 
-const plainText = (children: readonly MarkdownNode[]): string => {
-  const collector: Collector = { segments: [], hrefCounts: new Map() };
+const plainText = (
+  children: readonly MarkdownNode[],
+  separators: MessageFallbackSeparators,
+): string => {
+  const collector: Collector = {
+    separators,
+    segments: [],
+    hrefCounts: new Map(),
+  };
   collectChildren(collector, children, "");
   return collector.segments
     .map((segment) => (segment.type === "text" ? segment.text : segment.label))
@@ -78,14 +91,24 @@ const collect = (collector: Collector, node: MarkdownNode): void => {
     case "root":
     case "blockquote":
     case "footnoteDefinition":
-      collectChildren(collector, node.children, BLOCK_SEPARATOR, collectBlock);
+      collectChildren(
+        collector,
+        node.children,
+        collector.separators.block,
+        collectBlock,
+      );
       return;
     case "list":
     case "listItem":
-      collectChildren(collector, node.children, LINE_SEPARATOR, collectBlock);
+      collectChildren(
+        collector,
+        node.children,
+        collector.separators.line,
+        collectBlock,
+      );
       return;
     case "table":
-      collectChildren(collector, node.children, LINE_SEPARATOR);
+      collectChildren(collector, node.children, collector.separators.line);
       return;
     case "tableRow":
       collectChildren(collector, node.children, CELL_SEPARATOR);
@@ -109,7 +132,7 @@ const collect = (collector: Collector, node: MarkdownNode): void => {
       collector.segments.push({
         type: "reference",
         href: node.url,
-        label: plainText(node.children),
+        label: plainText(node.children, collector.separators),
         key: `${node.url}#${seen}`,
       });
       return;
@@ -123,7 +146,7 @@ const collect = (collector: Collector, node: MarkdownNode): void => {
       pushText(collector, tiptapHtmlText(node.value));
       return;
     case "break":
-      pushText(collector, LINE_SEPARATOR);
+      pushText(collector, collector.separators.line);
       return;
     case "image":
     case "imageReference":
@@ -147,12 +170,19 @@ const collect = (collector: Collector, node: MarkdownNode): void => {
  * here so the chip does not flash in as an href; every other construct gives
  * its text (escapes resolved, destinations and delimiters dropped). GFM is
  * left out: it adds to every cold visit's bundle, and its constructs (tables,
- * strikethrough) never carry a reference.
+ * strikethrough) never carry a reference. Blocks and lines are set apart by
+ * line breaks unless `separators` names other text; a paragraph's own soft
+ * line breaks stay as written.
  */
 export const messageFallbackSegments = (
   markdown: string,
+  separators = LINE_BREAK_SEPARATORS,
 ): MessageFallbackSegment[] => {
-  const collector: Collector = { segments: [], hrefCounts: new Map() };
+  const collector: Collector = {
+    separators,
+    segments: [],
+    hrefCounts: new Map(),
+  };
   collect(collector, fromMarkdown(markdown));
   return collector.segments;
 };

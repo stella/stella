@@ -9,6 +9,7 @@ import {
   type CaseLawDecisionRouteParams,
   extractCaseLawDecisionIdFromIdRouteParam,
   isCaseLawDecisionId,
+  isCaseLawDecisionSlug,
   pickCaseLawDecisionHit,
 } from "@stll/api-contract/case-law-decision-route";
 import type { ChatDecisionLocator } from "@stll/api-contract/chat-reference-href";
@@ -140,7 +141,7 @@ const resolveByRoute = async ({
   }
 
   const routeCountry = publicCaseLawPageCountryFromParam(country);
-  if (routeCountry === null) {
+  if (routeCountry === null || !isCaseLawDecisionSlug(slug)) {
     return null;
   }
 

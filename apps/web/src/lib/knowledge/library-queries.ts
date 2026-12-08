@@ -165,13 +165,33 @@ export const libraryStyleSetsOptions = (organizationId: string) =>
     infiniteQueryOptions(
       libraryRead({
         queryKey: [...styleSetsKeys.all(organizationId), "library"],
-        readPage: async (cursor, signal) =>
-          unwrapApiResponse(
+        readPage: async (cursor, signal) => {
+          const page = unwrapApiResponse(
             await api["style-sets"].get({
               query: withCursor({ limit: STYLE_SETS_LIMIT }, cursor),
               fetch: { signal },
             }),
-          ),
+          );
+          const saved = page.items.map((styleSet) => ({
+            type: "saved" as const,
+            styleSet,
+          }));
+          return {
+            // The built-in stella style has no row of its own: the first
+            // page leads with it and its use.
+            items:
+              cursor === undefined
+                ? [
+                    {
+                      type: "built-in" as const,
+                      usage: page.builtInStyleUsage,
+                    },
+                    ...saved,
+                  ]
+                : saved,
+            nextCursor: page.nextCursor,
+          };
+        },
       }),
     ),
     {

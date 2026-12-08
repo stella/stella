@@ -124,6 +124,7 @@ const explain = async (query: (tx: Transaction) => SQL): Promise<Plan> =>
     // A table this small lets the planner sort where production walks the
     // index; pin the production shape.
     await tx.execute(sql`SET LOCAL enable_sort = off`);
+    await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
     const text = planLines(
       await tx.execute(sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${query(tx)}`),
     ).join("\n");

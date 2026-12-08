@@ -1,5 +1,9 @@
-import { POLARITY, POLARITY_RULE_KIND } from "./consts";
-import type { ClassifiablePolarity } from "./consts";
+import {
+  POLARITY,
+  POLARITY_RULE_KIND,
+} from "@/api/lib/case-law/polarity/consts";
+import type { ClassifiablePolarity } from "@/api/lib/case-law/polarity/consts";
+
 import { POLARITY_GUIDANCE } from "./guidance";
 import type { ValidRuleKindPolarity } from "./rule-kind";
 

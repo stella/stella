@@ -173,9 +173,7 @@ describe("analysis error messages", () => {
       { id: "fr", language: "fr" },
     ];
     // English UI, practising in Czechia: English first.
-    expect(analysisLanguageVersion(versions, ["en", "cs", "fr"])?.id).toBe(
-      "en",
-    );
+    expect(analysisLanguageVersion(versions, ["en", "cs"])?.id).toBe("en");
     // A French UI: French has no prompt, so the next reading language does.
     expect(analysisLanguageVersion(versions, ["fr", "cs"])?.id).toBe("cs");
     // No reading language has a version an analysis can be made in: the

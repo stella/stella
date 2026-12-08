@@ -34,7 +34,7 @@ import {
 import {
   EMPTY_CORPUS_CURSORS,
   hasMoreCorpusPages,
-  resolveCompatCorpusCountries,
+  resolveCompatCorpusScope,
   waitForCompatCorpus,
 } from "@/api/mcp/compat-corpus";
 import {
@@ -485,7 +485,7 @@ const handleCompatSearchTool: McpToolHandler<
 
   const corpus = await waitForCompatCorpus({
     context,
-    countries: await resolveCompatCorpusCountries(context),
+    ...(await resolveCompatCorpusScope(context)),
     cursors: position.corpus,
     query,
   });

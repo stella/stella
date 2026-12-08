@@ -131,6 +131,7 @@
       "aiOutputInvalid": "La réponse de l’IA avait un format inattendu. Réessayez.",
       "aiOutputModerated": "Le fournisseur d’IA a modéré la réponse. Reformulez la demande ou choisissez un autre modèle.",
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
+      "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
       "errorLimitReached": "L’agent de code de votre ordinateur a atteint sa limite d’utilisation. Réessayez une fois la limite réinitialisée.",
@@ -139,6 +140,7 @@
       "errorNotReached": "Votre ordinateur n'a pas pris en charge cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "errorRelinked": "stella desktop a été associé à nouveau sur votre ordinateur, cette réponse s'est donc arrêtée. Renvoyez-la.",
       "errorRestoring": "Votre ordinateur annule encore des modifications de fichiers. Renvoyez ceci dans un instant.",
+      "errorToolsUnavailable": "L’agent de code de votre ordinateur n’a pas pu se connecter aux outils de stella, cette réponse n’a donc pas été exécutée. Vérifiez que votre ordinateur peut joindre stella, puis réessayez.",
       "errorUnavailable": "Votre ordinateur a cessé de traiter cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "refusalFolderNotApproved": "Autorisez d’abord l’agent de code à travailler dans le dossier lié à cette conversation.",
       "refusalHarnessUnavailable": "L’agent de code de votre ordinateur ne peut pas traiter cette demande pour le moment. Vérifiez-le dans stella desktop.",
@@ -182,11 +184,13 @@
       "limitResumeContinue": "Continuer automatiquement une fois réinitialisée",
       "limitResumeScheduled": "Reprendra automatiquement à partir du {time}.",
       "notices": {
+        "agentNotice": "L’agent de code de votre ordinateur a signalé un problème et a poursuivi. Si la réponse vous semble anormale, vérifiez l’agent sur cet ordinateur ou renvoyez votre message.",
         "browserUnavailable": "Le navigateur n’a pas pu être lancé pour ce message : l’agent a donc travaillé sans lui.",
         "configWarning": "L’agent de code de votre ordinateur a signalé un problème dans ses propres réglages et a poursuivi. Si quelque chose vous semble anormal, vérifiez ses réglages sur cet ordinateur.",
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
+        "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "output": {

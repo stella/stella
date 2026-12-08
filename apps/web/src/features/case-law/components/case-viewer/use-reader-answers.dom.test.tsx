@@ -727,21 +727,24 @@ test.each(["create", "follow-up", "regenerate"] as const)(
     const { ReaderAnswerCard } = await import("./reader-answer-card");
     const view = render(
       <IntlProvider locale="en" messages={messages}>
-        <ReaderAnswerCard
-          answer={answer}
-          generationMode="enabled"
-          active={false}
-          openRevision={0}
-          busy={false}
-          onOpen={() => undefined}
-          onFollowUp={() => undefined}
-          onRegenerate={() => undefined}
-          onDelete={() => undefined}
-          onVisibility={() => undefined}
-          onCitation={() => undefined}
-          citationTarget={() => ({ type: "unresolved" })}
-          language="en"
-        />
+        <FormattingProvider locale="en" timeZone="UTC">
+          <ReaderAnswerCard
+            answer={answer}
+            generationMode="enabled"
+            active={false}
+            openRevision={0}
+            busy={false}
+            onOpen={() => undefined}
+            onFollowUp={() => undefined}
+            onRegenerate={() => undefined}
+            onDelete={() => undefined}
+            onVisibility={() => undefined}
+            onCitation={() => undefined}
+            citationTarget={() => ({ type: "unresolved" })}
+            language="en"
+            paragraphNumbers={new Map()}
+          />
+        </FormattingProvider>
       </IntlProvider>,
     );
     expect(view.getByText(content)).toBeTruthy();
@@ -946,6 +949,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
             language="en"
+            paragraphNumbers={new Map()}
             busy={answers.busyAnswerIds.has(answer.id)}
           />
         ))}

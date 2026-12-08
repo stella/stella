@@ -15,7 +15,11 @@ import { DAY_IN_MS } from "@stll/time";
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceTotalOrigin } from "@/api/db/schema";
 import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
-import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
+import {
+  CASE_LAW_COMPLETENESS_REASON,
+  CASE_LAW_COVERAGE_HEALTH,
+  type CaseLawCountryHealth,
+} from "@/api/lib/case-law/coverage-verdict-contract";
 
 /**
  * How current a source is, and how complete it is, as named states.
@@ -25,54 +29,9 @@ import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdic
  * the alternative and they cannot carry the distinctions that matter: a
  * court that syncs on time and finds nothing is current, a source switched
  * off on purpose is not the same as one that stopped answering, and a
- * completeness nobody has ever measured is not a completeness of zero.
+ * completeness nobody has ever measured is not a completeness of zero. The
+ * states themselves are named in `coverage-verdict-contract.ts`.
  */
-
-export const CASE_LAW_COVERAGE_HEALTH = {
-  /** Synced within `COVERAGE_CURRENT_WITHIN_MS`. */
-  CURRENT: "current",
-  /** Last sync is past `current` but within `COVERAGE_DELAYED_WITHIN_MS`. */
-  DELAYED: "delayed",
-  /** Last sync is older than `COVERAGE_DELAYED_WITHIN_MS`. */
-  STALLED: "stalled",
-  /** The source is switched off; nothing is expected to arrive. */
-  DISABLED: "disabled",
-  /**
-   * The source reads one fixed publisher release; nothing newer can arrive,
-   * so its currency is the release's date, never the last run.
-   */
-  SNAPSHOT: "snapshot",
-  /**
-   * The source has never recorded a sync, or its sync is stamped ahead of
-   * now past clock skew, so there is nothing to judge.
-   */
-  UNKNOWN: "unknown",
-  /**
-   * The source's latest `FAILING_MIN_ATTEMPTS` attempts all ended without
-   * completing: failed, or timed out.
-   */
-  FAILING: "failing",
-  /**
-   * Ingestion as a whole runs, but nothing has asked this standing source for
-   * `COVERAGE_INGESTION_SILENT_AFTER_MS`: it is not scheduled, which is a
-   * different remedy from a source asked and failing. A source whose cycles
-   * run on request never reads so.
-   */
-  NOT_RUN: "not-run",
-} as const;
-
-type CaseLawCoverageHealth =
-  (typeof CASE_LAW_COVERAGE_HEALTH)[keyof typeof CASE_LAW_COVERAGE_HEALTH];
-
-/**
- * A country's headline: a failing or unscheduled source is weighed by
- * its last sync.
- */
-export type CaseLawCountryHealth = Exclude<
-  CaseLawCoverageHealth,
-  | typeof CASE_LAW_COVERAGE_HEALTH.FAILING
-  | typeof CASE_LAW_COVERAGE_HEALTH.NOT_RUN
->;
 
 /**
  * One source's health with what it speaks for: the sync a timed state is
@@ -364,16 +323,19 @@ const countryWeighing = (
   }
 };
 
-/** One country's headline: its state and the instant that state speaks for. */
-type CaseLawCountryFreshness = {
+/** One country's headline: its state, when it last changed, what lags. */
+export type CaseLawCountryFreshness = {
   health: CaseLawCountryHealth;
   /**
-   * The oldest last sync among the sources expected to update, ISO 8601;
-   * null when none of them has synced. A country is current only when every
-   * one of them is, so this is within the current window whenever the
-   * country reads current.
+   * When the country's case law was last updated: the newest last sync among
+   * the sources expected to update, ISO 8601; null when none of them has
+   * synced. A source behind may hold it, since a cycle that stores a page and
+   * then fails still syncs; it does not say the others are as recent, which
+   * `sourcesBehind` counts and each source states with its own time.
    */
-  syncedAt: string | null;
+  latestSourceSyncAt: string | null;
+  /** How many of the sources expected to update are not current. */
+  sourcesBehind: number;
 };
 
 const exceeds = (
@@ -436,25 +398,38 @@ export const caseLawCountryFreshness = (
         ];
   });
   if (judged.length === 0) {
-    return { health: unexpectedCountryHealth(sources), syncedAt: null };
+    return {
+      health: unexpectedCountryHealth(sources),
+      latestSourceSyncAt: null,
+      sourcesBehind: 0,
+    };
   }
 
   // ISO 8601 UTC instants compare correctly as strings.
-  const syncedAt =
+  const latestSourceSyncAt =
     judged
       .flatMap(({ lastSyncAt }) => (lastSyncAt === null ? [] : [lastSyncAt]))
       .toSorted(compareCodeUnit)
-      .at(0) ?? null;
-  if (
-    judged.every(({ health }) => health === CASE_LAW_COVERAGE_HEALTH.CURRENT)
-  ) {
-    return { health: CASE_LAW_COVERAGE_HEALTH.CURRENT, syncedAt };
+      .at(-1) ?? null;
+  const sourcesBehind = judged.filter(
+    ({ health }) => health !== CASE_LAW_COVERAGE_HEALTH.CURRENT,
+  ).length;
+  if (sourcesBehind === 0) {
+    return {
+      health: CASE_LAW_COVERAGE_HEALTH.CURRENT,
+      latestSourceSyncAt,
+      sourcesBehind,
+    };
   }
   // Nothing expected has synced or failed yet: nothing to judge.
   if (
     judged.every(({ health }) => health === CASE_LAW_COVERAGE_HEALTH.UNKNOWN)
   ) {
-    return { health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN, syncedAt: null };
+    return {
+      health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
+      latestSourceSyncAt: null,
+      sourcesBehind,
+    };
   }
 
   const unweighted = judged.every(
@@ -476,7 +451,8 @@ export const caseLawCountryFreshness = (
     health: exceeds(stalled, total, COUNTRY_STALLED_MAJORITY)
       ? CASE_LAW_COVERAGE_HEALTH.STALLED
       : CASE_LAW_COVERAGE_HEALTH.DELAYED,
-    syncedAt,
+    latestSourceSyncAt,
+    sourcesBehind,
   };
 };
 

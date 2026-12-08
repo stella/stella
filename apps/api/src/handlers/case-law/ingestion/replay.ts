@@ -46,10 +46,12 @@ import {
   storedFeaturesForParserReparseScope,
 } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
 import type { ParserReparseScope } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
+import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
   sharedTextRuleEpoch,
+  type SharedTextRuleId,
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
@@ -107,6 +109,7 @@ import {
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { plainTextRefusalOf } from "@/api/handlers/case-law/ingestion/plain-text-refusal";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
   REPLAY_ROW_OUTCOME,
@@ -141,7 +144,10 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
-import { decisionReplayIdentity } from "@/api/lib/legal-search/decision-language-identity";
+import {
+  assertDecisionLanguageIdentity,
+  decisionReplayIdentity,
+} from "@/api/lib/legal-search/decision-language-identity";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
@@ -184,15 +190,35 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
  * stands however wrong a later parser says it was. Under
  * `REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT` such a row has its document
  * taken back instead — the row, its metadata and its stored payload are
- * kept, so a parser fix can still replay it into a document later.
+ * kept, so a parser fix can still replay it into a document later. A row a
+ * shared text rule refused keeps its document under either policy: the
+ * refusal says nothing about whether the source holds one.
  */
 
+import {
+  addCitationComparison,
+  addLawLinks,
+  citationsRewritten,
+  compareReplayCitations,
+  emptyCitationTotals,
+  emptyLawLinkTotals,
+  plannedReplayCitations,
+  readReplayLawLinks,
+  REPLAY_CITATION_LOSS_POLICY,
+  type ReplayCitationComparison,
+  type ReplayCitationLossPolicy,
+  type ReplayCitationTotals,
+  type ReplayLawLinks,
+  type ReplayLawLinkTotals,
+  type ReplayPlannedCitations,
+} from "./replay-citations";
 import {
   classifyReplayFailure,
   REPLAY_PREVIEW_FAILURE,
   type ReplayFailure,
   replayFailure,
   ReplayStageError,
+  ReplayWriteError,
 } from "./replay-failure";
 
 export { REPLAY_ROW_OUTCOME };
@@ -1073,7 +1099,12 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
  *   version stamped on the decision, and the reconciliation's audit records;
  * - `citation-graph-rows`: the citation rows drawn from the document and
  *   those pointing at it, their resolution, and the arrival work they
- *   queue, when its content hash already matches;
+ *   queue, when its content hash already matches; only which references
+ *   the outgoing rows name is compared, as counts (`citations`);
+ * - `provision-citation-rows`: the provision and statute references, which
+ *   the provision extraction reads out again after a write that changes
+ *   the content hash or the decision date; a preview counts them
+ *   (`lawLinks`);
  * - `provenance`: the parser stamp, the parsed-input proof and the
  *   observation watermark, which the input proof answers for on a write and
  *   a dry run does not consult;
@@ -1102,6 +1133,7 @@ export const REPLAY_NOT_COMPARED = [
   "source-identity-reservations",
   "review-rows",
   "citation-graph-rows",
+  "provision-citation-rows",
   "provenance",
   "raw-source-storage",
   "supplement-rows",
@@ -1116,11 +1148,26 @@ export type ReplayRowReport = {
   outcome: ReplayRowOutcome;
   /** Raw generation actually read, independent of later decision updates. */
   replayedSourceRawS3Key?: string;
-  /** Present on `rejected`, `retryable` and `missing-payload`. */
+  /** Present on `rejected`, `retryable`, `missing-payload` and `failed`. */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
+  /** Present on a `rejected` row whose text a shared text rule refused. */
+  refusedTextRule?: SharedTextRuleId | undefined;
+  /**
+   * Present on a `failed` or `held-lost-citations` row: the class of its
+   * row-scoped failure.
+   */
+  failure?: ReplayFailure | undefined;
   /** Present on a dry run's `would-apply`: what the write would change. */
   fieldPreview?: ReplayFieldPreview | undefined;
+  /**
+   * The row's outgoing citations against those its write would leave, as
+   * counts: on every row a write reached or was held from, and on a dry
+   * run's previewed row a write would reach.
+   */
+  citations?: ReplayCitationComparison | undefined;
+  /** Present on a row written although its write dropped a stored reference. */
+  citationLossAccepted?: true | undefined;
   /** Present on every dry-run row, whatever its outcome. */
   notCompared?: typeof REPLAY_NOT_COMPARED | undefined;
 };
@@ -1194,6 +1241,8 @@ export type ReplayFieldPreview =
        */
       otherColumnsChanged: ReplayChangedColumn[];
       textFields: Record<DecisionTextFieldKey, ReplayTextFieldChange>;
+      /** The provision and statute references, counted and not compared. */
+      lawLinks: ReplayLawLinks;
       document: {
         /**
          * The write keeps the row's settled document: the re-parse carries
@@ -1227,8 +1276,12 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     language: row.language,
     outcome: row.outcome,
     rejection: row.rejection ?? null,
+    refusedTextRule: row.refusedTextRule ?? null,
+    failure: row.failure?.code ?? null,
     detail: row.detail ?? null,
     fieldPreview: row.fieldPreview ?? null,
+    citations: row.citations ?? null,
+    citationLossAccepted: row.citationLossAccepted ?? false,
     ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
   })}\n`;
 
@@ -1268,6 +1321,8 @@ export const replayRowResult = (
       return { ...base, outcome: "rejected", reason: report.rejection };
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
+    case REPLAY_ROW_OUTCOME.FAILED:
+    case REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS:
       return null;
     default:
       report.outcome satisfies never;
@@ -1297,7 +1352,17 @@ export type ReplayRunReport = {
   resumeAfter: SafeId<"caseLawDecision"> | null;
   /** Why the run stopped before its limit, if it did. */
   haltReason: string | null;
+  /** The class of the failure that stopped the run, if one did. */
   failure?: ReplayFailure;
+  /**
+   * The class of the first row-scoped failure the run recorded and went on
+   * past. A run over one row reports that row's failure here.
+   */
+  rowFailure?: ReplayFailure;
+  /** The rows' citation comparisons, summed. */
+  citations: ReplayCitationTotals;
+  /** A dry run's provision references the writes would re-extract. */
+  lawLinks: ReplayLawLinkTotals;
 };
 
 export type ReplayWriteOutcomeCounts = {
@@ -1321,6 +1386,8 @@ const writeOutcomeOf = (
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
+    case REPLAY_ROW_OUTCOME.FAILED:
+    case REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS:
       return "failed";
     default:
       outcome satisfies never;
@@ -1343,6 +1410,8 @@ const emptyOutcomeCounts = (): Record<ReplayRowOutcome, number> => ({
   [REPLAY_ROW_OUTCOME.REJECTED]: 0,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: 0,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: 0,
+  [REPLAY_ROW_OUTCOME.FAILED]: 0,
+  [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: 0,
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: 0,
   [REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE]: 0,
   [REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]: 0,
@@ -1361,6 +1430,8 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
 export const replaySingleRowReport = (
   row: ReplayRowReport,
 ): ReplayRunReport => ({
+  citations: emptyCitationTotals(),
+  lawLinks: emptyLawLinkTotals(),
   visited: 1,
   writeOutcomes: {
     ...emptyWriteOutcomeCounts(),
@@ -1388,6 +1459,8 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.REJECTED]: "problem",
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: "problem",
   [REPLAY_ROW_OUTCOME.RETRYABLE]: "problem",
+  [REPLAY_ROW_OUTCOME.FAILED]: "problem",
+  [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: "problem",
   // A withdrawal is intended, and still a row that lost its text: it is
   // listed so the operator sees which decisions the run emptied.
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: "problem",
@@ -1432,6 +1505,7 @@ type ReplayRowOptions = {
    */
   fieldPreview: boolean;
   rejectionPolicy: ReplayRejectionPolicy;
+  citationLossPolicy: ReplayCitationLossPolicy;
   /** Test seam, threaded to the withdrawal's corpus-object delete. */
   withdraw: WithdrawDocument;
   corpus: CaseLawCorpusDependencies;
@@ -1481,6 +1555,7 @@ const rowHoldsDocument = async ({
 /**
  * Take back the document of a row whose payload re-parses to none.
  *
+ * Never reached for a refusal under a shared text rule ({@link refusedTextRow}).
  * A rejection is reported and nothing else, unless this run opted into
  * withdrawing and the adapter's reason is that the payload holds no
  * document at all: every other rejection says the replay could not read
@@ -1643,6 +1718,8 @@ type ReplayRowReading = {
   change: ReplayRowChange;
   result: IngestionResult;
   payload: CorpusPayload;
+  /** The citation rows the write would leave, read the writer's way. */
+  citations: ReplayPlannedCitations;
 };
 
 /** A reading that names no change. */
@@ -1765,6 +1842,7 @@ const readReplayRowChange = async ({
   corpus,
   explain,
   heldDecisionAttachment,
+  languageIdentity,
   metadataUrlSchema,
   reparsed,
   row,
@@ -1775,6 +1853,7 @@ const readReplayRowChange = async ({
   explain: boolean;
   /** The source's attachment declaration, as the writer reads it. */
   heldDecisionAttachment: SourceContract["heldDecisionAttachment"];
+  languageIdentity: SourceContract["languageIdentity"];
   metadataUrlSchema?: unknown;
   reparsed: IngestionResult;
   row: ReplayDecisionRow;
@@ -1791,6 +1870,9 @@ const readReplayRowChange = async ({
   }
   const { observed, persistedDecisionDate, storageIdentity } =
     observation.value;
+  // The source keys the row by its declared identity: here its document id.
+  const { sourceDocumentId } = observed;
+  assertDecisionLanguageIdentity({ languageIdentity, sourceDocumentId });
   // The row holds the document its supplements were composed into, which
   // is what the write would store again.
   const composed = await composeWithStoredSupplements({
@@ -1841,10 +1923,12 @@ const readReplayRowChange = async ({
       },
       result: composed,
       payload: canonical.value,
+      citations: { type: "untouched" },
     });
   }
   // What the write stores, planned by the writer's own projection.
   const projected = planDecisionProjection({
+    languageIdentity,
     metadataUrlSchema,
     result: composed,
     sourceId,
@@ -1855,6 +1939,12 @@ const readReplayRowChange = async ({
   const projection = projected.value;
   const result = projection.preparedResult;
   const keepsExistingDetail = shape.preservesExistingDetail;
+  const citations = plannedReplayCitations({
+    citingDecisionId: row.id,
+    incomingCarriesDocument: shape.incomingCarriesDocument,
+    input: composed,
+    projection,
+  });
   const preserved = await readPreservedPayload({
     existing,
     incomingCarriesDocument: shape.incomingCarriesDocument,
@@ -1913,7 +2003,7 @@ const readReplayRowChange = async ({
     payloadChanged: false,
   };
   if (!explain && rowChangeApplies(change)) {
-    return Result.ok({ change, result, payload });
+    return Result.ok({ change, result, payload, citations });
   }
   const described = describeDecisionRow({
     write: {
@@ -1958,7 +2048,7 @@ const readReplayRowChange = async ({
   change.columns = differences.columns;
   change.metadataChanged = differences.metadata;
   if (!explain && rowChangeApplies(change)) {
-    return Result.ok({ change, result, payload });
+    return Result.ok({ change, result, payload, citations });
   }
   // The stored hash answers what reading the stored payload back would.
   change.payloadChanged =
@@ -1966,7 +2056,7 @@ const readReplayRowChange = async ({
     (row.contentHash === null
       ? !(await storedPayloadMatches({ payload, row, scopedDb }))
       : parsedOutputRequiresWrite(row.contentHash, corpusContentHash(payload)));
-  return Result.ok({ change, result, payload });
+  return Result.ok({ change, result, payload, citations });
 };
 
 /**
@@ -2221,6 +2311,14 @@ const previewReplayFields = async ({
     ? heldText
     : (payload.text ?? "");
   const textCompared = heldText !== null && writtenText !== null;
+  const decisionDateChanged = change.columns.includes("decisionDate");
+  // The provision extraction's other inputs, the country and the language,
+  // never change under a replay: its identity check rejects such a row.
+  const lawLinks = await readReplayLawLinks({
+    decisionId: row.id,
+    reextracted: change.payloadChanged || decisionDateChanged,
+    scopedDb,
+  });
   return {
     type: "previewed",
     keepsExistingDetail: change.keepsExistingDetail,
@@ -2231,7 +2329,7 @@ const previewReplayFields = async ({
     payloadChanged: change.payloadChanged,
     caseNumberChanged: change.columns.includes("caseNumber"),
     courtChanged: change.columns.includes("court"),
-    decisionDateChanged: change.columns.includes("decisionDate"),
+    decisionDateChanged,
     documentUrlChanged: change.columns.includes("documentUrl"),
     identifiersChanged: change.identifiersChanged,
     otherColumnsChanged: change.columns.filter(
@@ -2242,6 +2340,7 @@ const previewReplayFields = async ({
       keepsExistingDetail: change.keepsExistingDetail,
       result,
     }).fields,
+    lawLinks,
     document: {
       keptByWrite: change.keepsStoredDocument,
       before,
@@ -2271,13 +2370,22 @@ const alreadyProvedReplayInput = async ({
   scopedDb,
   resolveSourceContract,
   result,
-}: ProvedReplayInputOptions) => {
+  locks,
+}: ProvedReplayInputOptions & {
+  /**
+   * Whether the answer orders a write, which takes the row's lock; a dry
+   * run's preview takes no lock.
+   */
+  locks: boolean;
+}) => {
   const { sourceFingerprintVersion } = await resolveSourceContract(sourceId);
   const parserVersion = result.parserVersion ?? 0;
   return (
     (
       await scopedDb(async (tx) => {
-        await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
+        if (locks) {
+          await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
+        }
         return await tx
           .select({ id: caseLawDecisions.id })
           .from(caseLawDecisions)
@@ -2334,6 +2442,105 @@ const rowStillAsWalked = async ({
   return still !== undefined;
 };
 
+/** Bounded, printable context for a row's refusal or a failure that halted the run. */
+const FAILURE_DETAIL_LIMIT = 300;
+
+/** A row's input refused under a shared text rule. */
+type TextRuleRefusal = {
+  rejection: StoredRawReparseRejection;
+  refusedTextRule: SharedTextRuleId;
+  detail: string;
+};
+
+/**
+ * A plain-text refusal under a shared text rule, as every path that
+ * re-derives a decision maps it ({@link plainTextRefusalOf}); `null` for a
+ * refusal no shared rule makes, which the walk records as the row's
+ * adapter failure.
+ */
+const textRuleRefusal = (error: PlainTextError): TextRuleRefusal | null => {
+  const { reason, refusedTextRule } = plainTextRefusalOf(error);
+  return refusedTextRule === undefined
+    ? null
+    : { rejection: reason, refusedTextRule, detail: error.message };
+};
+
+/**
+ * A row whose input a shared text rule refused. A fact about the row's own
+ * input, so the walk records it and goes on: halting would hold the cursor
+ * behind it, and every resume would stop there again. The stored document
+ * stays, whatever the rejection policy: the refusal is no reading that the
+ * source holds no document, and only a later version of the rule or the
+ * parser changes the row's outcome.
+ */
+const refusedTextRow = (
+  row: ReplayDecisionRow,
+  { rejection, refusedTextRule, detail }: TextRuleRefusal,
+): ReplayRowReport => ({
+  id: row.id,
+  caseNumber: row.caseNumber,
+  language: row.language,
+  replayedSourceRawS3Key: row.sourceRawS3Key,
+  outcome: REPLAY_ROW_OUTCOME.REJECTED,
+  rejection,
+  refusedTextRule,
+  detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
+});
+
+/** One row's replay, with anything it throws as its error. */
+const attemptReplayRow = async (
+  options: Parameters<typeof completeReplayRow>[0],
+): Promise<Result<ReplayRowReport, unknown>> =>
+  (
+    await Result.tryPromise({
+      try: async () => await completeReplayRow(options),
+      catch: (cause) => cause,
+    })
+  ).andThen((result) => result);
+
+/**
+ * The `failed` row a row-scoped failure records, with that failure's class;
+ * null for a failure that says nothing about the row (a read that did not
+ * confirm absence, a database error), which stops the run instead.
+ */
+const rowOwnFailure = (
+  row: ReplayDecisionRow,
+  error: unknown,
+): (ReplayRowReport & { failure: ReplayFailure }) | null => {
+  const failure = classifyReplayFailure(error);
+  return failure.scope === "row"
+    ? {
+        id: row.id,
+        caseNumber: row.caseNumber,
+        language: row.language,
+        outcome: REPLAY_ROW_OUTCOME.FAILED,
+        failure,
+        detail: failureDetail(error),
+      }
+    : null;
+};
+
+/**
+ * A plain-text refusal recorded as the row's: under a shared text rule, a
+ * rejection; under none, the same row-scoped adapter failure as an adapter
+ * that throws it, which the walk records as a failed row.
+ */
+const plainTextRefusalResult = (
+  row: ReplayDecisionRow,
+  error: PlainTextError,
+): Result<ReplayRowReport, ReplayStageError> => {
+  const refusal = textRuleRefusal(error);
+  return refusal === null
+    ? Result.err(
+        new ReplayStageError({
+          message: "Stored replay adapter result was refused",
+          cause: error,
+          failure: replayFailure("adapter-exception"),
+        }),
+      )
+    : Result.ok(refusedTextRow(row, refusal));
+};
+
 /**
  * Apply one re-parsed result, or say what applying it would do.
  *
@@ -2350,6 +2557,7 @@ const replayRow = async ({
   raw,
   reparsed,
   rejectionPolicy,
+  citationLossPolicy,
   scopedDb,
   sourceId,
   sourceLease,
@@ -2380,6 +2588,17 @@ const replayRow = async ({
   }
 
   if (reparsed.type === "rejected") {
+    const refusedTextRule =
+      reparsed.status === undefined ? reparsed.refusedTextRule : undefined;
+    if (refusedTextRule !== undefined) {
+      return Result.ok(
+        refusedTextRow(row, {
+          rejection: reparsed.rejection,
+          refusedTextRule,
+          detail: reparsed.detail,
+        }),
+      );
+    }
     return Result.ok(
       await withdrawRejectedRow({
         row,
@@ -2393,6 +2612,15 @@ const replayRow = async ({
     );
   }
 
+  // Text the text rules refused: the adapter kept the record as a
+  // quarantined observation under a placeholder docket. Asked before the
+  // identity, which that placeholder would fail, so every adapter's
+  // refusal is recorded the same way.
+  const { plainTextOutcome } = reparsed.result;
+  if (plainTextOutcome.type === "item_build_failed") {
+    return plainTextRefusalResult(row, plainTextOutcome.error);
+  }
+
   // A legacy spelling the adapter vouched for stands in for the regenerated
   // docket, and only on a row the write locates by publisher document: one
   // keyed by its docket would be inserted again under the new spelling.
@@ -2400,13 +2628,15 @@ const replayRow = async ({
     reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
       ? reparsed.legacyCaseNumber
       : reparsed.result.caseNumber;
-  const regeneratedIdentity = decisionReplayIdentity(row.country, {
+  const { heldDecisionAttachment, languageIdentity } =
+    await resolveSourceContract(sourceId);
+  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
     caseNumber: identityCaseNumber,
     country: reparsed.result.country,
     language: reparsed.result.language,
     sourceDocumentId: reparsed.result.sourceDocumentId ?? null,
   });
-  const selectedIdentity = decisionReplayIdentity(row.country, row);
+  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
   if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
     return Result.ok({
       ...base,
@@ -2420,11 +2650,11 @@ const replayRow = async ({
   // the inspection that precedes one, pay for no reading beyond the first
   // reason to write.
   const previews = fieldPreview && sourceLease === null;
-  const { heldDecisionAttachment } = await resolveSourceContract(sourceId);
   const reading = await readReplayRowChange({
     corpus,
     explain: previews,
     heldDecisionAttachment,
+    languageIdentity,
     metadataUrlSchema,
     reparsed: reparsed.result,
     row,
@@ -2432,7 +2662,19 @@ const replayRow = async ({
     sourceId,
   });
   if (reading.isErr()) {
-    return reading;
+    // The same refusal can first surface in the projection of the composed
+    // decision, after sanitizing or with the stored supplements.
+    // The reading returns only what validating the re-parsed result
+    // refused (a database failure throws), so the failure is the row's.
+    return reading.error instanceof PlainTextError
+      ? plainTextRefusalResult(row, reading.error)
+      : Result.err(
+          new ReplayStageError({
+            message: "Stored replay result is no valid decision",
+            cause: reading.error,
+            failure: replayFailure("adapter-exception"),
+          }),
+        );
   }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row
@@ -2448,18 +2690,20 @@ const replayRow = async ({
     });
   }
 
-  if (
-    !changed &&
-    (sourceLease === null ||
-      (await alreadyProvedReplayInput({
-        row,
-        sourceId,
-        scopedDb,
-        resolveSourceContract,
-        result: reparsed.result,
-      })))
-  ) {
-    return Result.ok({ ...base, outcome: REPLAY_ROW_OUTCOME.UNCHANGED });
+  if (!changed) {
+    const unchanged = await unchangedRowReport({
+      planned: reading.value.citations,
+      previews,
+      resolveSourceContract,
+      result: reparsed.result,
+      row,
+      scopedDb,
+      sourceId,
+      writes: sourceLease !== null,
+    });
+    if (unchanged !== null) {
+      return Result.ok({ ...base, ...unchanged });
+    }
   }
   const candidate = {
     outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
@@ -2474,20 +2718,27 @@ const replayRow = async ({
       ...base,
       outcome: candidate.outcome,
       ...(previews
-        ? {
-            fieldPreview: await previewReplayFields({
-              corpus,
-              reading: reading.value,
-              row,
-              scopedDb,
-              ...(signal === undefined ? {} : { signal }),
-              ...(s3Policy === undefined ? {} : { s3Policy }),
-            }),
-          }
+        ? await previewWouldApplyRow({
+            corpus,
+            reading: reading.value,
+            row,
+            scopedDb,
+            ...(signal === undefined ? {} : { signal }),
+            ...(s3Policy === undefined ? {} : { s3Policy }),
+          })
         : {}),
     });
   }
-  const written = await writeReplayCandidate({
+  const citationVerdict = await readCitationVerdict({
+    citationLossPolicy,
+    planned: reading.value.citations,
+    row,
+    scopedDb,
+  });
+  if (citationVerdict.type === "held") {
+    return Result.ok({ ...base, ...citationVerdict.report });
+  }
+  const written = await writeReplayRow({
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
     candidate,
@@ -2509,12 +2760,147 @@ const replayRow = async ({
       detail: processed.reason,
     });
   }
+  // A write that changed only the row's references still changed the row.
   return Result.ok({
     ...base,
-    outcome: changed
-      ? REPLAY_ROW_OUTCOME.APPLIED
-      : REPLAY_ROW_OUTCOME.UNCHANGED,
+    outcome:
+      changed || citationsRewritten(citationVerdict.report.citations)
+        ? REPLAY_ROW_OUTCOME.APPLIED
+        : REPLAY_ROW_OUTCOME.UNCHANGED,
+    ...citationVerdict.report,
   });
+};
+
+/**
+ * The row's write. One that throws is as much the write's failure as one
+ * that returns, and either is a {@link ReplayWriteError}.
+ */
+const writeReplayRow = async (options: WriteReplayCandidateOptions) =>
+  (
+    await Result.tryPromise({
+      try: async () => await writeReplayCandidate(options),
+      catch: (cause) => cause,
+    })
+  )
+    .andThen((result) => result)
+    .mapError(
+      (cause) =>
+        new ReplayWriteError({ message: "Stored replay write failed", cause }),
+    );
+
+/** A dry run's `would-apply` row: what its write would change. */
+const previewWouldApplyRow = async (
+  options: Parameters<typeof previewReplayFields>[0],
+): Promise<Pick<ReplayRowReport, "fieldPreview" | "citations">> => ({
+  fieldPreview: await previewReplayFields(options),
+  citations: await compareReplayCitations({
+    decisionId: options.row.id,
+    planned: options.reading.citations,
+    scopedDb: options.scopedDb,
+  }),
+});
+
+/**
+ * Whether a write reaches a row the reading found unchanged, and its report
+ * when none does. An unchanged row is still written when its input proof is
+ * stale, and that write rewrites its citations: a preview asks, without the
+ * lock a write takes, and counts them. Null when the write goes ahead, or,
+ * in a preview, when it would change the row's references: that write
+ * changes the row, so the row would apply.
+ */
+const unchangedRowReport = async ({
+  planned,
+  previews,
+  resolveSourceContract,
+  result,
+  row,
+  scopedDb,
+  sourceId,
+  writes,
+}: Omit<ProvedReplayInputOptions, "result"> & {
+  planned: ReplayPlannedCitations;
+  previews: boolean;
+  result: IngestionResult;
+  /** Whether the run writes; a dry run only says what its write would do. */
+  writes: boolean;
+}): Promise<Pick<ReplayRowReport, "outcome" | "citations"> | null> => {
+  const written =
+    (writes || previews) &&
+    !(await alreadyProvedReplayInput({
+      row,
+      sourceId,
+      scopedDb,
+      resolveSourceContract,
+      result,
+      locks: writes,
+    }));
+  if (writes && written) {
+    return null;
+  }
+  if (!written) {
+    return { outcome: REPLAY_ROW_OUTCOME.UNCHANGED };
+  }
+  const citations = await compareReplayCitations({
+    decisionId: row.id,
+    planned,
+    scopedDb,
+  });
+  return citationsRewritten(citations)
+    ? null
+    : { outcome: REPLAY_ROW_OUTCOME.UNCHANGED, citations };
+};
+
+/**
+ * What the write would do to the row's citations, and whether the run holds
+ * it. A write never drops a reference the row holds unless the run accepted
+ * the loss: the row is held instead, unwritten at its parser version.
+ */
+const readCitationVerdict = async ({
+  citationLossPolicy,
+  planned,
+  row,
+  scopedDb,
+}: {
+  citationLossPolicy: ReplayCitationLossPolicy;
+  planned: ReplayPlannedCitations;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+}): Promise<
+  | {
+      type: "held";
+      report: Pick<
+        ReplayRowReport,
+        "outcome" | "failure" | "detail" | "citations"
+      >;
+    }
+  | {
+      type: "write";
+      report: Pick<ReplayRowReport, "citations" | "citationLossAccepted">;
+    }
+> => {
+  const citations = await compareReplayCitations({
+    decisionId: row.id,
+    planned,
+    scopedDb,
+  });
+  if (citations.type !== "compared" || citations.lost === 0) {
+    return { type: "write", report: { citations } };
+  }
+  if (citationLossPolicy === REPLAY_CITATION_LOSS_POLICY.ACCEPT) {
+    return {
+      type: "write",
+      report: { citations, citationLossAccepted: true },
+    };
+  }
+  return {
+    type: "held",
+    report: {
+      outcome: REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS,
+      failure: replayFailure("lost-citations"),
+      detail: `the write would drop ${citations.lost} of the ${citations.before} references the row cites`,
+      citations,
+    },
+  };
 };
 
 type ReplayWriteCandidate = {
@@ -2605,6 +2991,7 @@ type ReplayOneRowOptions = {
   expectedRawS3Key?: string;
   row: ReplayDecisionRow;
   rejectionPolicy: ReplayRejectionPolicy;
+  citationLossPolicy: ReplayCitationLossPolicy;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   sourceLease: CaseLawSourceIngestionLease | null;
@@ -2616,10 +3003,10 @@ type ReplayOneRowOptions = {
  * The whole per-row sequence: read the stored payload, re-parse it, replay
  * the result.
  *
- * Rejects only on a failure that says nothing about the row. A reader
- * returning `null` is the opposite: it means the store confirmed it holds no
- * such object, which is a durable fact about that decision and is reported
- * as one.
+ * Rejects on any failure; {@link completeReplayRow} records one that is the
+ * row's own as a `failed` row. A reader returning `null` is no failure: the
+ * store confirmed it holds no such object, which is a durable fact about that
+ * decision and is reported as one.
  */
 const replayOneRow = async ({
   resolveSourceContract,
@@ -2629,6 +3016,7 @@ const replayOneRow = async ({
   expectedRawS3Key,
   row,
   rejectionPolicy,
+  citationLossPolicy,
   scopedDb,
   sourceId,
   sourceLease,
@@ -2694,7 +3082,10 @@ const replayOneRow = async ({
       }),
   });
   if (parsed.isErr()) {
-    return parsed;
+    const { cause } = parsed.error;
+    const refusal =
+      cause instanceof PlainTextError ? textRuleRefusal(cause) : null;
+    return refusal === null ? parsed : Result.ok(refusedTextRow(row, refusal));
   }
   signal?.throwIfAborted();
   return (
@@ -2709,6 +3100,7 @@ const replayOneRow = async ({
           metadataUrlSchema,
           reparsed: parsed.value,
           rejectionPolicy,
+          citationLossPolicy,
           scopedDb,
           sourceId,
           sourceLease,
@@ -2722,13 +3114,33 @@ const replayOneRow = async ({
 };
 
 // Every row outcome completes under the source lease, including paths that
-// report without writing. A lost lease rejects before recording or advancing.
+// report without writing and a row's own failure. A lost lease rejects
+// before recording or advancing.
 const completeReplayRow = async (
   options: ReplayOneRowOptions,
 ): Promise<Result<ReplayRowReport, unknown>> => {
-  const report = await replayOneRow(options);
+  const replayed = await replayOneRow(options);
+  // A failure of the row's own is its recorded `failed` row, and the walk
+  // goes on; a run that was told to stop, or a write that failed, records
+  // nothing for it.
+  const failed =
+    replayed.isErr() &&
+    options.signal?.aborted !== true &&
+    !(replayed.error instanceof ReplayWriteError)
+      ? rowOwnFailure(options.row, replayed.error)
+      : null;
+  const report = failed === null ? replayed : Result.ok(failed);
   if (report.isErr()) {
     return report;
+  }
+  // A refusal, or a row held for its citations, writes nothing, so one met
+  // after the run was told to stop is left to the next run, like the row's
+  // failure.
+  if (
+    report.value.refusedTextRule !== undefined ||
+    report.value.outcome === REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS
+  ) {
+    options.signal?.throwIfAborted();
   }
   await options.sourceLease?.beforeDatabaseMark();
   return report;
@@ -2765,13 +3177,21 @@ const settleQueuedReplayRow = ({
       : flushed.value.get(row.id),
     { decisionId: row.id, caseNumber: row.caseNumber, country: row.country },
   );
-  return settled.status === PROCESS_DECISION_STATUS.RETRYABLE
-    ? {
-        ...report,
-        outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
-        detail: settled.reason,
-      }
-    : report;
+  if (settled.status !== PROCESS_DECISION_STATUS.RETRYABLE) {
+    return report;
+  }
+  // The row is read again on resume: its citations are counted then, as
+  // they are for a write that was retryable at once.
+  const {
+    citations: _citations,
+    citationLossAccepted: _accepted,
+    ...kept
+  } = report;
+  return {
+    ...kept,
+    outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
+    detail: settled.reason,
+  };
 };
 
 /**
@@ -2827,16 +3247,16 @@ const openReplayPagePack = ({
   };
 };
 
-/** Bounded, printable context for a failure that halted the run. */
-const FAILURE_DETAIL_LIMIT = 300;
-
 const failureDetail = (error: unknown): string => {
   let underlying = error;
   // Stage wrappers classify background work; operator diagnostics retain the
   // cause's message. Bound traversal so a malformed cause chain cannot loop.
   for (let depth = 0; depth < 6; depth++) {
     if (
-      !(underlying instanceof ReplayStageError) ||
+      !(
+        underlying instanceof ReplayStageError ||
+        underlying instanceof ReplayWriteError
+      ) ||
       underlying.cause === undefined
     ) {
       break;
@@ -2942,6 +3362,11 @@ export type ReplayCaseLawSourceOptions = {
   }) => void | Promise<void>;
   /** Defaults to reporting; withdrawing is opted into per run. */
   rejectionPolicy?: ReplayRejectionPolicy;
+  /**
+   * Defaults to holding a row whose write would drop a stored reference;
+   * accepting the loss is opted into per operator run.
+   */
+  citationLossPolicy?: ReplayCitationLossPolicy;
   /** Test seam; production withdraws through the canonical stores. */
   withdraw?: WithdrawDocument;
   /** Test seam; production writes each page's pack to the corpus store. */
@@ -2995,6 +3420,40 @@ const boundaryBelongsToScope = async ({
       .limit(1),
   );
   return found.length > 0;
+};
+
+/** What a run counts over every row it visits, whatever it lists. */
+type ReplayRowCounts = Pick<
+  ReplayRunReport,
+  "writeOutcomes" | "outcomes" | "rejections" | "citations" | "lawLinks"
+>;
+
+const emptyRowCounts = (): ReplayRowCounts => ({
+  writeOutcomes: emptyWriteOutcomeCounts(),
+  outcomes: emptyOutcomeCounts(),
+  rejections: emptyRejectionCounts(),
+  citations: emptyCitationTotals(),
+  lawLinks: emptyLawLinkTotals(),
+});
+
+/** Add one visited row to its run's counts. */
+const countRow = (counts: ReplayRowCounts, row: ReplayRowReport): void => {
+  counts.outcomes[row.outcome] += 1;
+  counts.writeOutcomes[writeOutcomeOf(row.outcome)] += 1;
+  if (row.rejection !== undefined) {
+    counts.rejections[row.rejection] += 1;
+  }
+  addCitationComparison(
+    counts.citations,
+    row.citations,
+    row.citationLossAccepted === true,
+  );
+  addLawLinks(
+    counts.lawLinks,
+    row.fieldPreview?.type === "previewed"
+      ? row.fieldPreview.lawLinks
+      : undefined,
+  );
 };
 
 /**
@@ -3052,6 +3511,7 @@ export const replayCaseLawSource = async ({
   selection = OPERATOR_REPLAY_SELECTION,
   onRow,
   rejectionPolicy = REPLAY_REJECTION_POLICY.REPORT,
+  citationLossPolicy = REPLAY_CITATION_LOSS_POLICY.HOLD,
   withdraw = withdrawCaseLawDecisionDocument,
   corpus = caseLawCorpusDependencies(),
   recordRow,
@@ -3077,9 +3537,7 @@ export const replayCaseLawSource = async ({
   }
 
   const resolveSourceContract = createSourceContractResolver(scopedDb);
-  const outcomes = emptyOutcomeCounts();
-  const writeOutcomes = emptyWriteOutcomeCounts();
-  const rejections = emptyRejectionCounts();
+  const counts = emptyRowCounts();
   const problems: ReplayRowReport[] = [];
   const listedProblems = emptyOutcomeCounts();
   let omittedProblems = 0;
@@ -3088,19 +3546,19 @@ export const replayCaseLawSource = async ({
   let visited = 0;
   let haltReason: string | null = null;
   let failure: ReplayFailure | undefined;
+  let rowFailure: ReplayFailure | undefined;
 
   const ran = (): ReplayRun => ({
     type: "ran",
     report: {
       visited,
-      writeOutcomes,
-      outcomes,
-      rejections,
+      ...counts,
       problems,
       omittedProblems,
       resumeAfter,
       haltReason,
       ...(failure === undefined ? {} : { failure }),
+      ...(rowFailure === undefined ? {} : { rowFailure }),
     },
   });
 
@@ -3115,30 +3573,25 @@ export const replayCaseLawSource = async ({
     if (row === undefined) {
       return { attempted, failed: null };
     }
-    const attempt = (
-      await Result.tryPromise({
-        try: async () =>
-          await completeReplayRow({
-            ...(signal === undefined ? {} : { signal }),
-            ...(s3Policy === undefined ? {} : { s3Policy }),
-            resolveSourceContract,
-            metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
-            capability,
-            readStoredRaw,
-            ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
-            row,
-            rejectionPolicy,
-            scopedDb,
-            sourceId,
-            sourceLease,
-            fieldPreview,
-            withdraw,
-            corpus,
-            corpusBatch,
-          }),
-        catch: (cause) => cause,
-      })
-    ).andThen((result) => result);
+    const attempt = await attemptReplayRow({
+      ...(signal === undefined ? {} : { signal }),
+      ...(s3Policy === undefined ? {} : { s3Policy }),
+      resolveSourceContract,
+      metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
+      capability,
+      readStoredRaw,
+      ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
+      row,
+      rejectionPolicy,
+      citationLossPolicy,
+      scopedDb,
+      sourceId,
+      sourceLease,
+      fieldPreview,
+      withdraw,
+      corpus,
+      corpusBatch,
+    });
     if (Result.isError(attempt)) {
       return { attempted, failed: { row, error: attempt.error } };
     }
@@ -3187,11 +3640,8 @@ export const replayCaseLawSource = async ({
     await onRow?.({ row, report: rowReport });
 
     visited += 1;
-    outcomes[rowReport.outcome] += 1;
-    writeOutcomes[writeOutcomeOf(rowReport.outcome)] += 1;
-    if (rowReport.rejection !== undefined) {
-      rejections[rowReport.rejection] += 1;
-    }
+    rowFailure ??= rowReport.failure;
+    countRow(counts, rowReport);
     if (!listProblem({ listedProblems, problems, report: rowReport })) {
       omittedProblems += 1;
     }

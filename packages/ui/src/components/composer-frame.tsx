@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
+import { COMPOSER_KEEP_TEXT_FOCUS_HANDLERS } from "./composer-focus";
 import type {
   ComposerFrameContract,
   ComposerLayout,
@@ -221,6 +222,7 @@ export const ComposerFrame = ({
             COMPOSER_LEADING_SEAT_CLASS[layout],
           )}
           data-slot="composer-leading"
+          {...COMPOSER_KEEP_TEXT_FOCUS_HANDLERS}
         >
           {leading}
         </div>
@@ -230,6 +232,7 @@ export const ComposerFrame = ({
             COMPOSER_TRAILING_SEAT_CLASS[layout],
           )}
           data-slot="composer-trailing"
+          {...COMPOSER_KEEP_TEXT_FOCUS_HANDLERS}
         >
           {trailing}
         </div>

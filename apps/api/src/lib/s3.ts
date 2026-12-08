@@ -793,7 +793,13 @@ export type S3ObjectWriteOwnership =
   | { type: "public-corpus" }
   | { type: "derivative"; source: string }
   | { type: "fixture" }
-  | { type: "style-set-cleanup"; styleSetId: SafeId<"styleSet"> };
+  | { type: "style-set-cleanup"; styleSetId: SafeId<"styleSet"> }
+  /**
+   * An issuer logo under its profile's logo prefix. The profile row names the
+   * current one; every logo change deletes the others under that prefix, so
+   * an object a failed change left behind goes with the next one.
+   */
+  | { type: "seller-logo"; sellerProfileId: SafeId<"sellerProfile"> };
 
 /**
  * Write one object with a per-attempt deadline and a bounded, jittered retry.
@@ -827,6 +833,7 @@ export const writeS3ObjectWithRetry = async (
     case "derivative":
     case "fixture":
     case "style-set-cleanup":
+    case "seller-logo":
       break;
     default:
       ownership satisfies never;

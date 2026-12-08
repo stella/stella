@@ -33,6 +33,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import { parseSkillFiles } from "@/api/lib/skills/skill-package";
@@ -333,7 +334,11 @@ export const writeSavedSkillPackage = async ({
           });
           await innerTx
             .update(agentSkills)
-            .set({ ...fields?.columns, contentHash })
+            .set({
+              ...fields?.columns,
+              contentHash,
+              ...libraryEdit(access.userId),
+            })
             .where(eq(agentSkills.id, saved.skill.id));
 
           await recordAuditEvent(innerTx, {

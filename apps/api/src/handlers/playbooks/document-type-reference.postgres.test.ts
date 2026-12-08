@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { organization } from "@/api/db/auth-schema";
+import { organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
@@ -183,6 +183,13 @@ const seedFixture = async (db: GatedTestDb) => {
   } as const satisfies PlaybookPositions;
   const key = "reference-agreement";
   const label = "Reference agreement";
+  // The saving member: a playbook records its last editor, a real account.
+  await db.insert(user).values({
+    id: userId,
+    name: "Reference test editor",
+    email: `${userId}@example.test`,
+    emailVerified: true,
+  });
   await db.insert(organization).values({
     id: organizationId,
     name: "Reference test organization",
@@ -366,6 +373,7 @@ if (!databaseUrl || !runPostgresTests) {
                 orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
                 managedAIResidency: "eu" as const,
                 promptCachingEnabled: false,
+                editorId: fixture.userId,
                 recordAuditEvent,
               };
               const playbookId = createSafeId<"playbookDefinition">();
@@ -553,6 +561,7 @@ if (!databaseUrl || !runPostgresTests) {
                 await deleteOrganizationsForTest(saveDb, [
                   fixture.organizationId,
                 ]);
+                await saveDb.delete(user).where(eq(user.id, fixture.userId));
               }
             }
           });

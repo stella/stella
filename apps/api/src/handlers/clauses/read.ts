@@ -15,6 +15,11 @@ import {
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
@@ -161,13 +166,17 @@ export const listClausesHandler = async function* ({
     createdAt: clauses.createdAt,
     createdAtCursor: clauseCursor.cursorValue.as("created_at_cursor"),
     updatedAt: clauses.updatedAt,
+    ...LIBRARY_EDITOR_COLUMNS,
   };
+  const editorJoins = libraryEditorJoins(clauses.updatedBy, organizationId);
 
   const rows = yield* Result.await(
     safeDb((tx) =>
       tx
         .select(selectColumns)
         .from(clauses)
+        .leftJoin(...editorJoins.member)
+        .leftJoin(...editorJoins.user)
         .where(and(...conditions))
         .orderBy(
           ...(isSearching
@@ -189,7 +198,20 @@ export const listClausesHandler = async function* ({
   return Result.ok({
     ...page,
     items: page.items.map(
-      ({ createdAtCursor: _createdAtCursor, ...item }) => item,
+      ({
+        createdAtCursor: _createdAtCursor,
+        updatedById,
+        updatedByName,
+        updatedByImage,
+        ...item
+      }) => ({
+        ...item,
+        updatedBy: toLibraryEditor({
+          updatedById,
+          updatedByName,
+          updatedByImage,
+        }),
+      }),
     ),
     nextCursor: isSearching ? null : page.nextCursor,
   });

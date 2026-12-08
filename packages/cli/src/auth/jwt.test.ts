@@ -6,7 +6,7 @@ const encodeSegment = (value: unknown): string =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
 const createUnsignedJwt = (payload: unknown): string =>
-  `${encodeSegment({ alg: "none", typ: "JWT" })}.${encodeSegment(payload)}.signature`;
+  `${encodeSegment({ alg: "EdDSA", typ: "JWT" })}.${encodeSegment(payload)}.signature`;
 
 describe("decodeAccessTokenClaims", () => {
   test("accepts provider JWTs with extra claims", () => {

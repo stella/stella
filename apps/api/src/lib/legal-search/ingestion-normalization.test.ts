@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { isDocumentAst, parseDocumentAst } from "@stll/legal-ast/document-ast";
@@ -24,6 +25,8 @@ import {
   normalizeDecisionType,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
+
+const DOCKET = DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET;
 
 const decision = plainTextIngestionResult({
   caseNumber: "reference",
@@ -117,7 +120,7 @@ describe("decision storage normalization", () => {
     expect(Array.from(court).length).toBe(CITATION_STORAGE_WIDTHS.court);
     const normalized = sanitizeResult({ ...decision, court }).unwrap();
     expect(court).toBe(normalized.court);
-    expect(fitsDecisionSearchCandidateRow(normalized)).toBe(false);
+    expect(fitsDecisionSearchCandidateRow(normalized, DOCKET)).toBe(false);
   });
 
   test("the combined UTF8 budget uses the stored docket and normalized decision type", () => {
@@ -125,8 +128,8 @@ describe("decision storage normalization", () => {
     const sourceId = "019a08bf-0600-7000-8000-000000000001";
     const languageGroupKey = decisionLanguageGroupKey({
       caseNumber: decision.caseNumber,
-      country: decision.country,
       ecli: decision.ecli,
+      languageIdentity: DOCKET,
       sourceDocumentId: decision.sourceDocumentId,
       sourceId,
     });
@@ -150,26 +153,38 @@ describe("decision storage normalization", () => {
         decisionType: normalized.decisionType,
       }).unwrap(),
     ).toEqual(normalized);
-    expect(fitsDecisionSearchCandidateRow(normalized)).toBe(true);
+    expect(fitsDecisionSearchCandidateRow(normalized, DOCKET)).toBe(true);
     const overBudget = sanitizeResult({
       ...input,
       decisionType: ` JMÉNEM REPUBLIKY ${"X".repeat(typeBytes + 1)}\0 `,
     }).unwrap();
-    expect(fitsDecisionSearchCandidateRow(overBudget)).toBe(false);
+    expect(fitsDecisionSearchCandidateRow(overBudget, DOCKET)).toBe(false);
   });
 
   test("adapter byte reservation agrees with real generated keys for every identity policy", () => {
     const sourceId = "019a08bf-0600-7000-8000-000000000001";
-    for (const identity of [
-      { country: "POL", ecli: undefined, caseNumber: "é😀".repeat(100) },
-      { country: "EU", ecli: "ECLI:EU:C:2026:1", caseNumber: "C-1/26" },
-      { country: "USA", ecli: "ignored", sourceDocumentId: "é😀".repeat(100) },
+    for (const { languageIdentity, ...identity } of [
+      {
+        languageIdentity: DOCKET,
+        ecli: undefined,
+        caseNumber: "é😀".repeat(100),
+      },
+      {
+        languageIdentity: DOCKET,
+        ecli: "ECLI:EU:C:2026:1",
+        caseNumber: "C-1/26",
+      },
+      {
+        languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+        ecli: "ignored",
+        sourceDocumentId: "é😀".repeat(100),
+      },
     ]) {
       const input = { ...decision, ...identity, court: "" };
       const languageGroupKey = decisionLanguageGroupKey({
         caseNumber: input.caseNumber,
-        country: input.country,
         ecli: input.ecli,
+        languageIdentity,
         sourceDocumentId: input.sourceDocumentId,
         sourceId,
       });
@@ -178,8 +193,12 @@ describe("decision storage normalization", () => {
         Buffer.byteLength(languageGroupKey);
       for (const delta of [-1, 0, 1]) {
         const candidate = { ...input, court: "x".repeat(remaining + delta) };
-        expect(fitsDecisionSearchCandidateRow(candidate)).toBe(delta <= 0);
-        expect(fitsDecisionSearchCandidateRow(candidate)).toBe(
+        expect(
+          fitsDecisionSearchCandidateRow(candidate, languageIdentity),
+        ).toBe(delta <= 0);
+        expect(
+          fitsDecisionSearchCandidateRow(candidate, languageIdentity),
+        ).toBe(
           fitsSearchCandidateRow({
             court: candidate.court,
             decisionType: candidate.decisionType,

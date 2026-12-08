@@ -31,7 +31,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
 
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 
 import { loadGateHealthConfig } from "../env-online-index";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "../lib/decision-date-bounds-sql";

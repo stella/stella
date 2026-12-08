@@ -89,7 +89,9 @@ const parseProgress = (row: unknown): BuildProgress | undefined => {
 
 class OnlineIndexCancelledError extends TaggedError(
   "OnlineIndexCancelledError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 class OnlineIndexMonitoringError extends TaggedError(
   "OnlineIndexMonitoringError",
@@ -352,7 +354,9 @@ const readIndexStartVerdict = async ({
 }: Pick<
   ObservedIndexWorkOptions,
   "observer" | "clock" | "config" | "readBalance"
-> & { tableName: string }): Promise<Verdict> => {
+> & {
+  tableName: string;
+}): Promise<Verdict> => {
   const ebs = await readBalance();
   // While held on disk health, do not add database probes.
   if (
@@ -397,6 +401,8 @@ const readIndexStartVerdict = async ({
 
 // Relation-level locks only: a row lock wait between two writers is theirs,
 // not a queue the step would join. Autovacuum is read by its own signal.
+// $1 lists every table the work locks, comma-separated (identifiers have no
+// commas).
 const TABLE_LOCK_HOLDERS_SQL = `SELECT a.pid AS pid, a.state AS state,
   COALESCE(EXTRACT(EPOCH FROM (clock_timestamp() - a.xact_start)) * 1000, 0)::double precision AS "xactAgeMs",
   COALESCE(EXTRACT(EPOCH FROM (clock_timestamp() - a.state_change)) * 1000, 0)::double precision AS "stateAgeMs",
@@ -404,7 +410,7 @@ const TABLE_LOCK_HOLDERS_SQL = `SELECT a.pid AS pid, a.state AS state,
 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
 WHERE l.locktype = 'relation'
   AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-  AND l.relation = to_regclass($1::text)
+  AND l.relation IN (SELECT to_regclass(locked) FROM unnest(string_to_array($1::text, ',')) AS locked)
   AND a.pid <> pg_backend_pid() AND a.pid <> $2::integer
   AND a.backend_type IS DISTINCT FROM 'autovacuum worker'
 GROUP BY a.pid, a.state, a.xact_start, a.state_change`;
@@ -508,6 +514,8 @@ type CreateOnlineIndexGateOptions = OnlineIndexGateOptions & {
   connection: OnlineMigrationConnection;
   observer: OnlineMigrationConnection;
   tableName: string;
+  /** Other tables the work locks; their lock holders hold it too. */
+  alsoLocks?: readonly string[] | undefined;
   name: string;
   kind: "index_build" | "index_repair";
   boundedMaintenance?: boolean | undefined;
@@ -518,6 +526,7 @@ export const createOnlineIndexGate = ({
   connection,
   observer,
   tableName,
+  alsoLocks = [],
   name,
   kind,
   boundedMaintenance,
@@ -634,9 +643,12 @@ export const createOnlineIndexGate = ({
     try {
       const pid = await readWorkSessionPid(connection, observer);
       const blockers = tableLockBlockers(
-        (await observer.query(TABLE_LOCK_HOLDERS_SQL, [tableName, pid])).map(
-          parseTableLockHolder,
-        ),
+        (
+          await observer.query(TABLE_LOCK_HOLDERS_SQL, [
+            [tableName, ...alsoLocks].join(","),
+            pid,
+          ])
+        ).map(parseTableLockHolder),
         config,
       );
       if (blockers.length > 0) {

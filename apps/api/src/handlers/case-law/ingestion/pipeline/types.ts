@@ -1,4 +1,7 @@
-import type { StatedEcliIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type {
+  DecisionLanguageIdentity,
+  StatedEcliIdentity,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -78,6 +81,11 @@ export const DECISION_ROW_WRITE_STATUS = {
   WINNER_SETTLED: "winner-settled",
   /** A changed publisher observation needs a worker with the row's rule epoch. */
   NEWER_RULE_EPOCH: "newer-rule-epoch",
+  /**
+   * An observation the pipeline would write, or a row whose mirror is
+   * pending, needs a worker with at least the parser that read the row.
+   */
+  NEWER_PARSER_VERSION: "newer-parser-version",
   /**
    * The row this attempt planned against changed its payload before the
    * write, while this observation still owns it: plan again from the row.
@@ -211,6 +219,8 @@ export type ProcessDecisionAttemptOptions = {
   metadataUrlSchema?: unknown;
   datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
   heldDecisionPayloadWriter?: AttachToHeldDecisionOptions["rawPayloadWriter"];
@@ -260,6 +270,7 @@ export type ProcessDecisionOptions = Omit<
   | "metadataUrlSchema"
   | "datePolicy"
   | "statedEcliIdentity"
+  | "languageIdentity"
   | "heldDecisionAttachment"
   | "retention"
   | "sourceFingerprintVersion"

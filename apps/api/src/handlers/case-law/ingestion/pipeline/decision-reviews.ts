@@ -8,12 +8,12 @@ import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import { caseLawDecisionReviews, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { planCzechAppealReviews } from "@/api/handlers/case-law/ingestion/cz-appeal-reviews";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";

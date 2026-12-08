@@ -188,10 +188,11 @@
         },
         {
           "path": "apps/api/src/lib/workspace-deletion.ts",
-          "contains": [
-            "status: WORKSPACE_STATUS.deleting",
-            "completeWorkspaceDeletion"
-          ]
+          "contains": ["sealMattersForDeletion", "completeWorkspaceDeletion"]
+        },
+        {
+          "path": "apps/api/src/lib/workspaces/status-transition.ts",
+          "contains": ["to: WORKSPACE_STATUS.deleting"]
         },
         {
           "path": "apps/api/src/lib/organization-storage-teardown.ts",

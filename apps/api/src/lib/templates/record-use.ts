@@ -1,41 +1,13 @@
 import { Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { templateFills, templates } from "@/api/db/schema";
+import { templateFills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { templateFillStatus } from "@/api/lib/templates/template-fill-completion";
 import type { FillDiagnostics } from "@/api/lib/templates/template-fill-completion";
-
-type RecordTemplateUseOptions = {
-  tx: Transaction;
-  templateId: SafeId<"template">;
-};
-
-/**
- * Bump a template's usage stats (`useCount`, `lastUsedAt`) after a
- * successful fill. Call inside the fill transaction so the bump is
- * atomic with the fill itself; org scoping comes from the caller's
- * RLS-scoped transaction. Best-effort metadata: callers should not
- * fail the fill if this update touches zero rows.
- */
-export const recordTemplateUse = async ({
-  tx,
-  templateId,
-}: RecordTemplateUseOptions): Promise<void> => {
-  // audit: skip — usage-counter bookkeeping (useCount/lastUsedAt); the fill
-  // operation that triggers this bump is audited by the calling handler.
-  await tx
-    .update(templates)
-    .set({
-      useCount: sql`${templates.useCount} + 1`,
-      lastUsedAt: new Date(),
-    })
-    .where(eq(templates.id, templateId));
-};
 
 /** The audit action a recorded fill is logged under: `EXECUTE` for a fill
  *  that produces a document or text, `DOWNLOAD` for a stored template filled
@@ -83,8 +55,8 @@ type RecordTemplateFillOptions = StoredTemplateFill | UploadedTemplateFill;
 /**
  * Persist a template fill: a `template_fills` row plus, for a stored
  * template, its audit event (`EXECUTE` unless the caller downloads). The
- * shared fill service records template *use* (the counter) but leaves the
- * fill row + audit to the caller; every fill surface (REST fills and
+ * shared fill service leaves the fill row + audit to the caller; every fill
+ * surface (REST fills and
  * downloads, chat and MCP `fill_template`) records through here, so the row
  * status and the audit metadata are the same for all of them. Run inside the
  * caller's RLS-scoped transaction.
@@ -131,38 +103,26 @@ export const recordTemplateFill = async (
   });
 };
 
-type TemplateExecutionRecorders = {
-  recordTemplateUse: typeof recordTemplateUse;
-  recordTemplateFill: typeof recordTemplateFill;
-};
-
-const defaultTemplateExecutionRecorders = {
-  recordTemplateUse,
-  recordTemplateFill,
-} satisfies TemplateExecutionRecorders;
-
 type RecordTemplateExecutionOptions = Omit<StoredTemplateFill, "tx"> & {
   scopedDb: ScopedDb;
-  recorders?: TemplateExecutionRecorders | undefined;
+  recordFill?: typeof recordTemplateFill | undefined;
 };
 
 /**
  * Record a transient fill (one returned as text, not persisted) in one
- * transaction: the use-count bump, the fill row and the `EXECUTE` audit event.
- * The chat and MCP `fill_template` tools fill with `useRecording: "caller"` and
- * return the rendered text only once this commits, so an agent never receives
- * a fill the audit trail lacks; on failure nothing is written and the caller
- * returns an error instead of the text.
+ * transaction: the fill row and the `EXECUTE` audit event. The chat and MCP
+ * `fill_template` tools return the rendered text only once this commits, so
+ * an agent never receives a fill the audit trail lacks; on failure nothing is
+ * written and the caller returns an error instead of the text.
  */
 export const recordTemplateExecution = async ({
   scopedDb,
-  recorders = defaultTemplateExecutionRecorders,
+  recordFill = recordTemplateFill,
   ...fill
 }: RecordTemplateExecutionOptions) =>
   await Result.tryPromise(
     async () =>
       await scopedDb(async (tx) => {
-        await recorders.recordTemplateUse({ tx, templateId: fill.templateId });
-        await recorders.recordTemplateFill({ tx, ...fill });
+        await recordFill({ tx, ...fill });
       }),
   );

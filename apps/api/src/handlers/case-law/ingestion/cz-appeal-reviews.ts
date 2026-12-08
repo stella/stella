@@ -13,7 +13,7 @@ import {
 import { readDecisionDocketReference } from "@stll/api-contract/decision-docket-reference";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
-import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
+import { detectCitationDecisionDate } from "@/api/lib/case-law/citation-decision-date";
 import { isRecord } from "@/api/lib/type-guards";
 
 export type CzechAppealReview = {

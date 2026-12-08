@@ -38,7 +38,6 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import type {
   CaseLawRedactionClaim,
@@ -57,6 +56,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";

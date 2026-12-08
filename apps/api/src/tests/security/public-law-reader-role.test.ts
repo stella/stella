@@ -70,7 +70,6 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { rehydrateCorpusIndexProviderCandidates } from "@/api/lib/legal-search/corpus-index-provider";
-import { readDocumentContextDecision } from "@/api/lib/legal-search/document-context";
 import { readPgFtsBrowseFacets } from "@/api/lib/legal-search/pg-fts-browse-facets";
 import type {
   LegislationReadDb,
@@ -1177,9 +1176,6 @@ describe("public-law reader role", () => {
         exercised.add(
           readPublicDecisionLanguageAlternatesQuery.publicLawSharedQuery,
         );
-
-        await readDocumentContextDecision(tx, decisionId);
-        exercised.add(readDocumentContextDecision.publicLawSharedQuery);
 
         await readNonRedistributableCaseLawSourceIdsQuery(tx);
         exercised.add(

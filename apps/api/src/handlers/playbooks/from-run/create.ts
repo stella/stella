@@ -220,6 +220,7 @@ const createPlaybookFromRun = createSafeRootHandler(
       managedAIResidency,
       orgAIConfigStatus,
       promptCachingEnabled,
+      editorId: user.id,
       recordAuditEvent,
       body: {
         name: name ?? derivedName.slice(0, PLAYBOOK_NAME_MAX_LENGTH),

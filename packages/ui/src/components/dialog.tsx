@@ -10,7 +10,10 @@ import {
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
-import { DIALOG_MOTION } from "../lib/overlay-motion-dialog";
+import {
+  DIALOG_MOTION,
+  MODAL_BACKDROP_CLASS_NAME,
+} from "../lib/overlay-motion-dialog";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -162,7 +165,7 @@ const DialogBackdrop = ({
 }: DialogPrimitive.Backdrop.Props & { layer?: OverlayLayer }) => (
   <DialogPrimitive.Backdrop
     className={cn(
-      "fixed inset-0 bg-black/32 backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
+      MODAL_BACKDROP_CLASS_NAME,
       OVERLAY_LAYER_CLASS_NAMES[layer],
       className,
     )}

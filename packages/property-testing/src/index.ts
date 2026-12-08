@@ -283,6 +283,16 @@ const shellQuote = (value: string): string =>
   `'${value.replaceAll("'", "'\\''")}'`;
 const regexEscape = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+/**
+ * The `-t` pattern of a property's test. A `test.each` title holds the
+ * table's placeholders (`%s`, `%d`, ..., `$key`) where each case's title
+ * holds its values, so each placeholder matches anything; `%%` is a `%`.
+ */
+const testTitlePattern = (id: string): string =>
+  regexEscape(id).replace(
+    /%([sdifjop#%])|\\\$[\w#.]+/gu,
+    (_placeholder: string, format?: string) => (format === "%" ? "%" : ".*"),
+  );
 
 export class PropertyAssertionError extends Error {
   readonly _tag = "PropertyAssertionError";
@@ -338,7 +348,7 @@ export function runProperty<Ts>({
       factor === 1 ? "" : ` PROPERTY_TEST_NUM_RUNS_FACTOR=${factor}`;
     const workspace = file.split("/").slice(0, 2).join("/");
     const testFile = `./${repoRelativePath(workspace, file)}`;
-    const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(details.counterexamplePath ?? "")}${factorEnv} bun run --cwd ${shellQuote(workspace)} test --preload @stll/property-testing/preload ${shellQuote(testFile)} -t ${shellQuote(regexEscape(id))}`;
+    const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(details.counterexamplePath ?? "")}${factorEnv} bun run --cwd ${shellQuote(workspace)} test --preload @stll/property-testing/preload ${shellQuote(testFile)} -t ${shellQuote(testTitlePattern(id))}`;
     const error =
       details.errorInstance instanceof Error
         ? details.errorInstance.message

@@ -59,7 +59,11 @@ import { brandPersistedRecordingTranscriptionRunId } from "@/api/lib/safe-id-bou
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
-import { openRecordingReader } from "./recording-reader";
+import {
+  openRecordingReader,
+  type RecordingReaderFailure,
+  RecordingReaderWorkerError,
+} from "./recording-reader";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "./transitions";
 
 const QUEUE_NAME = "recording-transcriptions";
@@ -360,6 +364,21 @@ const REFUSAL_ERROR_CODES = {
   RecordingTranscriptionRunErrorCode
 >;
 
+/**
+ * A refusal is the recording's; a reader worker that failed is this
+ * service's, so it is logged and the run fails as internal rather than
+ * telling the member their file is unsupported.
+ */
+const readerFailureCode = (
+  failure: RecordingReaderFailure,
+): RecordingTranscriptionRunErrorCode => {
+  if (failure instanceof RecordingReaderWorkerError) {
+    observeFailure(failure, { sink: runFailure });
+    return "internal";
+  }
+  return REFUSAL_ERROR_CODES[failure];
+};
+
 const transcriptionErrorCode = (
   error: unknown,
 ): RecordingTranscriptionRunErrorCode =>
@@ -459,7 +478,7 @@ const executeRun = async ({
   const extension = /\.([^.]+)$/u.exec(run.sourceFileName)?.[1] ?? null;
   const reader = await openRecordingReader({ bytes: bytes.value, extension });
   if (Result.isError(reader)) {
-    return REFUSAL_ERROR_CODES[reader.error];
+    return readerFailureCode(reader.error);
   }
   const paragraphs: TranscriptParagraph[] = [];
   try {
@@ -474,7 +493,7 @@ const executeRun = async ({
     for (;;) {
       const read = await reader.value.next();
       if (Result.isError(read)) {
-        return REFUSAL_ERROR_CODES[read.error];
+        return readerFailureCode(read.error);
       }
       const piece = read.value;
       if (piece === null) {

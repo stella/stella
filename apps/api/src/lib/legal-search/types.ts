@@ -3,8 +3,6 @@ import type { Result } from "better-result";
 import type { SearchPaginationOutcome } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import type { EmptyAst } from "@stll/legal-ast/document-types";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import type { PopulationCountsReadFreshness } from "@/api/lib/case-law/population-count-freshness";
@@ -95,14 +93,6 @@ export type LegalSearchResult = {
   limit: number;
 };
 
-export type LegalDocumentContext = {
-  decisionId: string;
-  caseNumber: string;
-  court: string;
-  fulltext: string | null;
-  documentAst: DocumentAst | EmptyAst | null;
-};
-
 /**
  * Facets for the *unsearched* browse page. Separate from `LegalSearchFacets`
  * because it answers a different question: those describe one result set, these
@@ -161,8 +151,4 @@ export type LegalSearchProvider = {
     query: LegalBrowseFacetsQuery,
     observer: RegistryRequestObservation,
   ) => Promise<Result<LegalBrowseFacets, LegalBrowseFacetsError>>;
-  /** Canonical text/AST for the AI reader; served from object storage. */
-  getDocumentContext: (
-    decisionId: SafeId<"caseLawDecision">,
-  ) => Promise<LegalDocumentContext | null>;
 };

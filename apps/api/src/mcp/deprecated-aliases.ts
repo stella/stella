@@ -4,8 +4,6 @@ import { panic } from "better-result";
 import {
   legacySingleReadKeys,
   MCP_ALIAS_ARRAY_ITEMS,
-  MCP_LIST_IDS_INPUT,
-  MCP_LIST_ITEM_DETAIL,
   mcpDeprecatedAliasesFor,
   mcpDeprecatedSingleReadFor,
 } from "@stll/api-contract/mcp-deprecated-aliases";
@@ -14,6 +12,10 @@ import type {
   McpDeprecatedSingleRead,
   McpSingleReadLegacyKey,
 } from "@stll/api-contract/mcp-deprecated-aliases";
+import {
+  MCP_LIST_IDS_INPUT,
+  MCP_LIST_ITEM_DETAIL,
+} from "@stll/api-contract/mcp-list-selection";
 
 import { isRecord } from "@/api/lib/type-guards";
 import type {

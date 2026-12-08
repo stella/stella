@@ -1,20 +1,35 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { buildVersionedApiUrl } from "@stll/api-contract";
+import { sha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { env } from "@/api/env";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
+import {
+  type FileDeliveryGrantStore,
+  installedFileDeliveryGrantStore,
+} from "@/api/lib/file-delivery/grant-store";
+import { createValkeyFileDeliveryGrantStore } from "@/api/lib/file-delivery/valkey-grant-store";
 
+/**
+ * A delivery link names its grant by 32 random bytes and nothing else, so
+ * every link has one short, fixed length whatever the file, its name or its
+ * storage key: the grant itself (the storage URL and the owned-file record)
+ * stays on the server, sealed, until the link expires.
+ */
+const GRANT_TOKEN_BYTES = 32;
+/** base64url of `GRANT_TOKEN_BYTES`, unpadded. */
+export const FILE_DELIVERY_GRANT_LENGTH = 43;
+const GRANT_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
-const MAX_GRANT_LENGTH = 8192;
-const GRANT_PATTERN = /^[A-Za-z0-9_-]+$/u;
 const SIGV4_DATE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+
 const ownedFileSchema = v.strictObject({
   organizationId: v.string(),
   userId: v.string(),
@@ -45,11 +60,29 @@ const grantSchema = v.strictObject({
   ownedFile: v.optional(ownedFileSchema),
 });
 
+export type FileDeliveryGrant = v.InferOutput<typeof grantSchema>;
+
+/** The route parameter that names a grant: exactly one token. */
 export const deliveryGrantParam = v.pipe(
   v.string(),
-  v.maxLength(MAX_GRANT_LENGTH),
+  v.length(FILE_DELIVERY_GRANT_LENGTH),
   v.regex(GRANT_PATTERN),
 );
+
+export class FileDeliveryGrantStoreUnavailable extends TaggedError(
+  "FileDeliveryGrantStoreUnavailable",
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
+let valkeyStore: FileDeliveryGrantStore | undefined;
+
+const grantStore = (): FileDeliveryGrantStore =>
+  installedFileDeliveryGrantStore() ??
+  (valkeyStore ??= createValkeyFileDeliveryGrantStore());
+
+const slotOf = (token: string): string => sha256Base64Url(token);
 
 const storageExpiry = (url: URL): number => {
   const date = url.searchParams
@@ -66,83 +99,49 @@ const storageExpiry = (url: URL): number => {
   return Temporal.Instant.from(date).epochMilliseconds + seconds.value * 1000;
 };
 
-/** Wrap a URL minted by the authorized download issuer. The envelope keeps
- * the storage credential and its object key out of the issued link. */
-export const issueFileDeliveryLink = ({
-  url,
-  expiresAt,
-  ownedFile,
-}: {
-  url: string;
-  expiresAt: string;
-  ownedFile: OwnedDeliveryFile | undefined;
-}) => {
-  const destination = new URL(url);
-  if (destination.protocol !== "https:" && destination.protocol !== "http:") {
-    return panic("File delivery destinations must use HTTP or HTTPS");
-  }
-  const baseUrl = env.PUBLIC_URL ?? env.BETTER_AUTH_URL;
-  if (
-    destination.origin === new URL(baseUrl).origin &&
-    ownedFile === undefined
-  ) {
-    return { downloadUrl: url, expiresAt };
-  }
+const deliveryBaseUrl = (): string => env.PUBLIC_URL ?? env.BETTER_AUTH_URL;
 
-  const deadline = Math.min(
-    Temporal.Instant.from(expiresAt).epochMilliseconds,
-    storageExpiry(destination),
-  );
-  const key = deriveSigningKey("fileDeliveryGrant");
+/** The link for one grant token. */
+export const fileDeliveryLink = (baseUrl: string, token: string): string =>
+  buildVersionedApiUrl(baseUrl, `/file-content/delivery/${token}`);
+
+const seal = (slot: string, grant: FileDeliveryGrant): string => {
   const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv("aes-256-gcm", key, iv, {
-    authTagLength: TAG_LENGTH,
-  });
-  const grant = Buffer.concat([
+  const cipher = createCipheriv(
+    "aes-256-gcm",
+    deriveSigningKey("fileDeliveryGrant"),
     iv,
-    cipher.update(
-      JSON.stringify({ url, expiresAt: deadline, ownedFile }),
-      "utf-8",
-    ),
+    { authTagLength: TAG_LENGTH },
+  );
+  // The slot is authenticated with the grant, so a sealed grant read back
+  // under any other slot does not open.
+  cipher.setAAD(Buffer.from(slot, "utf-8"));
+  return Buffer.concat([
+    iv,
+    cipher.update(JSON.stringify(grant), "utf-8"),
     cipher.final(),
     cipher.getAuthTag(),
   ]).toString("base64url");
-  if (grant.length > MAX_GRANT_LENGTH) {
-    return panic("File delivery grant exceeds its route limit");
-  }
-  return {
-    downloadUrl: buildVersionedApiUrl(
-      baseUrl,
-      `/file-content/delivery/${grant}`,
-    ),
-    expiresAt: new Date(deadline).toISOString(),
-  };
 };
 
-export const readFileDeliveryGrant = (
-  grant: string,
-  now = Temporal.Now.instant().epochMilliseconds,
-): v.InferOutput<typeof grantSchema> | null => {
-  if (!v.is(deliveryGrantParam, grant)) {
-    return null;
-  }
-  const sealed = Buffer.from(grant, "base64url");
-  if (sealed.length <= IV_LENGTH + TAG_LENGTH) {
+const open = (slot: string, sealed: string): FileDeliveryGrant | null => {
+  const bytes = Buffer.from(sealed, "base64url");
+  if (bytes.length <= IV_LENGTH + TAG_LENGTH) {
     return null;
   }
   const opened = Result.try((): unknown => {
-    const key = deriveSigningKey("fileDeliveryGrant");
     const decipher = createDecipheriv(
       "aes-256-gcm",
-      key,
-      sealed.subarray(0, IV_LENGTH),
+      deriveSigningKey("fileDeliveryGrant"),
+      bytes.subarray(0, IV_LENGTH),
       { authTagLength: TAG_LENGTH },
     );
-    decipher.setAuthTag(sealed.subarray(-TAG_LENGTH));
+    decipher.setAAD(Buffer.from(slot, "utf-8"));
+    decipher.setAuthTag(bytes.subarray(-TAG_LENGTH));
     return JSON.parse(
       UTF8_DECODER.decode(
         Buffer.concat([
-          decipher.update(sealed.subarray(IV_LENGTH, -TAG_LENGTH)),
+          decipher.update(bytes.subarray(IV_LENGTH, -TAG_LENGTH)),
           decipher.final(),
         ]),
       ),
@@ -152,38 +151,122 @@ export const readFileDeliveryGrant = (
     return null;
   }
   const parsed = v.safeParse(grantSchema, opened.value);
-  return parsed.success && parsed.output.expiresAt > now ? parsed.output : null;
+  return parsed.success ? parsed.output : null;
 };
 
-export const redeemFileDeliveryLink = (
-  grant: string,
-  now?: number,
-): string | null => readFileDeliveryGrant(grant, now)?.url ?? null;
+/**
+ * Wrap a URL minted by the authorized download issuer. The grant keeps the
+ * storage credential and its object key out of the issued link, and the
+ * link's length out of the file's hands.
+ */
+export const issueFileDeliveryLink = async ({
+  url,
+  expiresAt,
+  ownedFile,
+  now = Temporal.Now.instant().epochMilliseconds,
+}: {
+  url: string;
+  expiresAt: string;
+  ownedFile: OwnedDeliveryFile | undefined;
+  now?: number;
+}): Promise<
+  Result<
+    { downloadUrl: string; expiresAt: string },
+    FileDeliveryGrantStoreUnavailable
+  >
+> => {
+  const destination = new URL(url);
+  if (destination.protocol !== "https:" && destination.protocol !== "http:") {
+    return panic("File delivery destinations must use HTTP or HTTPS");
+  }
+  const baseUrl = deliveryBaseUrl();
+  if (
+    destination.origin === new URL(baseUrl).origin &&
+    ownedFile === undefined
+  ) {
+    return Result.ok({ downloadUrl: url, expiresAt });
+  }
+
+  const deadline = Math.min(
+    Temporal.Instant.from(expiresAt).epochMilliseconds,
+    storageExpiry(destination),
+  );
+  if (deadline <= now) {
+    return panic("File delivery grants must expire in the future");
+  }
+  const token = randomBytes(GRANT_TOKEN_BYTES).toString("base64url");
+  const slot = slotOf(token);
+  const written = await Result.tryPromise({
+    try: async () =>
+      await grantStore().write(
+        slot,
+        seal(slot, { url, expiresAt: deadline, ownedFile }),
+        deadline - now,
+      ),
+    catch: (cause) =>
+      new FileDeliveryGrantStoreUnavailable({
+        message:
+          "The download link could not be prepared. Try the request again in a moment.",
+        cause,
+      }),
+  });
+  return written.map(() => ({
+    downloadUrl: fileDeliveryLink(baseUrl, token),
+    expiresAt: new Date(deadline).toISOString(),
+  }));
+};
+
+/** The live grant a token names, `null` for an unknown or expired one. */
+export const readFileDeliveryGrant = async (
+  token: string,
+  now = Temporal.Now.instant().epochMilliseconds,
+): Promise<
+  Result<FileDeliveryGrant | null, FileDeliveryGrantStoreUnavailable>
+> => {
+  if (!v.is(deliveryGrantParam, token)) {
+    return Result.ok(null);
+  }
+  const slot = slotOf(token);
+  const sealed = await Result.tryPromise({
+    try: async () => await grantStore().read(slot),
+    catch: (cause) =>
+      new FileDeliveryGrantStoreUnavailable({
+        message:
+          "The download link could not be checked. Try it again in a moment.",
+        cause,
+      }),
+  });
+  if (Result.isError(sealed)) {
+    return sealed;
+  }
+  const grant = sealed.value === null ? null : open(slot, sealed.value);
+  return Result.ok(grant !== null && grant.expiresAt > now ? grant : null);
+};
 
 /** Use the signed storage identity, never the download destination, for a save. */
-export const ownedDeliveryFileFromUrl = (
+export const ownedDeliveryFileFromUrl = async (
   link: string,
   owner: Pick<OwnedDeliveryFile, "organizationId" | "userId">,
   now?: number,
-): OwnedDeliveryFile | null => {
+): Promise<
+  Result<OwnedDeliveryFile | null, FileDeliveryGrantStoreUnavailable>
+> => {
   const parsed = Result.try(() => new URL(link));
   if (Result.isError(parsed)) {
-    return null;
+    return Result.ok(null);
   }
   const { pathname, origin } = parsed.value;
-  const baseUrl = env.PUBLIC_URL ?? env.BETTER_AUTH_URL;
-  const prefix = new URL(
-    buildVersionedApiUrl(baseUrl, "/file-content/delivery/"),
-  ).pathname;
+  const baseUrl = deliveryBaseUrl();
+  const prefix = new URL(fileDeliveryLink(baseUrl, "")).pathname;
   if (origin !== new URL(baseUrl).origin || !pathname.startsWith(prefix)) {
-    return null;
+    return Result.ok(null);
   }
-  const file = readFileDeliveryGrant(
-    pathname.slice(prefix.length),
-    now,
-  )?.ownedFile;
-  return file?.organizationId === owner.organizationId &&
-    file.userId === owner.userId
-    ? file
-    : null;
+  const grant = await readFileDeliveryGrant(pathname.slice(prefix.length), now);
+  return grant.map((value) => {
+    const file = value?.ownedFile;
+    return file?.organizationId === owner.organizationId &&
+      file.userId === owner.userId
+      ? file
+      : null;
+  });
 };
