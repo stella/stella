@@ -22,7 +22,7 @@ export const pageDocumentLanguage = (
     leaf.routeId === "/law/$country/cases/$court/$slug" ||
     leaf.routeId === "/law/$country/cases/$court/$language/$slug"
   ) {
-    return leaf.loaderData?.language ?? null;
+    return leaf.loaderData?.decision.language ?? null;
   }
   if (
     leaf.routeId === "/law/$country/statutes/$slug/" ||

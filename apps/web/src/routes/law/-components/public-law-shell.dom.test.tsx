@@ -79,7 +79,10 @@ const mount = async ({
       : createRoute({
           getParentRoute: () => root,
           path: "/law/$country/cases/$court/$slug",
-          loader: () => caseDecision,
+          loader: () => ({
+            decision: caseDecision,
+            document: { kind: "id", decisionId: caseDecision.id },
+          }),
         });
   const statuteUrl =
     kind === "versioned-statute"

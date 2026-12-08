@@ -7,6 +7,7 @@ import {
   CASE_LAW_BROWSER_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
+import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import {
@@ -39,7 +40,7 @@ type DecisionBySlug = Awaited<
 >;
 
 /** The cache entry a decision page's read by slug fills. */
-const slugPageKey = (country: string, slug: string) =>
+const slugPageKey = (country: PublicCaseLawCountry, slug: string) =>
   decisionPageOptions({ kind: "slug", key: { country, slug } }).queryKey;
 
 const UNPUBLISHED_DECISION = {
