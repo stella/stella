@@ -54,11 +54,6 @@ type ProvisionOccurrenceContext = {
   competingPatterns: readonly string[];
   /** Which printing of a repeated sentence the row was read from, over all stored rows. */
   printing: { index: number; count: number };
-  /**
-   * Another stored row has the same offset (a list stored at its head), so
-   * where this row renders says nothing about where its offset points.
-   */
-  sharedOffset: boolean;
 };
 
 /**
@@ -277,10 +272,6 @@ export const provisionOccurrenceContexts = (
       group.push(source);
     }
   }
-  const rowsAtOffset = new Map<number, number>();
-  for (const { spanStart } of provisions) {
-    rowsAtOffset.set(spanStart, (rowsAtOffset.get(spanStart) ?? 0) + 1);
-  }
   const contexts = new Map<string, ProvisionOccurrenceContext>();
   for (const group of groups.values()) {
     const offsets = [...new Set(group.map(({ spanStart }) => spanStart))];
@@ -294,7 +285,6 @@ export const provisionOccurrenceContexts = (
         ],
         printing:
           printings.get(source.id) ?? panic("Missing stored sentence printing"),
-        sharedOffset: (rowsAtOffset.get(source.spanStart) ?? 0) > 1,
       });
     }
   }
@@ -407,15 +397,6 @@ type UnlocatedRow<T> = {
   source: ProvisionAnchorSource<T>;
   reason: "reference-unlocatable" | "ambiguous-placement";
 };
-type DeferredRow<T> = {
-  source: ProvisionAnchorSource<T>;
-  /**
-   * Every printing of the row's reference in its sentence, in joined-text
-   * offsets. A printing that goes on to a deeper provision is not `own`: it
-   * is never taken, but it still competes for the stored offset.
-   */
-  candidates: { start: number; end: number; own: boolean }[];
-};
 type PlacedAnchor<T> = { pieceId: string; span: ProvisionAnchorSpan<T> };
 
 const addHit = <T>(
@@ -428,139 +409,6 @@ const addHit = <T>(
     hitsByPiece.set(pieceId, [span]);
   } else {
     hits.push(span);
-  }
-};
-
-/**
- * How far, in characters, a row's printing may sit from where its stored
- * offset predicts, and how far every other printing must be. A placed row
- * predicts: its rendered position plus the difference of stored offsets.
- * Measured on the uniquely placed rows of 121 decisions:
- * - from the nearest placed row (1,869 rows), the prediction misses by 0 at
- *   the median, 26 at p99 and 73 at most, so another printing must be 96 or
- *   more away;
- * - when the placed rows before and after agree within 8 (1,271 rows), the
- *   worse of the two misses by 23 at p99 and 31 at most, so 48 suffices.
- */
-const OFFSET_REACH = 24;
-const OFFSET_MARGIN = 96;
-const OFFSET_AGREEMENT = 8;
-const OFFSET_AGREED_MARGIN = 48;
-
-/** The predicted positions of a stored offset, and the margin they allow. */
-const offsetPredictions = (
-  placed: readonly { stored: number; rendered: number }[],
-  spanStart: number,
-): { predicted: number[]; margin: number } | undefined => {
-  const predict = ({
-    stored,
-    rendered,
-  }: {
-    stored: number;
-    rendered: number;
-  }) => rendered + spanStart - stored;
-  const others = placed.filter(({ stored }) => stored !== spanStart);
-  const before = others
-    .filter(({ stored }) => stored < spanStart)
-    .toSorted((left, right) => right.stored - left.stored)
-    .at(0);
-  const after = others
-    .filter(({ stored }) => stored > spanStart)
-    .toSorted((left, right) => left.stored - right.stored)
-    .at(0);
-  if (before !== undefined && after !== undefined) {
-    const both = [predict(before), predict(after)];
-    if (Math.abs((both[0] ?? 0) - (both[1] ?? 0)) <= OFFSET_AGREEMENT) {
-      return { predicted: both, margin: OFFSET_AGREED_MARGIN };
-    }
-  }
-  const nearest = [before, after]
-    .filter((candidate) => candidate !== undefined)
-    .toSorted(
-      (left, right) =>
-        Math.abs(left.stored - spanStart) - Math.abs(right.stored - spanStart),
-    )
-    .at(0);
-  return nearest === undefined
-    ? undefined
-    : { predicted: [predict(nearest)], margin: OFFSET_MARGIN };
-};
-
-/**
- * A row whose reference its sentence prints more often than rows are
- * stored ("§ 11 odst. 1 písm. d)" printed twice, stored once) takes the
- * printing its stored offset points at, when exactly one is that close.
- */
-const placeByOffset = <T>({
-  deferred,
-  hitsByPiece,
-  texts,
-  unlocated,
-  calibrates,
-}: {
-  deferred: readonly DeferredRow<T>[];
-  hitsByPiece: Map<string, ProvisionAnchorSpan<T>[]>;
-  texts: readonly PieceText[];
-  unlocated: UnlocatedRow<T>[];
-  /** Whether a placed row's rendered position tracks its own offset. */
-  calibrates: (source: ProvisionAnchorSource<T>) => boolean;
-}) => {
-  const startOf = new Map(texts.map(({ pieceId, start }) => [pieceId, start]));
-  const placed = [...hitsByPiece].flatMap(([pieceId, spans]) =>
-    spans
-      .filter(({ source }) => calibrates(source))
-      .map(({ source, start }) => ({
-        stored: source.spanStart,
-        rendered: (startOf.get(pieceId) ?? 0) + start,
-      })),
-  );
-  for (const { source, candidates } of deferred) {
-    // A row stored at a list head's offset is not printed there; the list
-    // pass (`placeRemainingRows`) reads it from the list instead.
-    if (!calibrates(source)) {
-      unlocated.push({ source, reason: "ambiguous-placement" });
-      continue;
-    }
-    const prediction = offsetPredictions(placed, source.spanStart);
-    // A candidate is as far as the farther prediction puts it.
-    const [best, next] = candidates
-      .map((candidate) => ({
-        candidate,
-        distance:
-          prediction === undefined
-            ? Number.POSITIVE_INFINITY
-            : Math.max(
-                ...prediction.predicted.map((predicted) =>
-                  Math.abs(candidate.start - predicted),
-                ),
-              ),
-      }))
-      .toSorted((left, right) => left.distance - right.distance);
-    const piece =
-      best === undefined
-        ? undefined
-        : texts.find(
-            ({ start, end }) =>
-              start <= best.candidate.start && best.candidate.end <= end,
-          );
-    // The nearest printing must be the row's own depth; a deeper one nearer
-    // to the offset is what the row was read from, so none is taken.
-    if (
-      prediction === undefined ||
-      best === undefined ||
-      !best.candidate.own ||
-      piece === undefined ||
-      best.distance > OFFSET_REACH ||
-      (next !== undefined && next.distance < prediction.margin)
-    ) {
-      unlocated.push({ source, reason: "ambiguous-placement" });
-      continue;
-    }
-    addHit(hitsByPiece, piece.pieceId, {
-      source,
-      start: best.candidate.start - piece.start,
-      end: best.candidate.end - piece.start,
-    });
   }
 };
 
@@ -754,9 +602,6 @@ export const locateProvisionAnchors = <T>({
   // Rows not placed by their own sentence and reference; the passes after
   // the loop may still place or merge them (see `placeRemainingRows`).
   const unlocated: UnlocatedRow<T>[] = [];
-  // Rows whose reference the sentence prints more or fewer times than rows
-  // are stored, with every printing as a candidate.
-  const deferred: DeferredRow<T>[] = [];
   for (const source of provisions) {
     let pieceId: string;
     let start: number;
@@ -801,14 +646,11 @@ export const locateProvisionAnchors = <T>({
       );
       // A subsection or letter stored in the same sentence owns its longer
       // span; a section-only pattern must not count that span a second time.
-      // Every printing of the row's words, including the longer ones another
-      // stored row owns: offset recovery still weighs those (see `own`).
-      const printings = [
+      const occurrences = [
         ...sentence[0].matchAll(
           new RegExp(reference.source, REFERENCE_PATTERN_FLAGS),
         ),
-      ];
-      const occurrences = printings.filter(
+      ].filter(
         (match) =>
           !competingMatches.some(
             (competing) =>
@@ -852,22 +694,10 @@ export const locateProvisionAnchors = <T>({
           continue;
         }
       }
-      // Fewer printings than rows: one of them is unprinted here, and the
-      // printings left may belong to other rows, so none is taken. A
-      // printing of a deeper provision is never a candidate.
-      if (ownDepth.length < occurrence.count) {
+      // Printings and rows differ in number: which printing is this row's
+      // is not known, so none is taken and the row is reported.
+      if (occurrences.length !== occurrence.count) {
         unlocated.push({ source, reason: "ambiguous-placement" });
-        continue;
-      }
-      if (occurrences.length > occurrence.count) {
-        deferred.push({
-          source,
-          candidates: printings.map((match) => ({
-            start: sentence.index + match.index,
-            end: sentence.index + match.index + match[0].length,
-            own: ownDepth.includes(match),
-          })),
-        });
         continue;
       }
       const match = occurrences.at(occurrence.ordinal);
@@ -891,14 +721,6 @@ export const locateProvisionAnchors = <T>({
     }
     addHit(hitsByPiece, pieceId, { end, source, start });
   }
-  placeByOffset({
-    deferred,
-    hitsByPiece,
-    texts,
-    unlocated,
-    calibrates: (source) =>
-      (source.occurrence ?? contexts.get(source.id))?.sharedOffset === false,
-  });
   const anchorsByPieceId = new Map<string, ProvisionAnchorSpan<T>[]>();
   const anchorByOccurrence = new Map<string, PlacedAnchor<T>>();
   for (const [pieceId, spans] of hitsByPiece) {

@@ -590,7 +590,6 @@ test("missing subdivisions and competing acts cannot select another occurrence",
             count: 2,
             competingPatterns: [],
             printing: { index: 0, count: 1 },
-            sharedOffset: false,
           },
         },
       ],
@@ -1119,9 +1118,9 @@ describe("every stored provision is accounted for exactly once", () => {
     ]);
   });
 
-  test("a reference printed more often than stored takes the printing its offset names", () => {
-    // Rows before and after place first; the stored offset of the middle
-    // row then names one of its two printings.
+  test("a reference printed more often than stored is reported, whatever its offset names", () => {
+    // The stored offset names one printing or the other, or neither; the
+    // row is never placed by offset.
     const before = "Podle § 1 zákona.";
     const sentence =
       "Úkon dle § 11 odst. 1 písm. a) a. t., žaloba dle § 11 odst. 1 písm. d) a. t. a dále vyjádření k námitkám žalovaných k věci samé i k nákladům podle § 11 odst. 1 písm. d) a. t.";
@@ -1148,29 +1147,21 @@ describe("every stored provision is accounted for exactly once", () => {
         spanStart: before.length + sentence.length + 2 + after.indexOf("§ 2"),
       },
     ];
-    const first = placeAll(document, rows(at("§ 11 odst. 1 písm. d)")));
-    expect(first.failures).toEqual([]);
-    expect(
-      first.anchorsByPieceId["text"]?.find(({ source }) => source.id === "d")
-        ?.start,
-    ).toBe(sentence.indexOf("§ 11 odst. 1 písm. d)"));
-    const last = placeAll(document, rows(before.length + 1 + second));
-    expect(
-      last.anchorsByPieceId["text"]?.find(({ source }) => source.id === "d")
-        ?.start,
-    ).toBe(second);
-    // An offset between the printings names neither.
-    const between = placeAll(
-      document,
-      rows(
-        before.length +
-          1 +
-          Math.round((sentence.indexOf("§ 11 odst. 1 písm. d)") + second) / 2),
-      ),
-    );
-    expect(between.failures).toEqual([
-      { id: "d", reason: "ambiguous-placement" },
-    ]);
+    for (const spanStart of [
+      at("§ 11 odst. 1 písm. d)"),
+      before.length + 1 + second,
+      before.length +
+        1 +
+        Math.round((sentence.indexOf("§ 11 odst. 1 písm. d)") + second) / 2),
+    ]) {
+      const run = placeAll(document, rows(spanStart));
+      expect(
+        run.anchorsByPieceId["text"]?.find(({ source }) => source.id === "d"),
+      ).toBeUndefined();
+      expect(run.failures).toEqual([
+        { id: "d", reason: "ambiguous-placement" },
+      ]);
+    }
   });
 
   test("a stored paragraph number does not match the end of a longer one", () => {
@@ -1183,7 +1174,7 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(failures).toEqual([{ id: "r14", reason: "sentence-unlocatable" }]);
   });
 
-  test("a row stored at a list head's offset does not calibrate offsets", () => {
+  test("a row stored at a list head's offset is not placed by offset", () => {
     const sections = Array.from({ length: 19 }, (_, index) => index + 10);
     const list = `Podle ${sections.map((section) => `§ ${String(section)}`).join(", ")} a § 29 zákona.`;
     const repeated =
@@ -1213,7 +1204,7 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(failures).toEqual([{ id: "d", reason: "ambiguous-placement" }]);
   });
 
-  test("offset recovery never takes a printing of a deeper provision", () => {
+  test("a row stored at a deeper printing's offset is never placed there", () => {
     const before = "Podle § 1 zákona.";
     const filler = " a dále".repeat(20);
     const sentence = `Podle § 56 odst. 1 zákona${filler}, rovněž § 56 odst. 1 zákona${filler}, a konečně § 56 odst. 1 písm. e) zákona.`;
@@ -1273,7 +1264,7 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(failures).toEqual([{ id: "sub", reason: "ambiguous-placement" }]);
   });
 
-  test("a deeper printing another row owns still competes for the offset", () => {
+  test("a row beside a deeper printing another row owns is not placed by offset", () => {
     const before = "Podle § 1 zákona.";
     const sentence = `Podle § 56 odst. 1 a § 56 odst. 1 písm. e) zákona${" a dále".repeat(20)} a § 56 odst. 1 zákona a § 56 odst. 1 písm. e) zákona.`;
     const after = "Dále § 2 zákona.";
@@ -1386,7 +1377,7 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(articleRun.rendered["seven"]).toBeUndefined();
   });
 
-  test("with fewer printings than rows, offset takes none for another act's row", () => {
+  test("with fewer printings than rows, none is taken for another act's row", () => {
     const acts = "Podle § 1 zákona, § 45 zákona A a 45 zákona B, a § 2 zákona.";
     const stored = [
       row("one", acts, "§ 1", reference(1)),
