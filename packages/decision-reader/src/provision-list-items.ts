@@ -66,19 +66,32 @@ export const LETTER_LABEL_SOURCE = String.raw`(?:(?:písm|pism)(?:\.|(?=\s))|(?:
 
 const SEPARATOR =
   /\s*(?<comma>[,;])?\s*(?:(?<word>a|i|nebo|či|alebo|resp\.|až)\s+|(?<dash>[–-])\s*)?/uy;
+// An ordinal ("2. věty", "2.–3. věty", "2., 3. věty") or a number with a
+// slash ("2/2005") is no item; only a period that ends the text may follow.
 const SECTION =
-  /(?<sign>§\s*)?(?<number>\d{1,4})(?<suffix>[a-z]{1,2})?(?![\p{L}\p{N}])/uy;
+  /(?<sign>§+\s*)?(?<number>\d{1,4})(?<suffix>[a-z]{1,2})?(?![\p{L}\p{N}])(?!\.(?!\s*$))(?!\s*\/)/uy;
 // Labels match in any case ("ODST. 2"). A letter keeps its printed case, so
 // only a lowercase letter, or the Czech two-letter "ch", names a row's letter.
 const SUBSECTION = new RegExp(
   String.raw`\s*${SUBSECTION_LABEL_SOURCE}\s*(?<subsection>\d{1,3}[a-z]?)(?![\p{L}\p{N}])`,
   "iuy",
 );
+// After its label a letter may print without its parenthesis ("písm. a").
 const LETTER = new RegExp(
-  String.raw`\s*${LETTER_LABEL_SOURCE}\s*(?<letter>ch|[a-zA-Z])\)`,
+  String.raw`\s*${LETTER_LABEL_SOURCE}\s*(?<letter>ch|[a-zA-Z])(?:\)|(?![\p{L}\p{N}]))`,
   "iuy",
 );
 const BARE_LETTER = /(?<letter>ch|[a-z])\)/uy;
+// "§ 56 (1)", "odst. 1 (a)": a subsection or letter in parentheses.
+const ENCLOSED_SUBSECTION = /\s*\((?<subsection>\d{1,3}[a-z]?)\)/uy;
+const ENCLOSED_LETTER = /\s*\((?<letter>ch|[a-z])\)/uy;
+// A comma may stand before a deeper label of the same item ("odst. 2,
+// písm. a)"); before a label of the item's own level it separates items.
+const COMMA_SUBSECTION = new RegExp(
+  String.raw`\s*,${SUBSECTION.source}`,
+  "iuy",
+);
+const COMMA_LETTER = new RegExp(String.raw`\s*,${LETTER.source}`, "iuy");
 
 const level = ({
   subsection,
@@ -103,13 +116,19 @@ const subdivisions = (
 ): { reference: ListReference; end: number } => {
   let end = at;
   let { subsection, letter } = base;
-  const subsectionMatch = sticky(SUBSECTION, text, end);
+  const subsectionMatch =
+    sticky(SUBSECTION, text, end) ??
+    sticky(ENCLOSED_SUBSECTION, text, end) ??
+    (subsection === null ? sticky(COMMA_SUBSECTION, text, end) : null);
   if (subsectionMatch?.groups?.["subsection"] !== undefined) {
     subsection = subsectionMatch.groups["subsection"];
     letter = null;
     end += subsectionMatch[0].length;
   }
-  const letterMatch = sticky(LETTER, text, end);
+  const letterMatch =
+    sticky(LETTER, text, end) ??
+    sticky(ENCLOSED_LETTER, text, end) ??
+    (letter === null ? sticky(COMMA_LETTER, text, end) : null);
   if (letterMatch?.groups?.["letter"] !== undefined) {
     letter = letterMatch.groups["letter"];
     end += letterMatch[0].length;
@@ -152,7 +171,8 @@ const listItem = (
       isDigits(previous.subsection) &&
       compareDigits(number, previous.subsection) > 0 &&
       compareDigits(number, MAX_BARE_SUBSECTION) <= 0 &&
-      sticky(SUBSECTION, text, end) === null
+      sticky(SUBSECTION, text, end) === null &&
+      sticky(ENCLOSED_SUBSECTION, text, end) === null
     ) {
       return {
         ...subdivisions(text, end, {
