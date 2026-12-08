@@ -338,7 +338,6 @@ const NAME_BEFORE_PAREN = new Set([
   "only",
   "references",
   "table",
-  "to",
   "view",
 ]);
 
@@ -364,7 +363,6 @@ const ROW_WRITES = new Map([
 ]);
 
 const BREAKPOINT = "--> statement-breakpoint";
-const BREAKPOINT_TERMINATOR = ";".padEnd(BREAKPOINT.length);
 
 /**
  * The names a literal may hold: the whole value and each dotted segment,
@@ -477,19 +475,179 @@ const readObjects = (
 const WRITE_VERBS = new Set(["reindex", "truncate"]);
 
 // ALTER TABLE ... DROP <these> removes only the named part; any other DROP
-// (a column, with or without COLUMN) also drops the indexes and constraints
-// on it by catalog.
+// (a column, with or without COLUMN, or an identity and its sequence) also
+// drops what depends on it by catalog.
 const NARROW_TABLE_DROPS = new Set([
   "constraint",
   "default",
   "expression",
-  "identity",
   "not",
 ]);
 
 // PostgreSQL truncates longer names, and an implicit name truncated at the
 // limit no longer starts with its table's name.
 const NAME_LIMIT = 63;
+
+// The longest suffix of an implicit name (t_c_check) plus its two separators.
+const IMPLICIT_NAME_EXTRA = "_check".length + 1;
+
+const byteLength = (value: string) => new TextEncoder().encode(value).length;
+
+// Words that give a column or table constraint an implicit name, or a
+// sequence (serial, identity) one.
+const IMPLICIT_NAMING = new Set([
+  "bigserial",
+  "check",
+  "exclude",
+  "foreign",
+  "identity",
+  "primary",
+  "references",
+  "serial",
+  "serial2",
+  "serial4",
+  "serial8",
+  "smallserial",
+  "unique",
+]);
+
+// Words that open a table constraint rather than a column.
+const TABLE_CONSTRAINTS = new Set([
+  "check",
+  "exclude",
+  "foreign",
+  "primary",
+  "unique",
+]);
+
+// Words before the column an ALTER TABLE action names.
+const ACTION_WORDS = new Set(["add", "alter", "column", "exists", "if", "not"]);
+
+/** The index after the parenthesized group opening at `open`. */
+const groupEnd = (tokens: readonly Token[], open: number) => {
+  let depth = 0;
+  for (let cursor = open; cursor < tokens.length; cursor++) {
+    const value = tokens[cursor]?.value;
+    depth += value === "(" ? 1 : 0;
+    depth -= value === ")" ? 1 : 0;
+    if (depth === 0) {
+      return cursor + 1;
+    }
+  }
+  return tokens.length;
+};
+
+/** Bytes of the names in `tokens`, each with a separator. */
+const namesWidth = (tokens: readonly Token[]) =>
+  tokens
+    .filter(({ kind }) => kind !== "punctuation")
+    .reduce((width, { value }) => width + byteLength(value) + 1, 0);
+
+/**
+ * Bytes an implicit name adds to its table's for one column definition,
+ * table constraint or ALTER TABLE action, or 0 when it builds none.
+ */
+const itemWidth = (item: readonly Token[]) => {
+  let first = 0;
+  while (ACTION_WORDS.has(item[first]?.value ?? "")) {
+    first++;
+  }
+  const head = item[first]?.value ?? "";
+  if (head === "like") {
+    // LIKE ... INCLUDING copies indexes under names built here.
+    return NAME_LIMIT;
+  }
+  if (
+    head === "constraint" ||
+    !item.some(({ value }) => IMPLICIT_NAMING.has(value))
+  ) {
+    return 0;
+  }
+  if (!TABLE_CONSTRAINTS.has(head)) {
+    // A column: t_c_seq, t_c_key, t_c_fkey, t_c_check.
+    return byteLength(head) + 1;
+  }
+  // A table constraint: its column list, or every name its check reads.
+  const open = item.findIndex(({ value }) => value === "(");
+  return open === -1
+    ? NAME_LIMIT
+    : namesWidth(item.slice(open + 1, groupEnd(item, open) - 1));
+};
+
+/** Splits `tokens` at commas outside parentheses. */
+const splitItems = (tokens: readonly Token[]) => {
+  const items: Token[][] = [[]];
+  let depth = 0;
+  for (const token of tokens) {
+    depth += token.value === "(" ? 1 : 0;
+    depth -= token.value === ")" ? 1 : 0;
+    if (token.value === "," && depth === 0) {
+      items.push([]);
+    } else {
+      items.at(-1)?.push(token);
+    }
+  }
+  return items;
+};
+
+/** The index just past the possibly qualified name starting at `start`. */
+const nameEnd = (tokens: readonly Token[], start: number) => {
+  let cursor = start;
+  while (tokens[cursor + 1]?.value === ".") {
+    cursor += 2;
+  }
+  return cursor + 1;
+};
+
+/**
+ * The longest implicit name the statement may build, in bytes: its table's
+ * name plus the columns of each unnamed constraint, serial or identity
+ * column and unnamed index, plus a suffix. Names over the limit are cut, so
+ * two may collide whichever migration runs first.
+ */
+const implicitNameBound = (tokens: readonly Token[]) => {
+  const verb = tokens[0]?.value ?? "";
+  let at = 1;
+  while (DDL_MODIFIERS.has(tokens[at]?.value ?? "")) {
+    at++;
+  }
+  const kind = tokens[at]?.value ?? "";
+  const skip = (from: number) => {
+    let cursor = from;
+    while (
+      /^(?:concurrently|exists|if|not|only)$/u.test(tokens[cursor]?.value ?? "")
+    ) {
+      cursor++;
+    }
+    return cursor;
+  };
+  if (verb === "create" && kind === "index") {
+    const named = tokens[skip(at + 1)]?.value !== "on";
+    const on = tokens.findIndex(({ value }) => value === "on");
+    if (named || on === -1) {
+      return 0;
+    }
+    const table = skip(on + 1);
+    const open = nameEnd(tokens, table);
+    return (
+      byteLength(tokens[open - 1]?.value ?? "") +
+      namesWidth(tokens.slice(open + 1, groupEnd(tokens, open) - 1)) +
+      IMPLICIT_NAME_EXTRA
+    );
+  }
+  if ((verb !== "create" && verb !== "alter") || kind !== "table") {
+    return 0;
+  }
+  const table = skip(at + 1);
+  const after = nameEnd(tokens, table);
+  const tableWidth = byteLength(tokens[after - 1]?.value ?? "");
+  const body =
+    verb === "create" && tokens[after]?.value === "("
+      ? tokens.slice(after + 1, groupEnd(tokens, after) - 1)
+      : tokens.slice(after);
+  const widest = Math.max(0, ...splitItems(body).map(itemWidth));
+  return widest === 0 ? 0 : tableWidth + widest + IMPLICIT_NAME_EXTRA;
+};
 
 type Touched = { reads: Set<string>; writes: Set<string> };
 
@@ -659,8 +817,22 @@ const structuralRefusal = (
   const next = tokens[index + 1]?.value ?? "";
   const altersTable =
     tokens[0]?.value === "alter" && tokens[1]?.value === "table";
-  if (altersTable && word === "drop" && !NARROW_TABLE_DROPS.has(next)) {
+  const narrowDrop =
+    tokens[index + 1]?.kind === "word" && NARROW_TABLE_DROPS.has(next);
+  if (altersTable && word === "drop" && !narrowDrop) {
     return "ALTER TABLE ... DROP COLUMN";
+  }
+  // SET SCHEMA moves indexes, sequences and array types by catalog.
+  if (word === "set" && next === "schema") {
+    return "SET SCHEMA";
+  }
+  // A role or database setting changes every later session's defaults.
+  if (
+    (word === "set" || word === "reset") &&
+    tokens[0]?.value === "alter" &&
+    /^(?:database|role|user)$/u.test(tokens[1]?.value ?? "")
+  ) {
+    return `ALTER ${(tokens[1]?.value ?? "").toUpperCase()} ... ${word.toUpperCase()}`;
   }
   const partition =
     word === "partition" &&
@@ -722,7 +894,7 @@ const readKeywordObject = (
   index: number,
   touched: Touched,
   created: Set<string>,
-) => {
+): string | null => {
   const verb = tokens[0]?.value ?? "";
   const token = tokens[index];
   const previous = tokens[index - 1]?.value ?? "";
@@ -732,25 +904,37 @@ const readKeywordObject = (
     !OBJECT_KEYWORDS.has(token.value) ||
     (token.value === "update" && /^(?:on|for|do|key)$/u.test(previous))
   ) {
-    return;
+    return null;
   }
-  readObjects(
+  const written = writesObjectAfter(verb, token.value);
+  const read = readObjects(
     tokens,
     index + 1,
-    writesObjectAfter(verb, token.value) ? touched.writes : touched.reads,
+    written ? touched.writes : touched.reads,
   );
+  // A written name spelled like SQL (RENAME TO count) is one this reader
+  // skips, so it cannot say what the statement writes.
+  if (written && read.length === 0 && tokens[index + 1]?.kind === "word") {
+    return `${token.value.toUpperCase()} ${(tokens[index + 1]?.value ?? "").toUpperCase()}, a written name this reader does not read`;
+  }
   // CREATE TABLE IF NOT EXISTS may find the table already there, with its
-  // triggers and references, so it creates nothing the reader can rely on.
+  // triggers and references, and a temporary table is no table in public,
+  // so neither creates anything the reader can rely on.
+  const temporary = tokens
+    .slice(1, index)
+    .some(({ value }) => value === "temp" || value === "temporary");
   if (
     verb === "create" &&
     token.value === "table" &&
     index <= 3 &&
+    !temporary &&
     tokens[index + 1]?.value !== "if"
   ) {
     for (const name of qualifiedObjects(tokens, index + 1)) {
       created.add(name);
     }
   }
+  return null;
 };
 
 /** Why one statement is opaque, or null after adding the objects it names. */
@@ -796,7 +980,16 @@ const statementReach = (
     if (refusal !== null) {
       return refusal;
     }
-    readKeywordObject(tokens, index, touched, created);
+    const unread = readKeywordObject(tokens, index, touched, created);
+    if (unread !== null) {
+      return unread;
+    }
+  }
+  // The shared schemas never order two migrations, so one that writes them
+  // (a grant on public, a renamed "public") is one this reader cannot judge.
+  const shared = [...touched.writes].find((name) => SHARED_SCHEMAS.has(name));
+  if (shared !== undefined) {
+    return `a write to the shared schema ${shared}`;
   }
   // A grant, revoke or comment always changes something; one whose target
   // this reader did not take as written is one it does not follow.
@@ -813,14 +1006,26 @@ export const migrationReach = (sql: string): MigrationReach => {
   const writes = new Set<string>();
   const mentions = new Set<string>();
   const created = new Set<string>();
-  // The migrator splits on the breakpoint marker wherever it stands, with or
-  // without a semicolon; a same-length terminator keeps line numbers.
-  const split = sql.replaceAll(BREAKPOINT, () => BREAKPOINT_TERMINATOR);
-  for (const statement of parseMigrationStatements(split)) {
-    if (statement.enclosingLine !== undefined) {
+  // The migrator splits on the breakpoint marker wherever it stands, even in
+  // a comment or a string, so each part is parsed on its own.
+  let partLine = 0;
+  const statements = sql.split(BREAKPOINT).flatMap((part) => {
+    const offset = partLine;
+    partLine += part.split("\n").length - 1;
+    return parseMigrationStatements(part).map((statement) => ({
+      statement,
+      line: statement.line + offset,
+      enclosingLine:
+        statement.enclosingLine === undefined
+          ? undefined
+          : statement.enclosingLine + offset,
+    }));
+  });
+  for (const { statement, line, enclosingLine } of statements) {
+    if (enclosingLine !== undefined) {
       return {
         known: false,
-        reason: `the routine or DO body at line ${statement.enclosingLine}`,
+        reason: `the routine or DO body at line ${enclosingLine}`,
       };
     }
     const tokens = migrationStatementTokens(statement);
@@ -837,16 +1042,18 @@ export const migrationReach = (sql: string): MigrationReach => {
       created,
     );
     if (opaque !== null) {
-      return { known: false, reason: `${opaque} at line ${statement.line}` };
+      return { known: false, reason: `${opaque} at line ${line}` };
     }
     for (const name of statementWrites) {
       writes.add(name);
     }
-    const atLimit = tokens.find(({ value }) => value.length >= NAME_LIMIT);
-    if (atLimit !== undefined) {
+    if (
+      implicitNameBound(tokens) >= NAME_LIMIT ||
+      tokens.some(({ value }) => byteLength(value) >= NAME_LIMIT)
+    ) {
       return {
         known: false,
-        reason: `the name ${atLimit.value} at the identifier length limit at line ${statement.line}`,
+        reason: `names that may reach the identifier length limit at line ${line}`,
       };
     }
     for (const token of tokens) {

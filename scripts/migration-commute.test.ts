@@ -72,6 +72,30 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
       "a row write to a same-named table in another schema",
       "CREATE TABLE scratch.u (id int);\nDELETE FROM public.u;",
     ],
+    ["a call after SIMILAR TO", "SELECT '' SIMILAR TO setval('s', 100)::text;"],
+    [
+      "a row write after CREATE TEMP TABLE of that name",
+      "CREATE TEMP TABLE u (id int);\nDELETE FROM public.u;",
+    ],
+    [
+      "names whose implicit name reaches the length limit",
+      `CREATE TABLE ${"a".repeat(30)} (${"b".repeat(30)} serial);`,
+    ],
+    [
+      "an unnamed index over long columns",
+      `CREATE INDEX ON ${"t".repeat(20)} (${"a".repeat(20)}, ${"b".repeat(20)});`,
+    ],
+    [
+      "a statement after a breakpoint inside a comment",
+      "-- note --> statement-breakpoint CREATE EXTENSION pg_trgm;",
+    ],
+    ["a renamed shared schema", 'ALTER SCHEMA "public" RENAME TO s1;'],
+    ["a grant on a shared schema", "GRANT USAGE ON SCHEMA public TO r;"],
+    ["a role setting", "ALTER ROLE postgres SET search_path = s1;"],
+    ["a moved table", "ALTER TABLE t SET SCHEMA s2;"],
+    ["a dropped column with a keyword name", 'ALTER TABLE t DROP "default";'],
+    ["a dropped identity", "ALTER TABLE t ALTER COLUMN c DROP IDENTITY;"],
+    ["a written name spelled like SQL", "ALTER TABLE t RENAME TO count;"],
   ])("%s", (_kind, sql) => {
     expect(migrationReach(sql).known).toBe(false);
     expect(refusal(sql, "CREATE TABLE unrelated (id int);")).toStartWith(
@@ -144,7 +168,7 @@ describe("two known migrations commute only when neither writes what the other n
     [
       "a foreign key to a table the other alters",
       "CREATE TABLE a (u int REFERENCES u (id));",
-      "ALTER TABLE u RENAME COLUMN id TO key;",
+      "ALTER TABLE u RENAME COLUMN id TO uid;",
     ],
     [
       "a view over a table the other alters",
