@@ -2,6 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { defaultConfig } from "@stll/db-load-gate/health";
+import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
+
 import {
   caseLawCitations,
   caseLawCourtDirectoryRanks,
@@ -15,9 +18,9 @@ import {
   CITATION_AUTHORITY_WRITE_TOLERANCE,
   type CitationContributionWeight,
   citationContributionWeight,
+  createCitationAuthoritySweep,
   hasResolvedCitations,
   recomputeCitationAuthorityBatch,
-  tryAdvanceCitationAuthoritySweep,
 } from "@/api/lib/case-law/citation-authority";
 import {
   type CitationInput,
@@ -447,20 +450,56 @@ test("batching is arithmetic-neutral", async () => {
   expect(perBatch).toEqual(single);
 });
 
+/** The governor's settings, with no busy window and room to halve a small batch. */
+const TEST_GOVERNOR = { ...defaultConfig, busyWindows: [], minSize: 1 };
+const GOVERNOR_NOW = 1_000_000;
+
+/** A load governor that answers each turn with the next scripted verdict. */
+const scriptedVerdicts = (kinds: readonly VerdictKind[]) => {
+  let turn = 0;
+  return async (): Promise<Verdict> => {
+    const kind = kinds[Math.min(turn, kinds.length - 1)] ?? "normal";
+    turn += 1;
+    return { kind, signals: [] };
+  };
+};
+
+type GovernedSweepOptions = {
+  intervalMs: number;
+  initialSize?: number;
+  verdicts?: readonly VerdictKind[];
+  runBatch?: Parameters<typeof createCitationAuthoritySweep>[0]["runBatch"];
+};
+
+const governedSweep = ({
+  intervalMs,
+  initialSize = 2,
+  verdicts = ["normal"],
+  runBatch = async (work) => await db.transaction(work),
+}: GovernedSweepOptions) =>
+  createCitationAuthoritySweep({
+    runBatch,
+    readVerdict: scriptedVerdicts(verdicts),
+    config: TEST_GOVERNOR,
+    initialSize,
+    intervalMs,
+    clock: () => GOVERNOR_NOW,
+  });
+
+const loadSeedEntries = async () => SEED_ENTRIES;
+
 test("the continuous sweep resumes its pass and rests between passes", async () => {
   await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
   const [{ n: total } = { n: 0 }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(caseLawDecisions);
-  const step = async (intervalMs: number) =>
-    await db.transaction(
-      async (tx) =>
-        await tryAdvanceCitationAuthoritySweep(tx, {
-          limit: 2,
-          intervalMs,
-          courtWeightEntries: SEED_ENTRIES,
-        }),
-    );
+  const step = async (intervalMs: number) => {
+    const turn = await governedSweep({ intervalMs })(loadSeedEntries);
+    if (turn.type !== "ran") {
+      throw new Error(`expected an admitted batch, got ${turn.type}`);
+    }
+    return turn.step;
+  };
   const hour = 3_600_000;
 
   // One pass, a batch per step, each step starting where the last one stopped.
@@ -494,6 +533,100 @@ test("the continuous sweep resumes its pass and rests between passes", async () 
   }
 
   // The daemon ranks at the database's clock; put the fixture's instant back.
+  await sweep(1000);
+});
+
+test("the load governor holds the sweep while the database is stopped or unreadable", async () => {
+  await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
+  let batches = 0;
+  const advance = governedSweep({
+    intervalMs: 0,
+    verdicts: ["stop", "unknown", "stop", "normal"],
+    runBatch: async (work) => {
+      batches += 1;
+      return await db.transaction(work);
+    },
+  });
+  const before = await tupleHeaders();
+
+  const holds = [
+    await advance(loadSeedEntries),
+    await advance(loadSeedEntries),
+    await advance(loadSeedEntries),
+  ];
+  expect(holds.map(({ type }) => type)).toEqual(["held", "held", "held"]);
+  expect(batches).toBe(0);
+  expect(await tupleHeaders()).toEqual(before);
+  // Each hold in a row waits longer than the last.
+  const holdUntil = holds.map((turn) =>
+    turn.type === "held" ? turn.holdUntil : Number.NaN,
+  );
+  expect(holdUntil[0]).toBeGreaterThan(GOVERNOR_NOW);
+  expect(holdUntil[1]).toBeGreaterThan(holdUntil[0] ?? Number.NaN);
+  expect(holdUntil[2]).toBeGreaterThan(holdUntil[1] ?? Number.NaN);
+
+  // The batch runs once the database has room again.
+  const resumed = await advance(loadSeedEntries);
+  expect(resumed.type).toBe("ran");
+  expect(batches).toBe(1);
+
+  await sweep(1000);
+});
+
+test("a degraded database halves the sweep's batch and widens its gap", async () => {
+  await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
+  const advance = governedSweep({
+    intervalMs: 0,
+    initialSize: 8,
+    verdicts: ["normal", "degraded", "degraded", "normal"],
+  });
+  const turns = [];
+  for (let turn = 0; turn < 4; turn += 1) {
+    // db-await-in-loop: each turn reads the next verdict after the last batch
+    turns.push(await advance(loadSeedEntries));
+  }
+  expect(
+    turns.map((turn) =>
+      turn.type === "ran" ? [turn.size, turn.sleepMs] : turn.type,
+    ),
+  ).toEqual([
+    [8, TEST_GOVERNOR.minSleepMs],
+    [4, TEST_GOVERNOR.minSleepMs * 2],
+    [2, TEST_GOVERNOR.minSleepMs * 4],
+    [2, TEST_GOVERNOR.minSleepMs * 2],
+  ]);
+
+  await sweep(1000);
+});
+
+test("a statement timeout shrinks the sweep's next batch and keeps its position", async () => {
+  await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
+  let canceled = false;
+  const advance = governedSweep({
+    intervalMs: 0,
+    initialSize: 8,
+    runBatch: async (work) =>
+      await db.transaction(async (tx) => {
+        if (!canceled) {
+          canceled = true;
+          await tx.execute(
+            sql`DO $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout' USING ERRCODE = 'query_canceled'; END $$`,
+          );
+        }
+        return await work(tx);
+      }),
+  });
+
+  const failed = await advance(loadSeedEntries);
+  expect(failed.type).toBe("failed");
+  const positions = await db.execute(
+    sql`SELECT count(*)::int AS n FROM case_law_citation_authority_sweep`,
+  );
+  expect(positions.rows).toEqual([{ n: 0 }]);
+
+  const next = await advance(loadSeedEntries);
+  expect(next.type === "ran" ? next.size : next.type).toBe(6);
+
   await sweep(1000);
 });
 

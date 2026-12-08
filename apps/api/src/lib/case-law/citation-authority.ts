@@ -41,9 +41,21 @@
  * registry weighs every citing court at the default.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
+
+import {
+  initialBatchState,
+  isHeldTooLong,
+  nextBatch,
+} from "@stll/db-load-gate/health";
+import type {
+  BatchOutcome,
+  BatchState,
+  HealthConfig,
+  Verdict,
+} from "@stll/db-load-gate/health";
 
 import { caseLawCitationAuthoritySweep } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -63,6 +75,7 @@ import { loadLocalCourtWeights } from "@/api/lib/case-law/local-case-law-config"
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { setCorpusBackfillStatementTimeout } from "@/api/lib/legal-search/backfill-statement-timeout";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 
 type CitationAuthorityTx = {
@@ -370,7 +383,7 @@ export const recomputeCitationAuthorityBatch = async (
   };
 };
 
-export type CitationAuthoritySweepOptions = {
+type CitationAuthoritySweepBatchOptions = {
   /** Decisions per batch. */
   limit: number;
   /** How long after a pass began the next one is due. */
@@ -446,7 +459,7 @@ const writeSweepPosition = async (
 
 /**
  * Advance the continuous sweep by one batch, or report that another writer
- * holds it.
+ * holds it. Only the governed sweep below calls it.
  *
  * The lock, the position read, the batch and the position write are one
  * transaction, so two replicas cannot persist positions out of order, and a
@@ -458,9 +471,9 @@ const writeSweepPosition = async (
  * interval ago, and ends on the batch that comes back short. Between passes
  * the step reports `current` and writes nothing.
  */
-export const tryAdvanceCitationAuthoritySweep = async (
+const tryAdvanceCitationAuthoritySweep = async (
   tx: CitationAuthorityTx,
-  { courtWeightEntries, intervalMs, limit }: CitationAuthoritySweepOptions,
+  { courtWeightEntries, intervalMs, limit }: CitationAuthoritySweepBatchOptions,
 ): Promise<CitationAuthoritySweepStep | null> => {
   const lockResult: unknown = await tx.execute(
     sql`SELECT pg_try_advisory_xact_lock(hashtext('case_law'), hashtext('citation_authority_recompute')) AS locked`,
@@ -486,6 +499,121 @@ export const tryAdvanceCitationAuthoritySweep = async (
     passStarted,
   });
   return { type: "advanced", batch, passComplete };
+};
+
+export type CitationAuthoritySweepTurn =
+  /** The load governor holds the sweep; nothing ran. Ask again at `holdUntil`. */
+  | {
+      type: "held";
+      verdict: Verdict;
+      holdUntil: number;
+      /** The hold has lasted past the governor's limit and needs a look. */
+      heldTooLong: boolean;
+    }
+  /** An admitted batch ran; `step` is null when another process holds the sweep. */
+  | {
+      type: "ran";
+      step: CitationAuthoritySweepStep | null;
+      size: number;
+      /** The governor's gap before the next batch. */
+      sleepMs: number;
+    }
+  /** An admitted batch failed and rolled back with its position. */
+  | { type: "failed"; cause: unknown; sleepMs: number };
+
+type CitationAuthoritySweepOptions = {
+  /** Runs one batch in a transaction of its own. */
+  runBatch: <Value>(
+    work: (tx: CitationAuthorityTx) => Promise<Value>,
+  ) => Promise<Value>;
+  /** The shared load governor's verdict, read before every batch. */
+  readVerdict: () => Promise<Verdict>;
+  config: HealthConfig;
+  /** Decisions in the first batch; the governor sizes the ones after it. */
+  initialSize: number;
+  /** How long after a pass began the next one is due. */
+  intervalMs: number;
+  clock: () => number;
+};
+
+/**
+ * The continuous sweep under the shared load governor: every batch is
+ * admitted by a fresh verdict, a stopped or unreadable database holds the
+ * sweep with a growing backoff, a degraded one halves the batch and doubles
+ * the gap, and the batch size follows the time each batch takes. A statement
+ * timeout shrinks the next batch. The governor's state lives with the
+ * process: a new process starts from the initial size and the next verdict.
+ */
+export const createCitationAuthoritySweep = ({
+  runBatch,
+  readVerdict,
+  config: baseConfig,
+  initialSize,
+  intervalMs,
+  clock,
+}: CitationAuthoritySweepOptions) => {
+  const config: HealthConfig = {
+    ...baseConfig,
+    minSize: Math.min(initialSize, baseConfig.minSize),
+    maxSize: Math.max(initialSize, baseConfig.maxSize),
+  };
+  let state: BatchState = { ...initialBatchState(config), size: initialSize };
+  let lastDurationMs: number | null = null;
+  let lastOutcome: BatchOutcome = "success";
+  return async (
+    loadCourtWeightEntries: () => Promise<readonly CourtWeightEntry[]>,
+  ): Promise<CitationAuthoritySweepTurn> => {
+    const decision = nextBatch({
+      state,
+      verdict: await readVerdict(),
+      lastDurationMs,
+      config,
+      clock,
+      outcome: lastOutcome,
+    });
+    state = decision.state;
+    lastDurationMs = null;
+    lastOutcome = "success";
+    if (decision.action === "hold") {
+      return {
+        type: "held",
+        verdict: decision.verdict,
+        holdUntil:
+          decision.holdUntil ?? panic("A load governor hold carries its end"),
+        heldTooLong: isHeldTooLong(state, clock(), config),
+      };
+    }
+    const startedAt = clock();
+    const ran = await Result.tryPromise(async () => {
+      const courtWeightEntries = await loadCourtWeightEntries();
+      return await runBatch(
+        async (tx) =>
+          await tryAdvanceCitationAuthoritySweep(tx, {
+            limit: decision.size,
+            intervalMs,
+            courtWeightEntries,
+          }),
+      );
+    });
+    if (Result.isError(ran)) {
+      const cause = ran.error.cause;
+      if (isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
+        lastOutcome = "statement_timeout";
+      }
+      return { type: "failed", cause, sleepMs: decision.sleepMs };
+    }
+    // Only a batch that scanned measures the batch; a poll between passes or
+    // a lost lock says nothing about its cost.
+    if (ran.value?.type === "advanced") {
+      lastDurationMs = clock() - startedAt;
+    }
+    return {
+      type: "ran",
+      step: ran.value,
+      size: decision.size,
+      sleepMs: decision.sleepMs,
+    };
+  };
 };
 
 /** Remove cached contributions before the graph drops a decision's edges. */
