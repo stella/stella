@@ -715,8 +715,9 @@ export const createChatRuntime = ({
   // thread a finished turn stored keeps each run of steps where it was.
   const shownInitialMessages = toPersistedChatMessages(initialMessages);
   /**
-   * The transcript the page holds for TanStack, as the client or the server
-   * wrote it; `snapshot.messages` is what the page draws of it.
+   * The transcript the page holds for TanStack's mount read: the server's
+   * as loaded or shown (`showMessages`), else the latest drawn one the
+   * client changed to. `snapshot.messages` is always drawn.
    */
   let heldMessages: PersistedChatMessage[] = initialMessages;
   let replayFloor = activeTurnId === null ? undefined : shownInitialMessages;

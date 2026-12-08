@@ -3588,51 +3588,31 @@ const renderRunStep = ({
 
 /**
  * The member's open or closed choice for runs of steps, by the ids of the
- * steps each run held when they chose. A run's place in its message moves
- * when the parts around it change (a stored answer replacing the streamed
- * one draws a step as a card of its own), and the run with it; its steps
- * stay, so the choice follows them instead of the run's place.
+ * calls each run held when they chose, and by the run's place. A run's place
+ * moves when the parts around it change (a stored answer replacing the
+ * streamed one draws a step as a card of its own); its calls stay, so they
+ * decide first. The place decides for a run with no call its choice was kept
+ * under: one that was reasoning alone when the member chose, until its first
+ * call streams in.
  */
 type RunDisclosures = ReadonlyMap<string, boolean>;
 
-/** What identifies a step of a run: a call or a subagent by its id, a
- *  result by its call, rich content by its key. Reasoning has no id. */
-const runStepId = (entry: AssistantPartRenderEntry): string | null => {
-  switch (entry.type) {
-    case "rich":
-      return `rich:${entry.key}`;
-    case "subagent":
-      return `subagent:${entry.part.subagent.id}`;
-    case "subagent-call":
-      return `call:${entry.part.id}`;
-    case "standard":
-      if (entry.part.type === "tool-call") {
-        return `call:${entry.part.id}`;
-      }
-      return entry.part.type === "tool-result"
-        ? `call:${entry.part.toolCallId}`
-        : null;
-    default:
-      return panic("Unhandled assistant part render entry", {
-        entry: entry satisfies never,
-      });
-  }
-};
-
-/** The ids a run's disclosure is kept under; a run of reasoning alone has
- *  none of its own, so it is kept under its place. */
+/** The ids a run's disclosure is read and kept under, its calls first. A
+ *  run holds plain parts only (`isProcessRenderEntry`). A tool result is not
+ *  one: it can sit in another run than its call. */
 const runDisclosureIds = (
   group: Extract<
     ReturnType<typeof toAssistantPartRenderGroups>[number],
     { kind: "process" }
   >,
-): readonly string[] => {
-  const ids = group.items.flatMap((entry) => {
-    const id = runStepId(entry);
-    return id === null ? [] : [id];
-  });
-  return ids.length > 0 ? ids : [`at:${String(group.startIndex)}`];
-};
+): readonly string[] => [
+  ...group.items.flatMap((entry) =>
+    entry.type === "standard" && entry.part.type === "tool-call"
+      ? [`call:${entry.part.id}`]
+      : [],
+  ),
+  `at:${String(group.startIndex)}`,
+];
 
 const chosenRunDisclosure = (
   chosen: RunDisclosures,

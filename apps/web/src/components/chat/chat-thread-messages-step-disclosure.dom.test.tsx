@@ -205,3 +205,36 @@ test("a run of steps the member opened stays open while the parts around it chan
   view.rerender(transcript(STORED_ANSWER));
   expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("false");
 });
+
+const REASONING = {
+  type: "thinking",
+  content: "The cap clause sits in the annex, so read that first.",
+} satisfies PersistedChatMessage["parts"][number];
+
+const READ_ANNEX = {
+  type: "tool-call",
+  id: "call-read-annex",
+  name: "read_section",
+  arguments: JSON.stringify({ section: "Annex 1" }),
+  input: { section: "Annex 1" },
+  state: "input-complete",
+} satisfies PersistedChatMessage["parts"][number];
+
+const answerOf = (
+  parts: PersistedChatMessage["parts"],
+): PersistedChatMessage => ({
+  id: "answer-reasoning",
+  role: "assistant",
+  parts,
+});
+
+test("a run the member opened while it was reasoning stays open when its first call arrives", async () => {
+  const view = render(transcript(answerOf([REASONING])));
+  await act(async () => {
+    fireEvent.click(stepsTrigger(view));
+  });
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+
+  view.rerender(transcript(answerOf([REASONING, READ_ANNEX])));
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+});
