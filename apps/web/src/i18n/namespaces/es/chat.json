@@ -459,6 +459,7 @@
     "localRun": {
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
+      "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
       "errorFailed": "El agente de tu ordenador terminó esta respuesta sin indicar el motivo. Vuelve a intentarlo.",
       "errorFolderUnavailable": "La carpeta vinculada a este chat no está disponible en tu ordenador. Revísala en stella desktop y vuelve a enviarlo.",
       "errorLimitReached": "El agente de programación de tu ordenador ha alcanzado su límite de uso. Vuelve a intentarlo cuando se restablezca el límite.",
@@ -468,6 +469,7 @@
       "errorNotReached": "Tu ordenador no recibió esta respuesta. Comprueba que stella desktop esté abierto y conectado, y vuelve a intentarlo.",
       "errorRelinked": "stella desktop se volvió a vincular en tu ordenador, así que esta respuesta se detuvo. Vuelve a enviarla.",
       "errorRestoring": "Tu ordenador aún está deshaciendo cambios en archivos. Vuelve a enviarlo en un momento.",
+      "errorToolsUnavailable": "El agente de programación de tu ordenador no pudo conectarse a las herramientas de stella, así que esta respuesta no se ejecutó. Comprueba que tu ordenador pueda conectarse a stella y vuelve a intentarlo.",
       "errorUnavailable": "Tu ordenador dejó de procesar esta respuesta. Comprueba que stella desktop esté abierto y conectado, y vuelve a intentarlo.",
       "filesNotShared": "Los archivos que no se pudieron compartir siguen en tu ordenador: {fileNames}",
       "folderApprovalDescription": "Permite que {harness} trabaje en la carpeta «{folder}» de tu ordenador. Puede leer, cambiar y eliminar archivos en ella, y los archivos que adjuntes se copian allí.",

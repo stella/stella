@@ -17,6 +17,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { harnessSessionIdEvent } from "@stll/api-contract/agent-harness";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import {
   DESKTOP_RUNNER_REQUEST_EVENT,
   desktopRunnerRequestEventSchema,
@@ -1811,7 +1812,7 @@ describe("harness holder over its socket", () => {
     });
     expect(chunksOf(client, runId).at(-1)).toMatchObject({
       type: "RUN_ERROR",
-      code: "harness.auth_required",
+      code: AI_FAILURE_CODES.local_runner_needs_login,
     });
   });
 
