@@ -155,8 +155,9 @@ describe("generator output boundary", () => {
     expect(owned.map(({ owner }) => owner.id)).toEqual(["chat-transcripts"]);
     for (const { definition, owner } of owned) {
       expect(owner.outputKind).toBe("committed");
-      expect([...definition.command]).toEqual([...owner.write]);
-      expect([...definition.outputs]).toEqual([...owner.outputs]);
+      // Each registry entry is a literal tuple; compare them as plain lists.
+      expect<readonly string[]>(definition.command).toEqual(owner.write);
+      expect<readonly string[]>(definition.outputs).toEqual(owner.outputs);
       expect([...definition.prerequisites]).toEqual([]);
     }
   });
