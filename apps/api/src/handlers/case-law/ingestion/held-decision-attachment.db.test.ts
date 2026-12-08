@@ -40,7 +40,10 @@ import {
   resolveDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
-import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import {
+  PROCESS_DECISION_KEPT,
+  PROCESS_DECISION_STATUS,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   type SourceContract,
   sourceContractForAdapter,
@@ -401,6 +404,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await write).toEqual({
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
+        kept: PROCESS_DECISION_KEPT.NOTHING,
         searchVectorFailed: false,
       });
       expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);
@@ -420,6 +424,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(outcome).toEqual({
         status: "complete",
         inserted: false,
+        kept: "nothing",
         searchVectorFailed: false,
       });
 

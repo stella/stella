@@ -48,10 +48,35 @@ export const SUPPLEMENT_RETRY_REASON = {
   JUDGMENT_READ: "supplement-judgment-read",
 } as const;
 
+/**
+ * What a complete decision write that applied no row left written. A
+ * caller that reads `inserted: false` as "unchanged" is right for both; one
+ * that reports what the write did (a replay) tells them apart.
+ */
+export const PROCESS_DECISION_KEPT = {
+  /** Only the row's source observation moved; what it describes stands. */
+  OBSERVATION: "observation",
+  /**
+   * Nothing of the row: it was taken down, struck off, held by another
+   * source or settled by a later observation, or the record settled as a
+   * part held under another decision.
+   */
+  NOTHING: "nothing",
+} as const;
+
+export type ProcessDecisionKept =
+  (typeof PROCESS_DECISION_KEPT)[keyof typeof PROCESS_DECISION_KEPT];
+
 export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
-      inserted: boolean;
+      inserted: true;
+      searchVectorFailed: boolean;
+    }
+  | {
+      status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+      inserted: false;
+      kept: ProcessDecisionKept;
       searchVectorFailed: boolean;
     }
   | {
@@ -103,6 +128,7 @@ export const processResultForCorpusOutcome = (
       return {
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
+        kept: PROCESS_DECISION_KEPT.NOTHING,
         searchVectorFailed: false,
       };
     case "busy":

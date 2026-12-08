@@ -18,6 +18,7 @@ import {
   supersedableUnreadDetailTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -423,6 +424,7 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     };
   }
@@ -444,6 +446,7 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     };
   }
@@ -554,6 +557,7 @@ export const resolveExistingDecisionPolicy = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.OBSERVATION,
       searchVectorFailed: false,
     };
   }
@@ -626,6 +630,7 @@ export const resolveExistingDecisionPolicy = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.OBSERVATION,
       searchVectorFailed: false,
     };
   }

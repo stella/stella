@@ -37,6 +37,7 @@ import {
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   type ProcessResult,
@@ -192,6 +193,7 @@ export type AttachToHeldDecisionOptions = {
 const COMPLETE: ProcessResult = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: false,
+  kept: PROCESS_DECISION_KEPT.NOTHING,
   searchVectorFailed: false,
 };
 

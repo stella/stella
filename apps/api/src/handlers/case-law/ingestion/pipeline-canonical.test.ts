@@ -1033,6 +1033,7 @@ describe("processDecision — canonical storage mode", () => {
     expect(second).toEqual({
       status: "complete",
       inserted: false,
+      kept: "observation",
       searchVectorFailed: false,
     });
     expect(events.filter((e) => e.startsWith("corpus-"))).toHaveLength(0);

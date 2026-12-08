@@ -61,6 +61,7 @@ import {
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -784,6 +785,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(hostRow);
@@ -861,6 +863,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(erased);
@@ -1252,6 +1255,7 @@ describe("source-declared date observations", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.OBSERVATION,
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
