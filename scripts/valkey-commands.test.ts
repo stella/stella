@@ -475,6 +475,97 @@ test("a command-named binding passed on or returned still counts", () => {
   ).toEqual(["MEMORY", "ROLE"]);
 });
 
+test.each([
+  { name: "an exported const", source: ["export const fetch = client.get;"] },
+  { name: "an exported let", source: ["export let wipe = client.flushall;"] },
+  { name: "an exported var", source: ["export var wipe = client.flushall;"] },
+  {
+    name: "an exported destructuring",
+    source: ["export const { get } = client;"],
+  },
+  {
+    name: "an exported renamed destructuring",
+    source: ["export const { flushall: wipe } = client;"],
+  },
+  {
+    name: "a class field",
+    source: ["const m = client.get;", "export class A { run = m; }"],
+  },
+  {
+    name: "a class field's computed key",
+    source: ["const m = client.get;", "export class A { [m] = 1; }"],
+  },
+  {
+    name: "a tagged template's expression",
+    source: [["export const go = () => run`$", "{client.get}`;"].join("")],
+  },
+  {
+    name: "a tagged template's expression through a binding",
+    source: [
+      "const m = client.get;",
+      ["export const go = () => run`$", "{m}`;"].join(""),
+    ],
+  },
+  {
+    name: "a call through a computed `call`",
+    source: [
+      'const c = "call";',
+      "const m = client.get;",
+      "export const go = () => m[c](client, key);",
+    ],
+  },
+])("a kept method in $name may be called", ({ source }) => {
+  expect(
+    unique(
+      moduleCommands("fixture.ts", [...RAW_IOREDIS, ...source].join("\n"))
+        .commands,
+    ).filter((command) => command === "GET" || command === "FLUSHALL"),
+  ).toHaveLength(1);
+});
+
+test("Reflect.get of spread arguments is a computed call", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      "export const go = (a: [object, string]) => Reflect.get(...a)(key);",
+    ).computedCalls,
+  ).toEqual(["fixture.ts: Reflect.get(...a)"]);
+});
+
+test("a data read declaration counts only reads it keeps from counting, as often as declared", () => {
+  const file = "apps/api/src/handlers/data-exports/data-export-worker.ts";
+  const key = `${file}: requester?.role`;
+  const sample = (body: readonly string[]) => {
+    const used = new Set<string>();
+    const result = moduleCommands(
+      file,
+      [
+        ...RAW_IOREDIS,
+        "export const allowed = (requester: Requester) => {",
+        ...body,
+        "};",
+      ].join("\n"),
+      used,
+    );
+    return { used: used.has(key), result };
+  };
+  // A read the data rule already clears leaves the declaration unused.
+  const compared = sample([
+    "  const role = requester?.role;",
+    '  return role === "admin";',
+  ]);
+  expect(compared.used).toBe(false);
+  expect(compared.result.commands).toEqual([]);
+  const twice = sample([
+    "  const role = requester?.role;",
+    "  const again = requester?.role;",
+    "  return check(role, again);",
+  ]);
+  expect(twice.result.miscountedDataReads).toEqual([
+    `${key} (2 reads; DATA_READS declares 1)`,
+  ]);
+});
+
 test("a declared data read is not a command; the same read elsewhere is", () => {
   const source = [
     ...RAW_IOREDIS,

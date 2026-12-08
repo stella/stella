@@ -499,27 +499,33 @@ const BULLMQ_CLIENT_ONLY = new Set([
 ]);
 
 /**
+ * Reads of a property named like a command, kept in a module that reaches
+ * a raw client and used where the scan cannot tell the value from a method
+ * (passed on, say), that hold data, keyed by `<file>: <read>` (see
+ * calleeText), with how many such reads in the file the key covers. Any
+ * other such read counts as handing the method on, and a count that
+ * differs fails.
+ */
+export const DATA_READS: Readonly<
+  Record<string, { sites: number; reason: string }>
+> = {
+  "apps/api/src/handlers/data-exports/data-export-worker.ts: requester?.role": {
+    sites: 1,
+    reason: "the requester's member role, read from a membership row",
+  },
+  "apps/api/src/handlers/reports/report-export-queue.ts: current.role": {
+    sites: 2,
+    reason: "the exporting member's role, read from a membership row",
+  },
+};
+
+/**
  * Calls whose method is computed, in a process that reaches BullMQ or in a
  * module that reaches a raw client, keyed by `<file>: <callee>` (see
  * calleeText), with why the method cannot be a BullMQ or client method that
  * sends a command. Any other such call fails, since the method it may call
  * is unknown.
  */
-/**
- * Reads of a property named like a command, kept in a module that reaches
- * a raw client and used where the scan cannot tell the value from a method
- * (passed on, say), that hold data, keyed by `<file>: <read>` (see
- * calleeText). Any other such read counts as handing the method on.
- */
-export const DATA_READS: Readonly<Record<string, { reason: string }>> = {
-  "apps/api/src/handlers/data-exports/data-export-worker.ts: requester?.role": {
-    reason: "the requester's member role, read from a membership row",
-  },
-  "apps/api/src/handlers/reports/report-export-queue.ts: current.role": {
-    reason: "the exporting member's role, read from a membership row",
-  },
-};
-
 export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
   "apps/api/scripts/seed-export-review.ts: copy.statements[fieldSuffix]":
     "a function in the export review copy",
@@ -646,7 +652,13 @@ const isReflectCall = (node: Node, method: string): boolean =>
  * `.bind`, or `Reflect.apply` of it, is a call; a write, a property read,
  * an operator or a test only inspects it; anything else keeps it.
  */
-const valueUse = (node: Node, ancestors: readonly Node[]): ValueUse => {
+const valueUse = (
+  node: Node,
+  ancestors: readonly Node[],
+  // Whether a computed property's call may be the value's own `.call`,
+  // where the value is a method this scan reads.
+  computedMayCall = false,
+): ValueUse => {
   let value = node;
   let depth = ancestors.length - 1;
   let parent = ancestors[depth];
@@ -669,10 +681,16 @@ const valueUse = (node: Node, ancestors: readonly Node[]): ValueUse => {
         return { kind: "data" };
       }
       const method = staticName(parent.computed, parent.property);
+      if (method === undefined && parent.computed && computedMayCall) {
+        // A computed name may be `call`, `apply` or `bind`.
+        return valueUse(parent, outer, computedMayCall).kind === "call"
+          ? { kind: "call", args: undefined }
+          : { kind: "data" };
+      }
       if (method === undefined || !FUNCTION_METHODS.has(method)) {
         return { kind: "data" };
       }
-      const use = valueUse(parent, outer);
+      const use = valueUse(parent, outer, computedMayCall);
       if (use.kind !== "call" || method === "bind") {
         return { kind: "call", args: undefined };
       }
@@ -685,18 +703,24 @@ const valueUse = (node: Node, ancestors: readonly Node[]): ValueUse => {
       };
     }
     case "LogicalExpression":
-      return valueUse(parent, outer);
+      return valueUse(parent, outer, computedMayCall);
     case "ConditionalExpression":
-      return parent.test === value ? { kind: "data" } : valueUse(parent, outer);
+      return parent.test === value
+        ? { kind: "data" }
+        : valueUse(parent, outer, computedMayCall);
     case "SequenceExpression":
       return parent.expressions.at(-1) === value
-        ? valueUse(parent, outer)
+        ? valueUse(parent, outer, computedMayCall)
         : { kind: "data" };
     case "AssignmentExpression":
       return parent.left === value ? { kind: "data" } : { kind: "value" };
+    case "TemplateLiteral":
+      // A tag receives the expressions themselves.
+      return outer.at(-1)?.type === "TaggedTemplateExpression"
+        ? { kind: "value" }
+        : { kind: "data" };
     case "BinaryExpression":
     case "ExpressionStatement":
-    case "TemplateLiteral":
     case "UnaryExpression":
     case "UpdateExpression":
       return { kind: "data" };
@@ -793,10 +817,14 @@ const readsBinding = (node: Node, ancestors: readonly Node[]): boolean => {
     case "ImportNamespaceSpecifier":
     case "ImportSpecifier":
     case "LabeledStatement":
-    case "MethodDefinition":
-    case "PropertyDefinition":
     case "RestElement":
       return false;
+    case "MethodDefinition":
+    case "PropertyDefinition":
+      // A field's value, or a computed key, reads the binding.
+      return parent.computed && parent.key === node
+        ? true
+        : parent.type === "PropertyDefinition" && parent.value === node;
     case "ArrowFunctionExpression":
     case "FunctionDeclaration":
     case "FunctionExpression":
@@ -822,7 +850,7 @@ const bindingMayBeFunction = (name: string, scope: Node): boolean => {
       node.type === "Identifier" &&
       node.name === name &&
       readsBinding(node, ancestors) &&
-      valueUse(node, ancestors).kind !== "data"
+      valueUse(node, ancestors, true).kind !== "data"
     ) {
       mayBe = true;
     }
@@ -830,6 +858,13 @@ const bindingMayBeFunction = (name: string, scope: Node): boolean => {
   });
   return mayBe;
 };
+
+/**
+ * Whether a declarator, given its ancestors, declares an exported binding,
+ * which other modules may call.
+ */
+const isExported = (ancestors: readonly Node[]): boolean =>
+  ancestors.at(-2)?.type === "ExportNamedDeclaration";
 
 /** The scope a declarator's binding is visible in, given its ancestors. */
 const declaratorScope = (ancestors: readonly Node[]): Node | undefined => {
@@ -857,7 +892,8 @@ const readMayBeFunction = (node: Node, ancestors: readonly Node[]): boolean => {
   if (
     parent?.type !== "VariableDeclarator" ||
     parent.init !== value ||
-    parent.id.type !== "Identifier"
+    parent.id.type !== "Identifier" ||
+    isExported(ancestors.slice(0, depth))
   ) {
     return true;
   }
@@ -888,7 +924,11 @@ const destructuredMayBeFunction = (
   }
   const owner = ancestors[depth];
   let scope: Node | undefined;
-  if (owner?.type === "VariableDeclarator" && owner.id === child) {
+  if (
+    owner?.type === "VariableDeclarator" &&
+    owner.id === child &&
+    !isExported(ancestors.slice(0, depth))
+  ) {
     scope = declaratorScope(ancestors.slice(0, depth));
   } else if (
     isFunctionLike(owner) &&
@@ -929,6 +969,29 @@ const computedReadOf = (init: Node | undefined): ComputedRead | undefined => {
     literalString(value.property) === undefined &&
     !namesNoMethod(value.property)
     ? { node: value, object: value.object, key: value.property }
+    : undefined;
+};
+
+/**
+ * The computed read a `Reflect.get(object, key)` call makes, other than by
+ * a spelled-out or numeric key; a spread argument may hold any object and
+ * key.
+ */
+const reflectGetRead = (node: Node): ComputedRead | undefined => {
+  if (node.type !== "CallExpression" || !isReflectCall(node, "get")) {
+    return undefined;
+  }
+  const [object, key] = node.arguments;
+  if (object === undefined) {
+    return undefined;
+  }
+  if (object.type === "SpreadElement" || key?.type === "SpreadElement") {
+    return { node, object: undefined, key: key ?? object };
+  }
+  return key !== undefined &&
+    literalString(key) === undefined &&
+    !namesNoMethod(key)
+    ? { node, object, key }
     : undefined;
 };
 
@@ -1032,20 +1095,12 @@ const methodReferences = (
     ) {
       calledNames.add(node.name);
     }
-    // `Reflect.get(object, key)` reads `object[key]`.
-    if (node.type === "CallExpression" && isReflectCall(node, "get")) {
-      const [object, key] = node.arguments;
-      if (
-        object !== undefined &&
-        key !== undefined &&
-        object.type !== "SpreadElement" &&
-        key.type !== "SpreadElement" &&
-        literalString(key) === undefined &&
-        !namesNoMethod(key) &&
-        counts(valueUse(node, ancestors).kind, object)
-      ) {
-        reads.push({ node, object, key });
-      }
+    const reflected = reflectGetRead(node);
+    if (
+      reflected !== undefined &&
+      counts(valueUse(node, ancestors).kind, reflected.object)
+    ) {
+      reads.push(reflected);
     }
     if (node.type !== "MemberExpression") {
       return;
@@ -1098,6 +1153,11 @@ export type ModuleCommands = {
    * `<file>: <callee>`.
    */
   undeclaredSends: string[];
+  /**
+   * DATA_READS keys the module reads a different number of times than
+   * declared, with both counts.
+   */
+  miscountedDataReads: string[];
 };
 
 type ModuleImports = Pick<ModuleCommands, "bullMq" | "client" | "hocuspocus">;
@@ -1201,13 +1261,16 @@ export const moduleCommands = (
       }
     }
   };
-  /** Whether DATA_READS declares the read at `site` data. */
+  // Declared data reads, by key, with how many kept reads each covered.
+  const dataReadSites = new Map<string, number>();
+  /** Whether DATA_READS declares the kept read at `site` data. */
   const isDataRead = (site: Node): boolean => {
     const key = `${file}: ${calleeText(code, site)}`;
     if (!Object.hasOwn(DATA_READS, key)) {
       return false;
     }
     used.add(key);
+    dataReadSites.set(key, (dataReadSites.get(key) ?? 0) + 1);
     return true;
   };
   /**
@@ -1248,7 +1311,7 @@ export const moduleCommands = (
       (object === undefined || mayHold(object));
     if (
       (!send && direct === undefined && !raw) ||
-      (use.kind === "value" && (isDataRead(site) || !mayBeFunction()))
+      (use.kind === "value" && (!mayBeFunction() || isDataRead(site)))
     ) {
       return;
     }
@@ -1288,7 +1351,7 @@ export const moduleCommands = (
       }
     } else if (node.type === "Identifier" && SEND_METHODS.has(node.name)) {
       // A send function the module holds, called by its own name.
-      const use = valueUse(node, ancestors);
+      const use = valueUse(node, ancestors, true);
       if (use.kind === "call") {
         rawSend(use.args, node);
       }
@@ -1299,7 +1362,7 @@ export const moduleCommands = (
           method,
           object: node.object,
           site: node,
-          use: valueUse(node, ancestors),
+          use: valueUse(node, ancestors, true),
           mayBeFunction: () => readMayBeFunction(node, ancestors),
         });
       }
@@ -1328,9 +1391,18 @@ export const moduleCommands = (
       );
     }
   }
+  const miscountedDataReads = [...dataReadSites].flatMap(([key, sites]) => {
+    const declared = Object.hasOwn(DATA_READS, key)
+      ? DATA_READS[key]?.sites
+      : undefined;
+    return sites === declared
+      ? []
+      : [`${key} (${sites} reads; DATA_READS declares ${declared ?? 0})`];
+  });
   return {
     commands,
     undeclaredSends,
+    miscountedDataReads,
     methodNames: methods.names,
     computedCalls,
     ...facts,
@@ -2273,6 +2345,7 @@ const NO_COMMANDS: ModuleCommands = {
   commands: [],
   client: undefined,
   undeclaredSends: [],
+  miscountedDataReads: [],
   bullMq: [],
   hocuspocus: false,
   methodNames: [],
@@ -2374,6 +2447,7 @@ export const identityCommands = (
   let hocuspocus: string[] | undefined;
   let ioredis: string[] | undefined;
   const undeclared = new Set<string>();
+  const miscounted = new Set<string>();
   const computed = new Set<string>();
   const commandsOf = (closure: ReadonlySet<string>): string[] => {
     const found: string[] = [];
@@ -2385,6 +2459,9 @@ export const identityCommands = (
       found.push(...result.commands);
       for (const send of result.undeclaredSends) {
         undeclared.add(send);
+      }
+      for (const read of result.miscountedDataReads) {
+        miscounted.add(read);
       }
       if (result.client === "bun") {
         found.push(...BUN_CLIENT_HANDSHAKE);
@@ -2435,6 +2512,11 @@ export const identityCommands = (
   if (undeclared.size > 0) {
     panic(
       `Raw sends whose command is not a literal, missing from DYNAMIC_SENDS in scripts/valkey-commands.ts: ${[...undeclared].toSorted(compareCodeUnit).join(", ")}`,
+    );
+  }
+  if (miscounted.size > 0) {
+    panic(
+      `Data reads in scripts/valkey-commands.ts whose count differs from DATA_READS; declare each read: ${[...miscounted].toSorted(compareCodeUnit).join(", ")}`,
     );
   }
   if (computed.size > 0) {
