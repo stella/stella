@@ -27,7 +27,6 @@ export const installRecoverableErrorEcho = async (
           typeof detail.message === "string"
             ? detail.message
             : "";
-        // oxlint-disable-next-line no-console -- test-only echo: the e2e browser-error checks read console errors, and the app itself never logs
         console.error(`[${tag}] ${message}`);
       });
     },
