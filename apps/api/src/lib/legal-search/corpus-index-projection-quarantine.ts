@@ -1,18 +1,22 @@
 import { panic } from "better-result";
 import { and, asc, eq } from "drizzle-orm";
 
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockRequeueableQuarantinedCorpusProjectionStates } from "@/api/lib/db/aggregate-lock";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
-  CORPUS_PROJECTION_CANONICAL_INVALID_REASONS,
-  CORPUS_PROJECTION_DERIVATION_REVISION,
+  type CorpusProjectionCanonicalInvalid,
   type CorpusProjectionCanonicalInvalidReason,
-} from "@/api/lib/legal-search/corpus-index-projection-materials";
+  type CorpusProjectionDerivation,
+  type CorpusProjectionQuarantine,
+  corpusProjectionQuarantineMessage,
+  corpusProjectionQuarantinePrefix,
+  CURRENT_CORPUS_PROJECTION_DERIVATION,
+  parseCorpusProjectionQuarantineMessage,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import { deriveLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockCorpusIndexProjectionMutationsTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
   CORPUS_PROJECTION_GENERATION_SCOPE,
@@ -21,77 +25,107 @@ import {
   indexIdForCorpusProjectionWorkScope,
 } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
-import { returnBlockedCorpusProjectionStatesToQueueTx } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { moveCorpusProjectionStatesWorkTx } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
-/**
- * A quarantined projection state: blocked as `canonical_invalid`, its failure
- * message naming the derivation revision that rejected the row. The message
- * carries the revision rather than a column of its own, since every writer
- * that resets a state's failure already clears the message with it.
- */
-const QUARANTINE_MESSAGE =
-  /^derivation_revision=(?<revision>0|[1-9]\d{0,8}) (?<reason>[a-z_]+): (?<detail>.*)$/su;
-
-const quarantinePrefix = (derivationRevision: number): string =>
-  `derivation_revision=${String(derivationRevision)} `;
-
-const requireDerivationRevision = (derivationRevision: number): number =>
-  Number.isSafeInteger(derivationRevision) && derivationRevision >= 0
-    ? derivationRevision
-    : panic(
-        `Corpus projection derivation revision must be a non-negative integer: ${String(derivationRevision)}`,
-      );
-
-/** The failure message a quarantined state records. */
-export const corpusProjectionQuarantineMessage = ({
+/** The event every quarantined state logs, whichever path quarantined it. */
+export const logCorpusProjectionQuarantined = ({
+  generation,
+  indexId,
+  entityId,
   reason,
-  detail,
-  derivationRevision = CORPUS_PROJECTION_DERIVATION_REVISION,
 }: {
+  generation: string;
+  indexId: string | null;
+  entityId: string;
   reason: CorpusProjectionCanonicalInvalidReason;
-  detail: string;
-  derivationRevision?: number;
-}): string =>
-  `${quarantinePrefix(requireDerivationRevision(derivationRevision))}${reason}: ${detail}`;
-
-export type CorpusProjectionQuarantine = {
-  derivationRevision: number;
-  reason: CorpusProjectionCanonicalInvalidReason;
-  detail: string;
-};
-
-const isCanonicalInvalidReason = (
-  value: string,
-): value is CorpusProjectionCanonicalInvalidReason =>
-  CORPUS_PROJECTION_CANONICAL_INVALID_REASONS.some(
-    (reason) => reason === value,
-  );
-
-/** A quarantine message read back, or null for one in another form. */
-export const parseCorpusProjectionQuarantineMessage = (
-  message: string,
-): CorpusProjectionQuarantine | null => {
-  const groups = QUARANTINE_MESSAGE.exec(message)?.groups;
-  const derivationRevision = parseIntegerToken(groups?.["revision"], {
-    sign: "unsigned",
-  }).unwrapOr(null);
-  const reason = groups?.["reason"];
-  const detail = groups?.["detail"];
-  if (
-    derivationRevision === null ||
-    reason === undefined ||
-    detail === undefined ||
-    !isCanonicalInvalidReason(reason)
-  ) {
-    return null;
-  }
-  return { derivationRevision, reason, detail };
+}): void => {
+  logger.warn("corpus_projection.quarantined", {
+    generation,
+    indexId,
+    entityId,
+    reason,
+    ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+  });
 };
 
 /**
- * Quarantined states one requeue returns at most. A revision bump requeues
+ * Quarantine the states of entities whose canonical rows a desired-state
+ * derivation found cannot become projection input, as the material read's
+ * settlement does for a reservation: blocked as `canonical_invalid` under
+ * the running derivation's message, logged, and counted. Their desired states
+ * stay as they were. Returns how many entities had a state quarantined.
+ */
+export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
+  tx: Transaction,
+  {
+    family,
+    generations,
+    invalid,
+  }: {
+    family: CorpusFamily;
+    generations: readonly string[];
+    invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+  },
+): Promise<number> => {
+  const moved = await moveCorpusProjectionStatesWorkTx(tx, {
+    family,
+    generations,
+    move: {
+      type: "quarantine",
+      messages: new Map(
+        Array.from(invalid, ([entityId, { code, reason }]) => [
+          entityId,
+          corpusProjectionQuarantineMessage({ reason: code, detail: reason }),
+        ]),
+      ),
+    },
+  });
+  for (const { entityId, generation, indexId } of moved) {
+    logCorpusProjectionQuarantined({
+      generation,
+      indexId,
+      entityId,
+      reason:
+        invalid.get(entityId)?.code ??
+        panic(
+          `Quarantined an entity the derivation did not refuse: ${entityId}`,
+        ),
+    });
+  }
+  return new Set(moved.map(({ entityId }) => entityId)).size;
+};
+
+/**
+ * `deriveLockedCaseLawProjectionBatchTx`, quarantining the decisions whose
+ * rows cannot become projection input: one such decision holds back only
+ * itself, and the rest of the batch is written. Every caller that
+ * re-derives a source batch goes through here, so none of them fails on one
+ * row. Returns how many decisions it quarantined.
+ */
+export const synchronizeLockedCaseLawProjectionBatchTx = async (
+  tx: Transaction,
+  options: Parameters<typeof deriveLockedCaseLawProjectionBatchTx>[1],
+): Promise<{ quarantined: number }> => {
+  const { generations, invalid } = await deriveLockedCaseLawProjectionBatchTx(
+    tx,
+    options,
+  );
+  return {
+    quarantined:
+      invalid.size === 0
+        ? 0
+        : await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+            family: "case_law",
+            generations,
+            invalid,
+          }),
+  };
+};
+
+/**
+ * Quarantined states one requeue returns at most. A new derivation requeues
  * the whole quarantine over successive cycles, never in one statement.
  */
 const CORPUS_PROJECTION_QUARANTINE_REQUEUE_LIMIT = 64;
@@ -101,19 +135,20 @@ type RequeueQuarantinedCorpusProjectionStatesOptions<
 > = CorpusProjectionAppendScopedWorkOptions<Family> & {
   generation: string;
   limit?: number;
-  /** The current derivation revision; database tests name another. */
-  derivationRevision?: number;
+  /** The running derivation; database tests name another. */
+  derivation?: CorpusProjectionDerivation;
   /** Deterministic database-test clock; production reads PostgreSQL. */
   testNow?: Date | undefined;
 };
 
 /**
- * Return to the queue the quarantined states a newer derivation might judge
- * otherwise: those recorded at a revision other than the current one. Each
- * becomes a fresh eligible state, and the next reservation takes it at its
- * unchanged desired state, under a new revision of its own; the revision
- * that was refused stays cancelled. Reads the blocked states' index, skips a
- * row another transaction holds, and takes at most `limit`.
+ * Return to the queue the quarantined states the running derivation might
+ * judge otherwise: those recorded under another derivation revision or
+ * another identifier cap. Each becomes a fresh eligible state, and the next
+ * reservation takes it at its unchanged desired state, under a new revision
+ * of its own; the revision that was refused stays cancelled. Reads the
+ * blocked states' index, skips a row another transaction holds, and takes at
+ * most `limit`.
  */
 const requeueQuarantinedCorpusProjectionStatesTx = async <
   Family extends CorpusFamily,
@@ -124,7 +159,7 @@ const requeueQuarantinedCorpusProjectionStatesTx = async <
     generation,
     scope = CORPUS_PROJECTION_GENERATION_SCOPE,
     limit = CORPUS_PROJECTION_QUARANTINE_REQUEUE_LIMIT,
-    derivationRevision = CORPUS_PROJECTION_DERIVATION_REVISION,
+    derivation = CURRENT_CORPUS_PROJECTION_DERIVATION,
     testNow,
   }: RequeueQuarantinedCorpusProjectionStatesOptions<Family>,
 ): Promise<string[]> => {
@@ -137,9 +172,7 @@ const requeueQuarantinedCorpusProjectionStatesTx = async <
       `Corpus projection quarantine requeue limit must be an integer from 1 to ${CORPUS_PROJECTION_QUARANTINE_REQUEUE_LIMIT}`,
     );
   }
-  const currentPrefix = quarantinePrefix(
-    requireDerivationRevision(derivationRevision),
-  );
+  const currentPrefix = corpusProjectionQuarantinePrefix(derivation);
   await lockCorpusIndexProjectionMutationsTx(tx, [{ family, generation }]);
   const due = await lockRequeueableQuarantinedCorpusProjectionStates(tx, {
     family,
@@ -152,12 +185,13 @@ const requeueQuarantinedCorpusProjectionStatesTx = async <
     ),
     limit,
   });
-  return await returnBlockedCorpusProjectionStatesToQueueTx(tx, {
+  const requeued = await moveCorpusProjectionStatesWorkTx(tx, {
     family,
-    generation,
-    entityIds: due.map(({ entityId }) => entityId),
+    generations: [generation],
+    move: { type: "requeue", entityIds: due.map(({ entityId }) => entityId) },
     testNow,
   });
+  return requeued.map(({ entityId }) => entityId);
 };
 
 type RequeueQuarantinedCorpusProjectionStatesRunOptions<
@@ -181,8 +215,7 @@ export const requeueQuarantinedCorpusProjectionStates = async <
       family: options.family,
       generation: options.generation,
       count: requeued.length,
-      derivationRevision:
-        options.derivationRevision ?? CORPUS_PROJECTION_DERIVATION_REVISION,
+      ...(options.derivation ?? CURRENT_CORPUS_PROJECTION_DERIVATION),
     });
   }
   return requeued.length;

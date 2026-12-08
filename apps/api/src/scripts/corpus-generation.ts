@@ -167,6 +167,7 @@ import {
   corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { CURRENT_CORPUS_PROJECTION_DERIVATION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { countBlockedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import {
   DEFERRED_WAKE_LOCK_TIMEOUT_MS,
@@ -176,7 +177,6 @@ import {
   readDeferredAppendStatesTx,
   wakeDeferredAppendStatesBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-deferred-wake";
-import { CORPUS_PROJECTION_DERIVATION_REVISION } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { readQuarantinedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
   acceptCorpusIndexRouteProofAge,
@@ -2989,7 +2989,7 @@ const runProjectionQuarantine = async (
   }
   const { blocked, quarantined } = read.value;
   write(
-    `projection-quarantine ${target.family}/${target.generation} (derivation revision ${String(CORPUS_PROJECTION_DERIVATION_REVISION)})`,
+    `projection-quarantine ${target.family}/${target.generation} (derivation revision ${String(CURRENT_CORPUS_PROJECTION_DERIVATION.derivationRevision)}, identifier cap ${String(CURRENT_CORPUS_PROJECTION_DERIVATION.identifierCap)})`,
   );
   write(
     `blocked by kind: ${blocked.map(({ kind, count }) => `${kind}=${String(count)}`).join(" ")}`,
@@ -3001,6 +3001,7 @@ const runProjectionQuarantine = async (
       "entity".padEnd(36),
       "reason".padEnd(25),
       "revision".padEnd(8),
+      "cap".padEnd(5),
       "since",
     ].join(" "),
   );
@@ -3012,6 +3013,7 @@ const runProjectionQuarantine = async (
         state.entityId.padEnd(36),
         (state.quarantine?.reason ?? "unparsed").padEnd(25),
         String(state.quarantine?.derivationRevision ?? "-").padEnd(8),
+        String(state.quarantine?.identifierCap ?? "-").padEnd(5),
         state.since.toISOString(),
       ].join(" "),
     );

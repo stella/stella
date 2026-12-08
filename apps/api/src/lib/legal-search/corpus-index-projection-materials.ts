@@ -1,10 +1,7 @@
 import { Panic, panic, Result } from "better-result";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
-import {
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
-  type DecisionIdentifier,
-} from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -18,6 +15,11 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION,
+  type CorpusProjectionCanonicalInvalid,
+  groupCaseLawIdentifiersByDecision,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   caseLawProjectionInputFromCanonical,
@@ -54,33 +56,6 @@ export type CorpusProjectionMaterial =
       input: ReturnType<typeof legislationProjectionInputFromCanonical>;
       astS3Key: string | null;
     });
-
-/**
- * Why a current reservation's canonical row cannot become projection input:
- * more identifiers than a decision may store, or a derivation that panicked
- * on the row. Each is a fact about one row, so it rejects that row's lease
- * alone.
- */
-export const CORPUS_PROJECTION_CANONICAL_INVALID_REASONS = [
-  "identifier_count_exceeded",
-  "derivation_panic",
-] as const;
-export type CorpusProjectionCanonicalInvalidReason =
-  (typeof CORPUS_PROJECTION_CANONICAL_INVALID_REASONS)[number];
-
-/**
- * The revision of the code that derives projection input from a canonical
- * row. A row rejected as `canonical_invalid` records the revision that
- * rejected it, and a state recorded at another revision is queued again
- * (`requeueQuarantinedCorpusProjectionStatesTx`). Bump it when a fix could
- * change a quarantined row's outcome.
- */
-export const CORPUS_PROJECTION_DERIVATION_REVISION = 1;
-
-type CorpusProjectionCanonicalInvalid = {
-  code: CorpusProjectionCanonicalInvalidReason;
-  reason: string;
-};
 
 type CorpusProjectionMaterialRejection =
   | {
@@ -338,13 +313,6 @@ export const sortLeasesByReadiness = <Row extends MaterialRow>(
   };
 };
 
-/**
- * One identifier past the stored cap per decision: enough to tell a decision
- * over the cap from one at it, without reading the rest of its identifiers.
- */
-const CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION =
-  DECISION_IDENTIFIER_STORED_MAX_COUNT + 1;
-
 type CaseLawMaterialIdentifier = {
   decisionId: string;
   type: DecisionIdentifier["type"];
@@ -387,41 +355,6 @@ export const readCaseLawMaterialIdentifiersTx = async (
     type,
     value,
   }));
-};
-
-/**
- * Each decision's identifiers, and the decisions with more than the stored
- * cap, whose identifiers cannot be projection input: that anomaly is its
- * decision's alone. An identifier naming a decision outside the batch is no
- * row's fact but a read that answered another question, so it fails the read.
- */
-export const groupCaseLawIdentifiersByDecision = (
-  decisionIds: readonly string[],
-  identifiers: readonly CaseLawMaterialIdentifier[],
-): {
-  identifiersByDecision: Map<string, DecisionIdentifier[]>;
-  invalid: Map<string, CorpusProjectionCanonicalInvalid>;
-} => {
-  const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
-    decisionIds.map((decisionId) => [decisionId, []]),
-  );
-  const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
-  for (const identifier of identifiers) {
-    const values =
-      identifiersByDecision.get(identifier.decisionId) ??
-      panic(
-        `Corpus projection material read an identifier for decision ${identifier.decisionId}, outside its batch`,
-      );
-    if (values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
-      invalid.set(identifier.decisionId, {
-        code: "identifier_count_exceeded",
-        reason: `decision ${identifier.decisionId} has more than ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers`,
-      });
-      continue;
-    }
-    values.push({ type: identifier.type, value: identifier.value });
-  }
-  return { identifiersByDecision, invalid };
 };
 
 type ReadCaseLawMaterialsOptions = {

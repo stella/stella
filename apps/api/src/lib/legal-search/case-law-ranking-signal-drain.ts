@@ -25,8 +25,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   lockActiveCorpusProjectionSourceByIdTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
@@ -46,6 +46,12 @@ export type CaseLawRankingSignalDrain = {
   dropped: number;
   /** Claimed rows left for a later drain because a change arrived meanwhile. */
   requeued: number;
+  /**
+   * Claimed decisions whose rows cannot become projection input: their
+   * states are quarantined rather than reconciled, and the rest of their
+   * batch is. Also counted in `reconciled`, as their changes are drained.
+   */
+  quarantined: number;
 };
 
 type ClaimedChange = {
@@ -141,6 +147,7 @@ export const drainCaseLawRankingSignalChanges = async ({
     reconciled: 0,
     dropped: 0,
     requeued: 0,
+    quarantined: 0,
   };
   if (claimed.length === 0) {
     return outcome;
@@ -187,20 +194,23 @@ export const drainCaseLawRankingSignalChanges = async ({
     left < right ? -1 : 1,
   )) {
     // db-await-in-loop: one transaction per source keeps the canonical lock order; the claim bounds the batch to one repair batch in total.
-    outcome.requeued += await runInTransaction(async (tx) => {
+    const drained = await runInTransaction(async (tx) => {
       const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",
         sourceId,
       });
-      if (lock !== null) {
-        await synchronizeLockedCaseLawProjectionBatchTx(tx, {
-          lock,
-          sourceId,
-          decisionIds: changes.map(({ decisionId }) => decisionId),
-        });
-      }
-      return await releaseDrained(tx, changes);
+      const { quarantined } =
+        lock === null
+          ? { quarantined: 0 }
+          : await synchronizeLockedCaseLawProjectionBatchTx(tx, {
+              lock,
+              sourceId,
+              decisionIds: changes.map(({ decisionId }) => decisionId),
+            });
+      return { quarantined, requeued: await releaseDrained(tx, changes) };
     });
+    outcome.requeued += drained.requeued;
+    outcome.quarantined += drained.quarantined;
     outcome.reconciled += changes.length;
   }
   if (gone.length > 0) {

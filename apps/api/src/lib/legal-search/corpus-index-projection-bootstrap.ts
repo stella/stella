@@ -2,12 +2,6 @@ import { panic } from "better-result";
 import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
 
 import {
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
-  type DecisionIdentifier,
-} from "@stll/legal-ast/decision-identifier";
-
-import {
-  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   corpusIndexProjectionStates,
@@ -16,6 +10,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockCaseLawProjectionRepairIdentifiers } from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -23,6 +18,10 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { registeredCorpusIndexGenerationsQuery } from "@/api/lib/legal-search/corpus-index-projected-generations";
+import {
+  type CorpusProjectionCanonicalInvalid,
+  groupCaseLawIdentifiersByDecision,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   buildCorpusIndexProjectionDesiredStateValues,
@@ -34,6 +33,7 @@ import {
   lockActiveCorpusProjectionManifestForMutation,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { CORPUS_ROW_PROJECTABLE } from "@/api/lib/legal-search/corpus-projectability";
 import type { isRedistributable } from "@/api/lib/legal-search/corpus-source";
@@ -564,7 +564,8 @@ const bootstrapCaseLaw = async ({
     eq(corpusIndexProjectionStates.generation, generation),
     eq(corpusIndexProjectionStates.entityId, caseLawDecisions.id),
   ];
-  return await runCorpusBootstrapPage({
+  const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+  const page = await runCorpusBootstrapPage({
     tx,
     family: "case_law",
     generation,
@@ -635,45 +636,16 @@ const bootstrapCaseLaw = async ({
       manifest,
       descriptorOf,
     }) => {
-      const identifiers = await tx
-        .select({
-          decisionId: caseLawDecisionIdentifiers.decisionId,
-          type: caseLawDecisionIdentifiers.type,
-          value: caseLawDecisionIdentifiers.value,
-        })
-        .from(caseLawDecisionIdentifiers)
-        .where(inArray(caseLawDecisionIdentifiers.decisionId, entityIds))
-        .orderBy(
-          asc(caseLawDecisionIdentifiers.decisionId),
-          asc(caseLawDecisionIdentifiers.type),
-          asc(caseLawDecisionIdentifiers.value),
-        )
-        .limit(entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
-        .for("share");
-      if (
-        identifiers.length >
-        entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT
-      ) {
-        return panic(
-          `Corpus projection bootstrap identifier count exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} per decision`,
-        );
-      }
-      const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
-        entityIds.map((entityId) => [entityId, []]),
+      // A decision past the stored cap is seeded from the identifiers the cap
+      // holds and quarantined once the page has written it: the generation
+      // accounts for it, nothing projects it, and a requeue re-derives it.
+      const grouped = groupCaseLawIdentifiersByDecision(
+        entityIds,
+        await lockCaseLawProjectionRepairIdentifiers(tx, entityIds),
       );
-      for (const identifier of identifiers) {
-        const values = identifiersByDecision.get(identifier.decisionId);
-        if (values === undefined) {
-          return panic(
-            `Corpus projection bootstrap loaded an identifier for unclaimed decision ${identifier.decisionId}`,
-          );
-        }
-        if (values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
-          return panic(
-            `Corpus projection bootstrap decision exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${identifier.decisionId}`,
-          );
-        }
-        values.push({ type: identifier.type, value: identifier.value });
+      const { identifiersByDecision } = grouped;
+      for (const [entityId, refusal] of grouped.invalid) {
+        invalid.set(entityId, refusal);
       }
       const vacatedByJurisdiction = await readCaseLawJurisdictionVacatedTx(
         tx,
@@ -739,6 +711,14 @@ const bootstrapCaseLaw = async ({
       );
     },
   });
+  if (invalid.size > 0) {
+    await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+      family: "case_law",
+      generations: [generation],
+      invalid,
+    });
+  }
+  return page;
 };
 
 const bootstrapLegislation = async ({

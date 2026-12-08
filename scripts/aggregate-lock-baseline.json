@@ -2583,13 +2583,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
-    "count": 1,
-    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
     "fingerprint": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
     "count": 1,
     "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound.",
@@ -2649,13 +2642,6 @@
     "fingerprint": "f5d599452cfd9d2d8f1b0b40d4027db9394b91c8d5e5ebf2beceedc9f0c26d9b",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
-    "count": 1,
-    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
     "holder": "stella_ingestion"
   },
   {

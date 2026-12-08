@@ -10,6 +10,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   CORPUS_INDEX_PROJECTION_FAILURE_KINDS,
@@ -400,21 +401,31 @@ export const countBlockedCorpusProjectionStatesTx = async (
   { family, generation }: CorpusProjectionCensusScope,
 ): Promise<{ kind: CorpusIndexProjectionFailureKind; count: number }[]> => {
   const states = corpusIndexProjectionStates;
-  const rows = await tx
-    .select({
-      kind: states.lastFailureKind,
-      count: sql<number>`count(*)::int`,
-    })
-    .from(states)
-    .where(
-      and(
-        eq(states.family, family),
-        eq(states.generation, generation),
-        corpusIndexProjectionIsBlocked(states.workStatus),
-      ),
-    )
-    .groupBy(states.lastFailureKind)
-    .limit(CORPUS_INDEX_PROJECTION_FAILURE_KINDS.length);
+  // One row per failure kind, and one for a blocked state that names none,
+  // which the check below refuses.
+  const read = await readBounded(
+    tx
+      .select({
+        kind: states.lastFailureKind,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(states)
+      .where(
+        and(
+          eq(states.family, family),
+          eq(states.generation, generation),
+          corpusIndexProjectionIsBlocked(states.workStatus),
+        ),
+      )
+      .groupBy(states.lastFailureKind),
+    CORPUS_INDEX_PROJECTION_FAILURE_KINDS.length + 1,
+  );
+  if (read.type === "overflow") {
+    return panic(
+      `Blocked projection failure kinds outnumber the known kinds: ${family}/${generation}`,
+    );
+  }
+  const { rows } = read;
   if (rows.some(({ kind }) => kind === null)) {
     return panic(
       `Blocked projection has no failure kind: ${family}/${generation}`,

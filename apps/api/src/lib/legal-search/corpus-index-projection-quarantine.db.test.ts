@@ -1,10 +1,12 @@
 /**
  * A case-law row that cannot become projection input is quarantined, not
- * fatal: the cycle appends its batch mates, blocks that row's state as
- * `canonical_invalid` with the derivation revision that refused it, and the
- * next cycle passes it by. A newer derivation revision queues it again
- * without an operator step. A failure of the reads themselves still fails
- * the cycle.
+ * fatal, on every path of the append cycle that derives from it: the
+ * material read, the ranking-signal drain and settlement's re-derivation.
+ * Each blocks that row's state as `canonical_invalid` with the derivation
+ * revision and identifier cap that refused it, and lets the rows beside it
+ * proceed; the next cycle passes it by. A derivation under another revision
+ * or cap queues it again without an operator step. A failure of the reads
+ * themselves still fails the cycle.
  */
 import { panic, Result } from "better-result";
 import {
@@ -40,18 +42,20 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  CORPUS_PROJECTION_DERIVATION_REVISION,
+  CURRENT_CORPUS_PROJECTION_DERIVATION,
+  parseCorpusProjectionQuarantineMessage,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { countBlockedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { readCaseLawMaterialIdentifiersTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import {
-  CORPUS_PROJECTION_DERIVATION_REVISION,
-  readCaseLawMaterialIdentifiersTx,
-} from "@/api/lib/legal-search/corpus-index-projection-materials";
-import {
-  parseCorpusProjectionQuarantineMessage,
   readQuarantinedCorpusProjectionStatesTx,
   requeueQuarantinedCorpusProjectionStates,
 } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
+import { settleRejectedCorpusProjectionMaterials } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
   CORPUS_PROJECTION_LEASE_MAX_MS,
@@ -228,6 +232,47 @@ const corpusGeneration = async (args: readonly string[]) => {
   return { code, out: out.join("\n"), err: err.join("\n") };
 };
 
+/** The record the decision over the cap is quarantined under, by any path. */
+const OVER_CAP_QUARANTINE = {
+  ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+  reason: "identifier_count_exceeded",
+  detail: `decision ${INVALID} has more than ${String(DECISION_IDENTIFIER_STORED_MAX_COUNT)} identifiers`,
+} as const;
+
+/** The event every path logs as it quarantines that decision. */
+const QUARANTINED_EVENT = {
+  generation: GENERATION,
+  indexId: expect.any(String),
+  entityId: INVALID,
+  reason: "identifier_count_exceeded",
+  ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+};
+
+/** A requeued state has a fresh eligible shape, and reservation takes it. */
+const expectRequeued = async (
+  entityId: SafeId<"caseLawDecision">,
+): Promise<void> => {
+  // The shape of a fresh eligible state, as the states' work check admits.
+  expect(await stateOf(entityId)).toEqual({
+    entityId,
+    workStatus: "eligible",
+    retryNotBefore: null,
+    failureAttempts: 0,
+    lastFailureKind: null,
+    lastFailureMessage: null,
+  });
+  const leases = await runInTransaction(
+    async (tx) =>
+      await reserveCorpusProjectionIntentsTx(tx, {
+        ...TARGET,
+        scope: { type: "subjects", entityIds: [entityId] },
+        limit: 8,
+        leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+      }),
+  );
+  expect(leases.map(({ entityId: leased }) => leased)).toEqual([entityId]);
+};
+
 const intentStatusesOf = async (entityIds: readonly string[]) =>
   (
     await db
@@ -281,18 +326,11 @@ describe("a row that cannot become projection input", () => {
         parseCorpusProjectionQuarantineMessage(
           quarantined.lastFailureMessage ?? panic("No failure message"),
         ),
-      ).toEqual({
-        derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION,
-        reason: "identifier_count_exceeded",
-        detail: `decision ${INVALID} has more than ${String(DECISION_IDENTIFIER_STORED_MAX_COUNT)} identifiers`,
-      });
-      expect(warn).toHaveBeenCalledWith("corpus_projection.quarantined", {
-        generation: GENERATION,
-        indexId: expect.any(String),
-        entityId: INVALID,
-        reason: "identifier_count_exceeded",
-        derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION,
-      });
+      ).toEqual(OVER_CAP_QUARANTINE);
+      expect(warn).toHaveBeenCalledWith(
+        "corpus_projection.quarantined",
+        QUARANTINED_EVENT,
+      );
 
       const second = await runCycle();
       expect(second).toMatchObject({
@@ -328,11 +366,7 @@ describe("a row that cannot become projection input", () => {
       {
         entityId: INVALID,
         indexId: expect.any(String),
-        quarantine: {
-          derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION,
-          reason: "identifier_count_exceeded",
-          detail: expect.any(String),
-        },
+        quarantine: OVER_CAP_QUARANTINE,
         message: expect.any(String),
         since: expect.any(Date),
       },
@@ -355,12 +389,13 @@ describe("a row that cannot become projection input", () => {
     const row =
       listing.out.split("\n").find((line) => line.includes(INVALID)) ??
       panic(`The listing names no ${INVALID}`);
-    expect(row.split(/\s+/u).slice(0, 5)).toEqual([
+    expect(row.split(/\s+/u).slice(0, 6)).toEqual([
       GENERATION,
       expect.any(String),
       INVALID,
       "identifier_count_exceeded",
       String(CORPUS_PROJECTION_DERIVATION_REVISION),
+      String(DECISION_IDENTIFIER_STORED_MAX_COUNT),
     ]);
     expect(await statesOf()).toEqual(before);
 
@@ -386,7 +421,7 @@ describe("a row that cannot become projection input", () => {
       await requeueQuarantinedCorpusProjectionStates({
         runInTransaction,
         ...TARGET,
-        derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION,
+        derivation: CURRENT_CORPUS_PROJECTION_DERIVATION,
       }),
     ).toBe(0);
     expect(await stateOf(INVALID)).toEqual(quarantined);
@@ -395,28 +430,137 @@ describe("a row that cannot become projection input", () => {
       await requeueQuarantinedCorpusProjectionStates({
         runInTransaction,
         ...TARGET,
-        derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION + 1,
+        derivation: {
+          ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+          derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION + 1,
+        },
       }),
     ).toBe(1);
-    // The shape of a fresh eligible state, as the states' work check admits.
-    expect(await stateOf(INVALID)).toEqual({
-      entityId: INVALID,
-      workStatus: "eligible",
-      retryNotBefore: null,
-      failureAttempts: 0,
-      lastFailureKind: null,
-      lastFailureMessage: null,
-    });
-    const leases = await runInTransaction(
-      async (tx) =>
-        await reserveCorpusProjectionIntentsTx(tx, {
-          ...TARGET,
-          scope: { type: "subjects", entityIds: [INVALID] },
-          limit: 8,
-          leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
-        }),
-    );
-    expect(leases.map(({ entityId }) => entityId)).toEqual([INVALID]);
+    await expectRequeued(INVALID);
+  });
+
+  test("is queued again once the identifier cap moves, at the same revision", async () => {
+    // Quarantined under the running cap; a release whose reader has another
+    // cap, lower or higher, judges the row again.
+    await runCycle();
+    expect(
+      parseCorpusProjectionQuarantineMessage(
+        (await stateOf(INVALID)).lastFailureMessage ?? panic("No message"),
+      )?.identifierCap,
+    ).toBe(DECISION_IDENTIFIER_STORED_MAX_COUNT);
+    expect(
+      await requeueQuarantinedCorpusProjectionStates({
+        runInTransaction,
+        ...TARGET,
+        derivation: {
+          ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+          identifierCap: 32,
+        },
+      }),
+    ).toBe(1);
+    await expectRequeued(INVALID);
+  });
+
+  test("is quarantined by the ranking-signal drain while the decisions beside it reconcile and append", async () => {
+    const warn = spyOn(logger, "warn");
+    try {
+      // The decision over the cap and a healthy one both have moved ranking
+      // signals, so the cycle's drain derives both in one source batch.
+      await db
+        .insert(caseLawRankingSignalChanges)
+        .values([{ decisionId: decisionId(1) }, { decisionId: INVALID }]);
+      const cycle = await runCycle();
+      // The drain quarantined the row, so the cycle never reserves it.
+      expect(cycle).toMatchObject({
+        status: "completed",
+        reserved: 2,
+        accepted: 2,
+        quarantined: 0,
+      });
+      expect(await intentStatusesOf(HEALTHY)).toEqual([
+        "append_committed",
+        "append_committed",
+      ]);
+      expect(await intentStatusesOf([INVALID])).toEqual([]);
+      const quarantined = await stateOf(INVALID);
+      expect(quarantined).toMatchObject({
+        workStatus: "blocked",
+        retryNotBefore: null,
+        failureAttempts: 1,
+        lastFailureKind: "canonical_invalid",
+      });
+      expect(
+        parseCorpusProjectionQuarantineMessage(
+          quarantined.lastFailureMessage ?? panic("No failure message"),
+        ),
+      ).toEqual(OVER_CAP_QUARANTINE);
+      expect(warn).toHaveBeenCalledWith(
+        "corpus_projection.quarantined",
+        QUARANTINED_EVENT,
+      );
+      // Both changes are drained: the quarantined one waits on its row or
+      // a new derivation, not on the queue.
+      expect(await db.select().from(caseLawRankingSignalChanges)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("is quarantined by settlement re-derivation while the mismatch beside it is held", async () => {
+    const warn = spyOn(logger, "warn");
+    try {
+      const leases = await runInTransaction(
+        async (tx) =>
+          await reserveCorpusProjectionIntentsTx(tx, {
+            ...TARGET,
+            scope: { type: "subjects", entityIds: [decisionId(1), INVALID] },
+            limit: 8,
+            leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+          }),
+      );
+      expect(leases.map(({ entityId }) => entityId).toSorted()).toEqual([
+        decisionId(1),
+        INVALID,
+      ]);
+      // Both read as canonical mismatches, so settlement re-derives both in
+      // one repair batch.
+      const settled = await settleRejectedCorpusProjectionMaterials({
+        runInTransaction,
+        rejected: leases.map((lease) => ({
+          lease,
+          status: "canonical_input_mismatch" as const,
+          reason:
+            "projection reservation rejected: its canonical input differs",
+        })),
+        policy: { retryDelayMs: 5000, payloadRetryLimit: 3 },
+      });
+      expect(settled).toMatchObject({
+        quarantined: 1,
+        blocked: 1,
+        retryScheduled: 1,
+        mismatchHeld: 1,
+      });
+      expect(await stateOf(decisionId(1))).toMatchObject({
+        workStatus: "retry_scheduled",
+        lastFailureKind: "canonical_input_mismatch",
+      });
+      const quarantined = await stateOf(INVALID);
+      expect(quarantined).toMatchObject({
+        workStatus: "blocked",
+        lastFailureKind: "canonical_invalid",
+      });
+      expect(
+        parseCorpusProjectionQuarantineMessage(
+          quarantined.lastFailureMessage ?? panic("No failure message"),
+        ),
+      ).toEqual(OVER_CAP_QUARANTINE);
+      expect(warn).toHaveBeenCalledWith(
+        "corpus_projection.quarantined",
+        QUARANTINED_EVENT,
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a failure of the reads themselves still fails the cycle", async () => {

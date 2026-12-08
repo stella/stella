@@ -13,14 +13,12 @@ import { canonicalizePublicCountry } from "@stll/api-contract/public-country-cap
 import {
   compareDecisionIdentifierKeys,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   type DecisionIdentifier,
   type DecisionPrimaryReferenceType,
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
 import {
-  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   corpusIndexGenerations,
@@ -60,6 +58,10 @@ import {
   type ProjectedCorpusIndexGeneration,
   readProjectedCorpusIndexGenerationsTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
+import {
+  type CorpusProjectionCanonicalInvalid,
+  groupCaseLawIdentifiersByDecision,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   type CaseLawProjectionInput,
@@ -124,6 +126,19 @@ const activeCorpusProjectionSourceLock = (
 export class CorpusIndexProjectionSubjectMissingError extends TaggedError(
   "CorpusIndexProjectionSubjectMissingError",
 )<{ message: string; subject: CorpusIndexProjectionSubject }> {}
+
+/**
+ * The subject's canonical row cannot become projection input
+ * (`CorpusProjectionCanonicalInvalid`): no desired state can be derived from
+ * it until the row, or the code that derives it, changes.
+ */
+export class CorpusIndexProjectionSubjectInvalidError extends TaggedError(
+  "CorpusIndexProjectionSubjectInvalidError",
+)<{
+  message: string;
+  subject: CorpusIndexProjectionSubject;
+  invalid: CorpusProjectionCanonicalInvalid;
+}> {}
 
 type LockedProjectionInput = {
   epoch: bigint;
@@ -495,24 +510,21 @@ const lockCaseLawProjectionInput = async (
       subject,
     });
   }
-  const identifiers = await tx
-    .select({
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(eq(caseLawDecisionIdentifiers.decisionId, subject.entityId))
-    .orderBy(
-      asc(caseLawDecisionIdentifiers.type),
-      asc(caseLawDecisionIdentifiers.value),
-    )
-    .limit(DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
-    .for("share");
-  if (identifiers.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
-    return panic(
-      `Case-law projection subject exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${subject.entityId}`,
-    );
+  const { identifiersByDecision, invalid } = groupCaseLawIdentifiersByDecision(
+    [subject.entityId],
+    await lockCaseLawProjectionRepairIdentifiers(tx, [subject.entityId]),
+  );
+  const anomaly = invalid.get(subject.entityId);
+  if (anomaly !== undefined) {
+    throw new CorpusIndexProjectionSubjectInvalidError({
+      message: `Case-law projection subject cannot become projection input: ${anomaly.reason}`,
+      subject,
+      invalid: anomaly,
+    });
   }
+  const identifiers =
+    identifiersByDecision.get(subject.entityId) ??
+    panic(`Identifiers were not loaded for ${subject.entityId}`);
   const provisionKeys = (
     await readCaseLawProvisionKeys(tx, [
       { id: row.documentId, jurisdiction: row.jurisdiction },
@@ -2057,11 +2069,27 @@ type SynchronizeCaseLawProjectionBatchOptions = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
 };
 
-/** Reconcile a bounded source batch with set-based reads and writes. */
-export const synchronizeLockedCaseLawProjectionBatchTx = async (
+/**
+ * What a source batch's derivation left to its caller: the decisions whose
+ * canonical rows cannot become projection input, whose desired states it did
+ * not write, and the generations whose states it locked for them.
+ */
+export type CaseLawProjectionBatchDerivation = {
+  generations: string[];
+  invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+};
+
+/**
+ * Reconcile a bounded source batch with set-based reads and writes. A
+ * decision whose row cannot become projection input is left out, its states
+ * locked and returned for the caller to quarantine
+ * (`synchronizeLockedCaseLawProjectionBatchTx`); the rest of the batch is
+ * written as if it were not there.
+ */
+export const deriveLockedCaseLawProjectionBatchTx = async (
   tx: Transaction,
   { lock, sourceId, decisionIds }: SynchronizeCaseLawProjectionBatchOptions,
-): Promise<void> => {
+): Promise<CaseLawProjectionBatchDerivation> => {
   if (
     lock.family !== "case_law" ||
     decisionIds.length > CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE
@@ -2069,7 +2097,7 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
     return panic("Invalid case-law projection repair batch");
   }
   if (decisionIds.length === 0) {
-    return;
+    return { generations: [], invalid: new Map() };
   }
   const source = (
     await tx
@@ -2090,19 +2118,11 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
   if (ids.length !== decisionIds.length) {
     return panic("Projection repair subject disappeared");
   }
-  const identifiers = await lockCaseLawProjectionRepairIdentifiers(tx, ids);
-  const byDecision = new Map<string, DecisionIdentifier[]>(
-    ids.map((id) => [id, []]),
-  );
-  for (const identifier of identifiers) {
-    const values =
-      byDecision.get(identifier.decisionId) ??
-      panic("Unrequested projection identifier");
-    values.push({ type: identifier.type, value: identifier.value });
-    if (values.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
-      return panic("Projection repair identifier limit exceeded");
-    }
-  }
+  const { identifiersByDecision: byDecision, invalid } =
+    groupCaseLawIdentifiersByDecision(
+      ids,
+      await lockCaseLawProjectionRepairIdentifiers(tx, ids),
+    );
   const provisionKeys = await readCaseLawProvisionKeys(
     tx,
     rows.map(({ documentId, jurisdiction }) => ({
@@ -2123,7 +2143,7 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
   });
   const values: (typeof corpusIndexProjectionStates.$inferInsert)[] = [];
   const advanced: { id: SafeId<"caseLawDecision">; epoch: bigint }[] = [];
-  for (const row of rows) {
+  for (const row of rows.filter(({ documentId }) => !invalid.has(documentId))) {
     const existing = states.filter(
       ({ entityId }) => entityId === row.documentId,
     );
@@ -2170,6 +2190,10 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
     epochs: advanced,
   });
   await writeDesiredStates(tx, values, "canonical");
+  return {
+    generations: manifests.map(({ generation }) => generation),
+    invalid,
+  };
 };
 
 /** A transaction holds at most this many canonical projection locks. */
@@ -2180,15 +2204,31 @@ export const CORPUS_PROJECTION_REPAIR_BATCH_SIZE =
  * What one subject of a batch repair came to. A subject whose write would take
  * a named copy away from readers is `at_risk`: the batch writes nothing of it,
  * and its own repair (`reconcileCorpusProjectionDesiredStateTx`) restores or
- * holds it alone.
+ * holds it alone. One whose canonical row cannot become projection input is
+ * `invalid`, and nothing of it moves.
  */
 export type CorpusProjectionBatchRepairOutcome =
   | { type: "reconciled"; outcome: ReconcileOutcome }
   | { type: "at_risk" }
-  | { type: "missing" };
+  | { type: "missing" }
+  | { type: "invalid"; invalid: CorpusProjectionCanonicalInvalid };
 
 type LockedBatchInput = LockedProjectionInput & {
   subject: CorpusIndexProjectionSubject;
+};
+
+/**
+ * A batch's locked inputs, and the subjects whose canonical rows cannot
+ * become projection input, keyed by entity id: nothing of those is derived.
+ */
+type LockedBatchInputs = {
+  locked: LockedBatchInput[];
+  invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+};
+
+const NO_LOCKED_BATCH_INPUTS: LockedBatchInputs = {
+  locked: [],
+  invalid: new Map(),
 };
 
 /**
@@ -2200,13 +2240,13 @@ type LockedBatchInput = LockedProjectionInput & {
 const lockCaseLawProjectionInputsTx = async (
   tx: Transaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
-): Promise<LockedBatchInput[]> => {
+): Promise<LockedBatchInputs> => {
   const sources = await lockCaseLawProjectionRepairSources(tx, {
     decisions: caseLawDecisions,
     decisionIds,
   });
   if (sources.length === 0) {
-    return [];
+    return NO_LOCKED_BATCH_INPUTS;
   }
   const sourceOf = new Map(
     sources.map((source) => [source.decisionId, source]),
@@ -2222,26 +2262,14 @@ const lockCaseLawProjectionInputsTx = async (
       sourceOf.get(documentId)?.sourceId === sourceId,
   );
   if (rows.length === 0) {
-    return [];
+    return NO_LOCKED_BATCH_INPUTS;
   }
   const ids = rows.map(({ documentId }) => documentId);
-  const identifiers = new Map<string, DecisionIdentifier[]>(
-    ids.map((id) => [id, []]),
-  );
-  for (const identifier of await lockCaseLawProjectionRepairIdentifiers(
-    tx,
-    ids,
-  )) {
-    const values =
-      identifiers.get(identifier.decisionId) ??
-      panic("Unrequested projection identifier");
-    values.push({ type: identifier.type, value: identifier.value });
-    if (values.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
-      return panic(
-        `Case-law projection subject exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${identifier.decisionId}`,
-      );
-    }
-  }
+  const { identifiersByDecision: identifiers, invalid } =
+    groupCaseLawIdentifiersByDecision(
+      ids,
+      await lockCaseLawProjectionRepairIdentifiers(tx, ids),
+    );
   const provisionKeys = await readCaseLawProvisionKeys(
     tx,
     rows.map(({ documentId, jurisdiction }) => ({
@@ -2254,7 +2282,8 @@ const lockCaseLawProjectionInputsTx = async (
     rows.map(({ jurisdiction }) => jurisdiction),
   );
   const rankingSignals = await readCaseLawRankingSignals(tx, ids);
-  return rows.map((row) => ({
+  const derivable = rows.filter(({ documentId }) => !invalid.has(documentId));
+  const locked = derivable.map((row) => ({
     subject: { family: "case_law" as const, entityId: row.documentId },
     epoch: row.projectionEpoch,
     input: caseLawProjectionInputFromCanonical({
@@ -2277,19 +2306,20 @@ const lockCaseLawProjectionInputsTx = async (
       ).sourceDescriptor,
     }),
   }));
+  return { locked, invalid };
 };
 
 /** The legislation half of `lockCaseLawProjectionInputsTx`. */
 const lockLegislationProjectionInputsTx = async (
   tx: Transaction,
   documentIds: readonly SafeId<"legislationDocument">[],
-): Promise<LockedBatchInput[]> => {
+): Promise<LockedBatchInputs> => {
   const sources = await lockLegislationProjectionRepairSources(tx, {
     sources: legislationSources,
     documentIds,
   });
   if (sources.length === 0) {
-    return [];
+    return NO_LOCKED_BATCH_INPUTS;
   }
   const sourceOf = new Map(
     sources.map((source) => [source.documentId, source]),
@@ -2299,7 +2329,7 @@ const lockLegislationProjectionInputsTx = async (
     documentIds: sources.map(({ documentId }) => documentId),
   });
   if (locked.length === 0) {
-    return [];
+    return NO_LOCKED_BATCH_INPUTS;
   }
   // The rows are locked above: this read sees them as they commit.
   const rows = await tx
@@ -2316,28 +2346,34 @@ const lockLegislationProjectionInputsTx = async (
     )
     .orderBy(asc(legislationDocuments.id))
     .limit(locked.length);
-  return rows.flatMap((row) => {
-    const source = sourceOf.get(row.documentId);
-    if (source?.sourceId !== row.sourceId) {
-      return [];
-    }
-    return [
-      {
-        subject: { family: "legislation" as const, entityId: row.documentId },
-        epoch: row.projectionEpoch,
-        input: legislationProjectionInputFromCanonical({
-          ...row,
-          sourceDescriptor: source.sourceDescriptor,
-        }),
-      },
-    ];
-  });
+  return {
+    locked: rows.flatMap((row) => {
+      const source = sourceOf.get(row.documentId);
+      if (source?.sourceId !== row.sourceId) {
+        return [];
+      }
+      return [
+        {
+          subject: {
+            family: "legislation" as const,
+            entityId: row.documentId,
+          },
+          epoch: row.projectionEpoch,
+          input: legislationProjectionInputFromCanonical({
+            ...row,
+            sourceDescriptor: source.sourceDescriptor,
+          }),
+        },
+      ];
+    }),
+    invalid: new Map(),
+  };
 };
 
 const lockProjectionInputsTx = async (
   tx: Transaction,
   subjects: readonly CorpusIndexProjectionSubject[],
-): Promise<LockedBatchInput[]> => {
+): Promise<LockedBatchInputs> => {
   const caseLaw = subjects.flatMap((subject) =>
     subject.family === "case_law" ? [subject.entityId] : [],
   );
@@ -2414,7 +2450,10 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
   const outcomes = new Map<string, CorpusProjectionBatchRepairOutcome>(
     distinct.map(({ entityId }) => [entityId, { type: "missing" }]),
   );
-  const locked = await lockProjectionInputsTx(tx, distinct);
+  const { locked, invalid } = await lockProjectionInputsTx(tx, distinct);
+  for (const [entityId, found] of invalid) {
+    outcomes.set(entityId, { type: "invalid", invalid: found });
+  }
   if (locked.length === 0) {
     return outcomes;
   }

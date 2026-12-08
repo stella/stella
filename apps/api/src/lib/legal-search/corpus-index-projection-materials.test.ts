@@ -10,13 +10,11 @@ import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-i
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
+import { groupCaseLawIdentifiersByDecision } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  groupCaseLawIdentifiersByDecision,
-  sortLeasesByReadiness,
-} from "@/api/lib/legal-search/corpus-index-projection-materials";
+import { sortLeasesByReadiness } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import type { CorpusProjectionIntentLease } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 

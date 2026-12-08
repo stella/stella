@@ -29,7 +29,6 @@ import * as v from "valibot";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
 import { declareFingerprintFields } from "@stll/errors";
-import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
@@ -83,6 +82,7 @@ import { withSharedTransactionTimeoutRestoration } from "@/api/db/shared-pool-ti
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
+import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -92,6 +92,7 @@ import {
 } from "@/api/lib/document-review/run-contract";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
+import { CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   corpusIndexProjectionAppendGateIsClear,
   corpusIndexProjectionAppendHold,
@@ -4850,26 +4851,59 @@ export const lockCaseLawProjectionRepairRows = async (
     .limit(decisionIds.length)
     .for("update");
 
-/** Retain identifier inputs until the matching canonical batch commits. */
+/**
+ * Retain identifier inputs until the matching canonical batch commits. Each
+ * decision's are read up to one past the stored cap, bounded per decision
+ * rather than per batch, so a decision over the cap is the only one whose
+ * read it cuts short. A row lock cannot sit beside a window function, so
+ * the ranking is a subquery and the lock takes the identifier rows it names.
+ */
 export const lockCaseLawProjectionRepairIdentifiers = async (
   tx: Transaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
-) =>
-  await tx
+) => {
+  const identifiers = caseLawDecisionIdentifiers;
+  const perDecision = CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION;
+  const ranked = tx
     .select({
-      decisionId: caseLawDecisionIdentifiers.decisionId,
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
+      decisionId: identifiers.decisionId,
+      type: identifiers.type,
+      normalizedValue: identifiers.normalizedValue,
+      rank: sql<number>`row_number() OVER (PARTITION BY ${identifiers.decisionId} ORDER BY ${identifiers.type}, ${identifiers.value}, ${identifiers.normalizedValue})`.as(
+        "identifier_rank",
+      ),
     })
-    .from(caseLawDecisionIdentifiers)
-    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]))
-    .orderBy(
-      asc(caseLawDecisionIdentifiers.decisionId),
-      asc(caseLawDecisionIdentifiers.type),
-      asc(caseLawDecisionIdentifiers.value),
+    .from(identifiers)
+    .where(inArray(identifiers.decisionId, [...decisionIds]))
+    .as("ranked_identifiers");
+  return await tx
+    .select({
+      decisionId: identifiers.decisionId,
+      type: identifiers.type,
+      value: identifiers.value,
+    })
+    .from(identifiers)
+    .innerJoin(
+      ranked,
+      and(
+        eq(ranked.decisionId, identifiers.decisionId),
+        eq(ranked.type, identifiers.type),
+        // The ranked copy of this very row: the same stored key.
+        sameStoredCaseNumberKeySql(
+          ranked.normalizedValue,
+          identifiers.normalizedValue,
+        ),
+      ),
     )
-    .limit(decisionIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
-    .for("share");
+    .where(lte(ranked.rank, perDecision))
+    .orderBy(
+      asc(identifiers.decisionId),
+      asc(identifiers.type),
+      asc(identifiers.value),
+    )
+    .limit(decisionIds.length * perDecision)
+    .for("share", { of: identifiers });
+};
 
 type CorpusProjectionRepairStatesOptions = {
   family: CorpusFamily;
