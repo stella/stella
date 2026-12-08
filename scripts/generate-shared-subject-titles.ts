@@ -34,6 +34,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { sha256Hex } from "@stll/sha256/node";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   SUBJECT_TITLE_JURISDICTIONS,
@@ -175,7 +176,10 @@ export const projectExport = (
   const rows = new Map<string, TitleRow>();
   for (const [eli, rawTitle] of exported.rows) {
     const work = WORK_IN_ELI.exec(eli);
-    const title = rawTitle.replaceAll(/\s+/gu, " ").trim();
+    // NFC first: a decomposed `Zákon` would slip past the lead and drop the row.
+    const title = normalizeUnicode(rawTitle, "NFC")
+      .replaceAll(/\s+/gu, " ")
+      .trim();
     if (work === null || !/^o\s/iu.test(titleAfterLead(jurisdiction, title))) {
       continue;
     }

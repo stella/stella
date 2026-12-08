@@ -157,4 +157,15 @@ describe("an export's projection", () => {
       ].join("\n"),
     );
   });
+
+  test("keeps a decomposed title, composed", () => {
+    expect(
+      projectExport("CZE", {
+        country: "CZE",
+        rows: [
+          ["https://www.e-sbirka.cz/eli/cz/sb/1994/266", "Zákon o dráhách"],
+        ],
+      }),
+    ).toBe(["work\ttitle", "1994/266\tZákon o dráhách", ""].join("\n"));
+  });
 });

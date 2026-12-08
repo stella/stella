@@ -113,6 +113,8 @@ const CRIMINAL_CODE_SUCCESSION = {
 
 const OFFENCES_ACT_SUCCESSION = {
   older: sb(200, 1990),
+  // § 98: in force from 1 July 1990.
+  olderFrom: "1990-07-01",
   newer: sb(250, 2016),
   on: "2017-07-01",
 };
