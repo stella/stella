@@ -2,17 +2,17 @@ import { panic } from "better-result";
 import { View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
+import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import {
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import type {
   ChatActiveRunState,
   ChatThreadPinState,
   ChatThreadReadState,
-} from "@stll/api-contract/chat";
-import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
-import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+} from "@stll/api-contract/chat-thread-state";
 import { Button } from "@stll/ui/button";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { RunStateMark } from "@stll/ui/run-state-mark";

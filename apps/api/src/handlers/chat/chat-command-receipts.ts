@@ -2,12 +2,12 @@ import { Result, TaggedError } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   type ChatCommandType,
 } from "@stll/api-contract/chat-command";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import {
   abortTransaction,
@@ -173,7 +173,7 @@ export const chatCommandReplayResponse = (
   headers: ResponseHeaders,
 ): HandlerError<409> => {
   if (replayed.turnId !== null) {
-    headers[CHAT_TURN_ID_HEADER] = replayed.turnId;
+    headers[CHAT_RESPONSE_HEADER.turnId] = replayed.turnId;
   }
   return new HandlerError({
     status: 409,

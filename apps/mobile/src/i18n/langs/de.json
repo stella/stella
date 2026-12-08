@@ -512,6 +512,9 @@
       "validate_skill_package": "Skill prüfen",
       "web_search": "Web wird durchsucht"
     },
+    "toolCall": {
+      "notStarted": "Dieser Schritt wurde nicht ausgeführt."
+    },
     "toolResearch": {
       "caseLaw": "Rechtsprechung durchsuchen",
       "legislation": "Rechtsvorschriften lesen",

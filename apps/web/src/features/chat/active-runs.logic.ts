@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import type { ChatActiveRun } from "@stll/api-contract/chat";
+import type { ChatActiveRun } from "@stll/api-contract/chat-thread-state";
 
 /** Where one of the reader's chats stands while it is still open. */
 export type ActiveChatRunState = ChatActiveRun["state"];

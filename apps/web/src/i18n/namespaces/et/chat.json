@@ -1089,6 +1089,7 @@
         "runBudgetReached": "Ei salvestatud: see käivitus oli juba salvestanud nii palju, kui üks käivitus tohib"
       },
       "lookupCount": "{count, plural, one {# päring} other {# päringut}}",
+      "notStarted": "Seda sammu ei käivitatud.",
       "output": "Väljund",
       "patternInPath": "{pattern} asukohas {path}",
       "proposedPlan": "Plaani ettepanek",

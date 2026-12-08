@@ -1089,6 +1089,7 @@
         "runBudgetReached": "Neuloženo: tento běh už uložil tolik, kolik jeden běh smí"
       },
       "lookupCount": "{count, plural, one {# dotaz} few {# dotazy} many {# dotazu} other {# dotazů}}",
+      "notStarted": "Tento krok neproběhl.",
       "output": "Výstup",
       "patternInPath": "{pattern} v {path}",
       "proposedPlan": "Návrh plánu",

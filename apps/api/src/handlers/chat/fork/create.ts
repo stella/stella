@@ -35,7 +35,10 @@ import {
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
-import { settleOpenToolCallsForOutcome } from "@/api/handlers/chat/chat-turn-settlement";
+import {
+  NO_UNSTARTED_APPROVALS,
+  settleOpenToolCallsForOutcome,
+} from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatMessagePrefixRow } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePrefixOnTx } from "@/api/handlers/chat/history-window";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
@@ -301,6 +304,7 @@ const settleForkedPendingInteractions = (
     parts: settleOpenToolCallsForOutcome({
       outcome: "cancelled",
       parts: message.parts,
+      unstarted: NO_UNSTARTED_APPROVALS,
     }),
   });
   // A pre-outcome message carries no `turnOutcome` and can still hold an

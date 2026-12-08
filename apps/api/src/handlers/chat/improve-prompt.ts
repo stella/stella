@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
-import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat";
+import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat-prompt-improvement";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { buildPromptImprovementModelInput } from "@/api/handlers/chat/improve-prompt-instructions";

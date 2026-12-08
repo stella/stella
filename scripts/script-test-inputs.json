@@ -23,6 +23,7 @@
     "scripts/bundle-worker-only-groups.test.ts": ["**"],
     "scripts/bundled-consumers.test.ts": ["**"],
     "scripts/canonical-base.test.sh": ["**"],
+    "scripts/capability-catalog-freshness.test.ts": ["**"],
     "scripts/capability-catalog-readers.test.ts": ["**"],
     "scripts/capability-shard-merge.test.ts": ["**"],
     "scripts/capability-shard-pack.test.ts": ["**"],
@@ -575,7 +576,8 @@
     "scripts/workflow-runner-labels.test.ts": ["**"],
     "scripts/workflow-skipped-needs.test.ts": ["**"],
     "scripts/workflow-step-references.test.ts": ["**"],
-    "scripts/workflow-steps.test.ts": ["**"]
+    "scripts/workflow-steps.test.ts": ["**"],
+    "scripts/write-cli-version-tag.test.ts": [".github/workflows/release.yml"]
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",

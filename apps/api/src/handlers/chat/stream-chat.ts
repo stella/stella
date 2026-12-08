@@ -1105,6 +1105,10 @@ export const streamChat = async ({
     if (!run.startContinuationProduction()) {
       return;
     }
+    const committed = run.committedAnswersChunk();
+    if (committed !== null) {
+      yield committed;
+    }
     const checked = checksDrafts
       ? await settleDraftVerification({
           messages: providerMessageList,

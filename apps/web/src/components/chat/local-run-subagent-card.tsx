@@ -28,7 +28,10 @@ import {
   SubagentsCardShell,
 } from "@/components/chat/spawn-subagents-card";
 import { SPAWN_SUBAGENTS_CALL_STATUS } from "@/components/chat/spawn-subagents-card.logic";
-import { toolFailureLabelKey } from "@/components/chat/tool-call-card";
+import {
+  TOOL_FAILURE_TREATMENT,
+  toolFailureLabelKey,
+} from "@/components/chat/tool-call-card";
 
 type StandingPart = {
   name: string;
@@ -49,16 +52,20 @@ const localRunStepStanding = ({
     return "running";
   }
   const failure = toolFailureLabelKey({ name, output, state });
-  switch (failure) {
-    case "chat.toolCall.failed":
+  if (failure === undefined) {
+    return "done";
+  }
+  // Drawn as every card draws it (`TOOL_FAILURE_TREATMENT`): a step its turn
+  // cut off or never started stopped; only the tool failing failed.
+  const treatment = TOOL_FAILURE_TREATMENT[failure];
+  switch (treatment) {
+    case "failed":
       return "failed";
-    case "chat.toolCall.interrupted":
+    case "stopped":
       return "interrupted";
-    case undefined:
-      return "done";
     default:
-      failure satisfies never;
-      return panic("Unhandled tool failure label");
+      treatment satisfies never;
+      return panic("Unhandled tool failure treatment");
   }
 };
 

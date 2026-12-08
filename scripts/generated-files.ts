@@ -59,6 +59,17 @@ export type Generator = {
 /** Inputs shared by every Bun-backed generator family. */
 export const SHARED_GENERATOR_INPUTS = ["bun.lock", "package.json"] as const;
 
+/**
+ * Every file of one package (`*` for all of them) except its changelogs.
+ * Release notes feed no module, so a release or changelog edit regenerates
+ * nothing; other Markdown does (skills and template READMEs load as text),
+ * so it stays an input.
+ */
+export const packageInputs = (name: string) =>
+  `packages/${name}/**/!(CHANGELOG.md)`;
+
+const PACKAGE_INPUTS = packageInputs("*");
+
 export const effectiveGeneratorInputs = (generator: Generator) => [
   ...SHARED_GENERATOR_INPUTS,
   ...generator.inputs,
@@ -66,6 +77,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -872,6 +884,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -998,6 +1011,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -1846,7 +1860,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "capability-catalog",
     outputKind: "derived",
-    outputs: ["packages/cli/capabilities/**"],
+    outputs: [
+      "packages/cli/capabilities/**",
+      ...CI_GENERATED_OUTPUTS.capabilityCatalog,
+    ],
     inputs: [
       "apps/api/src/**",
       "apps/api/src/handlers/**",
@@ -1855,8 +1872,9 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/export-capability-catalog.ts",
       "apps/api/scripts/lib/**",
       "packages/cli/src/**",
-      "packages/**",
+      PACKAGE_INPUTS,
       "bunfig.toml",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
     write: ["bun", "--cwd=packages/cli", "run", "generate:capabilities"],
@@ -1877,7 +1895,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/export-capability-catalog.ts",
       "apps/api/scripts/lib/**",
       "packages/cli/src/**",
-      "packages/**",
+      PACKAGE_INPUTS,
       "bunfig.toml",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
@@ -1987,6 +2005,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/codegen.ts",
       "packages/cli/package.json",
       "packages/cli/capabilities/**",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [
       "apps/api/src/lib/write-contract/write-contract.ts",
@@ -2073,8 +2092,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/lib/mcp-app-inputs.ts",
       "apps/api/src/mcp/**",
       "apps/api/src/handlers/**/*-schema.ts",
-      "packages/agent-input/**",
-      "packages/legal-atlas/**",
+      packageInputs("agent-input"),
+      packageInputs("legal-atlas"),
       "scripts/generated-artifacts.ts",
       "bunfig.toml",
       "apps/api/src/mcp/app-browser-contracts.ts",
@@ -2091,8 +2110,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/lib/search/pagination-outcome-projection.ts",
       "apps/api/src/lib/json-schema/**",
       "packages/mcp-apps/src/manifest.ts",
-      "packages/api-contract/**",
-      "packages/legal-ast/**",
+      packageInputs("api-contract"),
+      packageInputs("legal-ast"),
       "bun.lock",
     ],
     checkInputs: [
@@ -2201,15 +2220,15 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/src/i18n/namespaces/**/*.json",
       "apps/web/src/i18n/namespaces.json",
       "packages/scripts/src/i18n-namespaces.ts",
-      "packages/decision-reader/**",
-      "packages/agent-input/**",
-      "packages/legal-atlas/**",
-      "packages/legal-ast/**",
+      packageInputs("decision-reader"),
+      packageInputs("agent-input"),
+      packageInputs("legal-atlas"),
+      packageInputs("legal-ast"),
       "apps/web/public/fonts/**",
-      "packages/ui/**",
-      "packages/locales/**",
-      "packages/api-contract/**",
-      "packages/fetch/**",
+      packageInputs("ui"),
+      packageInputs("locales"),
+      packageInputs("api-contract"),
+      packageInputs("fetch"),
       "bun.lock",
     ],
     checkInputs: [
@@ -2322,8 +2341,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/handlers/visual-sandbox/**",
       "apps/api/scripts/build-visual-sandbox.ts",
       "apps/api/scripts/visual-sandbox-build-options.ts",
-      "packages/api-contract/**",
-      "packages/errors/**",
+      packageInputs("api-contract"),
+      packageInputs("errors"),
       "bun.lock",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["visual-sandbox-bundle"]],
@@ -2342,8 +2361,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/mcp/**",
       "apps/api/src/handlers/**",
       "apps/api/scripts/mcp-surface-baseline.ts",
-      "packages/api-contract/**",
-      "packages/**",
+      PACKAGE_INPUTS,
     ],
     write: ["bun", "--cwd=apps/api", "run", "mcp:surface-baseline", "--write"],
     check: ["bun", "--cwd=apps/api", "run", "mcp:surface-baseline", "--check"],
@@ -2364,7 +2382,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/generated-artifacts.ts",
       "bunfig.toml",
       "apps/**",
-      "packages/**",
+      PACKAGE_INPUTS,
     ],
     checkInputs: [
       ".prettierrc.yml",
@@ -3282,7 +3300,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/lib/case-law-fixture-reparse.ts",
       "apps/api/scripts/lib/case-law-fixture-analyses.ts",
       "apps/api/src/**",
-      "packages/**",
+      PACKAGE_INPUTS,
     ],
     write: ["bun", "apps/api/scripts/reparse-case-law-fixtures.ts", "--write"],
     check: ["bun", "apps/api/scripts/reparse-case-law-fixtures.ts", "--check"],
@@ -3382,12 +3400,31 @@ export const matchesGeneratedGlob = (glob: string, file: string): boolean => {
   return compiled.match(file);
 };
 
-const globWitness = (glob: string) =>
-  glob.replaceAll("**", "example/generated.ts").replaceAll("*", "example");
+/**
+ * A path the glob matches, for comparing globs. An excluding segment such as
+ * `!(CHANGELOG.md)` drops out: the rest of the glob then names a file it keeps.
+ */
+export const globWitness = (glob: string) =>
+  glob
+    .replaceAll(/\/!\([^)]*\)/gu, "")
+    .replaceAll("**", "example/generated.ts")
+    .replaceAll("*", "example");
 
-const outputFeedsInput = (output: string, input: string) =>
-  matchesGeneratedGlob(input, globWitness(output)) ||
-  matchesGeneratedGlob(output, globWitness(input));
+// The selection closure asks this for every generator pair on every pass.
+const feedsByGlobPair = new Map<string, boolean>();
+
+const outputFeedsInput = (output: string, input: string) => {
+  const key = `${output}\n${input}`;
+  const known = feedsByGlobPair.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const feeds =
+    matchesGeneratedGlob(input, globWitness(output)) ||
+    matchesGeneratedGlob(output, globWitness(input));
+  feedsByGlobPair.set(key, feeds);
+  return feeds;
+};
 
 export const generatorsForFiles = (files: readonly string[]) => {
   const selected = new Set<string>(

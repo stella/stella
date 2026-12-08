@@ -25,7 +25,7 @@ import { TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { MODEL_OVERRIDE_GROUPS } from "@stll/ai-catalog";
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
 

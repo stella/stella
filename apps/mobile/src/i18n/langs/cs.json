@@ -512,6 +512,9 @@
       "validate_skill_package": "Zkontrolovat dovednost",
       "web_search": "Vyhledávání na webu"
     },
+    "toolCall": {
+      "notStarted": "Tento krok neproběhl."
+    },
     "toolResearch": {
       "caseLaw": "Vyhledávání v judikatuře",
       "legislation": "Čtu předpisy",

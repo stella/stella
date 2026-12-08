@@ -512,6 +512,9 @@
       "validate_skill_package": "Vérifier la compétence",
       "web_search": "Recherche web"
     },
+    "toolCall": {
+      "notStarted": "Cette étape n’a pas été exécutée."
+    },
     "toolResearch": {
       "caseLaw": "Recherche dans la jurisprudence",
       "legislation": "Lecture de la législation",

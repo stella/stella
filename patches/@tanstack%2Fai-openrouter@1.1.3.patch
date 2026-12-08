@@ -20,7 +20,6 @@
 # Unknown stop values reach Stella's shared terminal policy via providerStopReason;
 # retain visible answers while unknown tool-call stops fail closed in that owner.
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
-index dadc96e..698f7fe 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
 @@ -774,32 +774,26 @@ var OpenRouterTextAdapter = class extends BaseTextAdapter {
@@ -52,8 +51,8 @@ index dadc96e..698f7fe 100644
  					};
  					return;
  				}
--				const finishReason = emittedAnyToolCallEnd ? "tool_calls" : pendingFinishReason === "tool_calls" ? "stop" : pendingFinishReason === "length" ? "length" : pendingFinishReason === "content_filter" || pendingFinishReason === "error" ? "content_filter" : "stop";
-+				const finishReason = emittedAnyToolCallEnd ? "tool_calls" : pendingFinishReason === "tool_calls" ? "stop" : pendingFinishReason === "length" ? "length" : pendingFinishReason === "content_filter" ? "content_filter" : "stop";
+-				const finishReason = pendingFinishReason === "length" ? "length" : emittedAnyToolCallEnd ? "tool_calls" : pendingFinishReason === "tool_calls" ? "stop" : pendingFinishReason === "content_filter" || pendingFinishReason === "error" ? "content_filter" : "stop";
++				const finishReason = pendingFinishReason === "length" ? "length" : emittedAnyToolCallEnd ? "tool_calls" : pendingFinishReason === "tool_calls" ? "stop" : pendingFinishReason === "content_filter" ? "content_filter" : "stop";
  				const finalUsage = runUsage();
  				yield {
  					type: EventType.RUN_FINISHED,
@@ -64,7 +63,6 @@ index dadc96e..698f7fe 100644
  						...lastModel && { model: lastModel }
  					} },
 diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
-index 17255f4..e6a3ba3 100644
 --- a/dist/esm/model-meta.d.ts
 +++ b/dist/esm/model-meta.d.ts
 @@ -3679,6 +3679,15 @@ declare const GOOGLE_GEMINI_3_8_FLASH_BATCH: {
@@ -199,7 +197,6 @@ index 17255f4..e6a3ba3 100644
          readonly levels: {
              readonly low: "low";
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
-index 719c13e..ed2fb48 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
 @@ -15085,6 +15085,26 @@ var Z_AI_GLM_5V_TURBO = {

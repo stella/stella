@@ -32,9 +32,9 @@ import {
   lockActiveCorpusProjectionManifestForMutation,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
-import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { corpusProjectionSeedDescriptor } from "@/api/lib/legal-search/corpus-index-projection-row";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import { CORPUS_ROW_PROJECTABLE } from "@/api/lib/legal-search/corpus-projectability";
 import type { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import {
@@ -519,8 +519,11 @@ const runCorpusBootstrapPage = async <
   // projects them until a writer can derive them.
   await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
     family,
-    generations: [generation],
-    invalid,
+    refusals: Array.from(invalid, ([entityId, refused]) => ({
+      generation,
+      entityId,
+      invalid: refused,
+    })),
   });
   return {
     status: "advanced",

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
-import type { ChatThreadOrigin } from "@stll/api-contract/chat";
+import type { ChatThreadOrigin } from "@stll/api-contract/chat-thread-state";
 
 import cs from "@/i18n/langs/cs.json";
 import en from "@/i18n/langs/en.json";
