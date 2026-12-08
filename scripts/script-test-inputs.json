@@ -315,6 +315,7 @@
     "scripts/hosted-buildx-cleanup.test.ts": ["**"],
     "scripts/install-free-ci.test.ts": ["**"],
     "scripts/install-packed-cli.test.ts": ["**"],
+    "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
