@@ -29,14 +29,14 @@ import { compareVersions, compatRelease } from "./compat-release";
 const isWebBrowser = (browser: string): browser is WebBrowser =>
   WEB_BROWSERS.some((known) => known === browser);
 
-export const BROWSER_FLOOR_PATH = fileURLToPath(
+const BROWSER_FLOOR_PATH = fileURLToPath(
   new URL("../src/lib/browser-support/browser-floor.gen.json", import.meta.url),
 );
 
 const VERSION = /^\d+(?:\.\d+)*$/u;
 
 /** Today's Baseline widely available minimums, from baseline-browser-mapping. */
-export const baselineMinimums = (): WebBrowserMinimum[] => {
+const baselineMinimums = (): WebBrowserMinimum[] => {
   const versions = new Map<WebBrowser, string>();
   for (const { browser, version } of getCompatibleVersions()) {
     if (isWebBrowser(browser)) {

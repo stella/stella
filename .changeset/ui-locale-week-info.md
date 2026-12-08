@@ -1,5 +1,5 @@
 ---
-"@stll/ui": patch
+"@stll/ui": minor
 ---
 
-`getLocaleWeekInfo` returns its own `LocaleWeekInfo` type and reads the locale API only when it exists.
+`getLocaleWeekInfo` returns its own `LocaleWeekInfo` type (`firstDay` and `weekend`) instead of `Intl.WeekInfo`, and reads the locale API only when it exists.

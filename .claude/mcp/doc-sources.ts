@@ -791,6 +791,22 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
       }) satisfies NoLlmsTxtExclusion,
   ),
   {
+    checkedAt: "2026-12-08T00:00:00.000Z",
+    dependency: "@mdn/browser-compat-data",
+    explanation:
+      "https://raw.githubusercontent.com/mdn/browser-compat-data/HEAD/llms.txt and https://developer.mozilla.org/llms.txt return 404. The package ships data only (browser support per feature, read at build time by the supported browser check); use the schema at https://github.com/mdn/browser-compat-data/blob/main/schemas/compat-data-schema.md directly.",
+    expiresAt: "2027-01-07T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-08T00:00:00.000Z",
+    dependency: "baseline-browser-mapping",
+    explanation:
+      "https://raw.githubusercontent.com/web-platform-dx/baseline-browser-mapping/HEAD/llms.txt and https://web-platform-dx.github.io/baseline-browser-mapping/llms.txt return 404. The package ships data only (Baseline browser versions, read at build time to derive the browser floor); use the README at https://github.com/web-platform-dx/baseline-browser-mapping directly.",
+    expiresAt: "2027-01-07T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-11-20T00:00:00.000Z",
     dependency: "world-atlas",
     explanation:
