@@ -14,22 +14,6 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import {
-  type CitationResolutionCursor,
-  classifyCitationsBeforeWrite,
-  reopenCitations,
-  reopenCitationsForDecisionKey,
-  reopenCitationsForKeys,
-  reopenCitationsFrom,
-  resolveCitationBatch,
-  resolveCitationsForDecision,
-  tryResolveCitationBatch,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionStatus } from "@/api/handlers/case-law/citation-resolution-status";
-import {
   citationKeyOf,
   decisionIdentifiersFromStoredMetadata,
   extractCitations,
@@ -39,6 +23,22 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  type CitationResolutionCursor,
+  classifyCitationsBeforeWrite,
+  reopenCitations,
+  reopenCitationsForDecisionKey,
+  reopenCitationsForKeys,
+  reopenCitationsFrom,
+  resolveCitationBatch,
+  resolveCitationsForDecision,
+  tryResolveCitationBatch,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,

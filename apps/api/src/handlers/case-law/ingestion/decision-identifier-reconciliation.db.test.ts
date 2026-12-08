@@ -12,8 +12,6 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { resolveCitationBatch } from "@/api/handlers/case-law/citation-resolution";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { normalizeDecisionIdentifierValue } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
@@ -22,6 +20,8 @@ import {
   reconcileDecisionIdentifiersStep,
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
+import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

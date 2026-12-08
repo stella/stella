@@ -16,15 +16,15 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
-import { courtNameKeySql } from "@/api/handlers/case-law/citation-court-hint";
-import {
-  decisionTypeKeySql,
-  holderAnswersSheetSql,
-} from "@/api/handlers/case-law/citation-resolution";
 import type {
   ReferenceHolder,
   ResolvableReference,
 } from "@/api/handlers/case-law/citations/reference-resolution";
+import { courtNameKeySql } from "@/api/lib/case-law/citation-court-hint";
+import {
+  decisionTypeKeySql,
+  holderAnswersSheetSql,
+} from "@/api/lib/case-law/citation-resolution";
 import { identifierTypeReadSql } from "@/api/lib/case-law/identifier-retypes";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";

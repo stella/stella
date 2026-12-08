@@ -8,10 +8,6 @@ import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import type { ProceduralKeys } from "@/api/handlers/case-law/citation-kind";
-import {
-  classifyCitationsBeforeWrite,
-  resolveCitationsForDecision,
-} from "@/api/handlers/case-law/citation-resolution";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import type { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
@@ -32,6 +28,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { parseCitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  classifyCitationsBeforeWrite,
+  resolveCitationsForDecision,
+} from "@/api/lib/case-law/citation-resolution";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { persistedColumnNumber } from "@/api/lib/db/column-storage";
 import { executedRows } from "@/api/lib/db/executed-rows";

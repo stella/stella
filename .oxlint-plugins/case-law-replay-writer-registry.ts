@@ -8,32 +8,32 @@ export type ReplayWriterOwner = {
 
 export const REPLAY_WRITER_REGISTRY = [
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     line: 1402,
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     line: 1767,
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     line: 2219,
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     line: 2271,
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     line: 2306,
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     line: 2356,
     kind: "pending",
   },

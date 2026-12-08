@@ -440,17 +440,7 @@
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
   {
-    "id": "no-unreasoned-timeout::apps/api/src/handlers/case-law/citation-authority.test.ts::<module>::beforeAll timeout",
-    "count": 1,
-    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
-  },
-  {
     "id": "no-unreasoned-timeout::apps/api/src/handlers/case-law/citation-resolution-adjudication.db.test.ts::<module>::beforeAll timeout",
-    "count": 1,
-    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
-  },
-  {
-    "id": "no-unreasoned-timeout::apps/api/src/handlers/case-law/citation-resolution.db.test.ts::<module>::beforeAll timeout",
     "count": 1,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
@@ -1661,6 +1651,16 @@
   },
   {
     "id": "no-unreasoned-timeout::apps/api/src/lib/case-law/case-law-config-sources.db.test.ts::<module>::beforeAll timeout",
+    "count": 1,
+    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
+  },
+  {
+    "id": "no-unreasoned-timeout::apps/api/src/lib/case-law/citation-authority.test.ts::<module>::beforeAll timeout",
+    "count": 1,
+    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
+  },
+  {
+    "id": "no-unreasoned-timeout::apps/api/src/lib/case-law/citation-resolution.db.test.ts::<module>::beforeAll timeout",
     "count": 1,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },

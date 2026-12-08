@@ -18,15 +18,6 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
-import {
-  classifyCitationsBeforeWrite,
-  resolveCitationsForDecision,
-  settleReopenedCitations,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
 import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import { czUohsDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import {
@@ -36,6 +27,15 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  classifyCitationsBeforeWrite,
+  resolveCitationsForDecision,
+  settleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import { reopenCitationsResolvedTo } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   IDENTIFIER_RETYPES,

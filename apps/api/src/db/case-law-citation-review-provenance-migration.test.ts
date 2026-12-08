@@ -5,7 +5,7 @@ import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
   CITATION_REVIEW_ORIGINS,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 
 const MIGRATIONS = [
   "../../drizzle/20260924140000_case_law_citation_reviews/migration.sql",

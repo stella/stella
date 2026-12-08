@@ -17,7 +17,6 @@ import {
   caseLawSourceArrivals,
   caseLawSources,
 } from "@/api/db/schema";
-import { recomputeCitationAuthorityBatch } from "@/api/handlers/case-law/citation-authority";
 import { listIncomingDecisionCitations } from "@/api/handlers/case-law/decisions/citations";
 import { readCaseLawArrivalsQuery } from "@/api/handlers/case-law/decisions/coverage-arrivals";
 import { readLatestDecisionsByCourt } from "@/api/handlers/case-law/decisions/latest";
@@ -34,6 +33,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
 import {
   CASE_LAW_SURFACE_COUNTRIES,

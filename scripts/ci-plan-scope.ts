@@ -1632,7 +1632,7 @@ export const OUTPUT_RULES = {
           "packages/api-contract/src/mcp.ts",
           "packages/api-contract/src/api-oauth-resource.ts",
           "apps/api/src/lib/decision-date-bounds-sql.ts",
-          "apps/api/src/handlers/case-law/citation-resolution.ts",
+          "apps/api/src/lib/case-law/citation-resolution.ts",
           "apps/api/src/scripts/*",
           "scripts/rehearse-migration-upgrade.sh",
           "scripts/resolve-promoted-release.ts",

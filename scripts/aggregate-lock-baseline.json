@@ -595,12 +595,6 @@
     "reason": "transaction-boundary in apps/api/src/db/scoped.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/handlers/case-law/citation-authority.ts",
-    "fingerprint": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
-    "count": 1,
-    "reason": "pg_try_advisory_xact_lock( in apps/api/src/handlers/case-law/citation-authority.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
     "fingerprint": "06c37b46640fba54e095bbff4e60a8194da3ffb0181f4305ac471d2cd8a76f98",
     "count": 1,
@@ -1910,6 +1904,12 @@
     "fingerprint": "faf7f8b1d56c5748a563e4838ceb38e3f1a7b6678bc5b25bcb9b7e5cd58b0f8c",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/buffer-intent-reconciliation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/case-law/citation-authority.ts",
+    "fingerprint": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
+    "count": 1,
+    "reason": "Citation authority moved from handlers to lib/case-law unchanged; same advisory lock, same acquisition, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/case-law/citation-graph-transaction.ts",
