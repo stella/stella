@@ -143,16 +143,23 @@ const OBJECT_KEYWORDS = new Set([
 // Words between an object keyword and the object (ON TABLE t, OWNED BY t).
 const OBJECT_PREFIXES = new Set([
   "by",
+  "collation",
   "column",
   "concurrently",
+  "constraint",
+  "domain",
   "exists",
   "if",
   "index",
   "materialized",
   "not",
   "only",
+  "policy",
+  "publication",
+  "role",
   "schema",
   "sequence",
+  "statistics",
   "table",
   "type",
   "view",
@@ -199,10 +206,10 @@ const NOT_NAMES = new Set([
   "where",
 ]);
 
-// Calls that read no relation and keep no state of their own. nextval and
-// setval change a sequence, which their literal argument names. A call to any
-// other function may read or write anything, so it makes the statement
-// opaque.
+// Calls that read no relation and keep no state of their own, when
+// unqualified or qualified by pg_catalog. A call to any other function,
+// sequence functions included, may read or write anything, so it makes the
+// statement opaque.
 const BUILTIN_FUNCTIONS = new Set([
   "abs",
   "array_agg",
@@ -214,7 +221,6 @@ const BUILTIN_FUNCTIONS = new Set([
   "coalesce",
   "concat",
   "count",
-  "currval",
   "date_trunc",
   "decode",
   "encode",
@@ -233,7 +239,6 @@ const BUILTIN_FUNCTIONS = new Set([
   "max",
   "md5",
   "min",
-  "nextval",
   "now",
   "nullif",
   "position",
@@ -241,7 +246,6 @@ const BUILTIN_FUNCTIONS = new Set([
   "replace",
   "right",
   "round",
-  "setval",
   "split_part",
   "string_agg",
   "substring",
@@ -359,14 +363,20 @@ const ROW_WRITES = new Map([
   ["update", "update"],
 ]);
 
-const IDENTIFIER_LIKE = /^[a-z_][a-z0-9_$]*$/u;
+const BREAKPOINT = "--> statement-breakpoint";
+const BREAKPOINT_TERMINATOR = ";".padEnd(BREAKPOINT.length);
 
-const literalNames = (value: string) =>
-  value
-    .toLowerCase()
-    .replaceAll('"', "")
-    .split(".")
-    .filter((part) => IDENTIFIER_LIKE.test(part));
+/**
+ * The names a literal may hold: the whole value and each dotted segment,
+ * quotes dropped, so 'public."my table"' names `my table` and `a.b` names
+ * `a.b`, `a` and `b`.
+ */
+const literalNames = (value: string) => {
+  const whole = value.toLowerCase().replaceAll('"', "").trim();
+  return [
+    ...new Set([whole, ...whole.split(".").map((part) => part.trim())]),
+  ].filter((name) => name !== "" && !SHARED_SCHEMAS.has(name));
+};
 
 /**
  * A name plus each prefix ending at an underscore: an implicit name such as
@@ -526,16 +536,73 @@ const isOpaqueCall = (
 ) => {
   const token = tokens[index];
   const next = tokens[index + 1];
-  return (
-    token !== undefined &&
-    token.kind !== "punctuation" &&
-    next?.value === "(" &&
+  if (
+    token === undefined ||
+    token.kind === "punctuation" ||
+    next?.value !== "(" ||
     // Operators are no tokens: x = (SELECT ...) calls nothing.
-    text.slice(token.index + token.value.length, next.index).trim() === "" &&
-    !(token.kind === "word" && NON_CALL_WORDS.has(token.value)) &&
-    !BUILTIN_FUNCTIONS.has(token.value) &&
-    !NAME_BEFORE_PAREN.has(tokens[nameStart(tokens, index) - 1]?.value ?? "")
-  );
+    text.slice(token.index + token.value.length, next.index).trim() !== "" ||
+    (token.kind === "word" && NON_CALL_WORDS.has(token.value))
+  ) {
+    return false;
+  }
+  const start = nameStart(tokens, index);
+  const qualifier = start < index ? tokens[start]?.value : undefined;
+  // A builtin name in another schema (app.now()) is that schema's function.
+  if (
+    BUILTIN_FUNCTIONS.has(token.value) &&
+    (qualifier === undefined || qualifier === "pg_catalog")
+  ) {
+    return false;
+  }
+  // ON names a table only in CREATE INDEX ... ON t (...); after JOIN or in a
+  // policy it starts an expression.
+  const before = tokens[start - 1]?.value ?? "";
+  const createsIndex =
+    tokens[0]?.value === "create" &&
+    tokens.slice(1, 3).some(({ value }) => value === "index");
+  return !(NAME_BEFORE_PAREN.has(before) && (before !== "on" || createsIndex));
+};
+
+/**
+ * The objects listed after `start` as schema-qualified names, `public`
+ * filled in, so a table created in one schema never stands for a same-named
+ * table in another.
+ */
+const qualifiedObjects = (tokens: readonly Token[], start: number) => {
+  let cursor = start;
+  while (
+    tokens[cursor]?.kind === "word" &&
+    OBJECT_PREFIXES.has(tokens[cursor]?.value ?? "")
+  ) {
+    cursor++;
+  }
+  const objects: string[] = [];
+  for (;;) {
+    const parts: string[] = [];
+    for (
+      let part = tokens[cursor];
+      part !== undefined && part.kind !== "punctuation";
+      part = tokens[cursor]
+    ) {
+      // Words arrive lowercased; a quoted name keeps its case, as PostgreSQL
+      // does, so "User" never stands for user.
+      parts.push(part.value);
+      cursor++;
+      if (tokens[cursor]?.value !== ".") {
+        break;
+      }
+      cursor++;
+    }
+    if (parts.length === 0) {
+      return objects;
+    }
+    objects.push((parts.length === 1 ? ["public", ...parts] : parts).join("."));
+    if (tokens[cursor]?.value !== ",") {
+      return objects;
+    }
+    cursor++;
+  }
 };
 
 /** The first target of the row write whose verb is at `index`, or -1. */
@@ -559,7 +626,10 @@ const rowWriteRefusal = (
   created: ReadonlySet<string>,
 ): string | null => {
   const at = rowWriteTarget(tokens, index);
-  const targets = at > 0 ? readObjects(tokens, at, writes) : [];
+  if (at > 0) {
+    readObjects(tokens, at, writes);
+  }
+  const targets = at > 0 ? qualifiedObjects(tokens, at) : [];
   const foreign = targets.filter((target) => !created.has(target));
   return targets.length > 0 && foreign.length === 0
     ? null
@@ -664,13 +734,20 @@ const readKeywordObject = (
   ) {
     return;
   }
-  const read = readObjects(
+  readObjects(
     tokens,
     index + 1,
     writesObjectAfter(verb, token.value) ? touched.writes : touched.reads,
   );
-  if (verb === "create" && token.value === "table" && index <= 3) {
-    for (const name of read) {
+  // CREATE TABLE IF NOT EXISTS may find the table already there, with its
+  // triggers and references, so it creates nothing the reader can rely on.
+  if (
+    verb === "create" &&
+    token.value === "table" &&
+    index <= 3 &&
+    tokens[index + 1]?.value !== "if"
+  ) {
+    for (const name of qualifiedObjects(tokens, index + 1)) {
       created.add(name);
     }
   }
@@ -721,7 +798,13 @@ const statementReach = (
     }
     readKeywordObject(tokens, index, touched, created);
   }
-  return null;
+  // A grant, revoke or comment always changes something; one whose target
+  // this reader did not take as written is one it does not follow.
+  const changesObject =
+    verb === "grant" || verb === "revoke" || verb === "comment";
+  return changesObject && touched.writes.size === 0
+    ? `${verb.toUpperCase()} on an object kind this reader does not follow`
+    : null;
 };
 
 /** What one migration's SQL touches, or why it cannot be judged. */
@@ -730,7 +813,10 @@ export const migrationReach = (sql: string): MigrationReach => {
   const writes = new Set<string>();
   const mentions = new Set<string>();
   const created = new Set<string>();
-  for (const statement of parseMigrationStatements(sql)) {
+  // The migrator splits on the breakpoint marker wherever it stands, with or
+  // without a semicolon; a same-length terminator keeps line numbers.
+  const split = sql.replaceAll(BREAKPOINT, () => BREAKPOINT_TERMINATOR);
+  for (const statement of parseMigrationStatements(split)) {
     if (statement.enclosingLine !== undefined) {
       return {
         known: false,
@@ -741,14 +827,20 @@ export const migrationReach = (sql: string): MigrationReach => {
     if (tokens.length === 0) {
       continue;
     }
+    // Each statement's writes start empty, so a statement that writes
+    // nothing shows even when an earlier one wrote the same object.
+    const statementWrites = new Set<string>();
     const opaque = statementReach(
       tokens,
       statement.text,
-      { reads, writes },
+      { reads, writes: statementWrites },
       created,
     );
     if (opaque !== null) {
       return { known: false, reason: `${opaque} at line ${statement.line}` };
+    }
+    for (const name of statementWrites) {
+      writes.add(name);
     }
     const atLimit = tokens.find(({ value }) => value.length >= NAME_LIMIT);
     if (atLimit !== undefined) {
@@ -764,22 +856,15 @@ export const migrationReach = (sql: string): MigrationReach => {
         }
       }
     }
-    // A literal writes when it defines a label (CREATE or ALTER TYPE) or
-    // names the sequence setval or nextval advances; elsewhere ('s'::regclass,
-    // a label a CHECK compares with) it is read, so a migration adding that
-    // label still orders it.
+    // A literal writes when it defines a label (CREATE or ALTER TYPE);
+    // elsewhere ('s'::regclass, a label a CHECK compares with) it is read, so
+    // a migration adding that label still orders it.
     const definesLabels =
       (tokens[0]?.value === "create" || tokens[0]?.value === "alter") &&
       tokens[1]?.value === "type";
     for (const literal of statement.literals) {
-      const before = tokens.filter(({ index }) => index < literal.index);
-      const advances =
-        before.at(-1)?.value === "(" &&
-        /^(?:nextval|setval)$/u.test(before.at(-2)?.value ?? "");
       for (const name of literalNames(literal.value)) {
-        if (!SHARED_SCHEMAS.has(name)) {
-          (definesLabels || advances ? writes : reads).add(name);
-        }
+        (definesLabels ? writes : reads).add(name);
       }
     }
   }
@@ -920,11 +1005,15 @@ export const findMigrationOrderViolations = ({
     }
     const reach = migrationReach(readAddedSql(directory));
     return newer.flatMap((newerBaseDirectory): MigrationOrderViolation[] => {
-      const reason = commuteRefusal({
-        earlier: reach,
-        later: baseReach(newerBaseDirectory),
-        laterName: folderOf(newerBaseDirectory),
-      });
+      // Deployed databases ran that online step before this migration;
+      // fresh ones would run this migration first.
+      const reason = introducesOnlineStep(folderOf(newerBaseDirectory))
+        ? `${folderOf(newerBaseDirectory)} introduces an online step`
+        : commuteRefusal({
+            earlier: reach,
+            later: baseReach(newerBaseDirectory),
+            laterName: folderOf(newerBaseDirectory),
+          });
       return reason === null
         ? []
         : [{ type: "order-dependent", directory, newerBaseDirectory, reason }];

@@ -390,23 +390,58 @@ const readOrderViolations = async ({
   baseRef: string;
 }) => {
   const { findMigrationOrderViolations } = await import("./migration-commute");
-  const onlineEntries = readdirSync(
-    path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES),
-  ).map((file) =>
-    readFileSync(path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES, file), "utf-8"),
-  );
-  const sqlAt = (ref: string, directory: string) =>
-    new TextDecoder().decode(
-      readGitFile({ ref, file: `${directory}/migration.sql`, cwd: REPO_ROOT }),
-    );
+  // Entries this branch adds sit in the working tree; entries merged since it
+  // started sit only at the base.
+  const baseEntryFiles = new TextDecoder()
+    .decode(
+      runGit({
+        arguments_: [
+          "ls-tree",
+          "--name-only",
+          `${baseRef}:${ONLINE_MIGRATION_ENTRIES}`,
+        ],
+        cwd: REPO_ROOT,
+      }),
+    )
+    .split("\n")
+    .filter(Boolean);
+  const onlineEntries = [
+    ...readdirSync(path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES)).map((file) =>
+      readFileSync(
+        path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES, file),
+        "utf-8",
+      ),
+    ),
+    ...baseEntryFiles.map((file) =>
+      new TextDecoder().decode(
+        readGitFile({
+          ref: baseRef,
+          file: `${ONLINE_MIGRATION_ENTRIES}/${file}`,
+          cwd: REPO_ROOT,
+        }),
+      ),
+    ),
+  ];
+  // Added migrations come from the working tree, as the change list does.
   return findMigrationOrderViolations({
     addedDirectories,
     mergeBaseDirectories,
     baseDirectories,
-    readAddedSql: (directory) => sqlAt("HEAD", directory),
-    readBaseSql: (directory) => sqlAt(baseRef, directory),
+    readAddedSql: (directory) =>
+      readFileSync(path.join(REPO_ROOT, directory, "migration.sql"), "utf-8"),
+    readBaseSql: (directory) =>
+      new TextDecoder().decode(
+        readGitFile({
+          ref: baseRef,
+          file: `${directory}/migration.sql`,
+          cwd: REPO_ROOT,
+        }),
+      ),
     introducesOnlineStep: (folder) =>
-      onlineEntries.some((entry) => entry.includes(`"${folder}"`)),
+      onlineEntries.some(
+        (entry) =>
+          entry.includes(`"${folder}"`) || entry.includes(`'${folder}'`),
+      ),
   });
 };
 

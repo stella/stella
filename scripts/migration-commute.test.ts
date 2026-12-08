@@ -57,6 +57,21 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
     ["a grant over all tables", "GRANT SELECT ON ALL TABLES IN SCHEMA s TO r;"],
     ["an unknown verb", "COPY t FROM STDIN;"],
     ["an unknown object kind", "CREATE EXTENSION pg_trgm;"],
+    [
+      "a statement after a breakpoint without a semicolon",
+      "SELECT 1\n--> statement-breakpoint\nCREATE EXTENSION pg_trgm;",
+    ],
+    ["a call in a join condition", "SELECT 1 FROM u JOIN v ON f(u.id);"],
+    ["a builtin name in another schema", "SELECT app.now();"],
+    ["a sequence function", "SELECT setval(('s'), 100);"],
+    [
+      "a row write after CREATE TABLE IF NOT EXISTS",
+      "CREATE TABLE IF NOT EXISTS u (id int);\nDELETE FROM u;",
+    ],
+    [
+      "a row write to a same-named table in another schema",
+      "CREATE TABLE scratch.u (id int);\nDELETE FROM public.u;",
+    ],
   ])("%s", (_kind, sql) => {
     expect(migrationReach(sql).known).toBe(false);
     expect(refusal(sql, "CREATE TABLE unrelated (id int);")).toStartWith(
@@ -72,6 +87,11 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
       "CREATE TABLE fresh (id int);\nINSERT INTO fresh (id) VALUES (1);\nUPDATE fresh SET id = 2;",
     );
     expect(reach.known).toBe(true);
+    expect(
+      migrationReach(
+        "CREATE TABLE scratch.u (id int);\nDELETE FROM scratch.u;\nCREATE INDEX i ON scratch.u (id);",
+      ).known,
+    ).toBe(true);
   });
 
   test("operators and keyword lists are no calls", () => {
@@ -142,9 +162,9 @@ describe("two known migrations commute only when neither writes what the other n
       "ALTER TABLE source RENAME TO origin;",
     ],
     [
-      "a sequence the other advances",
+      "a sequence the other restarts",
       "ALTER SEQUENCE s RESTART WITH 10;",
-      "SELECT setval('s', 100);",
+      "ALTER SEQUENCE s RESTART WITH 100;",
     ],
     [
       "an implicit sequence name",
@@ -185,6 +205,31 @@ describe("two known migrations commute only when neither writes what the other n
       "a comment on a column the other renames",
       "COMMENT ON COLUMN t.a IS 'x';",
       "ALTER TABLE t RENAME COLUMN a TO b;",
+    ],
+    [
+      "two columns added after semicolon-less breakpoints",
+      "SELECT 1\n--> statement-breakpoint\nALTER TABLE u ADD COLUMN a text;",
+      "SELECT 1\n--> statement-breakpoint\nALTER TABLE u ADD COLUMN b text;",
+    ],
+    [
+      "two comments on one extension",
+      "COMMENT ON EXTENSION pg_trgm IS 'a';",
+      "COMMENT ON EXTENSION pg_trgm IS 'b';",
+    ],
+    [
+      "two comments on one domain",
+      "COMMENT ON DOMAIN d IS 'a';",
+      "COMMENT ON DOMAIN d IS 'b';",
+    ],
+    [
+      "a grant and a revoke on one domain",
+      "GRANT USAGE ON DOMAIN d TO r;",
+      "REVOKE USAGE ON DOMAIN d FROM r;",
+    ],
+    [
+      "a quoted table named in a literal",
+      'CREATE TABLE "my table" (id int);',
+      "CREATE VIEW v AS SELECT 'public.\"my table\"'::regclass AS t;",
     ],
   ])("%s does not commute", (_kind, earlier, later) => {
     expect(refusal(earlier, later)).toStartWith("one writes");
@@ -258,6 +303,18 @@ describe("the order rule", () => {
         ["20990102000000_new_table"],
       ),
     ).toMatchObject([{ reason: "it introduces an online step" }]);
+  });
+
+  test("a migration before a newer base one with an online step is refused", () => {
+    expect(
+      violations(
+        ["20990102000000_new_table"],
+        ["20990104000000_merged"],
+        ["20990104000000_merged"],
+      ),
+    ).toMatchObject([
+      { reason: "20990104000000_merged introduces an online step" },
+    ]);
   });
 
   test("a migration at or before the branch start is stale whatever it touches", () => {

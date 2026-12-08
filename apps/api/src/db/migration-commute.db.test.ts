@@ -2,7 +2,8 @@
 // identical databases both ways: fresh databases apply them in stamp order,
 // deployed ones in merge order. Each case applies both orders to clones of one
 // database and compares the rehearsal's catalog snapshot (schema, privileges,
-// ledger and row digests) plus column order, which it keys away.
+// ledger and row digests) plus column order, which it keys away, comments,
+// sequence positions and inheritance.
 
 import { panic } from "better-result";
 import type { SQL } from "bun";
@@ -88,6 +89,22 @@ const snapshot = async (name: string) =>
            AND c.relkind IN ('r', 'p', 'v', 'm') AND a.attnum > 0 AND NOT a.attisdropped
          GROUP BY n.nspname, c.relname ORDER BY 1`,
       ),
+      // What the rehearsal's snapshot leaves out: comments, sequence
+      // positions, inheritance and partition bounds. Role memberships are
+      // cluster-wide, shared by both clones, so the reader orders every
+      // role grant instead.
+      extra: await client.unsafe<{ key: string }[]>(
+        `SELECT 'comment ' || pg_describe_object(d.classoid, d.objoid, d.objsubid) || '=' || d.description AS key
+         FROM pg_description d WHERE d.objoid >= 16384
+         UNION ALL
+         SELECT 'sequence ' || schemaname || '.' || sequencename || '=' || coalesce(last_value::text, 'unset')
+         FROM pg_sequences
+         UNION ALL
+         SELECT 'inherits ' || i.inhrelid::regclass::text || '<' || i.inhparent::regclass::text || ':' || i.inhseqno
+           || coalesce(' ' || pg_get_expr(c.relpartbound, c.oid), '')
+         FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+         ORDER BY 1`,
+      ),
     };
   });
 
@@ -136,6 +153,14 @@ const orderDifferences = async ({
       ...(Bun.deepEquals(left.columnOrder, right.columnOrder)
         ? []
         : ["column order differs"]),
+      ...left.extra
+        .map(({ key }) => key)
+        .filter((key) => !right.extra.some((other) => other.key === key))
+        .map((key) => `only in stamp order: ${key}`),
+      ...right.extra
+        .map(({ key }) => key)
+        .filter((key) => !left.extra.some((other) => other.key === key))
+        .map((key) => `only in merge order: ${key}`),
     ];
   } finally {
     // migrate and snapshot close their clients before returning.
