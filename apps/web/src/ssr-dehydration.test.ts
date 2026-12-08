@@ -51,7 +51,7 @@ test("an anonymous request's render leaves a read over the cap out, once logged"
   } finally {
     stderr.restore();
   }
-  expect(stderr.lines.map((line) => JSON.parse(line))).toEqual([
+  expect(stderr.lines.map((line): unknown => JSON.parse(line))).toEqual([
     {
       severity: "INFO",
       message: "ssr.dehydration_capped",

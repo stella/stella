@@ -12,6 +12,10 @@ import {
   serializedBytes,
   SERVER_RENDER_DOCUMENT_WINDOW,
 } from "@stll/legal-ast/document-window";
+import type {
+  DocumentHeadWindow,
+  DocumentWindow,
+} from "@stll/legal-ast/document-window";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readStatuteBySlugQuerySchema } from "@/api/handlers/legislation/by-slug";
@@ -177,6 +181,11 @@ const astOf = (read: ReturnType<typeof statuteOf>): DocumentAst =>
     ? read.documentAst
     : panic("Expected a parsed document");
 
+const headWindowOf = (window: DocumentWindow): DocumentHeadWindow =>
+  window.kind === DOCUMENT_WINDOW_KIND.head
+    ? window
+    : panic("Expected a head window");
+
 describe("a head read", () => {
   test("of a long act stays within the window, cut at a block, with its later headings", async () => {
     const read = statuteOf(
@@ -194,10 +203,7 @@ describe("a head read", () => {
     );
     expect(read.sections).toBeNull();
 
-    const window = read.documentWindow;
-    if (window.kind !== DOCUMENT_WINDOW_KIND.head) {
-      return panic("Expected a head window");
-    }
+    const window = headWindowOf(read.documentWindow);
     expect(window.blockCount).toBe(LONG_AST.blocks.length);
     const { head, laterHeadings } = documentHeadParts(
       astOf(read).blocks,

@@ -47,15 +47,14 @@ const windowOfOnlyRead = async (
 test("page reads ask for the act's head", async () => {
   expect(
     await windowOfOnlyRead(
-      async (client) =>
-        await client.fetchQuery(publicStatuteOptions(DOCUMENT_ID)),
+      async (client) => await client.query(publicStatuteOptions(DOCUMENT_ID)),
     ),
   ).toBe("head");
   requested.length = 0;
   expect(
     await windowOfOnlyRead(
       async (client) =>
-        await client.fetchQuery(
+        await client.query(
           statuteBySlugOptions({ country: "cze", slug: "act" }),
         ),
     ),
@@ -64,7 +63,7 @@ test("page reads ask for the act's head", async () => {
   expect(
     await windowOfOnlyRead(
       async (client) =>
-        await client.fetchQuery(
+        await client.query(
           statutePageOptions({ kind: "id", documentId: DOCUMENT_ID }),
         ),
     ),
@@ -74,7 +73,7 @@ test("page reads ask for the act's head", async () => {
 test("the browser's read of the rest asks for the whole act", async () => {
   expect(
     await windowOfOnlyRead(
-      async (client) => await client.fetchQuery(statuteOptions(DOCUMENT_ID)),
+      async (client) => await client.query(statuteOptions(DOCUMENT_ID)),
     ),
   ).toBeNull();
 });

@@ -192,7 +192,11 @@ const createAppRouter = ({
     dehydrateOptions: {
       shouldDehydrateQuery: createRequestDehydrationPredicate(
         { anonymous, pathname: PATH },
-        { writeDiagnostic: (line) => lines.push(line) },
+        {
+          writeDiagnostic: (line) => {
+            lines.push(line);
+          },
+        },
       ),
     },
   });
@@ -272,7 +276,7 @@ describe("an anonymous server render", () => {
     expect(stateBytes(scripts)).toBeLessThan(
       ANONYMOUS_SSR_DEHYDRATED_BYTES_MAX,
     );
-    expect(lines.map((line) => JSON.parse(line))).toEqual([
+    expect(lines.map((line): unknown => JSON.parse(line))).toEqual([
       {
         severity: "INFO",
         message: "ssr.dehydration_capped",
@@ -288,13 +292,11 @@ describe("an anonymous server render", () => {
   });
 
   test("ships a windowed act whole, without a line", async () => {
-    const head = windowDocumentText(
-      { documentAst: longAct, fulltext: null },
-      SERVER_RENDER_DOCUMENT_WINDOW,
-    ).documentAst;
-    if (head === null) {
-      return panic("Expected a windowed act");
-    }
+    const head =
+      windowDocumentText(
+        { documentAst: longAct, fulltext: null },
+        SERVER_RENDER_DOCUMENT_WINDOW,
+      ).documentAst ?? panic("Expected a windowed act");
     const { lines, scripts } = await renderOnServer(head, true);
     expect(lines).toEqual([]);
     expect(scripts.join("")).toContain(LAST_SECTION(head));

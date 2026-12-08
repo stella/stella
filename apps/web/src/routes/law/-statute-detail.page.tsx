@@ -198,11 +198,12 @@ const usePreparedStatuteDocument = (
   const document = useStatuteDocument(statute);
   const shownBlocks = document === null ? null : document.blocks;
   const laterHeadings = document === null ? [] : document.laterHeadings;
-  const preparedReader = prepareStatuteReader({
-    blocks: shownBlocks === null ? [] : shownBlocks,
-    laterHeadings,
-    statuteTitle,
-  });
+  // No parsed blocks is a real state: the reader shows the plain text.
+  const preparedReader = prepareStatuteReader(
+    shownBlocks === null
+      ? { blocks: [], statuteTitle }
+      : { blocks: shownBlocks, laterHeadings, statuteTitle },
+  );
   const complete = document === null || document.rest.type === "complete";
   return {
     // A head with nothing to show (its first block alone is over the
@@ -210,7 +211,7 @@ const usePreparedStatuteDocument = (
     bodyShown:
       complete ||
       preparedReader.blocks.length > 0 ||
-      Boolean(document?.statute.fulltext),
+      Boolean(document.statute.fulltext),
     complete,
     document,
     outline: statuteOutlineFromHeadings([

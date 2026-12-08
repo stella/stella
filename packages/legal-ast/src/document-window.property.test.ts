@@ -111,6 +111,14 @@ const table = (id: string): fc.Arbitrary<Block> =>
         .join(" "),
     }));
 
+/** Each kind of block a generated document holds. */
+const BLOCK_OF = {
+  heading,
+  table,
+  long: (id: string) => paragraph(id, 4000),
+  paragraph: (id: string) => paragraph(id, 200),
+} satisfies Record<string, (id: string) => fc.Arbitrary<Block>>;
+
 const blockKinds = fc.array(
   fc.constantFrom("heading", "paragraph", "table", "long"),
   {
@@ -121,21 +129,7 @@ const blockKinds = fc.array(
 /** A document of headings, prose and tables, some far over any budget. */
 const documentAst: fc.Arbitrary<DocumentAst> = blockKinds.chain((kinds) =>
   fc
-    .tuple(
-      ...kinds.map((kind, index) => {
-        const id = `b${index}`;
-        switch (kind) {
-          case "heading":
-            return heading(id);
-          case "table":
-            return table(id);
-          case "long":
-            return paragraph(id, 4000);
-          default:
-            return paragraph(id, 200);
-        }
-      }),
-    )
+    .tuple(...kinds.map((kind, index) => BLOCK_OF[kind](`b${index}`)))
     .map((blocks) => ({
       version: 1 as const,
       source: { system: "x", documentId: "d", webUrl: "", printUrl: "" },
