@@ -289,6 +289,11 @@ const EJECTIONS = [
     committed: "20261208162920_case_law_held_attachment_declaring_index",
     newer: ["20261207120001_library_usage_org_keys"],
   },
+  {
+    stamped: "20261208163714_scheduler_job_statement_timeout_parking",
+    committed: "20261208200541_scheduler_job_statement_timeout_parking",
+    newer: ["20261208180301_case_law_citation_extraction_version"],
+  },
 ] as const;
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
