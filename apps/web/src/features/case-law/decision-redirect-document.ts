@@ -5,6 +5,7 @@ import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
+import { fetchRouteQuery } from "@/lib/react-query";
 
 type RedirectDocumentOptions = {
   queryClient: QueryClient;
@@ -34,7 +35,8 @@ export const redirectDocumentAst = async ({
   ) {
     return decision.documentAst;
   }
-  const whole = await queryClient.fetchQuery(
+  const whole = await fetchRouteQuery(
+    queryClient,
     decisionOptions(decision.id, caseFileCursor),
   );
   return whole.documentAst;

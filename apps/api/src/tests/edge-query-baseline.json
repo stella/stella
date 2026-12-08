@@ -13,13 +13,13 @@
   "GET /v1/case/:country/decisions/resolve": 4619,
   "GET /v1/case/browse/calendar": 5276,
   "GET /v1/case/decisions": 12408,
-  "GET /v1/case/decisions/:decisionId": 9248,
+  "GET /v1/case/decisions/:decisionId": 9261,
   "GET /v1/case/decisions/:decisionId/anchor-redirects": [
     "anchors: string without a length bound"
   ],
   "GET /v1/case/decisions/:decisionId/citations": 4689,
   "GET /v1/case/decisions/:decisionId/provisions": 4654,
-  "GET /v1/case/decisions/by-slug/:slug": 9915,
+  "GET /v1/case/decisions/by-slug/:slug": 9928,
   "GET /v1/case/decisions/filter-validation": 6553,
   "GET /v1/case/provisions/citation-counts": 5202,
   "GET /v1/case/provisions/citing-decisions": 19164,
