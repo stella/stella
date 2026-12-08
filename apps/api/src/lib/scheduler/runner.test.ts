@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { SQL } from "bun";
 import {
   afterAll,
@@ -18,9 +18,12 @@ import {
 } from "@/api/db/backfill-runtime";
 import type { SchedulerSchedule } from "@/api/db/schema";
 import { schedulerJobRuns, schedulerJobs } from "@/api/db/schema";
+import { MAX_LOGGED_FINDINGS } from "@/api/lib/observability/data-invariants/invariant";
+import { schedulerParkedJobsInvariant } from "@/api/lib/observability/data-invariants/scheduler-parked-jobs";
 import { exceptionFingerprint } from "@/api/lib/observability/exception-fingerprint";
 import { getExceptionScope } from "@/api/lib/observability/exception-scope";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK } from "@/api/lib/scheduler/parking-consts";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -37,10 +40,11 @@ import {
 } from "./runner";
 import { createCaseLawProvisionStateBackfillTask } from "./tasks/case-law-provision-state-backfill";
 import { createLegislationExpressionIdBackfill } from "./tasks/legislation-expression-id-backfill";
-import type {
-  SchedulerTask,
-  SchedulerTaskContext,
-  SchedulerTaskRegistry,
+import {
+  type SchedulerTask,
+  type SchedulerTaskContext,
+  SchedulerTaskFailure,
+  type SchedulerTaskRegistry,
 } from "./types";
 
 // leaseMs has a hard floor of three poll intervals (3 * 60_000). The runtime
@@ -662,6 +666,294 @@ describe("failure accounting", () => {
 
     const run = await readLatestRun("test.job");
     expect(run.status).toBe("failed");
+  });
+});
+
+describe("statement timeout parking", () => {
+  const TASK = "test.statement-timeout";
+  /** What the driver throws when the server's statement_timeout fires. */
+  const statementTimeout = () =>
+    new DrizzleQueryError(
+      "query failed",
+      [],
+      new SQL.PostgresError("canceling statement due to statement timeout", {
+        code: "ERR_POSTGRES_SERVER_ERROR",
+        errno: "57014",
+      }),
+    );
+  const timingOut = registryOf(TASK, () => {
+    throw statementTimeout();
+  });
+
+  /**
+   * One sweep on `release`, with the job due again first: the backoff is a
+   * wait, and what is asserted here is whether the job runs at all.
+   */
+  const sweep = async (release: string, registry = timingOut) => {
+    await testDb
+      .update(schedulerJobs)
+      .set({ nextRunAt: PAST })
+      .where(eq(schedulerJobs.id, "test.job"));
+    return await runSchedulerOnce({
+      db,
+      leaseMs: LEASE_MS,
+      registry,
+      release,
+      rerunLimit: 0,
+      runnerId: "runner-a",
+    });
+  };
+
+  /** Sweeps until the job parks on `release`, checking each step. */
+  const timeOutUntilParked = async (release: string, from: number) => {
+    for (let run = from; run <= SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK; run++) {
+      expect(await sweep(release)).toMatchObject({ acquired: 1, failed: 1 });
+      const parks = run === SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK;
+      expect(await readJob("test.job")).toMatchObject({
+        consecutiveStatementTimeouts: run,
+        parkedReason: parks ? "statement-timeout" : null,
+        parkedRelease: parks ? release : null,
+      });
+    }
+  };
+
+  test("parks after five timeouts in a row, stays parked on its release, and parks again five timeouts after a new release runs it", async () => {
+    await seedJob({ task: TASK });
+    await timeOutUntilParked("release-a", 1);
+    // Due by its time, but parked on this release.
+    expect(await sweep("release-a")).toMatchObject({ acquired: 0 });
+
+    const recording = installRecordingLogger();
+    try {
+      expect(await sweep("release-b")).toMatchObject({
+        acquired: 1,
+        failed: 1,
+      });
+      expect(
+        recording.records.filter(
+          ({ message }) => message === "scheduler.job_unparked",
+        ),
+      ).toHaveLength(1);
+    } finally {
+      recording.restore();
+    }
+    // The new release started the count over: that run was its first.
+    expect(await readJob("test.job")).toMatchObject({
+      consecutiveStatementTimeouts: 1,
+      parkedReason: null,
+      parkedRelease: null,
+    });
+    await timeOutUntilParked("release-b", 2);
+    expect(await sweep("release-b")).toMatchObject({ acquired: 0 });
+  });
+
+  test("a parked job is a parked-jobs invariant finding until another release runs it", async () => {
+    await seedJob({ task: TASK });
+    await seedJob({
+      id: "other.job",
+      // Never due: only the parked job runs.
+      nextRunAt: new Date("2100-01-01T00:00:00.000Z"),
+    });
+    const invariant = schedulerParkedJobsInvariant({
+      db: async (read) => await read(db),
+    });
+    const check = async () =>
+      await invariant.check({
+        now: PAST,
+        signal: new AbortController().signal,
+      });
+    expect(await check()).toEqual({ status: "held", checked: 2 });
+
+    await timeOutUntilParked("release-a", 1);
+    expect(await check()).toEqual({
+      status: "violated",
+      checked: 2,
+      findings: [
+        {
+          target: "test.job",
+          reason: "statement-timeout",
+          observed: SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK,
+          expected: "no scheduler job parked",
+        },
+      ],
+    });
+
+    // A disabled job runs on no release: its park is not a finding.
+    const setEnabled = async (enabled: boolean) => {
+      await testDb
+        .update(schedulerJobs)
+        .set({ enabled })
+        .where(eq(schedulerJobs.id, "test.job"));
+    };
+    await setEnabled(false);
+    expect(await check()).toEqual({ status: "held", checked: 1 });
+    await setEnabled(true);
+
+    await sweep(
+      "release-b",
+      registryOf(TASK, () => {}),
+    );
+    expect(await check()).toEqual({ status: "held", checked: 2 });
+  });
+
+  test("more parked jobs than a run lists are one overflow finding", async () => {
+    const ids = Array.from(
+      { length: MAX_LOGGED_FINDINGS + 1 },
+      (_, index) => `parked.job.${String(index).padStart(2, "0")}`,
+    );
+    await testDb.insert(schedulerJobs).values(
+      ids.map((id) => ({
+        id,
+        task: TASK,
+        description: "parked job",
+        nextRunAt: PAST,
+        schedule: INTERVAL_SCHEDULE,
+        consecutiveStatementTimeouts: SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK,
+        parkedReason: "statement-timeout" as const,
+        parkedRelease: "release-a",
+      })),
+    );
+    const invariant = schedulerParkedJobsInvariant({
+      db: async (read) => await read(db),
+    });
+    expect(
+      await invariant.check({
+        now: PAST,
+        signal: new AbortController().signal,
+      }),
+    ).toEqual({
+      status: "violated",
+      checked: ids.length,
+      findings: [
+        {
+          target: "scheduler_jobs",
+          reason: "parked-jobs-overflow",
+          observed: ids.length,
+          expected: `no scheduler job parked; more than ${MAX_LOGGED_FINDINGS} are`,
+        },
+      ],
+    });
+
+    // At the cap, every parked job is still a finding of its own.
+    await testDb
+      .update(schedulerJobs)
+      .set({ enabled: false })
+      .where(eq(schedulerJobs.id, ids.at(-1) ?? panic("Missing parked job")));
+    const atCap = await invariant.check({
+      now: PAST,
+      signal: new AbortController().signal,
+    });
+    expect(atCap.status).toBe("violated");
+    expect(atCap.status === "violated" ? atCap.checked : null).toBe(
+      MAX_LOGGED_FINDINGS,
+    );
+    expect(atCap.status === "violated" ? [...atCap.findings] : null).toEqual(
+      ids.slice(0, MAX_LOGGED_FINDINGS).map((id) => ({
+        target: id,
+        reason: "statement-timeout" as const,
+        observed: SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK,
+        expected: "no scheduler job parked",
+      })),
+    );
+  });
+
+  test("a task's failure result caused by a backfill timeout counts", async () => {
+    await seedJob({ task: TASK });
+    const failing = registryOf(TASK, () =>
+      Result.err(
+        new SchedulerTaskFailure({
+          message: "backfill batch failed",
+          cause: new BackfillFailedError({
+            message: "Backfill test batch failed (statement timeout)",
+            cause: statementTimeout(),
+            holdUntil: null,
+            heldSince: null,
+          }),
+        }),
+      ),
+    );
+    expect(await sweep("release-a", failing)).toMatchObject({ failed: 1 });
+    const job = await readJob("test.job");
+    expect(job.consecutiveStatementTimeouts).toBe(1);
+    const lastFailureAt =
+      job.lastFailureAt ?? panic("a failed run records its end");
+    expect(job.nextRunAt.getTime() - lastFailureAt.getTime()).toBe(
+      2 * INTERVAL_SCHEDULE.everyMs,
+    );
+  });
+
+  test("a run stopped at the runtime ceiling is no statement timeout and clears the count", async () => {
+    await seedJob({ task: TASK });
+    await sweep("release-a");
+    expect((await readJob("test.job")).consecutiveStatementTimeouts).toBe(1);
+
+    let releaseHangingTask = () => {};
+    const hangingTask = new Promise<void>((resolve) => {
+      releaseHangingTask = resolve;
+    });
+    await testDb
+      .update(schedulerJobs)
+      .set({ nextRunAt: PAST })
+      .where(eq(schedulerJobs.id, "test.job"));
+    try {
+      expect(
+        await runSchedulerOnce({
+          db,
+          leaseMs: LEASE_MS,
+          maxRuntimeMs: 25,
+          registry: registryOf(TASK, async () => await hangingTask),
+          release: "release-a",
+          rerunLimit: 0,
+          runnerId: "runner-a",
+        }),
+      ).toMatchObject({ failed: 1 });
+    } finally {
+      releaseHangingTask();
+    }
+    expect(await readJob("test.job")).toMatchObject({
+      lastError: "SchedulerJobTimeoutError",
+      consecutiveStatementTimeouts: 0,
+      parkedReason: null,
+    });
+  });
+
+  test("backs off from the run's end, and a success clears the count", async () => {
+    await seedJob({ task: TASK });
+    await sweep("release-a");
+    await sweep("release-a");
+    const backedOff = await readJob("test.job");
+    expect(backedOff.consecutiveStatementTimeouts).toBe(2);
+    const lastFailureAt =
+      backedOff.lastFailureAt ?? panic("a failed run records its end");
+    expect(backedOff.nextRunAt.getTime() - lastFailureAt.getTime()).toBe(
+      4 * INTERVAL_SCHEDULE.everyMs,
+    );
+
+    expect(
+      await sweep(
+        "release-a",
+        registryOf(TASK, () => {}),
+      ),
+    ).toMatchObject({ succeeded: 1 });
+    expect((await readJob("test.job")).consecutiveStatementTimeouts).toBe(0);
+  });
+
+  test("another failure clears the count and keeps the schedule", async () => {
+    await seedJob({ task: TASK });
+    await sweep("release-a");
+    await sweep(
+      "release-a",
+      registryOf(TASK, () => {
+        throw new Error("boom");
+      }),
+    );
+    const job = await readJob("test.job");
+    expect(job.consecutiveStatementTimeouts).toBe(0);
+    const lastFailureAt =
+      job.lastFailureAt ?? panic("a failed run records its end");
+    expect(job.nextRunAt.getTime() - lastFailureAt.getTime()).toBe(
+      INTERVAL_SCHEDULE.everyMs,
+    );
   });
 });
 
