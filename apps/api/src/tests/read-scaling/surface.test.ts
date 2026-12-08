@@ -169,7 +169,7 @@ describe("scaling coverage census", () => {
 });
 
 describe("ledger entries of a route whose method moved", () => {
-  test("follow the path to its one new method, and nothing else", () => {
+  test("follow a GET path to its one POST, and nothing else", () => {
     expect(
       methodMovedBaseEntries({
         base: [
@@ -178,6 +178,9 @@ describe("ledger entries of a route whose method moved", () => {
           "GET /v1/kept",
           "GET /v1/gone",
           "GET /v1/both",
+          "GET /v1/patched",
+          "pendingWriteHarness:POST /v1/write",
+          "DELETE /v1/removed",
           "mcp:search",
         ],
         mounted: [
@@ -186,6 +189,9 @@ describe("ledger entries of a route whose method moved", () => {
           "GET /v1/kept",
           "POST /v1/both",
           "PUT /v1/both",
+          "PATCH /v1/patched",
+          "GET /v1/write",
+          "POST /v1/removed",
         ],
       }),
     ).toEqual([
@@ -194,6 +200,9 @@ describe("ledger entries of a route whose method moved", () => {
       "GET /v1/kept",
       "GET /v1/gone",
       "GET /v1/both",
+      "GET /v1/patched",
+      "pendingWriteHarness:POST /v1/write",
+      "DELETE /v1/removed",
       "mcp:search",
     ]);
   });

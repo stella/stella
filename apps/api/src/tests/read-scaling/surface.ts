@@ -208,10 +208,12 @@ type MethodMovedBaseEntriesOptions = {
 };
 
 /**
- * Base entries renamed to the method their path is now mounted under. A
- * route that moves its input from the URL to a body keeps its path and its
- * handler, so the new method renews nothing; a path the change adds, or a
- * path mounted under several methods, still counts as new.
+ * Base entries of a `GET` route whose input moved from the URL to a `POST`
+ * body, renamed to `POST`. The route keeps its path and its handler, so the
+ * new method renews nothing. Only that one move carries over: any other
+ * method change, a path the change adds, or a path mounted under several
+ * methods still counts as new, so no ledger can take in a route it never
+ * held.
  */
 export const methodMovedBaseEntries = ({
   base,
@@ -238,10 +240,11 @@ export const methodMovedBaseEntries = ({
     if (space === -1 || mountedIds.has(id)) {
       return entry;
     }
+    const method = id.slice(0, id.indexOf(" "));
     const routePath = id.slice(id.indexOf(" ") + 1);
     const methods = methodsByPath.get(routePath) ?? [];
-    return methods.length === 1
-      ? `${entry.slice(0, prefixEnd)}${methods[0]} ${routePath}`
+    return method === "GET" && methods.length === 1 && methods[0] === "POST"
+      ? `${entry.slice(0, prefixEnd)}POST ${routePath}`
       : entry;
   });
 };
