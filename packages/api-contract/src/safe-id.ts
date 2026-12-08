@@ -217,6 +217,7 @@ export type SafeIdType =
   | "searchHistoryEntry"
   | "vatRate"
   | "sellerProfile"
+  | "sellerLogoUpload"
   | "numberSeries"
   | "reportExport"
   // parser-output-unchanged: Adds the data export id kind; no parser reads or emits it.

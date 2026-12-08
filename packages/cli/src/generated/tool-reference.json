@@ -3173,6 +3173,27 @@
     "title": "seller-profiles.list"
   },
   {
+    "access": "destructive",
+    "command": ["capability", "seller-profiles", "logo-delete"],
+    "description": "Remove an active issuer profile's logo; its documents then print the issuer's name in its place. Removing a logo the profile does not have succeeds without a change.",
+    "name": "capability:seller-profiles.logo.delete",
+    "title": "seller-profiles.logo.delete"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "logo-update"],
+    "description": "Store an uploaded file as an issuer profile's logo, replacing any logo it had. The upload is scanned and stored as a PNG at print resolution.",
+    "name": "capability:seller-profiles.logo.update",
+    "title": "seller-profiles.logo.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "logo-uploads-create"],
+    "description": "Open an upload for an issuer profile's logo: an SVG, PNG or JPEG the caller then PUTs to the returned URL before storing it as the logo.",
+    "name": "capability:seller-profiles.logo.uploads.create",
+    "title": "seller-profiles.logo.uploads.create"
+  },
+  {
     "access": "write",
     "command": ["capability", "seller-profiles", "update"],
     "description": "Update an active issuer profile in the active organization. Omitted fields stay unchanged; null clears an optional field. A VAT payer (vatPayer: true) must keep a VAT ID.",

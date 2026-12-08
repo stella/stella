@@ -1,6 +1,6 @@
 {
   "vocabulary": {
-    "protocol": 10,
+    "protocol": 11,
     "maxLineBytes": 8388608,
     "maxHeldRuns": 1000,
     "hostMessageTypes": [
@@ -31,6 +31,7 @@
       "run.finished",
       "folder.restored",
       "background.tasks",
+      "run.session_lost",
       "rejected"
     ],
     "rejections": [
@@ -648,6 +649,11 @@
         "count": 0
       },
       {
+        "type": "run.session_lost",
+        "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
+        "reason": "session_not_saved"
+      },
+      {
         "type": "rejected",
         "reason": "unknown_type",
         "messageType": "run.pause",
@@ -981,6 +987,21 @@
         "message": {
           "type": "background.tasks",
           "count": 1
+        }
+      },
+      {
+        "name": "lost session with a reason the contract does not name",
+        "message": {
+          "type": "run.session_lost",
+          "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
+          "reason": "transcript_corrupt"
+        }
+      },
+      {
+        "name": "lost session without its run",
+        "message": {
+          "type": "run.session_lost",
+          "reason": "session_not_saved"
         }
       }
     ]

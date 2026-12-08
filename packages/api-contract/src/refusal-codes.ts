@@ -107,6 +107,7 @@ import type {
   ReaderAnswerErrorCode,
 } from "./reader-answers";
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
+import type { SellerLogoRefusalCode } from "./seller-logo";
 import type { SharepointRefusalCode } from "./sharepoint";
 import type { SSO_SIGN_IN_REQUIRED_CODE, SsoCallbackErrorCode } from "./sso";
 import type { STATUTE_LIST_SORT_NEEDS_YEAR_CODE } from "./statute-list-sort";
@@ -155,6 +156,7 @@ export type DomainApiRefusalCode =
   | ProviderSetupErrorCode
   | ReaderAnswerErrorCode
   | RecordingTranscriptionRunErrorCode
+  | SellerLogoRefusalCode
   | SharepointRefusalCode
   | SsoCallbackErrorCode
   | TimeApprovalRefusal

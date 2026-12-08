@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { canonicalBaseRef } from "./canonical-base";
 import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
@@ -2088,7 +2089,17 @@ export const comparisonBase = ({
       return runGit(["rev-parse", "--verify", `${head}^1^{commit}`]);
     }
   }
-  return runGit(["merge-base", base === "" ? "origin/main" : base, head]);
+  if (base !== "") {
+    return runGit(["merge-base", base, head]);
+  }
+  const canonical = canonicalBaseRef(REPOSITORY_ROOT);
+  if (canonical.type === "failed") {
+    return {
+      type: "failed",
+      detail: `${canonical.detail} (or set BASE_SHA)`,
+    };
+  }
+  return runGit(["merge-base", canonical.ref, head]);
 };
 
 type ParserVersionComparison = {

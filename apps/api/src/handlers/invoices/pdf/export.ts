@@ -16,6 +16,7 @@ import {
   invoicePdfFileName,
   loadInvoiceDocument,
   renderInvoiceDocumentPdf,
+  UNREADABLE_LOGO,
 } from "@/api/lib/billing/invoice-pdf/document";
 import type { InvoicePdfRenderer } from "@/api/lib/billing/invoice-pdf/document";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
@@ -125,6 +126,7 @@ export const createInvoicePdfExport = (
             paidAmount: paidAmountOf(loaded.invoice.payments),
             creditedAmount: loaded.invoice.creditedAmount,
           },
+          unreadableLogo: UNREADABLE_LOGO.refuse,
           renderInvoice,
         }),
       );

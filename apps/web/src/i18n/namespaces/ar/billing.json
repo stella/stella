@@ -472,9 +472,17 @@
           "title": "واضح"
         }
       },
+      "invoiceLogo": "شعار الفواتير",
       "legalName": "الاسم القانوني",
+      "logoInvalidFile": "اختر صورة بصيغة SVG أو PNG أو JPEG لا يتجاوز حجمها {limit, number} ميغابايت.",
+      "logoNone": "لا يوجد شعار. تعرض الفواتير الاسم القانوني بدلًا منه.",
+      "logoRemoved": "تمت إزالة الشعار",
+      "logoRequirements": "SVG أو PNG أو JPEG، بحجم لا يتجاوز {limit, number} ميغابايت.",
+      "logoSaved": "تم حفظ الشعار",
+      "logoSet": "تم تعيين الشعار. يُطبع أعلى فواتير هذا الملف.",
       "registerEntry": "القيد في السجل",
       "registrationId": "رقم التسجيل",
+      "replaceLogo": "استبدال الشعار",
       "replyEmail": "البريد الإلكتروني للردود",
       "setDefault": "تعيين كافتراضي",
       "title": "ملفات البائع",

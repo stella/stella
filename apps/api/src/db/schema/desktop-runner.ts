@@ -201,9 +201,10 @@ export const desktopRunnerRuns = p.pgTable.withRLS(
       length: DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
     }),
     /**
-     * Why the session the run opened cannot be resumed, as its finish said;
-     * the run then names no session, and the chat's next turn on the
-     * computer starts from its messages and says why.
+     * Why the session the run opened cannot be resumed, as its finish said
+     * or, later, the process its turn kept said as it exited; the run then
+     * names no session, and the chat's next turn on the computer starts
+     * from its messages and says why.
      */
     harnessSessionLost: p.text("harness_session_lost", {
       enum: DESKTOP_RUNNER_SESSION_LOSS_REASONS,

@@ -481,7 +481,6 @@ const runSourceCycle = async (
       checkPublisherProceedings: fixtureProceedingCheck(
         sourceLease.source.adapterKey,
       ),
-      acquireStoredTotalAdmission: async () => "held",
       source: sourceLease.source,
       sourceLease,
       scopedDb,
@@ -5840,7 +5839,6 @@ describe("a listed item whose read stays unavailable", () => {
 
     await runIngestionPipeline({
       checkPublisherProceedings: undefined,
-      acquireStoredTotalAdmission: async () => "held",
       source: sourceLease.source,
       sourceLease,
       scopedDb,
