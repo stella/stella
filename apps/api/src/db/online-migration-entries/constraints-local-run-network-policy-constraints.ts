@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-local-run-network-policy-constraints",
-  introducedBy: "20261208100546_local_run_network_policy",
+  introducedBy: "20261208132315_local_run_network_policy",
   lifecycle: "pending",
   type: "constraints",
   values: [...LOCAL_RUN_NETWORK_POLICY_CONSTRAINTS],
