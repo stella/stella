@@ -74,7 +74,7 @@ type WebChatSnapshot = {
 };
 
 /** The runtime an action ran on, as the page last showed it. */
-export type ActedRuntime = {
+type ActedRuntime = {
   snapshot: WebChatSnapshot;
   /** Whether a newer read of the stored thread replaced it during the
    *  action. */
