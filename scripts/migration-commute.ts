@@ -18,7 +18,7 @@
 // and mentions every name and name-like literal it contains. Two known
 // migrations commute when neither writes a name the other mentions.
 
-import { FUNCTION_REPLACEMENT_GUARD_FROM_REVISION } from "../apps/api/src/db/function-dependent-index-reindex";
+import { FUNCTION_REPLACEMENT_GUARD_FROM_REVISION } from "../apps/api/src/db/function-replacement-guard";
 import { parseRequiresHeader } from "../apps/api/src/lib/db/migration-ledger";
 import {
   parseMigrationStatements,
