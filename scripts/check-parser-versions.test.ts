@@ -16,6 +16,7 @@ import {
   PARSER_REPLAY_DECLARATIONS_PATH,
   type ParserReplayDeclaration,
   readGitTree,
+  readParserVersionCheck,
   valueImportGraph,
 } from "./check-parser-versions";
 import {
@@ -331,6 +332,59 @@ test("registered versions cannot decrease, including unchanged and exempted outp
       "test-a: parser version 1 must not be lower than base 2",
     ]);
   }
+});
+
+test("an accepted unchanged marker names every source it must prove, and a bump none", () => {
+  const base = fixture();
+  const marked = readParserVersionCheck({
+    base,
+    head: fixture({
+      parserSources: {
+        A: "// parser-output-unchanged: refactor only\nexport const parseA = () => String(helper());\n",
+      },
+    }),
+  });
+  expect(marked).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a"],
+    unprovableClaims: [],
+  });
+  // A marker on code that did not change claims nothing.
+  expect(
+    readParserVersionCheck({
+      base,
+      head: fixture({
+        parserSources: {
+          A: "// parser-output-unchanged: refactor only\nexport const parseA = () => helper();\n",
+        },
+      }),
+    }).unchangedClaims,
+  ).toEqual([]);
+
+  // A marker on a shared helper speaks for each source reaching it.
+  const shared = readParserVersionCheck({
+    base,
+    head: fixture({
+      markerSource: "// parser-output-unchanged: helper refactor only\n",
+      helperSource: "export const helper = () => 'changed';\n",
+    }),
+  });
+  expect(shared).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a", "test-b"],
+    unprovableClaims: [],
+  });
+
+  // A bumped source owes no proof; its output may change.
+  expect(
+    readParserVersionCheck({
+      base,
+      head: fixture({
+        versions: { A: 2 },
+        parserSources: { A: "export const parseA = () => 'changed';\n" },
+      }),
+    }).unchangedClaims,
+  ).toEqual([]);
 });
 
 test("an owner-scoped unchanged marker exempts only its registered source", () => {
@@ -842,6 +896,10 @@ test("an owner-level marker exempts a deleted parser dependency", () => {
     "// parser-output-unchanged: [test-a] dependency now resolves to the equivalent published package\n",
   );
   expect(changed(base, head)).toEqual([]);
+  // The waived package files are a claim its fixtures must prove.
+  expect(readParserVersionCheck({ base, head }).unchangedClaims).toEqual([
+    "test-a",
+  ]);
 });
 
 test("a deleted parser dependency without an owner-level marker requires a version bump", () => {
@@ -1464,6 +1522,61 @@ test("a version an imported module stamps on its own records is checked like an 
       "COLLECTION_OUTPUT_VERSION in apps/api/src/handlers/case-law/ingestion/adapters/collections.ts: parser version 9 must exceed base 9",
     ),
   ]);
+
+  // A marker on the record stream is proven through a source carrying it
+  // that kept its version; when its only consumer was bumped, nothing can.
+  const collections = `${ADAPTERS}collections.ts`;
+  const marked = (tree: Map<string, string>) =>
+    new Map(tree).set(
+      collections,
+      `// parser-output-unchanged: refactor only\n${tree.get(collections) ?? ""}`,
+    );
+  const provable = readParserVersionCheck({
+    base,
+    head: marked(withCollections(fixture(), { body: "'changed'" })),
+  });
+  expect(provable).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a"],
+    unprovableClaims: [],
+  });
+  const unprovable = readParserVersionCheck({
+    base,
+    head: marked(
+      withCollections(fixture({ versions: { A: 2 } }), { body: "'changed'" }),
+    ),
+  });
+  expect(unprovable).toEqual({
+    errors: [],
+    unchangedClaims: [],
+    unprovableClaims: [record],
+  });
+
+  // A source reaching only the marked helper does not carry the stream, so
+  // it cannot prove it once the stream's own consumer was bumped.
+  const readsHelper = (tree: Map<string, string>) =>
+    new Map(tree).set(
+      collections,
+      `import { helper } from "../parsers/shared-helper";\nexport const viaHelper = () => helper();\n${tree.get(collections) ?? ""}`,
+    );
+  expect(
+    readParserVersionCheck({
+      base: readsHelper(base),
+      head: readsHelper(
+        withCollections(
+          fixture({
+            versions: { A: 2 },
+            markerSource: "// parser-output-unchanged: helper refactor only\n",
+            helperSource: "export const helper = () => 'changed';\n",
+          }),
+        ),
+      ),
+    }),
+  ).toEqual({
+    errors: [],
+    unchangedClaims: ["test-b"],
+    unprovableClaims: [record],
+  });
   expect(
     changed(
       base,

@@ -147,15 +147,34 @@ export const collectParserOutputs = async (root: string) => {
         head: "SHARED FIXTURE",
       },
     ]);
+    // A selection compares only the named adapters; a name without fixture
+    // output is uncovered rather than identical.
+    expect(
+      await compareCheckouts({
+        root,
+        base: "HEAD",
+        runner: "runner.ts",
+        adapters: ["absent"],
+      }),
+    ).toEqual([{ adapter: "absent", status: "uncovered" }]);
+    // Base and head read one fixed instant, so the clock never shows as a
+    // change; head also runs at a second instant, which exposes the read.
     await Bun.write(
       path.join(root, "parser.ts"),
-      "export const parse = () => ({ text: Date.now() });",
+      "export const parse = () => ({ text: Date.now(), date: new Date().toISOString() });",
     );
     expect(
-      await rejectionOf(
-        compareCheckouts({ root, base: "HEAD", runner: "runner.ts" }),
-      ),
-    ).toMatchObject({ message: expect.stringContaining("Clock forbidden") });
+      await compareCheckouts({ root, base: "HEAD", runner: "runner.ts" }),
+    ).toEqual([
+      {
+        adapter: "synthetic",
+        status: "clock-dependent",
+        fixture: "fixture.txt",
+        field: "$.date",
+        base: "2100-01-01T00:00:00.000Z",
+        head: "2101-07-16T13:37:42.123Z",
+      },
+    ]);
     await Bun.write(
       path.join(root, "parser.ts"),
       'export const parse = () => fetch("https://example.invalid");',

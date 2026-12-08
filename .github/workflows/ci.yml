@@ -2380,6 +2380,19 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}
         run: bun --preload ./scripts/offline-network-preload.ts scripts/generate-npm-release-jobs.ts --check
 
+      # An unchanged-output marker stands in for a parser version bump only
+      # when the marked sources parse their fixtures identically at the base
+      # and this head; with no marker in the change it exits at once.
+      - name: "parser-output-proof: Prove unchanged parser output"
+        # Runs where the parser-version guard runs: a change against its base.
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (inputs.pr_depth_only != true && needs.ci-plan.outputs.package_checks_required == 'true') }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+        run: bun scripts/prove-unchanged-parser-output.ts
+
       - name: Load merge base measurement
         timeout-minutes: 6
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
