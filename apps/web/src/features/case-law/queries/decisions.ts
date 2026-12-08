@@ -209,7 +209,7 @@ type DecisionListKey = DecisionListFilters & {
 type DecisionBySlugKey = {
   caseFileCursor?: string | undefined;
   country: PublicCaseLawCountry;
-  language?: string;
+  language?: string | undefined;
   slug: string;
 };
 

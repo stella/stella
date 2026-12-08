@@ -112,10 +112,7 @@ type PublicDecisionHeadOptions = {
   params: PublicDecisionRouteParams;
 };
 
-export type {
-  PublicCaseLawDecision,
-  PublicCaseLawDecisionHeader,
-} from "@/features/case-law/public-decision";
+export type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 
 /**
  * What a decision page renders. The decision's document is not part of it:

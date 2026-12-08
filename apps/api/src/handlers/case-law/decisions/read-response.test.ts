@@ -434,10 +434,10 @@ test("a head read bounds the decision's blocks and keeps a short one whole", () 
           expect(head).toEqual(whole);
           return;
         }
-        const window = head.documentWindow;
-        if (window.kind !== DOCUMENT_WINDOW_KIND.head) {
-          return panic("A decision past the budget read whole");
-        }
+        const window =
+          head.documentWindow.kind === DOCUMENT_WINDOW_KIND.head
+            ? head.documentWindow
+            : panic("A decision past the budget read whole");
         expect(window.blockCount).toBe(sizes.length);
         const blocks = blocksOf(head.documentAst);
         const opening = blocks.slice(0, window.headBlockCount);

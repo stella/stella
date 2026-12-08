@@ -1,5 +1,3 @@
-import { useMemo } from "react";
-
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 
@@ -38,28 +36,39 @@ export type DecisionDocument = {
   rest: DocumentRest;
 };
 
+// One head per read: the reader lands a fragment once per AST it is handed,
+// so a new one on every render would pull the reader back to it.
+const heads = new WeakMap<PublicCaseLawDecision, PublicCaseLawDecision>();
+
 /**
  * A head read's decision with its opening blocks alone. The read also
  * carries the headings after the cut, for an outline; a decision reader
  * shows blocks in document order, so those wait for the whole decision.
  */
-export const decisionHead = (
+const decisionHead = (
   decision: PublicCaseLawDecision,
 ): PublicCaseLawDecision => {
   const window = decision.documentWindow;
   if (window.kind === DOCUMENT_WINDOW_KIND.whole) {
     return decision;
   }
+  const known = heads.get(decision);
+  if (known !== undefined) {
+    return known;
+  }
   const ast = parseDocumentAst(decision.documentAst);
-  return ast === null
-    ? decision
-    : {
-        ...decision,
-        documentAst: {
-          ...ast,
-          blocks: ast.blocks.slice(0, window.headBlockCount),
-        },
-      };
+  const head =
+    ast === null
+      ? decision
+      : {
+          ...decision,
+          documentAst: {
+            ...ast,
+            blocks: ast.blocks.slice(0, window.headBlockCount),
+          },
+        };
+  heads.set(decision, head);
+  return head;
 };
 
 /**
@@ -75,10 +84,6 @@ export const useDecisionDocument = (
   caseFileCursor: string | undefined,
 ): DecisionDocument => {
   const head = decision.documentWindow.kind === DOCUMENT_WINDOW_KIND.head;
-  // One head per read: the reader lands a fragment once per AST it is handed,
-  // so a new one on every render would pull the reader back to it.
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- an effect dependency must stay stable: the paragraph landing keys on this AST's identity
-  const shownHead = useMemo(() => decisionHead(decision), [decision]);
   const whole = useQuery({
     ...decisionOptions(decision.id, caseFileCursor),
     enabled: head,
@@ -93,10 +98,10 @@ export const useDecisionDocument = (
     case "items":
       return { decision: view.items, rest: DOCUMENT_REST_COMPLETE };
     case "pending":
-      return { decision: shownHead, rest: { type: "loading" } };
+      return { decision: decisionHead(decision), rest: { type: "loading" } };
     case "error":
       return {
-        decision: shownHead,
+        decision: decisionHead(decision),
         rest: {
           type: "failed",
           retry: () => {
