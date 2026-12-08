@@ -417,10 +417,8 @@ describe("checks require the artifacts they read", () => {
       );
     expect(ungated).not.toBe(source);
     const jobs = new Set(audit(ungated).map(({ job: id }) => id));
-    expect([...jobs].toSorted()).toEqual([
-      "ci-checks-generated",
-      "ci-checks-policy",
-      "ci-checks-rest",
-    ]);
+    expect(jobs).toEqual(
+      new Set(["ci-checks-generated", "ci-checks-policy", "ci-checks-rest"]),
+    );
   });
 });
