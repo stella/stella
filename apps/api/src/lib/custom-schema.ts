@@ -2,12 +2,14 @@ import * as v from "valibot";
 
 import { INVOICE_LANGUAGES } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
-import { safeIdSchema } from "@stll/api-contract/safe-id";
+import {
+  AUTH_PROVIDER_ID_PATTERN,
+  safeIdSchema,
+} from "@stll/api-contract/safe-id";
 import { uuidSchema } from "@stll/api-contract/uuid";
 
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { utf8ByteLength } from "@/api/lib/json-schema/utf8-byte-length";
-import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 
 type Utf8ByteBounds = { maxBytes: number; maxSegmentBytes?: number };
 

@@ -258,6 +258,14 @@ export const isSafeIdValue = (value: string): boolean =>
  * the check and its message.
  */
 /**
+ * Widest shape any supported auth id generator emits (`AUTH_DATABASE_ID_OPTIONS`
+ * declares none, so the default base62 applies; a configured generator may
+ * produce UUIDs). Pinned against the real generator in the API's
+ * `safe-id-boundaries.test.ts`.
+ */
+export const AUTH_PROVIDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+
+/**
  * A user id as the auth provider issues it: an opaque string, not a UUID, so
  * every input that names a person accepts the same shape.
  */

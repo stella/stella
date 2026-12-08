@@ -3,9 +3,9 @@ import { createHmac } from "node:crypto";
 import * as v from "valibot";
 
 import { FILE_PART_MAX_INDEX } from "@stll/api-contract/file-parts";
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 
 import {
   checkFileContentGrant,

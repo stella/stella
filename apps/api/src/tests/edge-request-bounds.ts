@@ -182,7 +182,7 @@ const asciiOnly = (source: string): boolean => {
  * atoms (a literal, an escape, a class, a group of alternatives) under
  * bounded quantifiers; an unanchored or open-ended pattern is unbounded.
  */
-export const regexMaxLength = (pattern: RegExp): number => {
+const regexMaxLength = (pattern: RegExp): number => {
   const source = pattern.source;
   // Under `m` the anchors match at line breaks, so nothing is anchored.
   if (
