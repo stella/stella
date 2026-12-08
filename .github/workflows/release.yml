@@ -1783,6 +1783,7 @@ jobs:
       # the publish).
       - name: Write the CLI version tag
         continue-on-error: true
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
