@@ -244,7 +244,7 @@ for (const [name, overrides, target, warning] of presentCases) {
   });
 }
 
-test("a refused write reports the API's message and warns", () => {
+test("a refused write reports its HTTP status and warns", () => {
   const { outcome } = run(world({ create: "refused" }));
   expect(outcome).toEqual({
     kind: "refused",
@@ -424,6 +424,30 @@ test("release.yml writes the tag only after a successful promote, without holdin
 });
 
 const script = path.join(import.meta.dir, "write-cli-version-tag.ts");
+
+// publish-release runs the script after Setup Bun alone, with no install.
+test("the script loads nothing but Node built-ins and the release policy", () => {
+  const imports = (file: string) =>
+    new Bun.Transpiler({ loader: "ts" })
+      .scanImports(
+        // The scanner reads module source, not a script's shebang line.
+        readFileSync(path.join(import.meta.dir, file), "utf-8").replace(
+          /^#!.*\n/u,
+          "",
+        ),
+      )
+      .map(({ path: specifier }) => specifier);
+  expect(
+    imports("write-cli-version-tag.ts").filter(
+      (specifier) => !specifier.startsWith("node:"),
+    ),
+  ).toEqual(["./promoted-release-policy"]);
+  expect(
+    imports("promoted-release-policy.ts").filter(
+      (specifier) => !specifier.startsWith("node:"),
+    ),
+  ).toEqual([]);
+});
 
 test("the command refuses incomplete arguments", () => {
   const result = Bun.spawnSync(
