@@ -331,26 +331,30 @@ const NON_CLIENT_CLASSES: ReadonlySet<string> = new Set([
 
 /** The names a binding pattern binds: `a`, `{ a, b: [c] }`, `...d`. */
 const patternNames = (pattern: Node | null | undefined): string[] => {
-  switch (pattern?.type) {
-    case "Identifier":
-      return [pattern.name];
-    case "ObjectPattern":
-      return pattern.properties.flatMap((property) =>
-        patternNames(
-          property.type === "RestElement" ? property.argument : property.value,
-        ),
-      );
-    case "ArrayPattern":
-      return pattern.elements.flatMap((element) => patternNames(element));
-    case "AssignmentPattern":
-      return patternNames(pattern.left);
-    case "RestElement":
-      return patternNames(pattern.argument);
-    case "TSParameterProperty":
-      return patternNames(pattern.parameter);
-    default:
-      return [];
+  if (pattern?.type === "Identifier") {
+    return [pattern.name];
   }
+  if (pattern?.type === "ObjectPattern") {
+    return pattern.properties.flatMap((property) =>
+      patternNames(
+        property.type === "RestElement" ? property.argument : property.value,
+      ),
+    );
+  }
+  if (pattern?.type === "ArrayPattern") {
+    return pattern.elements.flatMap((element) => patternNames(element));
+  }
+  if (pattern?.type === "AssignmentPattern") {
+    return patternNames(pattern.left);
+  }
+  if (pattern?.type === "RestElement") {
+    return patternNames(pattern.argument);
+  }
+  if (pattern?.type === "TSParameterProperty") {
+    return patternNames(pattern.parameter);
+  }
+  // Any other node binds no name.
+  return [];
 };
 
 /**
@@ -1694,8 +1698,12 @@ export const bullMqCommands = (
         pending.push(...(graph.functions.get(name) ?? []));
       }
     },
-    script: (name) => scripts.add(name),
-    command: (name) => commands.push(name),
+    script: (name) => {
+      scripts.add(name);
+    },
+    command: (name) => {
+      commands.push(name);
+    },
     used,
   };
   for (const name of roots.imports) {
