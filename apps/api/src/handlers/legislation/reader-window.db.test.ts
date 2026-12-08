@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import type { EmptyAst } from "@stll/legal-ast/document-types";
 import {
   DOCUMENT_WINDOW_KIND,
   documentHeadParts,
@@ -168,8 +169,11 @@ type Read = Awaited<ReturnType<typeof readPublicLegislationHandler>>;
 const statuteOf = (read: Read) =>
   "documentWindow" in read ? read : panic("Expected a statute read");
 
+const isParsed = (ast: DocumentAst | EmptyAst): ast is DocumentAst =>
+  "blocks" in ast;
+
 const astOf = (read: ReturnType<typeof statuteOf>): DocumentAst =>
-  read.documentAst !== null && "blocks" in read.documentAst
+  read.documentAst !== null && isParsed(read.documentAst)
     ? read.documentAst
     : panic("Expected a parsed document");
 
