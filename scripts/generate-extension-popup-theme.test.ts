@@ -2,13 +2,32 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { BROWSER_SUITES } from "./ci-browser-suites";
 import {
   POPUP_APP_TOKENS,
   popupTheme,
   renderPopupTheme,
 } from "./generate-extension-popup-theme";
+import { GENERATORS } from "./generated-files";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const POPUP_SHEET = "apps/extension/src/entrypoints/popup/theme.gen.css";
+
+// A change to the app theme that moves a popup colour regenerates the popup
+// sheet in the same change (the generated-files check fails until it does),
+// and that sheet is an input of the extension browser suite: so the change
+// selects the extension specs on the pull request and in the merge group.
+test("an app theme change reaches the extension specs through the popup sheet", () => {
+  const generator = GENERATORS.find(({ id }) => id === "extension-popup-theme");
+  expect(generator?.outputs).toEqual([POPUP_SHEET]);
+  expect(generator?.inputs).toContain("packages/ui/src/styles/theme.css");
+  const extension = BROWSER_SUITES.find(({ id }) => id === "extension");
+  expect(
+    extension?.inputs?.some(
+      (input) => POPUP_SHEET === input || POPUP_SHEET.startsWith(`${input}/`),
+    ),
+  ).toBe(true);
+});
 
 const APP_CSS = `:root {
   --background: var(--color-white);
