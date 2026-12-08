@@ -124,8 +124,8 @@ export const createSesS3ObjectReader =
         }),
       );
     }
-    // Keep Node responses native: converting then cancelling them through
-    // Readable.toWeb can enqueue into an already-closed controller in Bun.
+    // A Node body is read as it is: `for await` takes it chunk by chunk and
+    // `destroy()` releases it, so a web stream around it would add nothing.
     const stream =
       object.Body instanceof Readable
         ? object.Body

@@ -6,6 +6,7 @@ import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -25,6 +26,7 @@ import {
 } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   type ChatHistoryItem,
@@ -33,7 +35,6 @@ import {
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";
 import { ChatThreadSharedOwnerMark } from "@/features/chat/thread-shares/chat-thread-person";
-import { readerAccessOf } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
@@ -74,7 +75,7 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
         {
           ...groupedChatThreadsOptions({
             activeOrganizationId,
-            search,
+            search: toSearchQuery(search),
             userId,
           }),
           enabled: open,

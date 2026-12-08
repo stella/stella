@@ -38,7 +38,7 @@ export const NEARLY_COMPLETE: CaseLawCoverageSource = {
   adapterKey: "cz-ns",
   name: "Nejvyšší soud",
   publicHomeUrl: "https://rozhodnuti.nsoud.cz/",
-  health: "current",
+  health: { state: "current", lastSyncAt: OBSERVED_AT },
   edition: { type: "live" },
   lastSyncAt: OBSERVED_AT,
   decisionYearFrom: 1993,
@@ -51,12 +51,14 @@ export const NEARLY_COMPLETE: CaseLawCoverageSource = {
   knownGaps: { type: "not_reconciled", reason: "No date slices" },
   addedLastWeek: 12,
   completeness: {
-    state: "measured",
+    state: "incomplete",
+    missing: 4,
     stored: 996,
     storedAsOf: COUNTED_AT,
     reported: 1000,
     reportedAsOf: OBSERVED_AT,
     reportedBy: "publisher",
+    publisherStatement: { type: "stated-total" },
   },
 };
 
@@ -64,7 +66,7 @@ export const NEVER_MEASURED: CaseLawCoverageSource = {
   adapterKey: "cz-us",
   name: "Ústavní soud",
   publicHomeUrl: "https://nalus.usoud.cz/",
-  health: "delayed",
+  health: { state: "delayed", lastSyncAt: OBSERVED_AT },
   edition: { type: "live" },
   lastSyncAt: OBSERVED_AT,
   decisionYearFrom: 1993,
@@ -76,7 +78,7 @@ export const NEVER_MEASURED: CaseLawCoverageSource = {
   courts: [{ court: "Ústavní soud", decisions: 4200 }],
   knownGaps: { type: "not_reconciled", reason: "No date slices" },
   addedLastWeek: 0,
-  completeness: { state: "not-measured-yet" },
+  completeness: { state: "not-measured-yet", reasons: [] },
 };
 
 /** A publisher total exists; nobody has counted what the corpus holds of it. */
@@ -84,7 +86,7 @@ const NEVER_COUNTED: CaseLawCoverageSource = {
   adapterKey: "cz-nss",
   name: "Nejvyšší správní soud",
   publicHomeUrl: "https://vyhledavac.nssoud.cz/",
-  health: "current",
+  health: { state: "current", lastSyncAt: OBSERVED_AT },
   edition: { type: "live" },
   lastSyncAt: OBSERVED_AT,
   decisionYearFrom: 1993,
@@ -96,14 +98,17 @@ const NEVER_COUNTED: CaseLawCoverageSource = {
   courts: [{ court: "Nejvyšší správní soud", decisions: 600 }],
   knownGaps: { type: "not_reconciled", reason: "No date slices" },
   addedLastWeek: 0,
-  completeness: { state: "not-counted-yet" },
+  completeness: { state: "not-counted-yet", reasons: [] },
 };
 
 export const CZECHIA = {
   availability: "searchable",
   censusVerdict: "unmeasured",
   country: "CZE",
+  // As the API states it for the three sources below: one delayed.
   health: "delayed",
+  latestSourceSyncAt: OBSERVED_AT,
+  sourcesBehind: 1,
   stored: { decisions: 1996, asOf: COUNTED_AT },
   addedLastWeek: 12,
   searchable: 1900,
@@ -122,11 +127,15 @@ export const CZECHIA = {
     },
   ],
   completeness: {
+    // One source measured short; two not measured or counted yet.
+    state: "unverified",
     measuredSources: 1,
     stored: 996,
     reported: 1000,
     storedAsOf: COUNTED_AT,
-    staleSources: 0,
+    completeSources: 0,
+    incompleteSources: 1,
+    unverifiedSources: 0,
     notMeasuredSources: 1,
     notCountedSources: 1,
   },
@@ -137,6 +146,7 @@ export const CZECHIA = {
 export const COVERAGE: CaseLawCoverage = {
   provisionProcessing: [],
   generatedAt: "2026-09-19T08:00:00.000Z",
+  ingestionRun: { state: "running" },
   unreadParts: [],
   freshness: { status: "current", ageSeconds: 0 },
   totals: {
@@ -153,17 +163,28 @@ export const IN_PREPARATION: CaseLawCoverageCountry = {
   censusVerdict: "unmeasured",
   country: "SVK",
   health: "current",
+  latestSourceSyncAt: OBSERVED_AT,
+  sourcesBehind: 0,
   stored: { decisions: 0, asOf: null },
   addedLastWeek: 0,
   completeness: {
+    state: "not-measured-yet",
     measuredSources: 0,
     stored: 0,
     reported: 0,
     storedAsOf: null,
-    staleSources: 0,
+    completeSources: 0,
+    incompleteSources: 0,
+    unverifiedSources: 0,
     notMeasuredSources: 1,
     notCountedSources: 0,
   },
-  sources: [{ ...NEVER_MEASURED, adapterKey: "sk-us", health: "current" }],
+  sources: [
+    {
+      ...NEVER_MEASURED,
+      adapterKey: "sk-us",
+      health: { state: "current", lastSyncAt: OBSERVED_AT },
+    },
+  ],
   unreadParts: [],
 };

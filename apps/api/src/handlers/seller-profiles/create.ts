@@ -1,9 +1,11 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { normalizeIban } from "@stll/invoicing";
 
 import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   createSellerProfileBody,
   VAT_PAYER_REQUIRES_VAT_ID,
@@ -27,6 +29,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  realtime: sellerProfileRealtimeUpdates,
   body: createSellerProfileBody,
 } satisfies HandlerConfig;
 
@@ -79,6 +82,7 @@ export default createSafeRootHandler(
             accountNumber: body.accountNumber ?? null,
             defaultCurrency: body.defaultCurrency,
             footerNotes: body.footerNotes ?? null,
+            invoiceLayout: body.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
             isDefault: existingDefault === undefined,
           })
           .returning({

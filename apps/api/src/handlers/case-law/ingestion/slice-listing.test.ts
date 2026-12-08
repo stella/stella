@@ -39,6 +39,32 @@ const pagedListing =
       totalPages: pages.length,
     });
 
+test.each([1, 2])("a declaration bounds listing pass %i", async (pass) => {
+  let requests = 0;
+  const listSlicePage = mock(async () => {
+    requests += 1;
+    return {
+      items: [documentItem("a")],
+      totalPages: requests === pass ? 2 : 1,
+    };
+  });
+  const result = await listReconciliationSlice({
+    adapterKey: "fake",
+    proof: SLICE_LISTING_PROOF.IDENTITIES,
+    listSlicePage,
+    pageLimit: 1,
+    pageDelayMs: 0,
+    pageTimeoutMs: 5000,
+    slice: "2026-01-01",
+    sleep: async () => {},
+  });
+  expect(Result.isError(result)).toBe(true);
+  expect(result).toMatchObject({
+    error: { message: "Whole-source listing exceeded its 1-page declaration" },
+  });
+  expect(listSlicePage).toHaveBeenCalledTimes(pass);
+});
+
 test("keys each identity once and counts what it could not key", async () => {
   const sleeps: number[] = [];
   const listing = unwrapListing(

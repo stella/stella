@@ -139,7 +139,7 @@ test.each(ORDERS_BY_BAND)(
       // and sorts the whole country instead of stopping after one page.
       expect(plan).toMatch(
         new RegExp(
-          `${scan} using case_law_decisions_country_date_listed_idx on case_law_decisions\\n\\s+Index Cond: [^\\n]+\\n\\s+Filter: \\(NOT EXISTS\\(SubPlan \\d+\\)\\)`,
+          `${scan} using case_law_decisions_country_date_listed_idx on case_law_decisions\\n\\s+Index Cond: [^\\n]+\\n\\s+Filter: \\(NOT EXISTS\\(SubPlan \\w+\\)\\)`,
           "u",
         ),
       );

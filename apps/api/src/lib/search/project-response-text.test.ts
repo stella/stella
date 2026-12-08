@@ -39,3 +39,33 @@ test("response text projection preserves and bounds every union branch", () => {
     }
   }
 });
+
+test("response text projection picks a branch discriminated by a picklist", () => {
+  const schema = v.variant("state", [
+    v.object({ state: v.picklist(["current", "delayed"]) }),
+    v.object({ state: v.literal("failing"), since: boundedString(8) }),
+  ]);
+  const input = { state: "failing", since: "ě".repeat(100) };
+  const projected = projectResponseText(input, schema);
+  expect(projected).toEqual({
+    state: "failing",
+    since: truncateTextBytes(input.since, 8),
+  });
+  expect(v.is(schema, projected)).toBe(true);
+});
+
+test("response text projection bounds a tuple's positions and its rest", () => {
+  const item = v.object({ text: boundedString(8) });
+  const schema = v.pipe(v.tupleWithRest([item], item), v.maxLength(3));
+  const input = ["😀ř", "é", "\ud800"].map((text) => ({
+    text: text.repeat(100),
+  }));
+  const projected = projectResponseText(input, schema);
+  expect(projected).toEqual(
+    input.map(({ text }) => ({ text: truncateTextBytes(text, 8) })),
+  );
+  expect(v.is(schema, projected)).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(projected))).toBeLessThanOrEqual(
+    responseByteBound(schema),
+  );
+});

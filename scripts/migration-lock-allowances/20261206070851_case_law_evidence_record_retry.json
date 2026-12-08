@@ -1,0 +1,6 @@
+{
+  "add-column": "The nullable timestamp has no default, so PostgreSQL only changes the catalog. Lock acquisition has a one-second timeout and each statement has a five-second timeout.",
+  "create-table-references": "The new retry record table is empty, so its source foreign key validates no existing rows. The referenced source lock has a one-second acquisition timeout and the statement has a five-second timeout.",
+  "row-level-security": "Enabling and forcing row security changes only the catalog of the new empty retry record table. Lock acquisition has a one-second timeout and each statement has a five-second timeout.",
+  "create-policy": "The ingestion policy is created on the new empty retry record table before application writes. Lock acquisition has a one-second timeout and the statement has a five-second timeout."
+}

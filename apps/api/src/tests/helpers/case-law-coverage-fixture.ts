@@ -30,16 +30,23 @@ const publisherCensus = {
 } satisfies PublisherCensus;
 const base = {
   censusVerdict: "unmeasured",
-  health: "current",
+  // As `caseLawCountryFreshness` states a country whose one source is a
+  // fixed snapshot: nothing is expected to update.
+  health: "snapshot",
+  latestSourceSyncAt: null,
+  sourcesBehind: 0,
   stored: { decisions: 150, asOf: storedAsOf },
   addedLastWeek: 5,
   unreadParts: [],
   completeness: {
+    state: "unverified",
     measuredSources: 1,
     stored: 150,
     reported: 200,
     storedAsOf,
-    staleSources: 0,
+    completeSources: 0,
+    incompleteSources: 0,
+    unverifiedSources: 1,
     notMeasuredSources: 0,
     notCountedSources: 0,
   },
@@ -49,7 +56,7 @@ const base = {
       name: "Synthetic publisher",
       publicHomeUrl:
         "https://example.test/00000000-0000-4000-8000-000000000002",
-      health: "snapshot",
+      health: { state: "snapshot" },
       edition: { type: "snapshot", snapshotDate: "2025-03-06" },
       lastSyncAt: storedAsOf,
       decisionYearFrom: 1993,
@@ -63,7 +70,7 @@ const base = {
         type: "not_reconciled",
         reason: "The source listing is not date-sliced.",
       },
-      completeness: { state: "not-measured-yet" },
+      completeness: { state: "not-measured-yet", reasons: [] },
       addedLastWeek: 5,
     },
   ],
@@ -72,6 +79,7 @@ const base = {
 /** The answer as the refresh stores it. */
 export const CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE = {
   generatedAt: asOf,
+  ingestionRun: { state: "running" },
   unreadParts: [],
   provisionProcessing: [],
   totals: {
@@ -138,6 +146,10 @@ const expectedSources = [
     name: "Synthetic publisher",
     edition: { type: "snapshot", snapshotDate: "2025-03-06" },
     lastSyncAt: storedAsOf,
+    health: { state: "snapshot" },
+    healthSentence: "Fixed snapshot",
+    completeness: { state: "not-measured-yet", reasons: [] },
+    completenessSentences: ["Not measured yet"],
     decisionYearFrom: 1993,
     decisionYearTo: 2026,
     pendingTextCount: 3,
@@ -149,13 +161,22 @@ const expectedSources = [
   },
 ] as const;
 
+const expectedHeadline = {
+  health: "snapshot",
+  latestSourceSyncAt: null,
+  sourcesBehind: 0,
+} as const;
+
 export const CASE_LAW_COVERAGE_EXPECTED = {
   asOf,
   freshness: CASE_LAW_COVERAGE_FIXTURE.freshness,
+  ingestionRun: { state: "running" },
+  ingestionRunSentence: null,
   countries: [
     {
       country: "CZE",
       availability: "searchable",
+      ...expectedHeadline,
       censusVerdict: "unmeasured",
       decisions: 100,
       decisionYearFrom: 1993,
@@ -170,6 +191,7 @@ export const CASE_LAW_COVERAGE_EXPECTED = {
     {
       country: "SVK",
       availability: "in-preparation",
+      ...expectedHeadline,
       censusVerdict: "unmeasured",
       decisions: 150,
       decisionYearFrom: null,
@@ -180,6 +202,7 @@ export const CASE_LAW_COVERAGE_EXPECTED = {
     {
       country: "EU",
       availability: "searchable",
+      ...expectedHeadline,
       censusVerdict: "unmeasured",
       decisions: 0,
       decisionYearFrom: null,

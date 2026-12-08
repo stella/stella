@@ -132,7 +132,7 @@ const openCrumb = async () => {
       select: (params) => params.threadId,
     });
     return (
-      <Breadcrumb>
+      <Breadcrumb aria-label="Breadcrumb">
         <BreadcrumbList>
           <ChatBreadcrumb threadId={threadId ?? ""} />
         </BreadcrumbList>

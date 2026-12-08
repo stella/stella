@@ -16,6 +16,7 @@ import {
   reconcileCaseLawRawLayoutPage,
 } from "@/api/lib/legal-search/case-law-raw-layout";
 import { reconcileCaseLawRawSweeps } from "@/api/lib/legal-search/case-law-raw-sweeps";
+import { sweepIsirAttachmentRaw } from "@/api/lib/legal-search/cz-isir-attachment-raw-sweep";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
@@ -59,8 +60,9 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
   runId,
   signal,
 }) => {
+  const scopedDb = getCaseLawIngestionDb();
   const result = await reconcileCaseLawRawSweeps({
-    scopedDb: getCaseLawIngestionDb(),
+    scopedDb,
     limit: SWEEP_LIMIT,
     signal,
   });
@@ -78,6 +80,11 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
     "caseLawRawSweeps.swept": result.swept,
     "caseLawRawSweeps.failed": result.failed,
     "caseLawRawSweeps.legacyPending": result.legacyPending,
+  });
+  const attachments = await sweepIsirAttachmentRaw({ scopedDb, signal });
+  logger.info("scheduler.case_law_isir_attachment_raw_reconciled", {
+    claimed: attachments.claimed,
+    swept: attachments.swept,
   });
 };
 

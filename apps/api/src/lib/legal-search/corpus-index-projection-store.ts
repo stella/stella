@@ -6,6 +6,7 @@ import {
   gt,
   inArray,
   isNull,
+  lte,
   notInArray,
   or,
   type SQL,
@@ -26,21 +27,27 @@ import {
   corpusProjectionAppendGateIsClear,
   corpusProjectionReservationQueue,
   type CorpusProjectionReservationQueueKey,
+  corpusProjectionStateNamesStalledCopy,
   lockCorpusProjectionAcceptedRows,
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
+  lockCorpusProjectionStatesNamingStalledCopies,
 } from "@/api/lib/db/aggregate-lock";
 import {
   defineTransitions,
   transition as transitionLifecycleRow,
   transitionBatch,
 } from "@/api/lib/db/transitions";
-import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
+  type CorpusFamily,
+} from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { unattestedCorpusIndexIdsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
+  requireCorpusIndexIdForManifest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -94,7 +101,13 @@ import {
   entityIdsForCorpusProjectionWorkScope,
   indexIdForCorpusProjectionWorkScope,
 } from "@/api/lib/legal-search/corpus-index-projection-scope";
-import { corpusIndexProjectionProducesAppend } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionAppendIsReachableBesideNamedCopy,
+  corpusIndexProjectionAppendIsUnblocked,
+  corpusIndexProjectionIsBlocked,
+  corpusIndexProjectionNeedsWork,
+  corpusIndexProjectionProducesAppend,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 export const CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE =
@@ -434,37 +447,116 @@ type ReadCorpusProjectionRouteBacklogOptions = {
   indexId: string;
 };
 
+const ROUTE_PEEK_LIMIT = 1;
+const ROUTE_PEEK_PREFIX_LIMIT = ROUTE_PEEK_LIMIT * 32;
+
 /**
- * How far behind one route's reservation queue is: the instant, in epoch
- * milliseconds, from which its oldest reservable state has been runnable, or
- * null when none is. It reads the reservation's own queue statement
- * (`corpusProjectionReservationQueue`), unattested routes and the append gate
- * included, so a route reads as idle only when its reservation would be empty
- * too. It locks nothing, so it is a scheduling hint, not a claim: a row
- * another reservation holds is still counted here, and the reservation that
- * follows may find nothing. A scheduler uses it to hand slots to the routes
- * that have work, oldest first.
+ * Read the oldest reservable instant in epoch milliseconds and measure a
+ * bounded prefix through that head in the same statement snapshot. Capped
+ * counts are lower bounds. The reservation queue owns eligibility and order.
+ * The peek takes no locks, so a later reservation can observe a different head.
  */
 export const readCorpusProjectionRouteBacklogTx = async (
   tx: Transaction,
   { family, generation, indexId }: ReadCorpusProjectionRouteBacklogOptions,
-): Promise<number | null> => {
+) => {
   const manifest = requireCorpusIndexManifest(family, generation);
-  const head = await corpusProjectionReservationQueue(tx, {
+  const scopedIndexId = requireCorpusIndexIdForManifest(manifest, indexId);
+  const eligibilityAt = await readPostgresClock(tx);
+  const excludedIndexIds = await unattestedCorpusIndexIdsTx(tx, manifest);
+  if (excludedIndexIds.some((excluded) => excluded === scopedIndexId)) {
+    return {
+      runnableSinceMs: null,
+      statistics: {
+        indexId,
+        dueExamined: 0,
+        intentGateRejected: 0,
+        exactMs: 0,
+        capped: false,
+      },
+    };
+  }
+
+  const revisionRetrieval = corpusIndexRevisionRetrieval(manifest);
+  const head = corpusProjectionReservationQueue(tx, {
     family,
     generation,
-    revisionRetrieval: corpusIndexRevisionRetrieval(manifest),
-    limit: 1,
-    eligibilityAt: await readPostgresClock(tx),
+    revisionRetrieval,
+    limit: ROUTE_PEEK_LIMIT,
+    eligibilityAt,
     scopedEntityIds: null,
-    scopedIndexId: indexIdForCorpusProjectionWorkScope(
-      { type: "route", indexId },
-      manifest,
-    ),
-    excludedIndexIds: await unattestedCorpusIndexIdsTx(tx, manifest),
+    scopedIndexId,
+    excludedIndexIds,
     lock: "peek",
   });
-  return head.at(0)?.runnableAtMs ?? null;
+
+  const state = corpusIndexProjectionStates;
+  const registered = corpusIndexGenerations;
+  const runnableAt = sql<Date>`coalesce(${state.retryNotBefore}, ${state.updatedAt})`;
+  const reaches =
+    revisionRetrieval.type === "stored"
+      ? corpusIndexProjectionAppendIsReachableBesideNamedCopy(state)
+      : corpusIndexProjectionAppendIsUnblocked(state);
+  // Every due candidate reaching the gate before the exact head was rejected.
+  // The counted prefix needs only state reads, even when the head is beyond it.
+  const measured = sql`
+    WITH started AS MATERIALIZED (
+      SELECT clock_timestamp() AS started_at
+    ), timed_head AS MATERIALIZED (
+      SELECT h.runnable_at, h.runnable_at_ms, h.entity_id,
+             (1000 * extract(epoch FROM clock_timestamp() - started.started_at))::float8 AS exact_ms
+      FROM started
+      LEFT JOIN LATERAL (
+        SELECT h.runnable_at, h.runnable_at_ms, h.entity_id
+        FROM (${head}) AS h(runnable_at, runnable_at_ms, entity_id)
+        WHERE started.started_at IS NOT NULL
+        OFFSET 0
+      ) h ON true
+    )
+    SELECT t.runnable_at_ms, t.exact_ms, prefix.due_examined,
+           prefix.intent_gate_rejected, prefix.due_examined = ${ROUTE_PEEK_PREFIX_LIMIT} AS capped
+    FROM timed_head t
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS due_examined,
+             (count(*) FILTER (
+               WHERE due.gate_candidate AND due.entity_id IS DISTINCT FROM t.entity_id
+             ))::int AS intent_gate_rejected
+      FROM (
+        SELECT ${state.entityId} AS entity_id,
+               (${eq(state.desiredAction, "upsert")} AND ${reaches}) AS gate_candidate
+        FROM ${state}
+        INNER JOIN ${registered} ON ${and(eq(state.family, registered.family), eq(state.generation, registered.generation))}
+        WHERE ${and(
+          eq(state.family, family),
+          eq(state.generation, generation),
+          eq(state.desiredIndexId, scopedIndexId),
+          inArray(registered.status, CORPUS_INDEX_ACTIVE_GENERATION_STATUSES),
+          lte(runnableAt, eligibilityAt),
+          corpusIndexProjectionNeedsWork(state),
+        )}
+          AND (${runnableAt}, ${state.entityId})
+              <= (coalesce(t.runnable_at::timestamptz, 'infinity'::timestamptz),
+                  coalesce(t.entity_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+        ORDER BY ${runnableAt}, ${state.entityId}
+        LIMIT ${ROUTE_PEEK_PREFIX_LIMIT}
+      ) due
+    ) prefix
+  `;
+  const [sample] = await tx
+    .select({
+      runnableSinceMs: sql<number | null>`peek.runnable_at_ms`,
+      exactMs: sql<number>`peek.exact_ms`,
+      dueExamined: sql<number>`peek.due_examined`,
+      intentGateRejected: sql<number>`peek.intent_gate_rejected`,
+      capped: sql<boolean>`peek.capped`,
+    })
+    .from(sql`(${measured}) AS peek`);
+  const { runnableSinceMs, exactMs, ...counts } =
+    sample ?? panic("Projection peek did not return a sample");
+  return {
+    runnableSinceMs,
+    statistics: { indexId, exactMs: Math.max(0, exactMs), ...counts },
+  };
 };
 
 /**
@@ -1850,6 +1942,116 @@ export type CorpusProjectionAppendUnparkResult =
   "unparked" | "not_blocked" | "cleanup_pending";
 
 /**
+ * How states' work moves outside a reservation:
+ * - `requeue` returns blocked states to the queue as fresh eligible ones, the
+ *   shape a new desired state has; the next reservation takes each under a
+ *   new revision. The caller has checked each is blocked.
+ * - `quarantine` blocks each upsert state of an entity whose canonical row
+ *   cannot become projection input, as `canonical_invalid` under the entity's
+ *   message. An erasure needs no input from the row, so it stays runnable;
+ *   a state already quarantined keeps its record.
+ */
+export type CorpusProjectionStateWorkMove =
+  | { type: "requeue"; entityIds: readonly string[] }
+  | {
+      type: "quarantine";
+      /** Each entity's quarantine message, by entity id. */
+      messages: ReadonlyMap<string, string>;
+    };
+
+/** One state a work move changed. */
+type CorpusProjectionStateWorkMoved = {
+  entityId: string;
+  generation: string;
+  indexId: string | null;
+};
+
+/**
+ * The one writer of a state's work outside a reservation
+ * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks
+ * and says how the move is audited (`recordStateWorkAuditEvent`, given the
+ * states that moved, in the same transaction); returns the states it moved.
+ * A state that names a copy whose cleanup stalled is passed by: the database
+ * guard refuses its every write (`corpusProjectionStateNamesStalledCopy`),
+ * and one such state must not fail the statement that moves the others.
+ */
+export const moveCorpusProjectionStatesWorkTx = async (
+  tx: Transaction,
+  {
+    family,
+    generations,
+    move,
+    testNow,
+    recordStateWorkAuditEvent,
+  }: {
+    family: CorpusFamily;
+    generations: readonly string[];
+    move: CorpusProjectionStateWorkMove;
+    /** Deterministic database-test clock; production reads PostgreSQL. */
+    testNow?: Date | undefined;
+    recordStateWorkAuditEvent: (
+      tx: Transaction,
+      moved: readonly CorpusProjectionStateWorkMoved[],
+    ) => void | Promise<void>;
+  },
+): Promise<CorpusProjectionStateWorkMoved[]> => {
+  const states = corpusIndexProjectionStates;
+  const quarantine = move.type === "quarantine" ? move.messages : null;
+  const entityIds =
+    move.type === "requeue" ? move.entityIds : [...move.messages.keys()];
+  if (entityIds.length === 0 || generations.length === 0) {
+    return [];
+  }
+  const moved = await tx
+    .update(states)
+    .set({
+      workStatus: quarantine === null ? "eligible" : "blocked",
+      retryNotBefore: null,
+      failureAttempts:
+        quarantine === null ? 0 : sql<number>`${states.failureAttempts} + 1`,
+      lastFailureKind: quarantine === null ? null : "canonical_invalid",
+      lastFailureMessage:
+        quarantine === null
+          ? null
+          : sqlCaseFragment({
+              operand: sql`${states.entityId}`,
+              // Cut to the column as every failure write is; the record's
+              // derivation prefix leads it, so the cut keeps it whole.
+              branches: Array.from(
+                quarantine,
+                ([entityId, message]) =>
+                  sql`WHEN ${entityId} THEN ${message.slice(0, 2048)}::text`,
+              ),
+              fallback: sql`${states.lastFailureMessage}`,
+            }),
+      updatedAt: testNow ?? (await readPostgresClock(tx)),
+    })
+    .where(
+      and(
+        eq(states.family, family),
+        inArray(states.generation, [...generations]),
+        inArray(states.entityId, [...entityIds]),
+        sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
+        quarantine === null
+          ? undefined
+          : and(
+              eq(states.desiredAction, "upsert"),
+              sql`NOT (${corpusIndexProjectionIsBlocked(states.workStatus)} AND ${states.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid')`,
+            ),
+      ),
+    )
+    .returning({
+      entityId: states.entityId,
+      generation: states.generation,
+      indexId: states.desiredIndexId,
+    });
+  if (moved.length > 0) {
+    await recordStateWorkAuditEvent(tx, moved);
+  }
+  return moved;
+};
+
+/**
  * Unpark one blocked entity once no other revision holds its append back
  * (`corpusProjectionAppendGateIsClear`, the reservation queue's own gate);
  * retain singleton retry.
@@ -1902,23 +2104,14 @@ export const unparkCorpusProjectionAppendTx = async (
   if (clear.length === 0) {
     return "cleanup_pending";
   }
-  await tx
-    .update(corpusIndexProjectionStates)
-    .set({
-      workStatus: "eligible",
-      retryNotBefore: null,
-      failureAttempts: 0,
-      lastFailureKind: null,
-      lastFailureMessage: null,
-      updatedAt: await readPostgresClock(tx),
-    })
-    .where(
-      and(
-        eq(corpusIndexProjectionStates.family, family),
-        eq(corpusIndexProjectionStates.generation, generation),
-        eq(corpusIndexProjectionStates.entityId, entityId),
-      ),
-    );
+  await moveCorpusProjectionStatesWorkTx(tx, {
+    family,
+    generations: [generation],
+    move: { type: "requeue", entityIds: [entityId] },
+    // Queue bookkeeping on the derived public corpus projection: no tenant
+    // data and no actor.
+    recordStateWorkAuditEvent: () => undefined,
+  });
   const { logger } = await import("@/api/lib/observability/logger");
   logger.info("corpus_projection.append_unparked", {
     family,
@@ -4248,6 +4441,23 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     })
     .where(eq(corpusIndexProjectionIntents.id, intentId));
   if (!isStillDesiredProjection(state, intent)) {
+    return "stale_cancelled";
+  }
+  // A state whose named copy's cleanup stalled since the reservation takes
+  // no write (`corpusProjectionStateNamesStalledCopy`): classifying it would
+  // abort every classification this transaction holds. The revision is
+  // cancelled and the state left eligible; the stall holds the entity's next
+  // append until an operator requeues it.
+  const held = await lockCorpusProjectionStatesNamingStalledCopies(tx, [
+    intent,
+  ]);
+  if (held.length > 0) {
+    // Loaded here: the migration runner imports this module, never the logger.
+    const { logCorpusProjectionStalledCleanupHeld } =
+      await import("@/api/lib/legal-search/corpus-index-projection-quarantine-log");
+    for (const heldState of held) {
+      logCorpusProjectionStalledCleanupHeld(heldState);
+    }
     return "stale_cancelled";
   }
   const nextFailureAttempts = sql<number>`${corpusIndexProjectionStates.failureAttempts} + 1`;

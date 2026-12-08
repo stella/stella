@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import type { HttpServer } from "@/api/http/context";
+import { pruneAIExecutionRecords } from "@/api/lib/ai-execution/execution-records";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
@@ -255,6 +256,14 @@ const endRuns = async ({
   if (pruned.isErr()) {
     // Retention catches up on the next sweep.
     observeFailure(pruned.error, { sink: LEASE_SWEEP_SINK });
+  }
+  // Where owned AI results ran is kept for its window, then swept here with
+  // the runner's own bookkeeping.
+  const executions = await Result.tryPromise(
+    async () => await pruneAIExecutionRecords(db, { now, limit: EXPIRY_BATCH }),
+  );
+  if (executions.isErr()) {
+    observeFailure(executions.error, { sink: LEASE_SWEEP_SINK });
   }
   await cancelUnreadRuns({ db, doorbell, limits, now });
 };

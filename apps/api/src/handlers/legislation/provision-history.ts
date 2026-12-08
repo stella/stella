@@ -50,9 +50,22 @@ import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundarie
 
 const HISTORY_READ_STEP = "provisionHistory.corpusAst";
 
+/**
+ * A provision anchor in a request path: at most the 256 characters its
+ * column stores. Statute parsers mint anchors with no declared character
+ * set, so the path bound is in UTF-8 bytes, each percent-encoding to at most
+ * three.
+ */
+export const provisionAnchorParam = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(256),
+  v.maxBytes(300),
+);
+
 export const provisionHistoryParamsSchema = v.object({
   documentId: resourceIdSchema("legislationDocument"),
-  anchor: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+  anchor: provisionAnchorParam,
 });
 
 export const provisionHistoryQuerySchema = v.object({
@@ -104,8 +117,8 @@ export const decodeProvisionHistoryCursor = (
 export const encodeProvisionHistoryCursor = (cursor: VersionCursor): string =>
   encodePaginationCursor([cursor.validFrom, cursor.id]);
 
-const versionColumns = {
-  ...versionAstColumns,
+const versionColumns = () => ({
+  ...versionAstColumns(),
   country: legislationDocuments.country,
   slug: legislationDocuments.slug,
   sourceUrl: legislationDocuments.sourceUrl,
@@ -118,7 +131,7 @@ const versionColumns = {
   // history withholds the text of a version whose source bars derived AI use,
   // so the permission travels with every item instead of being re-queried.
   allowsDerivedAi: derivedAiLegislationSource,
-};
+});
 
 /**
  * One provision's text across the consolidations of its Work, newest window
@@ -176,7 +189,7 @@ export const readProvisionHistoryHandler = async ({
     }
 
     return await tx
-      .select(versionColumns)
+      .select(versionColumns())
       .from(legislationDocuments)
       .innerJoin(
         legislationSources,

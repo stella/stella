@@ -27,6 +27,8 @@ const queueItemSchema = v.object({
   preview: v.string(),
   attachmentCount: v.number(),
   sendMode: v.string(),
+  /** Who queued it: in a shared chat, it may be a colleague. */
+  senderUserId: v.string(),
 });
 
 const queueSchema = v.object({

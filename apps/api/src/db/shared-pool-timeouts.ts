@@ -76,6 +76,16 @@ export const setSharedLockTimeout = async (
   );
 };
 
+/** Bound the lifetime of a transaction that owns a work-unit fence. */
+export const setSharedTransactionLifetime = async (
+  tx: TimeoutTransaction,
+  requestedMs: number,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT set_config('transaction_timeout', ${`${effectiveTimeout(requestedMs)}ms`}, true)`,
+  );
+};
+
 export const setSharedTransactionTimeouts = async (
   tx: TimeoutTransaction,
   { statementTimeoutMs, lockTimeoutMs }: SharedQueryTimeouts,

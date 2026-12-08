@@ -103,6 +103,8 @@ const KNOWN_NON_FAMILY_MODEL_PATTERNS = {
     /^(?:chatgpt-image|gpt-image|gpt-realtime|o\d|text-embedding-)/u,
     /^gpt-(?:3\.5|4(?:\.1|o)?)(?:-|$)/u,
     /^gpt-\d+(?:\.\d+)?-(?:chat-latest|codex|pro)(?:-|$)/u,
+    // Domain-tuned variants are not general-purpose generations.
+    /^gpt-\d+(?:\.\d+)?(?:-(?:astra|luna|sol|terra))?-healthcare$/u,
     /^gpt-daybreak-/u,
   ],
 } as const satisfies Record<FirstPartyModelProvider, readonly RegExp[]>;

@@ -4,7 +4,10 @@ import * as v from "valibot";
 import { CLAUSE_RESOLUTIONS } from "@stll/docx-engine/types";
 import { BLOCK_DIRECTIVE_KINDS } from "@stll/template-conditions";
 import type { TemplatePackCatalogue } from "@stll/template-packs";
-import type { GeneratedTemplatePack } from "@stll/template-packs/schema";
+import {
+  type GeneratedTemplatePack,
+  templatePackSlugSchema,
+} from "@stll/template-packs/schema";
 
 import {
   ACCOUNT_ACCESS,
@@ -339,12 +342,10 @@ const readStarterResponseSchema = v.object({
   positions: starterPositionsResponseSchema,
 });
 
-const packParams = v.object({
-  packId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-});
+const packParams = v.object({ packId: templatePackSlugSchema });
 const templateParams = v.object({
-  packId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-  templateId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  packId: templatePackSlugSchema,
+  templateId: templatePackSlugSchema,
 });
 const starterParams = v.object({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),

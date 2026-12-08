@@ -1,10 +1,11 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [br-tst] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-import { panic, Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * Tribunal Superior do Trabalho (Brazil's superior labour court).
  *
@@ -77,9 +78,15 @@ import {
 } from "@stll/api-contract/decision-docket-grammar";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  inspectPublisherJson,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
-  readPublisherText,
+  readPageResponseText,
+  readPublisher,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -326,11 +333,6 @@ type SearchPage = {
   url: string;
 };
 
-/** The search's answer was not the shape it states its results in. */
-class BrTstResponseError extends TaggedError("BrTstResponseError")<{
-  message: string;
-}> {}
-
 type SearchOptions = {
   window: BrTstWindow;
   /** Rows already read in the window: the request starts after them. */
@@ -370,7 +372,7 @@ const search = async ({
   if (target === null) {
     return panic("TST search escaped the publisher origin");
   }
-  const outcome = await readPublisherText(target, {
+  const response = await readPublisher(target, {
     adapterKey: ADAPTER_KEY,
     fetchStage: "listing",
     timeoutMs: ADAPTER_TIMEOUT.LIST,
@@ -385,6 +387,10 @@ const search = async ({
     },
     body: brTstSearchBody(window),
   });
+  const outcome =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (outcome.type !== "present") {
     return Result.err(
       unreadPublisherError({
@@ -395,21 +401,30 @@ const search = async ({
       }),
     );
   }
-  const parsed = Result.try({
-    try: () => v.parse(searchResponseSchema, JSON.parse(outcome.value)),
-    catch: () =>
-      new BrTstResponseError({
-        message: `unreadable search response: ${outcome.value.slice(0, 200)}`,
-      }),
-  });
-  if (Result.isError(parsed)) {
-    return Result.err(searchError(cursor, parsed.error.message));
-  }
-  return Result.ok({
-    reported: parsed.value.totalRegistros,
-    records: parsed.value.registros.map(({ registro }) => registro),
-    url: target.toString(),
-  });
+  const context = { adapterKey: ADAPTER_KEY, cursor };
+  return await settleCheckedPublisherPage(
+    readPublisherTextPage<SearchPage>({
+      ...context,
+      ...outcome.value,
+      refusalScope: "source",
+      isEmpty: (page) => page.records.length === 0,
+      inspect: (body) =>
+        inspectPublisherJson(body, (json) => {
+          const parsed = v.safeParse(searchResponseSchema, json);
+          return parsed.success
+            ? {
+                reported: parsed.output.totalRegistros,
+                records: parsed.output.registros.map(
+                  ({ registro }) => registro,
+                ),
+                url: target.toString(),
+              }
+            : null;
+        }),
+    }),
+    context,
+    signal,
+  );
 };
 
 // ── Records ──────────────────────────────────────────────
@@ -2057,6 +2072,7 @@ export const brTstAdapter = defineSourceAdapter({
   reconciliation: {
     // Content and identity only: the reindexing stamp, the sort key and the
     // highlight renderings move without the record changing.
+    heldRequiresDetail: false,
     revisionOf,
     firstSlice: BR_TST_PRECEDENTS_SLICE,
     sliceOf,

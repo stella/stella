@@ -114,6 +114,8 @@ const runInstall = ({
     writeFileSync(cargoCalls, "");
     writeFileSync(githubPath, "");
     const result = spawnSync("bash", [script], {
+      // The action runs it from the checkout root.
+      cwd: path.join(import.meta.dirname, ".."),
       maxBuffer: 2 ** 30,
       encoding: "utf-8",
       env: {

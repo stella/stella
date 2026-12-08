@@ -194,6 +194,17 @@ const templateFieldInputObjectSchema = v.strictObject({
     ),
   ),
   date_format: templateFieldDateFormatInputSchema,
+  // The branch condition a described field sits under, so a described field
+  // is an entry as it stands. Nothing is stored from it: the condition is the
+  // `{% if %}` the marker sits in, so an entry whose condition differs from
+  // the document's is not applied. `null` states a field under no condition;
+  // only an absent key leaves the condition unstated.
+  visible_when: v.optional(
+    v.pipe(
+      v.nullable(v.string()),
+      v.description("Read-only {% if %}, null if none"),
+    ),
+  ),
 });
 
 /** An `ai` source names exactly one half of the AI contract: a drafting
@@ -218,10 +229,14 @@ export const templateFieldInputSchema = v.pipe(
 
 type TemplateFieldInput = v.InferOutput<typeof templateFieldInputSchema>;
 
-/** A described field: the same entry `configure_template_fields` accepts,
- *  with `source` always spelled out so the caller never has to infer the
- *  default. */
-export type DescribedTemplateField = Omit<TemplateFieldInput, "source"> & {
+/** A described field's configuration: the same entry
+ *  `configure_template_fields` accepts, with `source` always spelled out so
+ *  the caller never has to infer the default. The describe payload adds the
+ *  field's condition beside it, since the document decides that. */
+export type DescribedTemplateField = Omit<
+  TemplateFieldInput,
+  "source" | "visible_when"
+> & {
   source: TemplateFieldSourceInput;
 };
 type TemplateFieldValidationInput = v.InferOutput<
@@ -505,6 +520,9 @@ export const toTemplateFieldWireInput = (
 export const toFieldMetaToolInput = ({
   [FIELD_WIRE_KEYS.validation]: validation,
   source,
+  // Described, never configured: the document decides it, and the tool
+  // compares it with the document before an entry is applied.
+  visible_when: _describedCondition,
   ...field
 }: TemplateFieldInput): PersistedFieldInput => ({
   path: field[FIELD_WIRE_KEYS.path],

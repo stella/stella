@@ -12,6 +12,12 @@ import type {
   TableChartResponse,
 } from "@stll/api-contract/table-chart";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
+import {
+  createCompletionSession,
+  type CustomerCompletionDeps,
+  type CustomerObjectDeps,
+} from "@/api/lib/ai-execution/customer-completion";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type {
@@ -74,16 +80,24 @@ type TableChartDecisionOptions = Pick<
   generation: Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
 };
 
+/** Where a chart's decisions run: the member's computer or the cloud. */
+export type TableChartCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
 type PlanTableChartOptions = {
   table: TableChartRequest;
   decide: TableChartDecisionCaller;
   decisionOptions: TableChartDecisionOptions;
+  completion: ReturnType<TableChartCompletionDeps>;
 };
 
 export const planTableChart = async ({
   table,
   decide,
   decisionOptions,
+  completion,
 }: PlanTableChartOptions): Promise<TableChartResponse> => {
   // No plan could pass the usability check, so no decision is spent on it.
   if (!isTableChartable(table)) {
@@ -123,10 +137,16 @@ export const planTableChart = async ({
       ),
     ),
   };
+  // One request: its chunks keep the place the first one picks.
+  const session = createCompletionSession();
   const asked = await Result.tryPromise({
     try: async () =>
       await decide({
         ...decisionOptions,
+        generation: {
+          ...decisionOptions.generation,
+          completion: { ...completion, session },
+        },
         id: "chat.table-chart",
         dataClass: "customer",
         state: { headers: table.headers, rows: table.rows },
@@ -172,6 +192,12 @@ export const planTableChart = async ({
     })),
   });
   return parsed.success && isTableChartPlanUsable(parsed.output, table)
-    ? { status: "ready", plan: parsed.output }
+    ? {
+        status: "ready",
+        plan: parsed.output,
+        // Questions stella's decision service settled without a model call
+        // ran in the cloud too.
+        ranOn: session.ranOn() ?? { target: "cloud" },
+      }
     : { status: "unavailable" };
 };

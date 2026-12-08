@@ -1,6 +1,7 @@
 /**
  * Every decision holding one reference's identity, read the way the
- * resolver's candidate join matches them: the typed identifier, and the legacy
+ * resolver's candidate join matches them: the typed identifier (with a
+ * source's pre-retype rows, `identifierTypeReadSql`), and the legacy
  * key bridge for a case-number or untyped reference whose holder has no
  * case-number identifier under that key. Nothing is filtered: jurisdiction,
  * time, self, language grouping and the cap are `resolveDecisionReference`'s.
@@ -14,24 +15,22 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
-
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
-import { courtNameKeySql } from "@/api/handlers/case-law/citation-court-hint";
-import {
-  decisionTypeKeySql,
-  holderAnswersSheetSql,
-} from "@/api/handlers/case-law/citation-resolution";
 import type {
   ReferenceHolder,
   ResolvableReference,
 } from "@/api/handlers/case-law/citations/reference-resolution";
+import { courtNameKeySql } from "@/api/lib/case-law/citation-court-hint";
+import {
+  decisionTypeKeySql,
+  holderAnswersSheetSql,
+} from "@/api/lib/case-law/citation-resolution";
+import { identifierTypeReadSql } from "@/api/lib/case-law/identifier-retypes";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** A reference in the columns a citation row stores it under. */
 export type StoredReference = ResolvableReference & {
-  identifierType: DecisionIdentifierType | null;
   normalizedValue: string | null;
 };
 
@@ -74,7 +73,13 @@ export const readReferenceHolders = async (
      WHERE d.id IN (
              SELECT identifier.decision_id
                FROM ${caseLawDecisionIdentifiers} identifier
-              WHERE identifier.type = coalesce(${type}, 'case-number')
+               JOIN ${caseLawDecisions} holder
+                 ON holder.id = identifier.decision_id
+              WHERE ${identifierTypeReadSql({
+                identifier: sql.raw("identifier"),
+                holder: sql.raw("holder"),
+                citationType: type,
+              })}
                 AND identifier.normalized_value
                       = coalesce(${normalizedValue}::varchar, ${key})
              UNION

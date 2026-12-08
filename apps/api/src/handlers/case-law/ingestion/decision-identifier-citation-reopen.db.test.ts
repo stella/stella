@@ -10,12 +10,16 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { runDecisionIdentifierBackfill } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -48,6 +52,7 @@ const aliasHolder = createSafeId<"caseLawDecision">();
 const respelledCitation = createSafeId<"caseLawCitation">();
 const unidentifiedCitation = createSafeId<"caseLawCitation">();
 const aliasCitation = createSafeId<"caseLawCitation">();
+const aliasLinkedCitation = createSafeId<"caseLawCitation">();
 
 const attemptedAt = new Date("2026-11-01T10:00:00.000Z");
 
@@ -83,7 +88,7 @@ beforeAll(async () => {
       id: respelledCitation,
       citingDecisionId: citingId,
       citationText: "I. ÚS 3622/10",
-      citationKey: citationKeyOf("I. ÚS 3622/10"),
+      citationKey: citationFixtureKeyOf("I. ÚS 3622/10"),
       citedDecisionId: respelledHolder,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
       resolutionAttemptedAt: attemptedAt,
@@ -92,7 +97,7 @@ beforeAll(async () => {
       id: unidentifiedCitation,
       citingDecisionId: citingId,
       citationText: "IV. ÚS 137/05",
-      citationKey: citationKeyOf("IV. ÚS 137/05"),
+      citationKey: citationFixtureKeyOf("IV. ÚS 137/05"),
       citedDecisionId: unidentifiedHolder,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
       resolutionAttemptedAt: attemptedAt,
@@ -101,8 +106,19 @@ beforeAll(async () => {
       id: aliasCitation,
       citingDecisionId: citingId,
       citationText: "II. ÚS 7/18",
-      citationKey: citationKeyOf("II. ÚS 7/18"),
+      citationKey: citationFixtureKeyOf("II. ÚS 7/18"),
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+      resolutionAttemptedAt: attemptedAt,
+    },
+    // The same docket, linked earlier and naming the rule that linked it.
+    {
+      id: aliasLinkedCitation,
+      citingDecisionId: citingId,
+      citationText: "sp. zn. II. ÚS 7/18",
+      citationKey: citationFixtureKeyOf("II. ÚS 7/18"),
+      citedDecisionId: aliasHolder,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
       resolutionAttemptedAt: attemptedAt,
     },
   ]);
@@ -149,5 +165,24 @@ test("an identifier a decision did not answer under still reopens its citations"
   expect(await rowOf(aliasCitation)).toEqual({
     cited: null,
     status: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+});
+
+test("a linked citation the identifier reopens keeps its link and drops its rule", async () => {
+  expect(
+    (
+      await db
+        .select({
+          cited: caseLawCitations.citedDecisionId,
+          status: caseLawCitations.resolutionStatus,
+          rule: caseLawCitations.resolutionRuleId,
+        })
+        .from(caseLawCitations)
+        .where(eq(caseLawCitations.id, aliasLinkedCitation))
+    ).at(0),
+  ).toEqual({
+    cited: aliasHolder,
+    status: CITATION_RESOLUTION_STATUS.PENDING,
+    rule: null,
   });
 });

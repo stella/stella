@@ -465,7 +465,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("a second store cannot overwrite the document already there", async () => {
+    test("a store can replace blank text but a second store protects the document", async () => {
       const id = await insertDecision({
         caseNumber: `converge-${suffix}`,
         fulltext: null,
@@ -478,6 +478,10 @@ if (!databaseUrl || !runPostgresTests) {
       };
 
       const decision = await claimFor(id);
+      await db
+        .update(caseLawDecisions)
+        .set({ fulltext: " \t\n\u00a0" })
+        .where(eq(caseLawDecisions.id, id));
       (
         await storeBackfilledDocument({
           decision,

@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { afterAll } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as ts from "tsrs/ast";
@@ -199,6 +198,7 @@ export const textCallSiteDriver = <TAnswer>({
 type ReplayTestState = {
   beforeAll: (setup: () => void) => void;
   setConfig: (key: "USE_MOCK_AI", value: false) => void;
+  setEnv: (key: "AWS_ENDPOINT_URL_BEDROCK_RUNTIME", value: string) => void;
 };
 
 /**
@@ -209,7 +209,6 @@ type ReplayTestState = {
  */
 export const installTextReplay = (testState: ReplayTestState) => {
   let replay: ProviderWireReplay | undefined;
-  let previousBedrockEndpoint: string | undefined;
   registerProviderWireReplay({
     onInstall: (active) => {
       replay = active;
@@ -221,16 +220,10 @@ export const installTextReplay = (testState: ReplayTestState) => {
     testState.setConfig("USE_MOCK_AI", false);
     // Were a Bedrock request ever to bypass `fetch`, it would go to a host
     // that does not resolve rather than to AWS.
-    previousBedrockEndpoint = process.env["AWS_ENDPOINT_URL_BEDROCK_RUNTIME"];
-    process.env["AWS_ENDPOINT_URL_BEDROCK_RUNTIME"] =
-      "https://bedrock-runtime.us-east-1.amazonaws.com.cassette.invalid";
-  });
-  afterAll(() => {
-    if (previousBedrockEndpoint === undefined) {
-      delete process.env["AWS_ENDPOINT_URL_BEDROCK_RUNTIME"];
-    } else {
-      process.env["AWS_ENDPOINT_URL_BEDROCK_RUNTIME"] = previousBedrockEndpoint;
-    }
+    testState.setEnv(
+      "AWS_ENDPOINT_URL_BEDROCK_RUNTIME",
+      "https://bedrock-runtime.us-east-1.amazonaws.com.cassette.invalid",
+    );
   });
   return async (driver: TextCallSiteDriver, cassette: ProviderWireCassette) => {
     const served = replay ?? panic("The replay installs before any test runs");

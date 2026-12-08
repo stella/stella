@@ -551,7 +551,9 @@ const installFixtureNetwork = () => {
           decisions: 0,
           updatedAt: null,
           health: "unknown",
-          syncedAt: null,
+          latestSourceSyncAt: null,
+          sourcesBehind: 0,
+          ingestionRun: null,
           sources: [],
         } satisfies NonNullable<
           Awaited<ReturnType<typeof api.case.decisions.status.get>>["data"]
@@ -703,7 +705,7 @@ const loadFixtureRuntime = async (
       history: createMemoryHistory({ initialEntries: [initialEntry] }),
       context: {
         queryClient,
-        analyticsValue: { analytics: noopAnalytics, client: null },
+        analyticsValue: { analytics: noopAnalytics },
         presentationPrefs: defaultPresentationPrefs,
         routeErrorLifecycle,
       },

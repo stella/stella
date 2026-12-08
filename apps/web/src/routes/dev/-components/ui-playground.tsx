@@ -207,6 +207,7 @@ import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link
 import { ToolCallCard } from "@/components/chat/tool-call-card";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
+import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -344,6 +345,7 @@ const showUpdatingToast = () => {
 
 export function UiPlayground() {
   const t = useTranslations();
+  const colorPickerText = useColorPickerText();
   const [checkboxChecked, setCheckboxChecked] = useState(true);
   const [selectValue, setSelectValue] = useState("litigation");
   const [comboboxQuery, setComboboxQuery] = useState("");
@@ -690,8 +692,10 @@ export function UiPlayground() {
                   value={comboboxValue}
                 >
                   <ComboboxInput
+                    clearLabel={t("common.clearSelection")}
                     placeholder="Search contacts"
                     showClear={comboboxQuery.length > 0}
+                    triggerLabel={t("common.showOptions")}
                     startAddon={<SearchIcon />}
                     value={comboboxQuery}
                   />
@@ -734,9 +738,11 @@ export function UiPlayground() {
                     value={dateValue}
                   />
                   <ColorPicker
-                    moreLabel={t("common.showMore")}
+                    clearLabel={t("common.colorPicker.noColor")}
+                    labels={colorPickerText.labels}
                     onClear={() => setColorValue("")}
                     onSelect={setColorValue}
+                    presets={colorPickerText.presets}
                     trigger={
                       <Button variant="outline">
                         Color
@@ -759,6 +765,7 @@ export function UiPlayground() {
                   <HexColorPicker
                     className="!h-36 !w-full max-w-sm overflow-hidden rounded-lg border"
                     color={hexColor}
+                    labels={colorPickerText.labels}
                     onChange={setHexColor}
                   />
                 </div>
@@ -931,7 +938,11 @@ export function UiPlayground() {
                     <SheetTrigger render={<Button variant="outline" />}>
                       Inline-end sheet
                     </SheetTrigger>
-                    <SheetPopup side="inline-end" variant="inset">
+                    <SheetPopup
+                      closeLabel={t("common.close")}
+                      side="inline-end"
+                      variant="inset"
+                    >
                       <SheetHeader>
                         <SheetTitle>Matter details</SheetTitle>
                         <SheetDescription>
@@ -964,7 +975,7 @@ export function UiPlayground() {
                     <SheetTrigger render={<Button variant="outline" />}>
                       Bottom sheet
                     </SheetTrigger>
-                    <SheetPopup side="block-end">
+                    <SheetPopup closeLabel={t("common.close")} side="block-end">
                       <SheetHeader>
                         <SheetTitle>Batch actions</SheetTitle>
                         <SheetDescription>
@@ -1016,7 +1027,7 @@ export function UiPlayground() {
                 description="Breadcrumb links, ellipsis, page state, and separator."
                 title="Breadcrumb"
               >
-                <Breadcrumb>
+                <Breadcrumb aria-label={t("common.breadcrumb")}>
                   <BreadcrumbList>
                     <BreadcrumbItem>
                       <BreadcrumbLink href="/workspaces">
@@ -1087,10 +1098,13 @@ export function UiPlayground() {
                 description="Pagination links, active page, previous, next, and ellipsis."
                 title="Pagination"
               >
-                <Pagination>
+                <Pagination aria-label="Pagination">
                   <PaginationContent>
                     <PaginationItem>
-                      <PaginationPrevious href="#previous" />
+                      <PaginationPrevious
+                        href="#previous"
+                        label={t("common.previous")}
+                      />
                     </PaginationItem>
                     <PaginationItem>
                       <PaginationLink href="#1">1</PaginationLink>
@@ -1104,7 +1118,7 @@ export function UiPlayground() {
                       <PaginationEllipsis />
                     </PaginationItem>
                     <PaginationItem>
-                      <PaginationNext href="#next" />
+                      <PaginationNext href="#next" label={t("common.next")} />
                     </PaginationItem>
                   </PaginationContent>
                 </Pagination>

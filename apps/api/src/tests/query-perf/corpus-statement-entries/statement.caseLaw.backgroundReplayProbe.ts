@@ -12,6 +12,7 @@ const measureBackgroundReplayProbe = (seed: CorpusReadBudgetSeed) =>
     budgetId: "statement.caseLaw.backgroundReplayProbe",
     build: (tx: TransactionOf<GatedTestDb>) =>
       buildBackgroundReplayProbe(tx, {
+        adapterKey: seed.replayAdapterKey,
         sourceId: seed.replaySourceId,
         currentParserVersion: REPLAY_PARSER_VERSION,
         mode: "dry-run",

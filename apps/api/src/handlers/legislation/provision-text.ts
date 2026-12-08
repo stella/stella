@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { Block } from "@stll/legal-ast/document-ast";
 import { resolveDocumentAnchor } from "@stll/legal-ast/document-ast";
 import {
@@ -66,6 +68,12 @@ type ProvisionGoverningText = {
 export type ProvisionReading = {
   text: string;
   /**
+   * The heading the read sits under: the anchor itself for a whole
+   * provision, the provision a subdivision is filed or printed under
+   * otherwise. Where a caller places the read in the act's structure.
+   */
+  provisionAnchor: string;
+  /**
    * Wording outside the cited subdivision that governs it: the lead-in of
    * each unit it is nested in and the closing text after their lists. Empty
    * for a whole provision.
@@ -122,6 +130,9 @@ export const readProvision = (
   if (whole !== null) {
     return {
       text: joinedText(whole),
+      provisionAnchor: (
+        whole.at(0) ?? panic("A provision's blocks open with its heading")
+      ).anchorId,
       governing: [],
       governingTruncated: false,
     };
@@ -153,6 +164,7 @@ export const readProvision = (
   );
   return {
     text: joinedText(owned),
+    provisionAnchor: provisionAnchorId,
     governing: governing.slice(0, LIMITS.legislationGoverningTextMax),
     governingTruncated: governing.length > LIMITS.legislationGoverningTextMax,
   };

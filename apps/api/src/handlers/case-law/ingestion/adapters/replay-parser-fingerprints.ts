@@ -60,7 +60,7 @@ export const writeParserFingerprint = async ({
   const file = fingerprintUrl(key, directory);
   // Comparing bytes leaves every unchanged parser file untouched.
   const current = Bun.file(file);
-  if ((await current.exists()) && (await current.text()) === output) {
+  if ((await current.exists()) && (await readFile(file, "utf-8")) === output) {
     return;
   }
   await writeFile(file, output);

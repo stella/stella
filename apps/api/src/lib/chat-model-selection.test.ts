@@ -17,16 +17,6 @@ const isTanStackAIProviderValue = (
 ): provider is TanStackAIProvider =>
   TANSTACK_AI_PROVIDERS.some((candidate) => candidate === provider);
 
-testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "gotenberg");
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("SMTP_HOST", "localhost");
-testState.setEnvIfAbsent("SMTP_PORT", "1025");
-testState.setEnv("AI_PROVIDER", "openai");
-testState.setEnvIfAbsent("OPENAI_API_KEY", "test-openai-instance-key");
-
 testState.setConfig("AI_PROVIDER", "openai");
 testState.setConfig("OPENAI_API_KEY", "test-openai-instance-key");
 

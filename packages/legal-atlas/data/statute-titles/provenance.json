@@ -1,0 +1,6 @@
+{
+  "generator": "scripts/generate-shared-subject-titles.ts",
+  "source": "legislation corpus, legislation_documents: distinct titles of statutes (zákon, ústavní zákon / ústavný zákon) whose subject opens with `o`",
+  "exportedOn": "2026-12-08",
+  "rows": { "CZE": 2378, "SVK": 2537 }
+}

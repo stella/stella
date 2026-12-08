@@ -217,6 +217,43 @@ describe("planTestRuns", () => {
     ]);
   });
 
+  test("runs every DOM test isolated and never in the shared unit run, whatever its extension", () => {
+    const domFiles = ["src/a.dom.test.ts", "src/b.dom.test.tsx"];
+    const files = [...domFiles, "src/c.test.ts", "src/d.test.tsx"];
+    const planned = (argv: readonly string[], domShards: number) =>
+      planTestRuns({
+        argv,
+        pathKind: (arg) => (files.includes(arg) ? "file" : "missing"),
+        testFilesIn: (directory) => (directory === "." ? files : []),
+        domShards,
+      }).runs;
+    const runsOf = (runs: ReturnType<typeof planned>, file: string) =>
+      runs.filter(({ args }) => {
+        if (args.includes(`./${file}`)) {
+          return true;
+        }
+        // A full-suite run names no files: the unit run takes every test
+        // file its ignore patterns leave, the DOM run filters by name.
+        const ignores = args
+          .filter((arg) => arg.startsWith("--path-ignore-patterns="))
+          .map((arg) => arg.slice("--path-ignore-patterns=".length));
+        return (
+          !args.some((arg) => arg.startsWith("./")) &&
+          (ignores.length > 0
+            ? !ignores.some((pattern) => new Bun.Glob(pattern).match(file))
+            : args.some((arg) => !arg.startsWith("-") && file.includes(arg)))
+        );
+      });
+
+    for (const runs of [planned(files, 1), planned([], 1), planned([], 2)]) {
+      for (const file of domFiles) {
+        const fileRuns = runsOf(runs, file);
+        expect(fileRuns).toHaveLength(1);
+        expect(fileRuns[0]?.args).toContain("--isolate");
+      }
+    }
+  });
+
   test("ignores domShards when explicit paths are passed", () => {
     const result = planTestRuns({
       argv: ["src/a.dom.test.tsx"],

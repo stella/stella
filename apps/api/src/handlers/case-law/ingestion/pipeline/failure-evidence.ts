@@ -5,6 +5,12 @@ import type {
   IngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { isPlainTextQuarantineSourceDocumentId } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleForPlainTextRefusal,
+  type SharedTextRuleId,
+  sharedTextRuleVersion,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { RejectedCaseLawIngestionRecord } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
@@ -28,9 +34,11 @@ export type IngestionFailureEvidence = {
   sourceDocumentId: string | null;
   observationOrder: bigint;
   observedAt: Date;
+  refusedTextRule?: SharedTextRuleId;
+  refusedTextRuleVersion?: number;
 };
 
-const FAILURE_EVIDENCE_VERSION = 1;
+export const FAILURE_EVIDENCE_VERSION = 1;
 
 /** One canonical format and digest for captured inputs and withdrawal markers. */
 export const encodeIngestionFailureEvidence = (record: unknown) => {
@@ -98,6 +106,7 @@ export const captureFailureEvidence = ({
                 decision: capturedDecision(record.decision),
               },
               sourceDocumentId: record.decision.sourceDocumentId ?? null,
+              plainTextOutcome: record.decision.plainTextOutcome,
             };
           case "supplement":
             return {
@@ -109,16 +118,35 @@ export const captureFailureEvidence = ({
                 },
               },
               sourceDocumentId: record.supplement.document.sourceDocumentId,
+              plainTextOutcome: record.supplement.document.plainTextOutcome,
             };
           case "rejected":
-            return { record, sourceDocumentId: null };
+            return {
+              record,
+              sourceDocumentId: null,
+              plainTextOutcome: undefined,
+            };
           default:
             record satisfies never;
             return panic("Unhandled failed input record");
         }
       })();
+      const outcome = captured.plainTextOutcome;
+      const refusedTextRule =
+        outcome?.type === "item_build_failed"
+          ? sharedTextRuleForPlainTextRefusal(outcome.error.reason)
+          : undefined;
       return {
         ...encodeIngestionFailureEvidence(captured.record),
+        ...(refusedTextRule !== undefined
+          ? {
+              refusedTextRule,
+              refusedTextRuleVersion: sharedTextRuleVersion(
+                refusedTextRule,
+                SHARED_TEXT_RULE_CURRENT_VERSIONS,
+              ),
+            }
+          : {}),
         sourceDocumentId: validFailureIdentity(
           captured.sourceDocumentId ?? undefined,
         )

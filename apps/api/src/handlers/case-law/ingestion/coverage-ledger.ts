@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 /**
  * Crawl-coverage ledger.
  *
@@ -102,52 +102,13 @@ export const recordSliceCoverage = async (
   });
 };
 
-export type TouchSliceCoveragesInput = {
-  sourceId: SafeId<"caseLawSource">;
-  slices: readonly string[];
-};
-
-/**
- * Re-stamp counted rows' `checkedAt` without touching what they say.
- *
- * Bookkeeping outside the source lease, so it must not overwrite what a
- * leased walk on another replica may have recorded since the rows were read:
- * the counts stay, and a row that has meanwhile failed is left to the retry
- * arm rather than quietly restored to counted.
- */
-export const touchSliceCoverages = async (
-  scopedDb: ScopedDb,
-  { slices, sourceId }: TouchSliceCoveragesInput,
-): Promise<void> => {
-  if (slices.length === 0) {
-    return;
-  }
-  await scopedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
-    const write = replayWrite(caseLawCoverageSlices, {
-      checkedAt: sql`now()`,
-    });
-    await tx
-      .update(caseLawCoverageSlices)
-      .set(write.set)
-      .where(
-        and(
-          write.setWhere,
-          and(
-            eq(caseLawCoverageSlices.sourceId, sourceId),
-            inArray(caseLawCoverageSlices.slice, [...slices]),
-            isNull(caseLawCoverageSlices.walkError),
-          ),
-        ),
-      );
-  });
-};
-
 export type RecordSliceWalkFailureInput = {
   sourceId: SafeId<"caseLawSource">;
   slice: string;
   /** Why the walk failed, as the retry arm and an operator will read it. */
   walkError: string;
+  /** A stopped owner's cleanup must not replace a newer owner's observation. */
+  protectNewerThan?: Date | undefined;
   publicationAttempt?: {
     failedAt: Date;
     listingTimedOut: boolean;
@@ -171,6 +132,7 @@ export const recordSliceWalkFailure = async (
     slice,
     sourceId,
     walkError,
+    protectNewerThan,
     publicationAttempt,
   }: RecordSliceWalkFailureInput,
 ): Promise<boolean> =>
@@ -256,6 +218,11 @@ export const recordSliceWalkFailure = async (
       .onConflictDoUpdate({
         target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
         ...write,
+        ...(protectNewerThan === undefined
+          ? {}
+          : {
+              setWhere: sql`${caseLawCoverageSlices.checkedAt} <= ${protectNewerThan.toISOString()}::timestamptz`,
+            }),
       });
     return needsWiderBudget;
   });

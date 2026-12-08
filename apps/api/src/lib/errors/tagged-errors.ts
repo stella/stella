@@ -431,15 +431,24 @@ export class UnpersistableDecisionFieldError extends TaggedError(
 }> {}
 
 /**
- * The address named a member of a pack whose payload has been erased. The
- * bytes may still sit inside the pack until it is rewritten; no reader serves
- * them, and no reader degrades to another copy of them either.
+ * Why a packed member is not served: its payload was erased, or its status
+ * could not be read, so the read refuses it the same way until it can be.
+ */
+export type CorpusMemberRefusal = "erased" | "status-unread";
+
+/**
+ * The address named a member of a pack that is not served: its payload has
+ * been erased, or the read could not learn whether it has. The bytes may
+ * still sit inside the pack until it is rewritten; no reader serves them, and
+ * no reader degrades to another copy of them either. Only an erased member
+ * stays refused; an unread status may answer on the next read.
  */
 export class CorpusMemberTombstonedError extends TaggedError(
   "CorpusMemberTombstonedError",
 )<{
   message: string;
   location: string;
+  refusal: CorpusMemberRefusal;
 }> {}
 
 /**
@@ -683,6 +692,23 @@ export class SubprocessError extends TaggedError("SubprocessError")<{
 }> {
   static {
     declareFingerprintFields(this, ["termination.reason"]);
+  }
+
+  /**
+   * How the process ended, as a token the failure log keeps (`exit_1`,
+   * `timeout_SIGKILL`); the message, which carries stderr, never reaches a
+   * sink. `no_exit` is a failure before an exit was observed (a pipe error,
+   * output past its bound), whose cause is chained; `invalid_output` is a
+   * worker that exited cleanly with an answer its caller could not parse.
+   */
+  get code(): string {
+    if (this.termination !== null) {
+      return `${this.termination.reason}_${this.termination.signalCode}`;
+    }
+    if (this.exitCode === null) {
+      return "no_exit";
+    }
+    return this.exitCode === 0 ? "invalid_output" : `exit_${this.exitCode}`;
   }
 }
 

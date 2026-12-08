@@ -19,8 +19,13 @@ import {
   resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
-import { planTruncatedReplay } from "@/features/chat/hooks/edit-user-message";
+import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
+import {
+  planTruncatedReplay,
+  userMessageEditFailure,
+} from "@/features/chat/hooks/edit-user-message";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
 const THREAD_ID = toChatThreadId("thread-edit-user-message");
@@ -243,7 +248,7 @@ describe("the edit request", () => {
         messageId: SECOND,
         type: "user-message",
       }) ?? expect.unreachable("The edit plan");
-    runtime.setMessages(plan.messages);
+    showLocalChatMessages(runtime, () => plan.messages);
     await sendThreadChatMessage(
       runtime,
       buildEditedUserMessage({ edit: edited, messageId: SECOND }),
@@ -282,5 +287,33 @@ describe("the edit request", () => {
         .messages.filter(({ role }) => role === "user")
         .map(({ id }) => id),
     ).toEqual([FIRST, SECOND]);
+  });
+});
+
+describe("an edit the server refused for the shared chat", () => {
+  test("is worded as the error map words the refusal, whatever its status", () => {
+    const failure = userMessageEditFailure(
+      new Error("The edit was not sent", {
+        cause: toAPIError({
+          status: 409,
+          value: {
+            code: "chat_share_rewrite_while_queued",
+            message: "Someone else has messages waiting.",
+          },
+        }),
+      }),
+    );
+    expect(failure.type).toBe("shared-chat-refused");
+    expect(
+      failure.type === "shared-chat-refused" ? failure.message : "",
+    ).not.toBe("");
+  });
+
+  test("leaves any other refusal to its status", () => {
+    expect(
+      userMessageEditFailure(
+        toAPIError({ status: 403, value: { message: "Forbidden" } }),
+      ),
+    ).toEqual({ type: "request-refused", status: 403 });
   });
 });

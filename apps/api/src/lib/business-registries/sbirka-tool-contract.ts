@@ -33,7 +33,7 @@ const textProjection = v.variant(
   deliveryText.options.map((option) =>
     projectionBranch(
       "content" in option.entries
-        ? v.object({ ...option.entries, content: contentText() })
+        ? v.strictObject({ ...option.entries, content: contentText() })
         : option,
     ),
   ),

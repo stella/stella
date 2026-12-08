@@ -5,11 +5,15 @@ import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
+import type { QueuedMessageRights } from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
+import { ChatThreadPersonLine } from "@/components/chat-thread-person";
+import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -27,6 +31,7 @@ import {
   sendQueuedChatMessageNow,
   steerableQueuedText,
 } from "@/state/chat-queue";
+import { sharedChatRefusalOf } from "@/state/chat-thread-shares";
 
 /** What the thread is doing, as Send now on a queued message reads it. */
 export type QueueThreadState =
@@ -56,6 +61,14 @@ type ChatQueueListProps = {
    * ran none: the thread is read again, so that turn is followed.
    */
   readonly onSentByServer: () => void;
+  /** What the member may do with a message, by who queued it. */
+  readonly rightsOf: (senderUserId: string) => QueuedMessageRights;
+  /**
+   * In a shared chat, who queued a message, when the phone knows; absent in
+   * a chat no one else reads, where every message is the member's own.
+   */
+  readonly senderOf?:
+    ((senderUserId: string) => ChatThreadPerson | undefined) | undefined;
 };
 
 /**
@@ -116,6 +129,8 @@ const LoadedQueue = ({
   load,
   onEdit,
   onSentByServer,
+  rightsOf,
+  senderOf,
   source,
   steerQueued,
   thread,
@@ -123,6 +138,7 @@ const LoadedQueue = ({
 }: ChatQueueListProps & { readonly load: Promise<Load<ChatQueue>> }) => {
   const t = useTranslations("chat.queue");
   const tLoads = useTranslations("loads");
+  const refusalText = useSharedChatRefusalText();
   const { end } = useSession();
   const changed = useChanged();
   const { result } = use(load);
@@ -187,7 +203,10 @@ const LoadedQueue = ({
       }
       const status =
         error._tag === "ApiRequestError" ? error.status : undefined;
-      if (needsConsent(error)) {
+      const shared = sharedChatRefusalOf(error);
+      if (shared !== null) {
+        Alert.alert(refusalText(shared));
+      } else if (needsConsent(error)) {
         Alert.alert(tLoads("consent"));
       } else if (status === 404 || status === 409) {
         // Sent, removed or edited elsewhere since this phone read it.
@@ -366,6 +385,8 @@ const LoadedQueue = ({
             hold?.reason === "send-refused" && hold.queuedMessageId === item.id
           }
           on={{ edit, move, remove, sendNow }}
+          rights={rightsOf(item.senderUserId)}
+          sender={senderOf?.(item.senderUserId)}
           onPress={() => {
             setOpened((shown) => (shown === item.id ? null : item.id));
           }}
@@ -385,7 +406,8 @@ type QueueItemActions = {
 
 /**
  * Queued message `items[index]`; tapped, the web's actions on it open
- * under it as buttons (a system alert holds three on Android).
+ * under it as buttons (a system alert holds three on Android). In a shared
+ * chat it names who queued it and offers only what `rights` allow.
  */
 const QueueItemRow = ({
   index,
@@ -395,6 +417,8 @@ const QueueItemRow = ({
   on,
   onPress,
   opened,
+  rights,
+  sender,
 }: {
   readonly index: number;
   readonly item: ChatQueueItem;
@@ -403,19 +427,25 @@ const QueueItemRow = ({
   readonly on: QueueItemActions;
   readonly onPress: () => void;
   readonly opened: boolean;
+  readonly rights: QueuedMessageRights;
+  readonly sender: ChatThreadPerson | undefined;
 }) => {
   const t = useTranslations("chat.queue");
   const previous = index > 0 ? items.at(index - 1) : undefined;
   const next = items.at(index + 1);
   const actions = [
-    {
-      label: t("sendNow"),
-      run: () => {
-        on.sendNow(item);
-      },
-    },
+    ...(rights.sendNow
+      ? [
+          {
+            label: t("sendNow"),
+            run: () => {
+              on.sendNow(item);
+            },
+          },
+        ]
+      : []),
     // Only a message of text goes back into the phone's composer.
-    ...(item.attachmentCount === 0
+    ...(rights.edit && item.attachmentCount === 0
       ? [
           {
             label: t("edit"),
@@ -425,7 +455,7 @@ const QueueItemRow = ({
           },
         ]
       : []),
-    ...(previous === undefined
+    ...(!rights.move || previous === undefined
       ? []
       : [
           {
@@ -435,7 +465,7 @@ const QueueItemRow = ({
             },
           },
         ]),
-    ...(next === undefined
+    ...(!rights.move || next === undefined
       ? []
       : [
           {
@@ -447,15 +477,19 @@ const QueueItemRow = ({
           },
         ]),
   ];
+  // A colleague's message the member may not touch only shows it waits.
+  const actionable = actions.length > 0 || rights.remove;
   return (
     <View className="border-border rounded-xl border px-3 py-2">
       <Button
-        accessibilityHint={t("actions")}
-        accessibilityState={{ expanded: opened }}
+        accessibilityHint={actionable ? t("actions") : undefined}
+        accessibilityState={actionable ? { expanded: opened } : undefined}
         className="active:opacity-70"
+        disabled={!actionable}
         onPress={onPress}
         variant="plain"
       >
+        {sender === undefined ? null : <ChatThreadPersonLine person={sender} />}
         <Text numberOfLines={2} variant="body">
           {item.preview}
         </Text>
@@ -466,7 +500,7 @@ const QueueItemRow = ({
         )}
         {notSent ? <Text variant="error">{t("notSent")}</Text> : null}
       </Button>
-      {opened ? (
+      {opened && actionable ? (
         <View
           accessibilityLabel={t("actions")}
           className="flex-row flex-wrap gap-1 pt-2"
@@ -484,16 +518,18 @@ const QueueItemRow = ({
               {label}
             </Button>
           ))}
-          <Button
-            onPress={() => {
-              onPress();
-              on.remove(item);
-            }}
-            size="sm"
-            variant="destructive"
-          >
-            {t("remove")}
-          </Button>
+          {rights.remove ? (
+            <Button
+              onPress={() => {
+                onPress();
+                on.remove(item);
+              }}
+              size="sm"
+              variant="destructive"
+            >
+              {t("remove")}
+            </Button>
+          ) : null}
         </View>
       ) : null}
     </View>

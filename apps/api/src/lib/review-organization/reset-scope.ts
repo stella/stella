@@ -140,6 +140,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "agent_skill_resources",
   "agent_skill_revisions",
   "agent_skills",
+  "ai_execution_records",
   "ai_memories",
   "anonymization_allowlist_entries",
   "anonymization_blacklist_entries",

@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "The structure census inserts structure processing runs: worker bookkeeping that records a file's structure already derived from an audited upload, with no actor and no member data, deleted with the entity version."
-}

@@ -51,6 +51,23 @@ Bun.plugin({
   },
 });
 
+// The build writes the boot chain chunk table (see
+// scripts/boot-chain-preloads-plugin.ts); tests, like development, serve
+// source modules and have no chunks to link.
+Bun.plugin({
+  name: "boot-chain-preloads",
+  setup(build) {
+    // Bun reads `virtual:x` as path `x` in the `virtual` namespace.
+    build.onLoad(
+      { filter: /^stella-boot-chain-preloads$/u, namespace: "virtual" },
+      () => ({
+        contents: 'export const bootChainPreloads = { kind: "unbundled" };',
+        loader: "js",
+      }),
+    );
+  },
+});
+
 // Tests must never inherit a developer deployment URL. A single preload owns
 // this process-wide value so test files can restore it safely.
 Object.assign(import.meta.env, {

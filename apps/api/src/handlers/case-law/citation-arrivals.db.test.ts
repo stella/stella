@@ -26,26 +26,6 @@ import {
   enqueueCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import {
-  CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
-  CITATION_IDENTIFIER_MATCH_KEY_TRIGGER,
-} from "@/api/handlers/case-law/citation-identifier-match-key";
-import { citationResolutionPolicyRows } from "@/api/handlers/case-law/citation-jurisdiction-policy";
-import {
-  reopenCitationsForArrivals,
-  tryResolveCitationBatch,
-  UNKEYED_CITATIONS_REMAIN_SQL,
-} from "@/api/handlers/case-law/citation-resolution";
-import type { CitationArrival } from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_STATUS,
-  citationReopenableByKeySql,
-  effectiveCitationIdentifierTypeSql,
-  effectiveCitationIdentifierValueSql,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionStatus } from "@/api/handlers/case-law/citation-resolution-status";
 import { CASE_LAW_REMOVAL_STORES } from "@/api/handlers/case-law/removal-stores";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -54,8 +34,29 @@ import {
   caseNumberMatchKey,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
+  CITATION_IDENTIFIER_MATCH_KEY_TRIGGER,
+} from "@/api/lib/case-law/citation-identifier-match-key";
+import { citationResolutionPolicyRows } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import {
+  reopenCitationsForArrivals,
+  tryResolveCitationBatch,
+  UNKEYED_CITATIONS_REMAIN_SQL,
+} from "@/api/lib/case-law/citation-resolution";
+import type { CitationArrival } from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_STATUS,
+  citationReopenableByKeySql,
+  effectiveCitationIdentifierTypeSql,
+  effectiveCitationIdentifierValueSql,
+} from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -378,7 +379,7 @@ const storeCorpus = async (
       id: citationIds[index] ?? fail("missing citation id"),
       citingDecisionId: citing.id,
       citationText: `citation ${String(index)}`,
-      citationKey: seed.citationKey,
+      citationKey: citationFixtureKeyOf(seed.citationKey),
       identifierType: seed.identifier?.type ?? null,
       normalizedIdentifierValue: seed.identifier?.normalizedValue ?? null,
       resolutionStatus: seed.status,
@@ -900,7 +901,7 @@ test("every write stores the key caseNumberMatchKey folds, whoever writes it", a
       id: ids[index] ?? fail("no id"),
       citingDecisionId: citing,
       citationText: "text",
-      citationKey: key,
+      citationKey: citationFixtureKeyOf(key),
       identifierType:
         value === null ? null : DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       normalizedIdentifierValue: value,
@@ -914,7 +915,7 @@ test("every write stores the key caseNumberMatchKey folds, whoever writes it", a
     // db-await-in-loop: one rewrite per sampled row
     await db
       .update(caseLawCitations)
-      .set({ citationKey: value.rewrite })
+      .set({ citationKey: citationFixtureKeyOf(value.rewrite) })
       .where(eq(caseLawCitations.id, ids[index] ?? fail("no id")));
   }
   await expectEveryKeyFolded();

@@ -19,6 +19,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
@@ -28,30 +29,32 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import {
-  CITATION_DECISION_TYPE_HINT,
-  CITATION_DECISION_TYPE_HINT_FAMILIES,
-  CITATION_DECISION_TYPE_HINTS,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import {
-  classifyCitationsBeforeWrite,
-  resolveCitationsForDecision,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_CANDIDATE_SCAN_CAP,
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_RULES,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionStatus } from "@/api/handlers/case-law/citation-resolution-status";
 import type { DecisionReference } from "@/api/handlers/case-law/citations/decision-references";
 import { resolveDecisionReference } from "@/api/handlers/case-law/citations/reference-resolution";
 import type { ReferenceResolution } from "@/api/handlers/case-law/citations/reference-resolution";
 import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_DECISION_TYPE_HINT,
+  CITATION_DECISION_TYPE_HINT_FAMILIES,
+  CITATION_DECISION_TYPE_HINTS,
+} from "@/api/lib/case-law/citation-decision-type-hint";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  classifyCitationsBeforeWrite,
+  resolveCitationsForDecision,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_CANDIDATE_SCAN_CAP,
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_RULES,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { isRecord } from "@/api/lib/type-guards";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
 import type { StoredReference } from "@/api/tests/helpers/citation-reference-holders";
 import {
@@ -71,6 +74,12 @@ const dbOf = ({ db }: Matrix): Db =>
   db ?? panic("the suite's database is not open");
 
 const sourceId = createSafeId<"caseLawSource">();
+/** The source whose parser moved reference numbers off the file-number type. */
+const RETYPE =
+  IDENTIFIER_RETYPES.find(
+    ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_UOHS,
+  ) ?? panic("the ÚOHS retype is declared");
+const retypedSourceId = createSafeId<"caseLawSource">();
 
 type HolderSpec = {
   /** Referenced by `expect.target`. */
@@ -94,6 +103,11 @@ type HolderSpec = {
    */
   sheetNumber?: string;
   metadata?: Record<string, unknown>;
+  /**
+   * Stored by the source whose parser moved reference numbers off the
+   * file-number type, by a parser before or since that move.
+   */
+  retypedSourceParser?: "unstamped" | "before-retype" | "since-retype";
 };
 
 type ReferenceSpec = {
@@ -139,6 +153,8 @@ const NS = "Nejvyšší soud";
 const US = "Ústavní soud";
 const NS_SR = "Najvyšší súd SR";
 const SLOVAK = { country: "SVK", language: "sk" } as const;
+const REFERENCE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
+const FILE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
 const [nalez, usneseni] = ["nález", "usnesení"];
 
 const cases: Case[] = [
@@ -354,6 +370,279 @@ const cases: Case[] = [
       {},
     ],
     expect: { status: "resolved", rule: "unique-key", target: "ecli" },
+  },
+  {
+    name: "a document number held only by a later decision",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "appeal",
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: {
+      status: "resolved",
+      rule: "order-exempt-document-number",
+      target: "appeal",
+    },
+  },
+  {
+    name: "a document number held by two later decisions",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        decisionDate: "2023-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "ambiguous" },
+  },
+  {
+    name: "a document number held earlier and later keeps the earlier holder",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "earlier",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "earlier" },
+  },
+  {
+    name: "a later document-number holder the citing jurisdiction does not reach",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        country: "SVK",
+        court: NS_SR,
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a file number held only by a later decision of the file",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a case number held only by a later decision",
+    reference: { identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: "case-number", normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a document number a later decision holds only under the key bridge",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [{ decisionDate: "2022-01-01" }],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a document number a later decision holds as a file number",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a later document-number holder whose number matches only with the year folded",
+    reference: {
+      identifierType: REFERENCE_NUMBER,
+      normalizedValue: "office-701/2020",
+    },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [
+          { type: REFERENCE_NUMBER, normalizedValue: "office-701/20" },
+        ],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "two later manifestations of one document",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "czech",
+        group: "one-document",
+        language: "cs",
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        group: "one-document",
+        language: "sk",
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: {
+      status: "resolved",
+      rule: "order-exempt-document-number",
+      target: "czech",
+    },
+  },
+  {
+    name: "an undated document-number holder passes the time rule",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "undated",
+        decisionDate: null,
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "undated" },
+  },
+  {
+    name: "a reference number a holder not yet re-parsed stores under the file-number type",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "stored",
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "stored" },
+  },
+  {
+    name: "a reference number an unstamped holder of the source stores under the file-number type",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "stored",
+        retypedSourceParser: "unstamped",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "stored" },
+  },
+  {
+    name: "a reference number held under each type by a holder before and one since the retype",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "ambiguous" },
+  },
+  {
+    name: "a citation stored before the retype reads a re-parsed holder's reference number",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        name: "reparsed",
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "reparsed" },
+  },
+  {
+    name: "a citation stored before the retype stays under the time rule for a later re-parsed holder",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a reference number of another source answers no citation stored before the retype",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      { identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }] },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a re-parsed holder's file-number value answers no reference number",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a file-number value of another source answers no reference number",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      { identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }] },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a reference number a later holder not yet re-parsed stores under the file-number type",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "appeal",
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: {
+      status: "resolved",
+      rule: "order-exempt-document-number",
+      target: "appeal",
+    },
+  },
+  {
+    name: "a file number a later holder not yet re-parsed stores stays under the time rule",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
   },
   {
     name: "a key held as a case-number identifier and under the bridge",
@@ -693,7 +982,7 @@ const PENDING: Outcome = {
 type Written = {
   citingId: SafeId<"caseLawDecision">;
   names: Map<string, string>;
-  reference: StoredReference;
+  reference: StoredReference & Pick<DecisionReference, "citationKey">;
 };
 
 const writeCase = async (
@@ -702,7 +991,8 @@ const writeCase = async (
   index: number,
 ): Promise<Written> => {
   const key =
-    docket === undefined ? `k${String(index)}/2020` : bareCitationKey(docket);
+    citationFixtureKeyOf(docket ?? `k${String(index)}/2020`) ??
+    panic("The resolution fixture requires a docket key");
   const citingId = createSafeId<"caseLawDecision">();
   const names = new Map<string, string>();
   await db.insert(caseLawDecisions).values({
@@ -731,7 +1021,16 @@ const writeCase = async (
     const country = holder.country ?? "CZE";
     await db.insert(caseLawDecisions).values({
       id,
-      sourceId,
+      ...(holder.retypedSourceParser === undefined
+        ? { sourceId }
+        : {
+            sourceId: retypedSourceId,
+            parserVersion: {
+              unstamped: null,
+              "before-retype": RETYPE.sinceParserVersion - 1,
+              "since-retype": RETYPE.sinceParserVersion,
+            }[holder.retypedSourceParser],
+          }),
       sourceDocumentId: id,
       slug: id,
       caseNumber,
@@ -772,7 +1071,9 @@ const writeCase = async (
     names,
     reference: {
       citationKey:
-        reference.citationKey === undefined ? key : reference.citationKey,
+        reference.citationKey === undefined
+          ? key
+          : citationFixtureKeyOf(reference.citationKey),
       identifierType:
         reference.identifierType === undefined
           ? DECISION_IDENTIFIER_TYPES.CASE_NUMBER
@@ -836,11 +1137,14 @@ const openMatrix = async (
       );
     });
   }
-  await db.insert(caseLawSources).values({
-    id: sourceId,
-    adapterKey: "reference-resolution-parity",
-    name: "reference resolution parity",
-  });
+  await db.insert(caseLawSources).values([
+    {
+      id: sourceId,
+      adapterKey: "reference-resolution-parity",
+      name: "reference resolution parity",
+    },
+    { id: retypedSourceId, adapterKey: RETYPE.adapterKey, name: "retyped" },
+  ]);
   matrix.client = client;
   matrix.db = db;
 };

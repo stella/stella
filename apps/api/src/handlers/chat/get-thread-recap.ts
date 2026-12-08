@@ -2,6 +2,9 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
@@ -17,6 +20,16 @@ import {
 } from "@/api/handlers/chat/thread-recap";
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerTextDeps,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
+import {
+  readStoredResultRanOn,
+  recordAIExecution,
+} from "@/api/lib/ai-execution/execution-records";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
@@ -78,185 +91,226 @@ const config = {
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
 } satisfies HandlerConfig;
 
-type ThreadRecapResult = { recap: string | null };
+// A written recap says where it was written. No recap, or the marker standing
+// in for withdrawn messages, was written by no model.
+type ThreadRecapResult =
+  | OwnedResult<{ recap: string }>
+  | { recap: null; ranOn?: never }
+  | { recap: string; withdrawn: true; ranOn?: never };
 
-const getThreadRecap = createSafeRootHandler(config, async function* (ctx) {
-  const {
-    getWorkspaceAccess,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    params: { threadId },
-    promptCachingEnabled,
-    query: { workspaceId },
-    safeDb,
-    session,
-    user,
-  } = ctx;
-  if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return Result.ok<ThreadRecapResult>({ recap: null });
-  }
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createGetThreadRecap = (
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<Pick<CustomerTextDeps, "generateText">> = customerCompletionDeps,
+) =>
+  createSafeRootHandler(config, async function* (ctx) {
+    const {
+      getWorkspaceAccess,
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      params: { threadId },
+      promptCachingEnabled,
+      query: { workspaceId },
+      safeDb,
+      session,
+      user,
+    } = ctx;
+    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+      return Result.ok<ThreadRecapResult>({ recap: null });
+    }
 
-  // The recap is a non-critical nicety: when AI is unavailable we
-  // return no recap rather than blocking the thread view.
-  if (
-    Result.isError(
-      requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      }),
-    )
-  ) {
-    return Result.ok<ThreadRecapResult>({ recap: null });
-  }
+    // The recap is a non-critical nicety: when AI is unavailable we
+    // return no recap rather than blocking the thread view.
+    if (
+      Result.isError(
+        requireTanStackAIAvailableForTask({
+          dataClass: "customer",
+          configStatus: orgAIConfigStatus,
+          orgConfig: orgAIConfig,
+          task: "short-text",
+        }),
+      )
+    ) {
+      return Result.ok<ThreadRecapResult>({ recap: null });
+    }
 
-  const scope = yield* resolveChatScope({
-    admitted: "active-or-archived",
-    getWorkspaceAccess,
-    workspaceId,
-  });
-
-  const thread = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.chatThreads.findFirst({
-        where: {
-          id: { eq: threadId },
-          userId: { eq: user.id },
-        },
-        columns: {
-          compactionEpoch: true,
-          workspaceId: true,
-          recapText: true,
-          recapMessageId: true,
-          recapPromptVersion: true,
-          usedAnonymization: true,
-        },
-      }),
-    ),
-  );
-
-  if (!thread) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        message: "Chat thread not found",
-      }),
-    );
-  }
-
-  const persistedWorkspaceId = thread.workspaceId ?? null;
-  yield* assertChatThreadScopeMatches({ persistedWorkspaceId, scope });
-
-  if (thread.usedAnonymization) {
-    return Result.ok<ThreadRecapResult>({ recap: null });
-  }
-
-  const messageWindow = yield* Result.await(
-    loadRecapMessageWindow({ safeDb, threadId, userId: user.id }),
-  );
-  if (messageWindow.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-    return Result.ok<ThreadRecapResult>({ recap: null });
-  }
-
-  if (messageWindow.withdrawnMarker !== null) {
-    return Result.ok<ThreadRecapResult>({
-      recap: messageWindow.withdrawnMarker,
+    const scope = yield* resolveChatScope({
+      admitted: "active-or-archived",
+      getWorkspaceAccess,
+      workspaceId,
     });
-  }
 
-  // Only recap a completed exchange the user is returning to after a
-  // gap: the latest persisted turn must be an assistant message and
-  // old enough to count as a revisit.
-  const lastMessage = messageWindow.messages.at(-1);
-  if (
-    !lastMessage ||
-    lastMessage.role !== "assistant" ||
-    messageWindow.recentCount < RECAP_MIN_MESSAGE_COUNT ||
-    !isThreadStaleForRecap(lastMessage.createdAt)
-  ) {
-    return Result.ok<ThreadRecapResult>({ recap: null });
-  }
+    const thread = yield* Result.await(
+      safeDb((tx) =>
+        tx.query.chatThreads.findFirst({
+          where: {
+            id: { eq: threadId },
+            userId: { eq: user.id },
+          },
+          columns: {
+            compactionEpoch: true,
+            workspaceId: true,
+            recapText: true,
+            recapMessageId: true,
+            recapPromptVersion: true,
+            usedAnonymization: true,
+          },
+        }),
+      ),
+    );
 
-  const recapMessages = messageWindow.messages.map((row) => {
-    const message = chatMessageFromPersisted(row);
-    return {
-      role: message.role,
-      parts: message.parts,
-    };
-  });
+    if (!thread) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Chat thread not found",
+        }),
+      );
+    }
 
-  // Cache hit: the stored recap already covers this exact message
-  // tail and prompt version, so no model call is needed.
-  if (
-    thread.recapText &&
-    thread.recapMessageId === lastMessage.id &&
-    thread.recapPromptVersion === RECAP_PROMPT_VERSION
-  ) {
-    return Result.ok<ThreadRecapResult>({ recap: thread.recapText });
-  }
+    const persistedWorkspaceId = thread.workspaceId ?? null;
+    yield* assertChatThreadScopeMatches({ persistedWorkspaceId, scope });
 
-  // Only a cache miss spends a model call, so only a cache miss draws an
-  // action; a refusal answers like any other admission refusal.
-  const { recapOutcome } = yield* Result.await(
-    Result.gen(() =>
-      admitFiniteAction({
-        actionKind: "chat.thread-recap",
-        ctx,
-        async *handler({ modelAdmission }) {
-          const outcome = yield* Result.await(
-            generateThreadRecapText({
-              admission: modelAdmission,
-              messages: recapMessages,
+    if (thread.usedAnonymization) {
+      return Result.ok<ThreadRecapResult>({ recap: null });
+    }
+
+    const messageWindow = yield* Result.await(
+      loadRecapMessageWindow({ safeDb, threadId, userId: user.id }),
+    );
+    if (messageWindow.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
+      return Result.ok<ThreadRecapResult>({ recap: null });
+    }
+
+    if (messageWindow.withdrawnMarker !== null) {
+      return Result.ok<ThreadRecapResult>({
+        recap: messageWindow.withdrawnMarker,
+        withdrawn: true,
+      });
+    }
+
+    // Only recap a completed exchange the user is returning to after a
+    // gap: the latest persisted turn must be an assistant message and
+    // old enough to count as a revisit.
+    const lastMessage = messageWindow.messages.at(-1);
+    if (
+      !lastMessage ||
+      lastMessage.role !== "assistant" ||
+      messageWindow.recentCount < RECAP_MIN_MESSAGE_COUNT ||
+      !isThreadStaleForRecap(lastMessage.createdAt)
+    ) {
+      return Result.ok<ThreadRecapResult>({ recap: null });
+    }
+
+    const recapMessages = messageWindow.messages.map((row) => {
+      const message = chatMessageFromPersisted(row);
+      return {
+        role: message.role,
+        parts: message.parts,
+      };
+    });
+
+    // Cache hit: the stored recap already covers this exact message
+    // tail and prompt version, so no model call is needed. It answers with
+    // where it was written, as its record keeps it.
+    if (
+      thread.recapText &&
+      thread.recapMessageId === lastMessage.id &&
+      thread.recapPromptVersion === RECAP_PROMPT_VERSION
+    ) {
+      const cachedRecap = thread.recapText;
+      const ranOn = yield* Result.await(
+        safeDb(
+          async (tx) =>
+            await readStoredResultRanOn(tx, {
               organizationId: session.activeOrganizationId,
-              orgAIConfig,
-              managedAIResidency,
-              promptCachingEnabled,
-              threadId,
-              workspaceId: persistedWorkspaceId,
-            }).then((result) => Result.ok(result)),
-          );
-          return Result.ok({ recapOutcome: outcome });
-        },
-      }),
-    ),
-  );
+              subject: { type: "chat_thread", id: threadId },
+              actionKind: "chat.thread-recap",
+            }),
+        ),
+      );
+      return Result.ok<ThreadRecapResult>({ recap: cachedRecap, ranOn });
+    }
 
-  if (recapOutcome.type !== "generated") {
-    // Deliberately not cached: "empty" means either an empty
-    // transcript (no model call was spent) or empty model output, and
-    // "failed" is a transient generation failure we'd rather retry on
-    // the next revisit than suppress. Successful recaps cache below, so
-    // a thread only ever spends one model call per message tail in the
-    // common case.
-    return Result.ok<ThreadRecapResult>({ recap: null });
-  }
-  const { recap } = recapOutcome;
+    // Only a cache miss spends a model call, so only a cache miss draws an
+    // action; a refusal answers like any other admission refusal.
+    const { recapOutcome } = yield* Result.await(
+      Result.gen(() =>
+        admitFiniteAction({
+          actionKind: "chat.thread-recap",
+          ctx,
+          async *handler({ modelAdmission }) {
+            const outcome = yield* Result.await(
+              generateThreadRecapText({
+                admission: modelAdmission,
+                completion: completionDeps(safeDb),
+                messages: recapMessages,
+                organizationId: session.activeOrganizationId,
+                orgAIConfig,
+                managedAIResidency,
+                promptCachingEnabled,
+                threadId,
+                workspaceId: persistedWorkspaceId,
+              }).then((result) => Result.ok(result)),
+            );
+            return Result.ok({ recapOutcome: outcome });
+          },
+        }),
+      ),
+    );
 
-  // Cache best-effort: a write failure should not fail the read, so
-  // the recap still reaches the user (it just regenerates next time).
-  const persistResult = await safeDb(
-    async (tx) =>
-      await cacheThreadRecapOnTx({
+    if (recapOutcome.type !== "generated") {
+      // Deliberately not cached: "empty" means either an empty
+      // transcript (no model call was spent) or empty model output, and
+      // "failed" is a transient generation failure we'd rather retry on
+      // the next revisit than suppress. Successful recaps cache below, so
+      // a thread only ever spends one model call per message tail in the
+      // common case.
+      return Result.ok<ThreadRecapResult>({ recap: null });
+    }
+    const { recap, execution } = recapOutcome;
+
+    // Cache best-effort: a write failure should not fail the read, so
+    // the recap still reaches the user (it just regenerates next time).
+    const persistResult = await safeDb(async (tx) => {
+      const cached = await cacheThreadRecapOnTx({
         tx,
         threadId,
         userId: user.id,
         compactionEpoch: thread.compactionEpoch,
         lastMessageId: lastMessage.id,
         recap,
-      }),
-  );
-  if (Result.isError(persistResult)) {
-    captureError(
-      persistResult.error,
-      handlerErrorContext("chat.getThreadRecap.persistResult_error", {
-        threadId,
-      }),
-    );
-  }
+      });
+      // The cached recap keeps where it was written.
+      if (cached.length > 0) {
+        await recordAIExecution(tx, {
+          organizationId: session.activeOrganizationId,
+          subject: {
+            type: "chat_thread",
+            id: threadId,
+            workspaceId: persistedWorkspaceId,
+          },
+          record: execution,
+        });
+      }
+    });
+    if (Result.isError(persistResult)) {
+      captureError(
+        persistResult.error,
+        handlerErrorContext("chat.getThreadRecap.persistResult_error", {
+          threadId,
+        }),
+      );
+    }
 
-  return Result.ok<ThreadRecapResult>({ recap });
-});
+    return Result.ok<ThreadRecapResult>({ recap, ranOn: ranOnOf(execution) });
+  });
 
-export default getThreadRecap;
+export default createGetThreadRecap();

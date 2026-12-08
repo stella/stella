@@ -110,6 +110,7 @@ const mountToolbar = async () => {
             decisionType: null,
             ecli: null,
             name: null,
+            paragraphNumberByAnchorId: new Map(),
           }}
         />
       </IntlProvider>

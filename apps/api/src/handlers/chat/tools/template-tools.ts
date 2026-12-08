@@ -13,6 +13,7 @@ import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-sc
 import { templateAiCollaboratorsForBoundary } from "@/api/handlers/chat/tools/template-ai-boundary";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -302,7 +303,6 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
         organizationId,
         thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
         requiredFields: "enforce",
-        useRecording: "caller",
         // The turn's admission already holds this tool call's model work.
         aiFill: async (fill) => ({
           type: "admitted",
@@ -515,7 +515,10 @@ export const createTemplateAuthoringTools = ({
       feature: "templates.suggest_fields",
     });
     try {
-      const suggestions = await dependencies.suggestTemplateFields({
+      // A chat turn is no completion a computer serves: the owner answers it
+      // from the cloud without reading a runner.
+      const { suggestions } = await dependencies.suggestTemplateFields({
+        completion: customerCompletionDeps(safeDb),
         admission,
         documentText: documentText.value,
         instructions:

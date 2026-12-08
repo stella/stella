@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
+import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -36,6 +37,10 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
+const workerState = createTestState({
+  file: import.meta.path,
+  config: envDocumentProcessingWorker,
+});
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests =
   process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" &&
@@ -65,9 +70,7 @@ describe.skipIf(!runPostgresTests)("file accounting during a rollout", () => {
           const policyId = createSafeId<"usagePolicy">();
           const legacyKey = `${organizationId}/legacy-reconciled.bin`;
           const currentKey = `${organizationId}/current-${writer}.bin`;
-          const priorFlag =
-            envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
-          envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = true;
+          workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
           const held = Promise.withResolvers<number>();
           const release = Promise.withResolvers<undefined>();
           try {
@@ -228,7 +231,6 @@ describe.skipIf(!runPostgresTests)("file accounting during a rollout", () => {
             );
           } finally {
             release.resolve(undefined);
-            envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorFlag;
             await deleteOrganizationsForTest(setup.db, [organizationId]);
             await setup.db.delete(user).where(eq(user.id, userId));
             await setup.db

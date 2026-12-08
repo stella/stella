@@ -96,7 +96,6 @@ const createSelectionFixture = () => {
   );
   write(spec, 'const url = "/dev?visual=fixture";\n');
   for (const entry of [
-    "apps/web/src/boot-prefetch-entry.ts",
     "apps/web/src/client.tsx",
     "apps/web/src/router.tsx",
     "apps/web/src/routes/__root.tsx",

@@ -18,9 +18,9 @@ import {
 // oxlint-disable-next-line public-case-law-db-boundary/public-case-law-db-boundary -- fixture: namespace imports make the schema boundary unresolved
 import * as caseLawSchema from "@/api/db/schema";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
-import { polarityWeightSql } from "@/api/handlers/case-law/citation-score";
+import { polarityWeightSql } from "@/api/lib/case-law/citation-score";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
-import { POLARITY } from "@/api/handlers/case-law/polarity/consts";
+import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
@@ -117,7 +117,7 @@ export const catalog = sql`select 1 from pg_class join information_schema.tables
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
 export const quotedText = sql`select 'copied from elsewhere' -- read from elsewhere`;
 // A fragment this file writes is read where it is written.
-const lateralFragment = sql`lateral (select 1 from case_law_citations)`;
+const lateralFragment = sql`lateral (select 1 from case_law_court_weights)`;
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
 export const localFragment = sql`select 1 from case_law_sources d join ${lateralFragment} x on true`;
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
@@ -141,9 +141,16 @@ export const unionRelation = (
   // oxlint-disable-next-line public-case-law-db-boundary/public-case-law-db-boundary -- fixture: one alternative is not a mapped relation
   sql`select 1 from ${sql.raw(relation)}`;
 export const mappedUnion = (
-  relation: "case_law_sources" | "case_law_citations",
+  relation: "case_law_sources" | "case_law_court_weights",
 ) =>
   // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
+  sql`select 1 from ${sql.raw(relation)}`;
+// A public citation read outside its owner is refused, whichever alternative
+// names the table.
+export const citationUnion = (
+  relation: "case_law_sources" | "case_law_citations",
+) =>
+  // oxlint-disable-next-line public-case-law-db-boundary/public-case-law-db-boundary -- fixture: a citation read outside its owner
   sql`select 1 from ${sql.raw(relation)}`;
 
 // Raw text the rule cannot read is opaque executed SQL.

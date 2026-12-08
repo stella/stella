@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import type { CoordinationKey } from "@stll/redis-config/keys";
+
 import {
   createAdmissionRedis,
   resolveAdmissionRedisClient,
@@ -13,7 +15,6 @@ import type {
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { CoordinationKey } from "@/api/lib/redis-keys";
 
 import {
   ACTION_PERIOD_ACQUIRE_SCRIPT,

@@ -240,10 +240,7 @@ const createdComparisonSchema = v.strictObject({
   versionNumber: v.pipe(v.number(), v.integer()),
   openUrl: v.string(),
   download: v.variant("status", [
-    v.strictObject({
-      status: v.literal("available"),
-      ...fileDeliverySchema.entries,
-    }),
+    fileDeliveryOutputAliases.availableDownload.schema,
     v.strictObject({
       status: v.literal("unavailable"),
       message: v.string(),
@@ -819,7 +816,7 @@ const runComparison = async (
         mode: input.mode ?? "strict",
         granularity: input.granularity ?? "word",
         output: { type: input.output_mode ?? "download" },
-        include_text: input.include_text,
+        includeText: input.include_text,
       },
       session: { activeOrganizationId: context.organizationId, id: null },
       user: { id: context.userId },

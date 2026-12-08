@@ -3,6 +3,12 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import {
+  canSendInThread,
+  type ChatThreadReaderAccess,
+  type ChatThreadSeat,
+  threadSeatOf,
+} from "@stll/api-contract/chat-thread-seat";
 import type {
   ChatThreadAccess,
   ChatThreadAuthorship,
@@ -10,12 +16,6 @@ import type {
 
 import type { ChatThreadViewer } from "@/components/chat/chat-thread-messages";
 import { queueSenderOf } from "@/features/chat/thread-shares/thread-cowork.logic";
-import {
-  canSendInThread,
-  type ChatThreadReaderAccess,
-  type ChatThreadSeat,
-  threadSeatOf,
-} from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";

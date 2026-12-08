@@ -65,20 +65,35 @@ const ComboboxChipsInput = ({
   );
 };
 
-const ComboboxInput = ({
-  className,
-  showTrigger = true,
-  showClear = false,
-  startAddon,
-  size,
-  ...props
-}: Omit<ComboboxPrimitive.Input.Props, "size"> & {
-  showTrigger?: boolean;
-  showClear?: boolean;
+/**
+ * The icon-only trigger and clear buttons are named by the consumer, in the
+ * consumer's language: a button that is shown needs its label.
+ */
+type ComboboxInputActionProps = (
+  | { showTrigger: false; triggerLabel?: never }
+  | { showTrigger?: boolean; triggerLabel: string }
+) &
+  (
+    | { showClear?: false; clearLabel?: never }
+    | { showClear: boolean; clearLabel: string }
+  );
+
+type ComboboxInputProps = Omit<ComboboxPrimitive.Input.Props, "size"> & {
   startAddon?: React.ReactNode;
   size?: ControlSize | number;
   ref?: React.Ref<HTMLInputElement>;
-}) => {
+} & ComboboxInputActionProps;
+
+const ComboboxInput = ({
+  className,
+  showTrigger = true,
+  triggerLabel,
+  showClear = false,
+  clearLabel,
+  startAddon,
+  size,
+  ...props
+}: ComboboxInputProps) => {
   const sizeValue = size ?? CONTROL_SIZE.default;
   const controlSize =
     typeof sizeValue === "number" ? CONTROL_SIZE.default : sizeValue;
@@ -116,6 +131,7 @@ const ComboboxInput = ({
       />
       {showTrigger && (
         <ComboboxTrigger
+          aria-label={triggerLabel}
           className={cn(
             "absolute top-1/2 inline-flex size-8 shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 transition-opacity outline-none hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
             COMBOBOX_ACTION_SIZE_CLASS_NAMES[controlSize],
@@ -127,6 +143,7 @@ const ComboboxInput = ({
       )}
       {showClear && (
         <ComboboxClear
+          aria-label={clearLabel}
           className={cn(
             "absolute top-1/2 inline-flex size-8 shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 transition-opacity outline-none hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
             COMBOBOX_ACTION_SIZE_CLASS_NAMES[controlSize],
@@ -425,20 +442,30 @@ const ComboboxChips = ({
   );
 };
 
-const ComboboxChip = ({ children, ...props }: ComboboxPrimitive.Chip.Props) => (
+const ComboboxChip = ({
+  children,
+  removeLabel,
+  ...props
+}: ComboboxPrimitive.Chip.Props & {
+  /** Names the chip's remove button, e.g. "Remove Prague". */
+  removeLabel: string;
+}) => (
   <ComboboxPrimitive.Chip
     className="bg-accent text-accent-foreground flex items-center rounded-[calc(var(--radius-md)-1px)] ps-2 text-sm font-medium outline-none sm:text-xs/(--text-xs--line-height) [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5"
     data-slot="combobox-chip"
     {...props}
   >
     {children}
-    <ComboboxChipRemove />
+    <ComboboxChipRemove label={removeLabel} />
   </ComboboxPrimitive.Chip>
 );
 
-const ComboboxChipRemove = (props: ComboboxPrimitive.ChipRemove.Props) => (
+const ComboboxChipRemove = ({
+  label,
+  ...props
+}: ComboboxPrimitive.ChipRemove.Props & { label: string }) => (
   <ComboboxPrimitive.ChipRemove
-    aria-label="Remove"
+    aria-label={label}
     className="h-full shrink-0 cursor-pointer px-1.5 opacity-80 hover:opacity-100 [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5"
     data-slot="combobox-chip-remove"
     {...props}

@@ -16,9 +16,10 @@ if (!prepared) {
   }
 }
 // Prepared artifacts contain runtime modules, not the npm catalog that CLI
-// codegen and contract tests read. Generate those shards in either mode.
+// codegen and contract tests read. Generate those shards in either mode,
+// through the export that stamps them for registry codegen.
 const catalog = Bun.spawnSync(
-  ["bun", "apps/api/scripts/export-capability-catalog.ts", "--catalog-only"],
+  ["bun", "scripts/capability-catalog-freshness.ts", "--export"],
   { cwd: root, stdout: "inherit", stderr: "inherit" },
 );
 if (childExitStatus(catalog) !== 0) {

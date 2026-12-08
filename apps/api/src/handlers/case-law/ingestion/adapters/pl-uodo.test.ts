@@ -1257,6 +1257,69 @@ describe("a listing that does not deliver what it lists", () => {
 });
 
 describe("a decision body the portal does not serve", () => {
+  test.each([
+    ["JSON", '{"maintenance":true}', false],
+    ["text", "Service unavailable", false],
+    ["JSON with Retry-After", '{"maintenance":true}', true],
+    ["text with Retry-After", "Service unavailable", true],
+    [
+      "uppercase HTML with Retry-After",
+      "<!DOCTYPE HTML><html><body>Service unavailable</body></html>",
+      true,
+    ],
+  ] as const)(
+    "holds when the document endpoint serves %s",
+    async (_label, body, refusal) => {
+      const listing = await recordOf(DECISION_URN);
+      const { model, result } = await crawlOne(
+        listing,
+        () =>
+          new Response(body, {
+            headers: refusal ? { "Retry-After": "120" } : {},
+          }),
+      );
+      expect(result.isErr() ? result.error.stopKind : null).toBe(
+        refusal ? "publisher_refusal" : "source_unreachable",
+      );
+      expect(
+        model.requests.filter(({ url }) =>
+          url.pathname.startsWith(EVENTS_PREFIX),
+        ),
+      ).toHaveLength(1);
+      if (refusal) {
+        expect(result.isErr() ? result.error.cause : null).toMatchObject({
+          classification: "refusal",
+          retryAfter: "120",
+          cooldownUntil: expect.any(String),
+        });
+      }
+    },
+  );
+
+  test("accepts a recorded XML decision with a long prologue comment", async () => {
+    const listing = await recordOf(DECISION_URN);
+    const captured = await Bun.file(BODY_FIXTURE).text();
+    const withComment = captured.replace(
+      /^<\?xml[^?]*\?>/u,
+      (declaration) => `${declaration}\n<!--${" ".repeat(6000)}-->`,
+    );
+    const { result } = await crawlOne(
+      listing,
+      () =>
+        new Response(withComment, {
+          headers: { "Content-Type": "application/xml" },
+        }),
+    );
+    expect(Result.isOk(result)).toBe(true);
+    const [decision] = result.isOk() ? result.value.decisions : [];
+    expect(decision?.fulltext).toBe(
+      builtDecision(buildFrom(listing, await bodyBytes())).fulltext,
+    );
+    expect(
+      decodeSourceRawEnvelope(decision?.sourceRaw ?? "")?.["body-xml"],
+    ).toBe(withComment);
+  });
+
   test("an answer that holds for good stores the decision on its record", async () => {
     const listing = await recordOf(DECISION_URN);
     for (const [status, reason] of [

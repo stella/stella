@@ -38,6 +38,9 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
     scope: ATTRIBUTE,
   },
+  ai_execution_records: {
+    target: ATTRIBUTE,
+  },
   ai_memories: {
     kind: ATTRIBUTE,
     scope: ATTRIBUTE,
@@ -77,6 +80,10 @@ export const ENUM_COLUMN_ROLES = {
   case_law_citation_doctrine_reviews: {
     doctrinal_treatment: ATTRIBUTE,
     origin: ATTRIBUTE,
+  },
+  case_law_citation_host_reopens: {
+    last_failure: ATTRIBUTE,
+    reason: ATTRIBUTE,
   },
   case_law_citation_resolution_census: {
     kind: ATTRIBUTE,
@@ -179,6 +186,14 @@ export const ENUM_COLUMN_ROLES = {
   },
   case_law_ingestion_failure_evidence: {
     identity_kind: ATTRIBUTE,
+    retry_class: ATTRIBUTE,
+    retry_hold_reason: ATTRIBUTE,
+  },
+  case_law_failure_evidence_retry_records: {
+    hold_reason: ATTRIBUTE,
+  },
+  case_law_reconciliation_walk_pages: {
+    pass: ATTRIBUTE,
   },
   case_law_sources: {
     ingestion_lease_purpose: ATTRIBUTE,
@@ -458,6 +473,9 @@ export const ENUM_COLUMN_ROLES = {
   folio_collab_publications: {
     entity_feature_gate: ATTRIBUTE,
   },
+  folio_collab_room_records: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   folio_collab_room_tokens: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -685,6 +703,9 @@ export const ENUM_COLUMN_ROLES = {
   recording_transcription_runs: {
     entity_feature_gate: ATTRIBUTE,
   },
+  reference_rate_series: {
+    last_failure_code: ATTRIBUTE,
+  },
   registration_daily_budget: {
     kind: ATTRIBUTE,
   },
@@ -732,6 +753,9 @@ export const ENUM_COLUMN_ROLES = {
   session_sign_ins: {
     location_kind: ATTRIBUTE,
     review: LIFECYCLE,
+  },
+  sharepoint_file_links: {
+    entity_feature_gate: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

@@ -1,8 +1,13 @@
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, lt, type SQL, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { caseLawCoverageSlices } from "@/api/db/schema";
-import type { SafeId } from "@/api/lib/branded-types";
+import {
+  caseLawCoverageSlices,
+  caseLawWholeSourceRolloverCharges as rollovers,
+} from "@/api/db/schema";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 type WholeSourceRequestDay = {
   sourceId: SafeId<"caseLawSource">;
@@ -15,6 +20,17 @@ type WholeSourceRequestDay = {
 
 const spentOn = (day: string) =>
   sql`(CASE WHEN ${caseLawCoverageSlices.documentRequestDay} = ${day}::date THEN coalesce(${caseLawCoverageSlices.documentRequests}, 0) ELSE 0 END)`;
+
+export const outstandingRolloverCharge = (day: string) => sql<number>`coalesce((
+  SELECT ${rollovers.cost} FROM ${rollovers}
+  WHERE ${rollovers.sourceId} = ${caseLawCoverageSlices.sourceId}
+    AND ${rollovers.day} = ${day}::date
+), 0)`;
+
+type RolloverReservation = {
+  id: SafeId<"caseLawWholeSourceRolloverCharge">;
+  day: string;
+};
 
 /**
  * The one write of a slice's daily request count: `requests` for `day`, on
@@ -33,17 +49,22 @@ const writeDayRequests = async (
     guard?: SQL | undefined;
   },
 ): Promise<boolean> => {
+  const write = replayWrite(caseLawCoverageSlices, {
+    documentRequestDay: day,
+    documentRequests: requests,
+  });
   const written = await scopedDb(
     async (tx) =>
       // audit: skip — crawl bookkeeping, not a user action
       await tx
         .update(caseLawCoverageSlices)
-        .set({ documentRequestDay: day, documentRequests: requests })
+        .set(write.set)
         .where(
           and(
             eq(caseLawCoverageSlices.sourceId, sourceId),
             eq(caseLawCoverageSlices.slice, slice),
             guard,
+            write.setWhere,
           ),
         )
         .returning({ slice: caseLawCoverageSlices.slice }),
@@ -63,32 +84,101 @@ const writeDayRequests = async (
  */
 export const reserveWholeSourceDocumentRequests = async (
   scopedDb: ScopedDb,
-  { ceiling, cost, ...request }: WholeSourceRequestDay & { cost: number },
+  {
+    ceiling,
+    cost,
+    rollover,
+    ...request
+  }: WholeSourceRequestDay & {
+    cost: number;
+    rollover?: RolloverReservation | undefined;
+  },
 ): Promise<boolean> => {
   const charge = Math.min(cost, ceiling);
   const spentToday = spentOn(request.day);
-  return await writeDayRequests(scopedDb, {
-    ...request,
-    requests: sql`${spentToday} + ${charge}`,
-    guard: sql`${spentToday} + ${charge} <= ${ceiling}`,
+  return await scopedDb(async (tx) => {
+    if (rollover !== undefined) {
+      // One outstanding rollover across all attempts on the source's lease.
+      // A replacement may not dispatch a second request into the same slot.
+      const reserved = await tx
+        .insert(rollovers)
+        .values({
+          ...rollover,
+          sourceId: request.sourceId,
+          cost: charge,
+        })
+        .onConflictDoNothing({ target: [rollovers.sourceId, rollovers.day] })
+        .returning({ id: rollovers.id });
+      if (reserved.length === 0) {
+        return false;
+      }
+    }
+    const recorded = await writeDayRequests(async (write) => await write(tx), {
+      ...request,
+      requests: sql`${spentToday} + ${charge}`,
+      guard: sql`${spentToday} + ${outstandingRolloverCharge(request.day)} + ${charge} <= ${ceiling}
+        AND (${caseLawCoverageSlices.documentRequestDay} IS NULL OR ${caseLawCoverageSlices.documentRequestDay} <= ${request.day}::date)`,
+    });
+    if (!recorded && rollover !== undefined) {
+      await tx.delete(rollovers).where(eq(rollovers.id, rollover.id));
+    }
+    await recordSystemAudit(tx, "system:case-law-reconciliation-rollover", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: {
+        reserved: rollover !== undefined && recorded ? 1 : 0,
+        removed: 0,
+      },
+    });
+    return recorded;
   });
 };
 
 /**
- * Charge requests already made to `day`, whatever is left of it. A build that
- * started before UTC midnight and asked across it counts on both days, so
- * neither day is under-counted.
+ * Release a next-day charge only if that specific request finished today.
  */
-export const chargeWholeSourceDocumentRequests = async (
+export const releaseWholeSourceRollover = async (
   scopedDb: ScopedDb,
-  {
-    cost,
-    ...request
-  }: Omit<WholeSourceRequestDay, "ceiling"> & { cost: number },
+  reservation: RolloverReservation,
 ): Promise<void> => {
-  await writeDayRequests(scopedDb, {
-    ...request,
-    requests: sql`${spentOn(request.day)} + ${cost}`,
+  // Release only an identified request proved complete before midnight.
+  // This is safe even if an old lease owner returns after a replacement.
+  await scopedDb(async (tx) => {
+    const removed = await tx
+      .delete(rollovers)
+      .where(
+        and(
+          eq(rollovers.id, reservation.id),
+          eq(rollovers.day, reservation.day),
+        ),
+      )
+      .returning({ id: rollovers.id });
+    await recordSystemAudit(tx, "system:case-law-reconciliation-rollover", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { reserved: 0, removed: removed.length },
+    });
+  });
+};
+
+/** Old rollover charges no longer affect any request day, including for disabled sources. */
+export const discardOldWholeSourceRollover = async (
+  scopedDb: ScopedDb,
+  day: string,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    const old = tx
+      .select({ id: rollovers.id })
+      .from(rollovers)
+      .where(lt(rollovers.day, day))
+      .orderBy(rollovers.day)
+      .limit(1);
+    const removed = await tx
+      .delete(rollovers)
+      .where(eq(rollovers.id, sql`(${old})`))
+      .returning({ id: rollovers.id });
+    await recordSystemAudit(tx, "system:case-law-reconciliation-rollover", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { reserved: 0, removed: removed.length },
+    });
   });
 };
 

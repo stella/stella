@@ -1,0 +1,5 @@
+{
+  "create-table-references": "Creating the empty ISIR withdrawal table takes a SHARE ROW EXCLUSIVE lock on case_law_sources for its foreign key. No source rows are scanned, and the 1s lock timeout bounds the wait.",
+  "row-level-security": "ENABLE and FORCE RLS take ACCESS EXCLUSIVE locks only on the new, empty ISIR withdrawal table before any rows are written, under a 1s lock timeout and 5s statement timeout.",
+  "create-policy": "The ingestion policy takes an ACCESS EXCLUSIVE lock only on the new, empty ISIR withdrawal table under a 1s lock timeout and 5s statement timeout."
+}

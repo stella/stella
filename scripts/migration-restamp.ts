@@ -7,6 +7,7 @@ import path from "node:path";
 
 import {
   findMigrationTimestampViolations,
+  MIGRATION_RESTAMP_COMMAND,
   MIGRATION_TIMESTAMP,
   MigrationOperationInProgressError,
   readMigrationBaseSnapshot,
@@ -42,20 +43,13 @@ export class MigrationRestampBinaryReferenceError extends Error {
 
 /**
  * The files the CI regeneration may write. Autofix runs `--write` without
- * `--update-tests` and checks its changes against these outputs.
+ * `--update-references` and checks its changes against these outputs. A local
+ * re-stamp with `--update-references` moves every reference with the
+ * migration instead (source such as an online step's `introducedBy`, tests,
+ * and every file named after it), so no reference is re-stamped by hand.
  */
 const GENERATOR_OUTPUTS: readonly string[] =
   PR_GENERATORS["migration-restamp"].outputs;
-
-/**
- * API test sources that name a migration (the PGlite schema list, migration
- * tests). A local re-stamp with `--update-tests` rewrites them as well; the CI
- * regeneration never does.
- */
-export const TEST_REFERENCE_OUTPUTS: readonly string[] = [
-  "apps/api/src/tests/**",
-  "apps/api/src/**/*.test.ts",
-];
 
 const HOUR = 3_600_000;
 /** Stamps carry whole seconds, the finest unit the 14-digit name holds. */
@@ -186,14 +180,17 @@ export const verifyRestampedMigrations = ({
 export const restampMigrations = ({
   baseRef,
   cwd,
-  updateTests = false,
+  updateReferences = false,
   forwardHours,
   now,
 }: {
   baseRef: string;
   cwd: string;
-  /** Also rewrite API test sources that name a moved migration. */
-  updateTests?: boolean;
+  /**
+   * Rewrite every tracked text reference to a moved migration and move every
+   * file named after it, wherever it lives, not only the generator outputs.
+   */
+  updateReferences?: boolean;
   /**
    * Stamp every added migration at least this many whole hours after `now`
    * (and after the newest base migration), so later merges to the base do
@@ -215,10 +212,7 @@ export const restampMigrations = ({
       "forwardHours must be a positive whole number",
     );
   }
-  const writableOutputs = [
-    ...GENERATOR_OUTPUTS,
-    ...(updateTests ? TEST_REFERENCE_OUTPUTS : []),
-  ].map((pattern) => new Glob(pattern));
+  const writableOutputs = GENERATOR_OUTPUTS.map((pattern) => new Glob(pattern));
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
   const stale = findMigrationTimestampViolations({
     addedDirectories: snapshot.changes.addedDirectories,
@@ -298,24 +292,14 @@ export const restampMigrations = ({
       ),
     })),
   );
-  const outside = [
-    ...referenceFiles,
-    ...namedFiles.map(({ file }) => file),
-  ].filter((file) => !writableOutputs.some((pattern) => pattern.match(file)));
+  const outside = updateReferences
+    ? []
+    : [...referenceFiles, ...namedFiles.map(({ file }) => file)].filter(
+        (file) => !writableOutputs.some((pattern) => pattern.match(file)),
+      );
   if (outside.length > 0) {
-    const tests = updateTests
-      ? []
-      : outside.filter((file) =>
-          TEST_REFERENCE_OUTPUTS.some((pattern) =>
-            new Glob(pattern).match(file),
-          ),
-        );
-    const hint =
-      tests.length === outside.length
-        ? "; re-run with --update-tests to rewrite these test references"
-        : "; re-stamp by hand";
     throw new MigrationRestampScopeError(
-      `Migration references outside the re-stamp outputs${hint}: ${outside.join(", ")}`,
+      `Migration references outside the re-stamp outputs; move them with the migration: ${MIGRATION_RESTAMP_COMMAND}: ${outside.join(", ")}`,
     );
   }
   // Stamps only move forward, and a target equal to a later migration's
@@ -413,10 +397,10 @@ export const checkMigrationStamps = ({
 };
 
 const usage =
-  "Usage: bun scripts/migration-restamp.ts (--check|--write) --base <ref> [--update-tests] [--forward <hours>]";
+  "Usage: bun scripts/migration-restamp.ts (--check|--write) --base <ref> [--update-references] [--forward <hours>]";
 
 /**
- * `--update-tests` and `--forward` apply to `--write` only; the CI
+ * `--update-references` and `--forward` apply to `--write` only; the CI
  * regeneration passes neither.
  */
 export const parseRestampArguments = (arguments_: readonly string[]) => {
@@ -429,12 +413,12 @@ export const parseRestampArguments = (arguments_: readonly string[]) => {
   ) {
     throw new MigrationRestampUsageError(usage);
   }
-  let updateTests = false;
+  let updateReferences = false;
   let forwardHours: number | undefined;
   for (let index = 0; index < options.length; index += 1) {
     const option = options[index];
-    if (option === "--update-tests" && !updateTests) {
-      updateTests = true;
+    if (option === "--update-references" && !updateReferences) {
+      updateReferences = true;
     } else if (option === "--forward" && forwardHours === undefined) {
       const value = options[index + 1];
       if (value === undefined || !/^[1-9][0-9]{0,3}$/u.test(value)) {
@@ -448,12 +432,12 @@ export const parseRestampArguments = (arguments_: readonly string[]) => {
       throw new MigrationRestampUsageError(usage);
     }
   }
-  if (mode === "--check" && (updateTests || forwardHours !== undefined)) {
+  if (mode === "--check" && (updateReferences || forwardHours !== undefined)) {
     throw new MigrationRestampUsageError(
-      `--update-tests and --forward apply to --write. ${usage}`,
+      `--update-references and --forward apply to --write. ${usage}`,
     );
   }
-  return { mode, baseRef, updateTests, forwardHours };
+  return { mode, baseRef, updateReferences, forwardHours };
 };
 
 if (import.meta.main) {
@@ -467,25 +451,37 @@ if (import.meta.main) {
     console.error(error.message);
     process.exit(2);
   }
-  const { mode, baseRef, updateTests, forwardHours } = parsed;
+  const { mode, baseRef, updateReferences, forwardHours } = parsed;
   try {
     if (mode === "--write") {
       const moved = restampMigrations({
         baseRef,
         cwd: REPO_ROOT,
-        updateTests,
+        updateReferences,
         ...(forwardHours === undefined ? {} : { forwardHours }),
         now: new Date(),
       });
       for (const { oldName, newName } of moved) {
         console.log(`${oldName} -> ${newName}`);
       }
+      // The lock check fails on an allowance whose migration folder is gone,
+      // so a local re-stamp proves every allowance moved before it returns.
+      if (moved.length > 0 && updateReferences) {
+        const locks = Bun.spawnSync(
+          ["bun", "scripts/check-migration-locks.ts", "--base", baseRef],
+          { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit" },
+        );
+        if (locks.exitCode !== 0) {
+          process.exit(1);
+        }
+      }
     }
     checkMigrationStamps({ baseRef, cwd: REPO_ROOT });
   } catch (error) {
     if (
       !(error instanceof StaleMigrationStampError) &&
-      !(error instanceof MigrationOperationInProgressError)
+      !(error instanceof MigrationOperationInProgressError) &&
+      !(error instanceof MigrationRestampScopeError)
     ) {
       throw error;
     }

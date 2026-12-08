@@ -74,6 +74,10 @@ const builtFrom = async (pages: {
 
 /** The print page the adapter's own tests serve for a decision. */
 const MINIMAL_PRINT_PAGE = "<html><body><p>Rozhodnutí soudu.</p></body></html>";
+// The short body uses the decision-text wrapper from the recorded
+// cz-ns-29-odo-231-2002.web.html.gz detail fixture.
+const MINIMAL_DETAIL_PAGE =
+  '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>';
 
 describe("cz-ns retention against the print page the court served", () => {
   test("the enrolled synthetic decision keeps its text", async () => {
@@ -93,7 +97,7 @@ describe("cz-ns retention against the print page the court served", () => {
     async () => {
       const result = await retentionOf(
         await builtFrom({
-          detail: MINIMAL_PRINT_PAGE,
+          detail: MINIMAL_DETAIL_PAGE,
           print: MINIMAL_PRINT_PAGE,
         }),
       );
@@ -149,7 +153,7 @@ describe("cz-ns retention against the print page the court served", () => {
 
   test("a decision the court served no print page for has no text", async () => {
     const decision = await builtFrom({
-      detail: MINIMAL_PRINT_PAGE,
+      detail: MINIMAL_DETAIL_PAGE,
       print: null,
     });
     expect(await projectionOf(decision.sourceRaw ?? "")).toEqual({

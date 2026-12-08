@@ -16,6 +16,7 @@ import {
 import { discoverGatedTestFiles } from "./run-gated-tests";
 import { TEST_BATCH_KIND } from "./test-batch-plan";
 import { runInLanes } from "./test-lanes";
+import { API_TEST_PRELOADS } from "./test-preloads";
 
 const corpusRunner = packageJson.ciGateTestRunners["test:corpus"];
 export const CORPUS_ENGINE_GATE = corpusRunner.gate;
@@ -590,9 +591,9 @@ export const executeCorpusSuite = async ({
         bunRuntimeArguments: [],
         testArguments: [
           "--preload",
-          "./src/tests/setup-env.ts",
+          API_TEST_PRELOADS.environment,
           "--preload",
-          "./scripts/corpus-engine-test-env.ts",
+          API_TEST_PRELOADS.corpusEngineEnvironment,
           "--reporter=junit",
           `--reporter-outfile=${suite.junitPath}`,
         ],

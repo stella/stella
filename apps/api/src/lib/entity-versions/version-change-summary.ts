@@ -1,8 +1,14 @@
 import { Result } from "better-result";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { summarizeVersionDiff } from "@/api/lib/ai-change-summary";
+import {
+  summarizeVersionDiff,
+  type VersionSummaryCompletionDeps,
+} from "@/api/lib/ai-change-summary";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { ranOnOf } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -11,6 +17,7 @@ import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch
 import { buildLineDiffSegments, diffSegmentsToText } from "@/api/lib/text-diff";
 
 type SummarizeVersionChangeOptions = {
+  completion: ReturnType<VersionSummaryCompletionDeps>;
   prevText: string;
   currentText: string;
   /** Analytics feature the model call is reported under. */
@@ -29,6 +36,7 @@ type SummarizeVersionChangeOptions = {
  * caller. `null` when the texts are identical, without calling the model.
  */
 export const summarizeVersionChange = async ({
+  completion,
   prevText,
   currentText,
   feature,
@@ -40,7 +48,7 @@ export const summarizeVersionChange = async ({
   userId,
   workspaceId,
 }: SummarizeVersionChangeOptions): Promise<
-  Result<string | null, HandlerError>
+  Result<OwnedResult<{ summary: string }> | null, HandlerError>
 > => {
   const segments = buildLineDiffSegments(prevText, currentText);
   if (segments.length === 0) {
@@ -68,13 +76,17 @@ export const summarizeVersionChange = async ({
   return await Result.tryPromise({
     try: async () =>
       await summarizeVersionDiff({
+        completion,
         diffText: diffSegmentsToText(segments),
         orgAIConfig,
         managedAIResidency,
         organizationId,
         admission,
         aiAnalytics,
-      }),
+      }).then(({ summary, execution }) => ({
+        summary,
+        ranOn: ranOnOf(execution),
+      })),
     catch: (cause) => {
       aiAnalytics.captureError(cause);
       return new HandlerError({

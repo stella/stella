@@ -64,6 +64,7 @@ import {
   isImportedFrom,
   isStringLiteral,
   repoRelativeFilename,
+  resolveImport,
   resolveVariable,
   stableInitializer,
   unwrapExpression,
@@ -83,6 +84,41 @@ const canUseUnredactedView = (filename: string): boolean =>
 const WITHDRAWAL_VIEW_OWNER = "apps/api/src/lib/case-law/withdrawn-copies.ts";
 const canUseWithdrawalView = (filename: string): boolean =>
   filename.endsWith(WITHDRAWAL_VIEW_OWNER);
+
+// The owner of every public citation read (`workCitationStream`): it reads no
+// incoming citation of a host the drain is deciding again, checked once per
+// anchor, and drops the link of a citation of one. A public-law file reads
+// `case_law_citations` only through it.
+const CITATION_READ_OWNER = "apps/api/src/lib/case-law/decision-work.ts";
+// Files that read `case_law_citations` themselves, each with why its read
+// needs no gate. The list only shrinks: an entry whose file no longer reads
+// the table is reported, so no row outlives its read.
+export const RAW_CITATION_READ_ALLOWLIST: Readonly<Record<string, string>> = {
+  "apps/api/src/handlers/case-law/decisions/citation-passages.ts":
+    "Its page comes from the owner (listDecisionCitationsHandler), so a queued host's rows are already gone or unlinked; the direct read only adds polarity evidence by id for those rows and returns no decision id or link.",
+  "apps/api/src/handlers/case-law/decisions/search.ts":
+    "Sums a hit's incoming citations into its citation count and authority score; it returns those numbers only, never a citation row or a link to another decision.",
+  "apps/api/src/scripts/polarity-system-one-compare.ts":
+    "An operator evaluation run: samples citations to measure a classifier and publishes nothing.",
+};
+const CITATION_TABLE = "case_law_citations";
+const CITATION_SCHEMA_IMPORT = "caseLawCitations";
+// Query-builder calls whose first argument is the relation read.
+const CITATION_READ_METHODS: ReadonlySet<string> = new Set([
+  "from",
+  "innerJoin",
+  "leftJoin",
+  "rightJoin",
+  "fullJoin",
+  "crossJoin",
+  "innerJoinLateral",
+  "leftJoinLateral",
+  "crossJoinLateral",
+]);
+const rawCitationAllowance = (filename: string): string | undefined =>
+  Object.keys(RAW_CITATION_READ_ALLOWLIST).find((modulePath) =>
+    filename.endsWith(modulePath),
+  );
 
 const CASE_LAW_READ_MODULE_OWNERS: readonly string[] = [
   PUBLIC_READ_DB_MODULE,
@@ -440,13 +476,13 @@ export const REVIEWED_SQL_PRODUCERS: readonly {
     reason: "A predicate over the aliased source's descriptor column.",
   },
   {
-    modules: ["apps/api/src/handlers/case-law/citation-score"],
+    modules: ["apps/api/src/lib/case-law/citation-score"],
     name: "polarityWeightSql",
     sqlArguments: [0],
     reason: "A CASE over a citation's polarity column.",
   },
   {
-    modules: ["apps/api/src/handlers/case-law/citation-score"],
+    modules: ["apps/api/src/lib/case-law/citation-score"],
     name: "courtWeightSql",
     sqlArguments: [
       {
@@ -474,7 +510,7 @@ export const REVIEWED_SQL_CONSTANTS: readonly {
     reason: "Numeric limits.",
   },
   {
-    modules: ["apps/api/src/handlers/case-law/polarity/consts"],
+    modules: ["apps/api/src/lib/case-law/polarity/consts"],
     name: "POLARITY",
     reason: "Polarity labels, fixed lowercase words.",
   },
@@ -707,6 +743,38 @@ const initializerOf = (context: RuleContext, node: AstNode): AstNode | null => {
   }
   const variable = resolveVariable(context, node);
   return variable === null ? null : stableInitializer(variable);
+};
+
+/**
+ * The schema export a relation names, under any local name: an aliased or
+ * subpath import, a local binding of one, or Drizzle's `alias(table, name)`.
+ */
+const schemaTableOf = (
+  context: RuleContext,
+  node: unknown,
+  seen = new Set<unknown>(),
+): string | null => {
+  const expression = unwrapExpression(node);
+  if (!isAstNode(expression) || seen.has(expression)) {
+    return null;
+  }
+  seen.add(expression);
+  if (expression.type === "CallExpression") {
+    const callee = resolveImport(context, expression.callee);
+    return callee?.imported === "alias" &&
+      (callee.moduleId === "drizzle-orm" ||
+        callee.moduleId.startsWith("drizzle-orm/"))
+      ? schemaTableOf(context, firstArgument(expression), seen)
+      : null;
+  }
+  const resolved = resolveImport(context, expression);
+  if (resolved !== null) {
+    return isSchemaModule(resolved.moduleId) ? resolved.imported : null;
+  }
+  const initializer = initializerOf(context, expression);
+  return initializer === null
+    ? null
+    : schemaTableOf(context, initializer, seen);
 };
 
 type ReportedIssue = {
@@ -947,6 +1015,17 @@ const compose = (context: RuleContext, root: AstNode): Composition => {
     const expression = unwrapExpression(node) ?? node;
     if (addFragment(expression, depth + 1)) {
       composition.inlined.add(expression);
+      return;
+    }
+    // Under its schema name, whatever the file calls it, so the citation
+    // read owner sees every interpolation of the table.
+    if (schemaTableOf(context, expression) === CITATION_SCHEMA_IMPORT) {
+      composition.parts.push({
+        kind: "table",
+        name: CITATION_SCHEMA_IMPORT,
+        public: PUBLIC_LAW_SCHEMA_IMPORT_SET.has(CITATION_SCHEMA_IMPORT),
+        node: expression,
+      });
       return;
     }
     if (isIdentifierReference(expression)) {
@@ -1494,6 +1573,10 @@ export default eslintCompatPlugin({
           unredactedView:
             "The unredacted decisions view is reserved for the public subject owner.",
           namedSchemaImport: "Import schema tables by name.",
+          citationReadOwner:
+            "Public citation reads go through `workCitationStream` (apps/api/src/lib/case-law/decision-work.ts), which hides a queued host's incoming citations and unlinks a citation of one. Read through it, or add the file to RAW_CITATION_READ_ALLOWLIST with why its read needs no gate.",
+          staleCitationAllowance:
+            "This file no longer reads case_law_citations; remove it from RAW_CITATION_READ_ALLOWLIST.",
         },
       },
       createOnce(context) {
@@ -1507,6 +1590,9 @@ export default eslintCompatPlugin({
         let importerRepoPath = "";
         let candidates: AstNode[] = [];
         let executedStrings: AstNode[] = [];
+        // Direct reads of the citation table this file makes, allowed or not.
+        let citationReads = 0;
+        let programNode: AstNode | null = null;
 
         // One report per node, message and relation, however many
         // statements or alternatives reach it.
@@ -1521,7 +1607,8 @@ export default eslintCompatPlugin({
             | "shadowingCte"
             | "baseCaseLawRead"
             | "unredactedView"
-            | "withdrawalView",
+            | "withdrawalView"
+            | "citationReadOwner",
           relation = "",
         ) => {
           const key = `${String(node.range[0])}:${messageId}:${relation}`;
@@ -1536,10 +1623,35 @@ export default eslintCompatPlugin({
           );
         };
 
+        const noteCitationRead = (node: AstNode) => {
+          citationReads += 1;
+          if (
+            importerRepoPath.endsWith(CITATION_READ_OWNER) ||
+            rawCitationAllowance(importerRepoPath) !== undefined
+          ) {
+            return;
+          }
+          report(node, "citationReadOwner");
+        };
+
         const checkReference = (
           reference: RelationReference,
           ctes: ReadonlyMap<string, SqlToken>,
         ) => {
+          if (
+            inCaseLawReadBoundary &&
+            (reference.kind === "name"
+              ? reference.relation === CITATION_TABLE &&
+                !ctes.has(CITATION_TABLE)
+              : reference.part.kind === "table" &&
+                reference.part.name === CITATION_SCHEMA_IMPORT)
+          ) {
+            noteCitationRead(
+              reference.kind === "name"
+                ? reportNode(reference.token.owner)
+                : reference.part.node,
+            );
+          }
           if (reference.kind === "name") {
             if (
               inCaseLawReadBoundary &&
@@ -1604,8 +1716,11 @@ export default eslintCompatPlugin({
             candidates = [];
             executedStrings = [];
             reported = new Set();
+            citationReads = 0;
+            programNode = null;
           },
           Program(node) {
+            programNode = isAstNode(node) ? node : null;
             const importedModules = programImports(node, importerRepoPath);
             inBoundary =
               !decisionSurfaceOnly &&
@@ -1733,7 +1848,24 @@ export default eslintCompatPlugin({
             }
           },
           CallExpression(node) {
-            if (!readsPublicLaw || !isAstNode(node)) {
+            if (!isAstNode(node)) {
+              return;
+            }
+            if (inCaseLawReadBoundary) {
+              const callee = unwrapExpression(node.callee);
+              const relation = firstArgument(node);
+              if (
+                isAstNode(callee) &&
+                callee.type === "MemberExpression" &&
+                CITATION_READ_METHODS.has(
+                  getPropertyName(callee.property) ?? "",
+                ) &&
+                schemaTableOf(context, relation) === CITATION_SCHEMA_IMPORT
+              ) {
+                noteCitationRead(node);
+              }
+            }
+            if (!readsPublicLaw) {
               return;
             }
             if (isSqlMethodCall(node, "raw")) {
@@ -1768,7 +1900,21 @@ export default eslintCompatPlugin({
             }
           },
           "Program:exit"() {
+            // Runs after every read this file makes has been counted.
+            const reportStaleAllowance = () => {
+              if (
+                programNode !== null &&
+                citationReads === 0 &&
+                rawCitationAllowance(importerRepoPath) !== undefined
+              ) {
+                context.report({
+                  node: programNode,
+                  messageId: "staleCitationAllowance",
+                });
+              }
+            };
             if (!readsPublicLaw) {
+              reportStaleAllowance();
               return;
             }
             const compositions = new Map<AstNode, Composition>();
@@ -1811,6 +1957,7 @@ export default eslintCompatPlugin({
                 }
               }
             }
+            reportStaleAllowance();
           },
         };
       },

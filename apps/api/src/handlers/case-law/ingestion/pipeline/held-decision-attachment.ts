@@ -1,3 +1,4 @@
+// parser-output-unchanged: the held-decision identifier bound reads the stored cap; parsed output is unchanged.
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
@@ -5,7 +6,7 @@ import * as v from "valibot";
 import { docketFamilyKeysToRead } from "@stll/api-contract/decision-docket-reference";
 import { compareCodeUnit } from "@stll/collation";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -16,12 +17,9 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
+  caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   declareDecisionIdentifiersTx,
   withdrawAttachmentIdentifiersTx,
@@ -35,11 +33,11 @@ import {
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   clearIngestionFailureEvidenceTx,
-  INGESTION_PARK_KIND,
   type IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   type ProcessResult,
@@ -50,13 +48,21 @@ import {
   RECONCILE_CONTENTION,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
   heldDecisionEcliIdentity,
   readHeldDecisionCandidates,
 } from "@/api/lib/case-law/held-decision-candidate-query";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  shareCaseLawSourcePolicy,
+} from "@/api/lib/db/aggregate-lock";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -73,6 +79,14 @@ import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
+import { isirAttachmentRawWindow } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
+import {
+  czIsirProceedingFromMetadata,
+  isirProceedingWriteDb,
+  isIsirProceedingStruckOffTx,
+  isIsirProceedingWithdrawal,
+} from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { HELD_DECISION_ATTACHMENTS } from "@/api/lib/legal-search/held-decision-attachment";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
@@ -182,6 +196,15 @@ export type AttachToHeldDecisionOptions = {
 const COMPLETE: ProcessResult = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: false,
+  kept: PROCESS_DECISION_KEPT.NOTHING,
+  searchVectorFailed: false,
+};
+
+/** Complete without a write: the record's proceeding was struck off. */
+const TAKEN_DOWN: ProcessResult = {
+  status: PROCESS_DECISION_STATUS.COMPLETE,
+  inserted: false,
+  kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
   searchVectorFailed: false,
 };
 
@@ -232,6 +255,7 @@ export const matchHostDecisionsTx = async (
   const docketKeys = docketFamilyKeysToRead(
     observed.caseNumber,
     observed.country,
+    "same_case",
   );
   const queryOptions = {
     country: observed.country,
@@ -506,7 +530,35 @@ type AttachmentPlan =
       host: HostDecision;
       basis: HeldDecisionAttachingBasis;
       stored: StoredAttachment | undefined;
+      /** Whether the attaching source may declare identifiers on its host. */
+      declaresIdentifiers: boolean;
     };
+
+/**
+ * A source whose rows may not be served declares nothing on its host: the
+ * host's identifiers resolve and index publicly under the host. A missing
+ * source row declares nothing either. A write reads it under a share lock on
+ * the source row, so a policy change waits for the write to commit and the
+ * redistribution mirror, which walks after the change, sees what it
+ * declared; a write after the change reads the new policy.
+ */
+const sourceDeclaresIdentifiersTx = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+  read: "plan" | "write",
+): Promise<boolean> => {
+  const source =
+    read === "write"
+      ? await shareCaseLawSourcePolicy({ tx, sourceId })
+      : (
+          await tx
+            .select({ descriptor: caseLawSources.descriptor })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId))
+            .limit(1)
+        ).at(0);
+  return source !== undefined && isRedistributable(source.descriptor);
+};
 
 const readTypedMetadata = (
   declaration: HeldDecisionAttachment<string>,
@@ -870,6 +922,11 @@ const planAttachmentTx = async (
         host: match.host,
         basis: match.basis,
         stored,
+        declaresIdentifiers: await sourceDeclaresIdentifiersTx(
+          tx,
+          sourceId,
+          "plan",
+        ),
       };
     }
     default:
@@ -991,8 +1048,13 @@ const writeAttachmentTx = async (
   ) {
     return { type: "contention" };
   }
+  // Read again under the write, which decides what is stored: callers pass
+  // every identifier the record declares.
+  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, "write"))
+    ? declared
+    : [];
   const previous = current === undefined ? [] : current.declaredIdentifiers;
-  const incoming = new Set(declared.map(identifierKey));
+  const incoming = new Set(admitted.map(identifierKey));
   const withdrawn = previous.filter(
     (identifier) => !incoming.has(identifierKey(identifier)),
   );
@@ -1008,10 +1070,13 @@ const writeAttachmentTx = async (
       identifierKey({ ...identifier, value: "" }),
     ),
   );
-  const added = declared.filter(
+  const added = admitted.filter(
     (identifier) => !held.has(identifierKey(identifier)),
   );
-  if (hostIdentifiers.length + added.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (
+    hostIdentifiers.length + added.length >
+    DECISION_IDENTIFIER_STORED_MAX_COUNT
+  ) {
     return { type: "too-many-identifiers" };
   }
 
@@ -1029,7 +1094,7 @@ const writeAttachmentTx = async (
       basis,
       ecliDiscrepancy: heldEcliDiscrepancy(basis, observation, host),
     } as const,
-    declaredIdentifiers: declared,
+    declaredIdentifiers: admitted,
     sourceUrl: observation.observed.sourceUrl ?? null,
     sourceHash: observation.observed.rawHash,
     sourceRawS3Key: raw.key,
@@ -1062,7 +1127,7 @@ const writeAttachmentTx = async (
   });
   await declareDecisionIdentifiersTx(tx, {
     decisionId: host.id,
-    identifiers: declared,
+    identifiers: admitted,
     claim: { type: "attachment", observedAt },
   });
   // The search document is built from the host's identifiers.
@@ -1076,7 +1141,9 @@ const writeAttachmentTx = async (
     sourceId,
     sourceDocumentIds: observation.exactSourceIdentityCandidates,
   });
-  await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
+  if (host.sourceId !== sourceId) {
+    await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
+  }
   return { type: "written" };
 };
 
@@ -1381,6 +1448,33 @@ const attachmentPublisherIdentity = (
   return Result.ok(sourceDocumentId);
 };
 
+type AttachmentVersion = {
+  stored: StoredAttachment | undefined;
+  rawHash: string;
+  declared: ReturnType<typeof declaredIdentifiersOf>;
+  documentPart: PlanAttachmentOptions["documentPart"];
+  encodedBody: Uint8Array | null;
+  metadata: PlanAttachmentOptions["metadata"];
+};
+
+const sameAttachmentVersion = ({
+  stored,
+  rawHash,
+  declared,
+  documentPart,
+  encodedBody,
+  metadata,
+}: AttachmentVersion): boolean =>
+  stored?.sourceHash === rawHash &&
+  JSON.stringify(sortDeep(stored.documentPart)) ===
+    JSON.stringify(sortDeep(documentPart)) &&
+  stored.documentBodySha256 ===
+    (encodedBody === null ? null : sha256Hex(encodedBody)) &&
+  JSON.stringify(sortDeep(stored.declaredIdentifiers)) ===
+    JSON.stringify(sortDeep(declared)) &&
+  JSON.stringify(sortDeep(stored.metadata)) ===
+    JSON.stringify(sortDeep(metadata));
+
 /**
  * The write-time step of a source that declares `HeldDecisionAttachment`:
  * attach the record to the one held decision it names, park it when several
@@ -1418,9 +1512,14 @@ export const attachToHeldDecision = async (
     metadata: metadata.value,
     documentPart,
   };
+  const proceeding = czIsirProceedingFromMetadata(observed.metadata);
+  const writeDb = isirProceedingWriteDb(scopedDb, sourceId, proceeding);
   const plan = await runCitationGraphTransaction(
-    scopedDb,
-    async (tx) => await planAttachmentTx(tx, planOptions),
+    writeDb,
+    async (tx): Promise<AttachmentPlan> =>
+      (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+        ? { type: "settled", step: settled(null, TAKEN_DOWN) }
+        : await planAttachmentTx(tx, planOptions),
   );
   if (plan.type === "refused") {
     return Result.err(plan.error);
@@ -1428,7 +1527,7 @@ export const attachToHeldDecision = async (
   if (plan.type === "settled") {
     return Result.ok(plan.step);
   }
-  const { host, basis, stored, writeRoute } = plan;
+  const { host, basis, stored, writeRoute, declaresIdentifiers } = plan;
   if (
     stored?.documentBodyS3Key !== undefined &&
     stored.documentBodyS3Key !== null &&
@@ -1448,16 +1547,15 @@ export const attachToHeldDecision = async (
   }
   const declared = declaredIdentifiersOf(declaration, observed);
   if (
-    stored !== undefined &&
-    stored.sourceHash === observed.rawHash &&
-    JSON.stringify(sortDeep(stored.documentPart)) ===
-      JSON.stringify(sortDeep(documentPart)) &&
-    stored.documentBodySha256 ===
-      (encodedBody === null ? null : sha256Hex(encodedBody)) &&
-    JSON.stringify(sortDeep(stored.declaredIdentifiers)) ===
-      JSON.stringify(sortDeep(declared)) &&
-    JSON.stringify(sortDeep(stored.metadata)) ===
-      JSON.stringify(sortDeep(metadata.value))
+    sameAttachmentVersion({
+      stored,
+      rawHash: observed.rawHash,
+      // Compared as stored: a source that may not declare stores none.
+      declared: declaresIdentifiers ? declared : [],
+      documentPart,
+      encodedBody,
+      metadata: metadata.value,
+    })
   ) {
     return Result.ok(
       writeRoute === "own-row"
@@ -1468,8 +1566,18 @@ export const attachToHeldDecision = async (
 
   signal?.throwIfAborted();
   const contentType = observed.sourceRawContentType ?? "text/plain";
+  const rawWindow =
+    proceeding === null || host.sourceId === sourceId
+      ? options.rawWindow
+      : isirAttachmentRawWindow(scopedDb, options.rawWindow, {
+          ...proceeding,
+          sourceId,
+          sourceDocumentId,
+          hostDecisionId: host.id,
+          hostSourceId: host.sourceId,
+        });
   const raw = await writeAttachmentPayloads({
-    options,
+    options: { ...options, rawWindow },
     host,
     stored,
     encodedBody,
@@ -1477,6 +1585,9 @@ export const attachToHeldDecision = async (
   });
   if (Result.isError(raw)) {
     signal?.throwIfAborted();
+    if (isIsirProceedingWithdrawal(raw.error)) {
+      return Result.ok(settled(null, TAKEN_DOWN));
+    }
     // Retryable: the record is not held yet, so the cursor holds it.
     observeFailure(raw.error, {
       sink: heldDecisionRawWriteFailed,
@@ -1497,29 +1608,31 @@ export const attachToHeldDecision = async (
   const rawKey = raw.value.rawKey ?? null;
 
   signal?.throwIfAborted();
-  const written = await runCitationGraphTransaction(
-    scopedDb,
-    async (tx) =>
-      await writeAttachmentTx(tx, {
-        ...planOptions,
-        host,
-        basis,
-        planned: stored,
-        raw: {
-          key: rawKey,
-          contentType: rawKey === null ? null : contentType,
-        },
-        body: raw.value.body,
-        declared,
-      }),
+  const written = await runCitationGraphTransaction(writeDb, async (tx) =>
+    (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+      ? { type: "proceeding-struck-off" as const }
+      : await writeAttachmentTx(tx, {
+          ...planOptions,
+          host,
+          basis,
+          planned: stored,
+          raw: {
+            key: rawKey,
+            contentType: rawKey === null ? null : contentType,
+          },
+          body: raw.value.body,
+          declared,
+        }),
   );
   switch (written.type) {
+    case "proceeding-struck-off":
+      return Result.ok(settled(null, TAKEN_DOWN));
     case "contention":
       return Result.ok(settled(null, RECONCILE_CONTENTION));
     case "too-many-identifiers":
       return Result.err(
         new UnpersistableDecisionFieldError({
-          message: `Declaring these identifiers would give the held decision more than ${DECISION_IDENTIFIER_MAX_COUNT}`,
+          message: `Declaring these identifiers would give the held decision more than ${DECISION_IDENTIFIER_STORED_MAX_COUNT}`,
           field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
         }),
       );

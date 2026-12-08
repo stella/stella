@@ -13,7 +13,13 @@ import {
  * row here, or, for chats, from another device the event stream names.
  */
 export type ChangeKind =
-  "chats" | "chatQueues" | "documents" | "matters" | "tasks" | "timers";
+  | "chats"
+  | "chatQueues"
+  | "chatShares"
+  | "documents"
+  | "matters"
+  | "tasks"
+  | "timers";
 
 type Changes = {
   /** How many times each kind has changed here; a list keyed on it loads afresh. */
@@ -36,6 +42,7 @@ const ChangesContext = createContext<Changes | null>(null);
 const NONE: Readonly<Record<ChangeKind, number>> = {
   chats: 0,
   chatQueues: 0,
+  chatShares: 0,
   documents: 0,
   matters: 0,
   tasks: 0,
@@ -90,6 +97,21 @@ export const useRevision = (...kinds: readonly ChangeKind[]): string => {
 /** Tells the lists that something of `kind` changed. */
 export const useChanged = (): ((kind: ChangeKind) => void) =>
   useChanges().changed;
+
+/** Calls `listener` whenever something of `kinds` changes here. */
+export const useChangeListener = (
+  kinds: readonly ChangeKind[],
+  listener: () => void,
+): void => {
+  const { subscribe } = useChanges();
+  const latest = useLatestCallback(listener);
+  // `kinds` is a fresh rest array each render; keep one per distinct list.
+  const [watched] = useKeyedState(kinds.join(","), kinds);
+  useExternalSyncEffect(
+    () => subscribe(watched, latest),
+    [watched, subscribe, latest],
+  );
+};
 
 /**
  * A list's load: started when the list mounts and again, in place, whenever

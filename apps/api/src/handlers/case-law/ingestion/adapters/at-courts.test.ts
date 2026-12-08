@@ -239,7 +239,7 @@ describe("Austrian RIS adapter", () => {
   it("quarantines a rejected docket and finishes a stable RIS slice", async () => {
     const poison = listingItem(SECOND_SOURCE_ID);
     nestedValue(poison, ["Data", "Metadaten", "Judikatur"])["Geschaeftszahl"] =
-      { item: "\\rtf1" };
+      { item: "{\\rtf1}" };
     nestedValue(poison, [
       "Data",
       "Metadaten",
@@ -247,7 +247,7 @@ describe("Austrian RIS adapter", () => {
       "Justiz",
       "Entscheidungstexte",
       "item",
-    ])["Geschaeftszahl"] = "\\rtf1";
+    ])["Geschaeftszahl"] = "{\\rtf1}";
     const fixtures = queuedRequest([
       listingResponse([listingItem(), poison]),
       new Response(null, { status: 404 }),

@@ -28,6 +28,7 @@ import {
 } from "@/api/mcp/gateway/list-tools";
 import { handleMcpToolCall, listMcpTools } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -235,7 +236,10 @@ describe("skill tool output contract", () => {
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: suffixed.name,
+      toolName: uncheckedMcpToolName(
+        suffixed.name,
+        "names a collision-suffixed skill tool the gateway listed at run time",
+      ),
     });
 
     expect(result.isError).toBeUndefined();
@@ -262,7 +266,10 @@ describe("skill tool output contract", () => {
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: `skill__malformed_${RUN}`,
+      toolName: uncheckedMcpToolName(
+        `skill__malformed_${RUN}`,
+        "a skill tool only the gateway dispatches",
+      ),
     });
 
     expect(result.isError).toBe(true);
@@ -288,13 +295,19 @@ describe("skill tool output contract", () => {
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: summarize.name,
+      toolName: uncheckedMcpToolName(
+        summarize.name,
+        "names a skill tool the gateway listed at run time",
+      ),
     });
     const failed = await handleMcpToolCall({
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: `skill__malformed_${RUN}`,
+      toolName: uncheckedMcpToolName(
+        `skill__malformed_${RUN}`,
+        "a skill tool only the gateway dispatches",
+      ),
     });
 
     expect(served.isError).toBeUndefined();
@@ -325,7 +338,10 @@ describe("built-in skill guidance", () => {
         mode: "advanced",
         args: {},
         context: builtInContext(),
-        toolName: namespaceSkillToolName(name),
+        toolName: uncheckedMcpToolName(
+          namespaceSkillToolName(name),
+          "names a built-in skill's tool, which the gateway does not expose",
+        ),
       });
       expect(result.isError).toBe(true);
     },

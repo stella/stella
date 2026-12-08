@@ -17,6 +17,11 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -25,6 +30,7 @@ import { createSha256 } from "@stll/sha256/node";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
@@ -54,10 +60,14 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
-import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import {
+  PROCESS_DECISION_KEPT,
+  PROCESS_DECISION_RETRY_REASON,
+  PROCESS_DECISION_STATUS,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import {
+  languageIdentityForAdapter,
   type SourceContract,
   sourceContractForAdapter,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -74,6 +84,8 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
@@ -171,7 +183,7 @@ const contractFor = (
 });
 
 const createSource = async (label: string) => {
-  const adapterKey = `owner-${label}-${Bun.randomUUIDv7()}`;
+  const adapterKey = `owner-${Bun.randomUUIDv7()}`;
   const [source] = await db
     .insert(caseLawSources)
     .values({ adapterKey, name: `Owner ${label}`, enabled: false })
@@ -356,6 +368,398 @@ const resolutionOf = async (
   );
 };
 
+test("an older shared rule cannot replace content proved by a newer epoch", async () => {
+  const { id: sourceId } = await createSource("shared-rule-fence");
+  const sourceDocumentId = `rule-fence-${sourceId}`;
+  const input = observation({ sourceDocumentId });
+  expect((await store({ sourceId, input, order: HOST_ORDER })).status).toBe(
+    PROCESS_DECISION_STATUS.COMPLETE,
+  );
+  const before = await onlyRow(sourceId);
+  const sourceRawS3Key = "case-law/raw/shared-rule-fence";
+  const newerEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH + 1;
+  await db
+    .update(caseLawDecisions)
+    .set({ sourceRawS3Key, sharedTextRuleEpoch: newerEpoch })
+    .where(eq(caseLawDecisions.id, before.id));
+
+  const olderOutput = observation({
+    sourceDocumentId,
+    text: "Older rule output",
+  });
+  const result = await processStoredDecision(
+    {
+      sourceId,
+      input: { ...olderOutput, rawHash: input.rawHash },
+      decisionId: before.id,
+      sourceRawS3Key,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T11:00:00Z"),
+      observationOrder: BigInt(HOST_ORDER + 1),
+    },
+    async () => sourceContractForAdapter("cz-ns"),
+  );
+  expect(result.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+    inserted: false,
+  });
+  const after = await onlyRow(sourceId);
+  expect(after.fulltext).toBe(before.fulltext);
+  expect(after.sourceObservationOrder).toBe(before.sourceObservationOrder);
+  expect(after.sharedTextRuleEpoch).toBe(newerEpoch);
+});
+
+test("an older parser cannot replace what a newer parser of the source read", async () => {
+  const { id: sourceId } = await createSource("newer-parser");
+  const sourceDocumentId = "newer-parser";
+  const readByNewer = {
+    ...observation({ sourceDocumentId }),
+    parserVersion: 23,
+  };
+  await store({ sourceId, input: readByNewer, order: HOST_ORDER });
+  const before = await onlyRow(sourceId);
+  expect(before.parserVersion).toBe(23);
+
+  // A lagging worker's parser reads a changed publisher input: the page
+  // waits for a worker whose parser is at least the row's.
+  const changedByOlder = {
+    ...observation({ sourceDocumentId, text: "Updated judgment" }),
+    parserVersion: 21,
+  };
+  expect(
+    await store({ sourceId, input: changedByOlder, order: HOST_ORDER + 1 }),
+  ).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+  });
+  expect(await onlyRow(sourceId)).toEqual(before);
+
+  // The same publisher input read again by the lagging parser leaves the
+  // row as the newer parser stored it.
+  expect(
+    await store({
+      sourceId,
+      input: { ...readByNewer, parserVersion: 21 },
+      order: HOST_ORDER + 2,
+    }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  // Forced past the unchanged-input skip, the fence turns the write away
+  // and the attempt settles instead of planning again.
+  expect(
+    (
+      await processDecision(
+        {
+          sourceId,
+          input: { ...readByNewer, parserVersion: 21 },
+          scopedDb,
+          corpus,
+          observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, HOST_ORDER + 3)),
+          observationOrder: BigInt(HOST_ORDER + 3),
+          refresh: DECISION_REFRESH.ALWAYS,
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      )
+    ).unwrap(),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  const after = await onlyRow(sourceId);
+  expect(after.parserVersion).toBe(23);
+  expect(after.fulltext).toBe(before.fulltext);
+  expect(after.metadata).toEqual(before.metadata);
+
+  // A worker at the row's parser writes the changed input.
+  expect(
+    await store({
+      sourceId,
+      input: { ...changedByOlder, parserVersion: 23 },
+      order: HOST_ORDER + 4,
+    }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  const updated = await onlyRow(sourceId);
+  expect(updated.parserVersion).toBe(23);
+  expect(updated.sourceHash).toBe(changedByOlder.rawHash);
+
+  // The same bytes, which the lagging parser reads differently: what it
+  // would write is the pipeline's own judgement, so the page waits for a
+  // parser that can judge it.
+  const sameBytesReadDifferently = {
+    ...observation({
+      sourceDocumentId,
+      text: "Read differently",
+      ecli: "ECLI:CZ:NS:2025:21.CDO.1.2025.1",
+    }),
+    rawHash: changedByOlder.rawHash,
+    parserVersion: 21,
+  };
+  expect(
+    (
+      await processDecision(
+        {
+          sourceId,
+          input: sameBytesReadDifferently,
+          scopedDb,
+          corpus,
+          observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, HOST_ORDER + 5)),
+          observationOrder: BigInt(HOST_ORDER + 5),
+          refresh: DECISION_REFRESH.ALWAYS,
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      )
+    ).unwrap(),
+  ).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+  });
+  expect(await onlyRow(sourceId)).toEqual(updated);
+
+  // A result that states no parser version is not held for a worker that
+  // may never come; it is written, and the row keeps its parser.
+  const unstamped = observation({ sourceDocumentId, text: "Unstamped" });
+  expect(unstamped.parserVersion).toBeUndefined();
+  expect(
+    await store({ sourceId, input: unstamped, order: HOST_ORDER + 6 }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  const afterUnstamped = await onlyRow(sourceId);
+  expect(afterUnstamped.sourceHash).toBe(unstamped.rawHash);
+  expect(afterUnstamped.parserVersion).toBe(23);
+});
+
+test("an older parser waits on a pending row a newer parser read; its partial observation does not", async () => {
+  const { id: sourceId } = await createSource("newer-parser-pending");
+  const sourceDocumentId = "newer-parser-pending";
+  const readByNewer = {
+    ...observation({ sourceDocumentId }),
+    parserVersion: 23,
+  };
+  await store({ sourceId, input: readByNewer, order: HOST_ORDER });
+  const stored = await onlyRow(sourceId);
+  // The newer parser's write left the row's mirror to be repaired.
+  await db
+    .update(caseLawDecisions)
+    .set({ corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING })
+    .where(eq(caseLawDecisions.id, stored.id));
+  const pending = await onlyRow(sourceId);
+
+  // The lagging parser cannot repair what the newer one read: the page
+  // waits for a compatible worker, and no corpus write failed.
+  expect(
+    (
+      await processDecision(
+        {
+          sourceId,
+          input: { ...readByNewer, parserVersion: 21 },
+          scopedDb,
+          corpus,
+          observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, HOST_ORDER + 1)),
+          observationOrder: BigInt(HOST_ORDER + 1),
+          refresh: DECISION_REFRESH.ALWAYS,
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      )
+    ).unwrap(),
+  ).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+  });
+  expect(await onlyRow(sourceId)).toEqual(pending);
+
+  // A partial observation records no parser and keeps the row's detail, so
+  // it is not held: it moves the row's watermark.
+  const partial = {
+    ...readByNewer,
+    caseNumberIsPlaceholder: true,
+    parserVersion: 21,
+  };
+  expect(
+    classifyObservation({ result: partial, existing: pending })
+      .preservesExistingDetail,
+  ).toBe(true);
+  expect(
+    await store({ sourceId, input: partial, order: HOST_ORDER + 2 }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  const afterPartial = await onlyRow(sourceId);
+  expect(afterPartial.sourceObservationOrder).toBe(BigInt(HOST_ORDER + 2));
+  expect(afterPartial.parserVersion).toBe(23);
+});
+
+test("a newer publisher input holds the page when the worker cannot apply the stored rule epoch", async () => {
+  const { id: sourceId } = await createSource("shared-rule-new-input");
+  const sourceDocumentId = "shared-rule-new-input";
+  const input = observation({ sourceDocumentId });
+  await store({ sourceId, input, order: HOST_ORDER });
+  const original = await onlyRow(sourceId);
+  await db
+    .update(caseLawDecisions)
+    .set({ sharedTextRuleEpoch: SHARED_TEXT_RULE_CURRENT_EPOCH + 1 })
+    .where(eq(caseLawDecisions.id, original.id));
+  const before = await onlyRow(sourceId);
+
+  const replacement = observation({
+    sourceDocumentId,
+    text: "Updated judgment",
+  });
+  const sameHashChangedDetail = {
+    ...observation({
+      sourceDocumentId,
+      text: "Updated detail",
+      metadata: {
+        ingestion: { sourceTier: "detail", detailHash: "replacement-detail" },
+      },
+    }),
+    rawHash: input.rawHash,
+  };
+  const newlyStatedEcli = observation({
+    sourceDocumentId,
+    ecli: "ECLI:CZ:NS:2025:FIXTURE.1",
+  });
+  expect(newlyStatedEcli.rawHash).toBe(input.rawHash);
+  for (const candidate of [
+    replacement,
+    sameHashChangedDetail,
+    newlyStatedEcli,
+  ]) {
+    expect(
+      await store({ sourceId, input: candidate, order: HOST_ORDER + 1 }),
+    ).toMatchObject({
+      status: PROCESS_DECISION_STATUS.RETRYABLE,
+      reason: PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH,
+    });
+  }
+  expect(
+    await store({ sourceId, input: replacement, order: HOST_ORDER - 1 }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  expect(await onlyRow(sourceId)).toEqual(before);
+});
+
+test("a superseded retained claim cannot advance a partial observation watermark", async () => {
+  const { id: sourceId } = await createSource("superseded-partial-claim");
+  const sourceDocumentId = "superseded-partial-claim";
+  const input = observation({ sourceDocumentId });
+  await store({ sourceId, input, order: HOST_ORDER });
+  const before = await onlyRow(sourceId);
+  const partial = { ...input, caseNumberIsPlaceholder: true };
+  expect(
+    classifyObservation({ result: partial, existing: before })
+      .preservesExistingDetail,
+  ).toBe(true);
+  const order = BigInt(HOST_ORDER + 1);
+
+  const result = await processDecision(
+    {
+      sourceId,
+      input: partial,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T11:00:00Z"),
+      observationOrder: order,
+      refresh: DECISION_REFRESH.ALWAYS,
+      retainedEvidenceClaim: {
+        sourceId,
+        claimId: "superseded",
+        recordIdentity: sourceDocumentId,
+        payloadHash: partial.rawHash,
+        errorType: "parse-exception",
+        observationOrder: order,
+        retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
+        targetRuleVersion: null,
+        retryRuleVersion: null,
+        attempt: 1,
+        readmissions: 0,
+      },
+    },
+    async () => contractFor(null),
+  );
+  expect(result.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+  });
+  expect(await onlyRow(sourceId)).toEqual(before);
+});
+
+test("replacing a retained input clears the previous input's shared rule proof", async () => {
+  const { id: sourceId } = await createSource("shared-rule-replacement");
+  const sourceDocumentId = "shared-rule-replacement";
+  await store({
+    sourceId,
+    input: observation({ sourceDocumentId }),
+    order: HOST_ORDER,
+  });
+  const before = await onlyRow(sourceId);
+  await db
+    .update(caseLawDecisions)
+    .set({
+      sourceRawS3Key: "case-law/raw/shared-rule-previous",
+      sharedTextRuleEpoch: SHARED_TEXT_RULE_CURRENT_EPOCH,
+      sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
+      sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
+    })
+    .where(eq(caseLawDecisions.id, before.id));
+
+  const replacement = observation({
+    sourceDocumentId,
+    text: "Updated judgment",
+  });
+  expect(
+    (await store({ sourceId, input: replacement, order: HOST_ORDER + 1 }))
+      .status,
+  ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+  expect(await onlyRow(sourceId)).toMatchObject({
+    sourceHash: replacement.rawHash,
+    sourceRawS3Key: null,
+    sharedTextRuleEpoch: null,
+    sharedTextRuleVersions: null,
+    sharedTextRuleEvidence: null,
+  });
+});
+
+test("a newer shared rule winner keeps its pending mirror retryable", async () => {
+  const { id: sourceId } = await createSource("shared-rule-mirror");
+  const sourceDocumentId = "shared-rule-mirror";
+  await store({
+    sourceId,
+    input: observation({ sourceDocumentId }),
+    order: HOST_ORDER,
+  });
+  const before = await onlyRow(sourceId);
+  const winnerOrder = BigInt(HOST_ORDER + 2);
+  const newerEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH + 1;
+  const outcome = await processDecision(
+    {
+      sourceId,
+      input: observation({ sourceDocumentId, text: "Older rule output" }),
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T10:00:00Z"),
+      observationOrder: BigInt(HOST_ORDER + 1),
+      graphTurn: async (write) => {
+        await db
+          .update(caseLawDecisions)
+          .set({
+            sourceObservationOrder: winnerOrder,
+            corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+            sharedTextRuleEpoch: newerEpoch,
+            textS3Key: null,
+            normalizedS3Key: null,
+            astS3Key: null,
+            contentHash: null,
+          })
+          .where(eq(caseLawDecisions.id, before.id));
+        return await write();
+      },
+    },
+    async () => contractFor(null),
+  );
+  expect(outcome.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE,
+  });
+  expect(await onlyRow(sourceId)).toMatchObject({
+    sourceObservationOrder: winnerOrder,
+    corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+    sharedTextRuleEpoch: newerEpoch,
+    fulltext: before.fulltext,
+  });
+});
+
 describe("an observation reaching another source's decision", () => {
   test("leaves the decision as its source wrote it and parks the observation", async () => {
     const { host, republisher, hostRow, publicationRow } =
@@ -381,6 +785,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(hostRow);
@@ -458,6 +863,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(erased);
@@ -508,6 +914,7 @@ describe("an observation reaching another source's decision", () => {
     const plan = (
       await planDecisionWrite({
         adapterKey: foreign.adapterKey,
+        languageIdentity: languageIdentityForAdapter(foreign.adapterKey),
         result: observed.observed,
         existing,
         decisionId: existing.id,
@@ -782,8 +1189,9 @@ describe("source-declared date observations", () => {
     const observedAt = new Date("2026-11-02T10:00:00Z");
     const observationOrder = 20n;
     // Frozen no-read-outcome statement from 6e253b98, before the optional
-    // date fence. Compare the real owner's compiled UPDATE, including every
-    // parameter and its order, rather than only testing a predicate helper.
+    // date fence, returning whether the write changed the metadata. Compare
+    // the real owner's compiled UPDATE, including every parameter and its
+    // order, rather than only testing a predicate helper.
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -810,14 +1218,26 @@ describe("source-declared date observations", () => {
           sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
         ),
       )
-      .returning({ id: caseLawDecisions.id })
+      .returning({
+        id: caseLawDecisions.id,
+        metadataChanged: sql<boolean>`old."metadata" IS DISTINCT FROM new."metadata"`,
+        citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+        reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+      })
       .toSQL();
+    const evidenceQueries: string[] = [];
     const updates: { sql: string; params: unknown[] }[] = [];
     const recorded = drizzle({
       client,
       relations: { ...relations, ...authRelationsPart },
       logger: {
         logQuery(query, params) {
+          if (
+            query.includes("case_law_ingestion_failure_evidence") ||
+            query.includes("pg_advisory_xact_lock")
+          ) {
+            evidenceQueries.push(query);
+          }
           if (query.startsWith("update ")) {
             updates.push({ sql: query, params });
           }
@@ -841,9 +1261,19 @@ describe("source-declared date observations", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.OBSERVATION,
+      changed: false,
+      // The watermark leaves the row's derivations as stored.
+      derived: {
+        citationExtractionVersion: existing.citationExtractionVersion,
+        reviewExtractionVersion: existing.reviewExtractionVersion,
+      },
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
+    expect(evidenceQueries).toEqual([
+      expect.stringMatching(/^select .*case_law_ingestion_failure_evidence/iu),
+    ]);
   });
 
   const dateContract = async () => sourceContractForAdapter("hu-bhgy");
@@ -963,6 +1393,25 @@ describe("source-declared date observations", () => {
       observedAt: new Date("2026-11-02T10:00:00Z"),
       observationOrder: 20n,
     };
+    await db
+      .update(caseLawDecisions)
+      .set({ sharedTextRuleEpoch: SHARED_TEXT_RULE_CURRENT_EPOCH + 1 })
+      .where(eq(caseLawDecisions.id, before.id));
+    expect(
+      (await processDecision(options, dateContract)).unwrap(),
+    ).toMatchObject({
+      status: PROCESS_DECISION_STATUS.RETRYABLE,
+      reason: PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH,
+    });
+    expect(await onlyRow(source.id)).toMatchObject({
+      metadata: before.metadata,
+      sourceObservationOrder: before.sourceObservationOrder,
+    });
+    // Restore the fixture to the running worker's epoch for the normal write.
+    await db
+      .update(caseLawDecisions)
+      .set({ sharedTextRuleEpoch: before.sharedTextRuleEpoch })
+      .where(eq(caseLawDecisions.id, before.id));
     expect((await processDecision(options, dateContract)).unwrap().status).toBe(
       PROCESS_DECISION_STATUS.COMPLETE,
     );

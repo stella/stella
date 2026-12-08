@@ -41,7 +41,13 @@ import {
   sanitizeUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  docketIdentifierSpellings,
+  type DocketListItem,
+  type DocketRemark,
+  readCaseNumberList,
+} from "@stll/legal-ast/decision-docket-list";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
   type DecisionIdentifiers,
@@ -152,6 +158,8 @@ type ReferencePlan = {
   readonly caseNumber: string;
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly identifiers: DecisionIdentifiers;
+  readonly docketRemarks: readonly DocketRemark[];
+  readonly docketAliases: readonly DocketListItem[];
 };
 
 /**
@@ -186,10 +194,19 @@ const planReferences = (
       .toSorted(compareReferences);
   const reporters = ofType(DECISION_IDENTIFIER_TYPES.REPORTER_CITATION);
   const neutrals = ofType(DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION);
-  const docketNumber = admitted.record.docket.docket_number.trim();
-  const docket: DecisionIdentifier[] = hasVisibleText(docketNumber)
-    ? [{ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: docketNumber }]
-    : [];
+  // A consolidated docket lists many case numbers; each is its own identifier.
+  const { items, remarks } = readCaseNumberList(
+    admitted.record.docket.docket_number,
+  );
+  const docket: DecisionIdentifier[] = docketIdentifierSpellings({
+    items,
+    remarks,
+  })
+    .filter(hasVisibleText)
+    .map((original) => ({
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: original,
+    }));
 
   const usReports = reporters.filter(
     ({ canonical, reporter }) => canonical && reporter === US_REPORTS_EDITION,
@@ -235,13 +252,13 @@ const planReferences = (
     seen.add(key);
     return !repeated;
   });
-  if (distinct.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (distinct.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     return Result.err({
       reason: COURTLISTENER_REJECTION_REASON.IDENTIFIER_OVERFLOW,
       diagnostics: [
         {
           path: "identifiers",
-          detail: `${distinct.length} exceed the limit of ${DECISION_IDENTIFIER_MAX_COUNT}`,
+          detail: `${distinct.length} exceed the limit of ${DECISION_IDENTIFIER_STORED_MAX_COUNT}`,
         },
       ],
     });
@@ -253,6 +270,13 @@ const planReferences = (
         ? primary.type
         : DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     identifiers: [primary, ...distinct.slice(1)],
+    docketRemarks: remarks,
+    docketAliases: items.filter(
+      ({ qualifier, rangeEndQualifier, suffixQualifiers }) =>
+        qualifier !== undefined ||
+        rangeEndQualifier !== undefined ||
+        suffixQualifiers.length > 0,
+    ),
   });
 };
 
@@ -499,7 +523,10 @@ export type CourtListenerDecisionPlan = {
     type: AdmittedOpinion["type"];
   }[];
   scdbPresent: boolean;
-  metadata: ReturnType<typeof planMetadata>;
+  metadata: ReturnType<typeof planMetadata> & {
+    docketRemarks?: readonly DocketRemark[];
+    docketAliases?: readonly DocketListItem[];
+  };
   rawHash: string;
   sourceRaw: string;
   sourceRawContentType: string;
@@ -541,13 +568,22 @@ const decisionPlan = (
   }
 
   const { judges, unresolved } = planJudges(admitted, ordered);
+  const {
+    caseNumber,
+    caseNumberType,
+    identifiers,
+    docketRemarks,
+    docketAliases,
+  } = references;
   return {
     sourceDocumentId: admitted.clusterId,
     country: COUNTRY,
     language: LANGUAGE,
     courtId: court.id,
     court: court.canonicalName,
-    ...references,
+    caseNumber,
+    caseNumberType,
+    identifiers,
     decisionDate: decisionDate ?? undefined,
     sourceUrl: `${CASE_PAGE_ORIGIN}/opinion/${admitted.clusterId}/${slug}`,
     documentUrl,
@@ -564,7 +600,11 @@ const decisionPlan = (
       type,
     })),
     scdbPresent: hasVisibleText(cluster.scdb_id),
-    metadata: planMetadata(admitted, ordered, unresolved),
+    metadata: {
+      ...planMetadata(admitted, ordered, unresolved),
+      ...(docketRemarks.length === 0 ? {} : { docketRemarks }),
+      ...(docketAliases.length === 0 ? {} : { docketAliases }),
+    },
     rawHash: courtListenerRawHash(admitted.record),
     sourceRaw: encodeCourtListenerRaw(admitted.record),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,

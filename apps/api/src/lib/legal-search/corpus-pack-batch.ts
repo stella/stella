@@ -130,7 +130,7 @@ export type CorpusTransfer =
 
 /** What the deployment transfers through; the layout is configuration. */
 export const deployedCorpusTransfer = (): CorpusTransfer => {
-  const layout = corpusMemberLayout;
+  const layout = corpusMemberLayout();
   switch (layout) {
     case "packs":
       return { layout, putPacks: putCorpusPacks };

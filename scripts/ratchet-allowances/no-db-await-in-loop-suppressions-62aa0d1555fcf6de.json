@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/case-law/ingestion/pipeline.ts",
-  "delta": 1,
-  "reason": "The crawl reads a bounded number of pages in cursor order. The source lease orders each publisher response and durable observation before the next page."
-}

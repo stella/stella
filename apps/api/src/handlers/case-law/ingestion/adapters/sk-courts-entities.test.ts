@@ -167,7 +167,7 @@ describe("Slovak court display text decodes publisher entities to stable text", 
     const item = {
       ...parts.item,
       guid: null,
-      spisovaZnacka: "\\rtf1 rejected",
+      spisovaZnacka: "{\\rtf1 rejected}",
     };
     const decision =
       assembleSkCourtsDecision({ ...parts, item }) ??

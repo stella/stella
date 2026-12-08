@@ -98,7 +98,6 @@ import {
   selectCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
-import { loadDocumentContext } from "@/api/lib/legal-search/document-context";
 import { createFtsConfigCache } from "@/api/lib/legal-search/fts-config";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
 import {
@@ -517,6 +516,7 @@ const PROBES = {
       caseLawDb,
       country: "CZE",
       courts: [{ court: COURT, tierLabel: "supreme" }],
+      readingLanguages: [],
     }),
   "citation-passages": async (id) => {
     const pointers = await readPublic(
@@ -545,7 +545,6 @@ const PROBES = {
   "court-paragraph-numbers": async (id) => [
     ...(await loadDecisionBlocks({ caseLawDb, decisionIds: [id] })).entries(),
   ],
-  "document-context": async (id) => await loadDocumentContext(id, caseLawDb),
   "annotation-target": async (id) => {
     const access = await resolveAnnotationTarget(
       { targetId: id, targetType: "decision" },
@@ -601,6 +600,7 @@ const PROBES = {
       caseLawDb,
       country: "CZE",
       locator: { kind: "ecli", value: ecliOf(id) },
+      readingLanguages: [],
     }),
   "search-results": async (id) => ({
     fts: await ftsSearch(),

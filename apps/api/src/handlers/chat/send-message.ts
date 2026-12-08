@@ -26,7 +26,10 @@ import {
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_MESSAGE_REWRITE_KIND,
+  type ChatThreadContextMode,
+} from "@stll/api-contract/chat-thread-shares";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -218,7 +221,6 @@ import {
   refuseComputerWhileCoworking,
   sharedScopeRefusalOf,
 } from "@/api/handlers/chat/thread-shares/access";
-import { refuseHistoryRewriteByCoworker } from "@/api/handlers/chat/thread-shares/actor";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -1864,9 +1866,14 @@ const acceptIncomingTurn = async ({
       const persistenceResult = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
         placement:
-          isEdit || isExplicitRegeneration
-            ? CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
-            : CHAT_MEMBER_MESSAGE_PLACEMENT.append,
+          replayTargetMessageId === undefined
+            ? { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append }
+            : {
+                type: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+                kind: isEdit
+                  ? CHAT_MESSAGE_REWRITE_KIND.edit
+                  : CHAT_MESSAGE_REWRITE_KIND.regenerate,
+              },
         plannedContextMode: thread.data.writeAccess.contextMode,
         plannedOnHistory,
         ...(isEdit ? { refuseTurn: refuseChatUserMessageEditTurn } : {}),
@@ -2533,6 +2540,10 @@ export type SendMessageDependencies = {
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
   rollbackSideEffects: typeof rollbackUnpersistedChatSideEffects;
   streamResponse: typeof streamChat;
+  /** Where a new thread's title is generated; this process's own by default. */
+  titleCompletionDeps?: Parameters<
+    typeof generateThreadTitle
+  >[0]["completionDeps"];
   uploadMessageFiles: typeof uploadMessageFilesWithRollback;
 };
 
@@ -2932,12 +2943,6 @@ export const createSendMessage = (
       yield* refuseComputerWhileCoworking(
         body.runTarget,
         validationThreadState.writeAccess,
-      );
-      yield* refuseHistoryRewriteByCoworker(
-        requestedBody.turnIntent !== undefined ||
-          requestedBody.truncateAfterMessageId !== undefined,
-        validationThreadState.writeAccess,
-        user.id,
       );
       // Validation only builds tool schemas and never shows the model a ref;
       // the registry that does is built once this request owns the turn.
@@ -3800,6 +3805,7 @@ export const createSendMessage = (
           ) {
             const title = async () =>
               await generateThreadTitle({
+                completionDeps: dependencies.titleCompletionDeps,
                 indexThread: dependencies.indexThread,
                 initialTitle: initialThreadTitle,
                 messages: [parsedMessage.message, resolvedResponseMessage],

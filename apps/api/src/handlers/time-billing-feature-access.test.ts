@@ -88,6 +88,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -845,7 +846,10 @@ describe("time billing on agent surfaces", () => {
               ),
             ).toBeUndefined();
             const result = await handleMcpToolCall({
-              toolName,
+              toolName: uncheckedMcpToolName(
+                toolName,
+                "sends {} to each time-billing tool the mode lists, refused before its input is read",
+              ),
               args: {},
               context: asTestRaw<AuthorizedMcpRequestContext>(context),
               mode,

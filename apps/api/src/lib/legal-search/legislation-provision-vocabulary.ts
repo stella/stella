@@ -43,3 +43,30 @@ export const PROVISION_READ_STATUSES = [
   ...PROVISION_ABSENCE_STATUSES,
   PROVISION_STATUS.invalid,
 ] as const;
+
+/**
+ * How far a term a provision defines reaches: the whole act, or only the
+ * part, title, division or provision its qualifier names.
+ */
+export const DEFINED_TERM_SCOPE = { act: "act", local: "local" } as const;
+
+export type DefinedTermScope =
+  (typeof DEFINED_TERM_SCOPE)[keyof typeof DEFINED_TERM_SCOPE];
+
+export const DEFINED_TERM_SCOPES = [
+  DEFINED_TERM_SCOPE.act,
+  DEFINED_TERM_SCOPE.local,
+] as const satisfies readonly DefinedTermScope[];
+
+/**
+ * Provisions above which a defined term is generic for its act: it is
+ * reported with its count only, since a few anchors out of hundreds place
+ * nothing.
+ */
+export const DEFINED_TERM_GENERIC_PROVISIONS = 40;
+/** Provision anchors one defined term lists. */
+export const DEFINED_TERM_USED_IN_MAX = 12;
+/** Terms one read lists as defined by it. */
+export const DEFINES_TERMS_MAX = 10;
+/** Terms defined elsewhere one read lists as used by it. */
+export const USES_TERMS_MAX = 10;

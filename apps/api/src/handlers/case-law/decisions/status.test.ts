@@ -10,6 +10,7 @@ import {
   caseLawCorpusStatusAt,
   loadCaseLawCorpusSnapshot,
 } from "@/api/handlers/case-law/decisions/status";
+import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
@@ -36,6 +37,8 @@ type SourceRow = {
   lastSyncAt: Date | null;
   importSnapshotDate: string | null;
   publishedDecisions: number;
+  failureRun: SourceFailureRuns | null;
+  lastAttemptAt: Date | null;
 };
 
 const sourceOf = (
@@ -44,7 +47,12 @@ const sourceOf = (
   {
     decisions = 100,
     enabled = true,
-  }: { decisions?: number; enabled?: boolean } = {},
+    failureRun = null,
+  }: {
+    decisions?: number;
+    enabled?: boolean;
+    failureRun?: SourceRow["failureRun"];
+  } = {},
 ): SourceRow => ({
   id: createSafeId<"caseLawSource">(),
   adapterKey,
@@ -52,6 +60,9 @@ const sourceOf = (
   lastSyncAt: new Date(NOW.getTime() - syncedDaysAgo * DAY_IN_MS),
   importSnapshotDate: null,
   publishedDecisions: decisions,
+  failureRun,
+  // Asked today, so its sync age alone decides its state.
+  lastAttemptAt: NOW,
 });
 
 const CURRENT_CZ_SOURCE = sourceOf(ADAPTER_KEYS.CZ_NS, 0);
@@ -118,13 +129,15 @@ test("counts the bucket of the jurisdiction it was scoped to", async () => {
     decisions: 1_034_211,
     updatedAt: UPDATED_AT,
     health: "current",
-    syncedAt: NOW.toISOString(),
+    latestSourceSyncAt: NOW.toISOString(),
+    sourcesBehind: 0,
+    ingestionRun: { state: "running" },
     sources: [
       {
         adapterKey: ADAPTER_KEYS.CZ_NS,
         name: "Nejvyšší soud",
         publicHomeUrl: expect.any(String),
-        health: "current",
+        health: { state: "current", lastSyncAt: NOW.toISOString() },
         lastSyncAt: NOW.toISOString(),
       },
     ],
@@ -208,7 +221,9 @@ test("the country reads as the sources holding most of its decisions", async () 
       sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 3, { decisions: 1000 }),
     ]),
   ).toBe("delayed");
-  // A small source behind is listed with its sync, not made the headline.
+  // A small source behind is listed with its own sync and counted; the
+  // headline's time is when the country last changed: the newest sync among
+  // the sources expected to update, never held back by the one behind.
   const { result } = await loadWith({
     readSources: async () =>
       complete([
@@ -220,11 +235,15 @@ test("the country reads as the sources holding most of its decisions", async () 
     throw result.error;
   }
   expect(result.value.health).toBe("delayed");
-  expect(result.value.syncedAt).toBe(
+  expect(result.value.latestSourceSyncAt).toBe(
     new Date(NOW.getTime() - 4 * DAY_IN_MS).toISOString(),
   );
+  expect(result.value.sourcesBehind).toBe(2);
   expect(
-    result.value.sources.map(({ adapterKey, health }) => [adapterKey, health]),
+    result.value.sources.map(({ adapterKey, health }) => [
+      adapterKey,
+      health.state,
+    ]),
   ).toEqual([
     [ADAPTER_KEYS.CZ_NS, "delayed"],
     [ADAPTER_KEYS.CZ_NS_SBIRKA, "stalled"],
@@ -283,4 +302,47 @@ test("a cached snapshot is judged at the instant it is served", async () => {
     caseLawCorpusStatusAt(snapshot.value, new Date(NOW.getTime() + 120_000))
       .health,
   ).toBe("delayed");
+});
+
+test("a source whose latest cycles fail is failing on the badge, never current", async () => {
+  const run = {
+    failedCycles: 3,
+    failingSinceMs: NOW.getTime() - 3 * 60 * 60 * 1000,
+    lastAtMs: NOW.getTime() - 60 * 60 * 1000,
+    park: null,
+  } satisfies SourceFailureRuns;
+  const { result } = await loadWith({
+    readSources: async () =>
+      complete([sourceOf(ADAPTER_KEYS.CZ_NS, 0, { failureRun: run })]),
+  });
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  expect(result.value.sources[0]?.health).toEqual({
+    state: "failing",
+    since: new Date(run.failingSinceMs).toISOString(),
+    failedAttempts: 3,
+    lastSyncAt: NOW.toISOString(),
+  });
+  expect(result.value.health).toBe("delayed");
+});
+
+test("ingestion that recorded nothing for days says it is not running", async () => {
+  const lastAttemptAt = new Date(NOW.getTime() - 5 * DAY_IN_MS);
+  const withheld = sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 0);
+  const { result } = await loadWith({
+    excludedSourceIds: [withheld.id],
+    readSources: async () =>
+      complete([
+        { ...sourceOf(ADAPTER_KEYS.CZ_NS, 5), lastAttemptAt },
+        withheld,
+      ]),
+  });
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  expect(result.value.ingestionRun).toEqual({
+    state: "not-running",
+    lastEventAt: lastAttemptAt.toISOString(),
+  });
 });

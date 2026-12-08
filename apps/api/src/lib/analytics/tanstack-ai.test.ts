@@ -21,6 +21,7 @@ import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
+import { env } from "@/api/env";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -42,21 +43,13 @@ import { SERVER_ANALYTICS_EVENTS } from "./server-analytics";
 import type { ServerAnalytics } from "./server-analytics";
 import type { TanStackAIAnalyticsCallbacks } from "./tanstack-ai";
 
-const state = createTestState({ file: import.meta.path, config: {} });
-
-state.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-state.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
-state.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-state.setEnvIfAbsent("GOTENBERG_USERNAME", "gotenberg");
-state.setEnv("AI_PROVIDER", "openai");
-state.setEnvIfAbsent("OPENAI_API_KEY", "test-openai-instance-key");
-state.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-state.setEnvIfAbsent("SMTP_HOST", "localhost");
-state.setEnvIfAbsent("SMTP_PORT", "1025");
-
-// Bootstrap precedes validation; both objects share the fixture lifetime.
-const { env } = await import("@/api/env");
-const configState = state.forConfig(env);
+// The static imports above already parsed the environment, so the instance
+// deployment these tests meter on is pinned on the parsed config: a write to
+// `process.env` here would leave the outcome to whatever `.env` the run loads.
+const configState = createTestState({ file: import.meta.path, config: env });
+configState.setConfig("AI_PROVIDER", "openai");
+configState.setConfig("OPENAI_API_KEY", "test-openai-instance-key");
+configState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
 
 const loadTanStackAIAnalytics = async () => await import("./tanstack-ai");
 

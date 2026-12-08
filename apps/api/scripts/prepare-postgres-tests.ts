@@ -12,8 +12,15 @@ export class PostgresTestMigrationError extends TaggedError(
   exitCode: number;
 }> {}
 
+type PreparePostgresTestsOptions = {
+  /** Variables the migration child gets over this process's environment. */
+  childEnvironment: Readonly<Record<string, string>>;
+};
+
 /** Runs the shipped migration entrypoint against the database selected for tests. */
-export const preparePostgresTests = async (): Promise<void> => {
+export const preparePostgresTests = async ({
+  childEnvironment,
+}: PreparePostgresTestsOptions): Promise<void> => {
   const startedAt = Bun.nanoseconds();
   const migration = Bun.spawn({
     cmd: [process.execPath, "run", "src/db/migrate.ts"],
@@ -23,6 +30,7 @@ export const preparePostgresTests = async (): Promise<void> => {
       // Postgres test databases are disposable and have no RDS load signal.
       DB_LOAD_GATE_EBS_SIGNAL:
         process.env["DB_LOAD_GATE_EBS_SIGNAL"] ?? "disabled",
+      ...childEnvironment,
     },
     stdin: "inherit",
     stdout: "inherit",

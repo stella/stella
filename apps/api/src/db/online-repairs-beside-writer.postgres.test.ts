@@ -1,11 +1,17 @@
 import { panic, Result } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { getColumns, getTableName } from "drizzle-orm";
+import type { Column, InferInsertModel } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { rejectionCause } from "@stll/errors/rejection-cause";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { systemClock } from "@stll/test-kit";
 
+import { sellerProfiles } from "@/api/db/schema";
+import { toSafeId } from "@/api/lib/branded-types";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
 import { contendSession } from "../../../../scripts/migration-rehearsal-contender";
@@ -17,6 +23,11 @@ import {
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import {
+  LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
+  LIBRARY_USAGE_ORGANIZATION_KEYS,
+} from "./library-usage-org-keys";
+import { DEFAULT_LOCK_RETRY_RUNTIME } from "./lock-retry-ladder";
 import {
   createUngatedTableGateForTests,
   validateConstraint,
@@ -50,6 +61,13 @@ const FIXTURE_ORGANIZATION =
 const FIXTURE_USER = `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`;
 const FIXTURE_WORKSPACE = `INSERT INTO workspaces (id, organization_id, name, reference) VALUES ('${WORKSPACE_ID}', 'org', 'Matter', 'M-1')`;
 const FIXTURE_MEMBER = `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('member', 'org', 'user', 'owner', now())`;
+/** The fixture organization's issuer profile, every required column set. */
+const FIXTURE_SELLER_PROFILE = {
+  id: toSafeId<"sellerProfile">(ID),
+  organizationId: toSafeId<"organization">("org"),
+  legalName: "Example Law Office",
+  defaultCurrency: "EUR",
+} satisfies InferInsertModel<typeof sellerProfiles>;
 const FIXTURE_CONTACT = `INSERT INTO contacts (id, organization_id, type, display_name) VALUES ('${CONTACT_ID}', 'org', 'organization', 'Client')`;
 /** A draft invoice billed to the fixture client, outside any matter. */
 const FIXTURE_CLIENT_INVOICE = `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
@@ -226,10 +244,12 @@ type NoRowOptions = {
   scoped?: boolean;
 };
 
+type SeedInsert = string | ((writer: SQL) => Promise<unknown>);
+
 const noRowSeed = (
   table: string,
   constraint: string,
-  insert: string,
+  insert: SeedInsert,
   { parents, rows, scoped = false }: NoRowOptions = {},
 ): NoRowSeed => {
   const inScope = async <T>(client: SQL, work: (reader: SQL) => Promise<T>) =>
@@ -245,12 +265,44 @@ const noRowSeed = (
       await invalidateConstraint(client, table, constraint, async () => {
         await withoutFixtureGuards(client, [table], async () => {
           await inScope(client, async (writer) => {
-            await writer.unsafe(insert);
+            await (typeof insert === "string"
+              ? writer.unsafe(insert)
+              : insert(writer));
           });
         });
       });
     },
   };
+};
+
+/**
+ * A no-row seed whose row is typed by the table's insert shape: a required
+ * column the table gains fails the typecheck here instead of the writer
+ * seed's NOT NULL at run time. Written under the table's own column names.
+ */
+const typedNoRowSeed = <TTable extends PgTable>(
+  table: TTable,
+  constraint: string,
+  row: InferInsertModel<TTable> & object,
+  options?: NoRowOptions,
+): NoRowSeed => {
+  const columns: Record<string, Column> = getColumns(table);
+  const record = Object.fromEntries(
+    Object.entries(row).map(([key, value]) => {
+      const column = columns[key];
+      return column === undefined
+        ? panic(`${getTableName(table)} has no column ${key}`)
+        : [column.name, value];
+    }),
+  );
+  return noRowSeed(
+    getTableName(table),
+    constraint,
+    async (writer) => {
+      await writer`INSERT INTO ${writer(getTableName(table))} ${writer(record)}`;
+    },
+    options,
+  );
 };
 
 const contactNoRowSeed = (constraint: string, insert?: string) =>
@@ -446,6 +498,48 @@ const filingYearReindexSeed = (checkpoint: string): NoRowSeed => ({
   },
 });
 
+/**
+ * One usage count of the fixture item, in the shape the repair replaces: the
+ * single-column reference in place of the one carrying the organization. The
+ * repair installs the new reference and validates it without writing a row.
+ */
+const libraryUsageOrganizationKeySeed = (
+  {
+    foreignKey: { name: constraintName, column },
+    index: { tableName: referencedTable },
+    replaces: legacyConstraintName,
+  }: (typeof LIBRARY_USAGE_ORGANIZATION_KEYS)[number],
+  itemKind: "skill" | "style_set",
+  writeItem: (client: SQL) => Promise<void>,
+): NoRowSeed => ({
+  kind: "no-row-work",
+  tables: ["library_usage_items"],
+  snapshot: async (client) =>
+    await snapshotRows(client, ["library_usage_items"]),
+  seed: async (client) => {
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await writeItem(client);
+    await exec(client, [
+      `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
+      `ALTER TABLE public.library_usage_items DROP CONSTRAINT ${constraintName}`,
+      `ALTER TABLE public.library_usage_items ADD CONSTRAINT ${legacyConstraintName} FOREIGN KEY (${column}) REFERENCES public.${referencedTable} (id) ON DELETE CASCADE`,
+    ]);
+  },
+});
+
+const [SKILL_ORGANIZATION_KEY, STYLE_SET_ORGANIZATION_KEY] =
+  LIBRARY_USAGE_ORGANIZATION_KEYS;
+
+/** The statement `recordLibraryUses` runs for one skill use, without its
+ *  events insert (that table is not part of this key). */
+const COUNT_SKILL_USE = `INSERT INTO library_usage_items (organization_id, item_kind, item_id, skill_id, template_id, playbook_id, style_set_id, refresh_due_at)
+  SELECT 'org', resolved.item_kind, resolved.item_id, resolved.skill_id, resolved.template_id, resolved.playbook_id, resolved.style_set_id, now()
+  FROM (SELECT 'skill'::text AS item_kind, parent.id AS item_id, parent.id AS skill_id, NULL::uuid AS template_id, NULL::uuid AS playbook_id, NULL::uuid AS style_set_id
+    FROM agent_skills parent WHERE parent.id = ANY(ARRAY['${ID}']::uuid[]) AND parent.organization_id = 'org') AS resolved
+  ON CONFLICT (organization_id, item_kind, item_id) DO UPDATE
+    SET refresh_due_at = LEAST(COALESCE(library_usage_items.refresh_due_at, excluded.refresh_due_at), excluded.refresh_due_at)
+  RETURNING item_id`;
+
 const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
   FUNCTION_DEPENDENT_INDEX_REINDEXES.filter(
     ({ functionSignature }) =>
@@ -453,7 +547,87 @@ const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
   ).map(({ name }) => [name, filingYearReindexSeed(name)]),
 );
 
+/**
+ * One library item of each table, never edited and without a last editor:
+ * its creator is the editor its backfill attributes. A playbook records no
+ * creator, so its item carries an update event in the fixture user's name.
+ */
+const LIBRARY_ITEM_INSERTS = {
+  templates: `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Template', 'template.docx', 'org/templates/template.docx', 1, 'user')`,
+  clauses: `INSERT INTO clauses (id, organization_id, title, body, created_by) VALUES ('${ID}', 'org', 'Clause', '{"type":"doc","content":[]}'::jsonb, 'user')`,
+  style_sets: `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'House style', 'house.dotx', 'org/style-sets/house.dotx', 1, 'user')`,
+  agent_skills: `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`,
+  playbook_definitions: `INSERT INTO playbook_definitions (id, organization_id, name, positions) VALUES ('${ID}', 'org', 'Playbook', '{"version":3,"items":[]}'::jsonb)`,
+} as const;
+type LibraryTableName = keyof typeof LIBRARY_ITEM_INSERTS;
+
+const libraryEditorRow = async (
+  client: SQL,
+  table: LibraryTableName,
+  id: string,
+) =>
+  (
+    await client.unsafe<{ updatedBy: string | null }[]>(
+      `SELECT updated_by AS "updatedBy" FROM public."${table}" WHERE id = $1`,
+      [id],
+    )
+  ).at(0);
+
+const libraryLastEditorSeed = (table: LibraryTableName): RowSeed => ({
+  kind: "row-work",
+  assertPending: async (client, id) => {
+    expect((await libraryEditorRow(client, table, id))?.updatedBy).toBeNull();
+  },
+  assertRepaired: async (client, id) => {
+    expect((await libraryEditorRow(client, table, id))?.updatedBy).toBe("user");
+  },
+  seed: async (client) => {
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await withoutFixtureGuards(client, [table, "audit_logs"], async () => {
+      await client.unsafe(LIBRARY_ITEM_INSERTS[table]);
+      if (table === "playbook_definitions") {
+        await client.unsafe(
+          `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`,
+        );
+      }
+    });
+  },
+  writerLock: { id: ID, table },
+});
+
+const libraryLastEditorReferenceSeed = (table: LibraryTableName) =>
+  noRowSeed(
+    table,
+    `${table}_updated_by_user_id_fk`,
+    LIBRARY_ITEM_INSERTS[table],
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+      },
+    },
+  );
+
+const LIBRARY_LAST_EDITOR_SEEDS = {
+  "library-last-editor-templates": libraryLastEditorSeed("templates"),
+  "library-last-editor-clauses": libraryLastEditorSeed("clauses"),
+  "library-last-editor-style-sets": libraryLastEditorSeed("style_sets"),
+  "library-last-editor-agent-skills": libraryLastEditorSeed("agent_skills"),
+  "library-last-editor-playbook-definitions": libraryLastEditorSeed(
+    "playbook_definitions",
+  ),
+  templates_updated_by_user_id_fk: libraryLastEditorReferenceSeed("templates"),
+  clauses_updated_by_user_id_fk: libraryLastEditorReferenceSeed("clauses"),
+  style_sets_updated_by_user_id_fk:
+    libraryLastEditorReferenceSeed("style_sets"),
+  agent_skills_updated_by_user_id_fk:
+    libraryLastEditorReferenceSeed("agent_skills"),
+  playbook_definitions_updated_by_user_id_fk: libraryLastEditorReferenceSeed(
+    "playbook_definitions",
+  ),
+} as const;
+
 const SEEDS = {
+  ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   "chat-content-v3": {
     kind: "row-work",
@@ -769,6 +943,18 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  seller_profiles_logo_check: typedNoRowSeed(
+    sellerProfiles,
+    "seller_profiles_logo_check",
+    FIXTURE_SELLER_PROFILE,
+    { scoped: true },
+  ),
+  seller_profiles_invoice_layout_check: typedNoRowSeed(
+    sellerProfiles,
+    "seller_profiles_invoice_layout_check",
+    FIXTURE_SELLER_PROFILE,
+    { scoped: true },
+  ),
   organization_access_states_origin_domain: noRowSeed(
     "organization_access_states",
     "organization_access_states_origin_domain",
@@ -915,6 +1101,25 @@ const SEEDS = {
       },
     },
   ),
+  library_usage_items_skill_fk: libraryUsageOrganizationKeySeed(
+    SKILL_ORGANIZATION_KEY,
+    "skill",
+    async (client) =>
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`,
+        );
+      }),
+  ),
+  library_usage_items_style_set_fk: libraryUsageOrganizationKeySeed(
+    STYLE_SET_ORGANIZATION_KEY,
+    "style_set",
+    async (client) => {
+      await client.unsafe(
+        `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Style', 'style.docx', 'org/style', 16, 'user')`,
+      );
+    },
+  ),
   "client-invoice-tenant-key": {
     kind: "no-row-work",
     tables: ["invoices"],
@@ -1007,6 +1212,18 @@ const SEEDS = {
     "case_law_decision_identifier_backfills",
     "case_law_identifier_retry_shape",
     "INSERT INTO case_law_decision_identifier_backfills (version, verification_retry_count, verification_retry_after) VALUES ('fixture', 3, now())",
+  ),
+  case_law_replay_batches_failure_code_check: noRowSeed(
+    "case_law_replay_batches",
+    "case_law_replay_batches_failure_code_check",
+    `INSERT INTO case_law_replay_batches (id, source_id, first_decision_id, last_decision_id, parser_version_to, budget_day, status, attempted, failed, gate_verdict, failure_code, failure_message_class) VALUES ('fixture', '${ID}', '${ID_2}', '${ID_2}', 2, current_date, 'failed', 1, 1, '{}', 'lost-citations', 'citation-loss')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
   ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
@@ -1332,6 +1549,27 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_citations" },
   },
+  "case-law-citation-rule-state": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-citation-rule-state",
+      "SELECT resolution_rule_id IS NULL AS repaired FROM case_law_citations WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: the CHECK not installed yet, no walk begun, and
+      // an unmatched citation still carrying the rule of an earlier match.
+      await exec(client, [
+        'ALTER TABLE case_law_citations DROP CONSTRAINT IF EXISTS "citations_resolution_rule_requires_resolved"',
+        "DELETE FROM database_backfill_states WHERE name = 'case-law-citation-rule-state'",
+      ]);
+      await withoutFixtureGuards(client, ["case_law_citations"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, resolution_status, resolution_rule_id) VALUES ('${ID}', '${ID_2}', '1 As 1/2026', 'unmatched', 'unique-key')`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_citations" },
+  },
   case_law_source_string_config: {
     kind: "row-work",
     ...repairedWhen(
@@ -1345,6 +1583,11 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_sources" },
   },
+  case_law_sources_reported_total_unreadable_pair: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_reported_total_unreadable_pair",
+    `INSERT INTO case_law_sources (id, adapter_key, name, reported_total_read_at, reported_total_unreadable_since, reported_total_error_tag) VALUES ('${ID}', 'cz-regional', 'Source', now(), now(), 'SourceTotalReadError')`,
+  ),
   correspondence_direction_check: correspondenceSeed(
     "correspondence_direction_check",
     CORRESPONDENCE_EMAIL,
@@ -1390,6 +1633,11 @@ const SEEDS = {
   file_comparison_uploads_claim_check: noRowSeed(
     "file_comparison_uploads",
     "file_comparison_uploads_claim_check",
+    FILE_COMPARISON_UPLOAD_INSERT,
+  ),
+  file_comparison_uploads_kind_check: noRowSeed(
+    "file_comparison_uploads",
+    "file_comparison_uploads_kind_check",
     FILE_COMPARISON_UPLOAD_INSERT,
   ),
   bilingual_translation_runs_entity_workspace_fk: noRowSeed(
@@ -1927,6 +2175,107 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
     test(`${repair.name} keeps its writer moving`, async () =>
       await exercise(repair));
   }
+
+  test("the library usage key installation locks in a count writer's order and never deadlocks with it", async () => {
+    const [repair] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+    if (repair === undefined) {
+      throw new TypeError("The skill reference repair is registered");
+    }
+    await withScratch("library_key_lock_order", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS.library_usage_items_skill_fk.seed(owner);
+      const writer = await openClient().sql.reserve();
+      const laterWriter = await openClient().sql.reserve();
+      const repairSession = await openClient().sql.reserve();
+      const pidOf = async (session: typeof writer) =>
+        (await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`).at(0)
+          ?.pid ?? 0;
+      const waiting = async (pid: number) =>
+        (
+          await owner<
+            { waiting: boolean }[]
+          >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = ${pid} AND NOT granted) AS waiting`
+        ).at(0)?.waiting === true;
+      try {
+        const repairPid = await pidOf(repairSession);
+        const laterWriterPid = await pidOf(laterWriter);
+        // The use's writer in record.ts: one INSERT ... SELECT that locks the
+        // counts, its target, before the skill it reads.
+        await writer`BEGIN`;
+        await writer`SET LOCAL lock_timeout = '2s'`;
+        expect(await writer.unsafe(COUNT_SKILL_USE)).toEqual([{ item_id: ID }]);
+        const connection = adapter(repairSession);
+        const installing = Result.tryPromise({
+          try: async () =>
+            await repair.repair(
+              connection,
+              // One long lock request, so the wait is observable.
+              createUngatedTableGateForTests(connection, {
+                config: {
+                  lockTimeoutsMs: [DEADLINE_MS],
+                  pauseBaseMs: 1,
+                  pauseCapMs: 1,
+                  // The ladder starts no request its budget cannot hold.
+                  budgetMs: 2 * DEADLINE_MS,
+                },
+                runtime: DEFAULT_LOCK_RETRY_RUNTIME,
+              }),
+            ),
+          catch: (cause: unknown) => cause,
+        });
+        await waitForExternalState({
+          description: "the installation waits for a table lock",
+          intervalMs: 5,
+          read: async () => await waiting(repairPid),
+        });
+        // It waits on the counts, as the writer locked them first, and holds
+        // nothing on the skills.
+        const locks = await owner<
+          { relation: string; mode: string; granted: boolean }[]
+        >`SELECT c.relname AS relation, l.mode, l.granted FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = ${repairPid} AND c.relname IN ('agent_skills', 'library_usage_items') ORDER BY c.relname, l.mode`;
+        expect([...locks]).toEqual([
+          {
+            relation: "library_usage_items",
+            mode: "AccessExclusiveLock",
+            granted: false,
+          },
+        ]);
+        // A later use queues behind the installation on the counts before it
+        // takes anything on the skills. Taken parent first, the installation
+        // would wait here for this writer's counts while it waits for the
+        // skills: a deadlock.
+        const laterUse = Result.tryPromise({
+          try: async () => {
+            await laterWriter`SET lock_timeout = '10s'`;
+            return await laterWriter.unsafe<{ item_id: string }[]>(
+              COUNT_SKILL_USE,
+            );
+          },
+          catch: (cause: unknown) => cause,
+        });
+        await waitForExternalState({
+          description: "the later use queues behind the installation",
+          intervalMs: 5,
+          read: async () => await waiting(laterWriterPid),
+        });
+        // The writer's next use in its transaction holds what it needs.
+        expect(await writer.unsafe(COUNT_SKILL_USE)).toEqual([{ item_id: ID }]);
+        await writer`COMMIT`;
+        const installed = await installing;
+        expect(installed.isOk() && installed.value).toEqual({
+          type: "complete",
+        });
+        const later = await laterUse;
+        expect(later.isOk() && [...later.value]).toEqual([{ item_id: ID }]);
+        expect((await repair.readCompletion(connection)).type).toBe("complete");
+      } finally {
+        await writer`ROLLBACK`;
+        await writer.release();
+        await laterWriter.release();
+        await repairSession.release();
+      }
+    });
+  });
 
   test("the writer-gap judge rejects a repair holding its row for 2.5 s", async () => {
     await withScratch("self_test", async ({ openClient }) => {

@@ -28,6 +28,12 @@ import {
   type ChatTurnSteering,
   chatTurnSteeringSchema,
 } from "@stll/api-contract/chat-send-intent";
+import { messageAuthors } from "@stll/api-contract/chat-thread-seat";
+import type {
+  ChatThreadAccess,
+  ChatThreadAuthorship,
+  ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import {
   knownUnscannedContentReasons,
   type UnscannedContentReason,
@@ -46,6 +52,10 @@ import { storedTurnFailure } from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
 import { localRunTargetOf, pendingInputOf } from "@/state/chat-pending-input";
 import type { LocalRunTarget, PendingInput } from "@/state/chat-pending-input";
+import {
+  chatThreadAccessSchema,
+  chatThreadAuthorshipSchema,
+} from "@/state/chat-thread-shares";
 
 /**
  * A stored message part. Text, reasoning, tool calls and attached files are
@@ -120,7 +130,24 @@ const messagesPageSchema = v.object({
   usedAnonymization: v.optional(v.boolean(), false),
   /** Where the thread's turns run, read where a paused one is answered. */
   runTarget: v.optional(v.unknown()),
+  /** How the reader reaches the thread: as its owner, or through a share. */
+  access: chatThreadAccessSchema,
+  /** Who wrote each message of the page, in a shared thread. */
+  authorship: chatThreadAuthorshipSchema,
 });
+
+/** A page before the latest: its messages, who wrote them, and what precedes it. */
+const olderMessagesPageSchema = v.object({
+  messages: v.array(messageSchema),
+  olderCursor: v.nullable(v.string()),
+  authorship: chatThreadAuthorshipSchema,
+});
+
+/** A page before the latest, as the thread shows it. */
+type OlderChatMessagesPage = Pick<
+  ChatMessagesPage,
+  "authorship" | "entries" | "olderCursor"
+>;
 
 /**
  * A message as the thread shows it: its text, an answer's texts and the
@@ -161,6 +188,12 @@ export type ChatEntry = {
    * to say, each notice in its latest state; absent when nothing.
    */
   readonly localRunNotices?: readonly ChatLocalRunNotice[];
+  /**
+   * Who wrote the message, in a shared thread: its sender, or for an answer
+   * whom it answered. Absent in a private thread, and on a message the page
+   * does not name yet.
+   */
+  readonly author?: ChatThreadPerson;
   /**
    * A stored message of the person's: its parts as the thread stores them,
    * which an edit sends back. Absent on an answer and on a message still
@@ -224,6 +257,13 @@ export type ChatMessagesPage = {
    * person's computer: what an edit names, as a regeneration does.
    */
   readonly localRunTarget: LocalRunTarget | undefined;
+  /** How the reader reaches the thread: as its owner, or through a share. */
+  readonly access: ChatThreadAccess;
+  /**
+   * Who wrote the page's messages: private when no one else reads the
+   * thread, else each message's author, as its entries carry them.
+   */
+  readonly authorship: ChatThreadAuthorship;
 };
 
 type StoredMessage = v.InferOutput<typeof messageSchema>;
@@ -369,15 +409,34 @@ export const sentEntry = ({
 });
 
 /**
+ * A page's messages with who wrote each, as the page names them: in a shared
+ * thread, a member's message names its sender and an answer whom it answered.
+ */
+const withAuthors = (
+  entries: readonly ChatEntry[],
+  authorship: ChatThreadAuthorship,
+): ChatEntry[] => {
+  const authorOf = messageAuthors(authorship);
+  return entries.map((entry) => {
+    const author = authorOf(entry);
+    return author === null ? entry : { ...entry, author };
+  });
+};
+
+/**
  * A page as the thread shows it. Only the latest page can end on a turn
  * that waits. A waiting turn is still the thread's active one, so the page
  * names it in `activeTurnId` as well.
  */
 const toPage = (
   page: v.InferOutput<typeof messagesPageSchema>,
-  { latest }: { readonly latest: boolean },
 ): ChatMessagesPage => ({
-  entries: page.messages.flatMap((message) => toChatEntry(message) ?? []),
+  entries: withAuthors(
+    page.messages.flatMap((message) => toChatEntry(message) ?? []),
+    page.authorship,
+  ),
+  access: page.access,
+  authorship: page.authorship,
   olderCursor: page.olderCursor,
   activeTurnId: page.activeTurnId,
   activeTurnSteering: page.activeTurnSteering,
@@ -387,13 +446,11 @@ const toPage = (
     ? page.runTarget.kind
     : CHAT_RUN_TARGET_KIND.cloud,
   localRunTarget: localRunTargetOf(page.runTarget),
-  pendingInput: latest
-    ? pendingInputOf({
-        message: page.messages.at(-1),
-        runTarget: page.runTarget,
-      })
-    : null,
-  retry: latest ? retryOf(page.messages, page.runTarget) : null,
+  pendingInput: pendingInputOf({
+    message: page.messages.at(-1),
+    runTarget: page.runTarget,
+  }),
+  retry: retryOf(page.messages, page.runTarget),
 });
 
 /**
@@ -485,7 +542,7 @@ export const readChatThread = async ({
         source,
       }),
     );
-    return Result.ok(toPage(page, { latest: true }));
+    return Result.ok(toPage(page));
   });
 
 /** The page of messages before `before`, the cursor a previous read returned. */
@@ -501,15 +558,22 @@ export const readOlderChatMessages = async ({
   readonly matterId: string | undefined;
   readonly source: AccessTokenSource;
   readonly threadId: string;
-}): Promise<Result<ChatMessagesPage, ApiError>> =>
+}): Promise<Result<OlderChatMessagesPage, ApiError>> =>
   await Result.gen(async function* () {
     const page = yield* Result.await(
       requestApi({
         fetch,
         path: `${threadPath(threadId)}/older${messagesQuery({ before, matterId })}`,
-        schema: messagesPageSchema,
+        schema: olderMessagesPageSchema,
         source,
       }),
     );
-    return Result.ok(toPage(page, { latest: false }));
+    return Result.ok({
+      entries: withAuthors(
+        page.messages.flatMap((message) => toChatEntry(message) ?? []),
+        page.authorship,
+      ),
+      olderCursor: page.olderCursor,
+      authorship: page.authorship,
+    });
   });

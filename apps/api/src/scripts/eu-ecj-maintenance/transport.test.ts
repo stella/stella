@@ -15,6 +15,7 @@ import {
   createMaintenanceBudget,
   publisherStartHold,
 } from "@/api/scripts/eu-ecj-maintenance/budget";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -40,8 +41,14 @@ const itemBody = new TextDecoder().decode(
 
 const fixture = ({ failCooldownWrite = false } = {}) => {
   let clock = Date.parse("2026-12-02T11:05:00Z");
-  let next = clock;
-  let cooldown = clock;
+  const { redis } = publisherGateRedisFixture(
+    () => clock,
+    () => {
+      if (failCooldownWrite) {
+        throw new Error("Cooldown store unavailable");
+      }
+    },
+  );
   const signal = new AbortController().signal;
   const budget = createMaintenanceBudget(signal, 20, () => clock);
   const run = async <T>(operation: () => Promise<T>) =>
@@ -50,27 +57,7 @@ const fixture = ({ failCooldownWrite = false } = {}) => {
       requestsPerSecond: 1,
       controls: budget.controls,
       dependencies: {
-        redis: () => ({
-          send: (_command: string, args: string[]) => {
-            if (args.at(2)?.endsWith(":cooldown")) {
-              const duration = args.at(3);
-              if (duration !== undefined) {
-                if (failCooldownWrite) {
-                  throw new Error("Cooldown store unavailable");
-                }
-                cooldown = Math.max(cooldown, clock + Number(duration));
-                return cooldown;
-              }
-              if (args[0]?.includes("untilAt > now and untilAt")) {
-                return cooldown > clock ? cooldown : 0;
-              }
-              return Math.max(0, cooldown - clock);
-            }
-            const wait = Math.max(clock, next, cooldown) - clock;
-            next = clock + wait + Number(args.at(-1));
-            return wait;
-          },
-        }),
+        redis: () => redis,
         sleep: async (ms: number) => {
           clock += ms;
         },

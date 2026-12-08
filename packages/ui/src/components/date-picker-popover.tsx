@@ -15,6 +15,7 @@ import { Temporal } from "temporal-polyfill/full";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import type { OverlayLayer } from "../lib/overlay-layer";
+import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
 import { Button } from "./button";
@@ -897,7 +898,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
         }
         // The entry scale would shrink the day cells below their touch and
         // compact sizes while the popup opens.
-        className="data-starting-style:scale-100"
+        className={ANCHORED_POPUP_MOTION.enterUnscaled}
         layer={layer}
         padding="sm"
         side="bottom"
@@ -969,12 +970,16 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
                         "rounded-full text-xs",
                         sizeClassNames.day,
                         "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
+                        // A selected day keeps the primary foreground on the
+                        // primary fill even when it is out of range: the
+                        // disabled variant would out-rank it.
+                        !isSelected && "aria-disabled:text-foreground-disabled",
                         isUnavailable
-                          ? "text-foreground-disabled cursor-not-allowed"
+                          ? "cursor-not-allowed"
                           : "hover:bg-muted cursor-pointer",
                         !day.isCurrentMonth &&
                           !isUnavailable &&
-                          "text-foreground-disabled",
+                          "text-muted-foreground",
                         day.isWeekend &&
                           day.isCurrentMonth &&
                           !isUnavailable &&
@@ -1300,7 +1305,7 @@ const YearGrid = ({
                   cellClassName,
                   "hover:bg-muted cursor-pointer",
                   "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
-                  isOutside && !isSelected && "text-foreground-subtle",
+                  isOutside && !isSelected && "text-muted-foreground",
                   isNow && !isSelected && "ring-foreground font-medium ring-1",
                   isSelected &&
                     "bg-primary text-primary-foreground hover:bg-primary/90",

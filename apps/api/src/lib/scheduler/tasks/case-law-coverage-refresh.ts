@@ -1,5 +1,5 @@
 import { Err, panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
 import type { HealthConfig } from "@stll/db-load-gate/health";
@@ -109,6 +109,11 @@ type CoverageRefreshOptions = {
         }
       | { message: string };
   }>;
+  /**
+   * Whether this release's reader can parse a stored answer. A partial answer
+   * may only keep a current complete one this release can read.
+   */
+  storedAnswerReadable: (answer: unknown) => boolean;
 };
 
 /** A read the refresh did not start because its budget was spent. */
@@ -163,6 +168,7 @@ export const createCaseLawCoverageRefreshTask =
     readBudget,
     laneSleep,
     compute,
+    storedAnswerReadable,
   }: CoverageRefreshOptions): SchedulerTask =>
   async ({ db, logger, runId, signal }) => {
     signal.throwIfAborted();
@@ -217,6 +223,17 @@ export const createCaseLawCoverageRefreshTask =
                   ),
                 };
               }
+              // A partial answer may only keep a current complete one this
+              // release can read; one it cannot read is replaced outright.
+              const keepsReadableComplete =
+                !complete &&
+                (
+                  await tx
+                    .select({ answer: caseLawCoverageSummaries.answer })
+                    .from(caseLawCoverageSummaries)
+                    .where(eq(caseLawCoverageSummaries.key, "current"))
+                    .limit(1)
+                ).every(({ answer: stored }) => storedAnswerReadable(stored));
               const summary = {
                 key: "current",
                 sourcePolicy: JSON.stringify(policy.toSorted(compareCodeUnit)),
@@ -233,7 +250,7 @@ export const createCaseLawCoverageRefreshTask =
                   // one too old to read as current; never a current complete
                   // one. A summary stored before unread parts were named was
                   // stored complete.
-                  ...(complete
+                  ...(!keepsReadableComplete
                     ? {}
                     : {
                         setWhere: sql`coalesce(jsonb_array_length(${caseLawCoverageSummaries.answer} -> 'unreadParts'), 0) > 0 OR ${caseLawCoverageSummaries.generatedAt} < excluded.generated_at - make_interval(secs => ${CASE_LAW_COVERAGE_CURRENT_WITHIN_MS / 1000})`,

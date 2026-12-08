@@ -9,6 +9,7 @@ const runLifecycleFixture = (source: string | readonly string[]) => {
   const existingKey = `STELLA_TEST_STATE_EXISTING_${token}`;
   const absentKey = `STELLA_TEST_STATE_ABSENT_${token}`;
   const helper = path.join(import.meta.dir, "test-state.ts");
+  const guard = path.join(import.meta.dir, "env-write-guard.ts");
   try {
     writeFileSync(
       path.join(directory, "shared-state.ts"),
@@ -21,6 +22,7 @@ const runLifecycleFixture = (source: string | readonly string[]) => {
         file,
         `import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createTestState } from ${JSON.stringify(helper)};
+import { guardEnvWrites } from ${JSON.stringify(guard)};
 import { shared } from "./shared-state.ts";
 const existingKey = ${JSON.stringify(existingKey)};
 const absentKey = ${JSON.stringify(absentKey)};
@@ -509,5 +511,47 @@ test.each(["one", "two"])("independent originals survive repeated writes: %s", (
 });
 `);
   expect(child.output).toContain("MULTIPLE_CONFIGS_RESTORED");
+  expect(child.exitCode).toBe(0);
+});
+
+test("an environment write guard checks every fixture write and never a restore", () => {
+  const child = runLifecycleFixture(`
+const parsed = { now: false };
+guardEnvWrites((key) => {
+  if (parsed.now && key === existingKey) {
+    throw new Error(\`WRITE_AFTER_PARSE:\${key}\`);
+  }
+});
+const state = createTestState({ file: import.meta.path, config: {} });
+state.setEnv(existingKey, "file-value");
+parsed.now = true;
+afterAll(() => {
+  expect(process.env[existingKey]).toBe("original-env");
+  console.log("GUARDED_RESTORE_VERIFIED");
+});
+test("each write path consults the guard", () => {
+  expect(() => state.setEnv(existingKey, "late")).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+  expect(() => state.setEnvIfAbsent(existingKey, "late")).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+  expect(() => state.deleteEnv(existingKey)).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+  // \`Bun.env\` is \`process.env\`, so both reach the guard as configuration targets.
+  for (const environment of [process.env, Bun.env]) {
+    const target = state.forConfig(environment);
+    expect(() => target.setConfig(existingKey, "late")).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+    expect(() => target.deleteConfig(existingKey)).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+    expect(() => target.patchConfig({ [existingKey]: "late" })).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+  }
+  const other = { [existingKey]: "own" };
+  state.forConfig(other).setConfig(existingKey, "unguarded");
+  expect(other[existingKey]).toBe("unguarded");
+  state.setEnv(absentKey, "unguarded");
+  expect(process.env[existingKey]).toBe("file-value");
+  expect(process.env[absentKey]).toBe("unguarded");
+});
+test("a second guard is refused", () => {
+  expect(() => guardEnvWrites(() => undefined)).toThrow("Register one environment write guard per process");
+});
+`);
+
+  expect(child.output).toContain("GUARDED_RESTORE_VERIFIED");
   expect(child.exitCode).toBe(0);
 });

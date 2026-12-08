@@ -3,6 +3,8 @@ import { eq, inArray } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
+  chatMessageRewrites,
+  chatMessages,
   chatThreads,
   chatThreadShares,
   ORGANIZATION_ACCESS_STATE,
@@ -11,6 +13,8 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import getMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
 import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
@@ -105,6 +109,62 @@ export const seedChatThreadSharesScaling = async (
       title: "Other thread",
     })),
   ]);
+  // The thread's question, and what a rewrite of it kept, beside the same
+  // in every other thread.
+  const questionId = createSafeId<"chatMessage">();
+  const rewriteId = createSafeId<"chatMessageRewrite">();
+  const otherQuestionIds = otherThreadIds.map(() =>
+    createSafeId<"chatMessage">(),
+  );
+  const question = (text: string) =>
+    toPersistedChatMessageContentV3({
+      data: [{ content: text, type: "text" }],
+    });
+  await db.insert(chatMessages).values([
+    {
+      id: questionId,
+      threadId,
+      userId: people.owner,
+      workspaceId,
+      role: "user" as const,
+      content: question("Jak dlouho běží lhůta?"),
+    },
+    ...otherThreadIds.map((id, index) => ({
+      id: otherQuestionIds[index] ?? panic("A question id is missing"),
+      threadId: id,
+      userId: people.otherOwner,
+      workspaceId: null,
+      role: "user" as const,
+      content: question("Jiná otázka"),
+    })),
+  ]);
+  const keptAt = new Date("2026-12-01T09:00:00.000Z");
+  await db.insert(chatMessageRewrites).values([
+    {
+      rewriteId,
+      threadId,
+      messageId: questionId,
+      fate: "replaced" as const,
+      kind: "edit" as const,
+      role: "user" as const,
+      authorUserId: people.owner,
+      editorUserId: people.colleague,
+      content: question("Jak dlouho?"),
+      messageCreatedAt: keptAt,
+    },
+    ...otherThreadIds.map((id, index) => ({
+      rewriteId: createSafeId<"chatMessageRewrite">(),
+      threadId: id,
+      messageId: otherQuestionIds[index] ?? panic("A question id is missing"),
+      fate: "replaced" as const,
+      kind: "edit" as const,
+      role: "user" as const,
+      authorUserId: people.otherOwner,
+      editorUserId: people.otherOwner,
+      content: question("Jiná"),
+      messageCreatedAt: keptAt,
+    })),
+  ]);
   await db.insert(chatThreadShares).values([
     {
       threadId,
@@ -144,6 +204,8 @@ export const seedChatThreadSharesScaling = async (
   return {
     contextOf,
     people,
+    questionId,
+    rewriteId,
     threadId,
     cleanup: async () => {
       await db
@@ -179,6 +241,25 @@ const measureShareRequest = async (invoke: () => Promise<unknown>) =>
  * before it is removed).
  */
 export const chatThreadShareScalingScenarios = [
+  {
+    name: "chat message rewrite read",
+    definition: getMessageRewrite,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await getMessageRewrite.handler(
+            asTestRaw<Parameters<typeof getMessageRewrite.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: {
+                  threadId: fixture.threadId,
+                  messageId: fixture.questionId,
+                  rewriteId: fixture.rewriteId,
+                },
+              }),
+            ),
+          ),
+      ),
+  },
   {
     name: "chat thread share list",
     definition: listChatThreadShares,

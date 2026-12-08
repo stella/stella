@@ -31,6 +31,7 @@ import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import { probeCzIsirRemoval } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-removal";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import { removalReconciliationStatus } from "@/api/handlers/case-law/ingestion/source-controls";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -73,7 +74,6 @@ import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion"
 import { deleteS3ObjectWithSignal } from "@/api/lib/s3";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
-export const REMOVAL_RECONCILIATION_CONFIG_KEY = "removalReconciliation";
 export const REMOVAL_SWEEP_INTERVAL_MS = 7 * DAY_IN_MS;
 const REMOVAL_SWEEP_REQUEST_BUDGET = 100;
 export const REMOVAL_SWEEP_TIME_BUDGET_MS = 60_000;
@@ -130,17 +130,11 @@ type RemovalItemOutcome = {
   origin: StepOrigin;
 };
 
-const readRemovalControl = (value: unknown) => {
-  if (value === undefined) {
-    return "disabled";
-  }
-  const parsed = v.safeParse(
-    v.strictObject({ status: v.picklist(["enabled", "disabled"]) }),
-    value,
-  );
-  return parsed.success
-    ? parsed.output.status
-    : panic("Invalid publisher removal control");
+const readRemovalControl = (config: RemovalSource["config"]) => {
+  const status = removalReconciliationStatus(config);
+  return status === "invalid"
+    ? panic("Invalid publisher removal control")
+    : status;
 };
 const readSource = async (
   scopedDb: ScopedDb,
@@ -163,8 +157,7 @@ const readerForSource = (
   source: RemovalSource,
   probe: RemovalProbe | undefined,
 ) =>
-  readRemovalControl(source.config?.[REMOVAL_RECONCILIATION_CONFIG_KEY]) ===
-  "disabled"
+  readRemovalControl(source.config) === "disabled"
     ? undefined
     : (probe ?? ownEntry(REMOVAL_SOURCE_PROBES, source.adapterKey));
 

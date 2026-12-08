@@ -1,12 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
@@ -14,10 +7,12 @@ import {
   CHAT_TRANSPORT_ERROR_CODE,
 } from "@stll/anonymize-chat";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
@@ -47,6 +42,7 @@ import {
   createApprovalHarness,
   HARNESS_CHAT_MODEL_ID,
 } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -56,6 +52,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A chat turn the anonymized boundary refuses is measured twice: the refusal
 // where it was built, and the turn's failed settlement under its boundary
@@ -69,7 +67,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -145,6 +143,7 @@ const turnStatusesOf = async (threadId: SafeId<"chatThread">) =>
 describe("chat turn outcome metrics", () => {
   test("a turn the anonymized boundary refuses counts the refusal and the failed turn", async () => {
     const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
       boundaryAnonymizer: async () =>
         await Promise.reject(new Error("anonymizer unavailable")),
       ids,
@@ -221,6 +220,7 @@ describe("chat turn outcome metrics", () => {
     "a $failureCode failure retains its own stored and metric code",
     async ({ failureCode, turn }) => {
       const harness = createApprovalHarness({
+        model: installScriptedProvider({ testState }),
         ids,
         safeDb,
         scopedDb,
@@ -266,7 +266,13 @@ describe("chat turn outcome metrics", () => {
   );
 
   test("a completed raw turn counts once, under its provider, with no refusal", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     const client = await harness.openWebClient(threadId);
@@ -308,7 +314,13 @@ describe("chat turn outcome metrics", () => {
 
 describe("a turn's settlement count", () => {
   test("admission loss during a failed settlement write preserves the pending approval checkpoint", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     const client = await harness.openWebClient(threadId);
@@ -466,6 +478,7 @@ describe("a turn's settlement count", () => {
   test("counts the stop that won the race, not the outcome the run proposed", async () => {
     const proposed: string[] = [];
     const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
       // A stop recorded elsewhere once the stream has ended: the run never
       // sees it, and its settlement stores the stop instead of its answer.
       beforeTurnSettles: async ({ outcome, threadId }) => {
@@ -522,6 +535,7 @@ describe("a turn's settlement count", () => {
   test("counts nothing for a turn another owner settled first", async () => {
     const proposed: string[] = [];
     const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
       // The lease lapses and the reaper settles the turn before the run
       // stores its answer.
       beforeTurnSettles: async ({ outcome, threadId }) => {

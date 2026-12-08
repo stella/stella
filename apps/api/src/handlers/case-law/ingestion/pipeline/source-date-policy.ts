@@ -21,23 +21,19 @@ export type SourceDatePolicy = {
 
 /** A new policy projection must not disappear behind an unchanged raw hash. */
 export const sourceDatePolicyNeedsWrite = ({
-  policy,
-  effective,
+  metadataKeys,
+  incomingMetadata,
   storedMetadata,
 }: {
-  policy: SourceDatePolicy | undefined;
-  effective: ObservedDecision;
+  metadataKeys: readonly string[] | undefined;
+  incomingMetadata: IngestionResult["metadata"];
   storedMetadata: Record<string, unknown> | null;
-}): boolean => {
-  if (policy === undefined) {
-    return false;
-  }
-  return policy.metadataKeys.some(
+}): boolean =>
+  metadataKeys?.some(
     (key) =>
       JSON.stringify(sortDeep(storedMetadata?.[key])) !==
-      JSON.stringify(sortDeep(effective.observed.metadata[key])),
-  );
-};
+      JSON.stringify(sortDeep(incomingMetadata[key])),
+  ) ?? false;
 
 /** The source sees only its own projection; canonical identity has already settled. */
 export const applySourceDatePolicy = ({

@@ -76,10 +76,15 @@ import {
   MCP_INTERNAL_ERROR_HINT,
   serializeToolResult,
 } from "@/api/mcp/tool-utils";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import {
+  handleMcpToolCall,
+  type McpCallToolName,
+  type McpToolCall,
+} from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -258,36 +263,64 @@ const serialized = (response: McpToolResponse) => {
  * when a file starts reaching the index without a row here, so a new search
  * tool cannot land without proving its answer to an unreachable index.
  */
-const INDEX_BACKED_TOOLS: readonly {
+type IndexBackedTool = {
   file: string;
   toolName: string;
   mode: McpMode;
-  args: Record<string, unknown>;
-}[] = [
-  {
+  /** The tool's call in its mode, with a context and query the case picks. */
+  call: (
+    context: McpToolCall["context"],
+    query?: string,
+  ) => ReturnType<typeof handleMcpToolCall>;
+};
+
+/** A row whose arguments are typed by the tool it names. */
+const indexBacked = <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(row: {
+  file: string;
+  toolName: TName;
+  mode: McpMode;
+  args: (query: string) => McpToolCall<TName, TArgs>["args"];
+}): IndexBackedTool => ({
+  file: row.file,
+  toolName: row.toolName,
+  mode: row.mode,
+  call: async (context, query = "smlouva") =>
+    await handleMcpToolCall<TName, TArgs>({
+      args: row.args(query),
+      context,
+      mode: row.mode,
+      toolName: row.toolName,
+    }),
+});
+
+const INDEX_BACKED_TOOLS: readonly IndexBackedTool[] = [
+  indexBacked({
     file: "stella-tools.ts",
     toolName: "search_case_law",
     mode: "default",
-    args: { country: "CZE", queries: ["smlouva"] },
-  },
-  {
+    args: (query) => ({ country: "CZE", queries: [query] }),
+  }),
+  indexBacked({
     file: "legislation-tools.ts",
     toolName: "search_legislation",
     mode: "default",
-    args: { country: "CZE", query: "smlouva" },
-  },
-  {
+    args: (query) => ({ country: "CZE", query }),
+  }),
+  indexBacked({
     file: "compat-corpus.ts",
     toolName: "search",
     mode: "default",
-    args: { query: "smlouva" },
-  },
-  {
+    args: (query) => ({ query }),
+  }),
+  indexBacked({
     file: "compat-corpus.ts",
     toolName: "search",
     mode: "law",
-    args: { query: "smlouva" },
-  },
+    args: (query) => ({ query }),
+  }),
 ];
 
 /** The seams that put a tool on the search index. */
@@ -325,12 +358,7 @@ describe("search_index_unavailable", () => {
 
   for (const tool of INDEX_BACKED_TOOLS) {
     test(`${tool.toolName} (${tool.mode}) maps an unreachable index`, async () => {
-      const result = await handleMcpToolCall({
-        args: tool.args,
-        context: createContext(),
-        mode: tool.mode,
-        toolName: tool.toolName,
-      });
+      const result = await tool.call(createContext());
 
       expect(result.isError).toBe(true);
       expect(payloadOf(result)).toEqual(EXPECTED_ENVELOPE);
@@ -445,12 +473,7 @@ describe("search_index_unavailable", () => {
 
     for (const tool of INDEX_BACKED_TOOLS) {
       test(`${tool.toolName} (${tool.mode}) returns the typed, retryable envelope`, async () => {
-        const result = await handleMcpToolCall({
-          args: tool.args,
-          context: contextWithoutServingGeneration(),
-          mode: tool.mode,
-          toolName: tool.toolName,
-        });
+        const result = await tool.call(contextWithoutServingGeneration());
 
         expect(requested).toEqual([]);
         expect(result.isError).toBe(true);
@@ -460,12 +483,7 @@ describe("search_index_unavailable", () => {
       test(`${tool.toolName} (${tool.mode}) observes the outage once, at its origin`, async () => {
         const logs = installRecordingLogger();
         try {
-          await handleMcpToolCall({
-            args: tool.args,
-            context: contextWithoutServingGeneration(),
-            mode: tool.mode,
-            toolName: tool.toolName,
-          });
+          await tool.call(contextWithoutServingGeneration());
 
           const sinks = logs.records.map(({ message }) => message);
           expect(sinks).not.toContain(MCP_SEARCH_INDEX_UNAVAILABLE_EVENT);
@@ -484,12 +502,7 @@ describe("search_index_unavailable", () => {
     test(`${tool.toolName} (${tool.mode}) observes a thrown refusal at the MCP boundary`, async () => {
       const logs = installRecordingLogger();
       try {
-        await handleMcpToolCall({
-          args: tool.args,
-          context: createContext(),
-          mode: tool.mode,
-          toolName: tool.toolName,
-        });
+        await tool.call(createContext());
 
         expect(
           logs.records.filter(
@@ -620,18 +633,13 @@ const continuedAnswer = (toolName: string): Record<string, unknown> =>
 
 /** A tool call inside the latency scope the MCP server opens for it. */
 const callWithinBudget = async (
-  tool: (typeof INDEX_BACKED_TOOLS)[number],
+  tool: IndexBackedTool,
   budgetMs: number,
+  query?: string,
 ) =>
   await runWithinRequestLatencyBudget(
     { label: tool.toolName, budgetMs },
-    async () =>
-      await handleMcpToolCall({
-        args: tool.args,
-        context: createContext(),
-        mode: tool.mode,
-        toolName: tool.toolName,
-      }),
+    async () => await tool.call(createContext(), query),
   );
 
 describe("a search the tool's latency budget ends is a timeout", () => {
@@ -641,16 +649,7 @@ describe("a search the tool's latency budget ends is a timeout", () => {
 
       // A query of its own: this engine never answers, and a later test must
       // not join the search it leaves behind.
-      const result = await callWithinBudget(
-        {
-          ...tool,
-          args:
-            "queries" in tool.args
-              ? { ...tool.args, queries: ["slow engine"] }
-              : { ...tool.args, query: "slow engine" },
-        },
-        50,
-      );
+      const result = await callWithinBudget(tool, 50, "slow engine");
       if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
         // The caller is told the search continues; nothing timed out for it.
         expect(result.isError).not.toBe(true);
@@ -689,18 +688,13 @@ describe("a search the tool's latency budget ends is a timeout", () => {
             cause: new Error("Fixture public read timeout"),
           }),
         );
-      const result = await handleMcpToolCall({
-        args: tool.args,
-        context: {
-          ...context,
-          testDependencies: {
-            ...context.testDependencies,
-            searchDecisionsHandler: asTestRaw(timedOut),
-            searchLegislationHandler: asTestRaw(timedOut),
-          },
+      const result = await tool.call({
+        ...context,
+        testDependencies: {
+          ...context.testDependencies,
+          searchDecisionsHandler: asTestRaw(timedOut),
+          searchLegislationHandler: asTestRaw(timedOut),
         },
-        mode: tool.mode,
-        toolName: tool.toolName,
       });
 
       expect(result.isError).toBe(true);
@@ -793,7 +787,12 @@ describe("public corpus statement budgets", () => {
     let admissions = 0;
     const result = await handleMcpToolCall({
       toolName: "create_reader_annotation",
-      args: {},
+      args: {
+        target_type: "decision",
+        target_id: "00000000-0000-4000-8000-0000000a00d1",
+        mark: { kind: "highlight" },
+        passages: [{ anchor: "p-reasons-1", quote: "smlouva" }],
+      },
       context: { ...createContext(), memberRole: "external" },
       dependencies: {
         admitPublicRead: async () => {
@@ -827,7 +826,10 @@ describe("public corpus statement budgets", () => {
     const admitted: string[] = [];
     for (const toolName of classes.keys()) {
       await handleMcpToolCall({
-        toolName,
+        toolName: uncheckedMcpToolName(
+          toolName,
+          "sends {} to each corpus tool, so dispatch admits it under its class budget whatever its input",
+        ),
         args: {},
         context: createContext(),
         dependencies: {
@@ -931,7 +933,7 @@ describe("public corpus statement budgets", () => {
     try {
       const result = await handleMcpToolCall({
         toolName: "read_statute",
-        args: {},
+        args: { eli: "eli/cz/sb/2006/262" },
         context: createContext(),
         dependencies: {
           admitPublicRead: async (options) =>

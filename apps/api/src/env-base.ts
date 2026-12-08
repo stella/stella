@@ -58,17 +58,19 @@ if (invariantViolation !== null) {
 
 /**
  * The single corpus-storage value consumed across the codebase. Derived from
- * CORPUS_STORAGE_MODE, falling back to the legacy boolean.
+ * CORPUS_STORAGE_MODE, falling back to the legacy boolean; read per call so a
+ * test sets the mode on `envBase` instead of before this module loads.
  */
-export const corpusStorageMode = resolveCorpusStorageMode({
-  mode: envBase.CORPUS_STORAGE_MODE,
-  legacyEnabled: envBase.CORPUS_STORAGE_ENABLED,
-});
+export const corpusStorageMode = () =>
+  resolveCorpusStorageMode({
+    mode: envBase.CORPUS_STORAGE_MODE,
+    legacyEnabled: envBase.CORPUS_STORAGE_ENABLED,
+  });
 
 /**
  * How an ingestion batch lays its corpus payloads out. Unset keeps the
- * single-object layout every deployment runs today.
+ * single-object layout every deployment runs today. Read per call, like
+ * {@link corpusStorageMode}.
  */
-export const corpusMemberLayout = resolveCorpusMemberLayout(
-  envBase.CORPUS_MEMBER_LAYOUT,
-);
+export const corpusMemberLayout = () =>
+  resolveCorpusMemberLayout(envBase.CORPUS_MEMBER_LAYOUT);

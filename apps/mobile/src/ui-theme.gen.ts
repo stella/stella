@@ -5,7 +5,6 @@ export const UI_COLORS = {
   light: {
     accent: "#0000000a",
     accentForeground: "#171717",
-    authGradientEnd: "#cbe1fc",
     background: "#fff",
     border: "#0000001a",
     card: "#fff",
@@ -16,7 +15,7 @@ export const UI_COLORS = {
     foregroundDisabled: "#17171766",
     foregroundGhost: "#171717b3",
     foregroundLabel: "#171717b8",
-    foregroundMuted: "#17171799",
+    foregroundMuted: "#1717179e",
     foregroundPlaceholder: "#171717a3",
     foregroundStrongMuted: "#171717cc",
     foregroundSubtle: "#17171780",
@@ -104,7 +103,6 @@ export const UI_COLORS = {
   dark: {
     accent: "#ffffff0a",
     accentForeground: "#f5f5f5",
-    authGradientEnd: "#1a3a5c",
     background: "#161616",
     border: "#ffffff14",
     card: "#1b1b1b",
@@ -115,7 +113,7 @@ export const UI_COLORS = {
     foregroundDisabled: "#f5f5f566",
     foregroundGhost: "#f5f5f5b3",
     foregroundLabel: "#f5f5f5b8",
-    foregroundMuted: "#f5f5f599",
+    foregroundMuted: "#f5f5f59e",
     foregroundPlaceholder: "#f5f5f5a3",
     foregroundStrongMuted: "#f5f5f5cc",
     foregroundSubtle: "#f5f5f580",
@@ -125,7 +123,7 @@ export const UI_COLORS = {
     infoForeground: "#54a2ff",
     input: "#ffffff1a",
     muted: "#ffffff0a",
-    mutedForeground: "#a1a1a1",
+    mutedForeground: "#aaa",
     optionAmber: "#f99c00",
     optionAmberBg: "#3f2e12",
     optionAmberFg: "#fdb760",
@@ -203,3 +201,23 @@ export const UI_COLORS = {
 } as const;
 
 export type UiColors = (typeof UI_COLORS)[keyof typeof UI_COLORS];
+
+/** The sign-in tint per sky phase (packages/ui/src/lib/auth-sky.logic.ts). */
+export const AUTH_SKY_COLORS = {
+  dawn: {
+    light: "#fad8cb",
+    dark: "#3b2638",
+  },
+  day: {
+    light: "#cbe1fc",
+    dark: "#1a3a5c",
+  },
+  golden: {
+    light: "#f7dcb4",
+    dark: "#3d2a1c",
+  },
+  dusk: {
+    light: "#e5daf8",
+    dark: "#2a2148",
+  },
+} as const;

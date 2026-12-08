@@ -20,6 +20,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -39,6 +40,7 @@ const generateTextForTest =
   generateTextMock as typeof generateTanStackTextForTask;
 const { createSuggestThreadTitle } = await import("./suggest-thread-title");
 const suggestThreadTitle = createSuggestThreadTitle({
+  completionDeps: cloudOnlyCompletionDeps,
   generateTextForTask: generateTextForTest,
 });
 type SuggestCtx = Parameters<typeof suggestThreadTitle.handler>[0];
@@ -175,7 +177,10 @@ describe("suggest thread title", () => {
       createContext({ threadId }),
     );
 
-    expect(result).toEqual({ title: "Drafting an NDA" });
+    expect(result).toEqual({
+      title: "Drafting an NDA",
+      ranOn: { target: "cloud" },
+    });
     expect(generateTextMock).toHaveBeenCalledTimes(1);
 
     // Read-only contract: the suggestion must leave the persisted title and
@@ -201,7 +206,10 @@ describe("suggest thread title", () => {
       createContext({ threadId }),
     );
 
-    expect(result).toEqual({ title: "Drafting an NDA" });
+    expect(result).toEqual({
+      title: "Drafting an NDA",
+      ranOn: { target: "cloud" },
+    });
     expect(generateTextMock).toHaveBeenCalledWith(
       expect.objectContaining({
         prompt: expect.stringContaining(workspaceId),
@@ -303,7 +311,10 @@ describe("suggest thread title", () => {
       createContext({ threadId, workspaceId: ids.wsA1 }),
     );
 
-    expect(result).toEqual({ title: "Drafting an NDA" });
+    expect(result).toEqual({
+      title: "Drafting an NDA",
+      ranOn: { target: "cloud" },
+    });
     expect(generateTextMock).toHaveBeenCalledWith(
       expect.objectContaining({ tenantWorkspaceIds: [ids.wsA1] }),
     );

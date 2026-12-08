@@ -124,6 +124,17 @@ for (const { path, listPath } of cases) {
     await expectSingleShell(page);
     const list = await holdRequest(page, listPath);
     const content = page.locator('[data-slot="workspace-shell-content"]');
+    // The start page may still be loading when the link is clicked. While the
+    // target suspends, React keeps that page's tree mounted under
+    // `display: none`, skeletons included, ahead of the fallback in the DOM.
+    // Only a skeleton on screen counts as the target's loading view, and the
+    // start page must be off screen.
+    const pendingSkeleton = content
+      .locator('[data-slot="skeleton"]:visible')
+      .first();
+    const startPage = content.locator(
+      '[data-slot="intelligence-library-toolbar"]:visible',
+    );
     await holdProtectedLoader(page, path);
 
     try {
@@ -135,9 +146,8 @@ for (const { path, listPath } of cases) {
       );
       await expect.poll(list.requested).toBe(true);
       await expect(page).toHaveURL(new RegExp(`${path}/?(?:\\?.*)?$`, "u"));
-      await expect(
-        content.locator('[data-slot="skeleton"]').first(),
-      ).toBeVisible();
+      await expect(startPage).toHaveCount(0);
+      await expect(pendingSkeleton).toBeVisible();
       await expectSingleShell(page);
 
       await page.evaluate(() =>
@@ -156,9 +166,10 @@ for (const { path, listPath } of cases) {
         "running",
         { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS },
       );
-      await expect(
-        content.locator('[data-slot="skeleton"]').first(),
-      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS });
+      await expect(startPage).toHaveCount(0);
+      await expect(pendingSkeleton).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS,
+      });
       await expectSingleShell(page);
 
       const listResponse = page.waitForResponse(

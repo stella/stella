@@ -3,16 +3,19 @@
 // parser-output-unchanged: registers typed failure fingerprint fields without changing parsed values or rejection outcomes.
 // parser-output-unchanged: typed URL values pass through; plain strings are projected as before
 // parser-output-unchanged: Rejecting non-finite runtime numbers leaves publisher JSON metadata unchanged.
+// parser-output-unchanged: Extracts the unchanged normalization for the differential rule proof.
 import { Result, TaggedError } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import * as v from "valibot";
 
+import { containsRtfResidueEvidence } from "@stll/case-law-parsers/rtf-reader";
 import {
   MetadataUrlDefect,
   type SafeHref,
   toMetadataUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import { declareFingerprintFields } from "@stll/errors";
+import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 
 import { isIngestionRecord } from "./internal-helpers";
 import {
@@ -20,6 +23,10 @@ import {
   metadataUrlItemSchema,
   rehydrateMetadataUrls,
 } from "./metadata-urls";
+import {
+  containsPlainTextControlCharacter,
+  PLAIN_TEXT_CONTROL_CHARACTER_REASON,
+} from "./plain-text-controls";
 import {
   containsTagLikeMarkup,
   TAG_LIKE_MARKUP_SOURCE,
@@ -43,6 +50,7 @@ export class PlainTextError extends TaggedError("PlainTextError")<{
   message: string;
   reason:
     | "rtf-syntax"
+    | typeof PLAIN_TEXT_CONTROL_CHARACTER_REASON
     | "unsupported-metadata"
     | "empty-present-text"
     | "entity-decode-failed"
@@ -54,18 +62,51 @@ export class PlainTextError extends TaggedError("PlainTextError")<{
 }
 
 const TAG = new RegExp(TAG_LIKE_MARKUP_SOURCE, "gu");
-const RTF_SYNTAX = /\\(?:[A-Za-z]+-?\d*\b|'[0-9a-fA-F]{2})/u;
+export const validatePlainTextControls = (
+  text: string | undefined,
+): Result<void, PlainTextError> =>
+  text !== undefined && containsPlainTextControlCharacter(text)
+    ? Result.err(
+        new PlainTextError({
+          message:
+            "Plain text contains a control character from an encoded text layer",
+          reason: PLAIN_TEXT_CONTROL_CHARACTER_REASON,
+        }),
+      )
+    : Result.ok(undefined);
+
 const MARKUP_SECTION =
   /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<\?[A-Za-z][\s\S]*?(?:\?>|$)/gu;
 
-/** Presentation structure is removed; undecodable RTF is rejected, never guessed. */
-export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
+export const normalizePlainTextInput = (
+  raw: string,
+): Result<string, PlainTextError> => {
   let text = raw;
   // Every changed pass consumes an encoding or markup layer, so this terminates.
   for (;;) {
+    // Word's hyphen codes are text, read before the controls are refused.
+    // A value that is not text at run time fails typed, as decoding would.
+    const source = text;
+    const read = Result.try({
+      try: () => normalizeWordHyphens(source),
+      catch: () =>
+        new PlainTextError({
+          message: "A plain-text field held a value that is not text",
+          reason: "entity-decode-failed",
+        }),
+    });
+    if (read.isErr()) {
+      return read;
+    }
+    text = read.value;
+    const controls = validatePlainTextControls(text);
+    if (controls.isErr()) {
+      return controls;
+    }
     const encoded = text;
     const decoded = Result.try({
-      try: () => decodeHTMLStrict(encoded),
+      // An entity can spell one of Word's hyphen codes (`&#30;`).
+      try: () => normalizeWordHyphens(decodeHTMLStrict(encoded)),
       catch: () =>
         new PlainTextError({
           message: "HTML entity decoding failed for a plain-text field",
@@ -74,6 +115,12 @@ export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
     });
     if (decoded.isErr()) {
       return decoded;
+    }
+    if (decoded.value !== encoded) {
+      const decodedControls = validatePlainTextControls(decoded.value);
+      if (decodedControls.isErr()) {
+        return decodedControls;
+      }
     }
     const normalized = decoded.value
       .replace(/\r\n?/gu, "\n")
@@ -96,7 +143,17 @@ export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
     }
     text = stripped;
   }
-  if (RTF_SYNTAX.test(text)) {
+  return Result.ok(text);
+};
+
+/** Presentation structure is removed; undecodable RTF is rejected, never guessed. */
+export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
+  const normalized = normalizePlainTextInput(raw);
+  if (normalized.isErr()) {
+    return normalized;
+  }
+  const text = normalized.value;
+  if (containsRtfResidueEvidence(text)) {
     return Result.err(
       new PlainTextError({
         message:

@@ -14,6 +14,10 @@ import { createSha256 } from "@stll/sha256/node";
 
 import { findMigrationIdentityViolation } from "./check-migration-order";
 import {
+  checkMigrationLocks,
+  parseMigrationLockAllowances,
+} from "./migration-lock-census";
+import {
   checkMigrationStamps,
   findMigrationTimestampViolations,
   MigrationOperationInProgressError,
@@ -26,6 +30,7 @@ import {
   StaleMigrationStampError,
   verifyRestampedMigrations,
 } from "./migration-restamp";
+import { MIGRATION_RESTAMP_COMMAND } from "./migration-stamps";
 
 const git = (cwd: string, ...arguments_: string[]) => {
   const result = Bun.spawnSync(["git", ...arguments_], {
@@ -493,7 +498,7 @@ const writeRepoFile = (root: string, file: string, contents: string) => {
 const readRepoFile = (root: string, file: string) =>
   readFileSync(path.join(root, file), "utf-8");
 
-test("refuses test references without --update-tests and names the flag", () => {
+test("refuses references outside the outputs without --update-references and names the command", () => {
   const root = fixture();
   try {
     migration(root, "20260101010000_feature");
@@ -507,7 +512,7 @@ test("refuses test references without --update-tests and names the flag", () => 
     expect(() =>
       restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
     ).toThrow(
-      "re-run with --update-tests to rewrite these test references: apps/api/src/tests/pglite-schema.ts",
+      `move them with the migration: ${MIGRATION_RESTAMP_COMMAND}: apps/api/src/tests/pglite-schema.ts`,
     );
     expect(
       existsSync(
@@ -544,7 +549,7 @@ test("re-stamps a migration with its lock allowance and test references", () => 
       restampMigrations({
         baseRef: "base",
         cwd: root,
-        updateTests: true,
+        updateReferences: true,
         now: BEHIND_BASE,
       }),
     ).toEqual([{ oldName, newName: "20260101020001_feature" }]);
@@ -566,33 +571,142 @@ test("re-stamps a migration with its lock allowance and test references", () => 
   }
 });
 
-test("--update-tests still refuses a non-test reference outside the outputs", () => {
+const LOCKING_SQL = 'ALTER TABLE "cases" ADD COLUMN "note" text;\n';
+const LOCKING_ALLOWANCE = `${JSON.stringify({
+  "add-column": "A nullable column without a default rewrites no rows.",
+})}\n`;
+const ONLINE_ENTRY = "apps/api/src/db/online-migration-entries/feature.ts";
+
+/** The lock check over the fixture's migrations and allowances. */
+const fixtureLockErrors = (root: string) =>
+  checkMigrationLocks({
+    sources: git(root, "ls-files", "--cached", "--others", "apps/api/drizzle")
+      .split("\n")
+      .filter((file) => file.endsWith(".sql"))
+      .map((file) => ({ file, source: readRepoFile(root, file) })),
+    baseline: [],
+    allowances: git(
+      root,
+      "ls-files",
+      "--cached",
+      "--others",
+      "scripts/migration-lock-allowances",
+    )
+      .split("\n")
+      .filter(Boolean)
+      .flatMap(
+        (file) =>
+          parseMigrationLockAllowances(
+            file,
+            JSON.parse(readRepoFile(root, file)),
+          ).allowances,
+      ),
+  }).errors;
+
+/** A migration named by its lock allowance, a source step, a test and a doc. */
+const referencedMigration = (root: string, oldName: string) => {
+  migration(root, oldName, LOCKING_SQL);
+  lockAllowance(root, oldName, LOCKING_ALLOWANCE);
+  writeRepoFile(
+    root,
+    ONLINE_ENTRY,
+    `export const entry = { introducedBy: "${oldName}" } as const;\n`,
+  );
+  writeRepoFile(
+    root,
+    "apps/api/src/tests/pglite-schema.ts",
+    `export const names = ["${oldName}"];\n`,
+  );
+  writeRepoFile(root, `docs/migrations/${oldName}.md`, "Runbook.\n");
+};
+
+test("--update-references moves the lock allowance, source, test and named files with the migration", () => {
   const root = fixture();
   try {
-    migration(root, "20260101010000_feature");
-    writeRepoFile(
-      root,
-      "apps/api/src/db/online-entry.ts",
-      'export const migration = "20260101010000_feature";\n',
+    const oldName = "20260101010000_feature";
+    const newName = "20260101020001_feature";
+    referencedMigration(root, oldName);
+    commitFeature(root);
+    advanceBase(root);
+    expect(fixtureLockErrors(root)).toEqual([]);
+    expect(
+      restampMigrations({
+        baseRef: "base",
+        cwd: root,
+        updateReferences: true,
+        now: BEHIND_BASE,
+      }),
+    ).toEqual([{ oldName, newName }]);
+    expect(
+      readRepoFile(root, `apps/api/drizzle/${newName}/migration.sql`),
+    ).toBe(LOCKING_SQL);
+    expect(lockAllowanceExists(root, oldName)).toBe(false);
+    expect(readLockAllowance(root, newName)).toBe(LOCKING_ALLOWANCE);
+    expect(readRepoFile(root, ONLINE_ENTRY)).toBe(
+      `export const entry = { introducedBy: "${newName}" } as const;\n`,
     );
+    expect(readRepoFile(root, "apps/api/src/tests/pglite-schema.ts")).toBe(
+      `export const names = ["${newName}"];\n`,
+    );
+    expect(existsSync(path.join(root, `docs/migrations/${oldName}.md`))).toBe(
+      false,
+    );
+    expect(readRepoFile(root, `docs/migrations/${newName}.md`)).toBe(
+      "Runbook.\n",
+    );
+    git(root, "add", "-A");
+    expect(
+      Bun.spawnSync(["git", "grep", "-q", "-F", oldName], { cwd: root })
+        .exitCode,
+    ).toBe(1);
+    expect(fixtureLockErrors(root)).toEqual([]);
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root }),
+    ).not.toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the CI regeneration still refuses a source reference outside its outputs", () => {
+  const root = fixture();
+  try {
+    referencedMigration(root, "20260101010000_feature");
     commitFeature(root);
     advanceBase(root);
     expect(() =>
-      restampMigrations({
-        baseRef: "base",
-        cwd: root,
-        updateTests: true,
-        now: BEHIND_BASE,
-      }),
+      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
     ).toThrow(MigrationRestampScopeError);
-    expect(() =>
-      restampMigrations({
-        baseRef: "base",
-        cwd: root,
-        updateTests: true,
-        now: BEHIND_BASE,
-      }),
-    ).toThrow("re-stamp by hand: apps/api/src/db/online-entry.ts");
+    expect(
+      existsSync(
+        path.join(
+          root,
+          "apps/api/drizzle/20260101010000_feature/migration.sql",
+        ),
+      ),
+    ).toBe(true);
+    expect(lockAllowanceExists(root, "20260101010000_feature")).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the lock check fails on an allowance left behind by a hand re-stamp", () => {
+  const root = fixture();
+  try {
+    const oldName = "20260101010000_feature";
+    referencedMigration(root, oldName);
+    commitFeature(root);
+    advanceBase(root);
+    git(
+      root,
+      "mv",
+      `apps/api/drizzle/${oldName}`,
+      "apps/api/drizzle/20260101020001_feature",
+    );
+    expect(fixtureLockErrors(root)).toContain(
+      `scripts/migration-lock-allowances/${oldName}.json: orphan allowance; expected migration folder apps/api/drizzle/${oldName}`,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -797,7 +911,7 @@ test("parses re-stamp arguments", () => {
   expect(parseRestampArguments(["--write", "--base", "origin/main"])).toEqual({
     mode: "--write",
     baseRef: "origin/main",
-    updateTests: false,
+    updateReferences: false,
     forwardHours: undefined,
   });
   expect(
@@ -807,12 +921,12 @@ test("parses re-stamp arguments", () => {
       "origin/main",
       "--forward",
       "12",
-      "--update-tests",
+      "--update-references",
     ]),
   ).toEqual({
     mode: "--write",
     baseRef: "origin/main",
-    updateTests: true,
+    updateReferences: true,
     forwardHours: 12,
   });
   for (const arguments_ of [
@@ -825,9 +939,15 @@ test("parses re-stamp arguments", () => {
     ["--write", "--base", "origin/main", "--forward", "1.5"],
     ["--write", "--base", "origin/main", "--forward", "-2"],
     ["--write", "--base", "origin/main", "--forward", "2", "--forward", "3"],
-    ["--write", "--base", "origin/main", "--update-tests", "--update-tests"],
+    [
+      "--write",
+      "--base",
+      "origin/main",
+      "--update-references",
+      "--update-references",
+    ],
     ["--write", "--base", "origin/main", "--unknown"],
-    ["--check", "--base", "origin/main", "--update-tests"],
+    ["--check", "--base", "origin/main", "--update-references"],
     ["--check", "--base", "origin/main", "--forward", "2"],
   ]) {
     expect(() => parseRestampArguments(arguments_)).toThrow(

@@ -11,21 +11,21 @@
  *
  * Nothing here decides why a cycle failed. The same error, with no page
  * stored, over many cycles and many hours is the whole evidence, so a short
- * outage never parks a source and an error whose text varies never does
- * either.
+ * outage never parks a source. Whether a source is failing at all is read
+ * apart, by status alone ({@link SourceFailureRuns}).
  *
  * One definition serves the runner, which acts on a park, and the ingestion
  * report, which states it: a parked source ingests nothing for a day at a
  * time, and the operator reading the report must see that rather than infer
  * it from a failed last event.
  */
-import { and, desc, eq, gt, inArray, isNull, min, or, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
-import { caseLawIngestionEvents, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 const HOUR_IN_MS = 60 * 60 * 1000;
 
@@ -37,14 +37,12 @@ export const ADAPTER_PARK_MIN_DURATION_MS = 6 * HOUR_IN_MS;
 export const ADAPTER_PARK_ATTEMPT_INTERVAL_MS = DAY_IN_MS;
 
 export type AdapterFailureRun = {
-  errorMessage: string;
   cycles: number;
   startedAtMs: number;
   lastAtMs: number;
 };
 
 export type AdapterPark = {
-  errorMessage: string;
   cycles: number;
   /** When the run of identical failures that parked the source began. */
   failingSinceMs: number;
@@ -66,7 +64,6 @@ export const adapterParkOf = (
   const untilMs = run.lastAtMs + ADAPTER_PARK_ATTEMPT_INTERVAL_MS;
   return untilMs > nowMs
     ? {
-        errorMessage: run.errorMessage,
         cycles: run.cycles,
         failingSinceMs: run.startedAtMs,
         untilMs,
@@ -75,98 +72,88 @@ export const adapterParkOf = (
 };
 
 /**
- * The unbroken run of identical failed cycles each source's latest event
- * ends, for every source whose latest event failed, stored no page and
- * carries a message; any other source is absent from the map. One statement
- * for the whole set: each source reads its latest event, its latest event
- * outside the run, and the run between them, all on the latest-first index
- * on source and finish time. The boundary is compared in Postgres, at the
- * column's microsecond precision, never as a millisecond JS Date.
+ * The attempts that did not complete which a source's latest attempt ends,
+ * as two runs: every one since its latest completed attempt, failed or timed
+ * out alike, counted by status alone (whether the source is failing), and the
+ * identical failures with no page stored at its end (whether it is parked).
+ * Only a completed attempt ends a run. A paused attempt (our own brake or
+ * lease, not the publisher) is no attempt here: it neither extends nor ends
+ * a run.
+ */
+export type SourceFailureRuns = {
+  /** Failed or timed-out attempts in a row, counted up to 1000. */
+  failedCycles: number;
+  /** The first failed attempt of the run. */
+  failingSinceMs: number;
+  /** The latest attempt. */
+  lastAtMs: number;
+  /**
+   * Null when the latest attempt timed out, stored a page or carries no
+   * message.
+   */
+  park: AdapterFailureRun | null;
+};
+
+/**
+ * The failure runs of every source whose latest attempt failed or timed out;
+ * any other source is absent from the map. Defined once, in
+ * `case_law_source_failure_runs`, which the public coverage read shares;
+ * the boundaries are compared there, at the column's microsecond precision,
+ * never as a millisecond JS Date.
  */
 export const readAdapterFailureRunsIn = async (
   tx: Transaction,
   sourceIds: readonly SafeId<"caseLawSource">[],
-): Promise<Map<SafeId<"caseLawSource">, AdapterFailureRun>> => {
+): Promise<Map<SafeId<"caseLawSource">, SourceFailureRuns>> => {
   if (sourceIds.length === 0) {
     return new Map();
   }
-  const events = caseLawIngestionEvents;
-  const latest = tx
-    .select({
-      status: events.status,
-      pagesProcessed: events.pagesProcessed,
-      errorMessage: events.errorMessage,
-      finishedAt: events.finishedAt,
-    })
-    .from(events)
-    .where(eq(events.sourceId, caseLawSources.id))
-    .orderBy(desc(events.finishedAt), desc(events.id))
-    .limit(1)
-    .as("latest_event");
-  const lastOther = tx
-    .select({ finishedAt: events.finishedAt })
-    .from(events)
-    .where(
-      and(
-        eq(events.sourceId, caseLawSources.id),
-        sql`NOT (${events.status} = 'failed'
-          AND ${events.pagesProcessed} = 0
-          AND ${events.errorMessage} IS NOT DISTINCT FROM ${latest.errorMessage})`,
-      ),
-    )
-    .orderBy(desc(events.finishedAt), desc(events.id))
-    .limit(1)
-    .as("last_other_event");
-  const run = tx
-    .select({
-      cycles: sql<number>`count(*)::int`.as("cycles"),
-      startedAt: min(events.finishedAt).as("started_at"),
-    })
-    .from(events)
-    .where(
-      and(
-        eq(events.sourceId, caseLawSources.id),
-        or(
-          isNull(lastOther.finishedAt),
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column against column inside one statement; no Date is round-tripped
-          gt(events.finishedAt, lastOther.finishedAt),
-        ),
-      ),
-    )
-    .as("failure_run");
-
   const rows = await tx
     .select({
-      sourceId: caseLawSources.id,
-      status: latest.status,
-      pagesProcessed: latest.pagesProcessed,
-      errorMessage: latest.errorMessage,
-      lastAt: latest.finishedAt,
-      cycles: run.cycles,
-      startedAt: run.startedAt,
+      sourceId: sql<SafeId<"caseLawSource">>`run.source_id`,
+      failedCycles: sql<number>`run.failed_cycles`,
+      failingSince: sql<string>`run.failing_since`,
+      parkCycles: sql<number>`run.park_cycles`,
+      parkStartedAt: sql<string | null>`run.park_started_at`,
+      lastAt: sql<string>`run.last_at`,
     })
-    .from(caseLawSources)
-    .innerJoinLateral(latest, sql`true`)
-    .leftJoinLateral(lastOther, sql`true`)
-    .innerJoinLateral(run, sql`true`)
-    .where(inArray(caseLawSources.id, [...sourceIds]));
+    .from(
+      sql`public.case_law_source_failure_runs(${typedPgArray(sourceIds, "uuid")}) AS run`,
+    );
+  return new Map(
+    rows.map((row) => [
+      row.sourceId,
+      sourceFailureRunsOf({
+        failedCycles: row.failedCycles,
+        failingSince: row.failingSince,
+        parkCycles: row.parkCycles,
+        parkStartedAt: row.parkStartedAt,
+        lastAt: row.lastAt,
+      }),
+    ]),
+  );
+};
 
-  const runs = new Map<SafeId<"caseLawSource">, AdapterFailureRun>();
-  for (const row of rows) {
-    if (
-      row.status !== "failed" ||
-      row.pagesProcessed > 0 ||
-      row.errorMessage === null ||
-      row.startedAt === null
-    ) {
-      continue;
-    }
-    runs.set(row.sourceId, {
-      errorMessage: row.errorMessage,
-      cycles: row.cycles,
-      startedAtMs: new Date(row.startedAt).getTime(),
-      lastAtMs: new Date(row.lastAt).getTime(),
-    });
-  }
-  return runs;
+/** One function row, as the readers of either shape receive it. */
+export const sourceFailureRunsOf = (row: {
+  failedCycles: number;
+  failingSince: string;
+  parkCycles: number;
+  parkStartedAt: string | null;
+  lastAt: string;
+}): SourceFailureRuns => {
+  const lastAtMs = new Date(row.lastAt).getTime();
+  return {
+    failedCycles: row.failedCycles,
+    failingSinceMs: new Date(row.failingSince).getTime(),
+    lastAtMs,
+    park:
+      row.parkCycles > 0 && row.parkStartedAt !== null
+        ? {
+            cycles: row.parkCycles,
+            startedAtMs: new Date(row.parkStartedAt).getTime(),
+            lastAtMs,
+          }
+        : null,
+  };
 };

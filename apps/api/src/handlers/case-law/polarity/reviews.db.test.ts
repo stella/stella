@@ -43,18 +43,6 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { persistPolarity } from "@/api/handlers/case-law/polarity/classifier";
 import {
-  AI_CITATION_REVIEW_ORIGINS,
-  CITATION_REVIEW_ORIGIN,
-  CITATION_REVIEW_ORIGINS,
-  citationReviewMayReplace,
-  POLARITY,
-  RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import type {
-  CitationReviewOrigin,
-  CitationReviewStanding,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   persistTightened,
   recheckCitationPolarity,
 } from "@/api/handlers/case-law/polarity/recheck";
@@ -65,6 +53,18 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import {
+  AI_CITATION_REVIEW_ORIGINS,
+  CITATION_REVIEW_ORIGIN,
+  CITATION_REVIEW_ORIGINS,
+  citationReviewMayReplace,
+  POLARITY,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
+import type {
+  CitationReviewOrigin,
+  CitationReviewStanding,
+} from "@/api/lib/case-law/polarity/consts";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { DOCTRINE_LABEL_DOMAIN } from "@/api/scripts/apply-reviewed-citation-labels-doctrine";
 import {
@@ -78,6 +78,7 @@ import {
   reviewMayReplaceSql,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -239,7 +240,10 @@ const tupleHeader = async (id: SafeId<"caseLawCitation">): Promise<unknown> =>
   ).rows;
 
 const labelFor = (
-  row: LabelledRow,
+  row: {
+    citingDecisionId: LabelledRow["citingDecisionId"];
+    citationKey: string | null;
+  },
   polarity: ReviewedCitationLabelEntry["polarity"],
 ): ReviewedCitationLabelEntry => ({
   citingDecisionId: row.citingDecisionId,
@@ -793,7 +797,7 @@ describe("reviewed citation labels", () => {
       expect(citationKey.length).toBeGreaterThan(CITATION_STORAGE_WIDTHS.key);
       await db
         .update(caseLawCitations)
-        .set({ citationKey })
+        .set({ citationKey: citationFixtureKeyOf(citationKey) })
         .where(eq(caseLawCitations.id, labelled.id));
       const entry = {
         ...labelFor({ ...labelled, citationKey }, POLARITY.POSITIVE),
@@ -1517,7 +1521,7 @@ describe("reviewed citation labels", () => {
       );
       expect(currentRevision).not.toBe(oldRevision);
       const revisedCitation = await readCitation(cited);
-      expect(revisedCitation.citationKey).toBe(ids.citationKey);
+      expect<string | null>(revisedCitation.citationKey).toBe(ids.citationKey);
       const annotation = {
         ...labelFor(revisedCitation, POLARITY.NEUTRAL),
         ...provenanceFor(

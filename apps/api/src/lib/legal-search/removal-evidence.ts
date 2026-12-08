@@ -15,7 +15,12 @@ export const removalEvidenceSchema = v.variant("type", [
     ...revision,
     type: v.literal("publisher-absence"),
     sourceDocumentId: v.string(),
-    absence: v.picklist(["http-404", "http-410", "publisher-typed-absence"]),
+    absence: v.picklist([
+      "http-404",
+      "http-410",
+      "publisher-typed-absence",
+      "isir-proceeding-strike-off",
+    ]),
   }),
   v.strictObject({
     ...revision,

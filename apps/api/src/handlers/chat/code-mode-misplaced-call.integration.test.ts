@@ -1,9 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { CODE_MODE_EXECUTE_TOOL_NAME } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -11,6 +14,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -19,6 +23,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A model that calls a direct tool inside a code-mode script is told, in the
 // script's result, which tool it meant and how to call it; it then makes the
@@ -30,7 +36,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -87,7 +93,13 @@ const explainsMisplacedCall = (output: unknown): boolean => {
 
 describe("a script that calls a direct tool", () => {
   test("is told to call it directly, and the turn completes with the direct call", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     const client = await harness.openWebClient(threadId);

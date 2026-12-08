@@ -13,7 +13,12 @@ import {
 const reading = (
   text: string,
   governing: ProvisionReading["governing"] = [],
-): ProvisionReading => ({ text, governing, governingTruncated: false });
+): ProvisionReading => ({
+  text,
+  provisionAnchor: "par_1",
+  governing,
+  governingTruncated: false,
+});
 
 // Spaces a consolidation may typeset between the same two words.
 const whitespace = fc

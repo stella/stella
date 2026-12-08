@@ -1,9 +1,15 @@
+// parser-output-unchanged: Carry transport evidence through failed read results without changing successful responses.
 // parser-output-unchanged: Classify responses at the transport without changing accepted bytes.
 import { panic, Result } from "better-result";
 
 import type { FetchBoundaryError } from "@stll/errors";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
+import {
+  publisherFailureEvidenceOf,
+  publisherThrownEvidence,
+  rememberPublisherFailure,
+} from "./publisher-failure-evidence";
 import { rethrowCycleStop } from "./publisher-retry";
 import {
   ownedPublisherStatusOf,
@@ -45,7 +51,12 @@ export const readStep = async <T>(
   ) {
     return Result.err(error.cause);
   }
-  return Result.err(readUnavailable({ kind: "thrown", error }));
+  const cause = { kind: "thrown" as const, error };
+  return Result.err(
+    readUnavailable(
+      rememberPublisherFailure(cause, publisherThrownEvidence(error)),
+    ),
+  );
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -119,7 +130,17 @@ export const unavailablePublisherStatus = (
     (error.cause instanceof Error
       ? ownedPublisherStatusOf(error.cause)
       : undefined);
-  return status === undefined ? undefined : { kind: "status", status };
+  if (status === undefined) {
+    return undefined;
+  }
+  const cause: Extract<ReadUnavailableCause, { kind: "status" }> = {
+    kind: "status",
+    status,
+  };
+  return rememberPublisherFailure(cause, {
+    ...publisherFailureEvidenceOf(error),
+    status,
+  });
 };
 
 /** Keep a failed transport read's status at the boundary that observed it. */
@@ -225,8 +246,21 @@ export const unreadPublisherError = ({
           : { retryAfter: outcome.cause.retryAfter }),
         cause: outcome,
       });
-    case "unavailable":
-      return unavailableReadError({ ...context, cause: outcome.cause });
+    case "unavailable": {
+      const { cause } = outcome;
+      return rememberPublisherFailure(
+        unavailableReadError({ ...context, cause }),
+        {
+          ...publisherFailureEvidenceOf(
+            cause,
+            cause.kind === "thrown"
+              ? () => publisherThrownEvidence(cause.error)
+              : undefined,
+          ),
+          ...("status" in cause ? { status: cause.status } : {}),
+        },
+      );
+    }
     default:
       outcome satisfies never;
       return panic(`Unhandled unread outcome: ${String(outcome)}`);

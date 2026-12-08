@@ -1,7 +1,7 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { entityResidueMatchesIn } from "@stll/case-law-parsers/entity-residue";
 import type { MarkupResidueRuleId } from "@stll/case-law-parsers/markup-residue";
-import { rtfControlResidueMatchesIn } from "@stll/case-law-parsers/rtf-reader";
+import { rtfResidueEvidenceIn } from "@stll/case-law-parsers/rtf-reader";
 
 /** CourtListener's publisher grammar, used only by its explicit validation policy. */
 
@@ -135,7 +135,7 @@ type MarkupResidueMatch = MarkupResidue & { index: number; matched: string };
 export function* markupResidueMatchesIn(
   text: string,
 ): Generator<MarkupResidueMatch> {
-  for (const { index, matched } of rtfControlResidueMatchesIn(text)) {
+  for (const { index, matched } of rtfResidueEvidenceIn(text)) {
     yield {
       index,
       matched,

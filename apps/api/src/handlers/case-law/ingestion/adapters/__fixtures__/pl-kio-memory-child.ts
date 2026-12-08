@@ -15,7 +15,7 @@ import {
   PL_KIO_HTML_BUDGET,
   PL_KIO_RESPONSE_BYTE_CAP,
   readPlKioHtml,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-kio-response-budget";
+} from "@stll/case-law-adapters/pl-kio-response-budget";
 
 const targetBytes = Number(process.argv.at(2));
 if (!Number.isSafeInteger(targetBytes) || targetBytes <= 0) {

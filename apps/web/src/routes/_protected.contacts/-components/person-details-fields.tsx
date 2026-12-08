@@ -219,6 +219,9 @@ export const PersonDetailsFields = ({
                   <ComboboxChip
                     aria-label={nameByCode.get(code) ?? code}
                     key={code}
+                    removeLabel={t("common.removeNamed", {
+                      name: nameByCode.get(code) ?? code,
+                    })}
                   >
                     {nameByCode.get(code) ?? code}
                   </ComboboxChip>

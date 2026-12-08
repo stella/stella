@@ -52,7 +52,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   deliverFile,
-  fileDeliveryTextInput,
+  fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
 import { extractLangFromRequest } from "@/api/lib/locale";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -106,7 +106,7 @@ const config = {
   description:
     "Export one assistant chat message as a DOCX document with the selected " +
     "citation style. Returns file metadata and a short-lived download URL. " +
-    "Use include_text for bounded extracted text.",
+    "Use includeText for bounded extracted text.",
   permissions: { chat: ["create"] },
   access: "write",
   mcp: {
@@ -117,7 +117,7 @@ const config = {
   params: v.object({ threadId: resourceIdSchema("chatThread") }),
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
   body: v.object({
-    ...fileDeliveryTextInput,
+    ...fileDeliveryRestTextInput,
     messageId: resourceIdSchema("chatMessage"),
     format: v.literal("docx"),
     citationStyle: v.picklist(["footnotes", "inline", "none"]),
@@ -127,7 +127,7 @@ const config = {
 const createMessageExport = createSafeRootHandler(
   config,
   async function* ({
-    body: { messageId, citationStyle, include_text, text_cursor },
+    body: { messageId, citationStyle, includeText, textCursor },
     getWorkspaceAccess,
     params: { threadId },
     query: { workspaceId },
@@ -311,27 +311,29 @@ const createMessageExport = createSafeRootHandler(
     );
 
     return Result.ok(
-      await deliverFile({
-        bytes,
-        contentType: DOCX_MIME_TYPE,
-        downloadUrl,
-        owner: {
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-          source: {
-            type: "stored",
-            workspaceId: thread.workspaceId ?? null,
-            key,
-            keyspace: "exports",
+      yield* Result.await(
+        deliverFile({
+          bytes,
+          contentType: DOCX_MIME_TYPE,
+          downloadUrl,
+          owner: {
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+            source: {
+              type: "stored",
+              workspaceId: thread.workspaceId ?? null,
+              key,
+              keyspace: "exports",
+            },
           },
-        },
-        expiresAt: Temporal.Now.instant()
-          .add({ seconds: CHAT_EXPORT_URL_TTL_SECONDS })
-          .toString(),
-        fileName,
-        includeText: include_text,
-        textCursor: text_cursor,
-      }),
+          expiresAt: Temporal.Now.instant()
+            .add({ seconds: CHAT_EXPORT_URL_TTL_SECONDS })
+            .toString(),
+          fileName,
+          includeText,
+          textCursor,
+        }),
+      ),
     );
   },
 );

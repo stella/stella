@@ -252,6 +252,59 @@ test("auth plugin contracts cannot hide a missing conditional write or unknown r
   }
 });
 
+test("a session read before a declared write is no unresolved operation, and only from the canonical client", () => {
+  const sessionThenDelete =
+    '{ await authClient.getSession({ query: { disableCookieCache: true } }); return action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId }); }';
+  for (const sources of [
+    authPluginSources({ operation: sessionThenDelete }),
+    authPluginSources({
+      imported: "",
+      operation: sessionThenDelete.replace(
+        "{ ",
+        '{ const { authClient } = await import("@/lib/auth-client"); ',
+      ),
+    }),
+  ]) {
+    const census = inspectMutationQuerySources(sources);
+    expect(census.mutations.flatMap(({ unresolved }) => unresolved)).toEqual(
+      [],
+    );
+    expect(violations(sources)).toEqual([]);
+  }
+  const writes =
+    'return action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId });';
+  for (const [read, operation] of [
+    [
+      "other.getSession()",
+      `{ const { authClient: other } = await import("@/lib/untrusted-client"); await other.getSession(); ${writes} }`,
+    ],
+    [
+      "authClient.getSession()",
+      `{ { const { authClient } = await import("@/lib/untrusted-client"); await authClient.getSession(); } ${writes} }`,
+    ],
+    [
+      "authClient.getSession()",
+      `{ { const { authClient = fallback } = await import("@/lib/auth-client"); await authClient.getSession(); } ${writes} }`,
+    ],
+    [
+      "authClient.getSession()",
+      `{ const read = async ({ authClient }: Clients) => authClient.getSession(); await read(clients); ${writes} }`,
+    ],
+    [
+      "authClient.updateSession({})",
+      `{ await authClient.updateSession({}); ${writes} }`,
+    ],
+  ] as const) {
+    const sources = authPluginSources({ operation });
+    expect(
+      inspectMutationQuerySources(sources)
+        .mutations.flatMap(({ unresolved }) => unresolved)
+        .map(({ reason, expression }) => `${reason} ${expression}`),
+    ).toEqual([`unresolved-auth-plugin-endpoint ${read}`]);
+    assertInvalidCannotBeBaselined(violations(sources));
+  }
+});
+
 test("auth plugin route normalization covers declared camel-case RPC methods as a class", () => {
   for (const [member, route] of [
     ["updateMemberRole", "/organization/update-member-role"],

@@ -99,6 +99,7 @@ export const AnswerEditPlayground = () => {
       model: "fixture",
       keySource: "instance",
     },
+    ranOn: { target: "cloud" },
   } as const satisfies AnswerEditProposal;
   return (
     <AuthenticatedUserProvider user={FIXTURE_USER}>

@@ -94,6 +94,37 @@ fn activated(application: &NSApplication, editor: &NSWindow) -> bool {
   }
 }
 
+/// Leaves `previous` as the active app the way production does when the
+/// editor closes: an active stella yields to it through `return_activation`.
+/// `NSApplication.deactivate()` is not that path, and once the system has
+/// granted stella activation it can leave stella active. An inactive stella
+/// (the system declined its request) must not take activation from anyone,
+/// so the hand-back reports exactly that.
+#[cfg(target_os = "macos")]
+fn hand_activation_to(
+  application: &NSApplication,
+  previous: &objc2_app_kit::NSRunningApplication,
+) {
+  use activation::{ActivationReturn, return_activation};
+
+  if application.isActive() {
+    assert_eq!(
+      return_activation(previous.processIdentifier()),
+      ActivationReturn::Requested
+    );
+    assert!(
+      pump_until(application, || previous.isActive()
+        && !application.isActive()),
+      "the hand-back must make the previous app active and stella inactive"
+    );
+  } else {
+    assert_eq!(
+      return_activation(previous.processIdentifier()),
+      ActivationReturn::NotActive
+    );
+  }
+}
+
 /// A mouse-down in the middle of `window`'s 100-point content area, or a
 /// key-down for "a", as AppKit would dispatch it to `window`.
 #[cfg(target_os = "macos")]
@@ -172,11 +203,25 @@ fn main() {
     assert!(application.setActivationPolicy(NSApplicationActivationPolicy::Regular));
     let own_process_id = NSRunningApplication::currentApplication().processIdentifier();
     // The app the user was in before stella's editor opened. Production
-    // records it the same way, before activating; the harness can observe a
-    // hand-back only when another app is frontmost as it starts.
+    // records it the same way, before activating. With no other app
+    // frontmost, Finder, which runs in every logged-in GUI session, takes its
+    // place, so every hand-back below is exercised; without either there is
+    // no app to hand activation to, and the test cannot run.
     let previous_app = NSWorkspace::sharedWorkspace()
       .frontmostApplication()
-      .filter(|app| app.processIdentifier() != own_process_id);
+      .filter(|app| app.processIdentifier() != own_process_id && !app.isTerminated())
+      .or_else(|| {
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(
+          &objc2_foundation::NSString::from_str("com.apple.finder"),
+        )
+        .firstObject()
+        .filter(|finder| !finder.isTerminated())
+      })
+      .expect("another app must be running to take activation from stella");
+    eprintln!(
+      "activation is handed back to {:?}",
+      previous_app.bundleIdentifier()
+    );
     // This harness pumps events itself instead of calling run(), which
     // normally completes AppKit's launch before starting its event loop.
     application.finishLaunching();
@@ -366,11 +411,7 @@ fn main() {
     let mut activation_observed = true;
     for _ in 0..3 {
       // Production opens the editor while another app is active.
-      application.deactivate();
-      assert!(
-        pump_until(&application, || !application.isActive()),
-        "the editor must open with the app inactive"
-      );
+      hand_activation_to(&application, &previous_app);
 
       if !activated(&application, &editor) {
         activation_observed = false;
@@ -385,31 +426,20 @@ fn main() {
       // against, unlike the clipboard panel's conversion.
       assert_eq!(editor.class(), editor_class);
 
-      match &previous_app {
-        Some(previous) => {
-          assert_eq!(
-            return_activation(previous.processIdentifier()),
-            ActivationReturn::Requested
-          );
-          editor.orderOut(None);
-          assert!(
-            pump_until(&application, || previous.isActive()
-              && !application.isActive()),
-            "closing the editor must reactivate the app frontmost before it opened"
-          );
-        }
-        None => {
-          eprintln!(
-            "no other app was frontmost; the activation hand-back is not observed"
-          );
-          editor.orderOut(None);
-        }
-      }
+      assert_eq!(
+        return_activation(previous_app.processIdentifier()),
+        ActivationReturn::Requested
+      );
+      editor.orderOut(None);
+      assert!(
+        pump_until(&application, || previous_app.isActive()
+          && !application.isActive()),
+        "closing the editor must reactivate the app frontmost before it opened"
+      );
     }
 
     // The hand-back never takes activation from wherever the user went.
-    application.deactivate();
-    assert!(pump_until(&application, || !application.isActive()));
+    hand_activation_to(&application, &previous_app);
     assert_eq!(
       return_activation(own_process_id),
       ActivationReturn::NotActive
@@ -477,8 +507,8 @@ fn main() {
         editor.setContentView(Some(&editor_plain_view));
       }
       editor.makeKeyAndOrderFront(None);
-      application.deactivate();
-      assert!(pump_until(&application, || !application.isActive()));
+      // Another app takes activation while the editor stays open.
+      hand_activation_to(&application, &previous_app);
       activation::LAST_INPUT_ACTIVATION.set(None);
       application.sendEvent(&input_event(&editor, kind));
       assert_eq!(
@@ -520,8 +550,7 @@ fn main() {
       panel.setAlphaValue(1.0);
       panel.setIgnoresMouseEvents(false);
       panel.orderFront(None);
-      application.deactivate();
-      assert!(pump_until(&application, || !application.isActive()));
+      hand_activation_to(&application, &previous_app);
       activation::LAST_INPUT_ACTIVATION.set(None);
       application.sendEvent(&input_event(&panel, kind));
       assert_eq!(

@@ -1,5 +1,11 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import {
   GLOBAL_MORPHOLOGY_KEY,
   MORPHOLOGY_LANGUAGES,
@@ -24,6 +30,12 @@ import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-stora
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observation-sql";
 
+import {
+  TITLE_PROJECTION_FIXTURES,
+  TITLE_PROJECTION_MANIFESTS,
+} from "./corpus-index-projection-title.fixtures";
+import goldenTitles from "./corpus-index-projection-title.golden.json";
+
 const CASE_LAW_INPUT = {
   family: "case_law",
   documentId: "0198e331-e578-7000-8000-000000000001",
@@ -44,9 +56,13 @@ const CASE_LAW_INPUT = {
   vacatedFrom: null,
   caseNumber: "4 As 3/2008",
   identifiers: [
-    { type: "source", value: "NSS-4-AS-3-2008" },
-    { type: "docket", value: "4 As 3/2008" },
+    { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "4 As 3/2008" },
+    {
+      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+      value: "NSS-4-AS-3-2008",
+    },
   ],
+  identifiersOmitted: 0,
   court: "Nejvyšší správní soud",
   courtId: null,
   decisionDate: "2008-02-27",
@@ -58,8 +74,10 @@ const USA_INPUT = {
   ...CASE_LAW_INPUT,
   jurisdiction: "USA",
   language: "en",
-  caseNumber: "No. 19-1392",
-  identifiers: [{ type: "docket", value: "No. 19-1392" }],
+  caseNumber: "No. 29-84731",
+  identifiers: [
+    { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "No. 29-84731" },
+  ],
   court: "Supreme Court of the United States",
   courtId: "scotus",
 } as const satisfies CaseLawProjectionInput;
@@ -82,26 +100,163 @@ const LEGISLATION_INPUT = {
   ...EFFECTIVE_CONSOLIDATION,
 } as const satisfies LegislationV2ProjectionInput;
 
-test("case-law title and fingerprint canonicalize identifier order", () => {
-  expect(caseLawProjectionTitle(CASE_LAW_INPUT)).toBe(
-    "4 As 3/2008 · NSS-4-AS-3-2008 — Nejvyšší správní soud",
+test("case-law title and fingerprint use the primary-first projection", () => {
+  const { documentId, sourceId } = {
+    documentId: createSafeId<"caseLawDecision">(),
+    sourceId: createSafeId<"caseLawSource">(),
+  };
+  const canonical = {
+    ...USA_INPUT,
+    documentId,
+    sourceId,
+    identifiers: [
+      ...USA_INPUT.identifiers,
+      {
+        type: DECISION_IDENTIFIER_TYPES.ECLI,
+        value: "ECLI:US:SCOTUS:2029:94731",
+      },
+      {
+        type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+        value: "SCOTUS-2029-94731",
+      },
+      {
+        type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        value: "947 U.S. 831",
+      },
+    ],
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    redactedAt: null,
+    sourceDescriptor: null,
+  } as const;
+  const input = caseLawProjectionInputFromCanonical(canonical);
+  expect(caseLawProjectionTitle(input)).toBe(
+    "No. 29-84731 · 947 U.S. 831 · ECLI:US:SCOTUS:2029:94731 · SCOTUS-2029-94731 — Supreme Court of the United States",
   );
   const first = deriveCorpusIndexProjectionDescriptor(
     CORPUS_INDEX_MANIFESTS.case_law_v5,
-    CASE_LAW_INPUT,
+    { ...input, redistributionEligible: true },
   );
   const second = deriveCorpusIndexProjectionDescriptor(
     CORPUS_INDEX_MANIFESTS.case_law_v5,
-    { ...CASE_LAW_INPUT, identifiers: CASE_LAW_INPUT.identifiers.toReversed() },
+    {
+      ...caseLawProjectionInputFromCanonical({
+        ...canonical,
+        identifiers: canonical.identifiers.toReversed(),
+      }),
+      redistributionEligible: true,
+    },
   );
   expect(first).toEqual(second);
   expect(first).toMatchObject({
     action: "upsert",
-    indexId: "case_law_v5_cs_sk",
+    indexId: "case_law_v5_usa",
   });
   expect(first.action === "upsert" ? first.fingerprint : "").toMatch(
     /^[0-9a-f]{64}$/u,
   );
+});
+
+test("the main title golden covers every fixture", () => {
+  expect(goldenTitles.cases.map(({ name }) => name)).toEqual(
+    TITLE_PROJECTION_FIXTURES.map(({ name }) => name),
+  );
+});
+
+for (const { name, canonical } of TITLE_PROJECTION_FIXTURES) {
+  test(`${name} retains main's title and projection fingerprints`, () => {
+    const expected = goldenTitles.cases.find((entry) => entry.name === name);
+    if (expected === undefined) {
+      panic(`Missing main title golden for ${name}`);
+    }
+    const input = {
+      ...caseLawProjectionInputFromCanonical(canonical),
+      redistributionEligible: true,
+    };
+    expect(caseLawProjectionTitle(input)).toBe(expected.title);
+    for (const generation of TITLE_PROJECTION_MANIFESTS) {
+      expect(
+        deriveCorpusIndexProjectionDescriptor(
+          CORPUS_INDEX_MANIFESTS[generation],
+          input,
+        ),
+      ).toMatchObject({
+        action: "upsert",
+        fingerprint: expected.fingerprints[generation],
+      });
+    }
+  });
+}
+
+test("a decision past the shown cap projects its first identifiers and counts the rest", () => {
+  // Value order differs from canonical order, so the slice must sort first.
+  const caseNumbers = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: `12-${String(1000 - index)}`,
+    }));
+  const primary = {
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: "12-1000",
+  };
+  const canonical = (count: number) =>
+    caseLawProjectionInputFromCanonical({
+      ...CASE_LAW_INPUT,
+      documentId: createSafeId<"caseLawDecision">(),
+      sourceId: createSafeId<"caseLawSource">(),
+      redactedAt: null,
+      sourceDescriptor: null,
+      caseNumber: primary.value,
+      caseNumberType: primary.type,
+      identifiers: caseNumbers(count),
+    });
+  const stored = canonical(356);
+
+  expect(stored.identifiers).toEqual([
+    primary,
+    ...caseNumbers(356)
+      .slice(1)
+      .toSorted((left, right) => (left.value < right.value ? -1 : 1))
+      .slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1),
+  ]);
+  expect(stored.identifiersOmitted).toBe(
+    356 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  );
+  expect(
+    canonical(DECISION_IDENTIFIER_SHOWN_MAX_COUNT).identifiersOmitted,
+  ).toBe(0);
+
+  const fingerprintOf = (input: CaseLawProjectionInput) => {
+    const descriptor = deriveCorpusIndexProjectionDescriptor(
+      CORPUS_INDEX_MANIFESTS.case_law_v5,
+      { ...input, documentId: CASE_LAW_INPUT.documentId },
+    );
+    return descriptor.action === "upsert" ? descriptor.fingerprint : null;
+  };
+  // The shown identifiers are the same; only the hidden count differs.
+  expect(
+    fingerprintOf({
+      ...stored,
+      identifiersOmitted: 325,
+      identifiersOmittedByType: {
+        [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 325,
+      },
+    }),
+  ).not.toBe(fingerprintOf(stored));
+  expect(
+    fingerprintOf({
+      ...stored,
+      identifiersOmittedByType: {
+        [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 323,
+        [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 1,
+      },
+    }),
+  ).not.toBe(fingerprintOf(stored));
+  expect(
+    fingerprintOf({
+      ...canonical(DECISION_IDENTIFIER_STORED_MAX_COUNT),
+      identifiers: stored.identifiers,
+    }),
+  ).not.toBe(fingerprintOf(stored));
 });
 
 test("every projected metadata change invalidates the input fingerprint", () => {
@@ -157,6 +312,7 @@ test("persisted observation kinds erase only listings, including legacy listing 
       ...CASE_LAW_INPUT,
       documentId: createSafeId<"caseLawDecision">(),
       sourceId: createSafeId<"caseLawSource">(),
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       redactedAt: null,
       sourceDescriptor: null,
       metadata: { [PARTIAL_OBSERVATION_KEY]: marker },

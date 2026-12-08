@@ -130,13 +130,11 @@ let scanInput: Mock<typeof inputScanModule.scanTemplateUpload>;
 let fill: Mock<typeof fillModule.fillTemplateDocx>;
 let loadSource: Mock<typeof fillModule.loadStoredTemplateSource>;
 let recordFill: Mock<typeof recordModule.recordTemplateFill>;
-let recordUse: Mock<typeof recordModule.recordTemplateUse>;
 let recordLibraryUses: Mock<typeof libraryUsageModule.recordLibraryUses>;
 let analytics: ReturnType<typeof installRecordingAnalytics>;
 let pending: Promise<void>[] = [];
 
 beforeEach(() => {
-  recordUse = spyOn(recordModule, "recordTemplateUse");
   recordLibraryUses = spyOn(libraryUsageModule, "recordLibraryUses");
   recordFill = spyOn(recordModule, "recordTemplateFill");
   loadSource = spyOn(fillModule, "loadStoredTemplateSource");
@@ -162,7 +160,6 @@ beforeEach(() => {
     }),
   );
   recordFill.mockImplementation(async () => {});
-  recordUse.mockImplementation(async () => {});
   recordLibraryUses.mockImplementation(async () => {});
 });
 
@@ -309,7 +306,6 @@ test("a stored PDF download whose conversion fails records no fill and no use", 
   );
   expect(Result.isError(outcome)).toBe(true);
   expect(recordFill).not.toHaveBeenCalled();
-  expect(recordUse).not.toHaveBeenCalled();
   expect(recordLibraryUses).not.toHaveBeenCalled();
 });
 

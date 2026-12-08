@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked SOAP boundary uses the existing event and tip parsers.
 // parser-output-unchanged: [cz-isir] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -26,9 +27,10 @@
  * decision's document. Filings, claims, reports, delivery receipts and the
  * court's notes are never read. By default only the high courts' appellate
  * decisions, including those in incidental disputes; the source's
- * `decisionScope` config (`appellate-and-insolvency-court`) adds the
- * insolvency courts' own decisions. A document of an appellate event that
- * is not a high court's decision is skipped.
+ * `decisionScope` config can add the insolvency courts' own decisions. The
+ * `appellate-and-substantive-insolvency` scope adds selected INS orders and
+ * oddíl C decisions in incidental disputes. A document of an appellate event
+ * that is not a high court's decision is skipped.
  *
  * Text. A decision is stored as the register publishes it: the text read
  * from its PDF, without the register's signature stamp and running headers,
@@ -46,14 +48,15 @@
  * - a document the register states gone (410) is never stored, and the
  *   action is skipped; a 404, which the register also answers for its own
  *   errors, is asked for again;
- * - a decision of a proceeding the same page strikes off is skipped;
+ * - every feed page is checked for strike-off actions (event 636 or
+ *   `datumVyskrtnuti`), and decisions of those proceedings on that page are
+ *   skipped in every scope;
+ * - the ingestion owner records exact proceeding keys and sends their stored
+ *   decisions through publisher removal. The recorded keys also exclude
+ *   decisions when a later walk reads an older page of the register;
  * - a stored decision whose document the register stops serving is removed
  *   by the publisher-removal sweep, whose probe for this source asks the
- *   document's address (`cz-isir-removal.ts`);
- * - the strike-off actions (event 636, `datumVyskrtnuti`) published after a
- *   decision was stored name its proceeding; the reconciliation job that
- *   follows them removes every stored decision of that proceeding
- *   (`czIsirStruckOffProceedings`, `CZ_ISIR_METADATA_KEY`).
+ *   document's address (`cz-isir-removal.ts`).
  *
  * Identity. The register's document id is the document id. The docket,
  * court and date are the decision's own, read from its text (`parsers/
@@ -68,15 +71,23 @@
  * the end of the feed the cursor stays where it is, so a later cycle reads
  * only the actions published since.
  */
+// parser-output-unchanged: Strike-off fencing suppresses withdrawn inputs while preserving the parse of still-published decisions.
+// parser-output-unchanged: The opt-in scope admits new events without changing decisions stored under the existing scopes.
+// parser-output-unchanged: The shared stored-action schema and part names preserve the existing ISIR envelope and parser output.
 import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
-  readPublisherBytes,
-  readPublisherText,
+  readCheckedDocumentBytes,
+  readPageResponseText,
+  readPublisher,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -100,7 +111,9 @@ import {
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
+  CheckPublisherProceedings,
   IngestionResult,
+  PublisherProceedingKey,
   ReconciliationBuildOutcome,
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
@@ -136,25 +149,30 @@ import {
   type CzIsirDecisionMetadata,
 } from "@stll/legal-ast/cz-isir-decision";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { Temporal } from "@stll/time";
 
 import {
   CZ_ISIR_ACTION_SKIP,
   CZ_ISIR_DECISION_SCOPE,
-  CZ_ISIR_DOCUMENT_REFERENCE,
   CZ_ISIR_FEED_PAGE_SIZE,
   CZ_ISIR_FEED_START_ID,
   CZ_ISIR_FEED_URL,
   CZ_ISIR_LAST_ID_REQUEST,
   type CzIsirAction,
   czIsirActionsRequest,
+  czIsirActiveStrikeOffs,
   czIsirDecisionAction,
   czIsirDocumentUrl,
   czIsirStruckOffOnPage,
   readCzIsirActionPage,
   readCzIsirLastId,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
-import { CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-insolvency-court-events";
+import {
+  CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
+  CZ_ISIR_SUBSTANTIVE_ICM_EVENTS,
+  CZ_ISIR_SUBSTANTIVE_INS_EVENTS,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir-insolvency-court-events";
 import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
@@ -162,6 +180,13 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+
+import {
+  DOCUMENT_ID,
+  isStoredAction,
+  paragraphsSchema,
+  RAW_PART,
+} from "./cz-isir-raw-action";
 
 const KEY = ADAPTER_KEYS.CZ_ISIR;
 const ORIGIN = "https://isir.justice.cz:8443";
@@ -183,14 +208,6 @@ const PAGE_TIMEOUT_MS = 30 * 60_000;
 const MAX_SYNC_PAGES = 4;
 const MAX_CYCLE_MS = 60 * 60_000;
 
-/** The stored payload's parts. */
-const RAW_PART = {
-  /** The action, reduced to the fields `CzIsirAction` keeps. */
-  ACTION: "action",
-  /** The document's paragraphs, as read from its PDF. */
-  TEXT: "text",
-} as const;
-
 // ── Config and cursor ────────────────────────────────────
 
 const configSchema = v.object({
@@ -198,6 +215,7 @@ const configSchema = v.object({
     v.picklist([
       CZ_ISIR_DECISION_SCOPE.APPELLATE,
       CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT,
+      CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY,
     ]),
     CZ_ISIR_DECISION_SCOPE.APPELLATE,
   ),
@@ -262,19 +280,23 @@ const parseCursor = (
 
 // ── Reads ────────────────────────────────────────────────
 
-const DOCUMENT_ID = /^\d{1,12}$/u;
-
 const czIsirDocumentIdOrPanic = (documentId: string): string =>
   DOCUMENT_ID.test(documentId)
     ? documentId
     : panic(`Not an ISIR document id: ${documentId}`);
 
-const feedRead = async (
+type FeedInspection<TValue> = {
+  parse: (xml: string) => Result<TValue, { message: string }>;
+  isEmpty: (value: TValue) => boolean;
+};
+
+const feedRead = async <TValue>(
   body: string,
   cursor: string | null,
   signal: AbortSignal | undefined,
-): Promise<Result<string, AdapterFetchError>> => {
-  const read = await readPublisherText(
+  { parse, isEmpty }: FeedInspection<TValue>,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  const response = await readPublisher(
     `${ORIGIN}/isir_public_ws/IsirWsPublicService`,
     {
       adapterKey: KEY,
@@ -290,16 +312,34 @@ const feedRead = async (
       ...(signal === undefined ? {} : { signal }),
     },
   );
-  return read.type === "present"
-    ? Result.ok(read.value)
-    : Result.err(
-        unreadPublisherError({
-          outcome: read,
-          message: "The insolvency register feed could not be read",
-          adapterKey: KEY,
-          cursor,
-        }),
-      );
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
+  if (read.type !== "present") {
+    return Result.err(
+      unreadPublisherError({
+        outcome: read,
+        message: "The insolvency register feed could not be read",
+        adapterKey: KEY,
+        cursor,
+      }),
+    );
+  }
+  const context = { adapterKey: KEY, cursor, refusalScope: "source" } as const;
+  const checked = readPublisherTextPage<TValue>({
+    ...context,
+    ...read.value,
+    inspect: (xml) =>
+      parse(xml).mapError((error) => ({
+        type: /<(?:[\w.-]+:)?Envelope(?:\s|>)/u.test(xml)
+          ? "expected-content-invalid"
+          : "expected-content-missing",
+        message: error.message,
+      })),
+    isEmpty,
+  });
+  return await settleCheckedPublisherPage(checked, context);
 };
 
 /**
@@ -322,22 +362,32 @@ const readActions = async (
   afterId: number,
   cursor: string | null,
   signal: AbortSignal | undefined,
-) =>
-  (await feedRead(czIsirActionsRequest(afterId), cursor, signal))
-    .andThen((xml) =>
-      readCzIsirActionPage(xml).mapError(
-        (cause) =>
-          new AdapterFetchError({
-            message: cause.message,
-            adapterKey: KEY,
-            cursor,
-            cause,
-          }),
-      ),
-    )
-    .tap((page) => {
-      observeTip(page.lastId);
-    });
+  checkPublisherProceedings: CheckPublisherProceedings | undefined,
+) => {
+  const read = await feedRead(czIsirActionsRequest(afterId), cursor, signal, {
+    parse: readCzIsirActionPage,
+    isEmpty: (page) => page.actions.length === 0,
+  });
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
+  const { actions, lastId } = read.value;
+  const blocked: readonly PublisherProceedingKey[] =
+    checkPublisherProceedings === undefined || actions.length === 0
+      ? []
+      : await checkPublisherProceedings(
+          {
+            strikeOffs: czIsirActiveStrikeOffs(actions),
+            proceedings: actions.map(({ courtCode, fileMark }) => ({
+              courtCode,
+              fileMark,
+            })),
+          },
+          signal,
+        );
+  observeTip(lastId);
+  return Result.ok({ actions, lastId, blocked });
+};
 
 /** Why a decision action produced no decision. */
 export const CZ_ISIR_UNBUILT = {
@@ -545,41 +595,8 @@ export const readCzIsirDocumentParagraphs = async (
 /** The action as the stored payload keeps it. */
 const actionRow = (action: CzIsirAction): string => JSON.stringify(action);
 
-const nullableText = v.nullable(v.string());
-
-/** The action as {@link actionRow} stores it, every field checked. */
-const storedActionSchema = v.object({
-  id: v.pipe(v.number(), v.integer()),
-  createdAt: nullableText,
-  publishedAt: nullableText,
-  documentId: v.nullable(v.pipe(v.string(), v.regex(DOCUMENT_ID))),
-  documentReference: v.picklist(Object.values(CZ_ISIR_DOCUMENT_REFERENCE)),
-  fileMark: v.string(),
-  courtCode: nullableText,
-  eventType: v.pipe(v.number(), v.integer()),
-  eventDescription: nullableText,
-  section: nullableText,
-  sectionNumber: v.nullable(v.pipe(v.number(), v.integer())),
-  note: v.object({
-    sideDocument: v.boolean(),
-    sideEvent: v.boolean(),
-    fileState: nullableText,
-    finalOn: nullableText,
-    cancelledAt: nullableText,
-    correctedPublicationOn: nullableText,
-    struckOffOn: nullableText,
-  }),
-});
-
-const isStoredAction = (value: unknown): value is CzIsirAction =>
-  v.is(storedActionSchema, value);
-
 const parsedJson = (text: string): unknown =>
   Result.try((): unknown => JSON.parse(text)).unwrapOr(null);
-
-const paragraphsSchema = v.array(
-  v.strictObject({ text: v.string(), bold: v.boolean() }),
-);
 
 /**
  * One decision from its action and its paragraphs: what a crawl
@@ -608,7 +625,9 @@ export const buildCzIsirDecision = ({
   const { identity, documentAst, fulltext, sections } = parsed.value;
   if (
     identity.instance !== CZ_ISIR_INSTANCE.APPELLATE &&
-    !CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(action.eventType)
+    !CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(action.eventType) &&
+    !CZ_ISIR_SUBSTANTIVE_INS_EVENTS.has(action.eventType) &&
+    !CZ_ISIR_SUBSTANTIVE_ICM_EVENTS.has(action.eventType)
   ) {
     return { type: "unbuilt", reason: CZ_ISIR_UNBUILT.NOT_APPELLATE };
   }
@@ -742,17 +761,29 @@ export const readCzIsirDecision = async ({
 }: ReadDecisionOptions): Promise<
   Result<CzIsirDecisionRead, AdapterFetchError>
 > => {
-  const read = await readPublisherBytes(
-    `${ORIGIN}/isir_public_ws/doc/Document?idDokument=${czIsirDocumentIdOrPanic(documentId)}`,
+  const read = await readCheckedDocumentBytes(
+    await readPublisher(
+      `${ORIGIN}/isir_public_ws/doc/Document?idDokument=${czIsirDocumentIdOrPanic(documentId)}`,
+      {
+        adapterKey: KEY,
+        fetchStage: "document",
+        expectedContentType: "pdf",
+        headers: DOCUMENT_HEADERS,
+        redirect: "error",
+        refusalScope: "document",
+        timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+        ...(signal === undefined ? {} : { signal }),
+      },
+    ),
     {
       adapterKey: KEY,
-      fetchStage: "document",
-      expectedContentType: "pdf",
-      headers: DOCUMENT_HEADERS,
-      redirect: "error",
+      signal,
       refusalScope: "document",
-      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-      ...(signal === undefined ? {} : { signal }),
+      cursor,
+      inspect: (body) =>
+        decodeUtf8(body.subarray(0, 1024)).includes("%PDF-")
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" }),
     },
   );
   switch (read.type) {
@@ -805,12 +836,14 @@ type CrawlOptions = {
   cursorText: string | null;
   config: Record<string, unknown>;
   signal: AbortSignal | undefined;
+  checkPublisherProceedings: CheckPublisherProceedings | undefined;
 };
 
 const crawlPage = async ({
   cursorText,
   config: rawConfig,
   signal,
+  checkPublisherProceedings,
 }: CrawlOptions): Promise<Result<SyncPage, AdapterFetchError>> => {
   const config = parseConfig(rawConfig, cursorText);
   if (Result.isError(config)) {
@@ -820,20 +853,27 @@ const crawlPage = async ({
   if (Result.isError(cursor)) {
     return Result.err(cursor.error);
   }
-  const page = await readActions(cursor.value.after, cursorText, signal);
+  const page = await readActions(
+    cursor.value.after,
+    cursorText,
+    signal,
+    checkPublisherProceedings,
+  );
   if (Result.isError(page)) {
     return Result.err(page.error);
   }
-  const isStruckOff = czIsirStruckOffOnPage(page.value.actions);
+  const isStruckOff = czIsirStruckOffOnPage(
+    page.value.actions,
+    page.value.blocked,
+  );
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
   let failed = 0;
   for (const action of page.value.actions) {
-    const selected = czIsirDecisionAction(
-      action,
-      config.value.decisionScope,
-      CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
-    );
+    if (isStruckOff(action)) {
+      continue;
+    }
+    const selected = czIsirDecisionAction(action, config.value.decisionScope);
     if (selected.type === "skip") {
       if (
         selected.reason === CZ_ISIR_ACTION_SKIP.MALFORMED_DOCUMENT_REFERENCE
@@ -849,9 +889,6 @@ const crawlPage = async ({
           },
         );
       }
-      continue;
-    }
-    if (isStruckOff(action)) {
       continue;
     }
     const read = await readCzIsirDecision({
@@ -911,10 +948,17 @@ export const czIsirFetchPage = async (
   cursor: string | null,
   config: Record<string, unknown>,
   signal?: AbortSignal,
+  checkPublisherProceedings?: CheckPublisherProceedings,
 ) =>
   (
     await Result.tryPromise({
-      try: async () => await crawlPage({ cursorText: cursor, config, signal }),
+      try: async () =>
+        await crawlPage({
+          cursorText: cursor,
+          config,
+          signal,
+          checkPublisherProceedings,
+        }),
       catch: adapterCatch(KEY, cursor),
     })
   ).andThen((page) => page);
@@ -988,26 +1032,36 @@ const previousSlice = (slice: string): string | null => {
 const listSlicePage = async ({
   slice,
   page,
+  config: sourceConfig,
+  checkPublisherProceedings,
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
+  const config = parseConfig(sourceConfig ?? {}, slice);
+  if (Result.isError(config)) {
+    return await Promise.reject(config.error);
+  }
   const first = sliceIndexOf(slice) * SLICE_IDS + page * PAGE_IDS;
   const last = first + PAGE_IDS - 1;
-  const read = await readActions(first - 1, slice, signal);
+  const read = await readActions(
+    first - 1,
+    slice,
+    signal,
+    checkPublisherProceedings,
+  );
   if (Result.isError(read)) {
     return await Promise.reject(read.error);
   }
   // Reconciliation skips what the crawl skips: a struck-off file's decisions.
-  const isStruckOff = czIsirStruckOffOnPage(read.value.actions);
+  const isStruckOff = czIsirStruckOffOnPage(
+    read.value.actions,
+    read.value.blocked,
+  );
   return {
     items: read.value.actions.flatMap((action) => {
       if (action.id > last || isStruckOff(action)) {
         return [];
       }
-      const selected = czIsirDecisionAction(
-        action,
-        CZ_ISIR_DECISION_SCOPE.APPELLATE,
-        CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
-      );
+      const selected = czIsirDecisionAction(action, config.value.decisionScope);
       return selected.type === "decision"
         ? [
             {
@@ -1178,19 +1232,12 @@ const NO_COUNT: SourceTotalCount = { type: "no-count-endpoint" };
 
 /** The last published action id; the walk's distance to the tip. */
 export const readCzIsirTipId = async (signal: AbortSignal) =>
-  (await feedRead(CZ_ISIR_LAST_ID_REQUEST, null, signal))
-    .andThen((xml) =>
-      readCzIsirLastId(xml).mapError(
-        (cause) =>
-          new AdapterFetchError({
-            message: cause.message,
-            adapterKey: KEY,
-            cursor: null,
-            cause,
-          }),
-      ),
-    )
-    .tap(observeTip);
+  (
+    await feedRead(CZ_ISIR_LAST_ID_REQUEST, null, signal, {
+      parse: readCzIsirLastId,
+      isEmpty: (id) => id === 0,
+    })
+  ).tap(observeTip);
 
 export const czIsirAdapter = defineSourceAdapter({
   key: KEY,
@@ -1206,12 +1253,20 @@ export const czIsirAdapter = defineSourceAdapter({
     fields: CZ_ISIR_SOURCE_FIELDS,
     listSourceFields,
   },
-  fetchPage: async (cursor, config, signal) =>
-    await czIsirFetchPage(cursor, config, signal),
+  fetchPage: async (cursor, config, signal, callbacks) =>
+    await czIsirFetchPage(
+      cursor,
+      config,
+      signal,
+      typeof callbacks === "function"
+        ? undefined
+        : callbacks?.checkPublisherProceedings,
+    ),
   reparseStoredRaw,
   // The register states how many actions it holds, not how many decisions.
   getTotalCount: async () => await Promise.resolve(NO_COUNT),
   reconciliation: {
+    heldRequiresDetail: true,
     revisionOf: (payload) =>
       isStoredAction(payload)
         ? { documentId: payload.documentId, eventType: payload.eventType }
@@ -1222,6 +1277,16 @@ export const czIsirAdapter = defineSourceAdapter({
     previousSlice,
     tipWindowDays: 1,
     listSlicePage,
+    proceedingOfListing: (payload) =>
+      isStoredAction(payload)
+        ? { courtCode: payload.courtCode, fileMark: payload.fileMark }
+        : null,
+    listingInScope: (payload, config) =>
+      parseConfig(config, null).map(
+        ({ decisionScope }) =>
+          !isStoredAction(payload) ||
+          czIsirDecisionAction(payload, decisionScope).type === "decision",
+      ),
     buildDecision: buildFromPayload,
   },
 });

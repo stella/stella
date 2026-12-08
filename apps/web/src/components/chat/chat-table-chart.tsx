@@ -7,6 +7,7 @@ import { StreamdownContext } from "streamdown";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import type { AIRanOnAcrossCalls } from "@stll/api-contract/ai-execution";
 import {
   isTableChartable,
   isTableChartPlanUsable,
@@ -42,6 +43,7 @@ import {
 } from "@/components/chat/table-chart.logic";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { ranOnLine } from "@/lib/ai-execution/ran-on-line";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -92,7 +94,7 @@ type Presentation =
   | { status: "table" }
   | { status: "loading" }
   | { status: "unavailable" }
-  | { status: "chart"; plan: TableChartPlan };
+  | { status: "chart"; plan: TableChartPlan; ranOn: AIRanOnAcrossCalls };
 
 type TableChartKind = TableChartPlan["kind"];
 
@@ -182,12 +184,14 @@ const ChartableAnswerTable = ({
       case "ready":
         settle(
           isTableChartPlanUsable(response.plan, table)
-            ? { status: "chart", plan: response.plan }
+            ? { status: "chart", plan: response.plan, ranOn: response.ranOn }
             : { status: "unavailable" },
         );
     }
   };
-  const chart = presentation.status === "chart" ? presentation.plan : null;
+  const charted = presentation.status === "chart" ? presentation : null;
+  const chart = charted?.plan ?? null;
+  const ranOn = charted === null ? null : ranOnLine(charted.ranOn);
   const loading = presentation.status === "loading";
   const points = chart ? tableChartPoints({ table, plan: chart, locale }) : [];
   let keyPoints = points;
@@ -238,29 +242,29 @@ const ChartableAnswerTable = ({
           >
             <ChartNoAxesColumnIcon aria-hidden="true" />
           </Toggle>
-          {chart && (
+          {charted && (
             <div role="group" aria-label={t("chat.tableChart.kind")}>
               <SegmentedIconToggle
                 onChange={(kind) =>
                   present({
-                    status: "chart",
+                    ...charted,
                     plan: {
                       kind,
-                      columns: chart.columns,
-                      sort: chart.sort,
-                      title: chart.title,
+                      columns: charted.plan.columns,
+                      sort: charted.plan.sort,
+                      title: charted.plan.title,
                     },
                   })
                 }
                 options={TABLE_CHART_KINDS.filter((kind) =>
-                  isTableChartPlanUsable({ ...chart, kind }, table),
+                  isTableChartPlanUsable({ ...charted.plan, kind }, table),
                 ).map((kind) => ({
                   id: answerTableControlId(idBase, `chart-${kind}`),
                   value: kind,
                   icon: KIND_OPTIONS[kind].icon,
                   label: t(KIND_OPTIONS[kind].labelKey),
                 }))}
-                value={chart.kind}
+                value={charted.plan.kind}
               />
             </div>
           )}
@@ -294,6 +298,13 @@ const ChartableAnswerTable = ({
               yLabel={tableChartValueLabel({ table, plan: chart })}
               formatNumber={(value) => formatter.number(value)}
             />
+            {ranOn === null ? null : (
+              <p className="text-muted-foreground text-2xs mt-1">
+                {ranOn.key === "ai.ranOnYourComputer"
+                  ? t("ai.ranOnYourComputer", ranOn.values)
+                  : t("ai.ranPartlyOnYourComputer", ranOn.values)}
+              </p>
+            )}
           </div>
         ) : null
       }

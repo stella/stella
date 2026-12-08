@@ -189,10 +189,12 @@ const createActions = () => {
 
 const renderMessage = ({
   actions,
+  authorName,
   isGenerating = false,
   target = message,
 }: {
   actions: UserMessageEditActions | undefined;
+  authorName?: string;
   isGenerating?: boolean;
   target?: EditableUserMessageProps["message"];
 }) => {
@@ -219,6 +221,7 @@ const renderMessage = ({
             <TooltipProvider>
               <EditableUserMessage
                 actions={actions}
+                authorName={authorName}
                 isGenerating={isGenerating}
                 message={target}
               >
@@ -398,6 +401,15 @@ describe("editing a sent message", () => {
           html: "<p>Review the <strong>draft</strong> NDA</p>",
         },
       ]);
+    });
+
+    test("a shared chat's refusal reads in the error map's words", async () => {
+      const { view } = await sendAndWait({
+        type: "shared-chat-refused",
+        message: en.errors.apiCodes.chatShareRewriteWhileQueued,
+      });
+
+      await view.findByText(en.errors.apiCodes.chatShareRewriteWhileQueued);
     });
 
     test("a refusal hands the draft back, editable and intact", async () => {
@@ -591,6 +603,27 @@ const plainTextClipboard = (text: string) => ({
   getData: (type: string) => (type === "text/plain" ? text : ""),
   items: [],
   types: ["text/plain"],
+});
+
+describe("editing someone else's message in a shared chat", () => {
+  test("the edit says whose message it changes, before and while editing", () => {
+    const view = renderMessage({
+      actions: createActions().actions,
+      authorName: "Klára Dvořáková",
+    });
+    const name = "Klára Dvořáková";
+    fireEvent.click(
+      view.getByRole("button", {
+        name: en.chat.share.editOthersMessage.replace("{name}", () => name),
+      }),
+    );
+    expect(
+      view.getByText(
+        en.chat.share.editOthersMessageNotice.replaceAll("{name}", () => name),
+      ),
+    ).toBeDefined();
+    expect(view.queryByText(en.chat.editMessageNotice)).toBeNull();
+  });
 });
 
 describe("pasting into the edit form", () => {

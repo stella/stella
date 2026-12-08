@@ -45,6 +45,7 @@ const adapter = (
     },
     getTotalCount,
     reconciliation: {
+      heldRequiresDetail: false,
       revisionOf: (payload) => payload,
       firstSlice: "1970-01-01",
       sliceOf: () => "1970-01-01",
@@ -122,7 +123,10 @@ describe("selectDueCountingAdapters freshness window", () => {
     // publisher on every deployment, which no failure surfaces.
     const totals = [
       recorded(ADAPTER_KEYS.CZ_US, new Date(NOW - DAY_IN_MS)),
-      recorded(ADAPTER_KEYS.CZ_REGIONAL, new Date(NOW - 5 * DAY_IN_MS)),
+      recorded(
+        ADAPTER_KEYS.CZ_REGIONAL,
+        new Date(NOW - SOURCE_TOTAL_STALE_AFTER_MS + 1),
+      ),
     ];
 
     expect(

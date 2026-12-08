@@ -36,6 +36,7 @@ import type { ChatToolSetPurpose } from "@/api/lib/chat/chat-tool-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { toTanStackValibotSchema as toTanStackToolSchema } from "@/api/lib/tanstack-ai-schema";
 import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
@@ -130,6 +131,7 @@ export const createSkillTools = ({
     activeEditableSkillContext && recordAuditEvent !== undefined
       ? createCurrentSkillEditTools({
           activeSkillContext: activeEditableSkillContext,
+          editorId: userId,
           organizationId,
           recordAuditEvent,
           safeDb,
@@ -337,6 +339,8 @@ const toActiveEditableSkillContext = (
 
 type CurrentSkillEditToolsContext = {
   activeSkillContext: ActiveEditableSkillContext;
+  /** The member chatting, recorded as the skill's last editor. */
+  editorId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -344,6 +348,7 @@ type CurrentSkillEditToolsContext = {
 
 const createCurrentSkillEditTools = ({
   activeSkillContext,
+  editorId,
   organizationId,
   recordAuditEvent,
   safeDb,
@@ -371,6 +376,7 @@ const createCurrentSkillEditTools = ({
             await updateCurrentSkillBody({
               activeSkillContext,
               content,
+              editorId,
               recordAuditEvent,
               safeDb,
             }),
@@ -407,6 +413,7 @@ const createCurrentSkillEditTools = ({
         await updateCurrentSkillResource({
           activeSkillContext,
           content,
+          editorId,
           path,
           recordAuditEvent,
           safeDb,
@@ -440,6 +447,7 @@ const createCurrentSkillEditTools = ({
         await createCurrentSkillResource({
           activeSkillContext,
           content,
+          editorId,
           organizationId,
           path,
           recordAuditEvent,
@@ -456,6 +464,7 @@ const canReplaceCurrentSkillBody = (
 type UpdateCurrentSkillBodyProps = {
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
 };
@@ -463,6 +472,7 @@ type UpdateCurrentSkillBodyProps = {
 const updateCurrentSkillBody = async ({
   activeSkillContext,
   content,
+  editorId,
   recordAuditEvent,
   safeDb,
 }: UpdateCurrentSkillBodyProps) => {
@@ -479,6 +489,7 @@ const updateCurrentSkillBody = async ({
               skillId: activeSkillContext.id,
               patch: { body: content },
             }),
+            ...libraryEdit(editorId),
           })
           .where(eq(agentSkills.id, activeSkillContext.id));
 
@@ -515,6 +526,7 @@ const updateCurrentSkillBody = async ({
 type UpdateCurrentSkillResourceProps = {
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
+  editorId: SafeId<"user">;
   path: string;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -523,6 +535,7 @@ type UpdateCurrentSkillResourceProps = {
 const updateCurrentSkillResource = async ({
   activeSkillContext,
   content,
+  editorId,
   path,
   recordAuditEvent,
   safeDb,
@@ -580,7 +593,7 @@ const updateCurrentSkillResource = async ({
           .update(agentSkillResources)
           .set({ content, sizeBytes: nextSizeBytes })
           .where(eq(agentSkillResources.id, row.id));
-        await refreshSkillContentHash(innerTx, lockedSkill);
+        await refreshSkillContentHash(innerTx, lockedSkill, editorId);
 
         await recordAuditEvent(innerTx, {
           action: AUDIT_ACTION.UPDATE,
@@ -615,6 +628,7 @@ const updateCurrentSkillResource = async ({
 type CreateCurrentSkillResourceProps = {
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
+  editorId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   path: string;
   recordAuditEvent: AuditRecorder;
@@ -624,6 +638,7 @@ type CreateCurrentSkillResourceProps = {
 const createCurrentSkillResource = async ({
   activeSkillContext,
   content,
+  editorId,
   organizationId,
   path,
   recordAuditEvent,
@@ -698,7 +713,7 @@ const createCurrentSkillResource = async ({
             sizeBytes,
           })
           .returning({ id: agentSkillResources.id });
-        await refreshSkillContentHash(innerTx, lockedSkill);
+        await refreshSkillContentHash(innerTx, lockedSkill, editorId);
         const row = rows.at(0);
         if (row) {
           await recordAuditEvent(innerTx, {

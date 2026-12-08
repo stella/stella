@@ -6,10 +6,15 @@ import { defaultConfig, initialBatchState } from "@stll/db-load-gate/health";
 import {
   type BackgroundReplayBatch,
   type BackgroundReplayDependencies,
+  type BackgroundReplayReservation,
   type BackgroundReplaySource,
   runBackgroundReplayTick,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
+import {
+  emptyCitationTotals,
+  emptyLawLinkTotals,
+} from "@/api/handlers/case-law/ingestion/replay-citations";
 import { createSafeId } from "@/api/lib/branded-types";
 
 import {
@@ -18,7 +23,10 @@ import {
   ReplayStageError,
 } from "./replay-failure";
 
-const fixture = (dailyBudget = 3) => {
+const fixture = (
+  dailyBudget = 3,
+  nonDecision?: (source: BackgroundReplaySource) => BackgroundReplayReservation,
+) => {
   const source: BackgroundReplaySource = {
     id: createSafeId<"caseLawSource">(),
     adapterKey: "cz-nss",
@@ -41,19 +49,27 @@ const fixture = (dailyBudget = 3) => {
     decisionId: createSafeId<"caseLawDecision">(),
     parserVersionFrom: 1,
     targetParserVersion: 3,
+    targetSharedTextRuleEpoch: 0,
     sourceRawS3Key: `fixture/receipt-${spent}`,
     claimReadmission: 0,
   });
   const success = (current: BackgroundReplayBatch): ReplayRunReport => ({
     visited: 1,
     writeOutcomes: { unchanged: 0, rewritten: 1, failed: 0 },
+    unwritten: { "taken-down": 0, standing: 0 },
     outcomes: {
       applied: 1,
       unchanged: 0,
       "would-apply": 0,
+      rederived: 0,
+      "would-rederive": 0,
+      "not-written": 0,
       rejected: 0,
       "missing-payload": 0,
       retryable: 0,
+      failed: 0,
+      "held-lost-citations": 0,
+      "held-until-complete": 0,
       withdrawn: 0,
       "withdraw-incomplete": 0,
       "would-withdraw": 0,
@@ -70,6 +86,8 @@ const fixture = (dailyBudget = 3) => {
     omittedProblems: 0,
     resumeAfter: current.decisionId,
     haltReason: null,
+    citations: emptyCitationTotals(),
+    lawLinks: emptyLawLinkTotals(),
   });
   const dependencies: BackgroundReplayDependencies = {
     chooseSource: async () => source,
@@ -106,8 +124,11 @@ const fixture = (dailyBudget = 3) => {
         return { type: "budget-exhausted" };
       }
       spent += 1;
-      pending = batch();
       writes += 1;
+      if (spent === 1 && nonDecision !== undefined) {
+        return nonDecision(source);
+      }
+      pending = batch();
       return { type: "reserved", batch: pending };
     },
     previewBatch: async () => {
@@ -183,6 +204,112 @@ test("every tick respects both the daily reservation budget and its own bound", 
       expect(state.counts().slotted).toBe(false);
     }
   }
+});
+
+test("metadata-only rule advancement consumes the normal budget without reading publisher raw", async () => {
+  const state = fixture(1, () => ({ type: "advanced-rule-metadata" }));
+  let rawReads = 0;
+  const replay = state.dependencies.replay;
+  state.dependencies.replay = async (batch, options) => {
+    rawReads += 1;
+    return await replay(batch, options);
+  };
+
+  const report = await state.run(2);
+  expect(report).toMatchObject({
+    status: "budget-exhausted",
+    attempted: 1,
+    applied: 0,
+  });
+  expect(rawReads).toBe(0);
+  expect(state.counts().leased).toBe(false);
+  expect(state.counts().slotted).toBe(false);
+});
+
+const withRetainedEvidence = () => {
+  const state = fixture(2, ({ id }) => ({
+    type: "reserved-evidence",
+    reservation: {
+      claimId: "retained-claim",
+      sourceId: id,
+      recordIdentity: "record",
+      payloadHash: "payload",
+      errorType: "failure",
+      observationOrder: 1n,
+      targetRuleVersion: null,
+      utcDay: "2026-12-05",
+    },
+  }));
+  state.source.retainedEvidence = "enrolled";
+  return state;
+};
+
+test("evidence and decision replay consume one budget and one slot each", async () => {
+  const state = withRetainedEvidence();
+  const evidenceAttempts: string[] = [];
+  state.dependencies.replayFailureEvidence = async (_source, claim) => {
+    expect(state.counts().leased).toBe(true);
+    expect(state.counts().slotted).toBe(true);
+    evidenceAttempts.push(claim.claimId);
+    return { outcome: "applied" };
+  };
+  const report = await state.run();
+  expect(report).toMatchObject({
+    status: "budget-exhausted",
+    attempted: 2,
+    applied: 2,
+  });
+  expect(evidenceAttempts).toEqual(["retained-claim"]);
+  expect(state.counts()).toMatchObject({
+    spent: 2,
+    completed: 1,
+    leased: false,
+    slotted: false,
+  });
+});
+
+test.each([
+  ["writer-retryable", "failed", 1],
+  ["adapter-exception", "budget-exhausted", 2],
+] as const)(
+  "retained %s decides whether the next row runs",
+  async (code, status, attempted) => {
+    for (const outcome of ["retryable", "retry-exhausted"] as const) {
+      const state = withRetainedEvidence();
+      state.dependencies.replayFailureEvidence = async () => ({
+        outcome,
+        failure: replayFailure(code),
+      });
+      expect(await state.run()).toMatchObject({
+        status,
+        attempted,
+        errors: 1,
+        retryExhausted: outcome === "retry-exhausted" ? 1 : 0,
+      });
+      expect(state.counts()).toMatchObject({
+        spent: attempted,
+        leased: false,
+        slotted: false,
+      });
+    }
+  },
+);
+
+test("an admitted retained receipt does not dispatch after the operator stops the tick", async () => {
+  const state = withRetainedEvidence();
+  state.dependencies.killRequested = async () => state.counts().spent !== 0;
+  let dispatches = 0;
+  state.dependencies.replayFailureEvidence = async () => {
+    dispatches += 1;
+    return { outcome: "applied" };
+  };
+  expect(await state.run()).toMatchObject({ status: "killed", attempted: 0 });
+  expect(state.counts()).toMatchObject({
+    spent: 1,
+    leased: false,
+    slotted: false,
+  });
+  expect(dispatches).toBe(0);
 });
 
 test("invalid invocation bounds fail before reading or reserving a source", async () => {
@@ -454,6 +581,39 @@ test("a deferred throwing row yields to later rows within the same tick", async 
   expect(state.counts().leased).toBe(false);
   expect(state.counts().slotted).toBe(false);
 });
+
+// A row held for the references its write would drop is recorded the same
+// way: background replay has no flag to accept the loss.
+test.each([
+  ["failed", "adapter-exception"],
+  ["held-lost-citations", "lost-citations"],
+] as const)(
+  "a row the replay recorded as %s is the reservation's failure, never a completion",
+  async (outcome, code) => {
+    const state = fixture(1);
+    const failures: unknown[] = [];
+    let completed = 0;
+    state.dependencies.completeBatch = async () => {
+      completed += 1;
+      return await Promise.resolve("applied" as const);
+    };
+    state.dependencies.recordFailure = async (_batch, failure) => {
+      failures.push(failure);
+      return await Promise.resolve("retryable" as const);
+    };
+    state.dependencies.replay = async (batch) => {
+      const report = state.success(batch);
+      report.outcomes.applied = 0;
+      report.outcomes[outcome] = 1;
+      report.rowFailure = replayFailure(code);
+      return await Promise.resolve(report);
+    };
+    const report = await state.run(1);
+    expect(completed).toBe(0);
+    expect(failures).toEqual([expect.objectContaining({ code, scope: "row" })]);
+    expect(report).toMatchObject({ attempted: 1, errors: 1, applied: 0 });
+  },
+);
 
 test("tick counts use the verified completion disposition rather than the replay claim", async () => {
   const state = fixture(1);

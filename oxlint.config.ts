@@ -1,7 +1,7 @@
 import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 
-import { libraryIgnorePatterns, libraryOverrides } from "@stll/oxlint-config";
+import { libraryOverrides } from "@stll/oxlint-config";
 
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
 import {
@@ -33,6 +33,7 @@ import {
 } from "./scripts/design-lint-policy.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
+import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
 import react from "./scripts/oxlint-presets/react.mjs";
 import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
@@ -205,6 +206,16 @@ const nonAnonymousHandlerFactories = factoriesWhere(
   ({ context }) => context !== "anonymous",
 );
 
+// The web build adds no polyfill for ES2025 `RegExp.escape`. An override that
+// configures `no-restricted-properties` replaces the base list, so each one
+// spreads this too (scripts/oxlint-override-union.test.ts).
+const regExpEscapeRestriction = {
+  object: "RegExp",
+  property: "escape",
+  message:
+    "Use regExpEscape from '@stll/text-normalize': it gives the same output, and native RegExp.escape throws on browsers older than Chromium 136, Firefox 134 and Safari 18.2.",
+};
+
 const PUBLIC_SSR_AMBIENT_STATE_MESSAGE =
   "Public SSR modules must use a hydration-safe adapter with a deterministic server snapshot.";
 const IDLE_SCHEDULER_MESSAGE =
@@ -305,6 +316,7 @@ const publicSsrAmbientStateRules = {
     publicSsrDateNowRestriction,
     ...publicSsrAmbientProperties,
     ...idleCallbackProperties,
+    regExpEscapeRestriction,
   ],
 } satisfies NonNullable<OxlintOverride["rules"]>;
 
@@ -335,6 +347,8 @@ const fixtureRuleOverrides = [
     files: [".oxlint-plugins/__fixtures__/no-raw-sha256.fixture.ts"],
     rules: {
       "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
+      // The fixture hashes with MD5, SHA-1 and runtime algorithms on purpose.
+      "crypto-algorithm-policy/crypto-algorithm-policy": "off",
       "no-unused-vars": "off",
       "no-new": "off",
       "prefer-const": "off",
@@ -456,6 +470,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-async-context-enter-with.fixture.ts", [
     "no-async-context-enter-with/no-async-context-enter-with",
+  ]),
+  fixtureRuleOverride("no-enqueue-from-event-listener.fixture.ts", [
+    "no-enqueue-from-event-listener/no-enqueue-from-event-listener",
   ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
@@ -632,6 +649,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-adhoc-outcome-screen.fixture.tsx", [
     "no-adhoc-outcome-screen/no-adhoc-outcome-screen",
   ]),
+  fixtureRuleOverride("collection-empty-owner.fixture.tsx", [
+    "collection-empty-owner/collection-empty-owner",
+  ]),
   fixtureRuleOverride("no-dialog-trigger-menu-item.fixture.tsx", [
     "no-dialog-trigger-menu-item/no-dialog-trigger-menu-item",
   ]),
@@ -649,6 +669,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-decorative-heading-accent.fixture.tsx", [
     "no-decorative-heading-accent/no-decorative-heading-accent",
+  ]),
+  fixtureRuleOverride("no-literal-aria-label.fixture.tsx", [
+    "no-literal-aria-label/no-literal-aria-label",
   ]),
   fixtureRuleOverride("no-custom-account-modal.fixture.tsx", [
     "no-custom-account-modal/no-custom-account-modal",
@@ -785,6 +808,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-chat-table-write.fixture.ts", [
     "no-chat-table-write/no-chat-table-write",
   ]),
+  fixtureRuleOverride("require-library-last-editor.fixture.ts", [
+    "require-library-last-editor/require-library-last-editor",
+  ]),
   fixtureRuleOverride("no-chat-turn-time-order.fixture.ts", [
     "no-chat-turn-time-order/no-chat-turn-time-order",
   ]),
@@ -851,6 +877,7 @@ const fixtureRuleOverrides = [
     "test-timing/no-literal-wait-timeout",
     "test-timing/no-unreasoned-timeout",
     "test-timing/no-file-existence-wait",
+    "test-timing/no-unpinned-lock-wait",
   ]),
   fixtureRuleOverride("no-untyped-updates.fixture.ts", [
     "no-untyped-updates/no-untyped-updates",
@@ -874,6 +901,12 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("require-running-entry-guard.fixture.ts", [
     "require-running-entry-guard/require-running-entry-guard",
+  ]),
+  fixtureRuleOverride("no-source-relative-runtime-path.fixture.ts", [
+    "no-source-relative-runtime-path/no-source-relative-runtime-path",
+  ]),
+  fixtureRuleOverride("no-local-word-hyphens.fixture.ts", [
+    "no-local-word-hyphens/no-local-word-hyphens",
   ]),
   fixtureRuleOverride("require-worker-database-login-posture.fixture.ts", [
     "require-worker-database-login-posture/require-worker-database-login-posture",
@@ -1663,6 +1696,9 @@ const config = defineConfig({
     "count-gated-completion/count-gated-completion": "error",
     "require-static-timeout-label/require-static-timeout-label": "error",
     "no-raw-sha256/no-raw-sha256": "error",
+    // Weak algorithms everywhere; public-key cryptography only in the owners
+    // registered in scripts/crypto-algorithm-owners.ts.
+    "crypto-algorithm-policy/crypto-algorithm-policy": "error",
     // Every base rule is decided here or in the vendored presets, never by a
     // spread: a spread replaces preset severities without naming the rules,
     // and scripts/check-oxlint-effective-config.ts fails on that.
@@ -1676,6 +1712,7 @@ const config = defineConfig({
     "no-raw-color-literals/no-raw-pdf-color-operators": "error",
     "no-inline-style-colors/no-inline-style-colors": "error",
     "no-useless-assignment": "error",
+    "no-restricted-properties": ["error", regExpEscapeRestriction],
     "promise/no-return-in-finally": "error",
     // A `.then` callback returns or throws; `no-useless-return` is off below
     // so the trailing `return;` this asks for can stay.
@@ -2164,52 +2201,7 @@ const config = defineConfig({
     // not reach.
     "react/jsx-no-constructed-context-values": "off",
   },
-  ignorePatterns: [
-    ...libraryIgnorePatterns,
-    "**/routeTree.gen.ts",
-    "apps/web/src/route-templates.gen.ts",
-    // Printed API types, bound to the API by the generator's identity check.
-    "apps/web/src/generated/api-routes.gen.ts",
-    // Bundled API-owned schemas: validate their source and regenerate this artifact.
-    "packages/mcp-apps/src/shared/generated/contracts.js",
-    // The outcome page rendered from `@stll/ui/outcome-screen`; the
-    // generated-files check rebuilds it from the component and the theme.
-    "packages/cli/src/auth/outcome-page.gen.ts",
-    "**/*.config.js",
-    "**/*.config.cjs",
-    // Module-augmentation files must use `interface` for declaration
-    // merging; oxlint's --fix would rewrite it to `type` and break it.
-    "types/**/*.d.ts",
-    // Static browser assets (e.g. the CSP-strict dark-mode bootstrap) are
-    // untyped JS; type-aware rules flag their DOM globals as `error`.
-    "apps/web/public/**",
-    // Declaration files carry no runtime code; skip product-code rules.
-    "**/*.d.ts",
-    // wasm-bindgen glue is committed verbatim and checked by rebuilding it;
-    // product-code rewrites would be replaced by the next generation.
-    "packages/scan-engine/generated/scan_engine.js",
-    "packages/heic-decoder/generated/heic_decoder.js",
-    "packages/pst-reader/generated/pst_reader.js",
-    "packages/recording-wasm/generated/recording.js",
-    // Snowball stemmers: generated output plus the upstream JS runtime,
-    // transcribed verbatim. Product-code rules would rewrite the algorithm
-    // (prefer-code-point changes UTF-16 semantics; no-bitwise has no
-    // equivalent for the grouping bitsets) and every --fix would be undone
-    // by the next regeneration. Bound instead by the conformance fixtures
-    // in snowball/__fixtures__ and by
-    // scripts/generate-snowball-stemmers.ts.
-    "packages/legal-morphology/src/snowball/*.gen.ts",
-    "packages/legal-morphology/src/snowball/base-stemmer.ts",
-    // The template-pack content repository is a submodule with its own
-    // toolchain and lint setup; this repo neither authors nor formats it.
-    "packages/template-packs/content/**",
-    // Template-pack manifests: generated verbatim from the content
-    // repository, down to author names and descriptions. Prose rules would
-    // rewrite quoted upstream text, and every --fix would be undone by the
-    // next regeneration. Bound instead by scripts/generate-manifest.ts
-    // --check and the per-template content hashes.
-    "packages/template-packs/src/**/packs.gen.ts",
-  ],
+  ignorePatterns: OXLINT_IGNORE_PATTERNS,
 
   jsPlugins: [
     { name: "gdp-ts", specifier: "./scripts/oxlint-presets/gdp-plugin.mjs" },
@@ -2224,6 +2216,7 @@ const config = defineConfig({
     "./.oxlint-plugins/confine-online-ddl.ts",
     "./.oxlint-plugins/raw-hash-from-source-fingerprint.ts",
     "./.oxlint-plugins/no-raw-sha256.ts",
+    "./.oxlint-plugins/crypto-algorithm-policy.ts",
     "./.oxlint-plugins/no-hand-rolled-concurrency.ts",
     "@tanstack/eslint-plugin-query",
     "@tanstack/eslint-plugin-router",
@@ -2330,6 +2323,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-ref-mirror.ts",
     "./.oxlint-plugins/no-adhoc-loader.ts",
     "./.oxlint-plugins/no-adhoc-outcome-screen.ts",
+    "./.oxlint-plugins/collection-empty-owner.ts",
     "./.oxlint-plugins/no-shared-suspense-query.ts",
     "./.oxlint-plugins/no-raw-query-error-capture.ts",
     "./.oxlint-plugins/no-bare-chrome-query.ts",
@@ -2373,6 +2367,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-source-raw-projection.ts",
     "./.oxlint-plugins/no-unguarded-case-law-replay-write.ts",
     "./.oxlint-plugins/no-api-env-in-public-reader.ts",
+    "./.oxlint-plugins/public-law-document-window.ts",
     "./.oxlint-plugins/no-bare-case-law-source-ingestion-lease.ts",
     "./.oxlint-plugins/no-literal-decision-court.ts",
     "./.oxlint-plugins/no-literal-derived-attribute.ts",
@@ -2416,7 +2411,10 @@ const config = defineConfig({
     "./.oxlint-plugins/require-complete-compaction-generation.ts",
     "./.oxlint-plugins/no-model-timeout-abort-signal.ts",
     "./.oxlint-plugins/no-module-url-pathname.ts",
+    "./.oxlint-plugins/no-source-relative-runtime-path.ts",
+    "./.oxlint-plugins/no-local-word-hyphens.ts",
     "./.oxlint-plugins/require-audit-on-mutation.ts",
+    "./.oxlint-plugins/require-library-last-editor.ts",
     "./.oxlint-plugins/require-running-entry-guard.ts",
     "./.oxlint-plugins/require-worker-database-login-posture.ts",
     "./.oxlint-plugins/require-billing-cap-crossings.ts",
@@ -2522,6 +2520,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
+    "./.oxlint-plugins/no-literal-aria-label.ts",
     "./.oxlint-plugins/no-ad-hoc-chat-link.ts",
     "./.oxlint-plugins/no-font-utility-in-reader.ts",
     "./.oxlint-plugins/no-auto-hyphenation-in-reader.ts",
@@ -2584,6 +2583,7 @@ const config = defineConfig({
     "./.oxlint-plugins/queue-worker-error-sink.ts",
     "./.oxlint-plugins/require-coordination-key.ts",
     "./.oxlint-plugins/no-async-context-enter-with.ts",
+    "./.oxlint-plugins/no-enqueue-from-event-listener.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -2751,6 +2751,14 @@ const config = defineConfig({
         "gdp-ts/no-matter-proof-forgery": "error",
         "gdp-ts/no-matter-proof-kind-outside-owner": "error",
         "gdp-ts/no-matter-access-context-escape": "error",
+      },
+    },
+    {
+      // Downloads go out through the shared FileDelivery owner, which keeps
+      // file identity, expiry and text paging the same on every surface.
+      files: ["apps/api/src/mcp/**/*.ts", "apps/api/src/handlers/**/*.ts"],
+      rules: {
+        "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery": "error",
       },
     },
     {
@@ -2953,7 +2961,11 @@ const config = defineConfig({
           "error",
           { globals: idleCallbackGlobals, checkGlobalObject: true },
         ],
-        "no-restricted-properties": ["error", ...idleCallbackProperties],
+        "no-restricted-properties": [
+          "error",
+          ...idleCallbackProperties,
+          regExpEscapeRestriction,
+        ],
       },
     },
     {
@@ -3025,6 +3037,19 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      // A lock wait a test observes names its session: the Postgres suites
+      // share one server, and `pg_locks` lists every session on it.
+      files: [
+        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
+        "apps/api/src/tests/**/*.ts",
+      ],
+      // The rule's own tests hold the rejected SQL as input text.
+      excludeFiles: [".oxlint-plugins/__tests__/**"],
+      rules: {
+        "test-timing/no-unpinned-lock-wait": "error",
       },
     },
     {
@@ -3476,6 +3501,13 @@ const config = defineConfig({
       },
     },
     {
+      // Where a collection's empty state is drawn: the web app's pages.
+      files: ["apps/web/src/**/*.tsx"],
+      rules: {
+        "collection-empty-owner/collection-empty-owner": "error",
+      },
+    },
+    {
       files: [
         ".oxlint-plugins/__fixtures__/no-legacy-entity-route.fixture.tsx",
       ],
@@ -3809,6 +3841,8 @@ const config = defineConfig({
       // or reverse a fresh array there (apps/desktop/tests/webview-baseline).
       files: [
         "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/legal-ast/src/decision-docket-list.ts",
+        "packages/legal-ast/src/decision-identifier.ts",
         "packages/ui/src/calendar/day-calendar.logic.ts",
       ],
       rules: {
@@ -3935,6 +3969,47 @@ const config = defineConfig({
       ],
       excludeFiles: [...browserBundleFiles],
       rules: { "no-module-url-pathname/no-module-url-pathname": "error" },
+    },
+    {
+      // The API image runs bundles from /app without the source tree or
+      // node_modules, so every module the server, collab, the workers and the
+      // bundled scripts load resolves runtime paths through the runtime path
+      // owner or a file import. Excluded: modules that only ever run from a
+      // source checkout (build-time generators, operator tools that are not
+      // bundled into the image, test helpers and fixtures).
+      files: [
+        "apps/api/src/**/*.ts",
+        "apps/collab/src/**/*.ts",
+        "apps/legal-atlas-runner/src/**/*.ts",
+        // The operator scripts outside src that the image's script build takes.
+        "apps/api/scripts/classify-citations.ts",
+        "apps/api/scripts/replay-provider-events*.ts",
+        "apps/api/scripts/seed-usage-policies.ts",
+      ],
+      excludeFiles: [
+        "**/*.test.ts",
+        "**/*.test-helpers.ts",
+        "**/test-fixtures/**",
+        "**/__fixtures__/**",
+        "apps/api/src/tests/**",
+        // Read by tests and the generators in apps/api/scripts only.
+        "apps/api/src/db/entity-feature-gate-migrations.ts",
+        "apps/api/src/lib/db/pending-contract-migrations/registry.ts",
+        "apps/api/src/lib/db/role-privilege-census.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records.ts",
+        "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
+        // Source-checkout tools; none is an entry of the image's script build.
+        "apps/api/src/scripts/generate-spa-filled.ts",
+        "apps/api/src/scripts/materialize-runtime-worker-native-assets.ts",
+        "apps/api/src/scripts/prepare-spa-template.ts",
+        "apps/api/src/scripts/subset-stamp-fonts.ts",
+        "apps/api/src/scripts/update-qualified-tsa-trust.ts",
+      ],
+      rules: {
+        "no-source-relative-runtime-path/no-source-relative-runtime-path":
+          "error",
+      },
     },
     {
       // Tests, browser bundle tests included, run in Bun, where
@@ -4360,12 +4435,41 @@ const config = defineConfig({
       },
     },
     {
+      // A Node stream bridged into a web stream by hand keeps emitting after
+      // the web stream has closed; the enqueue then throws from the listener
+      // and ends the process. The runtime's toWeb adapters own that lifecycle
+      // and backpressure. Scoped to every runtime that serves requests.
+      files: [
+        "apps/*/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-enqueue-from-event-listener.fixture.ts",
+      ],
+      rules: {
+        "no-enqueue-from-event-listener/no-enqueue-from-event-listener":
+          "error",
+      },
+    },
+    {
       // Native preferences require this exact Bun execution enrollment.
       files: bunNativeFiles,
       rules: {
         "prefer-bun-native/no-buffer-string-encoding": "error",
         "prefer-bun-native/no-headers-from-entries": "error",
         "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
+      },
+    },
+    {
+      // A library item records who last changed it beside when: every write
+      // to one names its editor (`lib/library/last-editor.ts`), seed scripts
+      // included.
+      files: ["apps/api/src/**/*.ts", "apps/api/scripts/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/**/*.test.ts",
+        "apps/api/src/tests/**",
+        "apps/api/scripts/**/*.test.ts",
+      ],
+      rules: {
+        "require-library-last-editor/require-library-last-editor": "error",
       },
     },
     {
@@ -5052,6 +5156,23 @@ const config = defineConfig({
       ],
       rules: {
         "no-decorative-heading-accent/no-decorative-heading-accent": "error",
+      },
+    },
+    {
+      // @stll/ui renders in every shipped language: the text a primitive
+      // announces comes from a required label prop the consumer translates.
+      // Fixtures and tests stand in for that consumer.
+      files: [
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-literal-aria-label.fixture.tsx",
+      ],
+      excludeFiles: [
+        "packages/ui/src/**/fixtures/**",
+        "packages/ui/src/**/*.{test,spec}.{ts,tsx}",
+        "packages/ui/src/testing/**",
+      ],
+      rules: {
+        "no-literal-aria-label/no-literal-aria-label": "error",
       },
     },
     {
@@ -5873,6 +5994,14 @@ const config = defineConfig({
     },
     {
       files: [
+        ".oxlint-plugins/__fixtures__/public-law-document-window.fixture.ts",
+      ],
+      rules: {
+        "public-law-document-window/public-law-document-window": "error",
+      },
+    },
+    {
+      files: [
         ".oxlint-plugins/__fixtures__/no-direct-ingestion-checkpoint-write.fixture.ts",
       ],
       rules: {
@@ -5932,6 +6061,35 @@ const config = defineConfig({
         "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
       ],
       rules: { "no-raw-parser-html/no-raw-parser-html": "error" },
+    },
+    {
+      // Word's hyphen codes and the non-breaking hyphen they read as are
+      // spelled once, in @stll/legal-ast/word-hyphens, for every reader.
+      files: [
+        "packages/legal-ast/src/**/*.ts",
+        "packages/case-law-parsers/src/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
+        "packages/case-law-ingestion-core/src/**/*.ts",
+        "apps/api/src/handlers/case-law/**/*.ts",
+        "apps/api/src/lib/legal-search/**/*.ts",
+      ],
+      excludeFiles: [
+        "**/*.test.ts",
+        "**/*.fixtures.ts",
+        "**/{__fixtures__,fixtures,__goldens__,__tests__}/**",
+        // The owner.
+        "packages/legal-ast/src/word-hyphens.ts",
+        // The C0 range these strip or refuse, and the cell and row
+        // separators of a table's anchor hash: the codes as controls, not
+        // as hyphens.
+        "packages/legal-ast/src/text-sanitize.ts",
+        "packages/legal-ast/src/stable-block-anchors.ts",
+        // Retention projections read the stored raw without any parser or
+        // AST module (retention-source-independence), so they spell what
+        // Word's forms print on their own.
+        "apps/api/src/handlers/case-law/ingestion/retention/sources/**",
+      ],
+      rules: { "no-local-word-hyphens/no-local-word-hyphens": "error" },
     },
     {
       files: [".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts"],
@@ -6836,6 +6994,15 @@ const config = defineConfig({
       },
     },
     {
+      // A public law page renders on the server; its routes read documents
+      // through the windowed page reads, never a whole act.
+      files: ["apps/web/src/routes/law/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
+      rules: {
+        "public-law-document-window/public-law-document-window": "error",
+      },
+    },
+    {
       // The public case-law reader loads without tenant content settings:
       // nothing its value imports reach may import the full API environment.
       files: ["apps/api/src/**/*.ts", "packages/**/*.{ts,tsx}"],
@@ -7721,14 +7888,21 @@ const config = defineConfig({
       },
     },
     {
-      // Valkey key positions belong to `lib/redis-keys.ts`, which owns the
-      // hashtag placement and the per-scope expiry policy. Tests are exempt so
-      // a fixture can pin a produced key shape as a literal.
+      // Valkey key positions belong to `@stll/redis-config/keys`, which owns
+      // the hashtag placement, the per-scope expiry policy and the identities
+      // granted each scope; channel positions belong to
+      // `@stll/redis-config/channels`. Tests are exempt so a fixture can pin a
+      // produced key shape as a literal.
       files: [
         "apps/api/src/**/*.ts",
+        "apps/collab/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/require-coordination-key.fixture.ts",
       ],
-      excludeFiles: ["apps/api/src/**/*.test.ts", "apps/api/src/tests/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/**/*.test.ts",
+        "apps/api/src/tests/**/*.ts",
+        "apps/collab/src/**/*.test.ts",
+      ],
       rules: {
         "require-coordination-key/require-coordination-key": "error",
       },
@@ -7757,6 +7931,7 @@ const config = defineConfig({
             message:
               "Project the whole-act payload through versionAstColumns / versionTextColumns and read it with readVersionAst / readVersionText.",
           })),
+          regExpEscapeRestriction,
         ],
       },
     },
@@ -7860,6 +8035,14 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+      },
+    },
+    {
+      // Helpers write the same process state as the tests that call them;
+      // the rule itself exempts the registered preloads.
+      files: ["apps/api/src/tests/**/*.{ts,tsx}"],
+      rules: {
+        "no-direct-test-state/no-direct-test-state": "error",
       },
     },
     {

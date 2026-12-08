@@ -12,6 +12,7 @@ import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
+import { corpusStorageMode, envBase } from "@/api/env-base";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 
 import { readFullOutputReference } from "./body-resolution-full-reference";
@@ -27,15 +28,14 @@ import { mcpPageOf } from "./decision-mcp-response";
 import { mobileCaptureOf } from "./decision-mobile-response";
 import { webViewsOf } from "./decision-web-response";
 
-const fixture = createTestState({ file: import.meta.path, config: {} });
-fixture.setEnv("CORPUS_STORAGE_MODE", "dual-write");
-fixture.deleteEnv("PUBLIC_LAW_DATABASE_URL");
+const fixture = createTestState({ file: import.meta.path, config: envBase });
+fixture.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+fixture.setConfig("PUBLIC_LAW_DATABASE_URL", undefined);
 const fullReference = await readFullOutputReference();
 
 const { databaseRelations } = await import("@/api/db/database-relations");
 const { caseLawDecisions, caseLawSources, caseLawHeldDecisionAttachments } =
   await import("@/api/db/schema");
-const { envBase, corpusStorageMode } = await import("@/api/env-base");
 const { caseLawPublicReadDb } =
   await import("@/api/lib/case-law-public-read-db");
 const { toSafeId } = await import("@/api/lib/branded-types");
@@ -1231,7 +1231,7 @@ const runPath = async (
 export type BodyResolutionOracleRow = {
   index: number;
   coordinates: Cell;
-  actualCorpusMode: typeof corpusStorageMode;
+  actualCorpusMode: ReturnType<typeof corpusStorageMode>;
   preference: Awaited<ReturnType<typeof createCell>>["preference"];
   configuredPointerReceipt: Awaited<ReturnType<typeof createCell>>["pointers"];
   actualPointerReceipt: Awaited<
@@ -1339,7 +1339,7 @@ const addGeneratedCollisionCells = async () => {
 
 // timeout: the synthetic matrix replays embedded database reads and spawns web and mobile renderers.
 test("current real resolver and hydration gate over the synthetic matrix", async () => {
-  expect(corpusStorageMode).toBe("dual-write");
+  expect(corpusStorageMode()).toBe("dual-write");
   expect(owner.readsSharedPublicLawCorpus()).toBe(false);
   expect(cells.filter((cell) => cell.family === "matrix")).toHaveLength(216);
   await addGeneratedCollisionCells();
@@ -1411,7 +1411,7 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     rows.push({
       index: cellIndex,
       coordinates: cell,
-      actualCorpusMode: corpusStorageMode,
+      actualCorpusMode: corpusStorageMode(),
       preference: data.preference,
       configuredPointerReceipt: data.pointers,
       actualPointerReceipt: data.actualPointers,

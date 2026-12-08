@@ -36,6 +36,7 @@ import {
   corpusKeys,
   corpusMirrorColumns,
   corpusPayloadDisposition,
+  corpusReadFailureIsPermanent,
   deleteCorpusDocument,
   EMPTY_CORPUS_CONTENT_HASHES,
   parsePersistedCorpusAst,
@@ -186,6 +187,33 @@ describe("readCorpusText bounded corpus read", () => {
     expect(seen).toEqual([
       { key: "legal-corpus/ok/text.zst", maxBytes: CORPUS_TRANSFER_MAX_BYTES },
     ]);
+  });
+
+  test("a corrupt text frame without a Postgres copy is a lasting read failure", async () => {
+    const key = "legal-corpus/corrupt/text.zst";
+    const rejection: unknown = await readCorpusPayloadOrFallback({
+      documentId: "d1",
+      key,
+      step: "read-text",
+      read: async () =>
+        await readCorpusText(key, {
+          readObject: async () =>
+            await Promise.resolve(new TextEncoder().encode("not a zstd frame")),
+          readTombstones: noTombstones,
+        }),
+      fallback: () => null,
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
+    expect(classifyCorpusReadFailure(rejection)).toMatchObject({
+      kind: "invalid",
+      raised: rejection,
+      error: expect.any(StoredCorpusValidationError),
+    });
+    expect(corpusReadFailureIsPermanent(rejection)).toBe(true);
   });
 
   test("the transfer ceiling admits a frame at zstd's bound over the decompressed ceiling", () => {
@@ -561,6 +589,7 @@ describe("readCorpusPayloadOrFallback", () => {
         new CorpusMemberTombstonedError({
           message: "Fixture member is not served",
           location: "pack:fixture:0:1",
+          refusal: "erased",
         }),
       );
     const counted = () => {
@@ -613,6 +642,7 @@ describe("classifyCorpusReadFailure", () => {
   const refusal = new CorpusMemberTombstonedError({
     message: "Fixture member is not served",
     location: "pack:fixture:0:1",
+    refusal: "erased",
   });
   const invalid = new StoredCorpusValidationError({
     message: "Fixture payload failed validation",
@@ -709,6 +739,92 @@ describe("classifyCorpusReadFailure", () => {
     expect(
       classifyCorpusReadFailure(wrappedTimes(new Error("deep"), 40)).kind,
     ).toBe("unserved");
+  });
+
+  const gone = new MissingCorpusObjectError({
+    message: "Fixture object is absent",
+    key: "corpus/text.zst",
+  });
+  const statusUnread = new CorpusMemberTombstonedError({
+    message: "Fixture member status could not be read",
+    location: "pack:fixture:0:1",
+    refusal: "status-unread",
+  });
+  test.each([
+    {
+      name: "an erased member",
+      error: wrapped(refusal),
+      permanent: true,
+    },
+    {
+      name: "a member whose status could not be read",
+      error: wrapped(unavailable(wrapped(statusUnread))),
+      permanent: false,
+    },
+    {
+      name: "a member past its byte ceiling",
+      error: wrapped(
+        unavailable(
+          wrapped(new PayloadBudgetError({ message: "Fixture over ceiling" })),
+        ),
+      ),
+      permanent: true,
+    },
+    {
+      name: "a member whose bytes do not match its digest",
+      error: wrapped(
+        unavailable(
+          wrapped(
+            new CorpusMemberDigestMismatchError({
+              message: "Fixture digest mismatch",
+              location: "pack:fixture:0:1",
+              digest: "0",
+            }),
+          ),
+        ),
+      ),
+      permanent: true,
+    },
+    {
+      name: "a copy that failed validation",
+      error: unavailable(wrapped(invalid)),
+      permanent: true,
+    },
+    {
+      name: "an object the store no longer holds",
+      error: wrapped(unavailable(wrapped(gone))),
+      permanent: true,
+    },
+    {
+      name: "an absent object wrapped seven times",
+      error: wrappedTimes(gone, 7),
+      permanent: true,
+    },
+    {
+      name: "an outage",
+      error: wrapped(unavailable(wrapped(new Error("bucket unreachable")))),
+      permanent: false,
+    },
+    {
+      name: "an unclassified read failure",
+      error: wrapped(new Error("read failed")),
+      permanent: false,
+    },
+    {
+      name: "a failure behind a cause chain deeper than the walk",
+      error: wrappedTimes(new Error("read failed"), 40),
+      permanent: false,
+    },
+  ])("calls $name permanent: $permanent", ({ error, permanent }) => {
+    expect(corpusReadFailureIsPermanent(error)).toBe(permanent);
+  });
+
+  test("a cyclic cause chain is not permanent", () => {
+    const first = new Error("read failed");
+    const second = new Error("read failed again", { cause: first });
+    Object.assign(first, { cause: second });
+    expect(classifyCorpusReadFailure(second).kind).toBe("unserved");
+    expect(corpusReadFailureIsPermanent(second)).toBe(false);
   });
 
   test("a cyclic cause chain is not served", () => {
@@ -1060,7 +1176,8 @@ describe("readCorpusBytesAt", () => {
     );
 
     expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
-    expect(rejection).toMatchObject({ location: address });
+    expect(rejection).toMatchObject({ location: address, refusal: "erased" });
+    expect(corpusReadFailureIsPermanent(rejection)).toBe(true);
     expect(ranges).toBe(0);
     expect(asked).toEqual([[address]]);
   });
@@ -1088,9 +1205,12 @@ describe("readCorpusBytesAt", () => {
       );
 
       expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
+      // Not served now, and not for good: the lookup may answer next time.
       expect(rejection).toMatchObject({
         location: formatCorpusLocation(location),
+        refusal: "status-unread",
       });
+      expect(corpusReadFailureIsPermanent(rejection)).toBe(false);
       expect(ranges).toBe(0);
     });
 

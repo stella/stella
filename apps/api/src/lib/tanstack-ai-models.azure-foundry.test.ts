@@ -26,13 +26,6 @@ const testFetchState = createTestFetch();
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "gotenberg");
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("SMTP_HOST", "localhost");
-testState.setEnvIfAbsent("SMTP_PORT", "1025");
 testState.setConfig("USE_MOCK_AI", false);
 
 const {

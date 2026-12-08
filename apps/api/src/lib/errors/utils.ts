@@ -191,9 +191,12 @@ export const unredactedErrorFields = (
  */
 export type ErrorFingerprint = Record<string, string>;
 
-export const errorFingerprint = (error: unknown): ErrorFingerprint => ({
+export const errorFingerprint = (
+  error: unknown,
+  domain?: "case-law",
+): ErrorFingerprint => ({
   ...identityFields(readEvidence(error)),
-  ...shadowGradeFields(error),
+  ...shadowGradeFields(error, domain),
 });
 
 /**
@@ -227,6 +230,7 @@ export const logServerDevError = createDevErrorLogger({
 // process was launched from — `import.meta.dir` points at this
 // file's directory; we walk up to apps/api.
 const DEV_LOG_PATH = path.join(
+  // oxlint-disable-next-line no-source-relative-runtime-path/no-source-relative-runtime-path -- written only in local development, from a checkout
   import.meta.dir,
   "..",
   "..",

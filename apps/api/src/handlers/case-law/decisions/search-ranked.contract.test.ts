@@ -293,6 +293,7 @@ describe.skipIf(!runEngineTests)(
               signals.get(entry.id) ?? panic("No signals for a fixture"),
             vacatedFrom: null,
             caseNumber: entry.caseNumber,
+            identifiersOmitted: 0,
             identifiers: [],
             court: entry.court,
             courtId: null,

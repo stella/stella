@@ -11,7 +11,8 @@
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/collab",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/collab",
-    "test": "bun test"
+    "test": "bun test",
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')"
   },
   "dependencies": {
     "@hocuspocus/extension-redis": "4.9.0",
@@ -25,7 +26,7 @@
     "@t3-oss/env-core": "catalog:",
     "better-result": "catalog:",
     "crossws": "^0.4.16",
-    "ioredis": "~6.1.0",
+    "ioredis": "~6.1.1",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",
     "prosemirror-gapcursor": "catalog:",

@@ -292,10 +292,6 @@
     "reason": "Existing leafSourceArbitrary MCP input bound; shared LIMITS migration pending."
   },
   {
-    "id": "apps/web/src/boot-prefetch.ts::BOOT_PREFETCH_PATHS::domain:[\"/get-session\",\"/organization/get-active-member-role\"]::1",
-    "reason": "Existing BOOT_PREFETCH_PATHS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/components/ai-config-role-models.logic.ts::PROVIDER_KEYS::domain:[\"google\",\"anthropic\",\"openai\",\"openrouter\",\"mistral\",\"bedrock\"]::1",
     "reason": "Existing PROVIDER_KEYS domain; contract ownership pending migration."
   },

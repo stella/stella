@@ -1,0 +1,19 @@
+{
+  "id": "no-enqueue-from-event-listener",
+  "rules": ["no-enqueue-from-event-listener/no-enqueue-from-event-listener"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-13T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-enqueue-from-event-listener/no-enqueue-from-event-listener",
+    "apps",
+    "packages"
+  ]
+}

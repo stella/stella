@@ -1,4 +1,4 @@
-import type { ModelMessage } from "@tanstack/ai";
+import type { InterruptSubmissionError, ModelMessage } from "@tanstack/ai";
 import { ChatClient } from "@tanstack/ai-client";
 import type {
   ChatClientState,
@@ -8,7 +8,7 @@ import type {
   RunAgentInputContext,
   UIMessage,
 } from "@tanstack/ai-client";
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
@@ -66,6 +66,7 @@ import {
   chatTurnResumeProbeSchema,
 } from "@stll/chat/resume-contract";
 import { sleep } from "@stll/concurrency/sleep";
+import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
@@ -74,6 +75,7 @@ import type {
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools";
 import {
+  awaitsApprovalAnswer,
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
   isChatClientRequestActive,
@@ -354,11 +356,6 @@ export type ChatRuntime = ChatActivitySession & {
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
   reload: (options?: ChatSendMessageOptions) => Promise<void>;
-  setMessages: (messages: PersistedChatMessage[]) => void;
-  /** Show the thread as the server stores it, after a request the server did
-   *  not accept: its messages replace the page's, and the request's error
-   *  leaves with the turn it described. */
-  showStoredMessages: (messages: PersistedChatMessage[]) => void;
   /** Resolves once the message is appended, without waiting for its stream. */
   startRouteHandoffMessage: (
     message: ChatRouteHandoffMessage,
@@ -400,6 +397,34 @@ export const sendThreadChatMessage = async (
 
   await sendMessage(message, options);
 };
+
+/**
+ * How the page replaces a runtime's shown messages. Held by the chat runtime
+ * registry alone (ownership row `chat-runtime-shown-messages`): it decides
+ * what each replacement means for the thread reads that may still rebuild
+ * the runtime, so the page reaches these only through the registry's
+ * `show*ChatMessages` functions.
+ */
+type ChatRuntimeMessageWriter = {
+  /** Replace the shown messages. */
+  show: (messages: PersistedChatMessage[]) => void;
+  /** Show the thread as the server stores it, after a request the server did
+   *  not accept: its messages replace the page's, and the request's error
+   *  leaves with the turn it described. */
+  showStored: (messages: PersistedChatMessage[]) => void;
+};
+
+const messageWriterByRuntime = new WeakMap<
+  ChatRuntime,
+  ChatRuntimeMessageWriter
+>();
+
+/** The message writer of `runtime`; only the registry may hold it. */
+export const chatRuntimeMessageWriter = (
+  runtime: ChatRuntime,
+): ChatRuntimeMessageWriter =>
+  messageWriterByRuntime.get(runtime) ??
+  panic("Missing message writer for chat runtime");
 
 /**
  * What the server answered a sent message, as soon as it answered: it
@@ -641,6 +666,23 @@ export const isChatMessageStartError = (
   error: unknown,
 ): error is ChatMessageStartError => error instanceof ChatMessageStartError;
 
+const INTERRUPT_SUBMISSION_ALREADY_ACTIVE = "already-active";
+
+/** Telemetry drops error messages, so the TanStack code rides as `reason`. */
+class ChatInterruptSubmissionError extends TaggedError(
+  "ChatInterruptSubmissionError",
+)<{
+  message: string;
+  reason:
+    | InterruptSubmissionError["code"]
+    | typeof INTERRUPT_SUBMISSION_ALREADY_ACTIVE;
+  cause?: InterruptSubmissionError;
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
+
 const hasUserMessage = (
   messages: readonly PersistedChatMessage[],
   messageId: SafeId<"chatMessage">,
@@ -870,10 +912,10 @@ export const createChatRuntime = ({
     const firstError = errors.at(0);
     if (firstError !== undefined) {
       interruptSubmissionWaiter = undefined;
-      const error = new ClientOperationError({
-        action: `submit-chat-interrupt:${firstError.code}`,
+      const error = new ChatInterruptSubmissionError({
         cause: firstError,
         message: firstError.message,
+        reason: firstError.code,
       });
       for (const resolution of waiter.resolutions) {
         resolution.reject(error);
@@ -1487,9 +1529,9 @@ export const createChatRuntime = ({
     }
     let waiter = interruptSubmissionWaiter;
     if (waiter?.sawResuming) {
-      const error = new ClientOperationError({
-        action: "submit-chat-interrupt:already-active",
+      const error = new ChatInterruptSubmissionError({
         message: "Native interrupt submission is already active",
+        reason: INTERRUPT_SUBMISSION_ALREADY_ACTIVE,
       });
       for (const resolution of resolutions) {
         resolution.reject(error);
@@ -1523,6 +1565,20 @@ export const createChatRuntime = ({
       }
     }
   };
+
+  /** Settles once the interrupt submission now running has ended, rejecting
+   *  with its error; joins the answers already waiting on it. */
+  const awaitInterruptSubmission = async (): Promise<void> =>
+    await new Promise((resolve, reject) => {
+      const waiter = interruptSubmissionWaiter ?? {
+        resolutions: [],
+        sawResuming: true,
+      };
+      waiter.sawResuming = true;
+      waiter.resolutions.push({ apply: () => undefined, reject, resolve });
+      interruptSubmissionWaiter = waiter;
+      observeInterruptSubmission(client.getInterruptState());
+    });
 
   const resolveNativeInterrupt = async (
     resolveInterrupt: () => void,
@@ -1943,14 +1999,24 @@ export const createChatRuntime = ({
     if (!(await awaitRequestEnd())) {
       return Result.ok();
     }
+    const interrupt = client
+      .getInterrupts()
+      .find(
+        (candidate) =>
+          candidate.interruptId === response.id || candidate.id === response.id,
+      );
+    // An approval the turn no longer waits on is not answered again: it was
+    // answered elsewhere, or a thread read showed the turn past it while the
+    // member's answer waited (on a grant being stored, a message queued). The
+    // client would refuse it, and the chat would show an error over a turn
+    // still waiting on its next step.
+    if (
+      interrupt === undefined &&
+      !awaitsApprovalAnswer(snapshot.messages, response.id)
+    ) {
+      return Result.ok();
+    }
     return await withBody(options, async () => {
-      const interrupt = client
-        .getInterrupts()
-        .find(
-          (candidate) =>
-            candidate.interruptId === response.id ||
-            candidate.id === response.id,
-        );
       if (interrupt?.kind === "generic") {
         // Stella's server tool catalog is dynamic, so the browser has no
         // runtime tool definitions with which to specialize the binding.
@@ -2108,7 +2174,8 @@ export const createChatRuntime = ({
         try {
           await withBody(options, async () => {
             try {
-              await client.addToolResult({
+              const resumingBefore = client.getInterruptState().resuming;
+              const continued = client.addToolResult({
                 tool: result.tool,
                 toolCallId: result.toolCallId,
                 output: result.output,
@@ -2117,6 +2184,18 @@ export const createChatRuntime = ({
                   ? {}
                   : { errorText: result.errorText }),
               });
+              // A result the turn paused on resolves its interrupt, and
+              // TanStack posts the continuation on its own: the call above
+              // returns before the server answered it. The result is added
+              // once that submission ran, as a continuation the stream posts
+              // is, so a refused one fails this call and its caller can add
+              // the result again.
+              const resumedInterrupt =
+                !resumingBefore && client.getInterruptState().resuming;
+              await continued;
+              if (resumedInterrupt) {
+                await awaitInterruptSubmission();
+              }
               if (
                 operation.rejection !== undefined &&
                 isSettledTurnRefusal(operation.rejection)
@@ -2165,8 +2244,6 @@ export const createChatRuntime = ({
         },
       });
     },
-    setMessages: showMessages,
-    showStoredMessages,
     startRouteHandoffMessage: async (message, options) => {
       const answer = listenForSendAcceptance();
       const started = startClientSend(message, options);
@@ -2261,6 +2338,10 @@ export const createChatRuntime = ({
     },
   } satisfies ChatRuntime;
 
+  messageWriterByRuntime.set(runtime, {
+    show: showMessages,
+    showStored: showStoredMessages,
+  });
   threadSendMessageByRuntime.set(runtime, sendThreadMessage);
   threadQueuedSendByRuntime.set(runtime, (message, options) => {
     const {

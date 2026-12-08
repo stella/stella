@@ -6,6 +6,7 @@ import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 import { createChatRuntime } from "./chat-runtime";
+import { showOlderChatMessages } from "./chat-runtime-registry";
 
 const previousFetch = globalThis.fetch;
 afterEach(() => {
@@ -248,13 +249,12 @@ test("a running turn rejoins even when older history is prepended while its prob
     // being prepared, and the page is reconnecting while it asks again.
     expect(server.probes).toHaveLength(2);
     expect(page.runtime.getSnapshot().reconnecting).toBe(true);
-    page.runtime.setMessages([
+    showOlderChatMessages(page.runtime, [
       {
         id: "older",
         role: "user",
         parts: [{ type: "text", content: "An earlier question" }],
       },
-      ...page.runtime.getSnapshot().messages,
     ]);
     server.run();
     await awaitCondition(

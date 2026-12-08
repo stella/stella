@@ -4,6 +4,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import {
+  canLeaveThread,
+  type ChatThreadReaderAccess,
+  threadPersonName,
+} from "@stll/api-contract/chat-thread-seat";
+import {
   CHAT_THREAD_PARTICIPANT_ROLE,
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
@@ -28,11 +33,6 @@ import Tooltip from "@/components/tooltip";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadPersonAvatar } from "@/features/chat/thread-shares/chat-thread-person";
 import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
-import {
-  canLeaveThread,
-  type ChatThreadReaderAccess,
-  threadPersonName,
-} from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useLeaveChatThread } from "@/features/chat/thread-shares/thread-shares-queries";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";

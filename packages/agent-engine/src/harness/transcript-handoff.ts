@@ -254,10 +254,17 @@ type BuildTurnPromptOptions = {
   mode: TurnPromptMode;
 };
 
-export const buildTurnPrompt = ({
+/**
+ * A turn's prompt in its two parts: the chat's earlier messages as stella
+ * hands them over (`null` when the session holds them, or there are none),
+ * and the member's request, the chat's last message, as they wrote it.
+ */
+export type HarnessTurnParts = { history: string | null; request: string };
+
+export const buildTurnParts = ({
   transcript,
   mode,
-}: BuildTurnPromptOptions): Result<string, HarnessStartError> => {
+}: BuildTurnPromptOptions): Result<HarnessTurnParts, HarnessStartError> => {
   const last = transcript.at(-1);
   // Attachments are only named in the prompt, so they cannot be the request.
   if (last?.role !== "user" || typedText(last.content).trim() === "") {
@@ -270,14 +277,22 @@ export const buildTurnPrompt = ({
     );
   }
   const request = contentText(last.content).trim();
-  if (mode === "resumed") {
-    return Result.ok(request);
-  }
-  const history = renderHistory(transcript.slice(0, -1));
-  if (history === null) {
-    return Result.ok(request);
-  }
-  return Result.ok(
-    `The conversation so far:\n\n${history}\n\nCurrent request:\n${request}`,
-  );
+  return Result.ok({
+    history: mode === "resumed" ? null : renderHistory(transcript.slice(0, -1)),
+    request,
+  });
 };
+
+/** The handed-over history as the text that opens a session. */
+export const handoffText = (history: string) =>
+  `The conversation so far:\n\n${history}`;
+
+/** The turn's prompt as one text: the handed-over history, then the request. */
+export const buildTurnPrompt = (
+  options: BuildTurnPromptOptions,
+): Result<string, HarnessStartError> =>
+  buildTurnParts(options).map(({ history, request }) =>
+    history === null
+      ? request
+      : `${handoffText(history)}\n\nCurrent request:\n${request}`,
+  );

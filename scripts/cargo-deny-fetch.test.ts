@@ -45,6 +45,8 @@ const runFetch = (
     chmodSync(path.join(commands, "cargo"), 0o755);
     writeFileSync(calls, "");
     const result = spawnSync("bash", [script, "app/Cargo.toml", ...sources], {
+      // Its callers run it from the checkout root.
+      cwd: path.join(import.meta.dirname, ".."),
       maxBuffer: 2 ** 30,
       encoding: "utf-8",
       env: {

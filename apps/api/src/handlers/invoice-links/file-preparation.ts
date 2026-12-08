@@ -7,6 +7,7 @@ import {
   invoiceDocumentError,
   invoicePdfFileName,
   renderInvoiceDocumentPdf,
+  UNREADABLE_LOGO,
 } from "@/api/lib/billing/invoice-pdf/document";
 import type { InvoicePdfRenderer } from "@/api/lib/billing/invoice-pdf/document";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -54,6 +55,7 @@ export const prepareLinkedInvoiceFile = async ({
     const pdf = await renderInvoiceDocumentPdf({
       loaded: document,
       ledger: linked.ledger,
+      unreadableLogo: UNREADABLE_LOGO.omit,
       renderInvoice,
     });
     return pdf.map((body) => ({

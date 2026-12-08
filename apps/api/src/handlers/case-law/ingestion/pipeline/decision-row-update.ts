@@ -3,29 +3,32 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import {
   CITATION_SCOPE_METADATA_KEY,
   preserveCitationScopeEnvelope,
 } from "@stll/case-law-parsers/citation-scopes";
 import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import {
-  reopenCitationsForKeys,
-  reopenCitationsFrom,
-  reopenCitationsResolvedTo,
-  settleReopenedCitations,
-} from "@/api/handlers/case-law/citation-resolution";
+import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   payloadChangedSql,
   storedRowDiffers,
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import {
+  classifyObservation,
+  publisherDetailsMatch,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
@@ -37,6 +40,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
+import { sourceDatePolicyNeedsWrite } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import {
   observationStillOwns,
   storedObservationPrecedes,
@@ -50,8 +54,19 @@ import type {
   DecisionRowWriteStatus,
   WithdrawalEnd,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  reopenCitationsForKeys,
+  reopenCitationsFrom,
+  settleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  recordCitationReopenRun,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
 import {
   DECISION_IDENTIFIER_CLAIM,
@@ -275,22 +290,113 @@ export const identifiersRewritten = (
   );
 };
 
+type WinnerPublisherInput = Parameters<
+  typeof publisherDetailsMatch
+>[0]["existing"] &
+  Pick<
+    ExistingDecision,
+    | "metadata"
+    | "sourceHash"
+    | "sourceHashVersion"
+    | "sourceRawContentType"
+    | "sourceRawS3Key"
+  >;
+
+const publisherInputChanged = (
+  {
+    result,
+    rawArtifact,
+    sourceFingerprintVersion,
+    datePolicyBasis,
+  }: DecisionRowWrite,
+  winner: WinnerPublisherInput,
+): boolean => {
+  const shape = classifyObservation({ result, existing: winner });
+  return (
+    !publisherDetailsMatch({ existing: winner, result, shape }) ||
+    sourceDatePolicyNeedsWrite({
+      metadataKeys: datePolicyBasis?.metadataKeys,
+      incomingMetadata: result.metadata,
+      storedMetadata: winner.metadata,
+    }) ||
+    (rawArtifact.sourceRawS3Key !== null &&
+      rawArtifact.sourceRawS3Key !== winner.sourceRawS3Key) ||
+    !shouldSkipRefresh({
+      existingMetadata: winner.metadata,
+      existingSourceRawContentType: winner.sourceRawContentType,
+      existingSourceHash:
+        winner.sourceHashVersion === sourceFingerprintVersion
+          ? winner.sourceHash
+          : null,
+      incomingMetadata: result.metadata,
+      incomingRawHash: result.rawHash,
+      incomingSourceRawContentType: result.sourceRawContentType ?? "text/plain",
+      incomingUsesSourceRawBytes: result.sourceRawBytes !== undefined,
+    })
+  );
+};
+
+/**
+ * The parser a write records may not be older than the one that read the
+ * row; a row no parser version was recorded for takes any. The SQL fence and
+ * the status that explains a turned-away write read the same rule.
+ */
+const parserVersionFence = (incoming: number): SQL =>
+  or(
+    isNull(caseLawDecisions.parserVersion),
+    lte(caseLawDecisions.parserVersion, incoming),
+  ) ?? panic("A two-branch disjunction is never empty");
+
+/**
+ * The parser version a write is fenced on, or null when it is not fenced: a
+ * stored replay re-reads the row's own raw and is always fenced; a live
+ * write is fenced when it records which parser read it. A partial
+ * observation records none, and a result that states no version keeps the
+ * row's, so neither can lower it.
+ */
+const fencedParserVersion = ({
+  shape: { preservesExistingDetail },
+  inputProvenance,
+  result: { parserVersion },
+}: DecisionRowWrite): number | null => {
+  if (inputProvenance.type === "stored") {
+    return parserVersion ?? 0;
+  }
+  return preservesExistingDetail || parserVersion === undefined
+    ? null
+    : parserVersion;
+};
+
 // The status of a write that another writer's row state turned away. The
 // payload fence is this observation's only when it still owns the row.
 export const lostRowWriteStatus = async (
   tx: CitationGraphTransaction<Transaction>,
-  { observationOrder, rawWrites, sourceId }: DecisionRowWrite,
+  write: DecisionRowWrite,
   id: SafeId<"caseLawDecision">,
   { payloadFenced }: { payloadFenced: boolean },
 ): Promise<DecisionRowWriteStatus> => {
+  const { inputProvenance, observationOrder, rawWrites, sourceId } = write;
   const winner = await tx.query.caseLawDecisions.findFirst({
     where: { id: { eq: id } },
     columns: {
+      caseNumber: true,
+      caseNumberType: true,
+      contentHash: true,
       corpusMirrorStatus: true,
+      ecli: true,
+      metadata: true,
+      sheetNumber: true,
       redactedAt: true,
       sourceId: true,
+      sourceHash: true,
+      sourceHashVersion: true,
       sourceObservationOrder: true,
+      sourceRawContentType: true,
+      sourceRawS3Key: true,
+      sharedTextRuleEpoch: true,
+      parserVersion: true,
     },
+    extras: { hasStoredDocument: rowHoldsDocumentFor },
   });
   if (winner !== undefined && winner.sourceId !== sourceId) {
     // The update's source predicate turned it away: neither this
@@ -302,8 +408,43 @@ export const lostRowWriteStatus = async (
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
-  if (payloadFenced && observationStillOwns(winner, observationOrder)) {
-    return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
+  const winnerEpoch =
+    winner?.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH;
+  if (winner !== undefined && observationStillOwns(winner, observationOrder)) {
+    if (
+      winnerEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH &&
+      inputProvenance.type === "observation" &&
+      publisherInputChanged(write, winner)
+    ) {
+      return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
+    }
+    // The same for the source's parser: an observation the pipeline would
+    // write (changed bytes, or the same bytes carrying detail the row lacks)
+    // and a row whose mirror is pending wait for a worker whose parser is at
+    // least the one that read the row; an unchanged one leaves the row as
+    // that parser stored it. A stored replay keeps its own answer: the row
+    // moved, so it is selected again.
+    const fenced = fencedParserVersion(write);
+    const observedByOlderParser =
+      inputProvenance.type !== "stored" &&
+      fenced !== null &&
+      winner.parserVersion !== null &&
+      winner.parserVersion > fenced;
+    if (
+      observedByOlderParser &&
+      inputProvenance.type === "observation" &&
+      (publisherInputChanged(write, winner) ||
+        winner.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING)
+    ) {
+      return DECISION_ROW_WRITE_STATUS.NEWER_PARSER_VERSION;
+    }
+    if (
+      payloadFenced &&
+      !observedByOlderParser &&
+      winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH
+    ) {
+      return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
+    }
   }
   return winner?.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
     ? DECISION_ROW_WRITE_STATUS.WINNER_PENDING
@@ -488,10 +629,23 @@ export const describeDecisionRow = ({
         documentUrl: result.documentUrl,
       };
   // Which parser read the observation: provenance, not what the decision
-  // says. Replay's input proof, not its comparison, answers for it.
-  const provenance = preservesExistingDetail
-    ? {}
-    : { parserVersion: result.parserVersion ?? 0 };
+  // says. Replay's input proof, not its comparison, answers for it. A
+  // result that states no version leaves the row's in place.
+  // A write that rewrites the row's citation graph from its document
+  // (`finishRefreshedRowTx`) also records which derivation did; one that
+  // leaves the graph leaves its version.
+  const citationExtractionVersion = citationExtractionVersionOf({
+    country: result.country,
+    incomingCarriesDocument,
+  });
+  const provenance = {
+    ...(preservesExistingDetail || result.parserVersion === undefined
+      ? {}
+      : { parserVersion: result.parserVersion }),
+    ...(citationExtractionVersion === null
+      ? {}
+      : { citationExtractionVersion }),
+  };
   const metadata = preservesExistingDetail
     ? undefined
     : preserveStoredTextAfterParseFailure({
@@ -541,7 +695,12 @@ export const describeRowUpdateTx = async (
       replacedBlockAnchors,
       storedPayloadUnchanged,
     },
-    rawArtifact: { s3UploadFailed, sourceRawS3Key, sourceRawContentType },
+    rawArtifact: {
+      s3UploadFailed,
+      sourceRawS3Key,
+      sourceRawContentType,
+      partPresence,
+    },
   } = write;
   // A refresh with no document of its own may not overwrite one.
   // Ordinary empty refreshes therefore guard a separate payload
@@ -582,6 +741,11 @@ export const describeRowUpdateTx = async (
     withdrawalEnd,
     incomingCarriesDocument,
   );
+  const retainedInputChanged = sql`(
+    ${caseLawDecisions.sourceRawS3Key} IS DISTINCT FROM ${sourceRawS3Key}
+    OR ${caseLawDecisions.sourceHash} IS DISTINCT FROM ${result.rawHash}
+    OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
+  )`;
   const set = {
     ...describedColumns,
     ...(preservesExistingDetail ? {} : { docketFamilyKey }),
@@ -594,7 +758,17 @@ export const describeRowUpdateTx = async (
           // attempt read may since have been moved, and writing it
           // back would point the row at an object nothing else
           // accounts for any more.
-          ...(s3UploadFailed ? {} : { sourceRawS3Key, sourceRawContentType }),
+          ...(s3UploadFailed
+            ? {}
+            : {
+                sourceRawS3Key,
+                sourceRawContentType,
+                sourceRawPartPresence: partPresence,
+                // The parsed-generation CAS restores proof only after this input settles.
+                sharedTextRuleEpoch: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleEpoch} END`,
+                sharedTextRuleVersions: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleVersions} END`,
+                sharedTextRuleEvidence: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleEvidence} END`,
+              }),
         }),
     ...writtenPayload,
     ...withdrawalCleared,
@@ -617,21 +791,24 @@ export const describeRowUpdateTx = async (
     // refresh only when what it says changed.
     updatedAt: sql`CASE WHEN ${contentChanged} THEN now() ELSE ${caseLawDecisions.updatedAt} END`,
   };
+  const parserFence = fencedParserVersion(write);
   const where = and(
     eq(caseLawDecisions.id, existing.id),
     // Observation orders are per source: only the owner's own order can
     // fence its row.
     eq(caseLawDecisions.sourceId, write.sourceId),
+    // A previous deployment cannot replace content proved by a newer rule.
+    lte(
+      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+      SHARED_TEXT_RULE_CURRENT_EPOCH,
+    ),
+    // An older parser cannot replace what a newer parser of this source
+    // read, whichever path the input came by (see fencedParserVersion).
+    parserFence === null ? undefined : parserVersionFence(parserFence),
     write.inputProvenance.type === "stored"
-      ? and(
-          eq(
-            caseLawDecisions.sourceRawS3Key,
-            write.inputProvenance.sourceRawS3Key,
-          ),
-          or(
-            isNull(caseLawDecisions.parserVersion),
-            lte(caseLawDecisions.parserVersion, result.parserVersion ?? 0),
-          ),
+      ? eq(
+          caseLawDecisions.sourceRawS3Key,
+          write.inputProvenance.sourceRawS3Key,
         )
       : undefined,
     write.inputProvenance.type === "recovery"
@@ -753,7 +930,10 @@ const reopenMovedIdentityTx = async (
   // against the identity this decision no longer has, and the announce
   // path deliberately excludes its own links, so nothing else would
   // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(tx, existing.id);
+  const incoming = await reopenCitationsResolvedTo(tx, [existing.id], {
+    reason: "identity-moved",
+    recordReopened: recordCitationReopenRun,
+  });
   // And, when this source writes graph rows, the edges this decision
   // *makes*. Its jurisdiction and date are the resolver's policy and time
   // filters, so moving either changes what those citations may match.

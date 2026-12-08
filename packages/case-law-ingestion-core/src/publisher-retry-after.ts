@@ -1,4 +1,5 @@
 // parser-output-unchanged: Retry timing leaves returned responses unchanged.
+// parser-output-unchanged: A jitter floor only lengthens waits; responses stay unchanged.
 import * as v from "valibot";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
@@ -6,6 +7,11 @@ import { backoffDelay } from "@stll/concurrency/backoff-delay";
 const PUBLISHER_BASE_DELAY_MS = 2000;
 const PUBLISHER_MAX_DELAY_MS = 300_000;
 export const RETRY_AFTER_MAX_MS = 900_000;
+/**
+ * The shortest hold after a refusal: full jitter alone can draw a hold of a
+ * few milliseconds, which sends the next request into the same refusal.
+ */
+export const PUBLISHER_REFUSAL_MIN_HOLD_MS = PUBLISHER_BASE_DELAY_MS / 2;
 
 const deltaSeconds = v.pipe(v.string(), v.regex(/^\d+$/u), v.toNumber());
 const HTTP_DATE =
@@ -39,6 +45,8 @@ type PublisherRetryDelayOptions = {
   now: number;
   random: number;
   retryAfterMaxMs?: number;
+  /** The jitter's lower bound; it spans the rest of the window. */
+  minMs?: number;
 };
 
 const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
@@ -63,11 +71,12 @@ export const publisherRetryDelay = ({
   now,
   random,
   retryAfterMaxMs = RETRY_AFTER_MAX_MS,
+  minMs,
 }: PublisherRetryDelayOptions): number => {
   const jitter = backoffDelay(attempt, {
     baseMs: PUBLISHER_BASE_DELAY_MS,
     maxMs: PUBLISHER_MAX_DELAY_MS,
-    jitter: { type: "full", random },
+    jitter: { type: "full", random, ...(minMs === undefined ? {} : { minMs }) },
   });
   const parsed = parsePublisherRetryAfter(retryAfter, now);
   if (parsed === null) {

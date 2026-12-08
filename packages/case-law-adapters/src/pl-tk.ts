@@ -26,7 +26,7 @@ import {
   readStoredRawListing,
   replayUnavailableListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  sourceTotalRead,
+  sourceTotalListed,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -2229,6 +2229,7 @@ export const plTkAdapter = defineSourceAdapter({
     listSourceFields: listPlTkSourceFields,
   },
 
+  // parser-output-unchanged: [pl-tk] the total is stated as counted from the listing; parsed output is unchanged.
   /** The three stages' listings together, counted from their pages. */
   async getTotalCount(signal) {
     let total = 0;
@@ -2248,7 +2249,7 @@ export const plTkAdapter = defineSourceAdapter({
       }
       total += counted.value.value.total;
     }
-    return sourceTotalRead(total);
+    return sourceTotalListed(total);
   },
 
   reconciliation: {

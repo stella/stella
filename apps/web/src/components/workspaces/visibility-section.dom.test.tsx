@@ -40,7 +40,7 @@ const LABELS = {
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <IntlProvider locale="en" messages={messages} timeZone="UTC">
-    <ToastProvider>{children}</ToastProvider>
+    <ToastProvider closeLabel="Close notification">{children}</ToastProvider>
   </IntlProvider>
 );
 

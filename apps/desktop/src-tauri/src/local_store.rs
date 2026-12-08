@@ -370,6 +370,8 @@ impl EncryptedJsonLog {
   }
 }
 
+#[cfg(any(windows, test))]
+mod contended_rename;
 #[cfg(unix)]
 #[path = "local_store/unix.rs"]
 mod platform;
@@ -521,6 +523,7 @@ pub(crate) fn local_file_creation_child(test_name: &str) -> bool {
   }
   // `/bin/sh` exists on every Unix host; the crate forbids the unsafe
   // `pre_exec` hook that would set the child's umask in-process.
+  // kit-allow: the umask is process-global, so the test runs in a child process
   let result = std::process::Command::new("/bin/sh")
     .args(["-c", "umask 0; exec \"$0\" \"$@\""])
     .arg(std::env::current_exe().unwrap())

@@ -54,9 +54,9 @@ use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, HarnessLaunchSettings, HarnessProbe, HarnessProcess,
-  HarnessSidecar, RestoreOutcome, ResumeError, SidecarCompletionStart, SidecarDelivery,
-  SidecarFolderRestore, SidecarRunOutput, SidecarRunSession, SidecarRunStart,
-  SidecarSettings, SkillFolderRef,
+  HarnessSidecar, KeptReport, RestoreOutcome, ResumeError, SidecarCompletionStart,
+  SidecarDelivery, SidecarFolderRestore, SidecarRunOutput, SidecarRunSession,
+  SidecarRunStart, SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
@@ -216,6 +216,10 @@ struct Shared {
   /// knows a resend arrived before it moves on.
   #[cfg(all(test, unix))]
   restores_asked: std::sync::atomic::AtomicUsize,
+  /// Moves whenever state a test reads changes, so a test waits on it
+  /// instead of polling.
+  #[cfg(all(test, unix))]
+  observed: watch::Sender<u64>,
 }
 
 /// One per app: the supervisor and its holder connection outlive runner
@@ -239,6 +243,12 @@ impl SidecarHarnessHost {
       .is_some_and(|cached| cached.kept_through_failure)
   }
 
+  /// Changes whenever state a test reads changes.
+  #[cfg(all(test, unix))]
+  pub(crate) fn observed(&self) -> watch::Receiver<u64> {
+    self.shared.observed.subscribe()
+  }
+
   /// How many restore requests the host was handed, repeats included.
   #[cfg(all(test, unix))]
   pub(crate) fn restores_asked(&self) -> usize {
@@ -260,6 +270,8 @@ impl SidecarHarnessHost {
         restores: Mutex::new(HashSet::new()),
         #[cfg(all(test, unix))]
         restores_asked: std::sync::atomic::AtomicUsize::new(0),
+        #[cfg(all(test, unix))]
+        observed: watch::channel(0).0,
         settings,
         harnesses,
         sidecar: Mutex::new(None),
@@ -310,7 +322,7 @@ impl Shared {
     harness: Harness,
     credentials: Option<&HarnessCredentials>,
   ) -> bool {
-    locked(&self.cache)
+    let kept = locked(&self.cache)
       .iter_mut()
       .find(|(id, _)| *id == harness)
       .is_some_and(|(_, held)| {
@@ -321,7 +333,20 @@ impl Shared {
           held.credentials = credentials.cloned();
         }
         keep
-      })
+      });
+    #[cfg(all(test, unix))]
+    if kept {
+      self.observed_changed();
+    }
+    kept
+  }
+
+  /// Tells a waiting test that state it reads changed.
+  #[cfg(all(test, unix))]
+  fn observed_changed(&self) {
+    self
+      .observed
+      .send_modify(|version| *version = version.wrapping_add(1));
   }
 
   /// Every installed harness has a report from a probe.
@@ -346,6 +371,8 @@ impl Shared {
       }
     };
     drop(cache);
+    #[cfg(all(test, unix))]
+    self.observed_changed();
     if changed {
       self
         .changes
@@ -361,6 +388,8 @@ impl Shared {
     }
     *held = reports;
     drop(held);
+    #[cfg(all(test, unix))]
+    self.observed_changed();
     self
       .changes
       .send_modify(|version| *version = version.wrapping_add(1));
@@ -384,18 +413,24 @@ impl HostSettings {
 }
 
 /// The session a start's turn continues. A boundary is a point in the
-/// session the start names, so one without a session is no run to start.
+/// session the start names, so one without a session is no run to start;
+/// a lost session names none, so one with a session is none either.
 fn run_session(start: &RunStart) -> Result<SidecarRunSession, RejectReason> {
-  match (&start.harness_session_id, &start.harness_fork_boundary) {
-    (None, None) => Ok(SidecarRunSession::Fresh),
-    (Some(session_id), None) => Ok(SidecarRunSession::Resume {
+  match (
+    &start.harness_session_id,
+    &start.harness_fork_boundary,
+    start.harness_session_lost,
+  ) {
+    (None, None, None) => Ok(SidecarRunSession::Fresh),
+    (None, None, Some(reason)) => Ok(SidecarRunSession::Lost { reason }),
+    (Some(session_id), None, None) => Ok(SidecarRunSession::Resume {
       session_id: session_id.clone(),
     }),
-    (Some(session_id), Some(boundary)) => Ok(SidecarRunSession::Fork {
+    (Some(session_id), Some(boundary), None) => Ok(SidecarRunSession::Fork {
       session_id: session_id.clone(),
       boundary: boundary.clone(),
     }),
-    (None, Some(_)) => Err(RejectReason::UnknownRun),
+    (None, Some(_), _) | (Some(_), _, Some(_)) => Err(RejectReason::UnknownRun),
   }
 }
 
@@ -490,10 +525,12 @@ fn sidecar_output(output: SidecarRunOutput) -> RunOutput {
       outcome,
       harness_session_id,
       harness_boundary,
+      harness_session_lost,
     } => RunOutput::Finished {
       outcome,
       harness_session_id,
       harness_boundary,
+      harness_session_lost,
     },
   }
 }
@@ -580,6 +617,7 @@ async fn pump(
           outcome: RunOutcome::Failed,
           harness_session_id: None,
           harness_boundary: None,
+          harness_session_lost: None,
         },
       }
     });
@@ -695,11 +733,14 @@ fn batch(
 fn cut_short(output: RunOutput) -> RunOutput {
   match output {
     RunOutput::Finished {
-      harness_session_id, ..
+      harness_session_id,
+      harness_session_lost,
+      ..
     } => RunOutput::Finished {
       outcome: RunOutcome::Failed,
       harness_session_id,
       harness_boundary: None,
+      harness_session_lost,
     },
     output => output,
   }
@@ -731,14 +772,19 @@ async fn journal(
   }
 }
 
-/// Hand every background task count a holder reports to the journal, which
-/// the runner sends upstream.
+/// Hand every background task count and every lost session of a kept
+/// process a holder reports to the journal, which the runner sends upstream.
 async fn relay_background(
   journal: Arc<SharedJournal>,
-  mut reports: mpsc::UnboundedReceiver<BackgroundTasks>,
+  mut reports: mpsc::UnboundedReceiver<KeptReport>,
 ) {
-  while let Some(BackgroundTasks { run_id, count }) = reports.recv().await {
-    journal.report_background(run_id, count);
+  while let Some(report) = reports.recv().await {
+    match report {
+      KeptReport::Background(BackgroundTasks { run_id, count }) => {
+        journal.report_background(run_id, count);
+      }
+      KeptReport::SessionLost(lost) => journal.report_session_lost(lost),
+    }
   }
 }
 
@@ -1109,6 +1155,7 @@ impl SidecarHarnessHost {
         outcome: RunOutcome::Failed,
         harness_session_id: None,
         harness_boundary: None,
+        harness_session_lost: None,
       };
       // Keeps the sender alive while the end is relayed.
       let _entry = entry;
@@ -1445,6 +1492,8 @@ impl HarnessHost for SidecarHarnessHost {
       .shared
       .restores_asked
       .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(all(test, unix))]
+    self.shared.observed_changed();
     if !fresh {
       return;
     }

@@ -31,6 +31,7 @@ import {
   sanitizeErrorForOutput,
 } from "@stll/errors";
 import type { ExceptionScope } from "@stll/errors";
+import { unboundedCoordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { rootDb } from "@/api/db/root";
@@ -122,6 +123,7 @@ import {
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
@@ -156,7 +158,6 @@ import {
   createRedisClient,
   isTransientRedisConnectionError,
 } from "@/api/lib/redis-client";
-import { unboundedCoordinationKey } from "@/api/lib/redis-keys";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import {
   readTenantS3ArrayBuffer,
@@ -189,6 +190,10 @@ const OCR_NEAR_DUPLICATE_SIGNATURE_SINK = failureSink({
   event: "document_processing.ocr_near_duplicate_signature_failed",
   expected: [],
 });
+const DESCRIPTION_PREFETCH_FAILED_SINK = failureSink({
+  event: "document_processing.description_prefetch_failed",
+  expected: [],
+});
 const DOCUMENT_NAMING_DISPATCH_FAILED_SINK = failureSink({
   event: "document_processing.document_naming_dispatch_failed",
   expected: [],
@@ -216,8 +221,9 @@ const REPAIR_SETTLE_DELAY_MS = 5 * 60 * 1000;
  */
 export const REPAIR_PASS_REST_MS = 6 * 60 * 60 * 1000;
 // Single compare-and-set slot for the repair sweep's resume position, so the
-// sweep is its own colocation unit. Declared unbounded in redis-keys.ts: the
-// CAS script below deliberately writes it without an expiry.
+// sweep is its own colocation unit. Declared unbounded in
+// @stll/redis-config/keys: the CAS script below deliberately writes it without
+// an expiry.
 const REPAIR_SCAN_CURSOR_KEY = unboundedCoordinationKey({
   scope: "ocr-repair-cursor",
   slot: "repair-scan",
@@ -1010,6 +1016,37 @@ const refuseCompletionWithoutStructure = async ({
   }
 };
 
+/**
+ * A file that settled with its structure in a matter active for document
+ * understanding is described ahead of any request, with no acting member.
+ * A failed hand-off leaves the run queued for the description census.
+ */
+const requestPrefetchedDescriptions = async ({
+  database,
+  run,
+}: {
+  database: typeof rootDb;
+  run: typeof documentProcessingRuns.$inferSelect;
+}): Promise<void> => {
+  const requested = await Result.tryPromise(async () => {
+    const page = await censusDocumentDescriptionPage({
+      afterRecordId: null,
+      db: database,
+      entityVersionId: run.entityVersionId,
+      size: LIMITS.propertiesCount,
+      workspaceId: run.workspaceId,
+    });
+    await Promise.all(
+      page.runIds.map(
+        async (runId) => await enqueueDocumentDescriptionRun(runId),
+      ),
+    );
+  });
+  if (Result.isError(requested)) {
+    observeFailure(requested.error, { sink: DESCRIPTION_PREFETCH_FAILED_SINK });
+  }
+};
+
 export const completeDocumentProcessingRun = async ({
   claimToken,
   database,
@@ -1061,6 +1098,9 @@ export const completeDocumentProcessingRun = async ({
   if (!completed.at(0)) {
     await refuseCompletionWithoutStructure({ claimToken, database, run });
     return false;
+  }
+  if (run.kind !== "description") {
+    await requestPrefetchedDescriptions({ database, run });
   }
   if (recordsStructureOnly) {
     return true;
@@ -1807,8 +1847,14 @@ const reconciliationRedis = createLazyRedisClient(() =>
 );
 
 export const readRepairScanCursor = async (
-  readCursor: () => Promise<string | null> = async () =>
-    await (await reconciliationRedis.ready()).get(REPAIR_SCAN_CURSOR_KEY),
+  readCursor: () => Promise<string | null> = async () => {
+    const reply: unknown = await (
+      await reconciliationRedis.ready()
+    ).send("GET", [REPAIR_SCAN_CURSOR_KEY]);
+    return reply === null || typeof reply === "string"
+      ? reply
+      : panic("The repair scan cursor is not a string");
+  },
   timeoutMs = REPAIR_SCAN_CURSOR_COMMAND_TIMEOUT_MS,
 ): Promise<SafeId<"field"> | null> => {
   const cursor = await withTimeout(readCursor, {
@@ -1827,7 +1873,7 @@ export const writeRepairScanCursor = async ({
 }: {
   expectedCursor: SafeId<"field"> | null;
   nextCursor: SafeId<"field"> | null;
-  sendCommand?: (command: string, args: string[]) => Promise<unknown>;
+  sendCommand?: (command: "EVAL", args: string[]) => Promise<unknown>;
   timeoutMs?: number;
 }): Promise<boolean> =>
   Number(
@@ -2185,6 +2231,10 @@ export type DocumentProcessingReconciliationDependencies = {
   repairPassMemo: RepairPassMemo;
   /** When the structure census last finished a pass; a fresh one per phase set when omitted. */
   structureCensusPassMemo?: RepairPassMemo;
+  /** When the description census last finished a pass; a fresh one per phase set when omitted. */
+  descriptionCensusPassMemo?: RepairPassMemo;
+  /** The description worker's wake-up; the real queue when omitted. */
+  enqueueDocumentDescriptionRun?: typeof enqueueDocumentDescriptionRun;
   writeRepairScanCursor: (input: {
     expectedCursor: SafeId<"field"> | null;
     nextCursor: SafeId<"field"> | null;
@@ -3314,6 +3364,41 @@ const STRUCTURE_CENSUS_WINDOW_MS = 7 * DAY_IN_MS;
 
 type StructureCensusCursor = { value: SafeId<"field"> | null };
 
+/** Records the description census reads per tick; each costs no file read. */
+const DESCRIPTION_CENSUS_PAGE_SIZE = 50;
+/** Queued description runs handed to the description worker per tick; each is one model call. */
+export const DESCRIPTION_DISPATCH_LIMIT = 25;
+/**
+ * Between description census passes. Short, so a matter that just became
+ * active is described within minutes; each pass is bounded by its page and
+ * its dispatch cap, and a resumed pass skips every version already requested.
+ */
+const DESCRIPTION_CENSUS_PASS_REST_MS = 10 * 60 * 1000;
+
+type DescriptionCensusCursor = {
+  value: SafeId<"documentUnderstandingRecord"> | null;
+};
+
+/**
+ * What a census phase reports for one tick: its dispatch, then one census
+ * page. The runs the page inserted are queued but not yet in the job queue;
+ * the phase's own next dispatch hands them over. They are work the tick left
+ * behind, so they count as `hasMore`: an idle check that read the phase as
+ * drained with an empty job queue would let the worker exit before they ran.
+ */
+const censusPhaseResult = ({
+  dispatched,
+  insertedRuns,
+  pageFull,
+}: {
+  dispatched: { attempted: number; hasMore: boolean };
+  insertedRuns: number;
+  pageFull: boolean;
+}): ReconciliationPhaseResult => ({
+  count: dispatched.attempted + insertedRuns,
+  hasMore: dispatched.hasMore || pageFull || insertedRuns > 0,
+});
+
 /**
  * Hands at most `STRUCTURE_DISPATCH_LIMIT` queued structure runs to the
  * queue, then reads one census page of recent fields. A finished pass rests
@@ -3354,10 +3439,58 @@ const reconcileDocumentStructure = async ({
   if (!pageFull) {
     passMemo.recordCompleted(now);
   }
-  return {
-    count: dispatched.attempted + page.runIds.length,
-    hasMore: dispatched.hasMore || pageFull,
-  };
+  return censusPhaseResult({
+    dispatched,
+    insertedRuns: page.runIds.length,
+    pageFull,
+  });
+};
+
+/**
+ * Hands at most `DESCRIPTION_DISPATCH_LIMIT` queued description runs to the
+ * description worker, then reads one census page of records in active
+ * matters. A finished pass rests `DESCRIPTION_CENSUS_PASS_REST_MS`.
+ */
+const reconcileDocumentDescriptions = async ({
+  cursor,
+  dependencies,
+  passMemo,
+}: {
+  cursor: DescriptionCensusCursor;
+  dependencies: DocumentProcessingReconciliationDependencies;
+  passMemo: RepairPassMemo;
+}): Promise<ReconciliationPhaseResult> => {
+  const dispatched = await dispatchQueuedDocumentProcessingRuns({
+    database: dependencies.database,
+    ...(dependencies.enqueueDocumentDescriptionRun === undefined
+      ? {}
+      : { enqueueDescription: dependencies.enqueueDocumentDescriptionRun }),
+    limit: DESCRIPTION_DISPATCH_LIMIT,
+    selection: { kind: "description", scheduledRetriesOnly: false },
+  });
+  const now = dependencies.now();
+  const lastPassCompletedAt = passMemo.completedAt();
+  if (
+    lastPassCompletedAt !== null &&
+    now - lastPassCompletedAt < DESCRIPTION_CENSUS_PASS_REST_MS
+  ) {
+    return { count: dispatched.attempted, hasMore: dispatched.hasMore };
+  }
+  const page = await censusDocumentDescriptionPage({
+    afterRecordId: cursor.value,
+    db: dependencies.database,
+    size: DESCRIPTION_CENSUS_PAGE_SIZE,
+  });
+  const pageFull = page.scanned === DESCRIPTION_CENSUS_PAGE_SIZE;
+  cursor.value = pageFull ? page.nextCursor : null;
+  if (!pageFull) {
+    passMemo.recordCompleted(now);
+  }
+  return censusPhaseResult({
+    dispatched,
+    insertedRuns: page.runIds.length,
+    pageFull,
+  });
 };
 
 const RECONCILIATION_PHASE = {
@@ -3369,6 +3502,7 @@ const RECONCILIATION_PHASE = {
   RETRY: "retry",
   STALE_LEASE: "stale-lease",
   STRUCTURE_CENSUS: "structure-census",
+  DESCRIPTION_CENSUS: "description-census",
 } as const;
 
 type ReconciliationPhaseName =
@@ -3411,7 +3545,16 @@ const createReconciliationPhaseRunners = (
   const structureCensusCursor: StructureCensusCursor = { value: null };
   const structureCensusPassMemo =
     dependencies.structureCensusPassMemo ?? createRepairPassMemo();
+  const descriptionCensusCursor: DescriptionCensusCursor = { value: null };
+  const descriptionCensusPassMemo =
+    dependencies.descriptionCensusPassMemo ?? createRepairPassMemo();
   return {
+    [RECONCILIATION_PHASE.DESCRIPTION_CENSUS]: async () =>
+      await reconcileDocumentDescriptions({
+        cursor: descriptionCensusCursor,
+        dependencies,
+        passMemo: descriptionCensusPassMemo,
+      }),
     [RECONCILIATION_PHASE.STRUCTURE_CENSUS]: async () =>
       await reconcileDocumentStructure({
         cursor: structureCensusCursor,
@@ -3458,8 +3601,9 @@ const createReconciliationPhaseRunners = (
  *   to reindex with a backoff, and what it completes is terminal.
  * - delivery only moves rows into the job queue or reschedules them for a
  *   later delivery.
- * - structure-census inserts queued structure runs and hands them to the
- *   queue itself, so it runs last and feeds no phase.
+ * - structure-census and description-census insert queued runs of their
+ *   own kind, which their own next dispatch hands to the queue, so they run
+ *   last, feed no phase, and report those runs in their own `hasMore`.
  *
  * Work a phase leaves for itself is not listed: no ordering can help it,
  * so that phase reports it in its own `hasMore` instead.
@@ -3477,6 +3621,7 @@ export const DOCUMENT_PROCESSING_RECONCILIATION_PHASE_FEEDS = {
   [RECONCILIATION_PHASE.RETRY]: [RECONCILIATION_PHASE.DELIVERY],
   [RECONCILIATION_PHASE.STALE_LEASE]: [],
   [RECONCILIATION_PHASE.STRUCTURE_CENSUS]: [],
+  [RECONCILIATION_PHASE.DESCRIPTION_CENSUS]: [],
 } as const satisfies Record<
   ReconciliationPhaseName,
   readonly ReconciliationPhaseName[]
@@ -3501,6 +3646,7 @@ const RECONCILIATION_PHASE_ORDER = [
   RECONCILIATION_PHASE.REINDEX,
   RECONCILIATION_PHASE.DELIVERY,
   RECONCILIATION_PHASE.STRUCTURE_CENSUS,
+  RECONCILIATION_PHASE.DESCRIPTION_CENSUS,
 ] as const;
 
 export const createDocumentProcessingReconciliationPhases = (
@@ -3593,6 +3739,7 @@ export const runDocumentProcessingReconciliationPhases = async ({
     [RECONCILIATION_PHASE.RETRY, drained()],
     [RECONCILIATION_PHASE.STALE_LEASE, drained()],
     [RECONCILIATION_PHASE.STRUCTURE_CENSUS, drained()],
+    [RECONCILIATION_PHASE.DESCRIPTION_CENSUS, drained()],
   ]);
   for (const phase of phases) {
     const result = await Result.tryPromise({
@@ -3629,6 +3776,8 @@ export const runDocumentProcessingReconciliationPhases = async ({
       results.get(RECONCILIATION_PHASE.STALE_LEASE) ?? drained(),
     [RECONCILIATION_PHASE.STRUCTURE_CENSUS]:
       results.get(RECONCILIATION_PHASE.STRUCTURE_CENSUS) ?? drained(),
+    [RECONCILIATION_PHASE.DESCRIPTION_CENSUS]:
+      results.get(RECONCILIATION_PHASE.DESCRIPTION_CENSUS) ?? drained(),
   };
 };
 

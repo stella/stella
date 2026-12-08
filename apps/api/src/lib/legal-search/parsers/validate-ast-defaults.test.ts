@@ -44,7 +44,7 @@ test("validation reads an explicitly supplied parsed document", () => {
 
 // Captured by executing the validator and residue modules from 53dbd13e0a
 // against invented inputs, before CourtListener-specific policies were added.
-// The complete result remains the default contract for other source parsers.
+// The default contract also covers the shared RTF evidence rule.
 for (const { name, html, headings, paragraphs, expected } of baseline.cases) {
   test(`default validation retains ${name}`, () => {
     const blocks = [

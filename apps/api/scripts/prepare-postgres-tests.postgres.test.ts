@@ -1,8 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
-import { createTestState } from "@stll/test-state";
-
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
 import {
@@ -12,7 +10,6 @@ import {
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
-const testState = createTestState({ file: import.meta.path, config: {} });
 
 setDefaultTimeout(120_000);
 
@@ -22,14 +19,15 @@ describe.skipIf(!runPostgresTests)("Postgres test preparation", () => {
     const database = `stella_prepare_${Bun.randomUUIDv7().replaceAll("-", "")}`;
     await withGatedTestClients(url, async ({ openClient }) => {
       const admin = openClient().sql;
-      await admin.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`);
       const scratchUrl = new URL(url);
       scratchUrl.pathname = `/${database}`;
-      testState.setEnv("DATABASE_URL", scratchUrl.href);
       try {
+        await admin.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`);
         let migrationError: unknown;
         try {
-          await preparePostgresTests();
+          await preparePostgresTests({
+            childEnvironment: { DATABASE_URL: scratchUrl.href },
+          });
         } catch (error) {
           migrationError = error;
         }
@@ -48,7 +46,7 @@ describe.skipIf(!runPostgresTests)("Postgres test preparation", () => {
           },
         );
       } finally {
-        await admin.unsafe(`DROP DATABASE "${database}"`);
+        await admin.unsafe(`DROP DATABASE IF EXISTS "${database}"`);
       }
     });
   });

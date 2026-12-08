@@ -8,12 +8,19 @@ import {
   scheduleTimeout,
   SSR_SLOT_OVERDUE_MS,
 } from "./ssr-admission";
+import { createSharedRenderRefusalLog } from "./ssr-single-flight";
 
 const REFUSAL_LOG_INTERVAL_MS = 10_000;
 
 const writeDiagnostic = (line: string) => {
   process.stderr.write(line);
 };
+
+export const reportSharedRenderRefusal = createSharedRenderRefusalLog({
+  intervalMs: REFUSAL_LOG_INTERVAL_MS,
+  schedule: scheduleTimeout,
+  writeDiagnostic,
+});
 
 // The bound is an operational setting of the server process, read once when
 // the server entry loads; the web app's other settings are build-time.

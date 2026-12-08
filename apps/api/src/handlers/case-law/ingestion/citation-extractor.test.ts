@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { plUokikDecisionIdentifiers } from "@stll/case-law-adapters/pl-uokik";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import type {
@@ -17,7 +18,6 @@ import {
   normalizeHuBhgyRow,
   readHuBhgySearch,
 } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
-import { plUokikDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import {
   bareCitationKey,
   citationKeyOf,
@@ -50,32 +50,67 @@ describe("extractCitations", () => {
       ),
     ).toBe(normalizeDecisionIdentifierValue(emitted[0].type, emitted[0].value));
   });
+  const FILE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
+  const REFERENCE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
   test.each([
-    ["ÚOHS ÚOHS-S123/2024/VZ", "ÚOHS-S123/2024/VZ"],
-    ["OHS ÚOHS-R456/2025/VZ", "ÚOHS-R456/2025/VZ"],
+    ["ÚOHS ÚOHS-S123/2024/VZ", "ÚOHS-S123/2024/VZ", FILE_NUMBER],
+    ["OHS ÚOHS-R456/2025/VZ", "ÚOHS-R456/2025/VZ", FILE_NUMBER],
     [
       "Úřad pro ochranu hospodářské soutěže ÚOHS-12345/2024/500",
       "ÚOHS-12345/2024/500",
+      REFERENCE_NUMBER,
     ],
-    ["rozhodnutí předsedy ÚOHS-54321/2025/500/ABC", "ÚOHS-54321/2025/500/ABC"],
+    [
+      "rozhodnutí předsedy ÚOHS-54321/2025/500/ABC",
+      "ÚOHS-54321/2025/500/ABC",
+      REFERENCE_NUMBER,
+    ],
+    // The reference number printed after its file number is still one
+    // document's reference number, never the proceeding's file number.
     [
       "ÚOHS ÚOHS-S123/2024/VZ-12345/2024/500/JNe",
       "ÚOHS-S123/2024/VZ-12345/2024/500/JNe",
+      REFERENCE_NUMBER,
     ],
     [
       "ÚOHS ÚOHS-R456/2025/VZ-54321/2025/310",
       "ÚOHS-R456/2025/VZ-54321/2025/310",
+      REFERENCE_NUMBER,
     ],
-    ["ÚOOÚ UOOU-12345/17-12", "UOOU-12345/17-12"],
-    ["Úřad pro ochranu osobních údajů UOOU-123417-12", "UOOU-123417-12"],
-  ])("extracts Czech authority decision shape %s", (text, number) => {
+    ["ÚOOÚ UOOU-12345/17-12", "UOOU-12345/17-12", REFERENCE_NUMBER],
+    [
+      "Úřad pro ochranu osobních údajů UOOU-123417-12",
+      "UOOU-123417-12",
+      REFERENCE_NUMBER,
+    ],
+  ])("extracts Czech authority shape %s", (text, number, identifierType) => {
     const citations = extractCitations([{ index: 0, text }]);
-    expect(citations).toContainEqual(
-      expect.objectContaining({
-        citationText: number,
-        identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-      }),
+    expect(citations).toEqual([
+      expect.objectContaining({ citationText: number, identifierType }),
+    ]);
+  });
+
+  test("an ÚOHS reference number is typed as the adapter stores it", () => {
+    const [, reference] = czUohsDecisionIdentifiers({
+      spisová_značka: "R0901/2026/VZ",
+      číslo_jednací: "R0901/2026/VZ-90001/2026/163",
+    });
+    const [citation] = extractCitations([
+      {
+        index: 0,
+        text: "rozhodnutím předsedy ÚOHS-R0901/2026/VZ-90001/2026/163",
+      },
+    ]);
+    expect(reference?.type).toBe(
+      DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
     );
+    expect(citation?.identifierType).toBe(reference?.type);
+    expect(
+      normalizeDecisionIdentifierValue(
+        citation!.identifierType,
+        citation!.citationText,
+      ),
+    ).toBe(normalizeDecisionIdentifierValue(reference!.type, reference!.value));
   });
 
   test.each(["ÚOHS ÚOHS-S123/2024/VZ-abc", "ÚOHS ÚOHS-S123/2024/VZ-12345"])(
@@ -92,9 +127,14 @@ describe("extractCitations", () => {
   test("a neighbouring number's prefix is not a Czech authority cue", () => {
     expect(
       extractCitations([
-        { index: 0, text: "ÚOOÚ ÚOHS-S1/2024/VZ a ÚOHS-S2/2024/VZ" },
+        { index: 0, text: "ÚOOÚ ÚOHS-12345/2024/500 a ÚOHS-54321/2024/500" },
       ]).map(({ citationText }) => citationText),
     ).toEqual([]);
+    expect(
+      extractCitations([
+        { index: 0, text: "ÚOHS-S1/2024/VZ, č. j. ÚOHS-12345/2024/500" },
+      ]).map(({ citationText }) => citationText),
+    ).toEqual(["ÚOHS-S1/2024/VZ"]);
     expect(
       extractCitations([
         { index: 0, text: "UOOU-12345/17-12 a UOOU-54321/18-3" },
@@ -116,16 +156,100 @@ describe("extractCitations", () => {
     ).toBe(DECISION_IDENTIFIER_TYPES.CASE_NUMBER);
   });
 
-  test("rejects Czech authority numbers without their own cue", () => {
+  test.each([
+    "ÚOHS-12345/2024/500",
+    "ÚOHS-S123/2024/VZ-12345/2024/500/JNe",
+    "ÚOOÚ ÚOHS-12345/2024/500",
+    "ÚOHS UOOU-12345/17-12",
+    "Úřad pro ochranu osobních údajů ÚOHS-12345/2024/500",
+    "Superúřadu pro ochranu hospodářské soutěže ÚOHS-12345/2024/500",
+  ])(
+    "rejects the Czech authority reference number in %s without its cue",
+    (text) => {
+      expect(extractCitations([{ index: 0, text }])).toHaveLength(0);
+    },
+  );
+
+  test.each([
+    "Úřad pro ochranu hospodářské soutěže",
+    "Rozhodnutí Úřadu pro ochranu hospodářské soutěže",
+    "před Úřadem pro ochranu hospodářské soutěže",
+    "úřadě pro ochranu\nhospodářské soutěže",
+    "rozhodnutím předsedkyně",
+  ])("cues an ÚOHS reference number with %s", (cue) => {
     expect(
-      extractCitations([{ index: 0, text: "ÚOHS-S123/2024/VZ" }]),
-    ).toHaveLength(0);
+      extractCitations([
+        {
+          index: 0,
+          text: `${cue} č. j. ÚOHS-12345/2024/500 ze dne 1. 2. 2024`,
+        },
+      ]).map(({ citationText }) => citationText),
+    ).toEqual(["ÚOHS-12345/2024/500"]);
+  });
+
+  test("cues an ÚOOÚ reference number with the declined office name", () => {
     expect(
-      extractCitations([{ index: 0, text: "ÚOOÚ ÚOHS-S123/2024/VZ" }]),
-    ).toHaveLength(0);
+      extractCitations([
+        {
+          index: 0,
+          text: "Úřadem pro ochranu osobních údajů pod č. j. UOOU-12345/17-12",
+        },
+      ]).map(({ citationText }) => citationText),
+    ).toEqual(["UOOU-12345/17-12"]);
+  });
+
+  // The layouts that cite another ÚOHS proceeding without naming the office
+  // nearby; numbers are synthetic.
+  test.each<[string, string, string[]]>([
+    [
+      "an operative part confirming the first-instance decision",
+      "Rozhodnutí Úřadu pro ochranu hospodářské soutěže sp. zn. ÚOHS-S0901/2025/VZ, č. j. ÚOHS-19001/2026/500 ze dne 15. 4. 2026 potvrzuji a podaný rozklad zamítám.",
+      ["ÚOHS-S0901/2025/VZ", "ÚOHS-19001/2026/500"],
+    ],
+    [
+      "a file number in parentheses in the reasoning",
+      "Obdobně postupoval i v předchozím řízení (sp. zn. ÚOHS-S0902/2017/VZ), kde zadavatel zakázku rozdělil.",
+      ["ÚOHS-S0902/2017/VZ"],
+    ],
+    [
+      "a footnote naming the Office by its short name",
+      "Viz rozhodnutí Úřadu ve věci sp. zn. ÚOHS-S903/2014/KS ALFA / BETA.",
+      ["ÚOHS-S903/2014/KS"],
+    ],
+    [
+      "a list of joined proceedings",
+      "Usnesením byla spojena řízení vedená pod sp. zn. ÚOHS-S0904/2026/VZ, ÚOHS-S0905/2026/VZ a ÚOHS-S0906/2026/VZ do společného řízení.",
+      ["ÚOHS-S0904/2026/VZ", "ÚOHS-S0905/2026/VZ", "ÚOHS-S0906/2026/VZ"],
+    ],
+    [
+      "a chairman's decision cited in the reasoning",
+      "jak bylo konstatováno v rozhodnutí sp. zn. ÚOHS-R0907/2024/VZ, námitky musí být určité.",
+      ["ÚOHS-R0907/2024/VZ"],
+    ],
+  ])("extracts the ÚOHS numbers cited in %s", (_, text, numbers) => {
     expect(
-      extractCitations([{ index: 0, text: "ÚOHS UOOU-12345/17-12" }]),
-    ).toHaveLength(0);
+      extractCitations([{ index: 0, text }]).map(
+        ({ citationText }) => citationText,
+      ),
+    ).toEqual(numbers);
+  });
+
+  test("an ÚOHS decision's own numbers are a self-citation", () => {
+    const own = czUohsDecisionIdentifiers({
+      spisová_značka: "S0123/2024/VZ",
+      číslo_jednací: "ÚOHS-12345/2024/500",
+    });
+    const citations = extractCitations([
+      {
+        index: 0,
+        text: "Spisová značka: ÚOHS-S0123/2024/VZ\nČíslo jednací: ÚOHS-12345/2024/500\nBrno 1. 2. 2024\nÚřad pro ochranu hospodářské soutěže rozhodl ve správním řízení sp. zn. ÚOHS-S0123/2024/VZ, navazujícím na řízení sp. zn. ÚOHS-S0456/2023/VZ.",
+      },
+    ]);
+    expect(
+      citations
+        .filter(({ citationText }) => !isSelfCitation(citationText, own))
+        .map(({ citationText }) => citationText),
+    ).toEqual(["ÚOHS-S0456/2023/VZ"]);
   });
 
   test("deduplicates sp. zn. and č. j. for the same case number", () => {
@@ -779,6 +903,60 @@ describe("extractCitations", () => {
         }
       },
     );
+  });
+
+  describe("a docket printed with the words saying where it was published", () => {
+    test.each([
+      "uveřejněný pod",
+      "uveřejněné pod",
+      "publikovaný pod",
+      "který byl uveřejněn pod",
+    ])("%s: one citation, keyed by the collection entry", (published) => {
+      const text =
+        "srov. rozsudek Nejvyššího soudu ze dne 26. 6. 2013, " +
+        `sp. zn. 31 Cdo 3511/2010, ${published} č. 4/2014 Sb. rozh. obč., ` +
+        "a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "sp. zn. 31 Cdo 3511/2010",
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: "č. 4/2014 Sb. rozh. obč.",
+      });
+    });
+
+    test("a sheet-numbered docket keeps its own identity", () => {
+      const text =
+        "rozsudek ze dne 6. 1. 2010, č. j. 3 Ads 110/2009-49, " +
+        "publikovaný pod č. 2018/2010 Sb. NSS, a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "č. j. 3 Ads 110/2009",
+        citedSheetNumber: "49",
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      });
+    });
+
+    test("a collection number elsewhere in the sentence stays its own citation", () => {
+      const text =
+        "sp. zn. 31 Cdo 3511/2010, na který navazuje rozhodnutí " +
+        "uveřejněné pod č. 4/2014 Sb. rozh. obč.";
+
+      expect(extractCitations([{ index: 0, text }])).toHaveLength(2);
+    });
+  });
+
+  test("keeps the civil part of a Supreme Court collection number whole", () => {
+    const citations = extractCitations([
+      { index: 0, text: "viz rozhodnutí č. 4/2014 Sb. rozh. obč. a dále" },
+    ]);
+
+    expect(citations.map((citation) => citation.identifierValue)).toEqual([
+      "č. 4/2014 Sb. rozh. obč.",
+    ]);
   });
 
   test("extracts a bare Cpjn plenary-opinion citation without sp. zn.", () => {
@@ -2846,7 +3024,32 @@ describe("stored decision identifier projection", () => {
     expect(stored).toEqual(identifiers);
   });
 
-  test("reserves identifier capacity for a legacy reporter citation", () => {
+  test("US stored lists and ranges keep their published aliases and recover every named docket", () => {
+    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+    const original = "Nos. 38-87397 thru 38-87408";
+    const alias = "Nos. 38-87429, 38-87436";
+    for (const metadata of [
+      { additionalCaseNumbers: [alias] },
+      storeDecisionIdentifiersInMetadata({}, [{ type, value: alias }]),
+    ]) {
+      const identifiers = decisionIdentifiersFromStoredMetadata({
+        jurisdiction: "USA",
+        caseNumber: original,
+        caseNumberType: type,
+        ecli: null,
+        metadata,
+      });
+      expect(identifiers.map(({ value }) => value)).toEqual([
+        original,
+        alias,
+        "38-87397",
+        "38-87408",
+        "38-87436",
+      ]);
+    }
+  });
+
+  test("preserves the legacy identifier ceiling and reserves room for a reporter citation", () => {
     const identifiers = decisionIdentifiersFromStoredMetadata({
       jurisdiction: "CZE",
       caseNumber: "1 As 2/2024",
@@ -2854,19 +3057,50 @@ describe("stored decision identifier projection", () => {
       ecli: null,
       metadata: {
         additionalCaseNumbers: Array.from(
-          { length: DECISION_IDENTIFIER_MAX_COUNT },
+          { length: DECISION_IDENTIFIER_STORED_MAX_COUNT },
           (_, index) => `alias ${index}/2024`,
         ),
         citation: "12 Test Reporter 34",
       },
     });
 
-    expect(identifiers).toHaveLength(DECISION_IDENTIFIER_MAX_COUNT);
+    expect(identifiers).toHaveLength(32);
     expect(identifiers.at(-1)).toEqual({
       type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
       value: "12 Test Reporter 34",
     });
   });
+
+  test.each([30, 31])(
+    "legacy aliases stop when %i reporter identifiers leave no room",
+    (count) => {
+      const ecli = "ECLI:CZ:US:2024:EXAMPLE";
+      const identifiers = decisionIdentifiersFromStoredMetadata({
+        jurisdiction: "CZE",
+        caseNumber: "I. ÚS 1/24",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ecli,
+        metadata: {
+          additionalCaseNumbers: ["II. ÚS 2/24"],
+          parallelCitationReports: Array.from(
+            { length: count },
+            (_, index) => `N ${index + 1}/26 SbNU ${index + 1}`,
+          ),
+        },
+      });
+
+      expect(
+        identifiers.filter(
+          ({ type }) => type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        ),
+      ).toHaveLength(count);
+      expect(
+        identifiers.filter(
+          ({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ),
+      ).toHaveLength(1);
+    },
+  );
 
   test("reads the exact identifier set persisted by ingestion", () => {
     const metadata = storeDecisionIdentifiersInMetadata(

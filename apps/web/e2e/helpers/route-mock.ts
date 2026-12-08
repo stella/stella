@@ -147,10 +147,12 @@ export const staticBody = <const Type extends string>({
   contentType,
   body,
   headers,
+  status,
 }: {
   contentType: NonJsonContentType<Type>;
   body: string | Buffer;
   headers?: ReplyHeaders;
+  status?: number;
 }): RouteReply => {
   if (/json/iu.test(contentType)) {
     throw new Error(`${contentType}: ${JSON_BODY_HINT}`);
@@ -161,7 +163,12 @@ export const staticBody = <const Type extends string>({
   ) {
     throw new Error("Set a static body's content type with `contentType`");
   }
-  return reply({ contentType, body, ...(headers ? { headers } : {}) });
+  return reply({
+    contentType,
+    body,
+    ...(headers ? { headers } : {}),
+    ...(status === undefined ? {} : { status }),
+  });
 };
 
 /** A server-sent event stream of chat chunks. */

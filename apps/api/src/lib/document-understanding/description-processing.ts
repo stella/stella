@@ -33,6 +33,12 @@ const DESCRIPTION_FAILURE_CODE = "description_failed";
  */
 const SWITCHED_OFF_RETRY_MS = 60 * 60 * 1000;
 
+/**
+ * While the file's native extraction or OCR still runs, the run waits this
+ * long before it reads the text again, without using an attempt.
+ */
+const TEXT_PENDING_RETRY_MS = 5 * 60 * 1000;
+
 /** Describe a claimed run's file and settle the run by its outcome. */
 const settleClaimedRun = async ({
   claimToken,
@@ -86,6 +92,18 @@ const settleClaimedRun = async ({
         errorCode: "feature_disabled",
         now,
         until: new Date(now.getTime() + SWITCHED_OFF_RETRY_MS),
+      });
+      return Result.ok(undefined);
+    }
+    case "text_pending": {
+      const now = new Date();
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: "text_pending",
+        now,
+        until: new Date(now.getTime() + TEXT_PENDING_RETRY_MS),
       });
       return Result.ok(undefined);
     }

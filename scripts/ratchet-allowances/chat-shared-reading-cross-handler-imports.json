@@ -1,5 +1,0 @@
-{
-  "metric": "cross-handler-imports",
-  "delta": 3,
-  "reason": "The chat file routes read a file with its thread, so they ask the one owner of whether a caller may read a chat thread (its owner or a reader its shares cover) instead of restating that rule beside the row policy."
-}

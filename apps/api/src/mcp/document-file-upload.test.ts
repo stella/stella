@@ -19,7 +19,7 @@ import {
 } from "@/api/mcp/document-file-upload";
 import {
   DOCUMENT_TOOL_DEFINITIONS,
-  DOCUMENT_TOOL_HANDLERS,
+  DOCUMENT_TOOL_SET,
 } from "@/api/mcp/document-tools";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { getStaticMcpToolOutputContract } from "@/api/mcp/static-tool-definitions";
@@ -27,6 +27,10 @@ import { errorResult, serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -165,7 +169,10 @@ describe("document file upload surface", () => {
         }),
     );
 
-    const result = await DOCUMENT_TOOL_HANDLERS.open_document_version_upload({
+    const result = await mcpToolHandler(
+      DOCUMENT_TOOL_SET,
+      "open_document_version_upload",
+    )({
       args: { document_id: entityId },
       context: { ...createContext(), safeDb: toSafeDbMock(scopedDb), scopedDb },
     });
@@ -179,12 +186,19 @@ describe("document file upload surface", () => {
         getStaticMcpToolOutputContract("open_document_version_upload"),
       ),
     );
-    expect(seen).toMatchObject({ entityId, workspaceId });
+    expect(seen).toMatchObject({
+      documentId: entityId,
+      matterId: workspaceId,
+    });
     expect(seen["nextStep"]).toContain("upload panel");
   });
 
   test("rejects a host-file upload before dispatch when the host omitted the file", async () => {
-    const result = await DOCUMENT_TOOL_HANDLERS.upload_document_version({
+    const result = await uncheckedMcpToolHandler(
+      DOCUMENT_TOOL_SET,
+      "upload_document_version",
+      "omits file, which the upload_document_version schema requires",
+    )({
       args: {
         document_id: "00000000-0000-4000-8000-000000000010",
       },
@@ -265,8 +279,8 @@ describe("document file upload surface", () => {
         payload: {
           finalizedResult: {
             type: "entity_version",
-            entityId: "00000000-0000-4000-8000-000000000010",
-            entityVersionId: "version_123",
+            documentId: "00000000-0000-4000-8000-000000000010",
+            versionId: "version_123",
             versionNumber: 2,
             fileId: "file_456",
             fileName: "agreement.docx",

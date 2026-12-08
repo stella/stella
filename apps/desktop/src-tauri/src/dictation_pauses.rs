@@ -17,7 +17,8 @@
 
 use crate::{
   dictation_audio::{
-    FRAME_MILLIS, FrameGate, LEAD_MILLIS, MIN_STRETCH_MILLIS, PAUSE_MILLIS, samples_in,
+    FRAME_MILLIS, FrameGate, GATED_SPEECH_MILLIS, LEAD_MILLIS, MIN_STRETCH_MILLIS,
+    PAUSE_MILLIS, Speech, samples_in,
   },
   dictation_cloud,
 };
@@ -30,12 +31,15 @@ pub struct Segmenter {
   pause: usize,
   lead: usize,
   min_stretch: usize,
+  gated_speech: usize,
   /// Audio since the last cut, not yet handed out.
   pending: Vec<f32>,
   /// How much of `pending` has been judged frame by frame.
   judged: usize,
   /// Whether `pending` holds a loud frame.
   heard: bool,
+  /// Samples of loud frames since the last pause.
+  loud: usize,
   /// Where in `pending` the quiet run after the last loud frame began.
   quiet_since: Option<usize>,
   /// Whether any sample at all was not exactly zero.
@@ -53,6 +57,23 @@ pub struct Rest {
   /// Whether the microphone delivered anything but exact zeros, which a
   /// denied microphone delivers instead of an error.
   pub signal: bool,
+  /// Whether the pause gate heard speech in `samples`: loud frames since
+  /// the last pause adding up to [`GATED_SPEECH_MILLIS`], more than a click.
+  pub heard: bool,
+}
+
+impl Rest {
+  /// What decides whether the rest holds speech: the gate's own verdict
+  /// once it heard speech, as for the stretches it cut, so a soft, short
+  /// last word is not judged again by a stricter rule. A rest the gate
+  /// heard nothing but a click in still has to hold sustained speech.
+  pub const fn speech(&self) -> Speech {
+    if self.heard {
+      Speech::Gated
+    } else {
+      Speech::Sustained
+    }
+  }
 }
 
 impl Segmenter {
@@ -63,9 +84,11 @@ impl Segmenter {
       pause: samples_in(PAUSE_MILLIS, rate),
       lead: samples_in(LEAD_MILLIS, rate),
       min_stretch: samples_in(MIN_STRETCH_MILLIS, rate),
+      gated_speech: samples_in(GATED_SPEECH_MILLIS, rate),
       pending: Vec::new(),
       judged: 0,
       heard: false,
+      loud: 0,
       quiet_since: None,
       signal: false,
       gate: FrameGate::default(),
@@ -105,6 +128,7 @@ impl Segmenter {
       self.drop_front(start.saturating_sub(self.lead));
     }
     self.heard = true;
+    self.loud += self.frame;
     self.quiet_since = None;
   }
 
@@ -122,6 +146,7 @@ impl Segmenter {
     if self.judged - since >= self.pause && since >= self.min_stretch {
       stretches.push(self.cut(since + self.pause / 2));
       self.heard = false;
+      self.loud = 0;
     }
   }
 
@@ -168,6 +193,7 @@ impl Segmenter {
     }
     let stretch = self.cut(since + self.pause / 2);
     self.heard = false;
+    self.loud = 0;
     Some(stretch)
   }
 
@@ -192,6 +218,7 @@ impl Segmenter {
     Rest {
       samples: self.pending,
       signal: self.signal,
+      heard: self.loud >= self.gated_speech,
     }
   }
 }
@@ -473,5 +500,53 @@ mod tests {
     }
     segmenter.push(&audio(&[(true, 100)]));
     assert_eq!(segmenter.quiet_for(), std::time::Duration::ZERO);
+  }
+
+  /// Speech at a comfortable level, then a pause on a quiet microphone,
+  /// then `after`: the rest once recording stops.
+  fn rest_after_a_pause(after: &[f32]) -> Rest {
+    use crate::dictation_audio::tone_at_dbfs;
+
+    let mut samples = tone_at_dbfs(-30.0, 1_200, RATE);
+    samples.extend(tone_at_dbfs(-72.0, 600, RATE));
+    samples.extend_from_slice(after);
+    let (stretches, rest) = split(&samples, 1_600);
+    assert_eq!(stretches.len(), 1);
+    rest
+  }
+
+  #[test]
+  fn a_soft_last_word_the_gate_heard_is_transcribed() {
+    use crate::dictation_audio::{holds_speech, soft_last_word};
+
+    let rest = rest_after_a_pause(&soft_last_word(RATE));
+    assert!(rest.heard);
+    assert_eq!(rest.speech(), Speech::Gated);
+    assert!(holds_speech(&rest.samples, rest.speech()));
+    // Judged again on its own, the word is too short and too soft.
+    assert!(!holds_speech(&rest.samples, Speech::Sustained));
+  }
+
+  #[test]
+  fn a_click_after_the_last_pause_is_not_speech() {
+    use crate::dictation_audio::{holds_speech, tone_at_dbfs};
+
+    // The key coming up, loud but over within two frames.
+    let mut after = tone_at_dbfs(-72.0, 250, RATE);
+    after.extend(tone_at_dbfs(-40.0, 30, RATE));
+    after.extend(tone_at_dbfs(-72.0, 150, RATE));
+    let rest = rest_after_a_pause(&after);
+    assert!(!rest.heard);
+    assert!(!holds_speech(&rest.samples, rest.speech()));
+  }
+
+  #[test]
+  fn a_quiet_rest_after_the_last_pause_is_not_transcribed() {
+    use crate::dictation_audio::{holds_speech, tone_at_dbfs};
+
+    let rest = rest_after_a_pause(&tone_at_dbfs(-72.0, 500, RATE));
+    assert!(!rest.heard);
+    assert_eq!(rest.speech(), Speech::Sustained);
+    assert!(!holds_speech(&rest.samples, rest.speech()));
   }
 }

@@ -1,9 +1,9 @@
 import { useTranslations } from "use-intl";
 
+import { threadPersonName } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 
 import { UserIdentityAvatar } from "@/components/user-avatar";
-import { threadPersonName } from "@/features/chat/thread-shares/thread-share-reader.logic";
 
 /** A person a shared thread names, as an avatar: their face, or a former member's. */
 export const ChatThreadPersonAvatar = ({

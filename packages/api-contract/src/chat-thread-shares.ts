@@ -161,7 +161,30 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
    * thread's owner may remove it.
    */
   notQueuedMessageSender: "chat_share_not_queued_message_sender",
+  /**
+   * Someone else's messages wait in the thread's queue, written after the
+   * history an edit or regeneration would replace. Try again once they are
+   * answered or removed (theirs to remove, or the owner's).
+   */
+  rewriteWhileQueued: "chat_share_rewrite_while_queued",
+  /**
+   * The edit or regeneration would replace more than
+   * `CHAT_MESSAGE_REWRITE_REMOVED_MAX` later messages of a shared chat, which
+   * it keeps. Start from a later message, or continue in a private copy.
+   */
+  rewriteTooLong: "chat_share_rewrite_too_long",
+  /**
+   * Someone else asked for this answer, so only they may edit it or restore
+   * an earlier revision of it.
+   */
+  notTurnSender: "chat_share_not_turn_sender",
 } as const;
+
+/**
+ * The most later messages one rewrite of a shared chat may replace: it keeps
+ * every one, and its kept messages are read back whole.
+ */
+export const CHAT_MESSAGE_REWRITE_REMOVED_MAX = 100;
 
 export type ChatThreadShareRefusalCode =
   (typeof CHAT_THREAD_SHARE_REFUSAL_CODE)[keyof typeof CHAT_THREAD_SHARE_REFUSAL_CODE];
@@ -176,14 +199,67 @@ export type ChatThreadPerson =
   | { type: "former_member"; id: string };
 
 /**
+ * How a message of a shared thread was rewritten: `edit`, its text was
+ * replaced and sent again; `regenerate`, it was answered again. Either way
+ * the answers that followed it were replaced.
+ */
+export const CHAT_MESSAGE_REWRITE_KIND = {
+  edit: "edit",
+  regenerate: "regenerate",
+} as const;
+
+export const CHAT_MESSAGE_REWRITE_KINDS = [
+  CHAT_MESSAGE_REWRITE_KIND.edit,
+  CHAT_MESSAGE_REWRITE_KIND.regenerate,
+] as const;
+
+export type ChatMessageRewriteKind =
+  (typeof CHAT_MESSAGE_REWRITE_KINDS)[number];
+
+/**
+ * The latest rewrite of a message in a shared thread: who rewrote it (the
+ * server records the person who sent the rewrite, never a value from a
+ * request) and when. The message keeps its author. What it said before, and
+ * the answers it had, are read with
+ * `GET .../messages/:messageId/rewrites/:rewriteId`, which also names the
+ * rewrite before it (`previousRewriteId`).
+ */
+export type ChatMessageRewriteMark = {
+  rewriteId: string;
+  kind: ChatMessageRewriteKind;
+  /** Null once the editor's account is deleted. */
+  editor: ChatThreadPerson | null;
+  editedAt: string;
+};
+
+/**
+ * The latest edit of a message's text in a shared thread: who changed the
+ * text it shows now, and when, whoever asked for an answer to it since. Its
+ * rewrite is read like any other (`ChatMessageRewriteMark`).
+ */
+export type ChatMessageEditMark = {
+  rewriteId: string;
+  /** Null once the editor's account is deleted. */
+  editor: ChatThreadPerson | null;
+  editedAt: string;
+};
+
+/**
  * Who wrote a page of a thread. A thread shared with no one is `private`
  * and names no one; a shared thread names its owner and each message's
- * author (an answer's author is who asked for it), in page order.
+ * author (an answer's author is who asked for it), in page order, with the
+ * latest edit of the message's text and its latest rewrite of either kind,
+ * each null when the thread kept none.
  */
 export type ChatThreadAuthorship =
   | { type: "private" }
   | {
       type: "shared";
       owner: ChatThreadPerson;
-      authors: { messageId: string; author: ChatThreadPerson }[];
+      authors: {
+        messageId: string;
+        author: ChatThreadPerson;
+        edit: ChatMessageEditMark | null;
+        rewrite: ChatMessageRewriteMark | null;
+      }[];
     };

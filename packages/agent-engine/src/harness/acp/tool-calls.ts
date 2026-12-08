@@ -402,9 +402,11 @@ const diffOutput = (call: AcpToolCallState): HarnessStepOutput | null => {
 };
 
 /** The ending a call's status reports, in chat's words. */
-type Ending = "completed" | "failed" | "declined" | "interrupted";
+export type AcpToolEnding = "completed" | "failed" | "declined" | "interrupted";
 
-const RESULT_STATUS: Readonly<Record<Ending, HarnessToolResult["status"]>> = {
+const RESULT_STATUS: Readonly<
+  Record<AcpToolEnding, HarnessToolResult["status"]>
+> = {
   completed: "succeeded",
   failed: "failed",
   declined: "failed",
@@ -418,7 +420,7 @@ const RESULT_STATUS: Readonly<Record<Ending, HarnessToolResult["status"]>> = {
 export const harnessToolResult = (
   call: AcpToolCallState,
   shown: HarnessToolCall,
-  ending: Ending,
+  ending: AcpToolEnding,
 ): HarnessToolResult => {
   const status = RESULT_STATUS[ending];
   switch (shown.name) {
@@ -474,3 +476,19 @@ export const harnessToolResult = (
     }
   }
 };
+
+/**
+ * How a subagent's step ended. What the subagent was told and wrote is the
+ * step's content, kept on this computer like a command's output.
+ */
+export const subagentStepResult = (
+  ending: AcpToolEnding,
+  conversation: HarnessStepOutput,
+): HarnessToolResult => ({
+  content: chatLocalRunToolResultContent({
+    name: HARNESS_TOOL_NAMES.nativeTool,
+    result: { status: ending },
+  }),
+  status: RESULT_STATUS[ending],
+  localOutput: conversation,
+});

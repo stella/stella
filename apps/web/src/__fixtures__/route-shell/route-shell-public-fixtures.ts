@@ -4,6 +4,7 @@ import { publicCaseLawPageCountry } from "@stll/api-contract/case-law-launch-rea
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { PublicStatute } from "@/features/statutes/queries/statutes";
@@ -64,6 +65,7 @@ const decision = {
   fulltext: "Fixture decision text.",
   headnote: absentText,
   id: toSafeId<"caseLawDecision">("00000000-0000-4000-8000-000000000011"),
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 1/2026" },
   ],
@@ -106,6 +108,7 @@ const statute = {
   documentAst: null,
   documentType: "act",
   documentUrl: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   effectiveDate: "2026-01-01",
   eli: "/eli/cz/sb/2026/1",
   fulltext: "§ 1\nFixture provision.",
@@ -121,11 +124,20 @@ const statute = {
   versionValidTo: null,
 } satisfies PublicStatute;
 
+const {
+  documentAst: _documentAst,
+  documentWindow: _documentWindow,
+  fulltext: _fulltext,
+  sections: _sections,
+  ...statuteHeader
+} = statute;
+
 const statuteData = {
-  statute,
+  document: { kind: "id", documentId: statute.id },
+  statute: statuteHeader,
   versions: [],
   windowGap: null,
-  work: statute,
+  work: statuteHeader,
 } satisfies typeof StatuteRoute.types.loaderData;
 
 const HUB_SCOPE =
@@ -385,8 +397,9 @@ export const publicFixtureReadyText = (routeId: string) => {
   if (data === undefined) {
     return undefined;
   }
+  // The statute page's loader data is its header; the text is the read's.
   if ("statute" in data) {
-    return data.statute.fulltext.split("\n").at(-1);
+    return statute.fulltext.split("\n").at(-1);
   }
   // The hubs list links, not a document: their court name is the content.
   if ("courts" in data) {

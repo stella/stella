@@ -60,6 +60,7 @@ test("breadcrumb rename with suggestion propagates to the chat history", async (
       route,
       apiJson("v1/chat/threads/:threadId/title/suggest", "post", {
         title: suggestedTitle,
+        ranOn: { target: "cloud" },
       }),
     );
   });

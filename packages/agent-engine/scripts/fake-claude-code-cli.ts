@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
+import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, claudeMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
 import {
@@ -47,12 +49,24 @@ export type FakeStep =
    */
   | { aboutUser: "echo" | "started" | "cancelled"; index?: number }
   | { emit: object }
+  /** Emit what `message` builds from the CLI's arguments. */
+  | { emitFor: (args: readonly string[]) => object }
+  /**
+   * Answer `stop_task` requests until the client closes stdin, then go on:
+   * what the CLI writes as it exits.
+   */
+  | { untilClosed: true }
   /** Send a control request and wait for the client's response. */
   | { control: object }
   /** Withdraw the last control request sent. */
   | { cancelLast: true }
   | { raw: string }
-  | { sleep: number }
+  /**
+   * A number of milliseconds, or `released`: until the test creates
+   * `$FAKE_HARNESS_LOG` + `.release`, at a point in the client's flow the
+   * CLI cannot see, such as the run's end.
+   */
+  | { sleep: number | "released" }
   | { exit: number }
   /**
    * Play `approved` when the client allowed the last control request,
@@ -77,7 +91,8 @@ type FakeScenario =
   /** One script for the first launch in the log, another for later ones. */
   | { firstLaunch: readonly FakeStep[]; laterLaunch: readonly FakeStep[] };
 
-export const FAKE_CLAUDE_VERSION = "2.1.309";
+/** The release the desktop installs, as the CLI reports it. */
+export const FAKE_CLAUDE_VERSION = bundledRecommendedVersion("claude-code");
 /** The server name the holder registers the browser tools under. */
 const FAKE_BROWSER_SERVER = "stella_browser";
 export const FAKE_RESUMED_SESSION_ID = "4f1d2c3b-5a6e-4b7c-8d9e-0f1a2b3c4d5e";
@@ -165,6 +180,34 @@ const registerStella: FakeStep = {
     errors: {},
   }),
 };
+
+/** The settings `--settings` hands the CLI, or none. */
+const flagSettings = (args: readonly string[]): Record<string, unknown> => {
+  const settings: unknown = JSON.parse(
+    claudeArgValue(args, "--settings") ?? "{}",
+  );
+  return typeof settings === "object" && settings !== null
+    ? Object.fromEntries(Object.entries(settings))
+    : {};
+};
+
+/**
+ * `get_settings` as the CLI answers it where `settings` loaded: with no
+ * other source (an empty `--setting-sources`, no managed settings), they
+ * are all that is in effect.
+ */
+const settingsAnswer = (settings: Record<string, unknown>) => ({
+  effective: settings,
+  sources:
+    Object.keys(settings).length === 0
+      ? []
+      : [{ source: "flagSettings", settings }],
+  applied: { model: "claude-test-2", effort: null },
+});
+
+/** `--settings` in effect as given, as the CLI applies valid settings. */
+const settingsInEffect = (args: readonly string[]) =>
+  settingsAnswer(flagSettings(args));
 
 const freshTurn = (): FakeStep[] => [
   initialize(),
@@ -356,6 +399,14 @@ const proposePlan = (
 
 /** The host a sandboxed command reaches in the sandbox scenarios. */
 export const FAKE_SANDBOX_HOST = "registry.example.test";
+
+/** A missing-session refusal in words no release used, for a typed cause. */
+export const FAKE_REWORDED_RESUME_REFUSAL =
+  "That conversation could not be loaded.";
+
+/** A sandbox refusal in words no release used, for a typed cause. */
+export const FAKE_REWORDED_SANDBOX_REFUSAL =
+  "The required sandbox cannot run here.";
 
 /** A command that writes outside the workspace, so it asks to leave the sandbox. */
 export const FAKE_ESCAPE_COMMAND = "touch ~/.config/example-tool/settings.json";
@@ -1314,7 +1365,135 @@ export const FAKE_SCENARIOS = {
     ],
     fresh: [...freshTurn(), result()],
   },
+  /**
+   * A CLI that types the cause: the reason decides, whatever the text says
+   * (here worded unlike any release's).
+   */
+  resume_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
+  /** A fork whose source session the CLI no longer has, typed. */
+  fork_source_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
+  /** A typed cause other than a missing session, in missing-session words. */
+  resume_refused_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [
+            `No conversation found with session ID: ${FAKE_RESUMED_SESSION_ID}`,
+          ],
+          startup_failure_reason: "worktree_resume_refused",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
   resume_ok: [...freshTurn(), result()],
+  /**
+   * The first launch could not save its session and says so as it exits
+   * (2.1.319 and later); a later launch runs a plain turn.
+   */
+  session_writes_lost: {
+    firstLaunch: [
+      ...freshTurn(),
+      result(),
+      { untilClosed: true },
+      {
+        emit: {
+          type: "system",
+          subtype: "session_writes_lost",
+          uuid: "00000000-0000-4000-8000-0000000000aa",
+          session_id: "s",
+        },
+      },
+    ],
+    laterLaunch: [...freshTurn(), result()],
+  },
+  /**
+   * The first launch leaves a dev server running, so its process is kept;
+   * once the test releases it (after the run finished) the server exits,
+   * and the CLI says, as it exits, that it could not save the session. A
+   * later launch runs a plain turn.
+   */
+  background_session_writes_lost: {
+    firstLaunch: [
+      ...freshTurn(),
+      ...devServer,
+      backgroundTasks([["task-serve", "local_bash"]]),
+      result(),
+      { sleep: "released" },
+      backgroundTasks([]),
+      { untilClosed: true },
+      {
+        emit: {
+          type: "system",
+          subtype: "session_writes_lost",
+          uuid: "00000000-0000-4000-8000-0000000000ab",
+          session_id: "s",
+        },
+      },
+    ],
+    laterLaunch: [...freshTurn(), result()],
+  },
+  /** The `--plugin-dir` the turn passed did not load at all. */
+  skill_plugin_not_loaded: [
+    initialize(),
+    registerStella,
+    { expectUser: true },
+    {
+      emitFor: (args) => ({
+        type: "system",
+        subtype: "init",
+        session_id: "s",
+        plugins: [],
+        plugin_errors: [
+          {
+            plugin: "inline[0]",
+            type: "path-not-found",
+            message: "Plugin directory not found",
+            path: claudeArgValue(args, "--plugin-dir"),
+          },
+        ],
+      }),
+    },
+    result(),
+  ],
   /** The resumed session holds no entry with the boundary's uuid. */
   fork_missing: {
     resume: [
@@ -1534,6 +1713,156 @@ export const FAKE_SCENARIOS = {
     },
     { exit: 1 },
   ],
+  /** The same, from a CLI that types the cause and words it otherwise. */
+  sandbox_unavailable_typed: [
+    {
+      emit: {
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        num_turns: 0,
+        session_id: "s",
+        errors: [FAKE_REWORDED_SANDBOX_REFUSAL],
+        startup_failure_reason: "sandbox_required_unavailable",
+      },
+    },
+    { exit: 1 },
+  ],
+  /**
+   * `--settings` failed validation and were skipped, so the CLI reports none
+   * in effect; the prompt, if it came, would run a command.
+   */
+  sandbox_not_in_effect: [
+    initialize(),
+    {
+      expect: "get_settings",
+      response: {
+        ...settingsAnswer({}),
+        errors: [
+          {
+            file: "--settings",
+            path: "sandbox",
+            message: "Invalid settings.",
+          },
+        ],
+      },
+    },
+    registerStella,
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "ls" })]),
+    result(),
+  ],
+  /**
+   * The sandbox is in effect, but the managed settings keep only their own
+   * permission rules, so the skill folders' rules do not apply.
+   */
+  skill_rules_not_in_effect: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        return {
+          ...answer,
+          effective: {
+            ...answer.effective,
+            allowManagedPermissionRulesOnly: true,
+          },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
+  /**
+   * The skill folders' `Edit` rules are missing from what the CLI applied,
+   * as where `--settings` failed validation; the prompt, if it came, would
+   * edit a skill.
+   */
+  skill_rule_dropped: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        return {
+          ...answer,
+          effective: { ...answer.effective, permissions: { deny: [] } },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
+  /** The CLI refuses to say which settings are in effect. */
+  settings_unanswered: [
+    initialize(),
+    {
+      expect: "get_settings",
+      error: "get_settings is not available on this connection",
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "ls" })]),
+    result(),
+  ],
+  /**
+   * Auto mode refused a call its safety check gave no verdict on (2.1.337):
+   * the result is an error although it carries the final text.
+   */
+  auto_unchecked: [
+    ...freshTurn(),
+    assistant("msg-1", [
+      { type: "text", text: "I could not run the command." },
+    ]),
+    result({
+      is_error: true,
+      result: "I could not run the command.",
+      errors: [
+        "1 action did not run because auto mode could not check it. To run them, try again or use another permission mode. [auto_mode_unchecked]",
+      ],
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "call-1",
+          tool_input: { command: "ls" },
+          auto_mode_unchecked: "no_verdict",
+        },
+        {
+          tool_name: "Write",
+          tool_use_id: "call-2",
+          tool_input: { file_path: "/w/a.md" },
+        },
+      ],
+    }),
+  ],
+  /** The same from a release that marks no call and says it in words. */
+  auto_unchecked_text: [
+    ...freshTurn(),
+    result({
+      is_error: true,
+      result:
+        "Auto mode could not check some actions Claude tried, so they did not run.",
+      permission_denials: [],
+    }),
+  ],
+  /** A failed turn with a call auto mode judged: not an unchecked one. */
+  auto_denied_error: [
+    ...freshTurn(),
+    result({
+      is_error: true,
+      result: "API Error: 500",
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "call-1",
+          tool_input: { command: "curl https://example.test" },
+        },
+      ],
+    }),
+  ],
   /** A full window whose reset has already passed: the snapshot is stale. */
   /** An earlier release's subscription sign-in, named in `tokenSource`. */
   probe_token_source: [
@@ -1597,14 +1926,14 @@ const isScenario = (name: string): name is FakeScenarioName =>
  * them: it writes the error and exits before any protocol message.
  */
 const refusedSessionArgs = (args: readonly string[]): string | null => {
-  const resumes = args.includes("--resume");
-  if (args.includes("--resume-session-at") && !resumes) {
+  const resumes = hasClaudeFlag(args, "--resume");
+  if (hasClaudeFlag(args, "--resume-session-at") && !resumes) {
     return "Error: --resume-session-at requires --resume";
   }
   if (
-    args.includes("--session-id") &&
+    hasClaudeFlag(args, "--session-id") &&
     resumes &&
-    !args.includes("--fork-session")
+    !hasClaudeFlag(args, "--fork-session")
   ) {
     return "Error: --session-id can only be used with --continue or --resume if --fork-session is also specified.";
   }
@@ -1646,7 +1975,18 @@ export const stepsFor = (
   if (!("resume" in scenario)) {
     return scenario;
   }
-  return args.includes("--resume") ? scenario.resume : scenario.fresh;
+  return hasClaudeFlag(args, "--resume") ? scenario.resume : scenario.fresh;
+};
+
+const pause = async (sleep: number | "released") => {
+  if (sleep !== "released") {
+    await Bun.sleep(sleep);
+    return;
+  }
+  const release = `${process.env["FAKE_HARNESS_LOG"] ?? ""}.release`;
+  while (!existsSync(release)) {
+    await Bun.sleep(10);
+  }
 };
 
 /** How many launches the log recorded before this one. */
@@ -1703,11 +2043,42 @@ const UserContentSchema = v.union([
   ),
 ]);
 
+/**
+ * A user message as the CLI takes it as written. Without `client_composed`,
+ * the CLI would read an `@/path` in the text as a file to inline and a
+ * leading `/name` as a command, so the fake refuses it.
+ */
 const UserInputSchema = v.looseObject({
   message: v.strictObject({
     role: v.literal("user"),
     content: UserContentSchema,
   }),
+  client_composed: v.literal(true),
+});
+
+/**
+ * Who wrote a user message: a person, stamped `origin: { kind: "human" }`,
+ * or the host, stamped `isSynthetic`. The fake refuses a message that says
+ * neither or both, as the CLI's trust checks would misread it.
+ */
+const ProvenanceSchema = v.union([
+  v.looseObject({
+    origin: v.strictObject({ kind: v.literal("human") }),
+    isSynthetic: v.optional(v.literal(false)),
+    shouldQuery: v.optional(v.literal(true)),
+  }),
+  v.looseObject({
+    origin: v.optional(v.undefined()),
+    isSynthetic: v.literal(true),
+    shouldQuery: v.optional(v.boolean()),
+  }),
+]);
+
+/** Host text kept in the conversation without a model turn of its own. */
+const ContextInputSchema = v.looseObject({
+  isSynthetic: v.literal(true),
+  shouldQuery: v.literal(false),
+  uuid: v.string(),
 });
 
 /** Environment variables the adapter sets or must drop, as the CLI saw them. */
@@ -1818,18 +2189,100 @@ export const run = async (
           return "requests";
         case "control_response":
           return "responses";
-        case "user":
-          if (!v.is(UserInputSchema, message)) {
+        case "user": {
+          if (
+            !v.is(UserInputSchema, message) ||
+            !v.is(ProvenanceSchema, message)
+          ) {
             log({ refusedInput: "user" });
             process.exit(96);
           }
-          return "users";
+          const context = v.safeParse(ContextInputSchema, message);
+          if (!context.success) {
+            return "users";
+          }
+          // As the CLI does: taken into the conversation and echoed, then
+          // ended with a result of its own, without a model request.
+          write({
+            type: "user",
+            message: message.message,
+            parent_tool_use_id: null,
+            session_id: "s",
+            uuid: context.output.uuid,
+            isReplay: true,
+            isSynthetic: true,
+          });
+          write({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: "",
+            num_turns: 0,
+            session_id: "s",
+            user_message_uuid: context.output.uuid,
+            user_message_uuids: [context.output.uuid],
+          });
+          return null;
+        }
         default:
           return null;
       }
     },
     log,
   });
+
+  /**
+   * The CLI exits once its client closes stdin. Until then it still stops
+   * the background tasks it is asked to; anything else stays unanswered, as
+   * the script left it.
+   */
+  const answerUntilClosed = async () => {
+    for (;;) {
+      // await-in-loop: one request at a time, in the order they arrived.
+      const message = await take("requests");
+      if (message === null) {
+        return;
+      }
+      if (message.request?.subtype === "stop_task") {
+        log({ stoppedTask: message.request["task_id"] });
+        write({
+          type: "control_response",
+          response: {
+            subtype: "success",
+            request_id: message.request_id,
+            response: {},
+          },
+        });
+      }
+    }
+  };
+
+  /**
+   * The client's next control request for an `expect` step. A script that
+   * does not ask about `get_settings` answers it as the CLI does where
+   * `--settings` loaded.
+   */
+  const nextRequest = async (expected: string) => {
+    for (;;) {
+      // await-in-loop: one request at a time, in the order they arrived.
+      const message = await take("requests");
+      if (
+        message === null ||
+        expected === "get_settings" ||
+        message.request?.subtype !== "get_settings"
+      ) {
+        return message;
+      }
+      write({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: message.request_id,
+          response: settingsInEffect(process.argv),
+        },
+      });
+    }
+  };
 
   let cliRequestId = 0;
   let registeredServers: unknown = undefined;
@@ -1839,7 +2292,7 @@ export const run = async (
   const queue = [...steps];
   for (let step = queue.shift(); step !== undefined; step = queue.shift()) {
     if ("expect" in step) {
-      const message = await take("requests");
+      const message = await nextRequest(step.expect);
       if (message === null) {
         return;
       }
@@ -1883,6 +2336,10 @@ export const run = async (
       });
     } else if ("emit" in step) {
       write(step.emit);
+    } else if ("emitFor" in step) {
+      write(step.emitFor(process.argv));
+    } else if ("untilClosed" in step) {
+      await answerUntilClosed();
     } else if ("control" in step) {
       cliRequestId += 1;
       write({
@@ -1909,34 +2366,14 @@ export const run = async (
     } else if ("raw" in step) {
       process.stdout.write(`${step.raw}\n`);
     } else if ("sleep" in step) {
-      await Bun.sleep(step.sleep);
+      await pause(step.sleep);
     } else if ("browse" in step) {
       await playBrowse({ registeredServers, write, log });
     } else {
       process.exit(step.exit);
     }
   }
-  // The CLI exits once its client closes stdin. Until then it still stops
-  // the background tasks it is asked to; anything else stays unanswered, as
-  // the script left it.
-  for (;;) {
-    // await-in-loop: one request at a time, in the order they arrived.
-    const message = await take("requests");
-    if (message === null) {
-      break;
-    }
-    if (message.request?.subtype === "stop_task") {
-      log({ stoppedTask: message.request["task_id"] });
-      write({
-        type: "control_response",
-        response: {
-          subtype: "success",
-          request_id: message.request_id,
-          response: {},
-        },
-      });
-    }
-  }
+  await answerUntilClosed();
   await reading;
 };
 

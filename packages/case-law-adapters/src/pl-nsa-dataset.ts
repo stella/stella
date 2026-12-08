@@ -1,3 +1,4 @@
+// parser-output-unchanged: Range validation preserves the bytes passed to the Parquet parser and its row projection.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
@@ -47,6 +48,10 @@ import type { Sha256Hasher } from "@stll/sha256/types";
 import { readCappedBytes } from "@stll/skills/streaming";
 
 import { adapterErrorTag as errorTag } from "./internal-helpers";
+import {
+  readPublisherBytesPage,
+  settleCheckedPublisherPage,
+} from "./publisher-page";
 import {
   readPublisher,
   unreadPublisherError,
@@ -820,6 +825,7 @@ type RangeRequest = {
   /** Inclusive, as the Range header states it. */
   end: number;
   path: string;
+  totalBytes: number;
   signal?: AbortSignal | undefined;
 };
 
@@ -836,6 +842,7 @@ const readRepositoryRange = async ({
   rawUrl,
   signal,
   start,
+  totalBytes,
 }: RangeRequest): Promise<DatasetResult<Uint8Array>> => {
   const target = restrictOutboundUrl({
     hostPolicy: HUGGING_FACE_HOST_POLICY,
@@ -860,39 +867,45 @@ const readRepositoryRange = async ({
     );
   }
   const response = outcome.value;
-  if (response.status !== 206 || response.body === null) {
-    const cancelled = await Result.tryPromise({
-      try: async () => await response.body?.cancel(),
-      catch: requestFailure(path),
-    });
-    if (Result.isError(cancelled)) {
-      return cancelled;
-    }
-    return Result.err(
-      plNsaDatasetError(
-        failureOfStatus(response.status),
-        `${path} answered ${response.status} for bytes ${start}-${end}`,
-        response.status,
-      ),
-    );
-  }
   const body = response.body;
+  const maxBytes = response.status === 206 ? wanted : 64 * 1024;
   const answered = await Result.tryPromise({
-    try: async () => await readCappedBytes(body, wanted),
+    try: async () =>
+      body === null ? new Uint8Array() : await readCappedBytes(body, maxBytes),
     catch: requestFailure(path),
   });
   if (Result.isError(answered)) {
     return answered;
   }
-  const bytes = answered.value;
-  return bytes?.byteLength === wanted
-    ? Result.ok(bytes)
-    : Result.err(
-        plNsaDatasetError(
-          PL_NSA_FAILURE.TRANSIENT,
-          `${path} served ${bytes === null ? "more" : bytes.byteLength} bytes for ${start}-${end}`,
-        ),
-      );
+  // The parser consumes arbitrary byte ranges; only its own metadata read
+  // checks the Parquet signature. A correctly served range can start anywhere.
+  const context = { adapterKey: ADAPTER_KEYS.PL_NSA, cursor: null };
+  const contentRange = response.headers.get("Content-Range");
+  const expectedRange = `bytes ${start}-${end}/${totalBytes}`;
+  const page = readPublisherBytesPage<Uint8Array>({
+    ...context,
+    refusalScope: "source",
+    body: answered.value ?? new Uint8Array(),
+    headers: response.headers,
+    httpStatus: response.status,
+    inspect: (bytes) => {
+      if (response.status !== 206 || bytes.byteLength !== wanted) {
+        return Result.err({
+          type: "expected-content-missing",
+          message: `${path} answered ${response.status} with ${answered.value === null ? "too many" : bytes.byteLength} bytes for ${start}-${end}`,
+        });
+      }
+      return contentRange !== null &&
+        contentRange.trim().toLowerCase() !== expectedRange
+        ? Result.err({
+            type: "expected-content-invalid",
+            message: `${path} reported a different byte range`,
+          })
+        : Result.ok(bytes);
+    },
+    isEmpty: () => false,
+  });
+  return await settleCheckedPublisherPage(page, context, signal);
 };
 
 /**
@@ -1017,6 +1030,7 @@ const shardReader = (
       start,
       end,
       path: target.path,
+      totalBytes: target.bytes,
       signal,
     });
 

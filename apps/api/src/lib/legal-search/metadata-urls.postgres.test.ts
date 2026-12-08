@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { SK_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/sk-courts.metadata-urls";
 import {
   approveMetadataUrls,
   META_URL_DIAGNOSTICS,
@@ -8,7 +9,6 @@ import {
 } from "@stll/case-law-ingestion-core/metadata-urls";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 
-import { SK_COURTS_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/sk-courts.metadata-urls";
 import {
   checkedDecisionMetadata,
   readDecisionTextMetadata,

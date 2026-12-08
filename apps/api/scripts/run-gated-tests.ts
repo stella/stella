@@ -18,17 +18,15 @@ import {
   partitionRunnerArguments,
   selectTestPaths,
 } from "./test-path-filters";
+import { API_TEST_PRELOADS, type ApiTestPreload } from "./test-preloads";
 
 export { discoverGatedTestFiles } from "./gated-test-files";
 
 type GatedTestScript = keyof typeof packageJson.ciGateTestRunners;
 
 type RunGatedTestsOptions = {
-  // Service connection variables the suites read; the run fails fast without
-  // them instead of skipping every suite.
-  requiredEnv: readonly string[];
   script: GatedTestScript;
-  preload?: string | undefined;
+  preload?: ApiTestPreload | undefined;
   selection?: string | undefined;
   exclusiveTestPaths?: ReadonlySet<string> | undefined;
   spawnTestProcess?: RunTestBatchesOptions["spawn"];
@@ -39,7 +37,7 @@ type RunGatedTestsOptions = {
         files: readonly string[];
         gate: string;
         gateValue: string;
-        preload?: string | undefined;
+        preload?: ApiTestPreload | undefined;
       }) => Promise<number>)
     | undefined;
   shardTestFiles?:
@@ -64,7 +62,7 @@ type RunTestBatchesOptions = {
   cwd: string;
   gate: string;
   gateValue: string;
-  preload?: string | undefined;
+  preload?: ApiTestPreload | undefined;
   spawn?: (options: {
     cmd: string[];
     cwd: string;
@@ -115,8 +113,8 @@ export const runTestBatches = async ({
             // runner-load races.
             "--max-concurrency=1",
             "--preload",
-            "./src/tests/setup-env.ts",
-            ...(preload ? ["--preload", preload] : []),
+            API_TEST_PRELOADS.environment,
+            ...(preload ? ["--preload", API_TEST_PRELOADS[preload]] : []),
             ...(reporterPlan.argumentsByBatch.at(index) ?? []),
           ],
           testFiles: testBatch,
@@ -158,10 +156,13 @@ export const runTestBatches = async ({
 /**
  * Runs every test file that declares the script's gate, with the gate set.
  * Discovery reads the same `ciGateTestRunners` declaration the CI coverage
- * guard reads, so a gated suite cannot be left out of its runner.
+ * guard reads, so a gated suite cannot be left out of its runner. The same
+ * declaration names the service connection variables the suites read: the
+ * run fails fast without them instead of waiting on a service that is not
+ * there, and the guard requires every workflow step that runs the script to
+ * set them.
  */
 export const runGatedTests = async ({
-  requiredEnv,
   script,
   preload,
   selection,
@@ -175,6 +176,7 @@ export const runGatedTests = async ({
   withTestRun,
 }: RunGatedTestsOptions): Promise<number> => {
   const runner = packageJson.ciGateTestRunners[script];
+  const requiredEnv: readonly string[] = runner.requiredEnv;
   const missing = requiredEnv.filter((name) => !process.env[name]);
   if (missing.length > 0) {
     console.error(`${missing.join(", ")} required for ${script}.`);

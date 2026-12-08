@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "The document processing worker stores a file's structure (pages, sheets, headings, block ids, readability) derived from a file the audited upload already stored. The row changes no member data, carries no actor, and is deleted with the entity version."
-}

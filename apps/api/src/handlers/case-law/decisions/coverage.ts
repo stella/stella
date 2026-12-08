@@ -10,7 +10,9 @@ import { isPublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readi
 import {
   ADAPTER_MANIFESTS,
   type AdapterEdition,
+  type AdapterSchedule,
   IMPORT_SOURCE_MANIFESTS,
+  type PublisherTotalDeclaration,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -18,22 +20,23 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { classifyFailure } from "@stll/errors";
 
-import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import { caseLawSources } from "@/api/db/schema";
 import type { SourceTotalOrigin } from "@/api/db/schema";
 import {
   type CaseLawSourceArrivals,
   readCaseLawArrivalsQuery,
 } from "@/api/handlers/case-law/decisions/coverage-arrivals";
 import {
-  CASE_LAW_TOTAL_REPORTER,
   type CaseLawCountryCompleteness,
   caseLawCountryCompleteness,
   caseLawCountryFreshness,
-  type CaseLawCoverageHealth,
+  type CaseLawIngestionRun,
+  caseLawIngestionRun,
+  caseLawPublishedTotalReadOf,
   type CaseLawSourceCompleteness,
   caseLawSourceCompleteness,
+  type CaseLawSourceHealth,
   caseLawSourceHealth,
-  type CaseLawTotalReporter,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
   type CaseLawKnownGaps,
@@ -44,8 +47,15 @@ import {
   caseLawCourtStatusRows,
   readCaseLawCourtActivityQuery,
 } from "@/api/handlers/case-law/decisions/status-courts";
+import {
+  type SourceFailureRuns,
+  sourceFailureRunsOf,
+} from "@/api/handlers/case-law/ingestion/adapter-park";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
-import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
+import {
+  caseLawSourceHealthSchema,
+  coverageSnapshotSchema,
+} from "@/api/handlers/case-law/public-response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -73,6 +83,7 @@ import {
   type CaseLawCoveragePart,
   orderedCoverageParts,
 } from "@/api/lib/case-law/coverage-parts";
+import type { CaseLawCountryHealth } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   type PopulationCountsFreshness,
   populationCountsFreshness,
@@ -155,7 +166,7 @@ type CaseLawCoverageSource = {
   name: string;
   /** Where the publisher offers it, for attribution. */
   publicHomeUrl: string;
-  health: CaseLawCoverageHealth;
+  health: CaseLawSourceHealth;
   /**
    * What the publisher can still add: `live`, or one fixed `snapshot` and the
    * day it was taken, which is how current such a source can ever be.
@@ -194,7 +205,11 @@ type CaseLawCoverageSource = {
 type CaseLawCoverageCountryBase = {
   /** ISO 3166-1 alpha-3, or `EU` for the Court of Justice. */
   country: CaseLawJurisdiction;
-  health: CaseLawCoverageHealth;
+  health: CaseLawCountryHealth;
+  /** When the country's case law was last updated (`CaseLawCountryFreshness`). */
+  latestSourceSyncAt: string | null;
+  /** Sources expected to update that are not current. */
+  sourcesBehind: number;
   /**
    * Everything the corpus holds for the country, listing-only rows included,
    * summed from what the ingestion side counted per source. `asOf` is the
@@ -236,6 +251,8 @@ type CaseLawCoverageCountry =
 type CaseLawCoverage = {
   /** ISO 8601 instant the figures were computed. */
   generatedAt: string;
+  /** Whether ingestion is reaching the sources at all, stated once. */
+  ingestionRun: CaseLawIngestionRun;
   /** Every part some country's figures are missing; empty for a full answer. */
   unreadParts: readonly CaseLawCoveragePart[];
   /**
@@ -311,26 +328,85 @@ const observeCourtsReadFailure = (error: CoverageError, country: string) => {
 };
 
 /**
- * Who a persisted total came from. Total over the stored origins, so a new
- * origin has to be given a public reading here before it compiles; the page
- * names the reporter because "the publisher says so" and "we counted it by
- * hand" are different warranties on the same number.
- *
- * The origin as stored is a plain column, so the lookup goes through a map
- * keyed by string: a value outside the set is reported as no reporter, which
- * makes the trio read as never measured rather than as a guess.
+ * Each source's attempts as the public coverage read may state them: when
+ * each source last recorded a cycle, and the
+ * failure runs a source's latest attempt ends. The error text stays
+ * operator-only.
  */
-const REPORTER_BY_TOTAL_ORIGIN = {
-  [SOURCE_TOTAL_ORIGIN.ADAPTER_POLL]: CASE_LAW_TOTAL_REPORTER.PUBLISHER,
-  [SOURCE_TOTAL_ORIGIN.LISTING_CENSUS]: CASE_LAW_TOTAL_REPORTER.LISTING,
-  [SOURCE_TOTAL_ORIGIN.OPERATOR]: CASE_LAW_TOTAL_REPORTER.OPERATOR,
-} as const satisfies Record<SourceTotalOrigin, CaseLawTotalReporter>;
+export type CoverageSourceAttempts = {
+  /** A source's latest event, by source id; absent when it has none. */
+  lastAttempts: Partial<Record<string, string>>;
+  failureRuns: Partial<
+    Record<
+      string,
+      {
+        failedCycles: number;
+        failingSince: string;
+        parkCycles: number;
+        parkStartedAt: string | null;
+        lastAt: string;
+      }
+    >
+  >;
+  /**
+   * Each source's publisher-total read times, by source id; absent when it
+   * has none. Staged here until a later release grants the two columns to
+   * the public reader and this read selects them directly.
+   */
+  publisherReads: Partial<
+    Record<string, { readAt: string | null; unreadableSince: string | null }>
+  >;
+};
 
-const REPORTER_BY_ORIGIN_VALUE: ReadonlyMap<string, CaseLawTotalReporter> =
-  new Map(Object.entries(REPORTER_BY_TOTAL_ORIGIN));
+/** Uncorrelated, so it runs once for the statement it is selected in. */
+export const coverageSourceAttempts = sql<CoverageSourceAttempts>`(SELECT public.read_case_law_coverage_source_attempts())`;
 
-const reporterOf = (origin: string | null): CaseLawTotalReporter | null =>
-  origin === null ? null : (REPORTER_BY_ORIGIN_VALUE.get(origin) ?? null);
+export const coverageAttemptTimeOf = (
+  attempts: CoverageSourceAttempts,
+  sourceId: SafeId<"caseLawSource">,
+): Date | null => {
+  const lastAttempt = attempts.lastAttempts[sourceId];
+  return lastAttempt === undefined ? null : new Date(lastAttempt);
+};
+
+/** Latest activity among the sources admitted by this public read. */
+export const latestCoverageAttemptAt = (
+  sources: readonly { lastAttemptAt: Date | null }[],
+): Date | null => {
+  let latest: Date | null = null;
+  for (const { lastAttemptAt } of sources) {
+    if (lastAttemptAt !== null && (latest === null || lastAttemptAt > latest)) {
+      latest = lastAttemptAt;
+    }
+  }
+  return latest;
+};
+
+/** A source's publisher-total read times, as the row columns would state them. */
+export const coveragePublisherReadOf = (
+  attempts: CoverageSourceAttempts,
+  sourceId: SafeId<"caseLawSource">,
+): {
+  reportedTotalReadAt: Date | null;
+  reportedTotalUnreadableSince: Date | null;
+} => {
+  const read = attempts.publisherReads[sourceId];
+  const readAt = read?.readAt ?? null;
+  const unreadableSince = read?.unreadableSince ?? null;
+  return {
+    reportedTotalReadAt: readAt === null ? null : new Date(readAt),
+    reportedTotalUnreadableSince:
+      unreadableSince === null ? null : new Date(unreadableSince),
+  };
+};
+
+export const coverageFailureRunOf = (
+  attempts: CoverageSourceAttempts,
+  sourceId: SafeId<"caseLawSource">,
+): SourceFailureRuns | null => {
+  const run = attempts.failureRuns[sourceId];
+  return run === undefined ? null : sourceFailureRunsOf(run);
+};
 
 /**
  * The adapter registry keyed the way a source row names it. A row whose key
@@ -372,6 +448,10 @@ export type CaseLawSourcePlacement =
       type: "placed";
       country: CaseLawJurisdiction;
       edition: AdapterEdition;
+      /** How the adapter's cycles are started. */
+      schedule: AdapterSchedule;
+      /** What the manifest declares the publisher's total counts, and how. */
+      publisherTotal: PublisherTotalDeclaration;
       publisher: string;
       publicHomeUrl: string;
     }
@@ -397,6 +477,9 @@ export const caseLawSourcePlacement = ({
           type: "placed",
           country: manifest.country,
           edition: { type: "snapshot", snapshotDate: importSnapshotDate },
+          schedule: manifest.schedule,
+          // A bulk import states no total of its own.
+          publisherTotal: { type: "none" },
           publisher: manifest.publisher,
           publicHomeUrl: manifest.publicHomeUrl,
         };
@@ -409,6 +492,8 @@ export const caseLawSourcePlacement = ({
         type: "placed",
         country,
         edition: manifest.edition,
+        schedule: manifest.schedule,
+        publisherTotal: manifest.publisherTotal,
         publisher: manifest.publisher,
         publicHomeUrl: manifest.publicHomeUrl,
       };
@@ -422,7 +507,9 @@ type CaseLawCoverageSourceRow = {
   importSnapshotDate: string | null;
   reportedTotal: number | null;
   reportedTotalAsOf: Date | null;
-  reportedTotalOrigin: string | null;
+  reportedTotalOrigin: SourceTotalOrigin | null;
+  reportedTotalReadAt: Date | null;
+  reportedTotalUnreadableSince: Date | null;
   storedTotal: number | null;
   storedTotalAsOf: Date | null;
   decisionYearFrom: number | null;
@@ -430,6 +517,9 @@ type CaseLawCoverageSourceRow = {
   pendingTextCount: number;
   courts: readonly CoverageCourt[];
   publishedDecisions: number;
+  failureRun: SourceFailureRuns | null;
+  /** When this source last recorded a cycle, whatever its outcome. */
+  lastAttemptAt: Date | null;
 };
 
 /**
@@ -459,6 +549,7 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
         reportedTotal: caseLawSources.reportedTotal,
         reportedTotalAsOf: caseLawSources.reportedTotalAsOf,
         reportedTotalOrigin: caseLawSources.reportedTotalOrigin,
+        attempts: coverageSourceAttempts,
         storedTotal: caseLawSources.storedTotal,
         storedTotalAsOf: caseLawSources.storedTotalAsOf,
         courts: sql<CoverageCourt[]>`coalesce((
@@ -507,13 +598,19 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
       .groupBy(caseLawSources.id)
       .orderBy(caseLawSources.adapterKey)
       .limit(CASE_LAW_SOURCE_ROWS_BOUND);
-    return sources.map((source) => ({
-      ...source,
-      publishedDecisions: source.courts.reduce(
-        (total, row) => total + row.decisions,
-        0,
-      ),
-    }));
+    return sources.map(
+      ({ attempts, ...source }) =>
+        ({
+          ...source,
+          publishedDecisions: source.courts.reduce(
+            (total, row) => total + row.decisions,
+            0,
+          ),
+          failureRun: coverageFailureRunOf(attempts, source.id),
+          lastAttemptAt: coverageAttemptTimeOf(attempts, source.id),
+          ...coveragePublisherReadOf(attempts, source.id),
+        }) satisfies CaseLawCoverageSourceRow,
+    );
   },
 );
 
@@ -683,6 +780,53 @@ const decisionYearRange = (
       };
 };
 
+/** A source's freshness and its completeness verdict, both as of `now`. */
+const coverageSourceVerdicts = ({
+  source,
+  edition,
+  schedule,
+  publisherTotal,
+  lastEventAt,
+  knownGaps,
+  now,
+}: {
+  source: CaseLawCoverageSourceRow;
+  edition: AdapterEdition;
+  schedule: AdapterSchedule;
+  publisherTotal: PublisherTotalDeclaration;
+  lastEventAt: Date | null;
+  knownGaps: CaseLawKnownGaps;
+  now: Date;
+}) => {
+  const health = caseLawSourceHealth({
+    edition,
+    schedule,
+    enabled: source.enabled,
+    failureRun: source.failureRun,
+    lastAttemptAt: source.lastAttemptAt,
+    lastEventAt,
+    lastSyncAt: source.lastSyncAt,
+    now,
+  });
+  return {
+    health,
+    completeness: caseLawSourceCompleteness({
+      edition,
+      health,
+      publisherTotal,
+      reportedTotal: source.reportedTotal,
+      reportedTotalAsOf: source.reportedTotalAsOf,
+      reportedTotalOrigin: source.reportedTotalOrigin,
+      publishedTotalRead: caseLawPublishedTotalReadOf(source),
+      storedTotal: source.storedTotal,
+      storedTotalAsOf: source.storedTotalAsOf,
+      knownMissing:
+        knownGaps.type === "reconciled" ? knownGaps.summary.missing : 0,
+      now,
+    }),
+  };
+};
+
 /**
  * The whole page, assembled from the source catalogue outward.
  *
@@ -712,6 +856,7 @@ export const loadCaseLawCoverage = async ({
 
   const withheld = new Set<string>(excludedSourceIds.map(String));
   const admitted = sources.value.filter(({ id }) => !withheld.has(String(id)));
+  const lastEventAt = latestCoverageAttemptAt(admitted);
   // Parts read once for every country: a failure leaves each country without it.
   const sharedUnread = new Set<CaseLawCoveragePart>();
   const unreadEverywhere = (part: CaseLawCoveragePart) => {
@@ -773,10 +918,13 @@ export const loadCaseLawCoverage = async ({
       adapterKey: source.adapterKey,
       name: placement.publisher,
       publicHomeUrl: placement.publicHomeUrl,
-      health: caseLawSourceHealth({
+      ...coverageSourceVerdicts({
+        source,
         edition,
-        enabled: source.enabled,
-        lastSyncAt: source.lastSyncAt,
+        schedule: placement.schedule,
+        publisherTotal: placement.publisherTotal,
+        lastEventAt,
+        knownGaps,
         now,
       }),
       edition,
@@ -789,14 +937,6 @@ export const loadCaseLawCoverage = async ({
       publishedDecisions: source.publishedDecisions,
       storedDecisions: source.storedTotalAsOf ? source.storedTotal : null,
       knownGaps,
-      completeness: caseLawSourceCompleteness({
-        reportedTotal: source.reportedTotal,
-        reportedTotalAsOf: source.reportedTotalAsOf,
-        reportedBy: reporterOf(source.reportedTotalOrigin),
-        storedTotal: source.storedTotal,
-        storedTotalAsOf: source.storedTotalAsOf,
-        now,
-      }),
       addedLastWeek: sourceArrivals.addedLastWeek,
     });
     // A source nobody has counted contributes nothing to the sum and says so
@@ -826,7 +966,7 @@ export const loadCaseLawCoverage = async ({
   )) {
     const base = {
       country,
-      health: caseLawCountryFreshness(entry.sources).health,
+      ...caseLawCountryFreshness(entry.sources, now),
       stored: { decisions: entry.stored, asOf: entry.storedAsOf },
       addedLastWeek: sumOfKnown(
         entry.sources.map(({ addedLastWeek }) => addedLastWeek),
@@ -902,6 +1042,10 @@ export const loadCaseLawCoverage = async ({
 
   return Result.ok({
     generatedAt: now.toISOString(),
+    ingestionRun: caseLawIngestionRun({
+      lastEventAt,
+      now,
+    }),
     unreadParts: orderedCoverageParts(
       countries.flatMap(({ unreadParts }) => unreadParts),
     ),
@@ -980,6 +1124,37 @@ const withCurrentCensusYearBasis = (
   };
 };
 
+const storedHeadlineSourcesSchema = v.array(
+  v.object({
+    health: caseLawSourceHealthSchema,
+    publishedDecisions: v.number(),
+  }),
+);
+
+/**
+ * The headline of a country stored before it carried one, stated by the owner
+ * that states it when a summary is built, as of the moment that summary was
+ * generated. Sources it cannot read give no headline, so the stored schema
+ * refuses the summary rather than serve a guess.
+ */
+const storedCountryHeadline = (
+  sources: unknown,
+  generatedAt: unknown,
+): Partial<
+  Pick<CaseLawCoverageCountryBase, "latestSourceSyncAt" | "sourcesBehind">
+> => {
+  const parsed = v.safeParse(storedHeadlineSourcesSchema, sources);
+  const at = typeof generatedAt === "string" ? new Date(generatedAt) : null;
+  if (!parsed.success || at === null || Number.isNaN(at.getTime())) {
+    return {};
+  }
+  const { latestSourceSyncAt, sourcesBehind } = caseLawCountryFreshness(
+    parsed.output,
+    at,
+  );
+  return { latestSourceSyncAt, sourcesBehind };
+};
+
 /**
  * Preserve other coverage in a stored snapshot while retiring any old
  * decision-year claims for the publication-month pilot.
@@ -992,6 +1167,7 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
   if (!isUnknownArray(countries)) {
     return summary;
   }
+  const generatedAt = summary["answer"]["generatedAt"];
   return {
     ...summary,
     answer: {
@@ -1059,6 +1235,9 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
           updatedSources = normalized;
         }
         return {
+          ...(country["latestSourceSyncAt"] === undefined
+            ? storedCountryHeadline(updatedSources, generatedAt)
+            : {}),
           ...country,
           censusVerdict: retiredYearCoverage
             ? "unmeasured"
@@ -1069,6 +1248,18 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
     },
   };
 };
+
+/**
+ * Whether this release reads a stored answer, by the reader's own parse. A
+ * refresh replaces one it cannot read with any answer, partial included: an
+ * answer stored by an earlier release is never kept over one this release
+ * can serve.
+ */
+export const storedCoverageAnswerReadable = (answer: unknown): boolean =>
+  v.safeParse(
+    storedCoverageSchema,
+    withCurrentCoverageBasis({ answer, policyCurrent: true }),
+  ).success;
 
 /** What a reader receives: the stored figures and how fresh they are. */
 type CaseLawCoverageResponse =
@@ -1098,17 +1289,24 @@ export const readCaseLawCoverageSummaryQuery = definePublicLawSharedQuery(
     if (!isRecord(row) || row["summary"] === null) {
       return COVERAGE_UNAVAILABLE;
     }
-    const parsed = v.safeParse(
-      storedCoverageSchema,
-      withCurrentCoverageBasis(row["summary"]),
-    );
-    if (!parsed.success) {
-      logger.warn("case_law.coverage.summary_invalid");
-      return COVERAGE_UNAVAILABLE;
-    }
-    return parsed.output;
+    return readStoredCaseLawCoverage(row["summary"]);
   },
 );
+
+/** A stored summary as this release serves it, or unavailable. */
+export const readStoredCaseLawCoverage = (
+  summary: unknown,
+): StoredCaseLawCoverage => {
+  const parsed = v.safeParse(
+    storedCoverageSchema,
+    withCurrentCoverageBasis(summary),
+  );
+  if (!parsed.success) {
+    logger.warn("case_law.coverage.summary_invalid");
+    return COVERAGE_UNAVAILABLE;
+  }
+  return parsed.output;
+};
 
 /**
  * Cold replicas read the same stored answer; requests never rebuild the

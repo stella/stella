@@ -60,6 +60,7 @@ import {
   type HarnessEvent,
   type HarnessFailure,
   harnessSessionId,
+  type HarnessSessionLoss,
 } from "../harness/events";
 import { readSkillFolderNetworkHosts } from "../harness/skill-network-hosts";
 import type { HarnessStepOutput } from "../harness/step-output";
@@ -141,21 +142,26 @@ type RunEnd = {
   sessionId: string | null;
   /** Where the turn ended in the session, once it completed. */
   boundary: HarnessBoundary | null;
+  /** Why the session cannot be resumed, once the harness said so. */
+  lost: HarnessSessionLoss | null;
 };
 
 /**
  * A run's last message. Only a completed turn's end is a point a later run
  * may continue from; a run the desktop missed part of fails and names none.
+ * A lost session is named by its loss alone, so nothing continues it.
  */
 const runFinishedMessage = (runId: string, end: RunEnd, broken: boolean) => {
   const outcome = broken ? "failed" : end.value;
+  const sessionId = end.lost === null ? end.sessionId : null;
   return {
     type: "run.finished",
     runId,
     outcome,
-    harnessSessionId: end.sessionId,
+    harnessSessionId: sessionId,
     harnessBoundary:
-      outcome === "completed" && end.sessionId !== null ? end.boundary : null,
+      outcome === "completed" && sessionId !== null ? end.boundary : null,
+    harnessSessionLost: end.lost,
   } as const;
 };
 
@@ -180,6 +186,12 @@ const MAX_PROBED_MODELS = 100;
  * or a watcher to outlast a break, bounded so none runs on unseen for days.
  */
 const LIVE_SESSION_IDLE_MS = 4 * 60 * 60_000;
+/**
+ * Most lost sessions of kept processes the holder sends again to a new
+ * desktop; the oldest go first. Far more than one holder's kept processes
+ * end with a loss between two desktop connections.
+ */
+const MAX_LATE_LOSSES = 64;
 
 /**
  * What a harness process was started with that a later turn cannot change:
@@ -220,6 +232,8 @@ const continuationOf = (
   switch (session.type) {
     case SIDECAR_RUN_SESSION.fresh:
       return { type: "fresh" };
+    case SIDECAR_RUN_SESSION.lost:
+      return { type: "lost", reason: session.reason };
     case SIDECAR_RUN_SESSION.resume:
       return {
         type: "resume",
@@ -824,6 +838,12 @@ export class SidecarHost {
   private readonly slowFolders = new SlowCheckpointFolders();
   /** Kept processes being ended, by folder, until each is gone. */
   private readonly endingLive = new Map<string, Promise<void>>();
+  /**
+   * Sessions kept processes could not save, by the run that kept each, in
+   * the order they were reported: sent again to each new desktop, since one
+   * that was not connected missed it.
+   */
+  private readonly lateLosses = new Map<string, HarnessSessionLoss>();
   private stopping = false;
   private readonly detached: ReturnType<typeof createDetached>;
 
@@ -873,10 +893,16 @@ export class SidecarHost {
     return this.runs.size;
   }
 
-  /** Report every kept process's background work again, to a new desktop. */
+  /**
+   * Report every kept process's background work again, and every session a
+   * kept process could not save, to a new desktop.
+   */
   reportBackground() {
     for (const entry of this.live.values()) {
       this.reportTasks(entry.runId, entry.session.backgroundTasks);
+    }
+    for (const [runId, reason] of this.lateLosses) {
+      this.options.send({ type: "run.session_lost", runId, reason });
     }
   }
 
@@ -1300,6 +1326,7 @@ export class SidecarHost {
       value: "failed",
       sessionId: null,
       boundary: null,
+      lost: null,
     };
     const delivery = { broken: false };
     const send = (runMessage: SidecarHostOutput) => {
@@ -1438,7 +1465,7 @@ export class SidecarHost {
     // A completion keeps no session: its finish names none.
     const finished = runFinishedMessage(
       runId,
-      { ...outcome, sessionId: null, boundary: null },
+      { ...outcome, sessionId: null, boundary: null, lost: null },
       delivery.broken,
     );
     this.options.send(finished);
@@ -1600,6 +1627,7 @@ export class SidecarHost {
       // The work ended, and the session with it; reported as 0.
       this.forgetLive(entry);
       this.dropEndpoints(entry);
+      this.track(this.reportLateLoss(entry));
     });
     this.reportTasks(entry.runId, session.backgroundTasks);
   }
@@ -1630,6 +1658,7 @@ export class SidecarHost {
     const ending = (async () => {
       await entry.session.end();
       this.dropEndpoints(entry);
+      await this.reportLateLoss(entry);
     })();
     this.endingLive.set(entry.workspaceDir, ending);
     try {
@@ -1639,6 +1668,35 @@ export class SidecarHost {
         this.endingLive.delete(entry.workspaceDir);
       }
     }
+  }
+
+  /**
+   * A kept process that ended outside a turn may have said, as it exited,
+   * that it could not save its session. Its run already finished, so the
+   * loss goes to the desktop on its own, which keeps it for the API: a later
+   * turn on any holder then starts fresh rather than resume what the
+   * harness kept on disk.
+   */
+  private async reportLateLoss(entry: LiveFolder) {
+    await entry.session.ended;
+    const reason = entry.session.sessionLost();
+    if (reason === null) {
+      return;
+    }
+    this.options.log("a kept harness process could not save its session");
+    this.lateLosses.delete(entry.runId);
+    this.lateLosses.set(entry.runId, reason);
+    for (const runId of this.lateLosses.keys()) {
+      if (this.lateLosses.size <= MAX_LATE_LOSSES) {
+        break;
+      }
+      this.lateLosses.delete(runId);
+    }
+    this.options.send({
+      type: "run.session_lost",
+      runId: entry.runId,
+      reason,
+    });
   }
 
   private reportTasks(runId: string, count: number) {
@@ -1987,6 +2045,7 @@ export class SidecarHost {
       value: "failed",
       sessionId: null,
       boundary: null,
+      lost: null,
     };
     const runId = message.runId;
     /**
@@ -2185,6 +2244,11 @@ export class SidecarHost {
     } else if (kept !== null) {
       await this.keepLive({ message, config, run, session: kept });
     }
+    // Read once the process is released, or ended when it is not kept: a
+    // harness may say it lost the session only as its process exits. A
+    // process kept for its background work says so later
+    // (`reportLateLoss`).
+    outcome.lost = run.turn?.sessionLost() ?? null;
     const finished = runFinishedMessage(runId, outcome, delivery.broken);
     // Every accepted run ends with one `run.finished`: a native session id
     // the contract cannot carry fails the run instead of losing its end.

@@ -68,6 +68,16 @@ import {
 import type { PlTkListingRow } from "@stll/case-law-adapters/pl-tk";
 import { plUodoAdapter } from "@stll/case-law-adapters/pl-uodo";
 import {
+  assemblePlUokikRuling,
+  buildPlUokikDecision,
+  parsePlUokikDetail,
+  PL_UOKIK_FILE_STATUS,
+  PL_UOKIK_LABEL,
+  plUokikDetailUrl,
+  plUokikFileUrl,
+} from "@stll/case-law-adapters/pl-uokik";
+import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import {
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
@@ -124,15 +134,6 @@ import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj"
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { huBhgyAdapter } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
 import { fetchPlKioDecision } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
-import {
-  assemblePlUokikRuling,
-  buildPlUokikDecision,
-  parsePlUokikDetail,
-  PL_UOKIK_FILE_STATUS,
-  PL_UOKIK_LABEL,
-  plUokikDetailUrl,
-  plUokikFileUrl,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { buildSkCourtsDecision } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import {
   buildSkUsDecision,
@@ -510,6 +511,12 @@ export const czNssFixture = (
           session: { cookies: "", token: "", formFields: new Map() },
           signal: AbortSignal.timeout(30_000),
         });
+        if (
+          built.type === "detail-unavailable" &&
+          built.checkedError !== undefined
+        ) {
+          throw built.checkedError;
+        }
         // A row held listing-only states its typed read outcome.
         return built.decision;
       },
@@ -1458,7 +1465,7 @@ const CELLAR_RESOURCE = "http://publications.europa.eu/resource/cellar/";
  * Every value is the one Cellar answers with for this decision, so the
  * envelope the guards read is the envelope a crawl of it would store.
  */
-const EU_ECJ_BINDING = {
+export const EU_ECJ_BINDING = {
   ecli: { type: "literal", value: "ECLI:EU:C:2023:951" },
   date: { type: "literal", value: "2023-12-05" },
   celex: { type: "literal", value: EU_ECJ_CELEX },
@@ -1500,9 +1507,13 @@ const readGzipText = async (url: URL): Promise<string> =>
  * transport would answer for the fetch instead. It also keeps the
  * publisher's five-hundred-millisecond gate out of every run.
  */
-export const euEcjFixture = (
+export const euEcjFixture = ({
   documentUrl = new URL(`${EU_ECJ_CELEX}.en.html.gz`, EU_ECJ_PARSER_FIXTURES),
-): EnrolledAdapterFixture => {
+  allowPendingPart = false,
+}: {
+  documentUrl?: URL;
+  allowPendingPart?: boolean;
+} = {}): EnrolledAdapterFixture => {
   const rawFieldValues: Record<string, unknown> = {};
   return {
     rawFieldValues,
@@ -1567,6 +1578,15 @@ export const euEcjFixture = (
             language: "EN",
           }),
       );
+      if (
+        !allowPendingPart &&
+        (built.type === "built" || built.type === "detail-unavailable") &&
+        built.pendingPart !== undefined
+      ) {
+        // This driver promises a complete decision. Preserve the adapter's
+        // typed failure when it returns a usable primary with a pending part.
+        return await Promise.reject(built.pendingPart.failure);
+      }
       if (built.type !== "built") {
         return panic(`eu-ecj fixture did not build: ${built.type}`);
       }
@@ -1691,6 +1711,13 @@ export const skCourtsFixture = (): EnrolledAdapterFixture => ({
           // listing-only row with the typed outcome.
           case "unread": {
             const { item } = built;
+            if (
+              item.outcome.type === "unavailable" &&
+              item.outcome.cause.kind === "thrown" &&
+              item.outcome.cause.error instanceof PublisherPageError
+            ) {
+              throw item.outcome.cause.error;
+            }
             return (
               planUnreadItems([item], {
                 [item.listing.sourceDocumentId]:
@@ -1984,6 +2011,13 @@ export const skUsFixture = (
           // What the pipeline stores for the item once its bound is spent: the
           // listing-only row with the typed outcome.
           const { item } = built;
+          if (
+            item.outcome.type === "unavailable" &&
+            item.outcome.cause.kind === "thrown" &&
+            item.outcome.cause.error instanceof PublisherPageError
+          ) {
+            throw item.outcome.cause.error;
+          }
           return (
             planUnreadItems([item], {
               [item.listing.sourceDocumentId]:
@@ -2190,11 +2224,11 @@ const atRisDocumentUrl = (
   `https://ogd.ris.bka.gv.at/Dokumente/${application}/${documentId}/${documentId}.${extension}`;
 
 /** The listing item, carrying a value at every field path the profile names. */
-const atRisListingItem = (
+export const atRisListingItem = (
   adapter: AtRisFixtureAdapter,
+  documentId: string = AT_RIS_DOCUMENT_ID[adapter],
 ): Record<string, unknown> => {
   const { application, branch } = AT_RIS_APPLICATIONS[adapter];
-  const documentId = AT_RIS_DOCUMENT_ID[adapter];
   const metadata: Record<string, unknown> = {};
   atPath(metadata, ["Technisch", "ID"], documentId);
   atPath(metadata, ["Technisch", "Applikation"], application);
@@ -2516,15 +2550,18 @@ export const atFindokFixture = (): EnrolledAdapterFixture => ({
             await Promise.resolve();
           },
         });
-        const page = await adapter.fetchPage(null, {});
-        if (page.isErr()) {
-          return await Promise.reject(page.error);
+        const page = await adapter.reconciliation.listSlicePage({
+          slice: "2026-bfg",
+          page: 0,
+        });
+        const item = page.items.at(0);
+        if (item === undefined) {
+          panic("the at-findok fixture manifest states no row");
         }
-        const decision = page.value.decisions.at(0);
-        if (decision === undefined) {
-          return panic("the at-findok fixture manifest states no row");
-        }
-        return decision;
+        const read = await adapter.reconciliation.buildDecision(item.payload);
+        return read.type === "built"
+          ? read.decision
+          : panic("the at-findok fixture has no readable detail");
       },
     );
   },
@@ -3555,6 +3592,10 @@ export const CZ_NS_SBIRKA_RECORDINGS = [
 
 export type CzNsSbirkaRecording = (typeof CZ_NS_SBIRKA_RECORDINGS)[number];
 
+/** Synthetic heading-only entry using the detail wrapper recorded at post 9586. */
+export const CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE =
+  '<section class="detail-section"><h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1></section>';
+
 /** One recorded detail page, as the publisher served it. */
 export const czNsSbirkaRecordedPage = (postId: CzNsSbirkaRecording): string =>
   new TextDecoder().decode(
@@ -3633,8 +3674,6 @@ export const czNsSbirkaFixture = (): EnrolledAdapterFixture => ({
             return read.decision;
           case "unread":
             return await unreadBuild(ADAPTER_KEYS.CZ_NS_SBIRKA, read.read);
-          case "unkeyable":
-            return panic("the cz-ns-sbirka fixture built nothing");
           default:
             read satisfies never;
             return panic("Unhandled cz-ns-sbirka fixture build");

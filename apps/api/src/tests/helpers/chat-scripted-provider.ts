@@ -288,7 +288,13 @@ const adapter: AnyTextAdapter = {
 
 let registered = false;
 
+/** The calling test file's fixture, which owns the mock-model switch. */
+export type ScriptedProviderTestState = {
+  setConfig: (key: "USE_MOCK_AI", value: (typeof env)["USE_MOCK_AI"]) => void;
+};
+
 type ScriptedProviderOptions = {
+  testState: ScriptedProviderTestState;
   textAdapterFactory?: ((modelId: string) => AnyTextAdapter) | undefined;
 };
 let activeTextAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
@@ -296,11 +302,13 @@ let activeTextAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
 /**
  * Serves every chat model call from scripts until `restore`. The mock-model
  * flag is the switch the model seam reads, so restoring it hands resolution
- * back to the configured providers.
+ * back to the configured providers; the fixture restores it at the end of the
+ * test or setup that installed the provider, should `restore` never run.
  */
 export const installScriptedProvider = ({
+  testState,
   textAdapterFactory,
-}: ScriptedProviderOptions = {}) => {
+}: ScriptedProviderOptions) => {
   if (!registered) {
     registerTanStackMockTextAdapterFactory(
       (modelId) =>
@@ -312,7 +320,7 @@ export const installScriptedProvider = ({
   activeTextAdapterFactory = textAdapterFactory;
   const previousMockAI = env.USE_MOCK_AI;
   // "force": the scripts answer even a request made with an organization key.
-  env.USE_MOCK_AI = "force";
+  testState.setConfig("USE_MOCK_AI", "force");
   const owned = new Set<string>();
 
   const scriptsOf = (threadId: string): ThreadScripts => {
@@ -365,7 +373,7 @@ export const installScriptedProvider = ({
     },
     restore: () => {
       activeTextAdapterFactory = previousTextAdapterFactory;
-      env.USE_MOCK_AI = previousMockAI;
+      testState.setConfig("USE_MOCK_AI", previousMockAI);
       for (const threadId of owned) {
         threads.delete(threadId);
       }

@@ -183,7 +183,7 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <ToastProvider>
+          <ToastProvider closeLabel="Close notification">
             <RouterProvider router={router} />
           </ToastProvider>
         </FormattingProvider>

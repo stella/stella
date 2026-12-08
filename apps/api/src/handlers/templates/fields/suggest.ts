@@ -1,8 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  customerCompletionDeps,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -11,7 +17,9 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
+  type SuggestedTemplateField,
   suggestTemplateFields,
+  type TemplateFieldsCompletionDeps,
   toSuggestFieldsError,
 } from "@/api/lib/templates/suggest-template-fields";
 
@@ -53,68 +61,84 @@ const config = {
  * as accept/reject proposals. Unlike `/prepare`, it never rewrites the document;
  * wrapping the chosen span as `{{field}}` happens client-side on accept.
  */
-const suggestFields = createSafeRootHandler(
-  config,
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    session,
-    body,
-    safeDb,
-    orgAIConfig,
-    managedAIResidency,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
+// Suggestions that were written say where; no text to read ran nowhere.
+type SuggestFieldsResult =
+  | OwnedResult<{ suggestions: SuggestedTemplateField[] }>
+  | { suggestions: []; ranOn?: never };
 
-    const organizationId = session.activeOrganizationId;
-    const { text, instructions } = body;
-    const trimmed = text.trim();
-    if (trimmed.length === 0) {
-      return Result.ok({ suggestions: [] });
-    }
-
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId,
-        safeDb,
-        serviceTier: "standard",
-        userId: user.id,
-        workspaceId: null,
-      },
-      feature: "templates.suggestFields",
-      modelTask: "short-text",
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createSuggestFields = (
+  completionDeps: TemplateFieldsCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
+      session,
+      body,
+      safeDb,
       orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: organizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
+      managedAIResidency,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const suggestions = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await suggestTemplateFields({
-            admission: configuredModelAdmission({ modelAdmission }),
-            documentText: trimmed,
-            instructions,
-            orgAIConfig,
-            managedAIResidency,
-            organizationId,
-            aiAnalytics,
-          }),
-        catch: (cause) => {
-          aiAnalytics.captureError(cause);
-          return toSuggestFieldsError(cause);
+      const organizationId = session.activeOrganizationId;
+      const { text, instructions } = body;
+      const trimmed = text.trim();
+      if (trimmed.length === 0) {
+        return Result.ok<SuggestFieldsResult>({ suggestions: [] });
+      }
+
+      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
+          organizationId,
+          safeDb,
+          serviceTier: "standard",
+          userId: user.id,
+          workspaceId: null,
         },
-      }),
-    );
+        feature: "templates.suggestFields",
+        modelTask: "short-text",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: organizationId },
+        traceId: Bun.randomUUIDv7(),
+      });
 
-    return Result.ok({ suggestions });
-  },
-);
+      const suggested = yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await suggestTemplateFields({
+              completion: completionDeps(safeDb),
+              admission: configuredModelAdmission({ modelAdmission }),
+              documentText: trimmed,
+              instructions,
+              orgAIConfig,
+              managedAIResidency,
+              organizationId,
+              aiAnalytics,
+            }),
+          catch: (cause) => {
+            aiAnalytics.captureError(cause);
+            return toSuggestFieldsError(cause);
+          },
+        }),
+      );
 
-export default suggestFields;
+      return Result.ok<SuggestFieldsResult>({
+        suggestions: suggested.suggestions,
+        ranOn: ranOnOf(suggested.execution),
+      });
+    },
+  );
+
+export default createSuggestFields();

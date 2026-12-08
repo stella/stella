@@ -15,11 +15,12 @@ type CaseLawStatusSource = CaseLawCorpusStatus["sources"][number];
 
 /**
  * What the badge says, as a statement about the data: the subject and how
- * fresh it is. A state that is judged by a sync states the instant the API
- * chose for the country; the others say why there is no such instant.
+ * fresh it is. A state that is judged by a sync states when the country's
+ * case law last changed and how many sources lag behind it; the others say
+ * why there is no such instant.
  */
 type CaseLawFreshnessHeadline =
-  | { type: "synced"; syncedAt: string }
+  | { type: "synced"; latestSourceSyncAt: string; sourcesBehind: number }
   | { type: "unsynced"; key: TranslationKey };
 
 type SyncedHealth = "current" | "delayed" | "stalled";
@@ -35,23 +36,21 @@ const UNSYNCED_FRESHNESS_KEYS = {
 
 export const caseLawFreshnessHeadline = ({
   health,
-  syncedAt,
+  latestSourceSyncAt,
+  sourcesBehind,
 }: Pick<
   CaseLawCorpusStatus,
-  "health" | "syncedAt"
+  "health" | "latestSourceSyncAt" | "sourcesBehind"
 >): CaseLawFreshnessHeadline => {
   switch (health) {
     case "current":
     case "delayed":
     case "stalled":
-      return {
-        type: "synced",
-        syncedAt:
-          syncedAt ??
-          panic("The API states a sync time for every synced country", {
-            health,
-          }),
-      };
+      // A country whose sources expected to update never synced is behind
+      // with no instant to state.
+      return latestSourceSyncAt === null
+        ? { type: "unsynced", key: UNSYNCED_FRESHNESS_KEYS.unknown }
+        : { type: "synced", latestSourceSyncAt, sourcesBehind };
     case "disabled":
     case "snapshot":
     case "unknown":
@@ -83,10 +82,10 @@ export const caseLawSourcesBehind = (
   sources: readonly CaseLawStatusSource[],
 ): CaseLawSourcesBehind => {
   const tracked = sources.filter(
-    ({ health }) => health !== "disabled" && health !== "snapshot",
+    ({ health }) => health.state !== "disabled" && health.state !== "snapshot",
   );
   const behind = tracked
-    .filter(({ health }) => health !== "current")
+    .filter(({ health }) => health.state !== "current")
     // ISO 8601 UTC instants compare correctly as strings.
     .toSorted(({ lastSyncAt: left }, { lastSyncAt: right }) => {
       if (left === null) {

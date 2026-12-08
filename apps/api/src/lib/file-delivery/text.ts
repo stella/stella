@@ -24,23 +24,23 @@ export const fileDeliveryTextCursorSchema = v.pipe(
 );
 
 export const fileDeliveryTextSchema = v.variant("status", [
-  v.object({
+  v.strictObject({
     status: v.literal("available"),
     content: v.string(),
     nextCursor: v.nullable(fileDeliveryTextCursorSchema),
   }),
-  v.object({
+  v.strictObject({
     status: v.literal("no_text_layer"),
     hint: v.string(),
   }),
-  v.object({ status: v.literal("unsupported_format") }),
-  v.object({ status: v.literal("too_large") }),
-  v.object({ status: v.literal("not_requested") }),
-  v.object({ status: v.literal("extraction_failed") }),
-  v.object({ status: v.literal("invalid_cursor"), hint: v.string() }),
+  v.strictObject({ status: v.literal("unsupported_format") }),
+  v.strictObject({ status: v.literal("too_large") }),
+  v.strictObject({ status: v.literal("not_requested") }),
+  v.strictObject({ status: v.literal("extraction_failed") }),
+  v.strictObject({ status: v.literal("invalid_cursor"), hint: v.string() }),
   // The server had no capacity to read the text yet; the file is fine.
   // read_file_delivery_text with the same downloadUrl reads it later.
-  v.object({
+  v.strictObject({
     status: v.literal("deferred"),
     hint: v.string(),
     retryAfterMs: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
@@ -94,7 +94,7 @@ export const pageFileDeliveryText = (
   ) {
     return {
       status: "invalid_cursor",
-      hint: "Pass 0 as text_cursor to start again at the beginning of the file.",
+      hint: "Pass 0 as the text cursor to start again at the beginning of the file.",
     };
   }
   if (text.length === 0) {

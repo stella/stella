@@ -8,6 +8,8 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import type { SQLWrapper } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -242,6 +244,24 @@ const recordedCorpusWrite = (documentId: string) => {
 const processedDecisionId = () =>
   insertedRows.at(-1)?.["id"] ?? existingDecision?.["id"];
 
+const dialect = new PgDialect();
+
+/**
+ * The raw statements the pipeline runs beside the decision row, answered as
+ * a database would when they change nothing. The transitions owner's
+ * statement always returns its one aggregate row (zero rows, no sampled
+ * keys); every other statement here returns no rows.
+ */
+const executedNothing = async (statement: SQLWrapper | string) => {
+  const text =
+    typeof statement === "string"
+      ? statement
+      : dialect.sqlToQuery(statement.getSQL()).sql;
+  return await Promise.resolve(
+    /\bAS sampled\b/u.test(text) ? [{ count: 0, sampled: [] }] : [],
+  );
+};
+
 /**
  * Minimal transaction double covering the insert path: the dedup lookup,
  * the slug-collision scan, the decision insert, the batch's reservation of
@@ -250,10 +270,10 @@ const processedDecisionId = () =>
  */
 const scopedDb: ScopedDb = async (callback) => {
   const tx = {
-    // The citation-graph settle the pipeline runs in the same
-    // transaction is raw SQL; this suite asserts the decision row, so
-    // the statement is accepted and reports nothing settled.
-    execute: async () => await Promise.resolve([]),
+    // The citation-graph statements the pipeline runs in the same
+    // transaction are raw SQL; this suite asserts the decision row, so
+    // each is accepted and reports nothing changed.
+    execute: executedNothing,
     query: {
       // drizzle's relational API returns undefined for a miss.
       caseLawDecisions: {
@@ -395,7 +415,18 @@ const scopedDb: ScopedDb = async (callback) => {
           where: () => ({
             returning: async () => {
               if (table === caseLawDecisions) {
-                return mirrorSettlementApplied ? [{ id: "decision-id" }] : [];
+                // A watermark write here records no read outcome, so its
+                // metadata stays as stored.
+                return mirrorSettlementApplied
+                  ? [
+                      {
+                        id: "decision-id",
+                        metadataChanged: false,
+                        citationExtractionVersion: null,
+                        reviewExtractionVersion: null,
+                      },
+                    ]
+                  : [];
               }
               return [{ cursor: values.syncCursor ?? null, order: 1n }];
             },
@@ -1026,6 +1057,12 @@ describe("processDecision — canonical storage mode", () => {
     expect(second).toEqual({
       status: "complete",
       inserted: false,
+      kept: "observation",
+      changed: false,
+      derived: {
+        citationExtractionVersion: null,
+        reviewExtractionVersion: null,
+      },
       searchVectorFailed: false,
     });
     expect(events.filter((e) => e.startsWith("corpus-"))).toHaveLength(0);
@@ -1151,7 +1188,7 @@ test("the HUDOC crawl reports the publisher hold with its persisted deadline", a
   );
   try {
     const outcome = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1187,7 +1224,7 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
       );
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1244,7 +1281,7 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
       );
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,

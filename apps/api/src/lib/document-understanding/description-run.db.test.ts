@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/untrusted-content-fence";
 
 import {
+  documentProcessingRuns,
   documentTypes,
   documentUnderstandingRecords,
   extractedContent,
@@ -22,8 +23,10 @@ import {
 } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import { DOCUMENT_DESCRIPTION_LIMITS } from "@/api/lib/document-understanding/description-layer";
 import {
   type DescriptionRunDependencies,
@@ -39,6 +42,7 @@ import {
 } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -214,6 +218,7 @@ const dependenciesWith = (
 ): DescriptionRunDependencies => ({
   createAdmitter: admittedAs(ids.orgA, ids.userA1),
   describe: desktopAnswer().describe,
+  loadAISettings: loadOrgAISettings,
   recordDescription: recordDocumentDescription,
   rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
   ...overrides,
@@ -331,6 +336,53 @@ describe("a description run", () => {
     expect(raw?.ciphertext?.includes(Buffer.from("monthly rent"))).toBe(false);
   });
 
+  test("waits for the file's OCR instead of describing it as unread", async () => {
+    // A scanned PDF: its native reading found no text and OCR is queued.
+    await seedProcessedFile({
+      ...runOf("A"),
+      fileId: ids.fileObjectA1,
+      text: "",
+    });
+    const ocrRunId = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      ...runOf("A"),
+      id: ocrRunId,
+      kind: "ocr",
+      processorVersion: DOCUMENT_OCR_PROCESSOR_VERSION,
+      requestedBy: null,
+      requestSource: "upload",
+    });
+    try {
+      const answer = desktopAnswer();
+      expect(await describeAs("A", { describe: answer.describe })).toEqual({
+        type: "text_pending",
+      });
+      expect(await storedDescription("A")).toEqual({ state: "missing" });
+
+      // OCR ended and found no text either: the file is described as
+      // unread, with no model call.
+      await testDb
+        .update(documentProcessingRuns)
+        .set({
+          finishedAt: new Date("2026-12-01T10:00:00Z"),
+          status: "succeeded",
+        })
+        .where(eq(documentProcessingRuns.id, ocrRunId));
+      expect(await describeAs("A", { describe: answer.describe })).toEqual({
+        type: "described",
+      });
+      expect(await storedDescription("A")).toMatchObject({
+        state: "ready",
+        content: { summary: "", input: { readChars: 0 } },
+      });
+      expect(answer.asked).toHaveLength(0);
+    } finally {
+      await testDb
+        .delete(documentProcessingRuns)
+        .where(eq(documentProcessingRuns.id, ocrRunId));
+    }
+  });
+
   test("does not ask again once the record holds the current description", async () => {
     await describeAs("A");
     const again = desktopAnswer();
@@ -421,21 +473,8 @@ describe("a description run", () => {
     expect((await storedDescription("A"))?.state).toBe("missing");
   });
 
-  test("needs a member who asked and may still read the file", async () => {
+  test("needs the member who asked to read the file still", async () => {
     const answer = desktopAnswer();
-    const run = { ...runOf("A"), requestedBy: null };
-    expect(
-      (
-        await executeDescriptionRun({
-          database: rootDb(),
-          dependencies: dependenciesWith({
-            describe: answer.describe,
-          }),
-          run,
-          source: sourceOf(runOf("A"), "lease.pdf"),
-        })
-      ).unwrap("The description run settles"),
-    ).toEqual({ type: "no_actor" });
     // A member of the other organization cannot have this file described.
     expect(
       (
@@ -449,6 +488,42 @@ describe("a description run", () => {
         })
       ).unwrap("The description run settles"),
     ).toEqual({ type: "no_actor" });
+    expect(answer.asked).toHaveLength(0);
+  });
+
+  test("describes a prefetched file with no acting member, metered as a matter member", async () => {
+    const answer = desktopAnswer();
+    const run = { ...runOf("A"), requestedBy: null };
+    expect(
+      (
+        await executeDescriptionRun({
+          database: rootDb(),
+          dependencies: dependenciesWith({ describe: answer.describe }),
+          run,
+          source: sourceOf(runOf("A"), "lease.pdf"),
+        })
+      ).unwrap("The description run settles"),
+    ).toEqual({ type: "described" });
+    const [asked] = answer.asked;
+    // The owner sees no acting member, so it answers from the cloud.
+    expect(asked?.admission.userId).toBeNull();
+    // The matter's member it is metered as, as the deadline scout picks one.
+    expect(asked?.userId).toBe(ids.userA1);
+  });
+
+  test("makes no model call when the organization's AI settings refuse it", async () => {
+    const answer = desktopAnswer();
+    expect(
+      await describeAs("A", {
+        describe: answer.describe,
+        loadAISettings: async () =>
+          await Promise.resolve(
+            Result.err(
+              new HandlerError({ status: 403, message: "AI is turned off" }),
+            ),
+          ),
+      }),
+    ).toEqual({ type: "ai_unavailable" });
     expect(answer.asked).toHaveLength(0);
   });
 

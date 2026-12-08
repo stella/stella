@@ -6,12 +6,14 @@ import type {
   UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { compareByLocale } from "@stll/collation";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { IntelligenceLibraryView } from "@/features/knowledge/views/intelligence-library-view";
 import type { LibraryKindStatus } from "@/features/knowledge/views/intelligence-library-view";
@@ -26,10 +28,11 @@ import { detached } from "@/lib/detached";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import {
   buildLibraryView,
-  nextLibrarySort,
+  nextLibrarySortOnTab,
 } from "@/lib/knowledge/intelligence-library-view.logic";
 import {
   creatableLibraryKinds,
+  DEFAULT_LIBRARY_SORT,
   LIBRARY_KIND_CREATE_PERMISSION,
   libraryKindsForSections,
   librarySortFromSearch,
@@ -74,15 +77,8 @@ type LibraryRead<TItem> = UseInfiniteQueryResult<
 const libraryKindRead = <TItem,>(
   read: LibraryRead<TItem>,
   toEntry: (item: TItem) => LibraryEntry,
-  {
-    failedMessage,
-    leading = [],
-  }: {
-    /** Names the kind whose read failed. */
-    failedMessage: string;
-    /** Rows the kind holds whatever the read returns (a built-in). */
-    leading?: readonly LibraryEntry[];
-  },
+  /** Names the kind whose read failed. */
+  failedMessage: string,
 ): { read: LibraryKindRead; status: LibraryKindStatus } => {
   const view = queryView(read);
   // The first read, a refresh or the next batch: any failure is the
@@ -110,7 +106,7 @@ const libraryKindRead = <TItem,>(
       : [];
   return {
     read: {
-      entries: view.type === "items" ? [...leading, ...items.map(toEntry)] : [],
+      entries: view.type === "items" ? items.map(toEntry) : [],
       complete: view.type === "items" && !read.hasNextPage,
       failed,
     },
@@ -158,11 +154,22 @@ export const MemberKnowledgeLanding = () => {
     rememberSections();
   }, [sectionsKey, rememberSections]);
 
-  const tab = routeApi.useSearch({
+  // A kind this member's library does not show (styles without the grant,
+  // say, from a shared link) opens on All rather than an empty tab.
+  const requestedTab = routeApi.useSearch({
     select: (search): LibraryTab => search.type ?? "all",
   });
+  const tab: LibraryTab =
+    requestedTab === "all" || kinds.includes(requestedTab)
+      ? requestedTab
+      : "all";
+  // The order as this tab shows it, and the one the address keeps for every
+  // tab, which a choice on this tab changes.
   const sort = routeApi.useSearch({
     select: (search): LibrarySort => librarySortFromSearch(search),
+  });
+  const keptSort = routeApi.useSearch({
+    select: ({ by, desc }): LibrarySort => librarySortFromSearch({ by, desc }),
   });
   const navigate = routeApi.useNavigate();
   const [query, setQuery] = useState("");
@@ -244,11 +251,13 @@ export const MemberKnowledgeLanding = () => {
         title: localized.name,
         description: localized.description,
         detail: null,
-        updatedAt: skill.lastEdit?.at ?? skill.createdAt,
+        updatedAt: skill.updatedAt,
+        updatedBy: skill.updatedBy,
+        usage: skill.usage,
         meta: null,
       };
     },
-    { failedMessage: t("knowledge.library.kinds.skills.loadFailed") },
+    t("knowledge.library.kinds.skills.loadFailed"),
   );
   const templates = libraryKindRead(
     templatesQuery,
@@ -260,46 +269,55 @@ export const MemberKnowledgeLanding = () => {
         id: template.id,
         title: template.name,
         description: template.whenToUse,
-        // Without a description, the line says what filling it involves
-        // and how often the organization has.
-        detail: t("knowledge.library.templateDetail", {
-          fields: template.fieldCount,
-          uses: template.useCount,
-        }),
+        // Without a description, the line says what filling it involves.
+        detail: t("templates.fieldCount", { count: template.fieldCount }),
         updatedAt: template.updatedAt,
+        updatedBy: template.updatedBy,
+        usage: template.usage,
         meta: described ? { type: "fields", count: template.fieldCount } : null,
       };
     },
-    { failedMessage: t("knowledge.library.kinds.templates.loadFailed") },
+    t("knowledge.library.kinds.templates.loadFailed"),
   );
   const styles = libraryKindRead(
     styleSetsQuery,
-    // A style set carries no description, and nothing in the list says
-    // what uses it: its row is its name alone.
-    (styleSet): LibraryEntry => ({
-      kind: "styles",
-      id: styleSet.id,
-      title: styleSet.name,
-      description: null,
-      detail: null,
-      updatedAt: styleSet.updatedAt,
-      meta: null,
-    }),
-    {
-      failedMessage: t("knowledge.library.kinds.styles.loadFailed"),
-      leading: [
-        {
-          kind: "styles",
-          id: BUILT_IN_STYLE_ID,
-          title: t("styleSets.stellaStyle"),
-          description: t("styleSets.stellaDescription"),
-          detail: null,
-          updatedAt: null,
-          meta: { type: "default" },
-          builtIn: true,
-        },
-      ],
+    (item): LibraryEntry => {
+      switch (item.type) {
+        case "built-in": {
+          return {
+            kind: "styles",
+            id: BUILT_IN_STYLE_ID,
+            title: t("styleSets.stellaStyle"),
+            description: t("styleSets.stellaDescription"),
+            detail: null,
+            updatedAt: null,
+            updatedBy: null,
+            usage: item.usage,
+            meta: { type: "default" },
+            builtIn: true,
+          };
+        }
+        case "saved": {
+          // A style set carries no description: its row is its name alone.
+          return {
+            kind: "styles",
+            id: item.styleSet.id,
+            title: item.styleSet.name,
+            description: null,
+            detail: null,
+            updatedAt: item.styleSet.updatedAt,
+            updatedBy: item.styleSet.updatedBy,
+            usage: item.styleSet.usage,
+            meta: null,
+          };
+        }
+        default: {
+          item satisfies never;
+          return panic(`Unhandled library style set: ${String(item)}`);
+        }
+      }
     },
+    t("knowledge.library.kinds.styles.loadFailed"),
   );
   const clauses = libraryKindRead(
     clausesQuery,
@@ -313,9 +331,12 @@ export const MemberKnowledgeLanding = () => {
           ? null
           : languageDisplayName(clause.language, messageLocale),
       updatedAt: clause.updatedAt,
+      updatedBy: clause.updatedBy,
+      // No server event marks a clause as used.
+      usage: null,
       meta: null,
     }),
-    { failedMessage: t("knowledge.library.kinds.clauses.loadFailed") },
+    t("knowledge.library.kinds.clauses.loadFailed"),
   );
   const playbooks = libraryKindRead(
     playbooksQuery,
@@ -327,15 +348,17 @@ export const MemberKnowledgeLanding = () => {
       // The list carries no other words for a playbook.
       detail: null,
       updatedAt: playbook.updatedAt,
+      updatedBy: playbook.updatedBy,
+      usage: playbook.usage,
       meta: playbook.status === "draft" ? { type: "draft" } : null,
     }),
-    { failedMessage: t("knowledge.library.kinds.playbooks.loadFailed") },
+    t("knowledge.library.kinds.playbooks.loadFailed"),
   );
 
   const view = buildLibraryView({
     compareText: compareByLocale(formattingLocale),
     kinds,
-    query,
+    query: toSearchQuery(query),
     reads: {
       skills: skills.read,
       templates: templates.read,
@@ -365,13 +388,13 @@ export const MemberKnowledgeLanding = () => {
   };
 
   const changeSort = (key: LibrarySortKey) => {
-    const next = nextLibrarySort(sort, key);
+    const next = nextLibrarySortOnTab(keptSort, key, tab);
     detached(
       navigate({
         replace: true,
         search: (previous) => ({
           ...previous,
-          by: next.key === "updated" ? undefined : next.key,
+          by: next.key === DEFAULT_LIBRARY_SORT.key ? undefined : next.key,
           desc:
             next.desc === librarySortFromSearch({ by: next.key }).desc
               ? undefined

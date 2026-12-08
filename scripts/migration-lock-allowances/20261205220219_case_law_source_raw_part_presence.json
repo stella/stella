@@ -1,0 +1,3 @@
+{
+  "add-column": "One nullable JSONB column without a default. PostgreSQL adds it to the catalog without rewriting case_law_decisions. The migration bounds lock acquisition to one second and execution to five seconds."
+}

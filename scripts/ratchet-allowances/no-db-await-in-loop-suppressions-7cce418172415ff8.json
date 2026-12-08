@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/case-law/ingestion/listing-census.ts",
-  "delta": 1,
-  "reason": "The bounded census lists one slice at a time. Its pages recheck the publisher hold under a lease, and its committed checkpoint selects the next slice."
-}

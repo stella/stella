@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import type { InferOk } from "better-result";
 
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import type { ChatMessageAcceptedEdit } from "@stll/api-contract/chat-message-revisions";
 import { sha256Hex } from "@stll/sha256/browser";
 
@@ -55,6 +56,8 @@ export type AnswerEditProposal = {
   content: InferOk<Awaited<ReturnType<typeof requestAnswerEdit>>>["content"];
   replacement: string;
   edit: ChatMessageAcceptedEdit;
+  /** Where a model wrote the replacement; absent for a local proposal. */
+  ranOn?: AIRanOn | undefined;
 };
 
 type AcceptAnswerEditOptions = {

@@ -1,5 +1,0 @@
-{
-  "metric": "lib-to-handler-imports",
-  "delta": 1,
-  "reason": "Stored step content is read with its thread, so its reader asks the one owner of whether a caller may read a chat thread instead of restating that rule beside the row policy."
-}

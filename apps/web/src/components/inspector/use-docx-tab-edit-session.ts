@@ -56,8 +56,9 @@ export const useDocxTabEditSession = ({
 
       if (editingDocxTabId !== null && editingDocxTabId !== tabId) {
         const currentAction = docxActionsRef.current.get(editingDocxTabId);
-        if (currentAction !== undefined) {
-          await currentAction.cancel();
+        // A lock that could not be released stays with its tab.
+        if (currentAction !== undefined && !(await currentAction.cancel())) {
+          return;
         }
         docxActionsRef.current.delete(editingDocxTabId);
         setEditingDocxTabId((current) =>

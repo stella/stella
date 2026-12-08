@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { encodePlNsaCursor } from "@stll/case-law-adapters/pl-nsa";
 import { PL_NSA_SNAPSHOT } from "@stll/case-law-adapters/pl-nsa-dataset";
 import { encodePlUodoCursor } from "@stll/case-law-adapters/pl-uodo";
+import { encodePlUokikCursor } from "@stll/case-law-adapters/pl-uokik";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
   EMPTY_AST,
@@ -38,7 +39,6 @@ import {
   CZ_UOHS_PAGE_SIZE,
   czUohsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
-import { encodePlUokikCursor } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -438,7 +438,7 @@ describe("case-law source ingestion lease", () => {
     const fakeS3 = startFakeS3();
     try {
       const cycle = await runIngestionPipeline({
-        acquireStoredTotalAdmission: async () => "held",
+        checkPublisherProceedings: undefined,
         maxPages: 1,
         scopedDb,
         source: lease.source,
@@ -500,7 +500,7 @@ describe("case-law source ingestion lease", () => {
         });
       try {
         const cycle = await runIngestionPipeline({
-          acquireStoredTotalAdmission: async () => "held",
+          checkPublisherProceedings: undefined,
           maxPages: 1,
           scopedDb,
           source: lease.source,
@@ -600,7 +600,7 @@ describe("case-law source ingestion lease", () => {
 
     try {
       const result = await runIngestionPipeline({
-        acquireStoredTotalAdmission: async () => "held",
+        checkPublisherProceedings: undefined,
         maxPages: 1,
         scopedDb,
         source: lease.source,
@@ -673,7 +673,7 @@ describe("case-law last sync", () => {
     }
     try {
       await runIngestionPipeline({
-        acquireStoredTotalAdmission: async () => "held",
+        checkPublisherProceedings: undefined,
         maxPages: 1,
         scopedDb,
         source: lease.source,
@@ -805,7 +805,7 @@ describe("a parked adapter run keeps the last sync", () => {
         }
         try {
           const result = await runIngestionPipeline({
-            acquireStoredTotalAdmission: async () => "held",
+            checkPublisherProceedings: undefined,
             maxPages: 1,
             scopedDb,
             source: lease.source,

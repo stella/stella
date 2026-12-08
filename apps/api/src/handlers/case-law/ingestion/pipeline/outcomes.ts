@@ -33,6 +33,8 @@ export const PROCESS_DECISION_STATUS = {
 
 export const PROCESS_DECISION_RETRY_REASON = {
   CONTENTION: "contention",
+  NEWER_RULE_EPOCH: "newer-rule-epoch",
+  NEWER_PARSER_VERSION: "newer-parser-version",
   FALLBACK_IDENTITY: "fallback-identity",
   CORPUS_WRITE: "corpus-write",
   SOURCE_RAW_WRITE: "source-raw-write",
@@ -46,10 +48,62 @@ export const SUPPLEMENT_RETRY_REASON = {
   JUDGMENT_READ: "supplement-judgment-read",
 } as const;
 
+/**
+ * What a complete decision write that applied no row left written. A
+ * caller that reads `inserted: false` as "unchanged" is right for both; one
+ * that reports what the write did (a replay) tells them apart.
+ */
+export const PROCESS_DECISION_KEPT = {
+  /** Only the row's source observation moved; what it describes stands. */
+  OBSERVATION: "observation",
+  /** Nothing: the row was taken down (redacted, struck off, or gone). */
+  TAKEN_DOWN: "taken-down",
+  /**
+   * Nothing, though the row stands: another writer or a later observation
+   * settled it, another source holds it (the record parked), or the record
+   * settled as a part held under another decision.
+   */
+  NOTHING: "nothing",
+} as const;
+
+type ProcessDecisionKept =
+  (typeof PROCESS_DECISION_KEPT)[keyof typeof PROCESS_DECISION_KEPT];
+
+/**
+ * The versions of the derivations a row holds beside its parse: its
+ * citations and its appeal reviews. Null records none.
+ */
+export type DerivedOutputVersions = {
+  citationExtractionVersion: number | null;
+  reviewExtractionVersion: number | null;
+};
+
 export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
-      inserted: boolean;
+      inserted: true;
+      searchVectorFailed: boolean;
+    }
+  | {
+      status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+      inserted: false;
+      kept: typeof PROCESS_DECISION_KEPT.OBSERVATION;
+      /** Whether the observation write changed the row's metadata. */
+      changed: boolean;
+      /**
+       * The derivations the row held as the write moved its observation,
+       * read from the write itself: that write derives neither.
+       */
+      derived: DerivedOutputVersions;
+      searchVectorFailed: boolean;
+    }
+  | {
+      status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+      inserted: false;
+      kept: Exclude<
+        ProcessDecisionKept,
+        typeof PROCESS_DECISION_KEPT.OBSERVATION
+      >;
       searchVectorFailed: boolean;
     }
   | {
@@ -101,6 +155,7 @@ export const processResultForCorpusOutcome = (
       return {
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
+        kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
         searchVectorFailed: false,
       };
     case "busy":

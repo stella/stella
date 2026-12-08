@@ -32,7 +32,7 @@ import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
   describeFileDelivery,
   type FileDelivery,
-  fileDeliveryTextInput,
+  fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
 import { FileDeliveryCapacityError } from "@/api/lib/file-delivery/store";
 import {
@@ -139,7 +139,7 @@ const config = {
     baseTrackedChanges: trackedChangeDispositionSchema,
     targetTrackedChanges: trackedChangeDispositionSchema,
     output: compareOutputSchema,
-    ...fileDeliveryTextInput,
+    ...fileDeliveryRestTextInput,
   }),
 } satisfies WorkspaceHandlerConfig;
 
@@ -861,8 +861,8 @@ export const createDocumentCompareGenerator = (
         source: downloadSource,
         sourceWorkspaceId: workspaceId,
         userId: user.id,
-        includeText: body.include_text,
-        textCursor: body.text_cursor,
+        includeText: body.includeText,
+        textCursor: body.textCursor,
       });
       if (
         Result.isError(delivered) &&
@@ -1139,18 +1139,19 @@ export const createDocumentCompareGenerator = (
       };
       if (Result.isOk(delivery) && "presignedUrl" in delivery.value) {
         const { presignedUrl, expiresAt, sha256, sizeBytes } = delivery.value;
-        if (sha256 !== undefined && sizeBytes !== undefined) {
-          download = {
-            status: "available",
-            ...describeFileDelivery({
-              fileName: saved.fileName,
-              contentType: DOCX_MIME_TYPE,
-              sizeBytes,
-              sha256,
-              downloadUrl: presignedUrl,
-              expiresAt,
-            }),
-          };
+        const described =
+          sha256 === undefined || sizeBytes === undefined
+            ? null
+            : await describeFileDelivery({
+                fileName: saved.fileName,
+                contentType: DOCX_MIME_TYPE,
+                sizeBytes,
+                sha256,
+                downloadUrl: presignedUrl,
+                expiresAt,
+              });
+        if (described !== null && Result.isOk(described)) {
+          download = { status: "available", ...described.value };
         }
       }
       results.push({

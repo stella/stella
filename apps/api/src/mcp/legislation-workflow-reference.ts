@@ -107,8 +107,9 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "text's `versionValidFrom`/`versionValidTo`, `versions` (up to " +
       `${LIMITS.legislationVersionsPageSizeDefault} of the work's ` +
       "versions, newest window first), `outline` (its heading " +
-      `anchors, at most ${LIMITS.legislationOutlineHeadingsMax} of them ` +
-      "with `outlineTruncated` when there are more) and the plain `text` " +
+      `anchors, at most ${LIMITS.legislationOutlineHeadingsMax}: past that ` +
+      "it keeps every division heading before any section, and " +
+      "`outlineOmitted` counts the divisions and provisions left out) and the plain `text` " +
       "in windows: pass the returned `nextCursor` back as `cursor` to keep " +
       "reading. `pendingChanges` contains only publisher-stated effects with " +
       "dates after today in the source jurisdiction, plus effects whose " +
@@ -137,6 +138,35 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "consolidation covers, and a date the publisher's own inconsistent " +
       "dates leave without an in-force reading are different answers, and " +
       "each names its own next call.",
+  },
+  {
+    title: "Find every provision that uses a term",
+    detail:
+      `${READ_STATUTE} with the \`eli\`, the same \`as_of\` and a \`query\` ` +
+      "(a term or phrase, matched in any inflection with its words " +
+      "consecutive) answers `matches` in place of the text, outline and " +
+      "versions: each provision of that consolidation holding it, in " +
+      "document order, with its `anchor`, its own `heading`, `headingPath` " +
+      "(the verbatim titles of the part, title and chapter it sits in) and a " +
+      "`snippet`. `hitCount` counts the provisions in the whole act; pass " +
+      "the returned `nextCursor` back as `cursor` with the same query for " +
+      `the next ${LIMITS.legislationQueryProvisionsMax}. Where the source ` +
+      "bars AI use of its wording, matches carry no snippet.",
+  },
+  {
+    title: "Check the form-specific rules before relying on one",
+    detail:
+      "Name the legal form or type of each party first (a limited " +
+      "liability company, a joint-stock company, a cooperative, a " +
+      "consumer). An act often states a general rule once and a separate " +
+      "rule per form, in different parts. For each rule you rely on, " +
+      `search the act for its defined term with ${READ_STATUTE} \`query\` ` +
+      "and use each match's `headingPath` to tell the general part from " +
+      "the part for the party's own form; read the specific provision and " +
+      "apply it where it departs from the general one. An outline with " +
+      "`outlineOmitted` set does not show every section, so search rather " +
+      "than conclude from it. Saying that no special rule exists for a " +
+      "form requires that search.",
   },
   {
     title: "Read the provisions you need, batched",

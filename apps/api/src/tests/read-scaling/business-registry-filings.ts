@@ -46,14 +46,14 @@ export const businessRegistryFilingsScalingScenario = {
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response = await route.handler(
         asTestRaw<Parameters<typeof route.handler>[0]>({
-          query: { q: ICO },
+          query: { query: ICO },
           user: { id: toSafeId<"user">("user_scaling") },
           session: {
             activeOrganizationId: toSafeId<"organization">("org_scaling"),
           },
           memberRole: sessionMemberRole("member"),
           request: new Request(
-            `https://example.test/v1/contacts/business-registries/filings?q=${ICO}`,
+            `https://example.test/v1/contacts/business-registries/filings?query=${ICO}`,
           ),
           route:
             "/v1/contacts/business-registries/filings" satisfies ApiRoutePath,

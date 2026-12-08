@@ -449,6 +449,14 @@ export type RawKeyOwnership =
 
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
 
+export const isRawDocumentPayloadKey = (
+  key: string,
+  owner: RawDocumentOwner,
+): boolean => {
+  const prefix = rawDocumentPayloadKey(owner, "");
+  return key.startsWith(prefix) && SHA256_HEX.test(key.slice(prefix.length));
+};
+
 /** Where a source's objects in the older, source-wide layout sit. */
 export const legacyCaseLawRawPrefix = (sourceId: string): string =>
   `${RAW_SOURCE_FAMILY.CASE_LAW}/raw/${sourceId}/`;

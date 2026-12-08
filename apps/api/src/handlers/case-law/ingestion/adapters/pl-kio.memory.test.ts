@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   PL_KIO_HTML_BUDGET,
   PL_KIO_RESPONSE_BYTE_CAP,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-kio-response-budget";
+} from "@stll/case-law-adapters/pl-kio-response-budget";
 
 const API_ROOT = path.resolve(import.meta.dir, "../../../../..");
 const MEMORY_CHILD = fileURLToPath(

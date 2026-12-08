@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
@@ -375,6 +375,14 @@ export const removeWaiver = (
 };
 
 export type ProbeResult = { passed: boolean; output: string };
+/**
+ * A stop signal reached the run while a probe was active. The probe has
+ * settled; the run ends with the signal's exit code instead of recording a
+ * failed sample and probing on.
+ */
+export class ProbeInterruptedError extends TaggedError(
+  "ProbeInterruptedError",
+)<{ message: string; exitCode: number }> {}
 
 // 404 and 410 confirm the llms.txt is still absent. Network failures, redirects,
 // rate limits and server errors say nothing about it.
@@ -476,6 +484,9 @@ export const runWaiverProbe = async (
       run(entry.probe.command),
     );
     if (Result.isError(result)) {
+      if (result.error.cause instanceof ProbeInterruptedError) {
+        throw result.error.cause;
+      }
       results.push({
         passed: false,
         output: "Failed to execute probe command.",

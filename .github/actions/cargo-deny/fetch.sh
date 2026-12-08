@@ -7,9 +7,9 @@
 set -euo pipefail
 
 : "${1:?usage: fetch.sh <Cargo.toml> [cargo-deny fetch sources...]}"
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 delay="${CARGO_DENY_FETCH_DELAY:-15}"
 
+# Runs from the checkout root, like the manifest paths its callers pass.
 RETRY_ATTEMPTS="${CARGO_DENY_FETCH_ATTEMPTS:-3}" \
   RETRY_DELAYS_SECONDS="${delay} $((delay * 2))" \
-  bash "$here/../../../scripts/retry.sh" bash "$here/fetch-once.sh" "$@"
+  bash scripts/retry.sh bash .github/actions/cargo-deny/fetch-once.sh "$@"

@@ -15,6 +15,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
+import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -50,6 +51,10 @@ import { createDuplicateEntity } from "./duplicate";
 // timeout: two PostgreSQL sessions duplicate into one matter through a lock barrier.
 setDefaultTimeout(60_000);
 
+const workerState = createTestState({
+  file: import.meta.path,
+  config: envDocumentProcessingWorker,
+});
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests =
   process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" &&
@@ -245,14 +250,12 @@ const withDuplicationScene = async (
       const setup = openClient({ max: 1 });
       const observer = openClient().sql;
       const storage = startFakeS3();
-      const priorLimits = envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = false;
+      workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
       let seeded: SeededMatter | undefined;
       try {
         seeded = await seedMatter(setup, storage);
         await run({ ...seeded, observer, setup }, openClient);
       } finally {
-        envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorLimits;
         storage.stop();
         if (seeded) {
           await deleteOrganizationsForTest(setup.db, [seeded.organizationId]);

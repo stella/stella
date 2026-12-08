@@ -96,12 +96,74 @@ describe("a Czech or Slovak citation pinpoints the court's paragraph", () => {
         decisionType: "nález",
         ecli: null,
         name: null,
-        paragraph: 27,
+        paragraph: { first: 27, last: 27 },
         pincite: null,
       }),
     ).toBe(
       "nález Ústavního soudu ze dne 15. 4. 2026, sp. zn. III.ÚS 2429/24, bod 27",
     );
+  });
+});
+
+describe("a Czech or Slovak citation names the decision body in the genitive", () => {
+  const decision = {
+    caseNumber: "ÚOHS-S0412/2025/VZ",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    decisionDate: "2025-11-04",
+    decisionType: null,
+    ecli: null,
+    name: null,
+    paragraph: null,
+    pincite: null,
+  } as const satisfies Partial<CitationInput>;
+
+  test("a decision body that is no court is declined too", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        country: "CZE",
+        court: "Úřad pro ochranu hospodářské soutěže",
+      }),
+    ).toBe(
+      "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ",
+    );
+  });
+
+  test("a Slovak court declines its head and keeps the rest of its name", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        caseNumber: "2Sžfk/14/2025",
+        country: "SVK",
+        court: "Najvyšší správny súd Slovenskej republiky",
+      }),
+    ).toBe(
+      "rozhodnutie Najvyššieho správneho súdu Slovenskej republiky zo dňa 4. 11. 2025, sp. zn. 2Sžfk/14/2025",
+    );
+  });
+
+  test("a court the directory does not list declines by its court noun", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        caseNumber: "Rsp 118/25",
+        country: "CZE",
+        court: "Rozhodčí soud při Hospodářské komoře",
+      }),
+    ).toBe(
+      "rozhodnutí Rozhodčího soudu při Hospodářské komoře ze dne 4. 11. 2025, sp. zn. Rsp 118/25",
+    );
+  });
+
+  test("a body the directory does not know stands as stored", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        caseNumber: "FA/12/2025",
+        country: "CZE",
+        court: "Finanční arbitr",
+      }),
+    ).toBe("rozhodnutí Finanční arbitr ze dne 4. 11. 2025, sp. zn. FA/12/2025");
   });
 });
 

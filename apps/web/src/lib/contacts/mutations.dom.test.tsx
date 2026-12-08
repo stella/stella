@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
-import { posthog } from "posthog-js";
+import { posthog } from "posthog-js/dist/module.slim";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -49,6 +49,13 @@ const createAnalytics = () => {
   return createPostHogAnalytics({
     host: "https://posthog.test",
     key: "phc_test",
+  }).at({
+    time: { type: "live" },
+    page: {
+      href: "https://app.example.test/contacts",
+      origin: "https://app.example.test",
+      pathname: "/contacts",
+    },
   }).analytics;
 };
 
@@ -118,6 +125,8 @@ test("a contact creation network failure is signaled and shown", async () => {
   expect(captureException).not.toHaveBeenCalled();
   expect(capture).toHaveBeenCalledTimes(1);
   expect(capture).toHaveBeenCalledWith("client_transient", {
+    $current_url: "https://app.example.test/contacts",
+    $pathname: "/contacts",
     query_owner: "useCreateContact:failure",
     transport_kind: "network",
   });

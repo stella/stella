@@ -4,7 +4,7 @@ import { decideStart } from "@stll/db-load-gate/health";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
-import { reconcileDecisionIdentifiersStep } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
+import { reconcileNextDecisionIdentifiersStep } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import {
   type CaseLawRootHandle,
   caseLawRootHandleUnderCorpusSchemaLane,
@@ -32,7 +32,7 @@ const readDecisionTableVerdict = async (
 
 type ReconcileTaskOptions = {
   readVerdict?: (db: CaseLawRootHandle) => Promise<Verdict>;
-  step?: typeof reconcileDecisionIdentifiersStep;
+  step?: typeof reconcileNextDecisionIdentifiersStep;
 };
 
 /**
@@ -43,7 +43,7 @@ type ReconcileTaskOptions = {
 export const createReconcileCaseLawDecisionIdentifiersTask =
   ({
     readVerdict = readDecisionTableVerdict,
-    step = reconcileDecisionIdentifiersStep,
+    step = reconcileNextDecisionIdentifiersStep,
   }: ReconcileTaskOptions = {}): SchedulerTask =>
   async ({ db, logger, signal }) => {
     const laneDb = caseLawRootHandleUnderCorpusSchemaLane(db, {

@@ -1308,24 +1308,10 @@
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },
   {
-    "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::unparkCorpusProjectionAppendTx",
-    "writes": {
-      "update:corpusIndexProjectionStates": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
     "id": "apps/api/src/lib/legal-search/legislation-work-names.ts::syncLegislationWorkNamesTx",
     "writes": {
       "delete:legislationWorkNames": 1,
       "insert:legislationWorkNames": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
-    "id": "apps/api/src/lib/legal-search/reconciliation-store.ts::refreshTrackedReconciliationItems",
-    "writes": {
-      "update:?": 1
     },
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },

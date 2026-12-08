@@ -42,6 +42,7 @@ const installSearch = (pageReach: SearchPageReach) => {
             caseNumberType: "case-number",
             slug: "25-cdo-1234-2019",
             ecli: ECLI,
+            identifiersOmitted: 0,
             identifiers: [{ type: "ecli", value: ECLI }],
             court: "Nejvyšší soud",
             courtAbbreviation: "NS",

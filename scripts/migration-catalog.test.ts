@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import {
+// The catalog module loads the API schema, which resolves the runtime mode
+// once per process, so the API test defaults are seeded first.
+await import("../apps/api/src/tests/setup-env");
+const {
   compareCatalogs,
   digestColumnNames,
   ledgerPairs,
@@ -11,7 +14,7 @@ import {
   rowsByKey,
   seedFootprint,
   snapshotCatalog,
-} from "./migration-catalog";
+} = await import("./migration-catalog");
 
 describe("migration catalog", () => {
   test("query rows convert bigints at every nesting level without changing other values", async () => {
@@ -144,14 +147,35 @@ describe("migration catalog", () => {
 
   test("volatile-default columns are excluded from data digests", () => {
     expect(
-      digestColumnNames([
-        { name: "id", default: "gen_random_uuid()" },
-        { name: "created_at", default: "now()" },
-        { name: "sequence", default: "nextval('items_id_seq'::regclass)" },
-        { name: "status", default: "'new'::text" },
-        { name: "value", default: null },
-      ]),
+      digestColumnNames(
+        [
+          { name: "id", default: "gen_random_uuid()" },
+          { name: "created_at", default: "now()" },
+          { name: "sequence", default: "nextval('items_id_seq'::regclass)" },
+          { name: "status", default: "'new'::text" },
+          { name: "value", default: null },
+        ],
+        "public.items",
+      ),
     ).toEqual(["status", "value"]);
+  });
+
+  test("measured backfill controller state is excluded; which backfills ran stays compared", () => {
+    const columns = [
+      { name: "name", default: null },
+      { name: "cursor", default: null },
+      { name: "batch", default: null },
+      { name: "updated_at", default: "now()" },
+    ];
+    expect(
+      digestColumnNames(columns, "public.database_backfill_states"),
+    ).toEqual(["cursor", "name"]);
+    // Another table's column of the same name is still data.
+    expect(digestColumnNames(columns, "public.other_states")).toEqual([
+      "batch",
+      "cursor",
+      "name",
+    ]);
   });
 
   test("ledger is a name and hash set, independent of receipt id and timestamp", () => {

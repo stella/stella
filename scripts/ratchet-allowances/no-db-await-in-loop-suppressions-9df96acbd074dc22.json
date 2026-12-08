@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/observability/data-invariants/case-law-calendar.ts",
-  "delta": 2,
-  "reason": "The calendar census is a probe, not load: each country is compared in its own read-only snapshot transaction, and within it the sampled courts are compared one at a time on that transaction's single connection, where statements run in order anyway; the abort signal is checked between them. A court's ranges and picked months are each read in one statement."
-}

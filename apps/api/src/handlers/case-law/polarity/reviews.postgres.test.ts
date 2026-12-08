@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { DOCTRINE_LABEL_DOMAIN } from "@/api/scripts/apply-reviewed-citation-labels-doctrine";
 import {
@@ -24,8 +25,8 @@ import {
   planReviewedCitationLabels,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 
-import { CITATION_REVIEW_ORIGIN } from "./consts";
 import { applyCitationReviews, applyDoctrineReviews } from "./reviews";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -67,10 +68,14 @@ describe.skipIf(!enabled)("review text revisions on Postgres", () => {
               ],
               contentHash: "a".repeat(64),
             });
+            const citationKey = citationFixtureKeyOf("fixture-key");
+            if (citationKey === null) {
+              throw new TypeError("Expected a canonical fixture citation key");
+            }
             const citation = {
               id: createSafeId<"caseLawCitation">(),
               citingDecisionId: decisionId,
-              citationKey: "fixture-key",
+              citationKey,
               citationText: "A 12/2020",
               sectionIndex: 0,
               polarity: "negative",

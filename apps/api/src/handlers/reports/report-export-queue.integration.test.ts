@@ -16,7 +16,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import type { FieldMeta } from "@stll/docx-engine/types";
@@ -26,6 +26,7 @@ import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
   entities,
+  libraryUsageEvents,
   reportExports,
   templates,
   workspaceMembers,
@@ -497,17 +498,17 @@ describe("report export run", () => {
     return templateId;
   };
 
-  const readTemplateUse = async (templateId: SafeId<"template">) =>
-    (
-      await testDb
-        .select({
-          useCount: templates.useCount,
-          lastUsedAt: templates.lastUsedAt,
-        })
-        .from(templates)
-        .where(eq(templates.id, templateId))
-        .limit(1)
-    ).at(0);
+  /** The uses recorded against a template, by the operation that used it. */
+  const readTemplateUses = async (templateId: SafeId<"template">) =>
+    await testDb
+      .select({ operationKey: libraryUsageEvents.operationKey })
+      .from(libraryUsageEvents)
+      .where(
+        and(
+          eq(libraryUsageEvents.itemKind, "template"),
+          eq(libraryUsageEvents.itemId, templateId),
+        ),
+      );
 
   /** Run a deterministic export of the stored template. */
   const exportStoredTemplate = async (templateId: SafeId<"template">) => {
@@ -558,10 +559,7 @@ describe("report export run", () => {
         objectWrites().filter((request) => request.key.startsWith("exports/")),
       ).toEqual([]);
       // The export produced nothing, so the template was not used.
-      expect(await readTemplateUse(templateId)).toEqual({
-        useCount: 0,
-        lastUsedAt: null,
-      });
+      expect(await readTemplateUses(templateId)).toEqual([]);
     } finally {
       await testDb.delete(templates).where(eq(templates.id, templateId));
     }
@@ -614,9 +612,9 @@ describe("report export run", () => {
         status: "completed",
         error: null,
       });
-      const used = await readTemplateUse(templateId);
-      expect(used?.useCount).toBe(1);
-      expect(used?.lastUsedAt).toBeInstanceOf(Date);
+      expect(await readTemplateUses(templateId)).toEqual([
+        { operationKey: `report-export:${exportId}` },
+      ]);
     } finally {
       await testDb.delete(templates).where(eq(templates.id, templateId));
     }

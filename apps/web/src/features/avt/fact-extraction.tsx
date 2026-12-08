@@ -32,7 +32,6 @@ import { XIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import {
   List,
-  ListEmpty,
   ListGroup,
   ListGroupHeader,
   ListGroupHeading,
@@ -52,6 +51,9 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import type { CollectionSearch } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { RunSizeConfirmationDetail } from "@/components/usage/run-size-confirmation";
@@ -130,6 +132,7 @@ const ExtractFactsForm = ({
   const format = useFormatter();
   const [entityIds, setEntityIds] = React.useState<string[]>([]);
   const [search, setSearch] = React.useState("");
+  const searchFieldRef = React.useRef<HTMLInputElement>(null);
   const [instruction, setInstruction] = React.useState("");
   // Set when the run's estimate needs a go-ahead; a changed choice of
   // documents changes the estimate, so it is asked for again.
@@ -191,6 +194,7 @@ const ExtractFactsForm = ({
         <DialogPanel className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <SearchField
+              ref={searchFieldRef}
               aria-label={t("common.search")}
               clearLabel={t("common.cancel")}
               disabled={extraction.starting}
@@ -203,7 +207,11 @@ const ExtractFactsForm = ({
               disabled={extraction.starting}
               onToggle={toggle}
               picked={entityIds}
-              search={search}
+              search={{
+                query: toSearchQuery(search),
+                onClear: () => setSearch(""),
+                field: searchFieldRef,
+              }}
               workspaceId={workspaceId}
             />
             <p
@@ -257,7 +265,7 @@ const ExtractFactsForm = ({
 type DocumentChoicesProps = {
   workspaceId: string;
   picked: readonly string[];
-  search: string;
+  search: CollectionSearch;
   disabled: boolean;
   onToggle: (entityId: string) => void;
 };
@@ -281,7 +289,7 @@ const DocumentChoices = ({
     return <QueryViewFeedback view={filesView} />;
   }
   const files = filesView.type === "items" ? filesView.items : [];
-  const documents = pickableDocuments(files, search);
+  const documents = pickableDocuments(files, search.query);
   const chosen = picked.flatMap((entityId) => {
     const file = files.find((entry) => entry.entityId === entityId);
     return file === undefined ? [] : [file];
@@ -316,7 +324,12 @@ const DocumentChoices = ({
         <ScrollArea axis="vertical" className="h-64">
           <ul className="divide-y">
             {documents.length === 0 && (
-              <ListEmpty>{t("common.noResults")}</ListEmpty>
+              <CollectionEmpty
+                filters={null}
+                layout="list"
+                noRecords={t("workspaces.noDocxOrPdfFiles")}
+                search={search}
+              />
             )}
             {documents.map((document) => {
               const checked = picked.includes(document.entityId);

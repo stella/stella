@@ -53,22 +53,22 @@ type LookupQuery = v.InferOutput<typeof querySchema>;
 // The query string is flat; the shared lookup takes one facility filter.
 const facilityOf = (query: LookupQuery): RegistryFacilityFilter | undefined => {
   const facility = {
-    city: query.facility_city,
-    street: query.facility_street,
-    cadastre: query.facility_cadastre,
-    licence_type: query.facility_licence_type,
-    status: query.facility_status,
-    min_electric_mw: query.facility_min_electric_mw,
-    max_electric_mw: query.facility_max_electric_mw,
-    min_thermal_mw: query.facility_min_thermal_mw,
-    max_thermal_mw: query.facility_max_thermal_mw,
+    city: query.facilityCity,
+    street: query.facilityStreet,
+    cadastre: query.facilityCadastre,
+    licence_type: query.facilityLicenceType,
+    status: query.facilityStatus,
+    min_electric_mw: query.facilityMinElectricMw,
+    max_electric_mw: query.facilityMaxElectricMw,
+    min_thermal_mw: query.facilityMinThermalMw,
+    max_thermal_mw: query.facilityMaxThermalMw,
   };
   return Object.values(facility).some((value) => value !== undefined)
     ? facility
     : undefined;
 };
 
-const querySchema = v.object({
+const querySchema = v.strictObject({
   purpose: v.optional(
     v.pipe(
       v.literal("commercial-register-extract"),
@@ -91,17 +91,17 @@ const querySchema = v.object({
       ),
     ),
   ),
-  facility_city: v.optional(facilityText("Facility municipality (eru)")),
-  facility_street: v.optional(facilityText("Facility street (eru)")),
-  facility_cadastre: v.optional(
+  facilityCity: v.optional(facilityText("Facility municipality (eru)")),
+  facilityStreet: v.optional(facilityText("Facility street (eru)")),
+  facilityCadastre: v.optional(
     facilityText("Facility cadastral area code or name (eru)"),
   ),
-  facility_licence_type: registryFacilityFilterSchema.entries.licence_type,
-  facility_status: registryFacilityFilterSchema.entries.status,
-  facility_min_electric_mw: v.optional(megawatts("Minimum electric output")),
-  facility_max_electric_mw: v.optional(megawatts("Maximum electric output")),
-  facility_min_thermal_mw: v.optional(megawatts("Minimum thermal output")),
-  facility_max_thermal_mw: v.optional(megawatts("Maximum thermal output")),
+  facilityLicenceType: registryFacilityFilterSchema.entries.licence_type,
+  facilityStatus: registryFacilityFilterSchema.entries.status,
+  facilityMinElectricMw: v.optional(megawatts("Minimum electric output")),
+  facilityMaxElectricMw: v.optional(megawatts("Maximum electric output")),
+  facilityMinThermalMw: v.optional(megawatts("Minimum thermal output")),
+  facilityMaxThermalMw: v.optional(megawatts("Maximum thermal output")),
   detail: v.optional(
     v.pipe(
       v.union([v.literal(standardDetail), v.literal(fullDetail)]),

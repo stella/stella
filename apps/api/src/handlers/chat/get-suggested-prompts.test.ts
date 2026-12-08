@@ -12,9 +12,10 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ModelOutputIncompleteError } from "@/api/lib/errors/provider-call-error";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
 import * as textGeneration from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -280,19 +281,30 @@ const providerRun = (
   };
 };
 
+const SUGGESTIONS_ORGANIZATION = toSafeId<"organization">(
+  "org_suggestions_fixture",
+);
+
 const generateFrom = async (model: ResolvedTanStackTextModel) =>
-  await generateSuggestedPrompts("User: Co se změnilo v zákoně?", {
-    admission: NO_ORGANIZATION_MODEL_DISPATCH,
-    caching: { enabled: false, reason: "org-disabled" },
-    dataClass: "customer",
-    managedAIResidency: "eu",
-    orgAIConfig: null,
-    organizationId: null,
-    resolveTextModel: () => model,
-    serviceTier: "standard",
-    tenantWorkspaceIds: [],
-    userId: null,
-  });
+  await generateSuggestedPrompts(
+    "User: Co se změnilo v zákoně?",
+    {
+      admission: testModelAdmission(
+        SUGGESTIONS_ORGANIZATION,
+        "chat.suggested-prompts",
+      ),
+      caching: { enabled: false, reason: "org-disabled" },
+      dataClass: "customer",
+      managedAIResidency: "eu",
+      orgAIConfig: null,
+      organizationId: SUGGESTIONS_ORGANIZATION,
+      resolveTextModel: () => model,
+      serviceTier: "standard",
+      tenantWorkspaceIds: [],
+      userId: null,
+    },
+    cloudOnlyCompletionDeps(),
+  );
 
 describe("suggested prompts from a provider run", () => {
   const lines = [
@@ -312,10 +324,13 @@ describe("suggested prompts from a provider run", () => {
   test("a run that stopped on its own yields every line whole", async () => {
     const whole = [...lines.slice(0, 1), "Co se změnilo od 1. 7. 2025?"];
 
-    expect(await generateFrom(providerRun(whole, "stop"))).toEqual([
-      "Jak funguje strop podpory podle § 3a?",
-      "Co se změnilo od 1. 7. 2025?",
-    ]);
+    expect(await generateFrom(providerRun(whole, "stop"))).toEqual({
+      prompts: [
+        "Jak funguje strop podpory podle § 3a?",
+        "Co se změnilo od 1. 7. 2025?",
+      ],
+      ranOn: { target: "cloud" },
+    });
   });
 });
 

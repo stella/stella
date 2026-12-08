@@ -1,5 +1,7 @@
+// parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 import { panic } from "better-result";
 
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -10,6 +12,8 @@ import {
 import {
   canonicalDecisionIdentifierKey,
   DECISION_DOCKET_GRAMMARS,
+  decisionDocketLeavesCourtOpen,
+  equivalentDecisionDocketFamilies,
   foldDecisionIdentifierInput,
 } from "./decision-docket-grammar";
 import type {
@@ -26,6 +30,7 @@ import type {
   DecisionDocketReference,
   DecisionDocketSelector,
 } from "./decision-docket-reference";
+import { US_REPORTER_JURISDICTION } from "./us-reporter-citation";
 
 /**
  * Where an identifier sat in the entry. Absent when the entry was the
@@ -51,6 +56,8 @@ export type DecisionIdentifierIntent =
       kind: "docket";
       jurisdiction: DecisionDocketJurisdiction;
       value: string;
+      /** The US spelling a legacy key was derived from, when formatting changes it. */
+      printedValue?: string;
       family: string;
       selector: DecisionDocketSelector;
     } & EmbeddedIn)
@@ -125,14 +132,22 @@ type ParseDecisionQueryOptions = {
 
 const docketIntentOf = (
   reference: DecisionDocketReference,
-): Extract<DecisionIdentifierIntent, { kind: "docket" }> => ({
-  type: "identifier",
-  kind: "docket",
-  jurisdiction: reference.family.jurisdiction,
-  value: formatDecisionDocketReference(reference),
-  family: reference.family.formatted,
-  selector: reference.selector,
-});
+  printedValue: string,
+): Extract<DecisionIdentifierIntent, { kind: "docket" }> => {
+  const value = formatDecisionDocketReference(reference);
+  return {
+    type: "identifier",
+    kind: "docket",
+    jurisdiction: reference.family.jurisdiction,
+    value,
+    ...(reference.family.jurisdiction === US_REPORTER_JURISDICTION &&
+    printedValue !== value
+      ? { printedValue }
+      : {}),
+    family: reference.family.formatted,
+    selector: reference.selector,
+  };
+};
 
 const ecliIntentOf = (
   text: string,
@@ -234,7 +249,7 @@ const readingOfWindow = ({
       docket.family.canonical,
     ]),
     selector: docket.selector,
-    intent: docketIntentOf(docket),
+    intent: docketIntentOf(docket, window),
   };
 };
 
@@ -412,10 +427,23 @@ export const parseDecisionQuery = (
   }
   const docket = readDecisionDocketReference(text, { grammar });
   if (docket !== null) {
-    return docketIntentOf(docket);
+    return docketIntentOf(docket, text);
   }
   const embedded = identifierWithin(text, grammar);
   if (embedded !== null) {
+    if (
+      embedded.kind === "docket" &&
+      embedded.jurisdiction === US_REPORTER_JURISDICTION
+    ) {
+      const [printedKey, ...otherKeys] = normalizeUsDocketKeys(text);
+      if (
+        otherKeys.length === 0 &&
+        printedKey !== undefined &&
+        printedKey === normalizeUsDocketKeys(embedded.value, "reference").at(0)
+      ) {
+        return { ...embedded, printedValue: text, embeddedIn: text };
+      }
+    }
     return { ...embedded, embeddedIn: text };
   }
   return { type: "text", text };
@@ -486,6 +514,26 @@ const decisionIdentifierComparisonKey = (
   canonicalDecisionIdentifierKey(value);
 
 /**
+ * Every key a requested docket's file may be stored under: its own, then each
+ * its grammar names as the same case or, where the reference leaves the court
+ * open, as a case it can name (`equivalentDecisionDocketFamilies`), the keys
+ * the lookup read its rows by.
+ */
+const decisionIdentifierComparisonKeys = (
+  value: string,
+  grammar: DecisionDocketGrammar | undefined,
+): ReadonlySet<string> => {
+  const family = readDecisionDocketReference(value, { grammar })?.family;
+  return new Set(
+    family === undefined || grammar === undefined
+      ? [decisionIdentifierComparisonKey(value, grammar)]
+      : equivalentDecisionDocketFamilies(family, grammar, "every_case").map(
+          ({ canonical }) => canonical,
+        ),
+  );
+};
+
+/**
  * The identity of a structured citation: case, spacing and punctuation are
  * typography. The same folding the identifier column is written with.
  */
@@ -553,6 +601,7 @@ type ExactDecisionMatchesOptions = {
 
 type DecisionHitIdentity = {
   caseNumber: string;
+  country?: string | undefined;
   ecli: string | null;
   /** Every identifier the publisher supplied, parallel case numbers included. */
   identifiers?: readonly { type: string; value: string }[] | undefined;
@@ -598,14 +647,49 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
         identifier.kind === "reference"
           ? storedReferenceMatchKey(value)
           : caseNumberMatchKey(decisionIdentifierComparisonKey(value, grammar));
-      const wanted = keyOf(identifier.value);
-      return hits.filter(
-        (hit) =>
-          keyOf(hit.caseNumber) === wanted ||
-          (hit.ecli !== null && keyOf(hit.ecli) === wanted) ||
-          hit.identifiers?.some(({ value }) => keyOf(value) === wanted) ===
-            true,
+      const wanted = new Set([keyOf(identifier.value)]);
+      // The other spellings the docket's grammar names are that
+      // jurisdiction's keys: another jurisdiction's row under one of them is
+      // a different case.
+      const equivalents =
+        identifier.kind === "docket"
+          ? {
+              keys: new Set(
+                [
+                  ...decisionIdentifierComparisonKeys(
+                    identifier.value,
+                    grammar,
+                  ),
+                ].map(caseNumberMatchKey),
+              ),
+              country: identifier.jurisdiction,
+            }
+          : null;
+      const wantedUs = new Set(
+        normalizeUsDocketKeys(
+          identifier.kind === "docket" ? identifier.family : identifier.value,
+        ).map(storedReferenceMatchKey),
       );
+      return hits.filter((hit) => {
+        const matchesUsDocket = (value: string) =>
+          normalizeUsDocketKeys(value).some((key) =>
+            wantedUs.has(storedReferenceMatchKey(key)),
+          );
+        const matches = (value: string) =>
+          wanted.has(keyOf(value)) ||
+          (equivalents !== null &&
+            (hit.country === undefined ||
+              hit.country === equivalents.country) &&
+            equivalents.keys.has(keyOf(value))) ||
+          (hit.country === US_REPORTER_JURISDICTION &&
+            (identifier.kind === "reference" || identifier.kind === "docket") &&
+            matchesUsDocket(value));
+        return (
+          matches(hit.caseNumber) ||
+          (hit.ecli !== null && matches(hit.ecli)) ||
+          hit.identifiers?.some(({ value }) => matches(value)) === true
+        );
+      });
     }
     case "neutral":
     case "reporter": {
@@ -646,7 +730,10 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
  *   `selector_unmatched` is a sheet or part that no candidate is known to
  *   carry, so the file's decisions come back rather than one of them, even
  *   when the file shows one; for a sheet, only those whose sheet is unknown,
- *   since one known under another sheet is not the decision named.
+ *   since one known under another sheet is not the decision named;
+ *   `court_unnamed` is a number that leaves its court open (an EU number from
+ *   1989 without its letter), whose candidates come back even when one is
+ *   held, since it may be another court's case than the one meant.
  * - `incomplete_identifier`: a bare docket finding exactly one decision
  *   where stored dockets can still carry their sheet
  *   (`DECISION_DOCKETS_STORED_WITH_SHEETS`), so the file may hold members the
@@ -676,7 +763,8 @@ export type DecisionIdentityResolution<THit> =
   | {
       readonly status: "ambiguous";
       readonly candidates: readonly THit[];
-      readonly reason: "several" | "selector_unmatched" | "candidate_limit";
+      readonly reason:
+        "several" | "selector_unmatched" | "candidate_limit" | "court_unnamed";
     }
   | {
       readonly status: "incomplete_identifier";
@@ -948,6 +1036,23 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
     return { status: "none" };
   }
   if (selector.kind === "none") {
+    // A number that leaves its court open names a case at each court: the
+    // one held may be another court's case than the one meant, so even a
+    // lone candidate is offered, never chosen.
+    const familyGrammar = DECISION_DOCKET_GRAMMARS[identifier.jurisdiction];
+    const requested = readDecisionDocketReference(identifier.family, {
+      grammar: familyGrammar,
+    });
+    if (
+      requested !== null &&
+      decisionDocketLeavesCourtOpen(requested.family, familyGrammar)
+    ) {
+      return {
+        status: "ambiguous",
+        candidates: family,
+        reason: "court_unnamed",
+      };
+    }
     const [only, ...rest] = family;
     if (
       only !== undefined &&
@@ -962,11 +1067,10 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
         });
         return (
           stored?.selector.kind === "none" &&
-          stored.family.canonical ===
-            decisionIdentifierComparisonKey(
-              identifier.family,
-              DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
-            )
+          decisionIdentifierComparisonKeys(
+            identifier.family,
+            DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
+          ).has(stored.family.canonical)
         );
       }) === true
     ) {

@@ -11,7 +11,6 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
-import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { citationRowOf } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -19,6 +18,7 @@ import {
   CitationStorageFieldError,
 } from "@/api/lib/case-law/citation-storage-bounds";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -69,7 +69,7 @@ if (!databaseUrl || !enabled) {
             keyInput: field(CITATION_STORAGE_WIDTHS.key),
           }),
           async ({ printed, hint, identifier, keyInput }) => {
-            const key = citationKeyOf(keyInput);
+            const key = citationFixtureKeyOf(keyInput);
             const projected = citationRowOf(decisionId, {
               verdict: null,
               citedPart: "not-stated",

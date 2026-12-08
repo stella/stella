@@ -33,7 +33,7 @@ export const decisionDocketColumns = ({
 }): DecisionDocketColumns => ({
   caseNumber,
   caseNumberType,
-  citationKey: decisionCitationKeyOf({ caseNumber, caseNumberType }),
+  citationKey: decisionCitationKeyOf({ caseNumber, caseNumberType, country }),
   // Only a docket has a case file; a reporter or neutral citation names its
   // decision outright.
   docketFamilyKey: primaryReferenceIsDocket(caseNumberType)

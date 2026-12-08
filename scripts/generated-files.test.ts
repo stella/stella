@@ -660,6 +660,31 @@ test("autofix selects only owners of changed inputs and preserves dependencies",
   );
 });
 
+test("the Valkey ACL manifest runs after the generators of the modules it scans", () => {
+  // Its import graph reaches the generated capability runtime and MCP app
+  // bundles, which a clean checkout lacks; a change that touches neither API
+  // handlers nor their inputs still has to write them first.
+  for (const file of [
+    "apps/collab/src/server.ts",
+    "apps/api/src/lib/format.ts",
+  ]) {
+    const ids = orderGenerators(generatorsForFiles([file])).map(({ id }) => id);
+    expect(ids, file).toContain("valkey-acl-manifest");
+    for (const upstream of ["capability-runtime", "mcp-app-bundles"]) {
+      expect(ids, file).toContain(upstream);
+      expect(ids.indexOf(upstream), `${file}: ${upstream}`).toBeLessThan(
+        ids.indexOf("valkey-acl-manifest"),
+      );
+    }
+  }
+  expect(derivedPrerequisites(generator("valkey-acl-manifest"))).toEqual(
+    expect.arrayContaining([
+      generator("capability-runtime"),
+      generator("mcp-app-bundles"),
+    ]),
+  );
+});
+
 test("autofix selection closes over generated outputs and ordering dependencies", () => {
   const tracked = new TextDecoder()
     .decode(Bun.spawnSync(["git", "ls-files", "-z"], { stdout: "pipe" }).stdout)

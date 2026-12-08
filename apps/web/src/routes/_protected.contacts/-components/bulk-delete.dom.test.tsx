@@ -95,7 +95,7 @@ function PartialFixture() {
         organizationId="organization-one"
       />
       <output>{selected.join(",")}</output>
-      <ToastProvider />
+      <ToastProvider closeLabel="Close notification" />
     </>
   );
 }

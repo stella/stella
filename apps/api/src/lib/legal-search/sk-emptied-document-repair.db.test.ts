@@ -70,7 +70,7 @@ const SEEDS: readonly Seed[] = [
   },
   {
     label: "settled-blank-unreadable-ast",
-    fulltext: "  ",
+    fulltext: " \t\n\u00a0",
     documentAst: { blocks: "broken" },
     documentUrl: "https://example.test/blank.pdf",
     attemptedAt: hoursAgo(6),

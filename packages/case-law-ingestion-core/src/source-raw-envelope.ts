@@ -1,3 +1,4 @@
+// parser-output-unchanged: The part presence projection annotates storage; envelope codecs and accepted decisions are unchanged.
 // parser-output-unchanged: [eu-ecj] envelope types moved to their owner with byte-identical parser output.
 import { Result } from "better-result";
 
@@ -15,6 +16,36 @@ import { Result } from "better-result";
  * page, and which address served it is history.
  */
 export type SourceRawParts = Readonly<Record<string, string>>;
+
+type PartPresence = "present" | "absent" | "not-applicable";
+
+export type HistoricalPartSkipReason =
+  "ineligible" | "object-missing" | "no-raw";
+
+export type SourceRawPartPresence = {
+  notice: PartPresence;
+  formex: PartPresence;
+  historicalSkip?: HistoricalPartSkipReason;
+};
+
+export const skippedHistoricalPartPresence = (
+  historicalSkip: HistoricalPartSkipReason,
+): SourceRawPartPresence => ({
+  notice: "not-applicable",
+  formex: "not-applicable",
+  historicalSkip,
+});
+
+/** Project the bytes owned by the raw artifact without interpreting document content. */
+export const sourceRawPartPresence = (
+  parts: SourceRawParts | null,
+): SourceRawPartPresence =>
+  parts === null
+    ? { notice: "not-applicable", formex: "not-applicable" }
+    : {
+        notice: parts["notice"] ? "present" : "absent",
+        formex: parts["formex"] ? "present" : "absent",
+      };
 
 /**
  * A binary response the envelope names instead of holding.

@@ -4,11 +4,15 @@ import { UI_LANGUAGES } from "@stll/locales";
 import type { UiLanguageCode } from "@stll/locales";
 
 import {
-  citationCopyText,
   PREVIEW_QUOTE_CHARS,
   previewQuotation,
   quotationMarksFor,
+  quoteIn,
 } from "@/components/legal-reader/citation-copy.logic";
+import {
+  punctuateCitation,
+  selectionCopyText,
+} from "@/components/selection-toolbar-copy.logic";
 
 const CITATION =
   "nález Ústavního soudu ze dne 15. 4. 2026, sp. zn. III.ÚS 2429/24, bod 22";
@@ -34,18 +38,20 @@ describe("quotation marks follow the source's language", () => {
   test("a Czech decision is quoted „…“ whatever the interface language", () => {
     const marks = quotationMarksFor({ country: "CZE", language: "cs" });
     expect(
-      citationCopyText("quoteWithCitation", {
-        citation: CITATION,
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
         marks,
+        mode: "quoteWithCitation",
         quote: QUOTE,
-      }),
+      }).plain,
     ).toBe(`„${QUOTE}“ ${CITATION}.`);
     expect(
-      citationCopyText("citationWithQuote", {
-        citation: CITATION,
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
         marks,
+        mode: "citationWithQuote",
         quote: QUOTE,
-      }),
+      }).plain,
     ).toBe(`${CITATION} („${QUOTE}“).`);
   });
 
@@ -78,14 +84,20 @@ describe("quotation marks follow the source's language", () => {
   test("forms without a quotation carry no marks", () => {
     const marks = quotationMarksFor({ country: "CZE", language: "cs" });
     expect(
-      citationCopyText("blockQuoteWithCitation", {
-        citation: CITATION,
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
         marks,
+        mode: "blockQuoteWithCitation",
         quote: QUOTE,
-      }),
+      }).plain,
     ).toBe(`${QUOTE}\n\n${CITATION}.`);
     expect(
-      citationCopyText("textOnly", { citation: CITATION, marks, quote: QUOTE }),
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
+        marks,
+        mode: "textOnly",
+        quote: QUOTE,
+      }).plain,
     ).toBe(QUOTE);
   });
 });
@@ -135,5 +147,107 @@ describe("a copy preview trims a long quotation after a whole word", () => {
     const body = "b".repeat(PREVIEW_QUOTE_CHARS - 20);
     const spaced = `${word}\n\n${body}  ${word.repeat(3)}`;
     expect(previewQuotation(spaced)).toBe(`${word}\n\n${body}…`);
+  });
+});
+
+describe("a passage selected with its own quotation marks is quoted once", () => {
+  const PASSAGE = "Zadavatel u posuzované nabídky posoudil cenu";
+  // Every way a source in any language opens and closes a quotation; a
+  // typographic double mark alone on one edge is the passage's own too, a
+  // single mark alone may be an apostrophe and a straight one an inch sign.
+  const SOURCE_QUOTATIONS = [
+    { open: "„", close: "“", lone: true },
+    { open: "„", close: "”", lone: true },
+    { open: "“", close: "”", lone: true },
+    { open: "«", close: "»", lone: true },
+    { open: "« ", close: " »", lone: true },
+    { open: "»", close: "«", lone: true },
+    { open: '"', close: '"', lone: false },
+    { open: "‚", close: "‘", lone: false },
+    { open: "‚", close: "’", lone: false },
+    { open: "‘", close: "’", lone: false },
+    { open: "‹", close: "›", lone: false },
+    { open: "'", close: "'", lone: false },
+  ] as const;
+
+  test.each(UI_LANGUAGES)(
+    "$code marks replace the source's own outer pair, edge mark or none",
+    ({ code }) => {
+      const marks = quotationMarksFor({ country: null, language: code });
+      const once = `${marks.open}${PASSAGE}${marks.close}`;
+      expect(quoteIn(marks, PASSAGE)).toBe(once);
+      for (const { open, close, lone } of SOURCE_QUOTATIONS) {
+        const selected = `${open}${PASSAGE}${close}`;
+        expect(selected).not.toBe(PASSAGE);
+        expect(quoteIn(marks, selected)).toBe(once);
+        if (lone) {
+          expect(quoteIn(marks, `${open}${PASSAGE}`)).toBe(once);
+          expect(quoteIn(marks, `${PASSAGE}${close}`)).toBe(once);
+        }
+      }
+    },
+  );
+
+  test("marks the passage still opens or closes inside it stay", () => {
+    const marks = quotationMarksFor({ country: null, language: "cs" });
+    for (const passage of [
+      "„nabídková cena“ a „mimořádně nízká nabídka“",
+      "„nabídková cena“ podle § 113",
+      "podle § 113 „nabídková cena“",
+      "the parties’",
+      "'tis the season",
+      // A mark with no words inside it, and an inch sign, quote nothing.
+      "„",
+      "“",
+      'a 12" display',
+      'a display of 12"',
+      "a display of 5.5”",
+    ]) {
+      expect(quoteIn(marks, passage)).toBe(`„${passage}“`);
+    }
+  });
+
+  test("a mixed outer pair goes together, and an apostrophe inside stays", () => {
+    const marks = quotationMarksFor({ country: null, language: "cs" });
+    for (const passage of [
+      '„nabídková cena"',
+      '"nabídková cena“',
+      "«nabídková cena”",
+    ]) {
+      expect(quoteIn(marks, passage)).toBe("„nabídková cena“");
+    }
+    expect(quoteIn(marks, "‘don’t’")).toBe("„don’t“");
+    expect(quoteIn(marks, "'don't'")).toBe("„don't“");
+    expect(quoteIn(marks, "„the parties’ offer“")).toBe("„the parties’ offer“");
+  });
+});
+
+describe("a quotation closed before the sentence's punctuation is quoted once", () => {
+  const marks = quotationMarksFor({ country: null, language: "cs" });
+
+  // Czech practice sets the surrounding sentence's punctuation outside the
+  // closing mark; in a copied citation that sentence is no longer around the
+  // quotation, so its punctuation goes with it.
+  test.each(["„", ""])(
+    "the punctuation after a closing mark goes with the source's marks (opening %p)",
+    (open) => {
+      for (const tail of ["“.", "“,", "“;", "“:", "“)", "“).", "“?"]) {
+        expect(quoteIn(marks, `${open}nabídková cena${tail}`)).toBe(
+          "„nabídková cena“",
+        );
+      }
+    },
+  );
+
+  test("the quotation's own closing punctuation stays inside it", () => {
+    expect(quoteIn(marks, "zadavatel posoudil cenu.")).toBe(
+      "„zadavatel posoudil cenu.“",
+    );
+    expect(quoteIn(marks, "„zadavatel posoudil cenu.“")).toBe(
+      "„zadavatel posoudil cenu.“",
+    );
+    expect(quoteIn(marks, "„zadavatel posoudil cenu.")).toBe(
+      "„zadavatel posoudil cenu.“",
+    );
   });
 });

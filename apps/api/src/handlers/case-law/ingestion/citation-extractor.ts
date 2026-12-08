@@ -1,3 +1,5 @@
+// parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
+// parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
 import { panic, Result } from "better-result";
 
 import {
@@ -20,7 +22,10 @@ import {
   czechConstitutionalDesignation,
   decisionReporterGrammarForJurisdiction,
 } from "@stll/api-contract/decision-reporter-grammar";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import {
+  canonicalUsReporterCitation,
+  readsUsReporterCitations,
+} from "@stll/api-contract/us-reporter-citation";
 import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CitationScopeIndex,
@@ -32,7 +37,12 @@ import {
   stripCitationPrefix,
 } from "@stll/legal-ast/citation-prefix";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  docketIdentifierSpellings,
+  normalizeUsDocketKeys,
+  readCaseNumberList,
+} from "@stll/legal-ast/decision-docket-list";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
@@ -46,16 +56,6 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import {
-  detectCitationCourtCountry,
-  detectCitationCourtHint,
-} from "@/api/handlers/case-law/citation-court-hint";
-import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
-import {
-  type CitationDecisionTypeHint,
-  detectCitationDecisionTypeHint,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
 import { detectCitationSheetNumber } from "@/api/handlers/case-law/citation-sheet-number";
 import { readCjeuCitationGroups } from "@/api/handlers/case-law/ingestion/cjeu-citation-groups";
 import { extractUsCitations } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
@@ -65,6 +65,16 @@ import type {
   UsCitationRejection,
   UsCitedDecision,
 } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import {
+  detectCitationCourtCountry,
+  detectCitationCourtHint,
+} from "@/api/lib/case-law/citation-court-hint";
+import { detectCitationDecisionDate } from "@/api/lib/case-law/citation-decision-date";
+import {
+  type CitationDecisionTypeHint,
+  detectCitationDecisionTypeHint,
+} from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   boundedCitationKey,
   fitsCitationStorageField,
@@ -218,7 +228,7 @@ const CASE_NUMBER_BODY_COMMA = String.raw`(?<caseNumber>\d{1,3}\s{0,3}\p{L}{1,6}
 // (a dropped diacritic, likely an encoding fallback) is the same class.
 const US_MARK_SOURCE = String.raw`[ÚU]\p{Mn}*S`;
 
-export const CZECH_REPORTER_CITATION_SOURCE = String.raw`(?:${CZ_NSS_REPORTER_SOURCE}|[čc]\.\s*\d{1,5}\/\d{4}\s+Sb\.\s*(?:rozh\.\s*(?:tr|ob)\.?|NS(?![\p{L}\d])))`;
+export const CZECH_REPORTER_CITATION_SOURCE = String.raw`(?:${CZ_NSS_REPORTER_SOURCE}|[čc]\.\s*\d{1,5}\/\d{4}\s+Sb\.\s*(?:rozh\.\s*(?:tr|obč|ob)\.?|NS(?![\p{L}\d])))`;
 
 const CZECH_REPORTER_CITATION_RE = new RegExp(
   `^${CZECH_REPORTER_CITATION_SOURCE}$`,
@@ -728,6 +738,11 @@ export type CueGatedCitationPattern = {
   windowBefore: number;
   windowAfter: number;
   identifierType: DecisionIdentifierType;
+  /**
+   * A match that names its authority by itself and needs no cue; null when
+   * every match needs one.
+   */
+  standsAlone: ((caseNumber: string) => boolean) | null;
   /** A cued match this shape still refuses; null when the cue decides alone. */
   refuses:
     | ((context: {
@@ -738,13 +753,25 @@ export type CueGatedCitationPattern = {
     | null;
 };
 
-// A proceeding number may carry the decision's own reference after a hyphen
-// ("ÚOHS-S0123/2024/VZ-12345/2024/500/JNe"); it is part of the identity, and
-// any other continuation is refused rather than cut to the proceeding.
-const CZ_UOHS_PATTERN =
-  /(?<![\p{L}\d])(?<caseNumber>ÚOHS-(?:[SR]\d{1,6}\/\d{4}\/[A-Z]{2}(?:-\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?)?|\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?))(?![\p{L}\d/-])/gu;
+// An ÚOHS file number ("ÚOHS-S0123/2024/VZ", a chairman's "ÚOHS-R…") names
+// a proceeding; a reference number names one document: bare
+// ("ÚOHS-12345/2024/500/JNe") or printed after its file number
+// ("ÚOHS-S0123/2024/VZ-12345/2024/500/JNe"), where the whole is the
+// document's reference number. Neither pattern reads the other's shape, and
+// a file number followed by any other continuation is refused rather than
+// cut to the proceeding.
+const CZ_UOHS_FILE_NUMBER_PATTERN =
+  /(?<![\p{L}\d])(?<caseNumber>ÚOHS-[SR]\d{1,6}\/\d{4}\/[A-Z]{2})(?![\p{L}\d/-])/gu;
+const CZ_UOHS_REFERENCE_NUMBER_PATTERN =
+  /(?<![\p{L}\d])(?<caseNumber>ÚOHS-(?:[SR]\d{1,6}\/\d{4}\/[A-Z]{2}-)?\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?)(?![\p{L}\d/-])/gu;
 const CZ_UOOU_PATTERN =
   /(?<![\p{L}\d])(?<caseNumber>UOOU-(?:\d{1,6}\/\d{2}-\d{1,4}|\d{6,10}-\d{1,4}))(?![\p{L}\d-])/gu;
+// Letter-aware boundaries (`\b` is ASCII-only), refusing a hyphen: the
+// `ÚOHS-` prefix of a neighbouring number is not a cue. The office name
+// declines on its head noun only ("Úřad", "Úřadu", "Úřadem"); both words of
+// "rozhodnutí předsedy" vary ("rozhodnutím předsedkyně").
+const CZ_UOHS_CUE =
+  /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+hospodářské\s+soutěže|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu;
 
 /** Citation shapes that are too ambiguous without a nearby authority cue. */
 export const CUE_GATED_CITATION_PATTERNS = [
@@ -755,6 +782,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     windowBefore: 120,
     windowAfter: 0,
     identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -769,6 +797,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     // The type the authority's own adapter stores: citations resolve only
     // to identifiers of the same type.
     identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -786,26 +815,45 @@ export const CUE_GATED_CITATION_PATTERNS = [
     // The type the authority's own adapter stores: citations resolve only
     // to identifiers of the same type.
     identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
-    id: "cz-uohs",
-    pattern: CZ_UOHS_PATTERN,
-    // Letter-aware boundaries (`\b` is ASCII-only), refusing a hyphen: the
-    // `ÚOHS-` prefix of a neighbouring number is not a cue.
-    cue: /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|Úřad\s+pro\s+ochranu\s+hospodářské\s+soutěže|rozhodnutí\s+předsedy/iu,
+    id: "cz-uohs-file-number",
+    pattern: CZ_UOHS_FILE_NUMBER_PATTERN,
+    cue: CZ_UOHS_CUE,
     windowBefore: 180,
     windowAfter: 80,
+    // A file number states the office, the proceeding, its year and section,
+    // so it names a proceeding with no cue. A decision's own file number in
+    // its letterhead is a self-citation the pipeline drops
+    // (`isSelfCitation`).
     identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+    standsAlone: () => true,
+    refuses: null,
+  },
+  {
+    id: "cz-uohs-reference-number",
+    pattern: CZ_UOHS_REFERENCE_NUMBER_PATTERN,
+    cue: CZ_UOHS_CUE,
+    windowBefore: 180,
+    windowAfter: 80,
+    // A reference number is printed on every document the office issues,
+    // letters and requests included, so it keeps its cue.
+    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
     id: "cz-uoou",
     pattern: CZ_UOOU_PATTERN,
-    cue: /(?<![\p{L}\d])(?:ÚOOÚ|UOOU)(?![\p{L}\d-])|Úřad\s+pro\s+ochranu\s+osobních\s+údajů|rozhodnutí\s+předsedy/iu,
+    // Both shapes are reference numbers (`UOOU-<file>/<yy>-<document>`), so
+    // none stands alone.
+    cue: /(?<![\p{L}\d])(?:ÚOOÚ|UOOU)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+osobních\s+údajů|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu,
     windowBefore: 180,
     windowAfter: 80,
-    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -816,6 +864,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     windowBefore: COMMISSION_CASE_CUE_WINDOW,
     windowAfter: 0,
     identifierType: DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER,
+    standsAlone: null,
     refuses: ({ caseNumber, text, matchIndex }) =>
       caseNumber !== undefined &&
       COMMISSION_SHORT_CASE_NUMBER_RE.test(caseNumber) &&
@@ -823,9 +872,49 @@ export const CUE_GATED_CITATION_PATTERNS = [
   },
 ] as const satisfies readonly CueGatedCitationPattern[];
 
+const CROSS_JURISDICTION_TYPED_PATTERNS = CUE_GATED_CITATION_PATTERNS.filter(
+  ({ identifierType }) =>
+    identifierType === DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER ||
+    identifierType === DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER ||
+    identifierType === DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER,
+).map(({ pattern }) => pattern);
+
 const CUE_GATED_PATTERN_BY_PATTERN = new Map(
   CUE_GATED_CITATION_PATTERNS.map((entry) => [entry.pattern, entry] as const),
 );
+
+/**
+ * Whether a match of a cue-gated pattern counts: it stands alone or has its
+ * cue within the gate's windows, and the gate does not refuse it.
+ */
+const passesCueGate = ({
+  gate,
+  caseNumber,
+  text,
+  matchIndex,
+  matchLength,
+}: {
+  gate: CueGatedCitationPattern;
+  caseNumber: string | undefined;
+  text: string;
+  matchIndex: number;
+  matchLength: number;
+}): boolean => {
+  const standsAlone =
+    caseNumber !== undefined && gate.standsAlone?.(caseNumber) === true;
+  if (!standsAlone) {
+    const end = matchIndex + matchLength;
+    const before = text.slice(
+      Math.max(0, matchIndex - gate.windowBefore),
+      matchIndex,
+    );
+    const after = text.slice(end, end + gate.windowAfter);
+    if (!gate.cue.test(before) && !gate.cue.test(after)) {
+      return false;
+    }
+  }
+  return gate.refuses?.({ caseNumber, text, matchIndex }) !== true;
+};
 
 // Polish bare-symbol pattern: other tribunals and disciplinary registries
 // cite by a 1-3 letter symbol with no Roman-numeral chamber at all --
@@ -1517,6 +1606,7 @@ type StoredDecisionMetadata = {
 };
 
 const PUBLISHER_CASE_NUMBER_ALIASES_METADATA_KEY = "additionalCaseNumbers";
+const LEGACY_DECISION_IDENTIFIER_MAX_COUNT = 32;
 
 export const decisionIdentifiersFromMetadata = ({
   caseNumber,
@@ -1567,7 +1657,7 @@ export const decisionIdentifiersFromMetadata = ({
     seen.add(key);
     return true;
   });
-  if (additional.length >= DECISION_IDENTIFIER_MAX_COUNT) {
+  if (additional.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     throw new UnpersistableDecisionFieldError({
       message: "Decision has too many identifiers",
       field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
@@ -1610,6 +1700,29 @@ const expandCompositeReporterIdentifier = (
   );
 };
 
+const decisionIdentifiersFromStoredCandidates = (
+  fields: Omit<StoredDecisionMetadata, "metadata">,
+  candidates: readonly DecisionIdentifier[],
+): DecisionIdentifiers => {
+  const docketIdentifiers = readsUsReporterCitations(fields.jurisdiction)
+    ? [primaryDecisionIdentifier(fields), ...candidates].flatMap(
+        (identifier) =>
+          identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+            ? docketIdentifierSpellings(readCaseNumberList(identifier.value))
+                .filter((value) => value !== identifier.value)
+                .map((value) => ({ type: identifier.type, value }))
+            : [],
+      )
+    : [];
+  // Keep the persisted spellings ahead of derived aliases so the canonical
+  // writer retains the publisher's first spelling for each key.
+  const [first, ...rest] = [...candidates, ...docketIdentifiers];
+  return decisionIdentifiersFromMetadata({
+    ...fields,
+    identifiers: first === undefined ? undefined : [first, ...rest],
+  });
+};
+
 export const decisionIdentifiersFromStoredMetadata = ({
   caseNumber,
   caseNumberType,
@@ -1623,17 +1736,10 @@ export const decisionIdentifiersFromStoredMetadata = ({
     const expandedIdentifiers = persistedIdentifiers.flatMap(
       expandCompositeReporterIdentifier,
     );
-    const [firstIdentifier, ...otherIdentifiers] = expandedIdentifiers;
-    return decisionIdentifiersFromMetadata({
-      caseNumber,
-      caseNumberType,
-      ecli,
-      jurisdiction,
-      identifiers:
-        firstIdentifier === undefined
-          ? undefined
-          : [firstIdentifier, ...otherIdentifiers],
-    });
+    return decisionIdentifiersFromStoredCandidates(
+      { caseNumber, caseNumberType, ecli, jurisdiction },
+      expandedIdentifiers,
+    );
   }
   const storedAliasesValue =
     metadata[PUBLISHER_CASE_NUMBER_ALIASES_METADATA_KEY];
@@ -1657,7 +1763,9 @@ export const decisionIdentifiersFromStoredMetadata = ({
     ),
   ];
   const capacity =
-    DECISION_IDENTIFIER_MAX_COUNT - (ecli ? 2 : 1) - reporterIdentifiers.length;
+    LEGACY_DECISION_IDENTIFIER_MAX_COUNT -
+    (ecli ? 2 : 1) -
+    reporterIdentifiers.length;
   // A docket alias that spells the primary docket again is dropped here; a
   // non-docket primary has no docket spelling to collide with.
   const seen = new Set(
@@ -1672,6 +1780,9 @@ export const decisionIdentifiersFromStoredMetadata = ({
   );
   const aliases: DecisionIdentifier[] = [];
   for (const value of storedAliases) {
+    if (aliases.length >= capacity) {
+      break;
+    }
     const candidate = {
       type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       value,
@@ -1685,23 +1796,11 @@ export const decisionIdentifiersFromStoredMetadata = ({
     }
     seen.add(normalized);
     aliases.push(candidate);
-    if (aliases.length === capacity) {
-      break;
-    }
   }
-  const legacyIdentifiers: DecisionIdentifier[] = aliases;
-  legacyIdentifiers.push(...reporterIdentifiers);
-  const [firstIdentifier, ...otherIdentifiers] = legacyIdentifiers;
-  return decisionIdentifiersFromMetadata({
-    caseNumber,
-    caseNumberType,
-    ecli,
-    jurisdiction,
-    identifiers:
-      firstIdentifier === undefined
-        ? undefined
-        : [firstIdentifier, ...otherIdentifiers],
-  });
+  return decisionIdentifiersFromStoredCandidates(
+    { caseNumber, caseNumberType, ecli, jurisdiction },
+    [...aliases, ...reporterIdentifiers],
+  );
 };
 
 /**
@@ -1713,6 +1812,11 @@ export const decisionIdentifiersFromStoredMetadata = ({
 export const bareCitationKey = (text: string): string =>
   canonicalizeDedupKey(stripCitationPrefix(text));
 
+const caseNumberKeyIn = (jurisdiction: string | undefined, value: string) =>
+  readsUsReporterCitations(jurisdiction)
+    ? (normalizeUsDocketKeys(value, "reference").at(0) ?? "")
+    : bareCitationKey(value);
+
 /**
  * The value that goes in a `citation_key` column, for every writer of one.
  *
@@ -1723,8 +1827,11 @@ export const bareCitationKey = (text: string): string =>
  * disagreed about which to use, so the choice lives here rather than at each
  * call site, and the database refuses the loser (`citation_key <> ''`).
  */
-export const citationKeyOf = (text: string): string | null =>
-  boundedCitationKey(bareCitationKey(text));
+export const citationKeyOf = (
+  text: string,
+  docketJurisdiction?: string,
+): string | null =>
+  boundedCitationKey(caseNumberKeyIn(docketJurisdiction, text));
 
 /**
  * A decision's own `citation_key`: its docket's key, and none where the
@@ -1735,17 +1842,22 @@ export const citationKeyOf = (text: string): string | null =>
 export const decisionCitationKeyOf = ({
   caseNumber,
   caseNumberType,
+  country,
 }: {
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
+  country?: string;
 }): string | null =>
-  primaryReferenceIsDocket(caseNumberType) ? citationKeyOf(caseNumber) : null;
+  primaryReferenceIsDocket(caseNumberType)
+    ? citationKeyOf(caseNumber, country)
+    : null;
 
 export const normalizeDecisionIdentifier = (
   identifier: DecisionIdentifier,
 ): string => {
   switch (identifier.type) {
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
+    case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return bareCitationKey(identifier.value);
     case DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER:
@@ -1773,6 +1885,8 @@ export const normalizeDecisionIdentifierValue = (
 ): string => {
   switch (type) {
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
+      return normalizeDecisionIdentifier({ type, value });
+    case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
       return normalizeDecisionIdentifier({ type, value });
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return normalizeDecisionIdentifier({ type, value });
@@ -1803,6 +1917,9 @@ export const normalizeDecisionIdentifierIn = (
   jurisdiction: string | undefined,
   identifier: DecisionIdentifier,
 ): string => {
+  if (identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+    return caseNumberKeyIn(jurisdiction, identifier.value);
+  }
   if (identifier.type !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION) {
     return normalizeDecisionIdentifier(identifier);
   }
@@ -1827,7 +1944,8 @@ export const normalizeDecisionIdentifierValueIn = (
   type: DecisionIdentifierType,
   value: string,
 ): string =>
-  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
+  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION ||
+  type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
     ? normalizeDecisionIdentifierIn(jurisdiction, { type, value })
     : normalizeDecisionIdentifierValue(type, value);
 
@@ -1937,12 +2055,14 @@ type CitationPosition = {
 
 /**
  * What may sit between a docket and the collection number naming the same
- * decision: the docket's own sheet suffix, then the comma that joins them.
- * "č.j. 3 Ads 110/2009-49, č. 2018/2010 Sb. NSS" is one citation written
- * twice over; a collection number further away in the sentence is not.
+ * decision: the docket's own sheet suffix, the comma that joins them, and
+ * the words saying the decision was published under that number.
+ * "č.j. 3 Ads 110/2009-49, č. 2018/2010 Sb. NSS" and "sp. zn. 31 Cdo
+ * 3511/2010, uveřejněný pod č. 4/2014 Sb. rozh. obč." are each one citation
+ * written twice over; a collection number further away in the sentence is not.
  */
 const COLLECTION_AFTER_DOCKET = new RegExp(
-  String.raw`^(?: ?[${CITATION_DASH_CLASS}] ?\d{1,4})?\s*[,;]\s*$`,
+  String.raw`^(?: ?[${CITATION_DASH_CLASS}] ?\d{1,4})?\s*[,;]\s*(?:(?:(?:který|jenž)\s+(?:byl\s+)?)?(?:uveřejněn|publikov[aá]n)\p{L}{0,3}\s+pod\s+)?$`,
   "u",
 );
 
@@ -2217,6 +2337,7 @@ export const extractCitations = (
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
+  patterns: readonly RegExp[] = CITATION_PATTERNS,
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
@@ -2232,7 +2353,7 @@ const citationsOf = (
   const conflictingAgreeingHints = new Set<string>();
 
   for (const section of sections) {
-    for (const pattern of CITATION_PATTERNS) {
+    for (const pattern of patterns) {
       pattern.lastIndex = 0;
       // End of a joined KIO run too long to key as one citation; the
       // dockets up to it are read one at a time.
@@ -2270,27 +2391,17 @@ const citationsOf = (
           continue;
         }
         const cueGate = CUE_GATED_PATTERN_BY_PATTERN.get(pattern);
-        if (cueGate !== undefined) {
-          const before = section.text.slice(
-            Math.max(0, match.index - cueGate.windowBefore),
-            match.index,
-          );
-          const after = section.text.slice(
-            match.index + match[0].length,
-            match.index + match[0].length + cueGate.windowAfter,
-          );
-          if (!cueGate.cue.test(before) && !cueGate.cue.test(after)) {
-            continue;
-          }
-          if (
-            cueGate.refuses?.({
-              caseNumber,
-              text: section.text,
-              matchIndex: match.index,
-            }) === true
-          ) {
-            continue;
-          }
+        if (
+          cueGate !== undefined &&
+          !passesCueGate({
+            gate: cueGate,
+            caseNumber,
+            text: section.text,
+            matchIndex: match.index,
+            matchLength: match[0].length,
+          })
+        ) {
+          continue;
         }
         const identifierType =
           cueGate?.identifierType ??
@@ -2388,6 +2499,92 @@ const citationsOf = (
   return [...byKey.values()];
 };
 
+/** These identities use whole decision sections for the cue and ECLI pin. */
+export const extractContextualCitationIdentities = (
+  sections: readonly { index: number; text: string }[],
+  { country, language }: { country: string; language?: string | undefined },
+): ExtractedCitation[] => {
+  if (!readsUsReporterCitations(country)) {
+    return extractCitations([...sections], { language });
+  }
+  return citationsOf(
+    [...sections],
+    language,
+    CROSS_JURISDICTION_TYPED_PATTERNS,
+  ).filter(
+    ({ identifierType }) =>
+      identifierType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  );
+};
+
+type RetainedCitationIdentityOptions = {
+  contextual: readonly ExtractedCitation[];
+  citationText: string;
+  sectionIndex: number | null;
+  jurisdiction: string;
+  storedType: DecisionIdentifierType | undefined;
+};
+
+/** Recover an extractor identity, preferring the complete citing context. */
+export const retainedCitationIdentity = ({
+  contextual,
+  citationText,
+  sectionIndex,
+  jurisdiction,
+  storedType,
+}: RetainedCitationIdentityOptions):
+  Pick<ExtractedCitation, "identifierType" | "identifierValue"> | undefined => {
+  const matches = contextual.filter(
+    (citation) =>
+      citation.citationText === citationText &&
+      (sectionIndex === null || sectionIndex === citation.sectionIndex),
+  );
+  if (matches.length === 1) {
+    return matches.at(0);
+  }
+  if (matches.length > 1 && storedType !== undefined) {
+    return undefined;
+  }
+  const readsUs = readsUsReporterCitations(jurisdiction);
+  if (
+    readsUs &&
+    (storedType === undefined ||
+      storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER ||
+      storedType === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION)
+  ) {
+    const reporter = canonicalUsReporterCitation(citationText);
+    if (reporter !== null) {
+      return {
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: reporter,
+      };
+    }
+    if (
+      storedType !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION &&
+      DECISION_DOCKET_GRAMMARS.USA.parse(citationText) !== null
+    ) {
+      return {
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        identifierValue: citationText,
+      };
+    }
+  }
+  const printedType = decisionIdentifierTypeOfCitation(citationText);
+  if (
+    storedType === undefined ||
+    printedType === DECISION_IDENTIFIER_TYPES.ECLI ||
+    printedType === storedType
+  ) {
+    return { identifierType: printedType, identifierValue: citationText };
+  }
+  // An unmatched docket anchor may be the printed half of a pinned ECLI
+  // or a collection reference whose identifier was recorded separately.
+  if (storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+    return { identifierType: storedType, identifierValue: citationText };
+  }
+  return undefined;
+};
+
 export type ExtractDecisionCitationsOptions = {
   /** The decision's country as stored on its row. */
   country: string;
@@ -2465,7 +2662,10 @@ export const extractDecisionCitations = ({
   }
   if (!readsUsReporterCitations(country)) {
     return Result.ok({
-      citations: extractCitations([...sections], { language }),
+      citations: extractContextualCitationIdentities(sections, {
+        country,
+        language,
+      }),
       occurrences: [],
       documentAst,
       reading: { type: "patterns" },
@@ -2491,7 +2691,10 @@ export const extractDecisionCitations = ({
   }
   const { citedDecisions, diagnostics, occurrences } = extracted.value;
   return Result.ok({
-    citations: citedDecisions.map(extractedCitationOf),
+    citations: [
+      ...citedDecisions.map(extractedCitationOf),
+      ...extractContextualCitationIdentities(sections, { country, language }),
+    ],
     occurrences,
     documentAst: extracted.value.documentAst,
     reading: { type: "reporter-occurrences", diagnostics },

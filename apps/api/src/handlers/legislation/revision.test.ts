@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
 
-import { LegislationRevision } from "@/api/handlers/legislation/revision";
+import { createTestState } from "@stll/test-state";
+
+import { envBase } from "@/api/env-base";
+import {
+  legislationCorpusDependencies,
+  LegislationRevision,
+} from "@/api/handlers/legislation/revision";
 import { toSafeId } from "@/api/lib/branded-types";
+import { CORPUS_STORAGE_MODES } from "@/api/lib/corpus-storage-mode";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+
+const state = createTestState({ file: import.meta.path, config: envBase });
 
 const input = {
   sourceId: toSafeId<"legislationSource">(
@@ -123,4 +132,19 @@ test("amendment channels affect revision identity while observation times do not
   expect(hash(undefined, amendments.observedAt)).toBe(
     hash("legacy", amendments.observedAt),
   );
+});
+
+test.each(CORPUS_STORAGE_MODES)(
+  "ingestion writes under the configured corpus mode: %s",
+  (mode) => {
+    state.setConfig("CORPUS_STORAGE_MODE", mode);
+    expect(legislationCorpusDependencies().mode).toBe(mode);
+  },
+);
+
+test("an operation keeps the corpus mode it started with", () => {
+  state.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+  const started = legislationCorpusDependencies();
+  state.setConfig("CORPUS_STORAGE_MODE", "off");
+  expect(started.mode).toBe("dual-write");
 });

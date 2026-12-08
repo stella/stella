@@ -8,7 +8,6 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
-import { POLARITY } from "@/api/handlers/case-law/polarity/consts";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -16,6 +15,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { GRAPH_DIRECTION } from "@/api/lib/case-law/citation-vocabulary";
+import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { PublicLawReadOptions } from "@/api/lib/public-law-read-db";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";

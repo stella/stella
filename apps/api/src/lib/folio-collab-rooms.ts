@@ -713,6 +713,8 @@ const recoverRefusedFolioSnapshot = async ({
           eq(folioCollabRooms.id, value.roomId),
           eq(folioCollabRooms.workspaceId, value.workspaceId),
           eq(folioCollabRooms.generation, snapshotPointer.generation),
+          // A native record log is bound to this source version for its lifetime.
+          eq(folioCollabRooms.authorityTerm, 0),
           eq(folioCollabRooms.baseVersionId, snapshotPointer.baseVersionId),
           eq(
             folioCollabRooms.docxCheckpointFileId,
@@ -1060,31 +1062,46 @@ export const readFolioCollabSeedDocx = async (
     if (!room) {
       return { status: "generationChanged" } as const;
     }
-    const file = await readVersionDocxTarget({
-      entityVersionId: room.sourceVersionId,
-      propertyId: room.propertyId,
-      tx,
-      workspaceId: value.workspaceId,
-    });
-    return file === null
+    const key = await readFolioCollabSeedDocxKey({ room, tx, value });
+    return key === null
       ? ({ status: "unavailable" } as const)
-      : ({ status: "found", file } as const);
+      : ({ status: "found", key } as const);
   });
   if (source.status !== "found") {
     return source;
   }
-  const buffer = await readObject(
-    createFileKey({
-      fileId: source.file.id,
-      mimeType: DOCX_MIME_TYPE,
-      organizationId: value.organizationId,
-      workspaceId: value.workspaceId,
-    }),
-    AbortSignal.timeout(10_000),
-  );
+  const buffer = await readObject(source.key, AbortSignal.timeout(10_000));
   return buffer === null
     ? { status: "unavailable" }
     : { status: "read", docx: new Uint8Array(buffer) };
+};
+
+export const readFolioCollabSeedDocxKey = async ({
+  room,
+  tx,
+  value,
+}: {
+  room: Pick<
+    typeof folioCollabRooms.$inferSelect,
+    "propertyId" | "sourceVersionId"
+  >;
+  tx: Transaction;
+  value: FolioCollabSnapshotTarget;
+}) => {
+  const file = await readVersionDocxTarget({
+    entityVersionId: room.sourceVersionId,
+    propertyId: room.propertyId,
+    tx,
+    workspaceId: value.workspaceId,
+  });
+  return file === null
+    ? null
+    : createFileKey({
+        fileId: file.id,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: value.organizationId,
+        workspaceId: value.workspaceId,
+      });
 };
 
 export type StoreFolioCollabSnapshotResult =

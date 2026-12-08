@@ -69,6 +69,7 @@ const runPostgresTests =
   process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" &&
   databaseUrl !== undefined;
 const state = createTestState({ file: import.meta.path, config: env });
+const workerState = state.forConfig(envDocumentProcessingWorker);
 const keyPool = createTestRsaKeyPool();
 const BUCKET = process.env["S3_BUCKET"] ?? "stella";
 const MINUTE_MS = 60_000;
@@ -107,9 +108,7 @@ describe.skipIf(!runPostgresTests)("pdf signing finalize authority", () => {
     // Phase 2 adds no timestamp unless an authority is configured.
     state.setConfig("PDF_SIGNING_TSA_URLS", undefined);
     state.setConfig("PDF_SIGNING_TSA_URL", undefined);
-    const priorFileUsageFlag =
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
-    envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = false;
+    workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
     const storage = startFakeS3();
     try {
       await withGatedTestClients(
@@ -445,8 +444,6 @@ describe.skipIf(!runPostgresTests)("pdf signing finalize authority", () => {
       );
     } finally {
       storage.stop();
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS =
-        priorFileUsageFlag;
     }
   });
 });

@@ -80,7 +80,7 @@ describe("Domino listings distinguish publisher refusal from an empty view", () 
                           },
                         ],
                       })
-                    : "<html><body><p>Rozhodnutí soudu.</p></body></html>",
+                    : '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>',
                 ),
             ),
           ),
@@ -144,7 +144,8 @@ describe("decision pages the publisher did not serve", () => {
 
   const UNID = "0123456789abcdef0123456789abcdef";
   const ROW = { unid: UNID, caseNumber: "1 Cdo 1/2026" };
-  const PAGE = "<html><body><p>Rozhodnutí soudu.</p></body></html>";
+  const PAGE =
+    '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>';
 
   test("stored document build serializes detail then print and stops after refusal", async () => {
     const recover = czNsAdapter.buildStoredDocument;
@@ -386,7 +387,8 @@ describe("the source hash fingerprints every stored part", () => {
   });
 
   const UNID = "fedcba9876543210fedcba9876543210";
-  const PAGE = "<html><body><p>Rozhodnutí soudu.</p></body></html>";
+  const PAGE =
+    '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>';
 
   const built = async (row: CzNsListingRow) => {
     testFetchState.set(
@@ -507,7 +509,7 @@ describe("the judge a decision is signed by", () => {
           new Response(
             url.includes("/WebPrint/")
               ? print
-              : "<html><body><p>Rozhodnutí soudu.</p></body></html>",
+              : '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>',
           ),
         );
       }),

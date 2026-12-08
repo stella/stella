@@ -1,5 +1,5 @@
 {
   "metric": "direct-third-party-declarations",
   "delta": 1,
-  "reason": "unicode-segmenter supplies Unicode grapheme boundaries for native matter tiles on Hermes, where Intl.Segmenter is unavailable."
+  "reason": "The API renders an uploaded SVG issuer logo to PNG at print resolution so no invoice embeds SVG markup. The WebAssembly build of the renderer has no install scripts, no dependencies and no per-platform binaries, and loads the same way as the invoice typesetter's module."
 }

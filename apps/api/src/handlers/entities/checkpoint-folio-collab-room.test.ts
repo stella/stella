@@ -16,6 +16,7 @@ import {
 } from "./checkpoint-folio-collab-room";
 
 const testState = createTestState({ file: import.meta.path, config: env });
+const workerState = testState.forConfig(envDocumentProcessingWorker);
 
 describe("folio collaboration checkpoint snapshot cut", () => {
   const materialized = {
@@ -80,28 +81,20 @@ describe("folio collaboration checkpoint storage", () => {
       const fileUsageDb = asTestRaw<
         NonNullable<Parameters<typeof writeOrganizationFile>[0]["db"]>
       >({ transaction: async () => ({ status: reservationStatus }) });
-      const priorFlag = env.FEATURE_FILE_USAGE_LIMITS;
-      const priorWorkerFlag =
-        envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
       testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = true;
-      try {
-        const written = await writeFolioCollabCheckpointObject({
-          ownership: { type: "fixture" },
-          checkpointBytes: new Uint8Array([1, 2, 3]),
-          checkpointKey: "organization/workspace/files/checkpoint.docx",
-          fileUsageDb,
-          organizationId: mintAuthProviderId<"organization">(),
-        });
+      workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+      const written = await writeFolioCollabCheckpointObject({
+        ownership: { type: "fixture" },
+        checkpointBytes: new Uint8Array([1, 2, 3]),
+        checkpointKey: "organization/workspace/files/checkpoint.docx",
+        fileUsageDb,
+        organizationId: mintAuthProviderId<"organization">(),
+      });
 
-        if (Result.isOk(written)) {
-          panic("Expected the ledger to refuse the checkpoint");
-        }
-        expect(written.error).toMatchObject({ status: expectedStatus });
-      } finally {
-        testState.setConfig("FEATURE_FILE_USAGE_LIMITS", priorFlag);
-        envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorWorkerFlag;
+      if (Result.isOk(written)) {
+        panic("Expected the ledger to refuse the checkpoint");
       }
+      expect(written.error).toMatchObject({ status: expectedStatus });
     },
   );
 });

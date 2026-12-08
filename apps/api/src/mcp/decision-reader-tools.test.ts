@@ -13,6 +13,10 @@ import {
   brandPersistedLegislationDocumentId,
 } from "@/api/lib/safe-id-boundaries";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import {
+  mcpToolHandler,
+  type McpToolSetInput,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { APP_DECISION_BLOCKS_SCHEMA } from "./app-browser-contracts";
@@ -27,7 +31,7 @@ import { decodeReaderCursor } from "./decision-reader.logic";
 import type { ReaderSource } from "./decision-reader.logic";
 import { withDeprecatedOutputAliases } from "./deprecated-aliases";
 import { getStaticMcpToolOutputContract } from "./static-tool-definitions";
-import type { McpToolHandler, McpToolResponse } from "./tool-types";
+import type { McpToolResponse } from "./tool-types";
 import { serializeToolResult } from "./tool-utils";
 
 const id = "af6c7d89-41ab-42ba-814e-b657703584eb";
@@ -120,39 +124,44 @@ const contextWith = (
   >,
 ) => asTestRaw<AuthorizedMcpRequestContext>({ testDependencies });
 
-type HandlerInput = Parameters<McpToolHandler>[0];
+type ReaderCall<TName extends string> = {
+  args: McpToolSetInput<typeof DECISION_READER_TOOL_SET, TName>;
+  context: AuthorizedMcpRequestContext;
+};
 
 // Registry handlers erase their data type; parsing through the published
 // output schema restores it and asserts the contract on every call.
-const typedCall =
-  <TSchema extends v.GenericSchema>(
-    handler: (
-      input: HandlerInput,
-    ) => McpToolResponse | Promise<McpToolResponse>,
-    output: TSchema,
-  ) =>
-  async (input: HandlerInput) => {
-    const response = await handler(input);
-    if ("egress" in response) {
-      throw new Error("Decision reader tools return data, not egress plans");
-    }
-    return response.status === "success"
-      ? { status: "success" as const, data: v.parse(output, response.data) }
-      : response;
-  };
+const typedResponse = async <TSchema extends v.GenericSchema>(
+  pending: McpToolResponse | Promise<McpToolResponse>,
+  output: TSchema,
+) => {
+  const response = await pending;
+  if ("egress" in response) {
+    throw new Error("Decision reader tools return data, not egress plans");
+  }
+  return response.status === "success"
+    ? { status: "success" as const, data: v.parse(output, response.data) }
+    : response;
+};
 
-const open = typedCall(
-  DECISION_READER_TOOL_SET.handlers.open_case_law_decision,
-  openDecisionOutput,
-);
-const blocks = typedCall(
-  DECISION_READER_TOOL_SET.handlers.read_case_law_decision_blocks,
-  blocksDecisionOutput,
-);
-const preview = typedCall(
-  DECISION_READER_TOOL_SET.handlers.preview_cited_provision,
-  provisionPreviewOutput,
-);
+const open = async (call: ReaderCall<"open_case_law_decision">) =>
+  await typedResponse(
+    mcpToolHandler(DECISION_READER_TOOL_SET, "open_case_law_decision")(call),
+    openDecisionOutput,
+  );
+const blocks = async (call: ReaderCall<"read_case_law_decision_blocks">) =>
+  await typedResponse(
+    mcpToolHandler(
+      DECISION_READER_TOOL_SET,
+      "read_case_law_decision_blocks",
+    )(call),
+    blocksDecisionOutput,
+  );
+const preview = async (call: ReaderCall<"preview_cited_provision">) =>
+  await typedResponse(
+    mcpToolHandler(DECISION_READER_TOOL_SET, "preview_cited_provision")(call),
+    provisionPreviewOutput,
+  );
 
 describe("decision reader tool contracts", () => {
   test("reader outputs keep the decision's link as their one publisher link", async () => {

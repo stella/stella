@@ -43,6 +43,13 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
+  caseLawCompletenessReasonSentence,
+  caseLawIngestionRunSentence,
+  caseLawPublisherStatementSentence,
+  caseLawSourceCompletenessSentence,
+  caseLawSourceHealthSentence,
+} from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
+import {
   DECISION_DOCUMENT_STATE,
   type DecisionDocumentHydration,
   decisionDocumentState,
@@ -1084,7 +1091,7 @@ const readMatterDetail = async ({
       {
         // The matter-contact link id, so link_matter_contact can unlink a
         // precise role even when the contact holds several.
-        workspaceContactId: workspaceContact.id,
+        matterContactId: workspaceContact.id,
         contactId: workspaceContact.contact.id,
         displayName: workspaceContact.contact.displayName,
         role: workspaceContact.role,
@@ -1111,8 +1118,9 @@ const readMatterDetail = async ({
       ({
         assignedToImage: _assignedToImage,
         createdByImage: _createdByImage,
+        entityId,
         ...entity
-      }) => entity,
+      }) => ({ documentId: entityId, ...entity }),
     ),
   };
   return {
@@ -1155,8 +1163,8 @@ const handleSearchAcrossMattersTool: TypedMcpToolHandler<
   });
 
   const hits = result.hits.map((hit) => ({
-    entityId: brandPersistedEntityId(hit.entityId),
-    workspaceId: brandPersistedWorkspaceId(hit.workspaceId),
+    documentId: brandPersistedEntityId(hit.entityId),
+    matterId: brandPersistedWorkspaceId(hit.workspaceId),
     workspaceName: hit.workspaceName,
     name: hit.title,
     kind: hit.kind,
@@ -1360,11 +1368,17 @@ const documentContentWindow = ({
   name,
   text,
   workspaceId,
-}: Pick<
-  ReadContentProjection,
-  "attachments" | "entityId" | "kind" | "name" | "text" | "workspaceId"
-> & {
+}: Pick<ReadContentProjection, "kind" | "name" | "text"> & {
+  /** Attachments as the legal file reader names them. */
+  attachments?: readonly {
+    entityId: NonNullable<
+      ReadContentProjection["attachments"]
+    >[number]["documentId"];
+    position: number;
+  }[];
   cursor: string | undefined;
+  entityId: ReadContentProjection["documentId"];
+  workspaceId: ReadContentProjection["matterId"];
 }) => {
   // Carry the FULL text and window it in the egress pipeline, so an
   // anonymized read redacts the whole document before slicing (slicing raw text
@@ -1372,15 +1386,22 @@ const documentContentWindow = ({
   // prefix). Default mode leaves name/text as-is and windows the same way.
   const initialNextCursor = (): string | null => null;
   const payload = {
-    ...(attachments === undefined ? {} : { attachments }),
+    ...(attachments === undefined
+      ? {}
+      : {
+          attachments: attachments.map((attachment) => ({
+            position: attachment.position,
+            documentId: attachment.entityId,
+          })),
+        }),
     charCount: text.length,
-    entityId,
+    documentId: entityId,
     kind,
     name,
     text,
     truncated: false,
     nextCursor: initialNextCursor(),
-    workspaceId,
+    matterId: workspaceId,
   };
   // The egress window's `apply` below mutates this object in place, so the tie
   // cannot ride on the literal: a `satisfies` clause would contextually pin
@@ -1991,7 +2012,7 @@ const searchCaseLawWork = async ({
         ? mergedCursor
         : single.nextCursor,
     paginationOutcome: mergedCaseLawPaginationOutcome(pages),
-    results: caseLawSearchResults(merged, searchArgs),
+    results: await caseLawSearchResults(merged, searchArgs, context),
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });
   return toolDataResult(projectionPayload(SEARCH_CASE_LAW_PROJECTION, payload));
@@ -2046,18 +2067,33 @@ const decisionReadFailedItem = (decisionId: string): DecisionItemResult => ({
   status: DECISION_READ_STATUS.readFailed,
 });
 
-/**
- * The primary reference's kind and every typed identifier, only where the
- * primary is not a docket: there `caseNumber` would otherwise read as one,
- * and the docket, if any, is among the identifiers.
- */
-const nonDocketReference = ({
+/** Show typed references for a non-docket primary or a consolidated docket. */
+const decisionReferences = ({
   caseNumberType,
   identifiers,
-}: Pick<ReadCaseLawDecisionSuccess, "caseNumberType" | "identifiers">) =>
-  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+  identifiersOmitted = 0,
+  identifiersOmittedByType,
+}: Pick<
+  ReadCaseLawDecisionSuccess,
+  | "caseNumberType"
+  | "identifiers"
+  | "identifiersOmitted"
+  | "identifiersOmittedByType"
+>) =>
+  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+  identifiersOmitted === 0 &&
+  !identifiers
+    .slice(1)
+    .some(({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
     ? {}
-    : { caseNumberType, identifiers: [...identifiers] };
+    : {
+        caseNumberType,
+        identifiers: [...identifiers],
+        ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
+        ...(identifiersOmittedByType === undefined
+          ? {}
+          : { identifiersOmittedByType }),
+      };
 
 /** Where the text window of each entry starts. */
 type DecisionTextPosition =
@@ -2529,7 +2565,7 @@ const decisionItemResult = ({
         : {}),
       decisionId: read.id,
       caseNumber: read.caseNumber,
-      ...nonDocketReference(read),
+      ...decisionReferences(read),
       ...decisionStaticFields({ url, digest, includedFields, read }),
       ...textPart,
       ...(text === null
@@ -3266,6 +3302,67 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
   );
 };
 
+type CaseLawCoverageToolSource = Exclude<
+  Awaited<ReturnType<typeof defaultReadCaseLawCoverageHandler>>,
+  { message: string }
+>["countries"][number]["sources"][number];
+
+/** A source's verdict with its reasons as a plain list, as the tool states them. */
+const caseLawCoverageToolCompleteness = (
+  completeness: CaseLawCoverageToolSource["completeness"],
+) => {
+  switch (completeness.state) {
+    case "unverified":
+      return { ...completeness, reasons: [...completeness.reasons] };
+    case "not-measured-yet":
+    case "not-counted-yet":
+      return { state: completeness.state, reasons: [...completeness.reasons] };
+    case "complete":
+    case "incomplete":
+      return completeness;
+    default:
+      completeness satisfies never;
+      return panic("Unhandled case-law source completeness state");
+  }
+};
+
+/**
+ * One source as the agent tool states it: every typed state with its English
+ * sentence beside it, the verdict first and then one sentence per reason.
+ */
+const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => {
+  const statementSentence =
+    "publisherStatement" in source.completeness
+      ? caseLawPublisherStatementSentence(
+          source.completeness.publisherStatement,
+        )
+      : null;
+  return {
+    adapterKey: source.adapterKey,
+    name: source.name,
+    edition: source.edition,
+    lastSyncAt: source.lastSyncAt,
+    health: source.health,
+    healthSentence: caseLawSourceHealthSentence(source.health),
+    completeness: caseLawCoverageToolCompleteness(source.completeness),
+    completenessSentences: [
+      caseLawSourceCompletenessSentence(source.completeness),
+      ...("reasons" in source.completeness
+        ? source.completeness.reasons.map(caseLawCompletenessReasonSentence)
+        : []),
+      ...(statementSentence === null ? [] : [statementSentence]),
+    ],
+    decisionYearFrom: source.decisionYearFrom,
+    decisionYearTo: source.decisionYearTo,
+    pendingTextCount: source.pendingTextCount,
+    publisherCensus: source.publisherCensus,
+    knownGaps:
+      source.knownGaps.type === "reconciled"
+        ? { ...source.knownGaps, years: [...source.knownGaps.years] }
+        : source.knownGaps,
+  };
+};
+
 const handleCaseLawCoverageTool: TypedMcpToolHandler<
   v.InferInput<typeof CASE_LAW_COVERAGE_PROJECTION>
 > = async ({ args, context }) => {
@@ -3304,54 +3401,36 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
   return toolDataResult({
     asOf: coverage.generatedAt,
     freshness: coverage.freshness,
+    ingestionRun: coverage.ingestionRun,
+    ingestionRunSentence: caseLawIngestionRunSentence(coverage.ingestionRun),
     countries: countries.map((entry) => {
       switch (entry.availability) {
         case "in-preparation":
           return {
             country: entry.country,
             availability: entry.availability,
+            health: entry.health,
+            latestSourceSyncAt: entry.latestSourceSyncAt,
+            sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
             decisionYearTo: null,
-            sources: entry.sources.map((source) => ({
-              adapterKey: source.adapterKey,
-              name: source.name,
-              edition: source.edition,
-              lastSyncAt: source.lastSyncAt,
-              decisionYearFrom: source.decisionYearFrom,
-              decisionYearTo: source.decisionYearTo,
-              pendingTextCount: source.pendingTextCount,
-              publisherCensus: source.publisherCensus,
-              knownGaps:
-                source.knownGaps.type === "reconciled"
-                  ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-                  : source.knownGaps,
-            })),
+            sources: entry.sources.map(caseLawCoverageToolSource),
             courts: null,
           };
         case "searchable":
           return {
             country: entry.country,
             availability: entry.availability,
+            health: entry.health,
+            latestSourceSyncAt: entry.latestSourceSyncAt,
+            sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,
             decisionYearTo: entry.decisionYearTo,
-            sources: entry.sources.map((source) => ({
-              adapterKey: source.adapterKey,
-              name: source.name,
-              edition: source.edition,
-              lastSyncAt: source.lastSyncAt,
-              decisionYearFrom: source.decisionYearFrom,
-              decisionYearTo: source.decisionYearTo,
-              pendingTextCount: source.pendingTextCount,
-              publisherCensus: source.publisherCensus,
-              knownGaps:
-                source.knownGaps.type === "reconciled"
-                  ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-                  : source.knownGaps,
-            })),
+            sources: entry.sources.map(caseLawCoverageToolSource),
             courts:
               entry.courts === null
                 ? null

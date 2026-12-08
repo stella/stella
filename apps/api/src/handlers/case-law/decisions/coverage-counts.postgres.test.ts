@@ -20,7 +20,10 @@ import {
   unredactedCaseLawDecisions,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
-import { readCaseLawCoverageSourcesQuery } from "@/api/handlers/case-law/decisions/coverage";
+import {
+  readCaseLawCoverageSourcesQuery,
+  storedCoverageAnswerReadable,
+} from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -42,6 +45,7 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -253,6 +257,7 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
               panic("Coverage provider scheduler fixture was not inserted");
             }
             const task = createCaseLawCoverageRefreshTask({
+              storedAnswerReadable: storedCoverageAnswerReadable,
               createRuntime: (options) =>
                 createScriptBackfillRuntime({
                   ...options,
@@ -766,14 +771,12 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
             await waitForExternalState({
               description:
                 "both mixed upserts reached the projection update phase",
-              read: async () => {
-                const waiting = await db.execute(
-                  sql`SELECT count(*)::integer AS waiting FROM pg_locks
-              WHERE locktype = 'advisory' AND classid = 19054 AND objid IN (1, 2) AND NOT granted`,
-                  "objects",
-                );
-                return waiting.at(0)?.["waiting"] === 2;
-              },
+              // `db` is one session, the one holding both phase gates.
+              read: async () =>
+                (await countHeldLockWaiters(
+                  async (text) => await db.execute(sql.raw(text)),
+                  { locktypes: ["advisory"] },
+                )) === 2,
             }),
         );
         await db.execute(

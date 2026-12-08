@@ -44,7 +44,7 @@ const recordingSchema = v.object({
       exchanges: v.array(
         v.object({
           ended: v.string(),
-          page: v.unknown(),
+          page: v.looseObject({}),
           request: v.looseObject({
             forwardedProps: v.optional(
               v.looseObject({
@@ -75,6 +75,12 @@ const exchanges = recordings.flatMap(({ scenario, steps }) =>
   ),
 );
 
+/** How a page of the reader's own chat, shared with no one, says so. */
+const OWN_CHAT_PAGE = {
+  access: { type: "owner", sharing: "private" },
+  authorship: { type: "private" },
+};
+
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
   issuer: "https://stella.example.com/api/auth",
@@ -87,9 +93,13 @@ const SESSION: StoredSession = {
   userId: "user-1",
 };
 
-/** The thread as the phone reads it, from a stored page the server sent. */
-const storedEntries = async (page: unknown): Promise<readonly ChatEntry[]> => {
-  const fetch: Fetch = async () => Response.json(page);
+/**
+ * The thread as the phone reads it, from a stored page the server sent. The
+ * recordings predate shared chats, so each is read as a page of the
+ * reader's own chat, which the server now says on every page.
+ */
+const storedEntries = async (page: object): Promise<readonly ChatEntry[]> => {
+  const fetch: Fetch = async () => Response.json({ ...OWN_CHAT_PAGE, ...page });
   const store = createSessionStore({
     read: async () => SESSION,
     write: async () => {},
@@ -194,7 +204,9 @@ describe("recorded conversations on the phone", () => {
     const answered = exchanges.find(
       ({ scenario }) => scenario === "code-mode-refs-after-answer",
     );
-    const [, answer] = await storedEntries(answered?.page);
+    const [, answer] = await storedEntries(
+      answered?.page ?? panic("The code mode recording is missing"),
+    );
     expect(drawn(answer?.blocks ?? [])).toEqual([
       {
         steps: [{ type: "tool", label: "execute_typescript", status: "done" }],

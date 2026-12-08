@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { CHAT_TURN_INTENT } from "@stll/api-contract";
+import { isSharedChatRefusalCode } from "@stll/api-contract/chat-thread-seat";
 
 import type {
   ChatPart,
@@ -130,6 +131,9 @@ export const userMessageEditFailure = (
     return { type: "edit-refused", code };
   }
   const refusal = chatRefusal(error);
+  if (refusal !== null && isSharedChatRefusalCode(refusal.code)) {
+    return { type: "shared-chat-refused", message: refusal.message };
+  }
   if (refusal !== null && refusal.transportKind === undefined) {
     return { type: "request-refused", status: refusal.status };
   }

@@ -40,7 +40,7 @@ const Layer = ({
   const t = useTranslations();
   return (
     <section className="px-2 pt-4" data-reader-chrome="">
-      <h3 className="text-foreground-disabled text-3xs pb-1 font-medium tracking-wider uppercase">
+      <h3 className="text-muted-foreground text-3xs pb-1 font-medium tracking-wider uppercase">
         <ReaderAiLabel
           context="caseLaw"
           label={t("caseLaw.analysis.aiLayer", { layer: label })}

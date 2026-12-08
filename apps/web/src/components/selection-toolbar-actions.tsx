@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { useTranslations } from "use-intl";
@@ -14,6 +14,7 @@ import {
 } from "@stll/ui/icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
+import { SplitButton } from "@stll/ui/split-button";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -175,20 +176,112 @@ export const SelectionCopyMenu = ({
   );
 };
 
+/**
+ * A choice Explain's answer depends on (the language it is written in),
+ * made before asking: it opens from Explain's own chevron, so the bar names
+ * actions only.
+ */
+export type SelectionExplainMenu = {
+  /** Why the menu cannot open now; undefined while it can. */
+  disabledReason: string | undefined;
+  /** Names the chevron: what the menu chooses. */
+  label: string;
+  /** The `MenuPopup` the chevron opens. */
+  popup: ReactNode;
+};
+
 type SelectionAIActionsProps = {
   onAsk: () => void;
-  /** Absent where the surface has no explanation to offer. */
-  explainLanguagePicker?: ReactNode;
   onExplain?: (() => void) | undefined;
+  /** Absent where Explain takes no choice before asking. */
+  explainMenu?: SelectionExplainMenu | undefined;
   /** Why Explain cannot take this selection, or `undefined` when it can. */
   explainRefusal?: string | undefined;
+};
+
+const ExplainSplitButton = ({
+  disabledReason,
+  menu,
+  onExplain,
+}: {
+  disabledReason?: string | undefined;
+  menu: SelectionExplainMenu;
+  onExplain: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <SplitButton
+      menu={menu.popup}
+      menuDisabledReason={menu.disabledReason}
+      menuLabel={menu.label}
+      onPrimaryClick={onExplain}
+      primaryContent="text"
+      primaryDisabledReason={disabledReason}
+      primaryLabel={t("readerAnswers.explain")}
+      size="sm"
+    >
+      <SparklesIcon className="size-3.5" />
+      {t("readerAnswers.explain")}
+    </SplitButton>
+  );
+};
+
+type ExplainActionProps = Omit<ComponentProps<typeof Button>, "children"> & {
+  menu: SelectionExplainMenu | undefined;
+  onExplain: () => void;
+  /** Why Explain cannot take this selection, or `undefined` when it can. */
+  refusal: string | undefined;
+};
+
+/**
+ * Explain as the AI capability's control: the props after `refusal` are the
+ * capability's admission overrides, and they reach the rendered button.
+ */
+const ExplainAction = ({
+  menu,
+  onExplain,
+  refusal,
+  ...capabilityProps
+}: ExplainActionProps) => {
+  const t = useTranslations();
+  // Without the AI capability Explain only says why, and its menu has
+  // nothing to choose for.
+  if (capabilityProps["aria-disabled"] === true) {
+    return (
+      <Button size="sm" variant="ghost" {...capabilityProps}>
+        <SparklesIcon className="size-3.5" />
+        {t("readerAnswers.explain")}
+      </Button>
+    );
+  }
+  if (menu !== undefined) {
+    return (
+      <ExplainSplitButton
+        disabledReason={refusal}
+        menu={menu}
+        onExplain={onExplain}
+      />
+    );
+  }
+  return (
+    <Button
+      {...(refusal === undefined
+        ? { onClick: onExplain }
+        : { disabled: true, disabledReason: refusal })}
+      size="sm"
+      variant="ghost"
+    >
+      <SparklesIcon className="size-3.5" />
+      {t("readerAnswers.explain")}
+    </Button>
+  );
 };
 
 /** Ask AI and Explain over selected words, behind the AI capability. */
 export const SelectionAIActions = ({
   onAsk,
   onExplain,
-  explainLanguagePicker,
+  explainMenu,
   explainRefusal,
 }: SelectionAIActionsProps) => {
   const t = useTranslations();
@@ -211,38 +304,25 @@ export const SelectionAIActions = ({
           </Button>
         )}
       </CapabilityAction>
-      {onExplain !== undefined && explainLanguagePicker}
-      {onExplain !== undefined &&
-        (explainRefusal === undefined ? (
+      {onExplain !== undefined && (
+        <>
           <CapabilityAction action={{ capability: "ai" }} surface="control">
             {(capabilityProps) => (
-              <Button
-                onClick={onExplain}
-                size="sm"
-                variant="ghost"
+              <ExplainAction
+                menu={explainMenu}
+                onExplain={onExplain}
+                refusal={explainRefusal}
                 {...capabilityProps}
-              >
-                <SparklesIcon className="size-3.5" />
-                {t("readerAnswers.explain")}
-              </Button>
+              />
             )}
           </CapabilityAction>
-        ) : (
-          <>
-            <Button
-              disabled
-              disabledReason={explainRefusal}
-              size="sm"
-              variant="ghost"
-            >
-              <SparklesIcon className="size-3.5" />
-              {t("readerAnswers.explain")}
-            </Button>
+          {explainRefusal !== undefined && (
             <span className="text-muted-foreground px-2 text-xs">
               {explainRefusal}
             </span>
-          </>
-        ))}
+          )}
+        </>
+      )}
     </>
   );
 };

@@ -18,12 +18,19 @@ import * as v from "valibot";
 
 import { isFieldPath } from "@stll/template-conditions";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import {
+  type CustomerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+} from "@/api/lib/ai-execution/customer-completion";
 import type { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { FieldSuggestion } from "@/api/lib/docx/apply-field-suggestions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -95,7 +102,20 @@ export type SuggestedTemplateField = FieldSuggestion & {
   hint?: string | undefined;
 };
 
+/** Where field suggestions are written: the member's computer or the cloud. */
+export type TemplateFieldsCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
+/** The suggested fields, and where they were written. */
+export type TemplateFieldSuggestions = {
+  suggestions: SuggestedTemplateField[];
+  execution: AIExecutionRecord;
+};
+
 export const suggestTemplateFields = async ({
+  completion,
   documentText,
   instructions,
   orgAIConfig,
@@ -105,6 +125,7 @@ export const suggestTemplateFields = async ({
   aiAnalytics,
   generateObjectForTask,
 }: {
+  completion: ReturnType<TemplateFieldsCompletionDeps>;
   documentText: string;
   instructions?: string | undefined;
   orgAIConfig: OrgAIConfig | null;
@@ -114,38 +135,44 @@ export const suggestTemplateFields = async ({
   aiAnalytics: ReturnType<typeof createTanStackAIAnalyticsCallbacks>;
   /** External model-dispatch boundary; supplied by focused integration tests. */
   generateObjectForTask?: typeof generateTanStackObjectForTask | undefined;
-}): Promise<SuggestedTemplateField[]> => {
+}): Promise<TemplateFieldSuggestions> => {
   // No try/catch here: a call failure (BYOK misconfiguration, provider
   // outage, timeout) propagates to the caller, which decides whether to
   // surface it (suggest-fields.ts) or degrade to [] after capturing it
   // (prepare.ts) — see the module doc comment.
-  const { suggestions } = await (
-    generateObjectForTask ?? generateTanStackObjectForTask
-  )({
-    userId: admission.userId,
-    dataClass: "customer",
-    task: "short-text",
-    orgAIConfig,
-    managedAIResidency,
-    organizationId,
-    admission,
-    // No workspace id is threaded through this helper's options.
-    tenantWorkspaceIds: [],
-    analytics: aiAnalytics,
-    caching: resolveCaching({
-      promptCachingEnabled: false,
+  const cloud = generateObjectForTask ?? generateTanStackObjectForTask;
+  const answered = await generateCustomerObject(
+    {
+      userId: admission.userId,
+      dataClass: "customer",
       task: "short-text",
-      scopeKey: organizationId,
-    }),
-    system: SYSTEM_PROMPT,
-    prompt: buildPrompt(documentText, instructions),
-    outputSchema: fieldSuggestionsSchema,
-    deadlineMs: SUGGEST_TIMEOUT_MS,
-    serviceTier: "standard",
-  });
+      orgAIConfig,
+      managedAIResidency,
+      organizationId,
+      admission,
+      // No workspace id is threaded through this helper's options.
+      tenantWorkspaceIds: [],
+      analytics: aiAnalytics,
+      caching: resolveCaching({
+        promptCachingEnabled: false,
+        task: "short-text",
+        scopeKey: organizationId,
+      }),
+      system: SYSTEM_PROMPT,
+      prompt: buildPrompt(documentText, instructions),
+      outputSchema: fieldSuggestionsSchema,
+      deadlineMs: SUGGEST_TIMEOUT_MS,
+      serviceTier: "standard",
+    },
+    {
+      // The focused tests' generator stands in for the cloud.
+      generateObject: async (options) => await cloud(options),
+      ...completion,
+    },
+  );
   // The schema models "absent" as null (OpenAI strict mode); FieldSuggestion
   // uses optional members.
-  return suggestions.flatMap((s) => {
+  const suggestions = answered.object.suggestions.flatMap((s) => {
     const fieldPath = sanitizeFieldPath(s.fieldPath);
     if (fieldPath === null) {
       return [];
@@ -162,6 +189,7 @@ export const suggestTemplateFields = async ({
       },
     ];
   });
+  return { suggestions, execution: answered.execution };
 };
 
 /**
@@ -174,10 +202,10 @@ export const suggestTemplateFields = async ({
 export const suggestTemplateFieldsOrEmpty = async (
   args: Parameters<typeof suggestTemplateFields>[0],
 ): Promise<
-  { status: "ok"; suggestions: SuggestedTemplateField[] } | { status: "failed" }
+  ({ status: "ok" } & TemplateFieldSuggestions) | { status: "failed" }
 > => {
   try {
-    return { status: "ok", suggestions: await suggestTemplateFields(args) };
+    return { status: "ok", ...(await suggestTemplateFields(args)) };
   } catch (error) {
     args.aiAnalytics.captureError(error);
     return { status: "failed" };

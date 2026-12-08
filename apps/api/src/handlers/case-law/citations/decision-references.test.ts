@@ -22,22 +22,23 @@ import * as v from "valibot";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
-import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { CITATION_KINDS } from "@/api/handlers/case-law/citation-kind";
+import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   citationRowsOf,
   planDecisionCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
+import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
+import { toSafeId } from "@/api/lib/branded-types";
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   POLARITIES,
   POLARITY,
   POLARITY_CLASSIFIER_VERSION,
   POLARITY_RULE_KIND,
-} from "@/api/handlers/case-law/polarity/consts";
-import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
-import { toSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/polarity/consts";
 
 const nullableString = v.nullable(v.string());
 
@@ -109,6 +110,34 @@ const { vectors } = v.parse(
     ),
   ),
 );
+
+test("a cited US docket uses the same bare key as a decision", () => {
+  const citingDecisionId = toSafeId<"caseLawDecision">(
+    "018f408f-df16-7f10-bc11-2240f999aa77",
+  );
+  const citation =
+    vectors.flatMap(({ citations }) => citations).at(0) ??
+    panic("Missing citation shape fixture");
+  const { references } = deriveDecisionReferences({
+    citingDecisionId,
+    citingJurisdiction: "USA",
+    citations: [
+      {
+        ...citation,
+        citationText: "No. C05-8426 (CON)",
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        identifierValue: "No. C05-8426 (CON)",
+        citedCourtCountry: null,
+      },
+    ],
+    proceduralKeys: new Set(),
+    sections: [],
+  });
+  expect(references.at(0)?.citationKey?.valueOf()).toBe("c05-8426");
+  expect(references.at(0)?.identifiers).toEqual([
+    { type: "case-number", normalizedValue: "c05-8426" },
+  ]);
+});
 
 /** The rules come from each vector; nothing may reach for a database. */
 const noDatabase: ScopedDb = () =>

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Manifest and archive readers retain their accepted inputs and reject non-data responses before parsing.
 // parser-output-unchanged: Archive classification leaves the same XML entry in use for accepted documents.
 // parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -17,11 +18,17 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
-  PublisherPageError,
+  checkPublisherPageRefusalHeader,
   readPublisherBytesPage,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
-import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
+import {
+  releaseRejectedPublisherBody,
+  unreadPublisherError,
+} from "@stll/case-law-adapters/publisher-read";
+import { requireCheckedPublisherPage } from "@stll/case-law-adapters/retry";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -53,6 +60,13 @@ import type {
   SourceSurfaceDisposition,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  isHeldRefusalDueForCanary,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   listFindokDocumentFields,
@@ -60,7 +74,6 @@ import {
   parseFindokHeadnoteXml,
 } from "@stll/case-law-parsers/at-findok";
 import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
-import { classifyFailure } from "@stll/errors";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
@@ -182,6 +195,7 @@ type CrawlCursor =
   | (CrawlCursorBase & {
       expectedDigest: null;
       phase: typeof CURSOR_PHASE.COLLECT;
+      offset?: number;
     })
   | (CrawlCursorBase & {
       expectedDigest: string;
@@ -475,24 +489,54 @@ const createManifestLoader = (
       );
     }
     const response = outcome.value;
-    if (response.body === null) {
-      return await Promise.reject(
-        unreadPublisherError({
-          outcome: {
-            type: "unavailable",
-            cause: { kind: "empty-body", status: response.status },
-          },
-          adapterKey: ADAPTER_KEYS.AT_FINDOK,
-          cursor: null,
-          message: "Findok manifest request failed",
-        }),
+    const context = {
+      adapterKey: ADAPTER_KEYS.AT_FINDOK,
+      cursor: null,
+      httpStatus: response.status,
+      refusalScope: "source",
+    } as const;
+    const headerCheck = checkPublisherPageRefusalHeader({
+      ...context,
+      headers: response.headers,
+    });
+    if (headerCheck.isErr()) {
+      const refused = await settleCheckedPublisherPage(
+        headerCheck,
+        context,
+        signal,
+      );
+      if (refused.isErr()) {
+        return await Promise.reject(refused.error);
+      }
+      return panic("Findok refusal became a manifest");
+    }
+    const responseBytes =
+      response.body === null
+        ? new Uint8Array()
+        : await readStreamBounded(response.body, MAX_MANIFEST_BYTES);
+    const decoded = await Result.tryPromise({
+      try: async () => await decompressGzipIfNeeded(responseBytes),
+      catch: (cause) => cause,
+    });
+    if (decoded.isErr()) {
+      signal?.throwIfAborted();
+      const { error } = decoded;
+      const checked = readPublisherBytesPage<never>({
+        ...context,
+        headers: response.headers,
+        body: responseBytes,
+        inspect: () =>
+          Result.err({
+            type: "expected-content-missing",
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        isEmpty: () => false,
+      });
+      return requireCheckedPublisherPage(
+        await settleCheckedPublisherPage(checked, context, signal),
       );
     }
-    const responseBytes = await readStreamBounded(
-      response.body,
-      MAX_MANIFEST_BYTES,
-    );
-    const bytes = await decompressGzipIfNeeded(responseBytes);
+    const bytes = decoded.value;
     const text = new TextDecoder().decode(bytes);
     const pageHeaders = new Headers(response.headers);
     // Compression describes the transport, not the decoded page contract.
@@ -505,11 +549,10 @@ const createManifestLoader = (
     if (mime === "application/gzip" || mime === "application/x-gzip") {
       pageHeaders.delete("content-type");
     }
-    const validatedPage = validatePublisherPage({
+    const checked = validatePublisherPage({
       body: text,
       headers: pageHeaders,
-      adapterKey: ADAPTER_KEYS.AT_FINDOK,
-      cursor: null,
+      ...context,
       isEmpty: (value) =>
         isRecord(value) &&
         Array.isArray(value["data"]) &&
@@ -523,6 +566,11 @@ const createManifestLoader = (
           optionalString(value["generierungsdatum"]) !== undefined,
       },
     });
+    const validatedPage = await settleCheckedPublisherPage(
+      checked,
+      context,
+      signal,
+    );
     if (validatedPage.isErr()) {
       throw validatedPage.error;
     }
@@ -615,6 +663,9 @@ const cursorForSlice = (slice: string): CrawlCursor => ({
 
 const encodeCursor = (cursor: CrawlCursor): string => JSON.stringify(cursor);
 
+const isCursorPosition = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
 const decodeCursor = (
   value: string | null,
   now: Date,
@@ -639,37 +690,38 @@ const decodeCursor = (
   const total = parsed["total"];
   const snapshotId = parsed["snapshotId"];
   const expectedDigest = parsed["expectedDigest"];
+  const offset = parsed["offset"] === undefined ? 0 : parsed["offset"];
   if (
     slice === undefined ||
     sliceParts(slice) === undefined ||
     slice > tipSlice(now) ||
-    (phase !== CURSOR_PHASE.COLLECT && phase !== CURSOR_PHASE.VERIFY) ||
-    typeof page !== "number" ||
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
+    !isCursorPosition(page) ||
+    !isCursorPosition(offset) ||
+    offset > CRAWL_PAGE_SIZE ||
     digest === undefined ||
-    typeof collected !== "number" ||
-    !Number.isSafeInteger(collected) ||
-    collected < 0 ||
-    (total !== null &&
-      (typeof total !== "number" ||
-        !Number.isSafeInteger(total) ||
-        total < 0)) ||
-    (snapshotId !== null && typeof snapshotId !== "string") ||
-    (expectedDigest !== null && typeof expectedDigest !== "string") ||
-    (phase === CURSOR_PHASE.COLLECT && expectedDigest !== null) ||
-    (phase === CURSOR_PHASE.VERIFY && expectedDigest === null)
+    !isCursorPosition(collected) ||
+    (total !== null && !isCursorPosition(total)) ||
+    (snapshotId !== null && typeof snapshotId !== "string")
   ) {
     return undefined;
   }
   const base = { collected, digest, page, slice, snapshotId, total };
-  if (phase === CURSOR_PHASE.COLLECT) {
-    return { ...base, expectedDigest: null, phase };
+  if (phase === CURSOR_PHASE.COLLECT && expectedDigest === null) {
+    return {
+      ...base,
+      expectedDigest,
+      phase,
+      ...(offset === 0 ? {} : { offset }),
+    };
   }
-  if (typeof expectedDigest !== "string") {
-    return undefined;
+  if (
+    phase === CURSOR_PHASE.VERIFY &&
+    offset === 0 &&
+    typeof expectedDigest === "string"
+  ) {
+    return { ...base, expectedDigest, phase };
   }
-  return { ...base, expectedDigest, phase };
+  return undefined;
 };
 
 const listingDigest = (
@@ -868,70 +920,114 @@ const buildDecision = async ({
     );
   }
   const response = outcome.value;
-  if (response.body === null) {
-    return await Promise.reject(
-      unreadPublisherError({
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "empty-body", status: response.status },
-        },
-        adapterKey: ADAPTER_KEYS.AT_FINDOK,
-        cursor,
-        message: "Findok detail request failed",
-      }),
-    );
-  }
-  const compressed = await readStreamBounded(response.body, MAX_ARCHIVE_BYTES);
-  if (compressed.byteLength === 0) {
-    return await Promise.reject(
-      unreadPublisherError({
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "empty-body", status: response.status },
-        },
-        adapterKey: ADAPTER_KEYS.AT_FINDOK,
-        cursor,
-        message: "Findok detail request failed",
-      }),
-    );
-  }
-  const validatedPage = validatePublisherPage({
-    body: compressed,
+  const context = { adapterKey: ADAPTER_KEYS.AT_FINDOK, cursor };
+  const pageEvidence = {
+    ...context,
     headers: response.headers,
-    adapterKey: ADAPTER_KEYS.AT_FINDOK,
-    cursor,
-    isEmpty: () => false,
-    expectation: { kind: "zip", minBytes: 22 },
-  });
-  if (validatedPage.isErr()) {
-    throw validatedPage.error;
+    httpStatus: response.status,
+    refusalScope: "document",
+  } as const;
+  const header = checkPublisherPageRefusalHeader(pageEvidence);
+  if (header.isErr()) {
+    await releaseRejectedPublisherBody(response);
+    return requireCheckedPublisherPage(
+      await settleCheckedPublisherPage(
+        Result.err(header.error),
+        context,
+        signal,
+      ),
+    );
   }
-  const archive = await loadDocxArchive(compressed, {
-    maxEntries: 20,
-    maxEntryBytes: MAX_XML_BYTES,
-    maxTotalBytes: MAX_XML_BYTES,
+  const captured = await Result.tryPromise({
+    try: async () =>
+      response.body === null
+        ? new Uint8Array()
+        : await readStreamBounded(response.body, MAX_ARCHIVE_BYTES),
+    catch: (cause) => cause,
   });
-  const entryPath = `Gesamt/${item.stammNr}.Entscheidungstext.xml`;
-  const xml = await archive.readEntryString(entryPath);
-  if (xml === null) {
-    const invalidArchive = readPublisherBytesPage({
+  signal?.throwIfAborted();
+  if (captured.isErr()) {
+    return await Promise.reject(
+      unreadPublisherError({
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "thrown", error: captured.error },
+        },
+        ...context,
+        message: "Findok archive could not be read",
+      }),
+    );
+  }
+  const compressed = captured.value;
+  const validatedPage = await settleCheckedPublisherPage(
+    validatePublisherPage({
       body: compressed,
       headers: response.headers,
       httpStatus: response.status,
-      adapterKey: ADAPTER_KEYS.AT_FINDOK,
-      cursor,
+      ...context,
+      refusalScope: "document",
       isEmpty: () => false,
-      inspect: () => Result.err({ type: "expected-content-invalid" }),
-    });
-    if (invalidArchive.isErr()) {
-      throw invalidArchive.error;
-    }
-    return panic("Findok archive validation accepted an absent decision entry");
+      expectation: { kind: "zip", minBytes: 22 },
+    }),
+    context,
+    signal,
+  );
+  if (validatedPage.isErr()) {
+    throw validatedPage.error;
   }
+  const artifact = await Result.tryPromise({
+    try: async () => {
+      const archive = await loadDocxArchive(compressed, {
+        maxEntries: 20,
+        maxEntryBytes: MAX_XML_BYTES,
+        maxTotalBytes: MAX_XML_BYTES,
+      });
+      return {
+        xml: await archive.readEntryString(
+          `Gesamt/${item.stammNr}.Entscheidungstext.xml`,
+        ),
+        headnoteXml: await archive.readEntryString(
+          `Gesamt/${item.stammNr}.Rechtssaetze.xml`,
+        ),
+      };
+    },
+    catch: (cause) => cause,
+  });
+  signal?.throwIfAborted();
+  if (artifact.isErr() && !(artifact.error instanceof DocxArchiveError)) {
+    return await Promise.reject(
+      artifact.error instanceof Error
+        ? artifact.error
+        : new Error("Findok archive could not be opened", {
+            cause: artifact.error,
+          }),
+    );
+  }
+  if (artifact.isErr() || artifact.value.xml === null) {
+    return requireCheckedPublisherPage(
+      await settleCheckedPublisherPage(
+        readPublisherBytesPage<never>({
+          body: compressed,
+          ...pageEvidence,
+          isEmpty: () => false,
+          inspect: () =>
+            Result.err({
+              type: "expected-content-invalid",
+              cause:
+                artifact.isErr() && artifact.error instanceof Error
+                  ? artifact.error
+                  : undefined,
+            }),
+        }),
+        context,
+        signal,
+      ),
+    );
+  }
+  const { xml, headnoteXml } = artifact.value;
   const validatedXml = validatePublisherPage({
     body: xml,
-    adapterKey: ADAPTER_KEYS.AT_FINDOK,
-    cursor,
+    ...pageEvidence,
     isEmpty: () => false,
     expectation: {
       kind: "xml",
@@ -941,19 +1037,33 @@ const buildDecision = async ({
     },
   });
   if (validatedXml.isErr()) {
-    throw validatedXml.error;
+    return requireCheckedPublisherPage(
+      await settleCheckedPublisherPage(
+        Result.err(validatedXml.error),
+        context,
+        signal,
+      ),
+    );
   }
-  // The same archive carries the decision's headnotes as a second entry. It
-  // is already paid for by the request above, and its element names are not
-  // the ones the decision text uses, which is why reading it is a step of its
-  // own rather than a second call to the same parser.
-  const headnoteXml = await archive.readEntryString(
-    `Gesamt/${item.stammNr}.Rechtssaetze.xml`,
-  );
-  return assembleAtFindokDecision(payload, {
+  const decision = assembleAtFindokDecision(payload, {
     documentXml: xml,
     headnoteXml: headnoteXml ?? undefined,
   });
+  return requireCheckedPublisherPage(
+    await settleCheckedPublisherPage(
+      readPublisherTextPage({
+        body: xml,
+        ...pageEvidence,
+        isEmpty: () => false,
+        inspect: () =>
+          decision.metadata["detailStatus"] === "detail-xml-unparseable"
+            ? Result.err({ type: "expected-content-invalid" })
+            : Result.ok(decision),
+      }),
+      context,
+      signal,
+    ),
+  );
 };
 
 /** The archive entries this service serves for one decision. */
@@ -1090,14 +1200,37 @@ const listReconciliationPage = async (
       identity: { type: "document", sourceDocumentId: item.dokumentId },
       payload: {
         collection: parts.collection,
-        item,
-      } satisfies FindokListingPayload,
+        item: item.type === "document" ? item.raw : item,
+      },
     })),
     totalPages:
       items.length === 0
         ? 0
         : Math.ceil(items.length / RECONCILIATION_PAGE_SIZE),
   };
+};
+
+// The canary gets the verbatim stored manifest row, not reconciliation's
+// in-memory wrapper. Only an active record with the publisher's UUID qualifies.
+const payloadOfStoredListing = (
+  raw: unknown,
+): FindokListingPayload | undefined => {
+  const item = manifestItem(raw);
+  if (
+    item === undefined ||
+    !item.gueltig ||
+    item.sourceDocumentIdRepairAliases === undefined
+  ) {
+    return undefined;
+  }
+  switch (item.behoerde) {
+    case "BFG":
+      return { collection: "bfg", item };
+    case "UFS":
+      return { collection: "ufs", item };
+    default:
+      return undefined;
+  }
 };
 
 const parseListingPayload = (
@@ -1108,7 +1241,7 @@ const parseListingPayload = (
   }
   const collection = value["collection"];
   if (collection !== "bfg" && collection !== "ufs") {
-    return undefined;
+    return payloadOfStoredListing(value);
   }
   const candidate = value["item"];
   if (isRecord(candidate) && candidate["type"] === "quarantine") {
@@ -1137,7 +1270,15 @@ const parseListingPayload = (
       },
     };
   }
-  const item = manifestItem(candidate);
+  // Older queued listings include the normalized wrapper. Build from the
+  // publisher row inside it, just as a new listing does.
+  const raw =
+    isRecord(candidate) &&
+    candidate["type"] === "document" &&
+    isRecord(candidate["raw"])
+      ? candidate["raw"]
+      : candidate;
+  const item = manifestItem(raw);
   return item === undefined ? undefined : { collection, item };
 };
 
@@ -1475,7 +1616,14 @@ type BuildFindokPageItemsOptions = {
   cursor: string | null;
   dependencies: AtFindokDependencies;
   pageItems: readonly FindokManifestItem[];
+  prior: OrderedDocumentHoldState | undefined;
   signal?: AbortSignal | undefined;
+};
+
+type FindokDocumentWalk = {
+  decisions: IngestionResult[];
+  failed: number;
+  hold?: OrderedDocumentHold;
 };
 
 const buildFindokPageItems = async ({
@@ -1483,18 +1631,36 @@ const buildFindokPageItems = async ({
   cursor,
   dependencies,
   pageItems,
+  prior,
   signal,
-}: BuildFindokPageItemsOptions) => {
-  const decisions: IngestionResult[] = [];
-  let refused = 0;
+}: BuildFindokPageItemsOptions): Promise<FindokDocumentWalk> => {
+  const out: FindokDocumentWalk = { decisions: [], failed: 0 };
   for (const item of pageItems) {
     const payload = { collection, item };
+    const listing = () => buildListingOnly(payload, "detail-not-fetched");
+    if (prior?.documentId === item.dokumentId) {
+      const heldListing = listing();
+      if (
+        isHeldRefusalDueForCanary(
+          prior,
+          heldListing,
+          dependencies.now().getTime(),
+        )
+      ) {
+        return { ...out, hold: { listing: heldListing, state: prior } };
+      }
+    }
     const outcome = await buildPlainTextItem({
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
-
       rawListing: JSON.stringify(item.raw ?? null),
-      decisionOf: ({ decision }) => decision,
-      build: async () => {
+      decisionOf: (result) =>
+        result.isOk() ? result.value.decision : undefined,
+      build: async (): Promise<
+        Result<
+          { decision: IngestionResult; failed: boolean },
+          AdapterFetchError
+        >
+      > => {
         const attempt = await Result.tryPromise({
           try: async () =>
             await buildDecision({ cursor, dependencies, payload, signal }),
@@ -1502,62 +1668,46 @@ const buildFindokPageItems = async ({
         });
         signal?.throwIfAborted();
         if (attempt.isErr()) {
-          if (
-            !(attempt.error instanceof PublisherPageError) &&
-            !(attempt.error instanceof DocxArchiveError) &&
-            !(attempt.error instanceof FindokResponseError)
-          ) {
-            throw attempt.error;
+          const error = attempt.error;
+          if (error instanceof AdapterFetchError) {
+            return Result.err(error);
           }
-          getIngestionDiagnosticsSink().observeFailure(
-            classifyFailure(attempt.error, "upstream_unavailable"),
-            {
-              event: "case_law.ingestion.item_build_failed",
-              ctx: {
-                adapterKey: ADAPTER_KEYS.AT_FINDOK,
-                documentId: item.dokumentId,
-              },
-            },
+          return await Promise.reject(
+            error instanceof Error
+              ? error
+              : new Error("Findok decision build failed", { cause: error }),
           );
-          return {
-            decision: buildListingOnly(payload, "item_build_failed"),
-            failed: true,
-          };
         }
         const decision = attempt.value;
-        return {
+        return Result.ok({
           decision,
-          failed:
-            decision.metadata["detailStatus"] === "detail-xml-unparseable" ||
-            item.type === "quarantine",
-        };
+          failed: item.type === "quarantine",
+        });
       },
     });
-    switch (outcome.type) {
-      case "item_build_failed":
-        refused += 1;
-        decisions.push(outcome.decision);
-        break;
-      case "built":
-        if (outcome.value.failed) {
-          refused += 1;
-        }
-        decisions.push(outcome.value.decision);
-        break;
-      default:
-        outcome satisfies never;
-        panic(`Unhandled Findok item outcome: ${String(outcome)}`);
+    if (outcome.type === "item_build_failed") {
+      out.failed += 1;
+      out.decisions.push(outcome.decision);
+      continue;
+    }
+    if (outcome.value.isErr()) {
+      const error = outcome.value.error;
+      const hold = orderedDocumentFailure({ prior, listing: listing(), error });
+      if (hold === undefined) {
+        throw error;
+      }
+      return { ...out, hold };
+    }
+    const { decision, failed } = outcome.value.value;
+    out.decisions.push(decision);
+    if (failed) {
+      out.failed += 1;
     }
   }
-  const itemBuildFailures = {
-    type: "item_build_failed",
-    count: refused,
-  } as const;
-  return { decisions, itemBuildFailures };
+  return out;
 };
 
-// Manifest row content excludes snapshot generation, traversal coordinates, and repair aliases.
-const findokListingRevision = (payload: unknown) => {
+const legacyFindokListingRevision = (payload: unknown) => {
   if (!isRecord(payload) || !isRecord(payload["item"])) {
     return null;
   }
@@ -1583,12 +1733,53 @@ const findokListingRevision = (payload: unknown) => {
   };
 };
 
+// Manifest row content excludes snapshot generation, traversal coordinates, and repair aliases.
+const findokListingRevision = (payload: unknown) => {
+  const listing = parseListingPayload(payload);
+  if (listing === undefined) {
+    if (!isRecord(payload) || !isRecord(payload["item"])) {
+      return null;
+    }
+    const collection = payload["collection"];
+    const dokumentId = payload["item"]["dokumentId"];
+    return (collection === "bfg" || collection === "ufs") &&
+      typeof dokumentId === "string" &&
+      isPersistableSourceDocumentId(dokumentId)
+      ? { collection, content: { dokumentId } }
+      : null;
+  }
+  const { item } = listing;
+  if (item.type === "quarantine") {
+    return {
+      collection: listing.collection,
+      content: item.raw,
+    };
+  }
+  return {
+    collection: listing.collection,
+    content: {
+      appdat: item.appdat,
+      behoerde: item.behoerde,
+      dokumentId: item.dokumentId,
+      dokumenttyp: item.dokumenttyp,
+      gueltig: item.gueltig,
+      gueltigAb: item.gueltigAb,
+      gz: item.gz,
+      inFindokSeitDate: item.inFindokSeitDate,
+      pathPdf: item.pathPdf,
+      pathZip: item.pathZip,
+      stammNr: item.stammNr,
+      titel: item.titel,
+    },
+  };
+};
+
 const createFindokPageFetcher =
   (
     dependencies: AtFindokDependencies,
     loadManifest: ManifestLoader,
   ): SourceAdapter["fetchPage"] =>
-  async (cursor, _config, signal) => {
+  async (cursor, config, signal) => {
     let publisherRequest: SyncPage["publisherRequest"] = PUBLISHER_REQUEST.NONE;
     return (
       await Result.tryPromise({
@@ -1653,16 +1844,18 @@ const createFindokPageFetcher =
             };
           }
           const totalPages = Math.ceil(allItems.length / CRAWL_PAGE_SIZE);
-          if (state.page >= totalPages) {
-            throw findokCursorError(
-              "Findok cursor points past the manifest's last page",
-              cursor,
-            );
-          }
           const pageItems = allItems.slice(
             state.page * CRAWL_PAGE_SIZE,
             (state.page + 1) * CRAWL_PAGE_SIZE,
           );
+          const offset =
+            state.phase === CURSOR_PHASE.COLLECT ? (state.offset ?? 0) : 0;
+          if (state.page >= totalPages || offset > pageItems.length) {
+            throw findokCursorError(
+              "Findok cursor points past the manifest page",
+              cursor,
+            );
+          }
           const digest = listingDigest(state.digest, pageItems);
           if (state.phase === CURSOR_PHASE.VERIFY) {
             if (state.page + 1 < totalPages) {
@@ -1692,41 +1885,76 @@ const createFindokPageFetcher =
             };
           }
 
-          const { decisions, itemBuildFailures } = await buildFindokPageItems({
+          const { decisions, failed, hold } = await buildFindokPageItems({
             collection: parts.collection,
             cursor,
             dependencies: pageDependencies,
-            pageItems,
+            pageItems: pageItems.slice(offset),
+            prior: orderedDocumentHoldState(config),
             signal,
           });
           const collected = state.collected + decisions.length;
-          if (state.page + 1 < totalPages) {
+          const itemBuildFailures = {
+            type: "item_build_failed",
+            count: failed,
+          } as const;
+          const nextPageCursor = (stored: number) =>
+            state.page + 1 < totalPages
+              ? encodeCursor({
+                  collected: stored,
+                  digest,
+                  expectedDigest: null,
+                  page: state.page + 1,
+                  phase: CURSOR_PHASE.COLLECT,
+                  slice: state.slice,
+                  snapshotId: manifest.snapshotId,
+                  total: expectedTotal,
+                })
+              : encodeCursor({
+                  collected: stored,
+                  digest: START_DIGEST,
+                  expectedDigest: digest,
+                  page: 0,
+                  phase: CURSOR_PHASE.VERIFY,
+                  slice: state.slice,
+                  snapshotId: manifest.snapshotId,
+                  total: expectedTotal,
+                });
+          if (hold !== undefined) {
+            // Hash the whole manifest page only when it is settled. An offset
+            // preserves its committed prefix without refetching those archives.
+            const position = (row: number, stored: number) =>
+              encodeCursor({
+                slice: state.slice,
+                page: state.page,
+                digest: state.digest,
+                collected: stored,
+                expectedDigest: null,
+                phase: CURSOR_PHASE.COLLECT,
+                snapshotId: manifest.snapshotId,
+                total: expectedTotal,
+                offset: row,
+              });
+            const heldOffset = offset + decisions.length;
+            const holdCursor = position(heldOffset, collected);
             return {
               decisions,
               itemBuildFailures,
-              nextCursor: encodeCursor({
-                ...state,
-                collected,
-                digest,
-                page: state.page + 1,
-                snapshotId: manifest.snapshotId,
-                total: expectedTotal,
-              }),
+              unreadItemsHoldCursor: holdCursor,
+              orderedDocumentHold: {
+                ...hold,
+                resumeCursor:
+                  heldOffset + 1 === pageItems.length
+                    ? nextPageCursor(collected + 1)
+                    : position(heldOffset + 1, collected + 1),
+              },
+              nextCursor: holdCursor,
             };
           }
           return {
             decisions,
             itemBuildFailures,
-            nextCursor: encodeCursor({
-              collected,
-              digest: START_DIGEST,
-              expectedDigest: digest,
-              page: 0,
-              phase: CURSOR_PHASE.VERIFY,
-              slice: state.slice,
-              snapshotId: manifest.snapshotId,
-              total: expectedTotal,
-            }),
+            nextCursor: nextPageCursor(collected),
           };
         },
         catch: adapterCatch(ADAPTER_KEYS.AT_FINDOK, cursor),
@@ -1756,6 +1984,12 @@ export const createAtFindokAdapter = (
 
     reconciliation: {
       revisionOf: findokListingRevision,
+      revisionCompatibility: {
+        previousRevisionOf: legacyFindokListingRevision,
+      },
+      heldRequiresDetail: true,
+      identityOfStoredListing: (raw) =>
+        payloadOfStoredListing(raw)?.item.dokumentId,
       firstSlice: `${COLLECTIONS.ufs.firstYear}-ufs`,
       sliceOf: tipSlice,
       nextSlice: (slice) => atFindokNextSlice(slice, dependencies.now()),

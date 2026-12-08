@@ -42,6 +42,8 @@ import type {
 } from "@/api/tests/helpers/chat-approval-harness";
 import { buildEngineSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import type { ScriptedProviderTestState } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -67,6 +69,7 @@ import type { RecordedConversationSuite } from "./recorded-conversation-suites";
 
 export const registerRecordedConversationSuite = (
   suite: RecordedConversationSuite,
+  testState: ScriptedProviderTestState,
 ) => {
   const FIXTURE_DIR = path.resolve(
     import.meta.dir,
@@ -244,7 +247,7 @@ return found;`;
 return documents.map(({ id, name }) => ({ id, name }));`;
   /** Reads the document the listing showed as `ent_1`. */
   const READ_FIRST_DOCUMENT_SCRIPT = `const document = await external_read_document({ document_id: "ent_1" });
-return { id: document.entityId, name: document.name };`;
+return { id: document.documentId, name: document.name };`;
   const answers = (text: string): ScriptedTurn => ({
     type: "step",
     text,
@@ -761,7 +764,13 @@ return { id: document.entityId, name: document.name };`;
     scenario: string,
     run: (recorder: Recorder) => Promise<void>,
   ): Promise<{ failure: unknown; recording: RecordedConversation }> => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     try {
       const exchanges = harness.recordThread(threadId);

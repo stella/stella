@@ -22,12 +22,15 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  type CrawlDeferredPart,
+  type CrawlPartRetryListing,
   type IngestionResult,
-  type UnreadListedItem,
-  type UnreadOutcome,
+  type PageUnreadListedItem,
+  type SourceReconciliation,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  type CanaryPublisherPart,
   ORDERED_DOCUMENT_HOLD_KEY,
   type OrderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
@@ -36,13 +39,101 @@ import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   READ_OUTCOME_METADATA_KEY,
   type StoredReadOutcome,
   storedReadUnavailable,
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  parkReconciliationPage,
+  refreshTrackedReconciliationItems,
+} from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
+
+export const crawlPartRetryOwner = ({
+  scopedDb,
+  sourceId,
+  sourceLease,
+  revisionOf,
+  revisionCompatibility,
+}: {
+  scopedDb: IngestionScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  sourceLease: CaseLawSourceIngestionLease;
+  revisionOf: SourceReconciliation["revisionOf"];
+  revisionCompatibility: SourceReconciliation["revisionCompatibility"];
+}) => {
+  const owner = {
+    refresh: async (
+      items: readonly CrawlPartRetryListing[],
+      includeSourceHeldParts: boolean,
+    ) => {
+      await sourceLease.beforeDatabaseMark();
+      const listedAt = new Date();
+      const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
+        sourceId,
+        leaseToken: sourceLease.leaseToken,
+        revisionOf,
+        revisionCompatibility,
+        now: listedAt,
+        listingObservedAt: listedAt,
+        items,
+        onlyDeferredParts: true,
+        includeSourceHeldParts,
+      });
+      if (refreshed.outcome === "revision-conflict") {
+        return await Promise.reject(refreshed.error);
+      }
+      if (refreshed.outcome === "superseded") {
+        return await Promise.reject(
+          new ConcurrentModificationError({
+            message: "Source lease lost while refreshing deferred parts",
+          }),
+        );
+      }
+      return refreshed.trackedIdentityKeys;
+    },
+  };
+  return {
+    refresh: owner.refresh,
+    recordPage: async ({
+      parts,
+      observedAt,
+      heldIdentity,
+      isolatedPart,
+    }: {
+      parts: readonly CrawlDeferredPart[];
+      observedAt: Date;
+      heldIdentity: string | null;
+      isolatedPart: CanaryPublisherPart | undefined;
+    }) => {
+      await sourceLease.beforeDatabaseMark();
+      return await parkReconciliationPage(scopedDb, {
+        parts: parts.map(({ countsAttempt, ...part }) => {
+          const isolated =
+            part.identityKey === heldIdentity ? isolatedPart : undefined;
+          return {
+            ...part,
+            retryKind:
+              countsAttempt || isolated !== undefined
+                ? "pending-part"
+                : "unsettled-part",
+            isolatedPart: isolated,
+          };
+        }),
+        sourceId,
+        leaseToken: sourceLease.leaseToken,
+        revisionOf,
+        revisionCompatibility,
+        now: observedAt,
+      });
+    },
+  };
+};
 
 /** The `case_law_sources.config` key that holds the counts. */
 export const UNAVAILABLE_ITEMS_CONFIG_KEY = "unavailableItems";
@@ -102,14 +193,15 @@ export const loadUnavailableStreaks = ({
 
 /** The outcome as stored under `READ_OUTCOME_METADATA_KEY`. */
 const storedOutcome = (
-  outcome: UnreadOutcome,
+  outcome: PageUnreadListedItem["outcome"],
   consecutiveCycles: number,
 ): StoredReadOutcome => {
   switch (outcome.type) {
     case "unavailable":
+    case "deferred-part":
       return storedReadUnavailable({
         cause: outcome.cause,
-        scope: "document",
+        scope: outcome.type === "deferred-part" ? "part" : "document",
         consecutiveCycles,
       });
     case "refused":
@@ -126,12 +218,12 @@ const storedOutcome = (
 };
 
 const terminalListing = (
-  { listing, outcome }: UnreadListedItem,
+  { listing, outcome }: PageUnreadListedItem,
   consecutiveCycles: number,
 ): IngestionResult =>
   withStoredReadOutcome(listing, storedOutcome(outcome, consecutiveCycles));
 
-const EMPTY_UNREAD_ITEMS: readonly UnreadListedItem[] = [];
+const EMPTY_UNREAD_ITEMS: readonly PageUnreadListedItem[] = [];
 
 export type UnreadPagePlan = {
   /** Rows to store now: refusals, and items whose unavailability is spent. */
@@ -150,7 +242,7 @@ export type UnreadPagePlan = {
  * counting it from zero again would let two items take turns holding it.
  */
 export const planUnreadItems = (
-  items: readonly UnreadListedItem[] | undefined,
+  items: readonly PageUnreadListedItem[] | undefined,
   prior: UnavailableStreaks,
 ): UnreadPagePlan => {
   const terminal: IngestionResult[] = [];
@@ -159,6 +251,7 @@ export const planUnreadItems = (
   for (const item of items ?? EMPTY_UNREAD_ITEMS) {
     switch (item.outcome.type) {
       case "refused":
+      case "deferred-part":
         terminal.push(terminalListing(item, 1));
         break;
       case "unavailable": {
@@ -208,22 +301,29 @@ const writeSourceReadState = async ({
     value === null
       ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${key}::text`
       : sql`jsonb_set(coalesce(${caseLawSources.config}, '{}'::jsonb), ${`{${key}}`}::text[], ${JSON.stringify(value)}::text::jsonb)`;
-  const written = await scopedDb(
-    async (tx) =>
-      // audit: skip — public case-law corpus bookkeeping, no workspace data
-      await tx
-        .update(caseLawSources)
-        .set({ config })
-        .where(
-          and(
-            eq(caseLawSources.id, sourceId),
-            eq(caseLawSources.ingestionLeaseToken, leaseToken),
-            sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
-          ),
-        )
-        .returning({ id: caseLawSources.id }),
+  const lease = and(
+    eq(caseLawSources.id, sourceId),
+    eq(caseLawSources.ingestionLeaseToken, leaseToken),
+    sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
   );
-  return written.length > 0;
+  const write = replayWrite(caseLawSources, { config });
+  return await scopedDb(async (tx) => {
+    // audit: skip — public case-law corpus bookkeeping, no workspace data
+    const written = await tx
+      .update(caseLawSources)
+      .set(write.set)
+      .where(and(write.setWhere, lease))
+      .returning({ id: caseLawSources.id });
+    if (written.length > 0) {
+      return true;
+    }
+    const owned = await tx
+      .select({ id: caseLawSources.id })
+      .from(caseLawSources)
+      .where(lease)
+      .limit(1);
+    return owned.length > 0;
+  });
 };
 
 export const writeUnavailableStreaks = async ({

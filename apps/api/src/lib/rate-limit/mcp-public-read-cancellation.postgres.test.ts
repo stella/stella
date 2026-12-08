@@ -3,6 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import type { ValkeySendCall } from "@stll/redis-config/commands";
 
 import { rootDb } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -31,8 +32,8 @@ describe.skipIf(!enabled)(
       const redis = createRedisClient({ storeClass: "cache" });
       await redis.connect();
       const admissionRedis = {
-        send: async (command: string, args: string[]): Promise<unknown> =>
-          await redis.send(command, args),
+        send: async (...call: ValkeySendCall): Promise<unknown> =>
+          await redis.send(...call),
       };
       try {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -56,7 +57,8 @@ describe.skipIf(!enabled)(
             caller,
             limit: 1,
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0) === RENEW_SCRIPT) {
                   // A refused renewal aborts work while its current lease still owns the slot.
                   return 0;
@@ -66,7 +68,7 @@ describe.skipIf(!enabled)(
                   releaseStarted = true;
                   await finishRelease.promise;
                 }
-                return await redis.send(command, args);
+                return await redis.send(...call);
               },
             },
             timing: {
@@ -221,12 +223,13 @@ describe.skipIf(!enabled)(
             caller,
             limit: 1,
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0) === RENEW_SCRIPT) {
                   renewalFailed.resolve(undefined);
                   throw new Error("renewal transport unavailable");
                 }
-                return await redis.send(command, args);
+                return await redis.send(...call);
               },
             },
             timing: {

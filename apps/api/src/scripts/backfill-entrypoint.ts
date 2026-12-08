@@ -2,7 +2,6 @@ import { panic } from "better-result";
 
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 
-import type { CitationKeyScope } from "./backfill-citation-keys-plan";
 import { readRepairArguments } from "./repair-flags";
 
 type ParserOptions = {
@@ -80,18 +79,13 @@ export const backfillEntrypoints = {
   },
   "citation-keys": (options: ParserOptions) => {
     const { args } = readArguments(options);
-    const unsupported = args.filter((arg) => arg !== "--recanonicalize");
-    if (unsupported.length > 0) {
-      panic(`Unsupported argument: ${unsupported.join(" ")}`);
+    if (args.length > 0) {
+      panic(`Unsupported argument: ${args.join(" ")}`);
     }
-    const scope: CitationKeyScope = args.includes("--recanonicalize")
-      ? "stale"
-      : "missing";
     return withRuntime({
-      name: `citation-keys:${scope}`,
+      name: "citation-keys:missing",
       tableName: "case_law_decisions",
       initialSize: 5000,
-      scope,
     });
   },
   "source-document-ids": (options: ParserOptions) => {

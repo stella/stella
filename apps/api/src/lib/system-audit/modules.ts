@@ -34,6 +34,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-population-seed",
   "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts":
     "system:case-law-source-redistribution-mirror",
+  "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-declarations.ts":
+    "system:case-law-source-redistribution-mirror",
   "apps/api/src/lib/scheduler/tasks/case-law-calendar-seed.ts":
     "system:case-law-calendar-seed",
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts":
@@ -42,6 +44,12 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-source-arrivals-refresh",
   "apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts":
     "system:case-law-raw-storage",
+  "apps/api/src/lib/legal-search/cz-isir-attachment-raw-store.ts":
+    "system:case-law-isir-attachment-raw",
+  "apps/api/src/lib/legal-search/cz-isir-attachment-raw-sweep.ts":
+    "system:case-law-isir-attachment-raw",
+  "apps/api/src/handlers/case-law/ingestion/cz-isir-attachment-raw-scan.ts":
+    "system:case-law-isir-attachment-raw",
   "apps/api/src/lib/scheduler/tasks/registration-retention.ts":
     "system:registration-retention",
   "apps/api/src/lib/hosted-usage-provider/webhook-retention.ts":
@@ -60,6 +68,14 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:legislation-expression-id-backfill",
   "apps/api/src/db/search-history-country-repair.ts":
     "system:search-history-country-repair",
+  "apps/api/src/lib/case-law/citation-resolution-transitions.ts":
+    "system:case-law-citation-reopen",
+  "apps/api/src/lib/scheduler/tasks/case-law-citation-host-reopen-drain.ts":
+    "system:case-law-citation-host-reopen-drain",
+  "apps/api/src/lib/case-law/citation-host-reopen-drain.ts":
+    "system:case-law-citation-host-reopen-drain",
+  "apps/api/src/db/citation-rule-state-repair.ts":
+    "system:case-law-citation-rule-clear",
   "apps/api/src/lib/scheduler/tasks/system-audit-retention.ts":
     "system:audit-retention",
   "apps/api/src/handlers/case-law/polarity/form-repair.ts":

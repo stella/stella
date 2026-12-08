@@ -1,6 +1,12 @@
 import { Result } from "better-result";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  decodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  type SourceRawPartPresence,
+  sourceRawPartPresence,
+} from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -90,11 +96,30 @@ export const recordAbandonedRawWrite = async ({
   }
 };
 
+const storedArtifactPartPresence = (
+  result: Pick<IngestionResult, "sourceRaw" | "sourceRawBytes">,
+  contentType: string,
+): SourceRawPartPresence | null => {
+  if (contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE) {
+    return null;
+  }
+  const { sourceRaw, sourceRawBytes } = result;
+  const raw =
+    sourceRawBytes === undefined
+      ? sourceRaw
+      : Result.try(() =>
+          new TextDecoder("utf-8", { fatal: true }).decode(sourceRawBytes),
+        ).unwrapOr(undefined);
+  const parts = raw === undefined ? null : decodeSourceRawEnvelope(raw);
+  return parts === null ? null : sourceRawPartPresence(parts);
+};
+
 /** The raw-source pointer the row write records. */
 export type SourceRawArtifact = {
   s3UploadFailed: boolean;
   sourceRawContentType: string | null;
   sourceRawS3Key: string | null;
+  partPresence?: SourceRawPartPresence | null;
 };
 
 type AcquireSourceRawArtifactOptions = {
@@ -232,11 +257,13 @@ export const acquireSourceRawArtifact = async ({
           s3UploadFailed: false,
           sourceRawS3Key: null,
           sourceRawContentType: null,
+          partPresence: null,
         })
       : acquired({
           s3UploadFailed: false,
           sourceRawS3Key: written.value,
           sourceRawContentType: rawContentType,
+          partPresence: storedArtifactPartPresence(result, rawContentType),
         });
   } catch (error) {
     signal?.throwIfAborted();

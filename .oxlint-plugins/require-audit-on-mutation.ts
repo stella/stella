@@ -122,6 +122,10 @@ const AUDITED_HELPERS = [
     names: new Set(["recordWebhookAuditEvent"]),
   },
   {
+    module: "apps/api/src/lib/legal-search/case-law-replay-audit",
+    names: new Set(["recordReplayMaintenanceAuditEvent"]),
+  },
+  {
     module: "apps/api/src/lib/legal-search/corpus-index-job-audit",
     names: new Set(["recordCorpusWithdrawalAuditEvent"]),
   },

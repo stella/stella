@@ -14,10 +14,11 @@ import {
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
   DECISION_IDENTIFIER_MAX_LENGTH,
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
+  decisionIdentifierOmissionCountsSchema,
 } from "@stll/legal-ast/decision-identifier";
 import { DECISION_SECTION_TYPES } from "@stll/legal-ast/document-types";
 
@@ -208,7 +209,14 @@ export const readDecisionSuccessResponseSchema = v.object({
       }),
     ),
     v.minLength(1),
-    v.maxLength(DECISION_IDENTIFIER_MAX_COUNT),
+    v.maxLength(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
+  ),
+  /** Identifiers the decision stores beyond those listed. */
+  identifiersOmitted: v.exactOptional(
+    v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ),
+  identifiersOmittedByType: v.exactOptional(
+    decisionIdentifierOmissionCountsSchema,
   ),
   court: boundedString(DECISION_READER_TEXT_BYTES.court),
   courtId: nullableBoundedString(DECISION_READER_TEXT_BYTES.courtId),
@@ -399,9 +407,11 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
   return Object.fromEntries(entries);
 };
 
-export const projectDecisionReader = (decision: ReadableDecision) => {
+export const projectDecisionReader = ({
+  identifiersOmitted = 0,
+  ...decision
+}: ReadableDecision) => {
   const text = DECISION_READER_TEXT_BYTES;
-  const [primaryIdentifier, ...otherIdentifiers] = decision.identifiers;
   const identifier = (value: (typeof decision.identifiers)[number]) => ({
     ...value,
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
@@ -428,12 +438,8 @@ export const projectDecisionReader = (decision: ReadableDecision) => {
     caseNumber: truncateTextBytes(decision.caseNumber, text.caseNumber),
     slug: nullableText(decision.slug, text.slug),
     ecli: nullableText(decision.ecli, text.ecli),
-    identifiers: [
-      identifier(primaryIdentifier),
-      ...otherIdentifiers
-        .slice(0, DECISION_IDENTIFIER_MAX_COUNT - 1)
-        .map(identifier),
-    ],
+    identifiers: decision.identifiers.map(identifier),
+    ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
     court: truncateTextBytes(decision.court, text.court),
     courtId: nullableText(decision.courtId, text.courtId),
     courtAbbreviation: nullableText(

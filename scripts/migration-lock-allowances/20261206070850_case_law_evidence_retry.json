@@ -1,0 +1,7 @@
+{
+  "add-column": "Nullable columns and constant defaults update the evidence table catalog without rewriting stored rows. The migration has a one-second lock timeout and five-second statement timeout.",
+  "add-constraint": "The NOT VALID check constrains new writes without scanning existing evidence. The migration has a one-second lock timeout and five-second statement timeout.",
+  "create-table-references": "The foreign key is installed on a new empty charge table, so it only takes a short metadata lock on the source table. It references the source so evidence erasure cannot refund a charge.",
+  "row-level-security": "Enable and force RLS on the new charge table before any transaction can write rows or read its receipts.",
+  "create-policy": "The new empty charge table uses the owner-only policy of the existing replay allowance table."
+}

@@ -90,10 +90,25 @@ const propertyIds = (file: string, source: string): Set<string> => {
         }
         ids.add(id);
       }
+      // `test.each(table)(title, callback)`: the title is the table's, with
+      // its placeholders, and every case shares the property's one id.
+      let eachTable: Node | undefined =
+        callee.type === "CallExpression" &&
+        callee.callee.type === "MemberExpression" &&
+        !callee.callee.computed &&
+        callee.callee.property.type === "Identifier" &&
+        callee.callee.property.name === "each"
+          ? callee.callee.object
+          : undefined;
+      // `test.skip.each`, `test.only.each`: the modifiers sit between.
+      while (eachTable?.type === "MemberExpression" && !eachTable.computed) {
+        eachTable = eachTable.object;
+      }
       const testCallee =
-        callee.type === "MemberExpression" && !callee.computed
+        eachTable ??
+        (callee.type === "MemberExpression" && !callee.computed
           ? callee.object
-          : callee;
+          : callee);
       if (testCallee.type === "Identifier" && tests.has(testCallee.name)) {
         const callback = node.arguments.at(1);
         if (

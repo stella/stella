@@ -119,7 +119,7 @@ const wrapperFor =
   ({ children }: PropsWithChildren) => (
     <StrictMode>
       <QueryClientProvider client={client}>
-        <AnalyticsProvider value={{ analytics, client: null }}>
+        <AnalyticsProvider value={{ analytics }}>
           {authenticated ? (
             <AuthenticatedUserProvider user={user}>
               {children}

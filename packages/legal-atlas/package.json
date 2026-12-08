@@ -75,6 +75,10 @@
       "types": "./src/runners/registry.ts",
       "import": "./src/runners/registry.ts"
     },
+    "./subject-titles": {
+      "types": "./src/subject-titles.ts",
+      "import": "./src/subject-titles.ts"
+    },
     "./provision-path-schema": {
       "types": "./src/provision-path-schema.ts",
       "import": "./src/provision-path-schema.ts"
@@ -110,6 +114,10 @@
     "./unusable-answer": {
       "types": "./src/unusable-answer.ts",
       "import": "./src/unusable-answer.ts"
+    },
+    "./failure-backoff": {
+      "types": "./src/failure-backoff.ts",
+      "import": "./src/failure-backoff.ts"
     },
     "./provision-version-grammar": {
       "types": "./src/provision-version-grammar.ts",

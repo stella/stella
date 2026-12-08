@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import { organizationFileObjects } from "@/api/db/schema";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
@@ -18,19 +20,21 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+const workerState = createTestState({
+  file: import.meta.path,
+  config: envDocumentProcessingWorker,
+});
 let testDb: TestDatabase;
 let ids: TestIds;
-const priorFlag = envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
 
-beforeAll(async () => {
+workerState.beforeAll(async () => {
   testDb = await getTestDb();
   ids = createTestIds();
   await setupRlsTestData(testDb, ids);
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = true;
+  workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
 });
 
 afterAll(async () => {
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorFlag;
   await releaseTestDb();
 });
 

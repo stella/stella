@@ -25,12 +25,13 @@ import type { SourceTotalOrigin } from "@/api/db/schema";
 import { markRlsDatabase } from "@/api/db/scoped";
 import type { TransactionOf } from "@/api/db/scoped";
 import { createSourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
+import { SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS } from "@/api/handlers/case-law/ingestion/source-total-hold";
 import {
   countSourceOnDedicatedConnection,
   countSourceThroughIngestionRole,
   invalidateSourceStoredTotalTx,
   readSourceReportedTotals,
-  recordSourceStoredTotalWithoutBudget,
+  recordSourceReportedTotalUnreadable,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
   setSourceReportedTotal,
@@ -160,6 +161,166 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
+  test("an unreadable total keeps since when, and the next read clears it", async () => {
+    const adapterKey = await seedSource();
+    const readOutcome = async () =>
+      (
+        await db
+          .select({
+            readAt: caseLawSources.reportedTotalReadAt,
+            unreadableSince: caseLawSources.reportedTotalUnreadableSince,
+            errorTag: caseLawSources.reportedTotalErrorTag,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1)
+      ).at(0);
+    const first = new Date("2026-08-01T00:00:00.000Z");
+    const later = new Date("2026-08-02T00:00:00.000Z");
+
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: first,
+      errorTag: "http-status",
+    });
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: later,
+      errorTag: "x".repeat(100),
+    });
+    // The run started at the first failure; the latest attempt and its tag,
+    // bounded to the column, are what changed.
+    expect(await readOutcome()).toEqual({
+      readAt: later,
+      unreadableSince: first,
+      errorTag: "x".repeat(64),
+    });
+
+    // A figure recorded by hand is no read of the publisher: the run of
+    // failed reads stands beside it.
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 11,
+      asOf: new Date("2026-08-02T12:00:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.OPERATOR,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: later,
+      unreadableSince: first,
+      errorTag: "x".repeat(64),
+    });
+
+    const read = new Date("2026-08-03T00:00:00.000Z");
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 12,
+      asOf: read,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: read,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: read,
+      unreadableSince: null,
+      errorTag: null,
+    });
+  });
+
+  test("a read that commits after a newer one leaves the newer outcome standing", async () => {
+    const adapterKey = await seedSource();
+    const readOutcome = async () =>
+      (
+        await db
+          .select({
+            readAt: caseLawSources.reportedTotalReadAt,
+            unreadableSince: caseLawSources.reportedTotalUnreadableSince,
+            errorTag: caseLawSources.reportedTotalErrorTag,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1)
+      ).at(0);
+    const older = new Date("2026-08-01T10:00:00.000Z");
+    const newer = new Date("2026-08-01T10:01:00.000Z");
+
+    // The newer good read commits first; the older failure arrives late.
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 12,
+      asOf: newer,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: newer,
+    });
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: older,
+      errorTag: "http-status",
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: newer,
+      unreadableSince: null,
+      errorTag: null,
+    });
+
+    // The newer failure commits first; the older good read arrives late.
+    const latest = new Date("2026-08-01T10:03:00.000Z");
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: latest,
+      errorTag: "timeout",
+    });
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 13,
+      asOf: new Date("2026-08-01T10:02:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-01T10:02:00.000Z"),
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: latest,
+      unreadableSince: latest,
+      errorTag: "timeout",
+    });
+  });
+
+  test("a read that commits after a newer read keeps the newer figure", async () => {
+    const adapterKey = await seedSource();
+    const newer = new Date("2026-08-01T10:01:00.000Z");
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 120,
+      asOf: newer,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: newer,
+    });
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 100,
+      asOf: new Date("2026-08-01T10:00:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+      readAt: new Date("2026-08-01T10:00:00.000Z"),
+    });
+    expect(await readTrio(adapterKey)).toEqual({
+      reportedTotal: 120,
+      reportedTotalAsOf: newer,
+      reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    });
+    const [read] = await db
+      .select({ readAt: caseLawSources.reportedTotalReadAt })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.adapterKey, adapterKey));
+    expect(read?.readAt).toEqual(newer);
+  });
+
   test("a later set replaces every member, origin included", async () => {
     const adapterKey = await seedSource();
     await setSourceReportedTotal({
@@ -177,6 +338,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 11,
       asOf,
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: asOf,
     });
 
     expect(await readTrio(adapterKey)).toEqual({
@@ -206,6 +368,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total,
       asOf: new Date("2026-08-11T09:00:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-11T09:00:00.000Z"),
     }).catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(SourceReportedTotalError);
@@ -228,6 +391,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 2_147_483_647,
       asOf: new Date("2026-08-11T09:00:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-11T09:00:00.000Z"),
     });
 
     expect(applied).toBe(true);
@@ -262,13 +426,13 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     async (origin) => {
       const adapterKey = await seedSource();
 
-      const applied = await setSourceReportedTotal({
-        scopedDb,
-        adapterKey,
-        total: 3,
-        asOf: new Date("2026-08-11T09:00:00.000Z"),
-        origin,
-      });
+      const asOf = new Date("2026-08-11T09:00:00.000Z");
+      // A figure recorded by hand is no read, so it carries no read time.
+      const applied = await setSourceReportedTotal(
+        origin === SOURCE_TOTAL_ORIGIN.OPERATOR
+          ? { scopedDb, adapterKey, total: 3, asOf, origin }
+          : { scopedDb, adapterKey, total: 3, asOf, origin, readAt: asOf },
+      );
 
       expect(applied).toBe(true);
       expect((await readTrio(adapterKey))?.reportedTotalOrigin).toBe(origin);
@@ -659,6 +823,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         total: 42,
         asOf,
         origin: "adapter-poll",
+        readAt: asOf,
       }),
     ).toBe(true);
     expect(await readTrio(adapterKey)).toEqual({
@@ -1118,11 +1283,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(await readScheduledDue(recent)).toEqual(
       sourceStoredTotalNextRefreshAt(recent, new Date(NOW.getTime() + 1)),
     );
+    // Its first slot fell due at once, so it was the source held, which moved
+    // it back by the hold backoff.
     expect(await readScheduledDue(unmeasured)).toEqual(
-      sourceStoredTotalNextRefreshAt(
-        unmeasured,
-        new Date(NOW.getTime() - SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS + 1),
-      ),
+      new Date(NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS),
     );
     expect(await readScheduledDue(scheduled)).toEqual(future);
   });
@@ -1521,7 +1685,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     );
   });
 
-  test("held admission preserves the original attempt and due slot for immediate retry", async () => {
+  test("held admission keeps the original attempt and moves the slot back by the hold backoff", async () => {
     const sourceId = await seedCountedSource(0);
     const previous = new Date(
       NOW.getTime() - SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS * 2,
@@ -1551,7 +1715,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       storedTotal: 3,
       storedTotalAsOf: previous,
     });
-    expect(await readScheduledDue(sourceId)).toEqual(NOW);
+    const backoff = new Date(
+      NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect(await readScheduledDue(sourceId)).toEqual(backoff);
     expect(
       (
         await db
@@ -1562,7 +1729,21 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       ).at(0)?.at,
     ).toEqual(previous);
     expect(counts).toBe(0);
-    const reopened = new Date(NOW.getTime() + 1);
+    // Not due again before the backoff ends.
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: new Date(backoff.getTime() - 1),
+        acquireAdmission: async () => "granted",
+        countSource: async () => {
+          counts += 1;
+          return 9;
+        },
+      }),
+    ).toBe("fresh");
+    expect(counts).toBe(0);
+    const reopened = backoff;
     expect(
       await refreshForTest({
         scopedDb,
@@ -1613,7 +1794,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     );
   });
 
-  test("most-overdue source phases drain one per cycle in order across hold and restart", async () => {
+  test("most-overdue source phases drain one per cycle in order, a held one behind the rest, across restart", async () => {
     // This schema belongs to this suite; remove earlier fixtures from this queue.
     await db
       .update(caseLawSources)
@@ -1692,7 +1873,11 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       }),
     ).toBe("held");
     expect(counted).toEqual([]);
-    expect(await readScheduledDue(oldest.id)).toEqual(oldest.due);
+    // The hold moves the oldest behind every source still due.
+    expect(await readScheduledDue(oldest.id)).toEqual(
+      new Date(NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS),
+    );
+    const drainOrder = [...entries.slice(1), oldest];
     expect(
       (
         await db
@@ -1718,7 +1903,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         admissions += 1;
         return "granted" as const;
       };
-      for (const [index, expected] of entries.entries()) {
+      for (const [index, expected] of drainOrder.entries()) {
         const cycleNow = new Date(
           NOW.getTime() + index * SOURCE_STORED_TOTAL_GLOBAL_SPACING,
         );
@@ -1757,7 +1942,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         }),
       ).toBe("fresh");
     });
-    expect(counted).toEqual(entries.map(({ id }) => id));
+    expect(counted).toEqual(drainOrder.map(({ id }) => id));
     expect(admissions).toBe(entries.length + 1);
   });
   test("concurrent independent workers share one durable global slot across overdue sources and restart", async () => {
@@ -1914,7 +2099,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("a failed count consumes global spacing while a held admission leaves it immediately available", async () => {
+  test("a failed count consumes global spacing while a held admission leaves it open", async () => {
     const first = await seedCountedSource(0);
     const second = await seedCountedSource(0);
     let calls = 0;
@@ -1935,11 +2120,15 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
           .where(eq(caseLawSources.id, first))
       ).at(0)?.attempted,
     ).toBeNull();
+    // The held source is due again once its hold backoff ends.
+    const retried = new Date(
+      NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
     expect(
       await refreshForTest({
         scopedDb,
         sourceId: first,
-        now: NOW,
+        now: retried,
         countSource: async () => {
           calls += 1;
           throw Object.assign(new Error("count timed out"), {
@@ -1952,7 +2141,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(failedDue).toEqual(
       sourceStoredTotalNextRefreshAt(
         first,
-        new Date(NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
+        new Date(retried.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
       ),
     );
     const countSource = async () => {
@@ -1963,13 +2152,15 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       await refreshForTest({
         scopedDb,
         sourceId: second,
-        now: new Date(NOW.getTime() + SOURCE_STORED_TOTAL_GLOBAL_SPACING - 1),
+        now: new Date(
+          retried.getTime() + SOURCE_STORED_TOTAL_GLOBAL_SPACING - 1,
+        ),
         countSource,
       }),
     ).toBe("fresh");
     expect(calls).toBe(1);
     const boundary = new Date(
-      NOW.getTime() + SOURCE_STORED_TOTAL_GLOBAL_SPACING,
+      retried.getTime() + SOURCE_STORED_TOTAL_GLOBAL_SPACING,
     );
     expect(
       await refreshForTest({
@@ -1986,7 +2177,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("an admission exception preserves the due pair and attempt because no count started", async () => {
+  test("an admission exception preserves the pair and attempt, and moves the slot back, because no count started", async () => {
     const sourceId = await seedCountedSource(0);
     const previous = new Date(
       NOW.getTime() - SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
@@ -2027,7 +2218,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       storedTotal: 3,
       storedTotalAsOf: previous,
     });
-    expect(await readScheduledDue(sourceId)).toEqual(NOW);
+    const retried = new Date(
+      NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect(await readScheduledDue(sourceId)).toEqual(retried);
     expect(
       (
         await db
@@ -2041,7 +2235,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       await refreshForTest({
         scopedDb,
         sourceId,
-        now: new Date(NOW.getTime() + 1),
+        now: retried,
         acquireAdmission,
         countSource,
       }),
@@ -2329,7 +2523,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("an outcome older than the recorded one is dropped on the same slot", async () => {
+  test("an outcome older than the recorded one is dropped", async () => {
     const sourceId = await seedCountedSource(2);
     const later = new Date(NOW.getTime() + 1000);
     expect(
@@ -2355,11 +2549,8 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("a late outcome that lands over a repeated one gives way to the next refresh that ends otherwise", async () => {
+  test("a late outcome a repeated hold overtook gives way to the slot it moved, and the next refresh records its own", async () => {
     const sourceId = await seedCountedSource(2);
-    const stalled = new Date(NOW.getTime() + 1000);
-    const repeated = new Date(NOW.getTime() + 2000);
-    const next = new Date(NOW.getTime() + 3000);
     const heldAt = async (now: Date) =>
       await refreshForTest({
         scopedDb,
@@ -2369,6 +2560,12 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         acquireAdmission: async () => "held",
       });
     expect(await heldAt(NOW)).toBe("held");
+    const firstBackoff = new Date(
+      NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect(await readScheduledDue(sourceId)).toEqual(firstBackoff);
+    const stalled = new Date(firstBackoff.getTime() + 1000);
+    const repeated = new Date(firstBackoff.getTime() + 2000);
     expect(
       await refreshForTest({
         scopedDb,
@@ -2376,27 +2573,38 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         now: stalled,
         deadline: roomyDeadline(),
         acquireAdmission: async () => {
-          // A repeated outcome keeps the time it began: the row says NOW.
+          // A repeated outcome keeps the time it began, and moves the slot.
           expect(await heldAt(repeated)).toBe("held");
           return "out_of_time";
         },
       }),
     ).toBe("held");
-    // The stalled refresh read the source after that outcome began, on the
-    // same slot, so its outcome lands; the count and the slot are untouched.
+    // The stalled refresh read the slot the repeated hold moved on, so its
+    // outcome is dropped; the count stays untouched.
     expect(await readOutcome(sourceId)).toEqual({
-      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
-      since: stalled,
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
+      since: NOW,
     });
-    expect(await readScheduledDue(sourceId)).toEqual(NOW);
+    const secondBackoff = new Date(
+      repeated.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect(await readScheduledDue(sourceId)).toEqual(secondBackoff);
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: null,
       storedTotalAsOf: null,
     });
-    expect(await heldAt(next)).toBe("held");
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: secondBackoff,
+        deadline: roomyDeadline(),
+        acquireAdmission: async () => "out_of_time",
+      }),
+    ).toBe("held");
     expect(await readOutcome(sourceId)).toEqual({
-      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
-      since: next,
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+      since: secondBackoff,
     });
   });
 
@@ -2580,263 +2788,6 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("a run without a cycle budget holds its own due source once, never a more overdue one", async () => {
-    const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 2000));
-    const alsoDue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
-    const notDue = await seedCountedSource(1, new Date(NOW.getTime() + 60_000));
-    let transactions = 0;
-    const counted: ScopedDb = async (callback) => {
-      transactions += 1;
-      return await scopedDb(callback);
-    };
-    const rowVersion = async () =>
-      (
-        await db.execute(
-          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${alsoDue}`,
-          "objects",
-        )
-      ).at(0)?.["version"];
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await recordSourceStoredTotalWithoutBudget({
-        scopedDb: counted,
-        sourceId: alsoDue,
-        readDatabaseNow: async () => NOW,
-      });
-      // One short transaction for a first slot, one for the hold.
-      expect(transactions).toBe(2);
-      expect(await readOutcome(alsoDue)).toEqual({
-        outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-        since: NOW,
-      });
-      expect(await readOutcome(overdue)).toEqual({
-        outcome: null,
-        since: null,
-      });
-      // Already held for want of a budget: the row is not written again.
-      const version = await rowVersion();
-      await recordSourceStoredTotalWithoutBudget({
-        scopedDb: counted,
-        sourceId: alsoDue,
-        readDatabaseNow: async () => new Date(NOW.getTime() + 1),
-      });
-      expect(transactions).toBe(4);
-      expect(await rowVersion()).toBe(version);
-      expect(await readOutcome(alsoDue)).toEqual({
-        outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-        since: NOW,
-      });
-      // A run whose own source is not due holds nothing.
-      await recordSourceStoredTotalWithoutBudget({
-        scopedDb: counted,
-        sourceId: notDue,
-        readDatabaseNow: async () => NOW,
-      });
-      expect(await readOutcome(notDue)).toEqual({
-        outcome: null,
-        since: null,
-      });
-      expect(await readOutcome(overdue)).toEqual({
-        outcome: null,
-        since: null,
-      });
-      expect(
-        warn.mock.calls.filter(
-          ([event]) => event === "case_law.source_stored_total.no_cycle_budget",
-        ),
-      ).toHaveLength(3);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("a run without a cycle budget schedules a source with no slot and holds it when due", async () => {
-    const sourceId = createSafeId<"caseLawSource">();
-    await db.insert(caseLawSources).values({
-      id: sourceId,
-      adapterKey: `stored-total-${sourceId}`,
-      name: "unscheduled stored total fixture",
-    });
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await recordSourceStoredTotalWithoutBudget({
-        scopedDb,
-        sourceId,
-        readDatabaseNow: async () => NOW,
-      });
-    } finally {
-      warn.mockRestore();
-    }
-    const slot = (
-      await db
-        .select({ next: caseLawSources.storedTotalNextRefreshAt })
-        .from(caseLawSources)
-        .where(eq(caseLawSources.id, sourceId))
-        .limit(1)
-    ).at(0)?.next;
-    // A first slot falls within one interval up to now, so it is due.
-    expect(slot).toBeInstanceOf(Date);
-    expect(slot?.getTime()).toBeLessThanOrEqual(NOW.getTime());
-    expect(await readOutcome(sourceId)).toEqual({
-      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-      since: NOW,
-    });
-  });
-
-  test("a run without a cycle budget dates its hold after a claim under way, and holds no claimed source", async () => {
-    const sourceId = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
-    const claimedAt = new Date(NOW.getTime() - 500);
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await withGatedTestClients(url, async ({ openClient }) => {
-        const locker = await openClient().sql.reserve();
-        let clockReads = 0;
-        let pending: Promise<void> | undefined;
-        await locker.unsafe("BEGIN");
-        try {
-          // A refresh claims the source under the claim lock, as the claim
-          // does: dated before the hold would be, with the slot moved on.
-          await locker.unsafe(
-            "SELECT pg_advisory_xact_lock(hashtextextended('case-law-source-stored-total', 0))",
-          );
-          await locker.unsafe(
-            `UPDATE ${schema}.case_law_sources SET stored_total_attempted_at = $2::timestamptz, stored_total_next_refresh_at = $3::timestamptz WHERE id = $1`,
-            [
-              sourceId,
-              claimedAt.toISOString(),
-              new Date(
-                NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
-              ).toISOString(),
-            ],
-          );
-          pending = recordSourceStoredTotalWithoutBudget({
-            scopedDb,
-            sourceId,
-            readDatabaseNow: async () => {
-              clockReads += 1;
-              return NOW;
-            },
-          });
-          await waitForExternalState({
-            description: "the hold waits on the claim lock",
-            timeoutMs: 3000,
-            read: async () =>
-              (
-                await locker.unsafe<{ waiting: boolean }[]>(
-                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
-                )
-              ).at(0)?.waiting === true,
-          });
-          // Only the first-slot transaction has read the clock.
-          expect(clockReads).toBe(1);
-        } finally {
-          await locker.unsafe("COMMIT");
-          await locker.release();
-        }
-        await pending;
-        expect(clockReads).toBe(2);
-      });
-      // The claimed source is no longer due, so its claim's own outcome
-      // is not fenced out by a later hold.
-      expect(await readOutcome(sourceId)).toEqual({
-        outcome: null,
-        since: null,
-      });
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("a run without a cycle budget stops waiting on a stalled claim and holds nothing", async () => {
-    const sourceId = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await withGatedTestClients(url, async ({ openClient }) => {
-        const locker = await openClient().sql.reserve();
-        let clockReads = 0;
-        await locker.unsafe("BEGIN");
-        try {
-          await locker.unsafe(
-            "SELECT pg_advisory_xact_lock(hashtextextended('case-law-source-stored-total', 0))",
-          );
-          // Settles while the claim still holds its lock.
-          await recordSourceStoredTotalWithoutBudget({
-            scopedDb,
-            sourceId,
-            readDatabaseNow: async () => {
-              clockReads += 1;
-              return NOW;
-            },
-          });
-          // The hold never read the clock: only the first-slot transaction did.
-          expect(clockReads).toBe(1);
-        } finally {
-          await locker.unsafe("ROLLBACK");
-          await locker.release();
-        }
-      });
-      expect(await readOutcome(sourceId)).toEqual({
-        outcome: null,
-        since: null,
-      });
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("a run without a cycle budget never holds the claim lock while it waits on a row", async () => {
-    const sourceId = createSafeId<"caseLawSource">();
-    await db.insert(caseLawSources).values({
-      id: sourceId,
-      adapterKey: `stored-total-${sourceId}`,
-      name: "row-locked unscheduled stored total fixture",
-    });
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await withGatedTestClients(url, async ({ openClient }) => {
-        const rowHolder = await openClient().sql.reserve();
-        const prober = await openClient().sql.reserve();
-        let pending: Promise<void> | undefined;
-        await rowHolder.unsafe("BEGIN");
-        try {
-          await rowHolder.unsafe(
-            `SELECT id FROM ${schema}.case_law_sources WHERE id = $1 FOR UPDATE`,
-            [sourceId],
-          );
-          pending = recordSourceStoredTotalWithoutBudget({
-            scopedDb,
-            sourceId,
-            readDatabaseNow: async () => NOW,
-          });
-          await waitForExternalState({
-            description: "the first slot waits on the held row",
-            timeoutMs: 3000,
-            read: async () =>
-              (
-                await rowHolder.unsafe<{ waiting: boolean }[]>(
-                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype IN ('transactionid', 'tuple') AND NOT granted",
-                )
-              ).at(0)?.waiting === true,
-          });
-          // A real claim takes its lock at once meanwhile.
-          await prober.unsafe("BEGIN");
-          const claimable = await prober.unsafe<{ locked: boolean }[]>(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended('case-law-source-stored-total', 0)) AS locked",
-          );
-          await prober.unsafe("ROLLBACK");
-          expect(claimable.at(0)?.locked).toBe(true);
-        } finally {
-          await rowHolder.unsafe("ROLLBACK");
-          await rowHolder.release();
-          await prober.release();
-        }
-        await pending;
-      });
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
   test("a source removed during its count keeps no outcome, and its next refresh records its own", async () => {
     const sourceId = await seedCountedSource(2);
     expect(await refreshForTest({ scopedDb, sourceId, now: NOW })).toBe(
@@ -2887,12 +2838,16 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
       since: next,
     });
-    expect(await refreshForTest({ scopedDb, sourceId, now: next })).toBe(
+    // Its own refresh follows once the hold backoff ends.
+    const retried = new Date(
+      next.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect(await refreshForTest({ scopedDb, sourceId, now: retried })).toBe(
       "refreshed",
     );
     expect(await readOutcome(sourceId)).toEqual({
       outcome: STORED_TOTAL_REFRESH_OUTCOME.REFRESHED,
-      since: next,
+      since: retried,
     });
   });
 
@@ -2935,9 +2890,9 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect((await readStoredPair(sourceId))?.storedTotal).toBeNull();
   });
 
-  test("a claimed count's failure is recorded after an outcome since its due read", async () => {
+  test("a refresh whose source another one held meanwhile finds it moved back and claims nothing", async () => {
     const sourceId = await seedCountedSource(1);
-    const tailAt = new Date(NOW.getTime() + 1000);
+    const heldAt = new Date(NOW.getTime() + 1000);
     const claimAt = new Date(NOW.getTime() + 2000);
     let reads = 0;
     expect(
@@ -2952,35 +2907,30 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         },
         acquireAdmission: async (phase) => {
           if (phase === undefined) {
-            // While this refresh waits on its admission, a cycle's tail reads
-            // the source as due and runs out of time.
+            // While this refresh waits on its admission, another reads the
+            // source as due and runs out of time.
             expect(
               await refreshForTest({
                 scopedDb,
                 sourceId,
-                now: tailAt,
+                now: heldAt,
                 acquireAdmission: async () => "out_of_time",
               }),
             ).toBe("held");
-            expect(await readOutcome(sourceId)).toEqual({
-              outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
-              since: tailAt,
-            });
           }
           return "granted";
         },
-        countSource: async () => {
-          throw Object.assign(
-            new Error("canceling statement due to statement timeout"),
-            { code: "57014" },
-          );
-        },
+        countSource: async () =>
+          panic("A source moved back by a hold must not be counted"),
       }),
-    ).toBe("unavailable");
+    ).toBe("fresh");
     expect(await readOutcome(sourceId)).toEqual({
-      outcome: STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED,
-      since: claimAt,
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+      since: heldAt,
     });
+    expect(await readScheduledDue(sourceId)).toEqual(
+      new Date(heldAt.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS),
+    );
   });
 
   test("a failure before the claim records unavailable", async () => {
@@ -3011,24 +2961,18 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       deadline: roomyDeadline(),
       acquireAdmission: async () => "held" as const,
     };
-    await refreshForTest({ ...held, now: NOW });
-    const rowVersion = async () =>
-      (
-        await db.execute(
-          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${sourceId}`,
-          "objects",
-        )
-      ).at(0)?.["version"];
-    const firstVersion = await rowVersion();
-    const later = new Date(NOW.getTime() + 60_000);
-    await refreshForTest({ ...held, now: later });
-    // The same outcome again costs no row write.
-    expect(await rowVersion()).toBe(firstVersion);
+    expect(await refreshForTest({ ...held, now: NOW })).toBe("held");
+    const later = new Date(NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS);
+    expect(await refreshForTest({ ...held, now: later })).toBe("held");
+    // The same outcome keeps the time it began; only the slot moves on.
     expect(await readOutcome(sourceId)).toEqual({
       outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
       since: NOW,
     });
-    const latest = new Date(NOW.getTime() + 120_000);
+    const latest = new Date(
+      later.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect(await readScheduledDue(sourceId)).toEqual(latest);
     expect(await refreshForTest({ scopedDb, sourceId, now: latest })).toBe(
       "refreshed",
     );

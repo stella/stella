@@ -20,11 +20,12 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatch/audit-logs.list";
-import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
+import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -219,7 +220,10 @@ describe("audit details follow feature enrolment", () => {
         resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
         enrolled,
       });
-      const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
+      const result = await mcpToolHandler(
+        RESEARCH_ADMIN_TOOL_SET,
+        "list_audit_log",
+      )({
         args: {},
         context: asTestRaw<AuthorizedMcpRequestContext>({
           ...PRINCIPAL,

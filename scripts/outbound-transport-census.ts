@@ -644,10 +644,10 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:WebSocket", "global:fetch"],
   },
   {
-    path: "apps/web/src/boot-prefetch.ts",
+    path: "apps/web/src/boot/session-read-init.js",
     class: "operator-configured-infrastructure",
     reason:
-      "Prefetches authentication state from the configured API with the boot cancellation policy.",
+      "Sends the session read from an inline document script to the configured API, bounded by the auth request budget.",
     transports: ["global:fetch"],
   },
   {
@@ -824,6 +824,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/lib/knowledge/queries.ts",
     class: "operator-configured-infrastructure",
     reason: "Reads knowledge documents from API-issued storage URLs.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
+    path: "apps/web/src/lib/organization/seller-profiles.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Uploads issuer logos to API-issued storage URLs.",
     transports: ["module:@stll/fetch"],
   },
   {
@@ -1325,6 +1331,11 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/templates/lookups/preview.ts",
     reason: "Direct route boundary for template lookup previews.",
+  },
+  {
+    path: "apps/api/src/lib/scheduler/tasks/reference-rates-refresh.ts",
+    reason:
+      "Issues request authority for the scheduled official reference-rate refresh.",
   },
   {
     path: "apps/api/src/lib/scheduler/tasks/sanctions-refresh.ts",

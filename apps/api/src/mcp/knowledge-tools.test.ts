@@ -11,6 +11,10 @@ import type { MaterializePlaybookRunResult } from "@/api/lib/workflow/materializ
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolName,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -23,7 +27,7 @@ const loadLatestApprovedVersionMock = mock();
 const createPlaybookTableRunsMock = mock();
 
 const { handleMcpToolCall, listMcpTools } = await import("@/api/mcp/tools");
-const { KNOWLEDGE_TOOL_HANDLERS } = await import("@/api/mcp/knowledge-tools");
+const { KNOWLEDGE_TOOL_SET } = await import("@/api/mcp/knowledge-tools");
 
 const parseToolPayload = (
   result: Awaited<ReturnType<typeof handleMcpToolCall>>,
@@ -54,6 +58,8 @@ const createClauseScopedDb = (rows: unknown[]) =>
       const builder = {
         select: () => builder,
         from: () => builder,
+        // The list joins each clause's last editor.
+        leftJoin: () => builder,
         where: () => builder,
         orderBy: () => builder,
         limit: async () => rows,
@@ -207,8 +213,10 @@ const createPlaybookWriteScopedDb = ({
             },
           },
         },
-        select: () => ({
-          from: () => ({
+        select: () => {
+          const source = {
+            // The listing joins each playbook's last editor.
+            leftJoin: () => source,
             where: () => ({
               for: async () => {
                 lockedReadCompleted = true;
@@ -231,8 +239,9 @@ const createPlaybookWriteScopedDb = ({
             innerJoin: () => ({
               where: () => ({ limit: async () => readableSources }),
             }),
-          }),
-        }),
+          };
+          return { from: () => source };
+        },
         insert: () => ({
           values: (row: Record<string, unknown>) => {
             writes.push(row);
@@ -351,7 +360,10 @@ describe("MCP knowledge tools", () => {
       },
     ];
 
-    const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const response = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: {},
       context: createContext({ scopedDb: createClauseScopedDb(rows) }),
     });
@@ -400,7 +412,10 @@ describe("MCP knowledge tools", () => {
       versions: [],
     };
 
-    const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const response = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: { ids: [CLAUSE_ID], detail: "full" },
       context: createContext({
         scopedDb: createClauseDetailScopedDb(clause),
@@ -433,7 +448,10 @@ describe("MCP knowledge tools", () => {
         body: [{ text: "The Supplier shall indemnify.", listKind: "bullet" }],
       },
       context: createContext(),
-      toolName: "save_clause",
+      toolName: uncheckedMcpToolName(
+        "save_clause",
+        "sends a camelCase key the schema refuses",
+      ),
     });
 
     expect(result.isError).toBe(true);
@@ -453,7 +471,10 @@ describe("MCP knowledge tools", () => {
       const result = await handleMcpToolCall({
         args: { title: "Terms", body: [{ text: "Item", [field]: 1 }] },
         context: createContext(),
-        toolName: "save_clause",
+        toolName: uncheckedMcpToolName(
+          "save_clause",
+          "sends a body paragraph the removed listLevel or list_level depth key",
+        ),
       });
       expect(result.isError).toBe(true);
       expect(parseToolPayload(result)).toMatchObject({
@@ -619,15 +640,18 @@ describe("MCP knowledge tools", () => {
         await run({
           $count: async () => stored.variants.length,
           query: { clauses: { findFirst: async () => stored } },
-          select: () => ({
-            from: () => ({
+          select: () => {
+            const source = {
+              // The listing joins each clause's last editor.
+              leftJoin: () => source,
               where: () => ({
                 for: async () => [stored],
                 // The listing a full read's one record comes from.
                 orderBy: () => ({ limit: async () => [stored] }),
               }),
-            }),
-          }),
+            };
+            return { from: () => source };
+          },
           update: () => ({
             set: () => ({
               where: () => ({
@@ -641,7 +665,10 @@ describe("MCP knowledge tools", () => {
         }),
     );
     const context = createContext({ scopedDb });
-    const read = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const read = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: { ids: [CLAUSE_ID], detail: "full" },
       context,
     });
@@ -745,7 +772,10 @@ describe("MCP knowledge tools", () => {
         ],
       },
       context: createPlaybookWriteContext(scopedDb),
-      toolName: "save_playbook",
+      toolName: uncheckedMcpToolName(
+        "save_playbook",
+        "sends a null and an unnormalized answer type the tool tolerates",
+      ),
     });
 
     expect(result.isError).toBeFalsy();
@@ -851,7 +881,7 @@ describe("MCP knowledge tools", () => {
       ],
     });
     const resend = {
-      mode: "extract",
+      mode: "extract" as const,
       source_id: STORED_EXTRACT_POSITION.sourceId,
       issue: STORED_EXTRACT_POSITION.issue,
       ask: { question: STORED_EXTRACT_POSITION.ask.question },
@@ -896,7 +926,7 @@ describe("MCP knowledge tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { playbook_id: PLAYBOOK_ID },
+      args: { ids: [PLAYBOOK_ID], detail: "full" },
       context: createPlaybookWriteContext(scopedDb),
       toolName: "list_playbooks",
     });
@@ -904,20 +934,24 @@ describe("MCP knowledge tools", () => {
     expect(result.isError).toBeFalsy();
     const payload = parseToolPayload(result);
     expect(payload).toMatchObject({
-      playbook: {
-        positions: {
-          items: [
-            {
-              sources: [
+      items: [
+        {
+          detail: {
+            positions: {
+              items: [
                 {
-                  workspaceId: READABLE_SOURCE_ROW.workspaceId,
-                  entityId: READABLE_SOURCE_ROW.entityId,
+                  sources: [
+                    {
+                      workspaceId: READABLE_SOURCE_ROW.workspaceId,
+                      entityId: READABLE_SOURCE_ROW.entityId,
+                    },
+                  ],
                 },
               ],
             },
-          ],
+          },
         },
-      },
+      ],
     });
     expect(JSON.stringify(payload)).not.toContain(
       "00000000-0000-4000-8000-0000000000e2",
@@ -1010,7 +1044,7 @@ describe("MCP knowledge tools", () => {
       {
         positions: [
           {
-            mode: "extract",
+            mode: "extract" as const,
             source_id: STORED_EXTRACT_POSITION.sourceId,
             issue: STORED_EXTRACT_POSITION.issue,
             ask: { question: STORED_EXTRACT_POSITION.ask.question },

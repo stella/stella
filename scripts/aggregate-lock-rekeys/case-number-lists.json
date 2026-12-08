@@ -1,0 +1,44 @@
+[
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "from": "29a9f972af8e230d7302a1202ad1470d274565c75710558630915983890995ed",
+    "to": "847ce741a58b3de5b1ec27c5b15a987a8251fb86148c9381318efd0dc9b4222b",
+    "reason": "The existing checkpoint reads now pass the selected backfill version, retaining the same transaction boundary and lock mode."
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "from": "62f97d522581bb424148b274cf5a2e528a0e61b3d35dfd570e2f31700b3edcc7",
+    "to": "b2d1293fb8256591f5a7d7d96a737b01dd20f732e780c52688c92ce6aae95c94",
+    "reason": "The existing verification transaction reads a source-scoped decision page for the US version, retaining its original transaction boundary and read-only lock mode."
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "from": "e8375d15241c6b4c861f6576c2301a8178b0c7429ed4f3fa66a159d2e06112d5",
+    "to": "7f025dd0ef0883e6cfa006b7289fff9525693c983757de60c281d51e8ed9f8d4",
+    "reason": "The existing restart transaction passes its checkpoint version to the row lock and reset, preserving acquisition order."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "b924e87fe6905459305c9094d680008f46d1631564c38d0e511352c19c262d8e",
+    "to": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
+    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "481a28265925f09abab434e08f025ca514464412db224685a0adc44dc44b49ca",
+    "to": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
+    "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
+    "from": "bfd2a0c0b04f98deff8ecb1f83f25e21706d045b283cfdd3facfe03a8601d967",
+    "to": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
+    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one."
+  },
+  {
+    "file": "apps/api/src/scripts/backfill-citation-keys.ts",
+    "from": "f60d34cadf241689187c23d1ebf6d827627487da041239c252cf07b6a8b5cc7f",
+    "to": "2b498614ddb6db248e9149edd3d750ac485e4956e44b8c277f1fbf5298e497f3",
+    "reason": "The existing decision refill retains its transaction and row lock. Its query now names the decision table and missing keys directly."
+  }
+]

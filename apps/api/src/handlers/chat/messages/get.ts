@@ -6,6 +6,7 @@ import { revisionParams } from "@/api/handlers/chat/messages/revisions/accept";
 import { normalizeRevisionContent } from "@/api/handlers/chat/messages/revisions/normalize-revision-content";
 import { readEditableMessageOnTx } from "@/api/handlers/chat/messages/revisions/read-message";
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
+import { chatAnswerEditRefusal } from "@/api/handlers/chat/thread-shares/actor";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
@@ -32,7 +33,7 @@ export default createSafeRootHandler(
     user,
     session,
   }) {
-    const message = yield* Result.await(
+    const read = yield* Result.await(
       safeDb(async (tx) => {
         const loaded = await readEditableMessageOnTx({
           admitted: "active-or-archived",
@@ -43,8 +44,8 @@ export default createSafeRootHandler(
           userId: user.id,
           organizationId: session.activeOrganizationId,
         });
-        if (!loaded) {
-          return null;
+        if (loaded.type !== "editable") {
+          return loaded;
         }
         const { projection, subjectByThread } = await readChatCopyProjection({
           tx,
@@ -68,18 +69,29 @@ export default createSafeRootHandler(
           return panic("Current chat message projection lost its source row");
         }
         return {
-          ...projected,
-          content: serializeRevisionSnapshot(
-            normalizeRevisionContent(masked.content).content,
-          ),
-        };
+          type: "editable",
+          message: {
+            ...projected,
+            content: serializeRevisionSnapshot(
+              normalizeRevisionContent(masked.content).content,
+            ),
+          },
+        } as const;
       }),
     );
-    if (!message) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Chat message not found" }),
-      );
+    switch (read.type) {
+      case "editable":
+        return Result.ok(read.message);
+      case "not-found":
+        return Result.err(
+          new HandlerError({ status: 404, message: "Chat message not found" }),
+        );
+      case "view-only":
+      case "not-turn-sender":
+        return Result.err(chatAnswerEditRefusal(read.type));
+      default:
+        read satisfies never;
+        return panic("Unhandled chat answer read");
     }
-    return Result.ok(message);
   },
 );

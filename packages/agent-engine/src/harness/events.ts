@@ -16,6 +16,7 @@ import {
   type DESKTOP_RUNNER_APPROVAL_KINDS,
   type DESKTOP_RUNNER_RUN_OUTCOMES,
   type DesktopRunnerInputEvent,
+  type DesktopRunnerSessionLossReason,
   harnessBoundarySchema,
 } from "@stll/api-contract/desktop-runner";
 
@@ -64,6 +65,15 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
 };
 
 /**
+ * Why a native session cannot be resumed, as its harness said while its
+ * process ran or as it exited: the runner protocol's reasons, which the
+ * API keeps with the run so the chat's next turn starts fresh and says why.
+ * `session_not_saved`: the harness could not save the session's latest
+ * turns, so resuming it would lose them.
+ */
+export type HarnessSessionLoss = DesktopRunnerSessionLossReason;
+
+/**
  * How the turn's conversation context was established. `resume_unavailable`
  * is the visible fallback: the requested native session could not be resumed,
  * so the turn started a new session from the portable transcript instead.
@@ -75,9 +85,24 @@ export type HarnessContinuation =
   | { type: "forked" }
   | {
       type: "resume_unavailable";
-      reason: "session_not_found" | "resume_rejected";
+      reason: "session_not_found" | "resume_rejected" | HarnessSessionLoss;
       message: string;
     };
+
+/** What a turn says when the session it was to continue was lost. */
+const LOST_SESSION_MESSAGES = {
+  session_not_saved:
+    "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.",
+} as const satisfies Record<HarnessSessionLoss, string>;
+
+/** What a turn reports when the session it was to continue was lost. */
+export const lostSessionContinuation = (
+  reason: HarnessSessionLoss,
+): HarnessContinuation => ({
+  type: "resume_unavailable",
+  reason,
+  message: LOST_SESSION_MESSAGES[reason],
+});
 
 /**
  * Whether the session a turn runs in already holds the chat's earlier turns,
@@ -240,7 +265,7 @@ export type HarnessFailure =
   | { type: "protocol_violation"; message: string }
   /**
    * The run's approval mode needs the harness's OS sandbox and the sandbox
-   * could not start; the run never runs without it.
+   * could not start or is not in effect; the run never runs without it.
    */
   | { type: "sandbox_unavailable"; message: string }
   /**
@@ -255,7 +280,13 @@ export type HarnessFailure =
   | { type: "request_unanswered"; message: string }
   /** The harness could not reach stella's MCP server, so it has none of
    *  stella's tools; the turn does not run without them. */
-  | { type: "tools_unavailable"; message: string };
+  | { type: "tools_unavailable"; message: string }
+  /**
+   * The harness's automatic approval could not check some of the turn's
+   * actions, so they did not run: not judged unsafe, only unchecked. The
+   * member runs them at a level that asks about them.
+   */
+  | { type: "actions_unchecked"; message: string };
 
 /**
  * What the harness says about its turn that is neither output nor a failure:
@@ -266,16 +297,22 @@ export type HarnessFailure =
  * - `retrying`: a model request failed and the harness retries it on its
  *   own; the attempt and its bound where the harness counts them.
  * - `config_warning`: the harness warned about its own configuration.
+ * - `agent_notice`: the agent the harness runs reported a problem of its
+ *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
  *   be started, so the agent works without it.
+ * - `sign_in_ending`: the harness's sign-in ends soon, at some instant from
+ *   `from` to `until` (ISO 8601); the member signs in again before then.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
   | { kind: "config_warning" }
+  | { kind: "agent_notice" }
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
-    };
+    }
+  | { kind: "sign_in_ending"; from: string; until: string };
 
 export type HarnessEvent =
   | {
@@ -354,4 +391,5 @@ export const HARNESS_FAILURE_OUTCOME = {
   retry_stalled: "failed",
   request_unanswered: "failed",
   tools_unavailable: "failed",
+  actions_unchecked: "failed",
 } as const satisfies Record<HarnessFailure["type"], DesktopRunnerRunOutcome>;

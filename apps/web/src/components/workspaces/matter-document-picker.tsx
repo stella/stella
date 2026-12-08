@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -20,6 +20,8 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -53,6 +55,7 @@ export const MatterDocumentPicker = ({
 }: MatterDocumentPickerProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const [initialPickedEntityIds] = useState(() => [...pickedEntityIds]);
   const filesQuery = useQuery(workspaceFilesOptions(workspaceId));
   const filesView = queryView(filesQuery);
@@ -100,7 +103,8 @@ export const MatterDocumentPicker = ({
     );
   }
 
-  const documents = filterVisibleDocuments(files, search);
+  const query = toSearchQuery(search);
+  const documents = filterVisibleDocuments(files, query);
   const toggle = (entityId: string) => {
     if (pickedEntityIds.includes(entityId)) {
       onChange(pickedEntityIds.filter((id) => id !== entityId));
@@ -120,6 +124,7 @@ export const MatterDocumentPicker = ({
         {heading}
       </span>
       <SearchField
+        ref={searchFieldRef}
         aria-label={t("common.search")}
         placeholder={t("common.search")}
         clearLabel={t("common.cancel")}
@@ -151,9 +156,16 @@ export const MatterDocumentPicker = ({
               );
             })}
             {documents.length === 0 && (
-              <p className="text-muted-foreground text-sm">
-                {t("common.noResults")}
-              </p>
+              <CollectionEmpty
+                filters={null}
+                layout="inline"
+                noRecords={t("workspaces.noDocxOrPdfFiles")}
+                search={{
+                  query,
+                  onClear: () => setSearch(""),
+                  field: searchFieldRef,
+                }}
+              />
             )}
           </div>
         </ScrollArea>
@@ -210,6 +222,8 @@ const SingleDocumentPicker = ({
           id={id}
           placeholder={t("common.search")}
           showClear={selected !== null}
+          triggerLabel={t("common.showOptions")}
+          clearLabel={t("common.clearSelection")}
         />
         <ComboboxPopup>
           <ComboboxList>

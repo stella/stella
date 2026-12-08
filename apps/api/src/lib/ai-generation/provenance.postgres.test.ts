@@ -43,6 +43,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   testModelAdmission,
   testOrganizationStateDb,
@@ -526,6 +527,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
         indexThread: async () => {
           indexed++;
         },
+        completionDeps: cloudOnlyCompletionDeps,
         generateTextForTask: async ({ prompt }) => {
           dispatched++;
           expect(prompt).toContain(decisionId);

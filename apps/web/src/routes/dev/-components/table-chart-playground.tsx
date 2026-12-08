@@ -20,6 +20,15 @@ const fixture = {
     sort: "none",
     title: "Hours billed",
   },
+  // Two of the plan's three steps on the member's computer.
+  ranOn: {
+    target: "mixed",
+    places: [
+      { target: "desktop", harness: "claude-code" },
+      { target: "cloud" },
+    ],
+    calls: { desktop: 2, cloud: 1 },
+  },
 } satisfies TableChartResponse;
 const requestPlan = async () => await Promise.resolve(fixture);
 const components = {

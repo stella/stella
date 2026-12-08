@@ -78,8 +78,16 @@ const stressResponse = (
       return true;
     case "null":
       return null;
-    case "array":
-      return [stressResponse(schema["items"], text, choice + 1)];
+    case "array": {
+      // A tuple's positions, then one element of its rest.
+      const items = schema["items"];
+      return Array.isArray(items)
+        ? [
+            ...items.map((item) => stressResponse(item, text, choice + 1)),
+            stressResponse(schema["additionalItems"], text, choice + 1),
+          ]
+        : [stressResponse(items, text, choice + 1)];
+    }
     case "object": {
       const properties = schema["properties"];
       if (!isRecord(properties)) {

@@ -76,9 +76,9 @@ import type { SearchResult } from "@/api/lib/search/types";
 import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
-import { LEGISLATION_TOOL_HANDLERS } from "@/api/mcp/legislation-tools";
+import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
-import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
+import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
@@ -88,6 +88,7 @@ import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
+import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
@@ -98,7 +99,7 @@ import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
-import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import { toSafeDbMock, withSavepoints } from "@/api/tests/scoped-db-mock";
 
 import type { RegistryReadToolName } from "./ref-field-map";
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
@@ -268,8 +269,11 @@ const ANNOTATION_BLOCKS = [
 );
 
 const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
+  // Each request transaction is a real one's double, savepoints included.
+  const transaction =
+    typeof tx === "object" && tx !== null ? withSavepoints(tx) : tx;
   const scopedDb = asTestRaw<ScopedDb>(
-    async (run: (transaction: unknown) => unknown) => await run(tx),
+    async (run: (transaction: unknown) => unknown) => await run(transaction),
   );
   return authorizedMcpContextForTest(
     buildMcpContextFromChat({
@@ -638,28 +642,33 @@ const storedDecisionFixture = () =>
     updatedAt: new Date("2020-05-01T00:00:00.000Z"),
   }) satisfies Awaited<ReturnType<typeof readGatedDecisionWithDocument>>;
 
+/** Issued once: a delivery link names a grant the store holds. */
+const OVERSIZED_OWNED_DELIVERY_URL = (
+  await describeFileDelivery({
+    fileName: "agreement.docx",
+    contentType: DOCX_MIME_TYPE,
+    sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+    sha256: "a".repeat(64),
+    downloadUrl: "https://objects.example.test/agreement",
+    expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
+    owner: {
+      organizationId: ORGANIZATION_ID,
+      userId: toSafeId<"user">("user_1"),
+      source: {
+        type: "temporary",
+        uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
+      },
+    },
+  })
+).unwrap().downloadUrl;
+
 const CONTRACT_CORPUS = {
   read_file_delivery_text: [
     {
       mode: "oversized owned delivery",
       buildArgs: () => ({
         text_cursor: 0,
-        download_url: describeFileDelivery({
-          fileName: "agreement.docx",
-          contentType: DOCX_MIME_TYPE,
-          sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
-          sha256: "a".repeat(64),
-          downloadUrl: "https://objects.example.test/agreement",
-          expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
-          owner: {
-            organizationId: ORGANIZATION_ID,
-            userId: toSafeId<"user">("user_1"),
-            source: {
-              type: "temporary",
-              uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
-            },
-          },
-        }).downloadUrl,
+        download_url: OVERSIZED_OWNED_DELIVERY_URL,
       }),
       expectRefPaths: [],
       expectPayloadContains: ['"status":"too_large"'],
@@ -682,10 +691,8 @@ const CONTRACT_CORPUS = {
             }),
           },
         },
-        // The download records the template's use.
-        update: () => ({
-          set: () => ({ where: async () => await Promise.resolve() }),
-        }),
+        // The download records the template's use in one statement.
+        execute: async () => await Promise.resolve([]),
       }),
       testDependencies: {
         reformatIntoTemplateDownload: {
@@ -895,7 +902,7 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [
         "matters[].id",
         "matters[].detail.contacts[].contactId",
-        "matters[].detail.overview.recentEntities[].entityId",
+        "matters[].detail.overview.recentEntities[].documentId",
       ],
     },
   ],
@@ -952,7 +959,7 @@ const CONTRACT_CORPUS = {
           totalCount: 1,
         } satisfies SearchResult);
       },
-      expectRefPaths: ["hits[].workspaceId", "hits[].entityId"],
+      expectRefPaths: ["hits[].matterId", "hits[].documentId"],
     },
   ],
   read_content_across_matters: [
@@ -1048,7 +1055,7 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["workspaceId", "entityId"],
+      expectRefPaths: ["matterId", "documentId"],
       // Reached only by really decrypting the fixture envelope above.
       expectPayloadContains: [EXTRACTED_TEXT],
     },
@@ -1102,7 +1109,7 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["workspaceId", "entityId", "attachments[].entityId"],
+      expectRefPaths: ["matterId", "documentId", "attachments[].documentId"],
       expectPayloadContains: [DATA_BOX_TEXT],
     },
   ],
@@ -1261,7 +1268,7 @@ const CONTRACT_CORPUS = {
           ],
         ]),
       }),
-      expectRefPaths: ["entityId", "fields[].propertyId"],
+      expectRefPaths: ["documentId", "fields[].propertyId"],
     },
     {
       mode: "specific version",
@@ -2034,6 +2041,7 @@ const CONTRACT_CORPUS = {
               decisionType: "judgment",
               decisionTypeKind: "judgment",
               ecli: "ECLI:CZ:NS:2020:22.CDO.1000.2020.1",
+              identifiersOmitted: 0,
               identifiers: [
                 {
                   type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -2119,6 +2127,7 @@ const CONTRACT_CORPUS = {
               decisionType: "judgment",
               decisionTypeKind: "judgment",
               ecli: "ECLI:CZ:NS:2020:22.CDO.1000.2020.1",
+              identifiersOmitted: 0,
               identifiers: [
                 {
                   type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -2382,6 +2391,10 @@ const CONTRACT_CORPUS = {
   ).map(([mode, response]) => ({
     mode,
     buildArgs: () => ({ country: "CZE", identifier: "22 Cdo 1000/2020" }),
+    // The reading order reads the organization's practice jurisdictions.
+    tx: () => ({
+      query: { organizationSettings: { findFirst: async () => undefined } },
+    }),
     setup: () => {
       resolveDecisionMock.mockResolvedValue(response);
     },
@@ -2957,8 +2970,16 @@ describe("registry projection contract", () => {
         const args = call.buildArgs(refRegistry);
         const handler =
           toolName === "search_case_law"
-            ? STELLA_TOOL_HANDLERS.search_case_law
-            : LEGISLATION_TOOL_HANDLERS.search_legislation;
+            ? uncheckedMcpToolHandler(
+                STELLA_TOOL_SET,
+                "search_case_law",
+                "sends the contract corpus fixture's buildArgs output, which is Record<string, unknown> because one corpus serves every read tool",
+              )
+            : uncheckedMcpToolHandler(
+                LEGISLATION_TOOL_SET,
+                "search_legislation",
+                "sends the contract corpus fixture's buildArgs output, which is Record<string, unknown> because one corpus serves every read tool",
+              );
         // The advertised registry hides disabled tools. Exercise the handler's
         // shared output projection directly to reach its deployment fallback.
         const response = await handler({

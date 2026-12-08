@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { caseLawDecisionSupplements } from "@/api/db/schema";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -216,7 +216,7 @@ export const processSupplement = async (
     nextObservationOrder,
     reparseStoredRaw,
     readStoredRaw,
-    corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+    corpus = caseLawCorpusDependencies(),
     polarityRules,
     absorb = absorbStandaloneSupplementRow,
   }: ProcessSupplementOptions,
@@ -224,7 +224,8 @@ export const processSupplement = async (
     scopedDb,
   ),
 ): Promise<Result<ProcessSupplementResult, unknown>> => {
-  const { metadataUrlSchema } = await resolveSourceContract(sourceId);
+  const { metadataUrlSchema, languageIdentity } =
+    await resolveSourceContract(sourceId);
   const { sourceDocumentId } = supplement.document;
   const expectedRole = DECISION_SUPPLEMENT_DOCUMENT_ROLE[supplement.kind];
   if (
@@ -240,7 +241,7 @@ export const processSupplement = async (
     return sanitized;
   }
   const document = sanitized.value;
-  assertDocketKeyedSupplementAllowed(document.country);
+  assertDocketKeyedSupplementAllowed(languageIdentity);
   const key: SupplementTargetKey = {
     sourceId,
     court: document.court,

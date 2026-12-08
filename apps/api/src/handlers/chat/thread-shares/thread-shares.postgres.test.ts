@@ -18,6 +18,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import {
   auditLogs,
   chatMessageRevisions,
+  chatMessageRewrites,
   chatMessages,
   chatMessageSearchDocuments,
   chatQueuedMessages,
@@ -33,7 +34,10 @@ import {
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { createForkThread } from "@/api/handlers/chat/fork/create";
+import getChatMessage from "@/api/handlers/chat/messages/get";
 import getMessages from "@/api/handlers/chat/messages/list";
+import revertMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
+import getMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
 import pauseChatQueue from "@/api/handlers/chat/queue/pause";
@@ -46,6 +50,7 @@ import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
 import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
 import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import { keepChatMessageRewriteOnTx } from "@/api/handlers/chat/thread-shares/rewrites";
 import changeChatThreadParticipantRole from "@/api/handlers/chat/thread-shares/role";
 import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import deleteThread from "@/api/handlers/chat/threads/delete";
@@ -207,7 +212,10 @@ const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
     panic("DATABASE_URL required for chat thread share tests");
   }
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    const { db } = openClient();
+    // A handler may check a matter's access (`getWorkspaceAccess`, which
+    // reads it here through this client) inside its own transaction, as the
+    // server does on a connection of its own, so the client holds two.
+    const { db } = openClient({ max: 2 });
     const fixture = await seedFixture(db);
     try {
       await run(fixture);
@@ -831,6 +839,8 @@ const callAs = async (
 const QUEUE_ROUTE = "/v1/chat/threads/:threadId/queue" as const;
 const QUEUED_ROUTE = "/v1/chat/threads/:threadId/queue/:messageId" as const;
 const HOLD_ROUTE = "/v1/chat/threads/:threadId/queue/hold" as const;
+const REWRITE_ROUTE =
+  "/v1/chat/threads/:threadId/messages/:messageId/rewrites/:rewriteId" as const;
 
 const queuedSend = (text: string) => ({
   sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1514,6 +1524,364 @@ const revokedCoworkTests = () => {
       });
     },
   );
+};
+
+const rewriteTests = () => {
+  test("whoever reads the thread sees who rewrote a message and what it and its answer said before; only a writer records a rewrite, and only as themself", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await share(fixture, thread, "colleague", "cowork");
+      await share(fixture, thread, "reader", "view");
+      const stored = await fixture.db
+        .select({
+          id: chatMessages.id,
+          role: chatMessages.role,
+          content: chatMessages.content,
+          createdAt: chatMessages.createdAt,
+        })
+        .from(chatMessages)
+        .where(eq(chatMessages.threadId, thread.threadId))
+        .orderBy(chatMessages.createdAt);
+      const question =
+        stored.at(0) ?? panic("The fixture thread has no question");
+      const answer = stored.at(1) ?? panic("The fixture thread has no answer");
+      const keep = async (
+        person: Person,
+        editor: Person,
+        message: (typeof stored)[number],
+      ) =>
+        await safeDbOf(
+          fixture,
+          person,
+        )(async (tx) => {
+          await tx.insert(chatMessageRewrites).values({
+            rewriteId: createSafeId<"chatMessageRewrite">(),
+            threadId: thread.threadId,
+            messageId: message.id,
+            fate: "replaced",
+            kind: "edit",
+            role: message.role,
+            authorUserId: fixture.people.owner,
+            editorUserId: fixture.people[editor],
+            content: message.content,
+            messageCreatedAt: message.createdAt,
+          });
+        });
+
+      // A co-worker cannot name someone else as the editor, and a view
+      // reader cannot record one at all.
+      expect(Result.isError(await keep("colleague", "owner", question))).toBe(
+        true,
+      );
+      expect(Result.isError(await keep("reader", "reader", question))).toBe(
+        true,
+      );
+      // The co-worker's own rewrite keeps the owner's question and answer,
+      // and records that it rewrote someone else's messages.
+      const audits: unknown[] = [];
+      const kept = await safeDbOf(
+        fixture,
+        "colleague",
+      )(async (tx) => {
+        await keepChatMessageRewriteOnTx({
+          editorUserId: fixture.people.colleague,
+          kind: "edit",
+          recordAuditEvent: async (_tx, event) => {
+            audits.push(event);
+            await Promise.resolve();
+          },
+          removedMessageIds: [answer.id],
+          replacedMessageId: question.id,
+          threadId: thread.threadId,
+          tx,
+          workspaceId: thread.workspaceId,
+        });
+      });
+      expect(Result.isOk(kept)).toBe(true);
+      // Read as the co-worker: the table's own role reads none of it.
+      const replaced = await safeDbOf(
+        fixture,
+        "colleague",
+      )(
+        async (tx) =>
+          await tx
+            .select({ rewriteId: chatMessageRewrites.rewriteId })
+            .from(chatMessageRewrites)
+            .where(eq(chatMessageRewrites.messageId, question.id)),
+      );
+      const rewriteId =
+        (Result.isOk(replaced) ? replaced.value.at(0)?.rewriteId : undefined) ??
+        panic("The rewrite was not kept");
+      expect(audits).toEqual([
+        expect.objectContaining({
+          resourceId: question.id,
+          metadata: {
+            threadId: thread.threadId,
+            rewriteId,
+            rewriteKind: "edit",
+            rewroteMessagesOf: [fixture.people.owner],
+          },
+        }),
+      ]);
+
+      const colleague = {
+        type: "member",
+        id: fixture.people.colleague,
+      };
+      const owner = { type: "member", id: fixture.people.owner };
+      for (const person of ["reader", "owner", "colleague"] as const) {
+        // db-await-in-loop: each person reads the thread on their own connection
+        const page = await readThread(fixture, person, thread);
+        expect(page).toMatchObject({
+          authorship: {
+            type: "shared",
+            authors: expect.arrayContaining([
+              expect.objectContaining({
+                messageId: question.id,
+                author: expect.objectContaining(owner),
+                edit: {
+                  rewriteId,
+                  editor: expect.objectContaining(colleague),
+                  editedAt: expect.any(String),
+                },
+                rewrite: {
+                  rewriteId,
+                  kind: "edit",
+                  editor: expect.objectContaining(colleague),
+                  editedAt: expect.any(String),
+                },
+              }),
+              expect.objectContaining({
+                messageId: answer.id,
+                edit: null,
+                rewrite: null,
+              }),
+            ]),
+          },
+        });
+      }
+
+      const rewriteSeenBy = async (person: Person) =>
+        await callAs(fixture, person, REWRITE_ROUTE, getMessageRewrite, {
+          params: {
+            threadId: thread.threadId,
+            messageId: question.id,
+            rewriteId,
+          },
+        });
+      expect(await rewriteSeenBy("reader")).toMatchObject({
+        rewriteId,
+        kind: "edit",
+        editor: expect.objectContaining(colleague),
+        previousRewriteId: null,
+        replaced: {
+          author: expect.objectContaining(owner),
+          message: { id: question.id, role: "user" },
+        },
+        removed: [
+          {
+            author: expect.objectContaining(owner),
+            message: { id: answer.id, role: "assistant" },
+          },
+        ],
+      });
+      expect(await rewriteSeenBy("bystander")).toMatchObject({ code: 404 });
+
+      // The owner then asks for a new answer to the question: the page names
+      // them as its latest rewrite, and the colleague still as the editor of
+      // its text; the new rewrite reads back to the colleague's.
+      const regenerated = await safeDbOf(
+        fixture,
+        "owner",
+      )(async (tx) => {
+        await keepChatMessageRewriteOnTx({
+          editorUserId: fixture.people.owner,
+          kind: "regenerate",
+          recordAuditEvent: async () => {
+            await Promise.resolve();
+          },
+          removedMessageIds: [],
+          replacedMessageId: question.id,
+          threadId: thread.threadId,
+          tx,
+          workspaceId: thread.workspaceId,
+        });
+        return await tx
+          .select({ rewriteId: chatMessageRewrites.rewriteId })
+          .from(chatMessageRewrites)
+          .where(
+            and(
+              eq(chatMessageRewrites.messageId, question.id),
+              eq(chatMessageRewrites.kind, "regenerate"),
+            ),
+          );
+      });
+      const regenerationId =
+        (Result.isOk(regenerated)
+          ? regenerated.value.at(0)?.rewriteId
+          : undefined) ?? panic("The regeneration was not kept");
+      expect(await readThread(fixture, "reader", thread)).toMatchObject({
+        authorship: {
+          authors: expect.arrayContaining([
+            expect.objectContaining({
+              messageId: question.id,
+              edit: expect.objectContaining({
+                rewriteId,
+                editor: expect.objectContaining(colleague),
+              }),
+              rewrite: expect.objectContaining({
+                rewriteId: regenerationId,
+                kind: "regenerate",
+                editor: expect.objectContaining(owner),
+              }),
+            }),
+          ]),
+        },
+      });
+      expect(
+        await callAs(fixture, "reader", REWRITE_ROUTE, getMessageRewrite, {
+          params: {
+            threadId: thread.threadId,
+            messageId: question.id,
+            rewriteId: regenerationId,
+          },
+        }),
+      ).toMatchObject({
+        rewriteId: regenerationId,
+        kind: "regenerate",
+        previousRewriteId: rewriteId,
+      });
+
+      // A rewrite kept in an earlier transaction lets the colleague delete
+      // nothing of the owner's; one kept in the same transaction does.
+      const deleteAnswerAs = async (keepFirst: boolean) =>
+        await safeDbOf(
+          fixture,
+          "colleague",
+        )(async (tx) => {
+          if (keepFirst) {
+            await keepChatMessageRewriteOnTx({
+              editorUserId: fixture.people.colleague,
+              kind: "edit",
+              recordAuditEvent: async () => {
+                await Promise.resolve();
+              },
+              removedMessageIds: [answer.id],
+              replacedMessageId: question.id,
+              threadId: thread.threadId,
+              tx,
+              workspaceId: thread.workspaceId,
+            });
+          }
+          return await tx
+            .delete(chatMessages)
+            .where(eq(chatMessages.id, answer.id))
+            .returning({ id: chatMessages.id });
+        });
+      expect(await deleteAnswerAs(false)).toEqual(Result.ok([]));
+      expect(await deleteAnswerAs(true)).toEqual(
+        Result.ok([{ id: answer.id }]),
+      );
+    });
+  });
+};
+
+const ANSWER_ROUTE = "/v1/chat/threads/:threadId/messages/:messageId" as const;
+const REVERT_ROUTE =
+  "/v1/chat/threads/:threadId/messages/:messageId/revisions/:revision/revert" as const;
+
+const answerEditTests = () => {
+  test("only the sender of a turn edits its answer or restores a revision of it, a co-worker too; the owner of a thread shared with no one edits every answer", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      // The colleague asked for the thread's answer.
+      await fixture.db
+        .update(chatMessages)
+        .set({ userId: fixture.people.colleague })
+        .where(eq(chatMessages.threadId, thread.threadId));
+      await fixture.db
+        .update(chatTurns)
+        .set({ userId: fixture.people.colleague })
+        .where(eq(chatTurns.threadId, thread.threadId));
+      const params = { threadId: thread.threadId, messageId: thread.answerId };
+      const readAs = async (person: Person) =>
+        await callAs(fixture, person, ANSWER_ROUTE, getChatMessage, {
+          params,
+        });
+      const restoreAs = async (person: Person, baseRevision: number) =>
+        await callAs(fixture, person, REVERT_ROUTE, revertMessageRevision, {
+          params: { ...params, revision: 0 },
+          body: { baseRevision },
+        });
+      const notSender = refusal(
+        403,
+        CHAT_THREAD_SHARE_REFUSAL_CODE.notTurnSender,
+      );
+      const viewOnly = refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly);
+
+      // The owner and a second co-worker read the thread but edit nothing of
+      // the colleague's answer; a view reader edits nothing at all.
+      expect(await readAs("owner")).toMatchObject(notSender);
+      expect(await restoreAs("owner", 1)).toMatchObject(notSender);
+      expect(await restoreAs("bystander", 1)).toMatchObject(notSender);
+      expect(await restoreAs("reader", 1)).toMatchObject(viewOnly);
+      // Row security holds the same line: the owner writes no revision of
+      // the colleague's answer, and the colleague none naming someone else.
+      const reviseAs = async (person: Person, writer: Person) =>
+        await safeDbOf(
+          fixture,
+          person,
+        )(
+          async (tx) =>
+            await tx.insert(chatMessageRevisions).values({
+              id: createSafeId<"chatMessageRevision">(),
+              messageId: thread.answerId,
+              threadId: thread.threadId,
+              workspaceId: thread.workspaceId,
+              revision: 40,
+              content: toPersistedChatMessageContentV3({
+                data: [{ type: "text", content: "Dva roky." }],
+              }),
+              edit: { type: "format", format: "bold", start: 0, end: 3 },
+              createdBy: fixture.people[writer],
+            }),
+        );
+      expect(Result.isError(await reviseAs("owner", "owner"))).toBe(true);
+      expect(Result.isError(await reviseAs("colleague", "owner"))).toBe(true);
+
+      // The colleague edits their own answer, which clears the owner's recap
+      // of the thread.
+      await fixture.db
+        .update(chatThreads)
+        .set({ recapText: "Lhůta je dvouletá." })
+        .where(eq(chatThreads.id, thread.threadId));
+      expect(await readAs("colleague")).toMatchObject({
+        id: thread.answerId,
+        revision: 1,
+      });
+      expect(await restoreAs("colleague", 1)).toEqual({
+        revision: 2,
+        edited: true,
+      });
+      const [recap] = await fixture.db
+        .select({ recapText: chatThreads.recapText })
+        .from(chatThreads)
+        .where(eq(chatThreads.id, thread.threadId));
+      expect(recap).toEqual({ recapText: null });
+      // Not once their share is only to view.
+      await changeRole(fixture, thread, "colleague", "view");
+      expect(await restoreAs("colleague", 2)).toMatchObject(viewOnly);
+
+      // Shared with no one, the thread's answers are all its owner's to edit.
+      await fixture.db
+        .delete(chatThreadShares)
+        .where(eq(chatThreadShares.threadId, thread.threadId));
+      expect(await restoreAs("owner", 2)).toEqual({
+        revision: 3,
+        edited: true,
+      });
+    });
+  });
 };
 
 if (!databaseUrl || !runPostgresTests) {
@@ -2259,5 +2627,7 @@ if (!databaseUrl || !runPostgresTests) {
     "ending a co-worker's part of a shared thread (postgres)",
     endingTests,
   );
+  describe("a rewritten message of a shared thread (postgres)", rewriteTests);
+  describe("editing an answer of a shared thread (postgres)", answerEditTests);
   describe("after co-working is taken away (postgres)", revokedCoworkTests);
 }

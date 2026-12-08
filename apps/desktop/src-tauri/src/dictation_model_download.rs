@@ -327,12 +327,12 @@ async fn attempt<P: FnMut(u64)>(
     }
   }
   .await;
-  // What arrived is on disk before the next attempt measures the part.
-  file
-    .flush()
-    .await
-    .map_err(|error| DownloadError::Storage(error.to_string()))?;
-  drop(file);
+  // What arrived is on disk before the next attempt measures the part, and
+  // the handle is closed, not only flushed, before the part is hashed or
+  // renamed.
+  let flushed = file.flush().await;
+  drop(file.into_std().await);
+  flushed.map_err(|error| DownloadError::Storage(error.to_string()))?;
   match streamed {
     Ok(()) if received == source.bytes => Ok(()),
     Ok(()) => Err(DownloadError::EndedEarly),

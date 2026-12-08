@@ -269,6 +269,7 @@ export const MemberCombobox = ({
             />
           )
         }
+        triggerLabel={t("common.showOptions")}
       />
       <ComboboxPopup>
         <ComboboxList>

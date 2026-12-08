@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -16,6 +16,7 @@ import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawDecisionJudges,
   caseLawDecisions,
@@ -35,9 +36,15 @@ import {
   placeSupplementTx,
   supplementContent,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-placement";
+import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  CITATION_ARRIVAL_SETTLE_CAP,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   replayRawWrite,
   replayWrite,
@@ -58,6 +65,7 @@ const fixture = async (
     sourceId: ReturnType<typeof createSafeId<"caseLawSource">>,
     decisionId: ReturnType<typeof createSafeId<"caseLawDecision">>,
   ) => Promise<void>,
+  syncCursor?: string,
 ) => {
   const url =
     databaseUrl !== undefined && databaseUrl !== "" && enabled
@@ -71,6 +79,7 @@ const fixture = async (
       id: sourceId,
       adapterKey: sourceId,
       name: "Replay contract fixture",
+      syncCursor,
     });
     await db.insert(caseLawDecisions).values({
       id: decisionId,
@@ -238,6 +247,7 @@ if (!databaseUrl || !enabled) {
         total: 7,
         asOf,
         origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+        readAt: asOf,
       };
       expect(await setSourceReportedTotal(source)).toBe(true);
       const beforeSource = executedRows(
@@ -279,6 +289,7 @@ if (!databaseUrl || !enabled) {
               sourceId,
               adapterKey: sourceId,
               asOf,
+              readAt: asOf,
               observed: checkpoint,
               next: checkpoint,
             }),
@@ -651,6 +662,254 @@ if (!databaseUrl || !enabled) {
         { numRuns: 20 },
       );
     });
+  });
+  test("a sampled scoped transition writes only rows that change state", async () => {
+    await fixture(async (db, _sourceId, decisionId) => {
+      const statuses = [
+        "pending",
+        "resolved",
+        "unmatched",
+        "ambiguous",
+      ] as const;
+      await assertProperty(
+        "a sampled scoped transition writes only rows that change state",
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...statuses), { maxLength: 12 }),
+          async (states) => {
+            await db
+              .delete(caseLawCitations)
+              .where(eq(caseLawCitations.citingDecisionId, decisionId));
+            const rows = states.map((status, index) => ({
+              id: createSafeId<"caseLawCitation">(),
+              citingDecisionId: decisionId,
+              citedDecisionId: decisionId,
+              citationText: `sp. zn. ${index + 1} As 1/2026`,
+              resolutionStatus: status,
+              resolutionRuleId: status === "resolved" ? "unique-key" : null,
+            }));
+            if (rows.length > 0) {
+              await db.insert(caseLawCitations).values(rows);
+            }
+            const versions = async () =>
+              new Map(
+                (
+                  await db
+                    .select({
+                      id: caseLawCitations.id,
+                      status: caseLawCitations.resolutionStatus,
+                      rule: caseLawCitations.resolutionRuleId,
+                      cited: caseLawCitations.citedDecisionId,
+                      xmin: sql<string>`xmin::text`,
+                    })
+                    .from(caseLawCitations)
+                    .where(eq(caseLawCitations.citingDecisionId, decisionId))
+                ).map((row) => [row.id, row]),
+              );
+            const before = await versions();
+            const recorded: number[] = [];
+            const reopened = await runCitationGraphTransaction(
+              db.transaction.bind(db),
+              async (tx) =>
+                await reopenCitationsResolvedTo(tx, [decisionId], {
+                  reason: "identity-moved",
+                  recordReopened: (_tx, count) => {
+                    recorded.push(count);
+                  },
+                }),
+            );
+            const after = await versions();
+            const moved = rows.filter(
+              (row) => row.resolutionStatus === "resolved",
+            );
+            expect(reopened.reopened).toBe(moved.length);
+            expect(recorded).toEqual(moved.length === 0 ? [] : [moved.length]);
+            expect(reopened.citationIds).toHaveLength(
+              Math.min(moved.length, CITATION_ARRIVAL_SETTLE_CAP),
+            );
+            const movedIds = new Set(moved.map(({ id }) => id));
+            expect(reopened.citationIds.every((id) => movedIds.has(id))).toBe(
+              true,
+            );
+            for (const row of rows) {
+              const was = before.get(row.id) ?? panic("Citation missing");
+              const now = after.get(row.id) ?? panic("Citation missing");
+              if (movedIds.has(row.id)) {
+                expect(now).toMatchObject({
+                  status: "pending",
+                  rule: null,
+                  cited: decisionId,
+                });
+              } else {
+                // A row outside the source state is never written.
+                expect(now).toEqual(was);
+              }
+            }
+          },
+        ),
+        { numRuns: 20 },
+      );
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, decisionId));
+    });
+  });
+  test("a reopen across many hosts decides its budget and queues every host past it", async () => {
+    await fixture(async (db, sourceId, decisionId) => {
+      const sizes = [1, 100, 1000] as const;
+      const perHost = 20;
+      const hosts = (
+        await db
+          .insert(caseLawDecisions)
+          .values(
+            Array.from({ length: 1101 }, (_, index) => ({
+              id: createSafeId<"caseLawDecision">(),
+              sourceId,
+              caseNumber: `${index + 1} Cdo 1/2026`,
+              country: "CZE",
+              language: "cs",
+              court: "Test court",
+            })),
+          )
+          .returning({ id: caseLawDecisions.id })
+      ).map(({ id }) => id);
+      await db.execute(sql`INSERT INTO ${caseLawCitations}
+        (id, citing_decision_id, cited_decision_id, citation_text, resolution_status, resolution_rule_id)
+        SELECT gen_random_uuid(), ${decisionId}::uuid, host, 'sp. zn. 1 Cdo 1/2026', 'resolved', 'unique-key'
+        FROM unnest(string_to_array(${hosts.join(",")}, ',')::uuid[]) AS host,
+             generate_series(1, ${perHost})`);
+      await db.execute(sql`ANALYZE ${caseLawCitations}`);
+      let offset = 0;
+      for (const size of sizes) {
+        const batch = hosts.slice(offset, offset + size);
+        offset += size;
+        const recorded: number[] = [];
+        const param = batch.join(",");
+        // The selection the reopen's UPDATE makes, measured before it runs.
+        const explained = executedRows(
+          await db.execute(sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+            SELECT ${caseLawCitations.id} FROM ${caseLawCitations}
+            WHERE (${caseLawCitations.citedDecisionId} IS NOT NULL
+              AND ${caseLawCitations.citedDecisionId} = ANY(string_to_array(${param}, ',')::uuid[]))
+              AND ${caseLawCitations.resolutionStatus} IN ('resolved')`),
+        );
+        const { reopened, elapsedMs } = await runCitationGraphTransaction(
+          db.transaction.bind(db),
+          async (tx) => {
+            // Database time, so the measurement needs no ambient clock.
+            const { at: started } = v.parse(
+              v.object({ at: v.string() }),
+              executedRows(
+                await tx.execute(sql`SELECT clock_timestamp()::text AS at`),
+              ).at(0),
+            );
+            const result = await reopenCitationsResolvedTo(tx, batch, {
+              reason: "identity-moved",
+              recordReopened: (_tx, count) => {
+                recorded.push(count);
+              },
+            });
+            const { ms } = v.parse(
+              v.object({ ms: v.number() }),
+              executedRows(
+                await tx.execute(
+                  sql`SELECT round(extract(epoch FROM clock_timestamp() - ${started}::timestamptz) * 1000)::double precision AS ms`,
+                ),
+              ).at(0),
+            );
+            return { reopened: result, elapsedMs: ms };
+          },
+        );
+        // The write decides its budget, hosts in order, each from its first
+        // citation; every host with citations past it waits for the drain.
+        const inline = Math.min(size * perHost, CITATION_ARRIVAL_SETTLE_CAP);
+        expect(reopened.reopened).toBe(inline);
+        expect(recorded).toEqual([inline]);
+        expect(reopened.citationIds).toHaveLength(inline);
+        expect(reopened.queuedHosts).toBe(size - Math.floor(inline / perHost));
+        // Times and the plan are logged for diagnosis only: timings on shared
+        // runners are noise. The counts above gate.
+        console.info(
+          JSON.stringify({
+            event: "citation_reopen_hosts",
+            hosts: size,
+            reopened: reopened.reopened,
+            elapsedMs,
+            selectionPlan: explained.at(0),
+          }),
+        );
+      }
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, decisionId));
+      // Their queue entries go with them, before another test's drain runs.
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, hosts));
+    });
+  });
+  test("ordered hold transitions preserve the publication cursor under the source lease", async () => {
+    const cursor = "2026-10-02";
+    await fixture(async (db, sourceId) => {
+      const leaseToken = createSafeId<"caseLawSourceIngestionLease">();
+      await db
+        .update(caseLawSources)
+        .set({
+          config: { existing: true },
+          ingestionLeaseToken: leaseToken,
+          ingestionLeaseExpiresAt: new Date("2100-01-01T00:00:00Z"),
+        })
+        .where(eq(caseLawSources.id, sourceId));
+      const scope: Omit<
+        Parameters<typeof writeOrderedDocumentHold>[0],
+        "state"
+      > = {
+        sourceId,
+        leaseToken,
+        scopedDb: async (run) => await db.transaction(run),
+      };
+      const state = {
+        documentId: "held-document",
+        origin: "reconciliation",
+        canaryPart: "notice",
+        nextCanaryAt: "2026-10-02T18:00:00Z",
+        marker: {
+          type: "document-held",
+          scope: "document",
+          stopKind: "source_unreachable",
+          consecutiveCycles: 1,
+          reason: "Notice unread",
+        },
+      } satisfies NonNullable<
+        Parameters<typeof writeOrderedDocumentHold>[0]["state"]
+      >;
+      const read = async () =>
+        (
+          await db
+            .select({
+              config: caseLawSources.config,
+              cursor: caseLawSources.syncCursor,
+            })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId))
+        ).at(0);
+      expect(await writeOrderedDocumentHold({ ...scope, state })).toBe(true);
+      expect(await writeOrderedDocumentHold({ ...scope, state })).toBe(true);
+      expect(
+        await writeOrderedDocumentHold({
+          ...scope,
+          leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+          state: null,
+        }),
+      ).toBe(false);
+      expect(await read()).toEqual({
+        config: { existing: true, orderedDocumentHold: state },
+        cursor,
+      });
+      expect(await writeOrderedDocumentHold({ ...scope, state: null })).toBe(
+        true,
+      );
+      expect(await read()).toEqual({ config: { existing: true }, cursor });
+    }, cursor);
   });
   test("lease acquisition and release change selected ownership", async () => {
     await fixture(async (db, sourceId) => {

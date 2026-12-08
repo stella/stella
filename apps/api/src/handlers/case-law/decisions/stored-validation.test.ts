@@ -208,8 +208,11 @@ describe("invalid stored decision payloads", () => {
             redactedAt: null,
             textWithdrawnAt: null,
           },
-          async () => new Set<string>(),
-          readInvalidRowAst(),
+          {
+            storageMode: "off",
+            readTombstones: async () => new Set<string>(),
+            readPgAst: readInvalidRowAst(),
+          },
         ),
     },
     {
@@ -224,7 +227,10 @@ describe("invalid stored decision payloads", () => {
             redactedAt: null,
             textWithdrawnAt: null,
           },
-          async () => new Set<string>(),
+          {
+            storageMode: "off",
+            readTombstones: async () => new Set<string>(),
+          },
         ),
     },
   ])(

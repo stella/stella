@@ -575,7 +575,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
                         status: "active",
                       }),
                     });
-                    if (loaded === null) {
+                    if (loaded.type !== "editable") {
                       return panic("Rewrite fixture must resolve");
                     }
                     const { projection } = await readChatCopyProjection({

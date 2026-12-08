@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +12,9 @@ import {
   decideChangesetGate,
   loadChangesetPolicy,
 } from "./changeset-guard";
+import { GENERATORS, matchesGeneratedGlob } from "./generated-files";
+import { publishedPackageDirs, REPORT_FILE, ROOT } from "./package-api-report";
+import { selectReportPackages } from "./package-api-report-write";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const workflowDocument = Bun.YAML.parse(
@@ -147,12 +151,40 @@ const refreshStep = workflowStepByName(
 );
 const refreshCommand = v.parse(v.string(), refreshStep["run"]);
 
+const exportTargetStrings = (value: unknown): string[] => {
+  if (typeof value === "string") {
+    return [value];
+  }
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+  return Object.values(value).flatMap(exportTargetStrings);
+};
+
+const derivedOutputs = GENERATORS.flatMap((generator) =>
+  generator.outputKind === "derived" ? generator.outputs : [],
+);
+
+/** Export targets of a package that only a derived generator writes. */
+const derivedExportTargets = (dir: string): string[] => {
+  const manifest = v.parse(
+    v.object({ exports: v.unknown() }),
+    JSON.parse(readFileSync(path.join(ROOT, dir, "package.json"), "utf-8")),
+  );
+  return exportTargetStrings(manifest.exports)
+    .map((target) => path.posix.join(dir, target))
+    .filter((file) =>
+      derivedOutputs.some((glob) => matchesGeneratedGlob(glob, file)),
+    );
+};
+
 const runRefresh = async (
   mode:
     | "unchanged"
     | "changed"
     | "rates"
     | "capabilities"
+    | "api"
     | "unexpected"
     | "failed",
   existingChangeset?: string,
@@ -182,6 +214,10 @@ const runRefresh = async (
   await Bun.write(
     path.join(directory, "packages/ai-catalog/src/capabilities.gen.ts"),
     "// capabilities\n",
+  );
+  await Bun.write(
+    path.join(directory, "packages/ai-catalog/api-report.json"),
+    "{}\n",
   );
   if (existingChangeset !== undefined) {
     await Bun.write(
@@ -226,9 +262,12 @@ if [[ "$*" == *gen:rates* ]]; then
   case "$FIXTURE_MODE" in
     failed) exit 1 ;;
     changed) echo '{"updated":true}' > packages/ai-catalog/upstream/models.dev.gen.json ;;
-    rates) echo '// updated rates' > packages/ai-catalog/src/model-rates.gen.ts ;;
+    rates | api) echo '// updated rates' > packages/ai-catalog/src/model-rates.gen.ts ;;
     unexpected) echo unexpected > packages/ai-catalog/src/unexpected.ts ;;
   esac
+fi
+if [[ "$*" == *package-api-report-write* && "$FIXTURE_MODE" == api ]]; then
+  echo '{"updated":true}' > packages/ai-catalog/api-report.json
 fi
 if [[ "$*" == *gen:capabilities* && "$FIXTURE_MODE" == capabilities ]]; then
   echo '// updated capabilities' > packages/ai-catalog/src/capabilities.gen.ts
@@ -323,6 +362,7 @@ describe("scheduled catalog refresh", () => {
       "---\n\n---\n\n\n",
       '---\n"@stll/ai-catalog": patch\n---\n\nRefresh upstream model rates and request capabilities.\n',
       '---\n"@stll/ai-catalog": patch\n---\nRefresh upstream model rates and request capabilities.\n',
+      '---\n"@stll/ai-catalog": minor\n---\n\nRefresh upstream model rates and request capabilities.\n',
     ]) {
       const result = await runRefresh("rates", earlier);
       expect(result.exitCode, result.log).toBe(0);
@@ -426,6 +466,69 @@ describe("scheduled catalog refresh", () => {
     },
   );
 
+  test.each([
+    ["rates", "patch", false],
+    ["api", "minor", true],
+  ] as const)(
+    "%s drift releases a %s and carries the API report",
+    async (mode, releaseType, reportChanged) => {
+      const result = await runRefresh(mode);
+      expect(result.exitCode, result.log).toBe(0);
+      expect(result.calls).toContain("scripts/package-api-report-write.ts");
+      expect(
+        result.changedFiles.includes("packages/ai-catalog/api-report.json"),
+      ).toBe(reportChanged);
+      const contents = await result.changeset.text();
+      expect(contents).toContain(`"@stll/ai-catalog": ${releaseType}`);
+      expect(
+        checkChangesetPackages({
+          changedFiles: result.changedFiles,
+          entries: [{ file: ".changeset/model-catalog-refresh.md", contents }],
+          policy: loadChangesetPolicy(),
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  test("the refresh writes only the API reports its proposal carries, from committed files", () => {
+    const proposal = workflowStepByName(
+      catalogSteps,
+      "Open or update the refresh PR",
+    );
+    const proposedReports = (
+      v.parse(v.record(v.string(), v.string()), proposal["with"])["paths"] ?? ""
+    )
+      .trim()
+      .split("\n")
+      .filter((file) => file.endsWith(`/${REPORT_FILE}`))
+      .map((file) => path.posix.dirname(file));
+    const writes = [
+      ...refreshCommand.matchAll(
+        /^\s*bun scripts\/package-api-report-write\.ts(?<packages>.*)$/gmu,
+      ),
+    ];
+    expect(writes).toHaveLength(1);
+    const requested = (writes[0]?.groups?.["packages"] ?? "")
+      .trim()
+      .split(/\s+/u)
+      .filter((dir) => dir !== "");
+    // With no packages named the writer regenerates every report, and
+    // reports outside the proposal would fail the unexpected-change guard.
+    expect(requested).not.toEqual([]);
+    expect(selectReportPackages(requested, publishedPackageDirs())).toEqual(
+      proposedReports,
+    );
+    // The job installs without scripts and runs no other generator, so a
+    // report it writes cannot read derived (uncommitted) export targets.
+    for (const dir of requested) {
+      expect(derivedExportTargets(dir)).toEqual([]);
+    }
+    // Sampled hit: the CLI's capability shards are such targets.
+    expect(derivedExportTargets("packages/cli")).toContain(
+      "packages/cli/capabilities/*.json",
+    );
+  });
+
   test("unrelated generator writes cannot enter a proposal", async () => {
     const result = await runRefresh("unexpected");
     expect(result.exitCode).not.toBe(0);
@@ -473,6 +576,7 @@ describe("scheduled catalog refresh", () => {
       "packages/ai-catalog/upstream/openrouter.gen.json",
       "packages/ai-catalog/src/model-rates.gen.ts",
       "packages/ai-catalog/src/capabilities.gen.ts",
+      "packages/ai-catalog/api-report.json",
       ".changeset/model-catalog-refresh.md",
     ]);
     expect(discovery["continue-on-error"]).toBeUndefined();

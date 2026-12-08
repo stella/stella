@@ -304,7 +304,13 @@ describe("a turn waiting for an approval", () => {
   });
 
   test("reads the same from the thread as the server serves it", async () => {
-    const page = storedPage(exchange(deny, 0));
+    // The recording predates shared chats; the server now says on every
+    // page that the chat is the reader's own.
+    const page = {
+      access: { type: "owner", sharing: "private" },
+      authorship: { type: "private" },
+      ...storedPage(exchange(deny, 0)),
+    };
     const fetch: Fetch = async () => Response.json(page);
     const read = await readChatThread({
       fetch,

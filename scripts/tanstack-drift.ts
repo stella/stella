@@ -39,6 +39,7 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "../apps/api/src/tests/helpers/provider-request-schema-shards";
 import { RECORDED_CONVERSATION_SUITES } from "../apps/api/src/tests/helpers/recorded-conversation-suites";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -64,7 +65,7 @@ const apiSuite = (file: string): Suite => ({
 const SUITES: readonly Suite[] = [
   apiSuite("src/lib/tanstack-ai-provider-wire.test.ts"),
   apiSuite("src/handlers/chat/provider-wire-replay.integration.test.ts"),
-  apiSuite("src/handlers/chat/provider-request-schemas.integration.test.ts"),
+  ...PROVIDER_REQUEST_SCHEMA_SHARD_PATHS.map(apiSuite),
   apiSuite("src/handlers/chat/approval-settlement.integration.test.ts"),
   apiSuite("src/handlers/chat/live-reload-parity.integration.test.ts"),
   ...Object.values(RECORDED_CONVERSATION_SUITES).map(apiSuite),

@@ -10,6 +10,7 @@ import {
   caseLawCalendarSeedState,
   caseLawDecisionCitationStatsState,
   caseLawPopulationSeedState,
+  caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawSitemapDrainProgress,
   desktopEditSessions,
@@ -35,6 +36,7 @@ import {
   workObligations,
 } from "@/api/db/schema";
 import { SESSION_SIGN_IN_REVIEW_TRANSITIONS } from "@/api/lib/auth/session-sign-in-review-transitions";
+import { CASE_LAW_CITATION_RESOLUTION_TRANSITIONS } from "@/api/lib/case-law/citation-resolution-transitions";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
 import {
   FLOW_RUN_STEP_TRANSITIONS_V1,
@@ -48,6 +50,7 @@ import type {
   WRITABLE_STATUS_COLUMNS,
 } from "@/api/lib/db/status-tables.gen";
 import {
+  CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS,
   defineFixedLifecycle,
   defineKeyedTransitions,
   defineLifecycle,
@@ -76,6 +79,7 @@ import {
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
+import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
 
 const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
   sharepointConnections,
@@ -285,9 +289,10 @@ const CASE_LAW_REPLAY_BATCH_TRANSITIONS = defineLifecycle({
         completed: ["reserved", "retry-terminal"],
         superseded: ["reserved", "retry-terminal"],
         failed: [],
-        blocked: [],
+        // Only a rejection under an older shared rule can be readmitted.
+        blocked: ["reserved", "retry-terminal"],
       },
-      terminal: ["retry-terminal", "failed", "blocked"],
+      terminal: ["retry-terminal", "failed"],
     },
     attemptState: {
       edges: { idle: ["picked-up"], "picked-up": ["idle"] },
@@ -547,6 +552,19 @@ const SCIM_MANAGED_CREDENTIAL_TRANSITIONS = defineTransitions(
   { terminal: ["decommissioned"] },
 );
 
+const CASE_LAW_RECONCILIATION_WALK_TRANSITIONS = defineScopedTransitions({
+  table: caseLawReconciliationWalks,
+  key: "id",
+  scope: [],
+  stateColumn: "phase",
+  edges: {
+    listing: ["listing", "verification", "applying"],
+    verification: ["verification", "applying"],
+    applying: ["applying"],
+  },
+  initial: ["listing"],
+});
+
 export const TRANSITIONS = {
   outboundActions: OUTBOUND_ACTION_TRANSITIONS,
   agentRegistration: { unmanaged: UNMANAGED_REASONS.authCeremony },
@@ -563,7 +581,7 @@ export const TRANSITIONS = {
   caseLawCitationResolutionCensusRuns: {
     unmanaged: UNMANAGED_REASONS.workerRun,
   },
-  caseLawCitations: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawCitations: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
   caseLawCorpusUploadIntents: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
   caseLawDecisionIdentifierBackfills: {
     unmanaged: UNMANAGED_REASONS.workerRun,
@@ -572,12 +590,14 @@ export const TRANSITIONS = {
   caseLawDecisions: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawIngestionEvents: { unmanaged: UNMANAGED_REASONS.workerRun },
+  caseLawIngestionFailureEvidence: CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS,
   caseLawCalendarSeedState: CASE_LAW_CALENDAR_SEED_TRANSITIONS,
   caseLawPopulationSeedState: CASE_LAW_POPULATION_SEED_TRANSITIONS,
   caseLawProvisionCitations: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawProvisionExtractions: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawProvisionExtractionScopes: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawReconciliationItems: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawReconciliationWalks: CASE_LAW_RECONCILIATION_WALK_TRANSITIONS,
   caseLawReplayBatches: CASE_LAW_REPLAY_BATCH_TRANSITIONS,
   caseLawResearchAnswers: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawSearchBackfillFailures: { unmanaged: UNMANAGED_REASONS.workerRun },
@@ -686,7 +706,7 @@ export const TRANSITIONS = {
   timeTimers: { unmanaged: UNMANAGED_REASONS.coordinatedTimers },
   usageEntitlements: { unmanaged: UNMANAGED_REASONS.externalEntitlement },
   workObligations: WORK_OBLIGATION_TRANSITIONS,
-  workspaces: { unmanaged: UNMANAGED_REASONS.userWorkflow },
+  workspaces: WORKSPACE_TRANSITIONS,
 } as const satisfies {
   [TTable in StatusTable]: TransitionDecision<TTable>;
 } & {

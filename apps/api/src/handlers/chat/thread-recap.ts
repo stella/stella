@@ -7,11 +7,17 @@ import {
 } from "@/api/handlers/chat/thread-recap-transcript";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -51,6 +57,9 @@ export const isThreadStaleForRecap = (lastMessageCreatedAt: Date): boolean =>
 
 type GenerateThreadRecapTextArgs = {
   admission: ModelDispatchAdmission;
+  /** Where the recap is written: the member's computer or the cloud. */
+  completion: CustomerCompletionDeps &
+    Partial<Pick<CustomerTextDeps, "generateText">>;
   messages: readonly RecapMessage[];
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
@@ -61,7 +70,11 @@ type GenerateThreadRecapTextArgs = {
 };
 
 export type ThreadRecapGenerationOutcome =
-  | { readonly type: "generated"; readonly recap: string }
+  | {
+      readonly type: "generated";
+      readonly recap: string;
+      readonly execution: AIExecutionRecord;
+    }
   | { readonly type: "empty" }
   | { readonly type: "failed"; readonly error: unknown };
 
@@ -73,6 +86,7 @@ export type ThreadRecapGenerationOutcome =
  */
 export const generateThreadRecapText = async ({
   admission,
+  completion,
   messages,
   organizationId,
   orgAIConfig,
@@ -97,32 +111,40 @@ export const generateThreadRecapText = async ({
   });
 
   try {
-    const text = await generateTanStackTextForTask({
-      userId: admission.userId,
-      dataClass: "customer",
-      deadlineMs: RECAP_GENERATION_TIMEOUT_MS,
-      finishPolicy: "require-complete",
-      maxOutputTokens: RECAP_MAX_OUTPUT_TOKENS,
-      task: "short-text",
-      serviceTier: "standard",
-      orgAIConfig,
-      managedAIResidency,
-      organizationId,
-      admission,
-      analytics: aiAnalytics,
-      caching: resolveCaching({
-        promptCachingEnabled,
+    const answered = await generateCustomerText(
+      {
+        userId: admission.userId,
+        dataClass: "customer",
+        deadlineMs: RECAP_GENERATION_TIMEOUT_MS,
+        finishPolicy: "require-complete",
+        maxOutputTokens: RECAP_MAX_OUTPUT_TOKENS,
         task: "short-text",
-        scopeKey: threadId,
-      }),
-      tenantWorkspaceIds: workspaceId ? [workspaceId] : [],
-      prompt: `Conversation transcript:\n\n${transcript}\n\nRecap:`,
-      system: RECAP_SYSTEM_PROMPT,
-      systemPromptOrigin: "server-built",
-    });
+        serviceTier: "standard",
+        orgAIConfig,
+        managedAIResidency,
+        organizationId,
+        admission,
+        analytics: aiAnalytics,
+        caching: resolveCaching({
+          promptCachingEnabled,
+          task: "short-text",
+          scopeKey: threadId,
+        }),
+        tenantWorkspaceIds: workspaceId ? [workspaceId] : [],
+        prompt: `Conversation transcript:\n\n${transcript}\n\nRecap:`,
+        system: RECAP_SYSTEM_PROMPT,
+        systemPromptOrigin: "server-built",
+      },
+      {
+        generateText: async (cloud) => await generateTanStackTextForTask(cloud),
+        ...completion,
+      },
+    );
 
-    const recap = cleanRecapText(text);
-    return recap === null ? { type: "empty" } : { type: "generated", recap };
+    const recap = cleanRecapText(answered.text);
+    return recap === null
+      ? { type: "empty" }
+      : { type: "generated", recap, execution: answered.execution };
   } catch (error) {
     aiAnalytics.captureError(error);
     if (isUnanticipatedAIFailure(error)) {

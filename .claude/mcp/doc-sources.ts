@@ -734,6 +734,14 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   noLlmsTxt,
 ).concat(
   {
+    checkedAt: "2026-12-07T00:00:00.000Z",
+    dependency: "@resvg/resvg-wasm",
+    explanation:
+      "https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt returns 404. See the WebAssembly build's README at https://github.com/yisibl/resvg-js/blob/HEAD/wasm/README.md and the type declarations in the package.",
+    expiresAt: "2027-01-06T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-12-01T00:00:00.000Z",
     dependency: "unicode-segmenter",
     explanation:
@@ -790,6 +798,22 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
         reason: "no-llms-txt",
       }) satisfies NoLlmsTxtExclusion,
   ),
+  {
+    checkedAt: "2026-12-08T00:00:00.000Z",
+    dependency: "@mdn/browser-compat-data",
+    explanation:
+      "https://raw.githubusercontent.com/mdn/browser-compat-data/HEAD/llms.txt and https://developer.mozilla.org/llms.txt return 404. The package ships data only (browser support per feature, read at build time by the supported browser check); use the schema at https://github.com/mdn/browser-compat-data/blob/main/schemas/compat-data-schema.md directly.",
+    expiresAt: "2027-01-07T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-08T00:00:00.000Z",
+    dependency: "baseline-browser-mapping",
+    explanation:
+      "https://raw.githubusercontent.com/web-platform-dx/baseline-browser-mapping/HEAD/llms.txt and https://web-platform-dx.github.io/baseline-browser-mapping/llms.txt return 404. The package ships data only (Baseline browser versions, read at build time to derive the browser floor); use the README at https://github.com/web-platform-dx/baseline-browser-mapping directly.",
+    expiresAt: "2027-01-07T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
   {
     checkedAt: "2026-11-20T00:00:00.000Z",
     dependency: "world-atlas",
@@ -911,35 +935,35 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-10T00:00:00.000Z",
+    checkedAt: "2026-12-07T00:00:00.000Z",
     dependency: "@tailwindcss/cli",
     explanation:
       "https://tailwindcss.com/llms.txt and https://tailwindcss.com/docs/llms.txt return 404. Use the CLI installation guide at https://tailwindcss.com/docs/installation/tailwind-cli directly; the Outlook add-in build runs only its --input, --output and --minify options.",
-    expiresAt: "2026-12-10T00:00:00.000Z",
+    expiresAt: "2027-01-06T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-10T00:00:00.000Z",
+    checkedAt: "2026-12-07T00:00:00.000Z",
     dependency: "@types/office-js",
     explanation:
       "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt and https://raw.githubusercontent.com/OfficeDev/office-js/HEAD/llms.txt return 404. Use the Outlook add-in API reference at https://learn.microsoft.com/javascript/api/outlook directly, with the declarations in @types/office-js.",
-    expiresAt: "2026-12-10T00:00:00.000Z",
+    expiresAt: "2027-01-06T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-10T00:00:00.000Z",
+    checkedAt: "2026-12-07T00:00:00.000Z",
     dependency: "libxml2-wasm",
     explanation:
       "https://jameslan.github.io/libxml2-wasm/llms.txt and the repository's llms.txt return 404. Use the API documentation at https://jameslan.github.io/libxml2-wasm/ directly; the Outlook add-in uses it only to validate its manifest against the Office XML schemas.",
-    expiresAt: "2026-12-10T00:00:00.000Z",
+    expiresAt: "2027-01-06T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-11-10T00:00:00.000Z",
+    checkedAt: "2026-12-07T00:00:00.000Z",
     dependency: "mimetext",
     explanation:
       "https://muratgozel.github.io/MIMEText/llms.txt and the repository's llms.txt return 404. Use the README at https://github.com/muratgozel/MIMEText directly; the Outlook add-in uses it only to assemble an .eml message from a mail item.",
-    expiresAt: "2026-12-10T00:00:00.000Z",
+    expiresAt: "2027-01-06T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {

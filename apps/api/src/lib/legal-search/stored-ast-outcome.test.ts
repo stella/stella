@@ -308,6 +308,7 @@ const SK_INPUT = {
   },
   vacatedFrom: null,
   caseNumber: "1T 1/2021",
+  identifiersOmitted: 0,
   identifiers: [{ type: "docket", value: "1T 1/2021" }],
   court: "Okresný súd",
   courtId: null,

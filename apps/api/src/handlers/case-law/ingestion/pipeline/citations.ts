@@ -6,14 +6,10 @@ import { abortTransaction } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import type { ProceduralKeys } from "@/api/handlers/case-law/citation-kind";
-import {
-  classifyCitationsBeforeWrite,
-  resolveCitationsForDecision,
-} from "@/api/handlers/case-law/citation-resolution";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
+import { isSelfCitation } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   citationEvidenceColumns,
@@ -32,6 +28,11 @@ import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { parseCitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  classifyCitationsBeforeWrite,
+  resolveCitationsForDecision,
+} from "@/api/lib/case-law/citation-resolution";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { persistedColumnNumber } from "@/api/lib/db/column-storage";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -39,6 +40,7 @@ import { brandPersistedCaseLawCitationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 type PlanDecisionCitationsOptions = {
+  citingJurisdiction?: string | undefined;
   citations: readonly ReturnType<typeof extractCitations>[number][];
   citingDecisionId: SafeId<"caseLawDecision">;
   /** The citing decision's language; it chooses the polarity rule set. */
@@ -48,6 +50,15 @@ type PlanDecisionCitationsOptions = {
   scopedDb: ScopedDb;
   sections: { index: number; text: string }[];
 };
+
+/** The extracted citations a decision stores: none of its own identifiers. */
+export const withoutSelfCitations = <Citation extends { citationText: string }>(
+  citations: readonly Citation[],
+  identifiers: Parameters<typeof isSelfCitation>[1],
+): Citation[] =>
+  citations.filter(
+    (citation) => !isSelfCitation(citation.citationText, identifiers),
+  );
 
 /** A decision's references as the writer publishes them. */
 type LegacyGraphCitationPlan = {
@@ -149,6 +160,7 @@ export const citationRowsOf = ({
 export const planDecisionCitations = async ({
   citations,
   citingDecisionId,
+  citingJurisdiction,
   language,
   polarityRules,
   proceduralKeys,
@@ -157,6 +169,7 @@ export const planDecisionCitations = async ({
 }: PlanDecisionCitationsOptions) => {
   const { references } = deriveDecisionReferences({
     citingDecisionId,
+    citingJurisdiction,
     citations,
     proceduralKeys,
     sections,

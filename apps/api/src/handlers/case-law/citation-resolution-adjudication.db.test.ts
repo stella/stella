@@ -8,14 +8,16 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { CITATION_DECISION_TYPE_HINT } from "@/api/handlers/case-law/citation-decision-type-hint";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   type CitationResolutionCursor,
   readjudicateAmbiguousCitations,
   reopenCitations,
   resolveCitationsForDecision,
-} from "@/api/handlers/case-law/citation-resolution";
+} from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
   CITATION_RESOLUTION_RULE,
@@ -23,9 +25,8 @@ import {
   countsByRule,
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -260,50 +261,50 @@ beforeAll(
         id: oneFileCitation,
         citingDecisionId: citing,
         citationText: "II. ÚS 2766/14",
-        citationKey: "iiús2766/14",
+        citationKey: citationFixtureKeyOf("iiús2766/14"),
       },
       {
         id: twinCitation,
         citingDecisionId: citing,
         citationText: "III. ÚS 10/16",
-        citationKey: "iiiús10/16",
+        citationKey: citationFixtureKeyOf("iiiús10/16"),
       },
       {
         id: untypedCitation,
         citingDecisionId: citing,
         citationText: "IV. ÚS 20/16",
-        citationKey: "ivús20/16",
+        citationKey: citationFixtureKeyOf("ivús20/16"),
       },
       {
         id: crossCourtCitation,
         citingDecisionId: citing,
         citationText: "I. ÚS 30/16",
-        citationKey: "iús30/16",
+        citationKey: citationFixtureKeyOf("iús30/16"),
       },
       {
         id: crowdedCitation,
         citingDecisionId: citing,
         citationText: "Pl. ÚS 50/16",
-        citationKey: "plús50/16",
+        citationKey: citationFixtureKeyOf("plús50/16"),
       },
       {
         id: beforeNalezCitation,
         citingDecisionId: lateCiting,
         citationText: "II. ÚS 2766/14",
-        citationKey: "iiús2766/14",
+        citationKey: citationFixtureKeyOf("iiús2766/14"),
       },
       {
         id: hintOrderCitation,
         citingDecisionId: hintCiting,
         citationText: "I. ÚS 60/16",
-        citationKey: "iús60/16",
+        citationKey: citationFixtureKeyOf("iús60/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.ORDER,
       },
       {
         id: hintNalezCitation,
         citingDecisionId: hintCiting,
         citationText: "I. ÚS 60/16",
-        citationKey: "iús60/16",
+        citationKey: citationFixtureKeyOf("iús60/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.MERITS,
         sectionIndex: 2,
       },
@@ -311,21 +312,21 @@ beforeAll(
         id: hintTwoOrdersCitation,
         citingDecisionId: hintCiting,
         citationText: "II. ÚS 2766/14",
-        citationKey: "iiús2766/14",
+        citationKey: citationFixtureKeyOf("iiús2766/14"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.ORDER,
       },
       {
         id: hintTwinCitation,
         citingDecisionId: hintCiting,
         citationText: "III. ÚS 10/16",
-        citationKey: "iiiús10/16",
+        citationKey: citationFixtureKeyOf("iiiús10/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.MERITS,
       },
       {
         id: hintNoneCitation,
         citingDecisionId: hintCiting,
         citationText: "I. ÚS 60/16",
-        citationKey: "iús60/16",
+        citationKey: citationFixtureKeyOf("iús60/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.JUDGMENT,
         sectionIndex: 3,
       },
@@ -358,6 +359,7 @@ const byRule = (counts: {
   uniqueKey?: number;
   typeHint?: number;
   oneFileMerits?: number;
+  orderExemptDocumentNumber?: number;
 }) =>
   countsByRule(
     (rule) =>
@@ -368,6 +370,8 @@ const byRule = (counts: {
         [CITATION_RESOLUTION_RULE.TYPE_HINT]: counts.typeHint,
         [CITATION_RESOLUTION_RULE.COURT_HINT]: counts.courtHint,
         [CITATION_RESOLUTION_RULE.ONE_FILE_MERITS]: counts.oneFileMerits,
+        [CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER]:
+          counts.orderExemptDocumentNumber,
       })[rule] ?? 0,
   );
 
@@ -461,7 +465,7 @@ test("the Slovak spelling of the file structure resolves the same way", async ()
     id: skCitation,
     citingDecisionId: skCiting,
     citationText: "II. ÚS 40/16",
-    citationKey: "iiús40/16",
+    citationKey: citationFixtureKeyOf("iiús40/16"),
   });
 
   const counts = await runCitationGraphTransaction(
@@ -486,6 +490,7 @@ test("re-adjudication reopens settled ambiguous rows and is idempotent", async (
     .set({
       citedDecisionId: null,
       resolutionStatus: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+      resolutionRuleId: null,
     })
     .where(eq(caseLawCitations.id, oneFileCitation));
 

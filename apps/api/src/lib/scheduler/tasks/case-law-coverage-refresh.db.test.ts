@@ -16,6 +16,7 @@ import {
   schedulerJobs,
 } from "@/api/db/schema";
 import { loadGateHealthConfig } from "@/api/env-online-index";
+import { storedCoverageAnswerReadable } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
 import { CASE_LAW_COVERAGE_CURRENT_WITHIN_MS } from "@/api/lib/case-law/coverage-freshness";
 import type { CaseLawCoveragePart } from "@/api/lib/case-law/coverage-parts";
@@ -105,6 +106,7 @@ const refreshWith = async (
     .delete(databaseBackfillStates)
     .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.coverage));
   return await createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime,
     compute: async () => computed,
   })(await refreshContext());
@@ -173,6 +175,32 @@ test("coverage refresh stores partial answers, but never over a complete one tha
   expect((await storedSummary())?.answer).toEqual(complete);
 });
 
+test("a current complete answer this release cannot read gives way to a partial one", async () => {
+  const storedAt = "2026-10-01T12:00:00.000Z";
+  // An answer as an earlier release stored it: without the ingestion run
+  // this release's reader requires.
+  const { ingestionRun: _dropped, ...earlier } = answerAt(storedAt);
+  await db
+    .insert(caseLawCoverageSummaries)
+    .values({
+      key: "current",
+      sourcePolicy: "[]",
+      answer: earlier,
+      generatedAt: new Date(storedAt),
+    })
+    .onConflictDoUpdate({
+      target: caseLawCoverageSummaries.key,
+      set: { answer: earlier, generatedAt: new Date(storedAt) },
+    });
+
+  // Five minutes later it would still read as current, were it readable.
+  const partial = answerAt("2026-10-01T12:05:00.000Z", ["facets"]);
+  expect(
+    await refreshWith({ answer: partial, complete: false }),
+  ).toBeUndefined();
+  expect((await storedSummary())?.answer).toEqual(partial);
+});
+
 test("a failed coverage read rolls back only itself, and the refresh stores the rest", async () => {
   for (const [index, transport] of (
     ["rejected", "result"] as const
@@ -186,6 +214,7 @@ test("a failed coverage read rolls back only itself, and the refresh stores the 
     let rejectedRead: unknown;
     let subsequentReads = 0;
     const failed = createCaseLawCoverageRefreshTask({
+      storedAnswerReadable: storedCoverageAnswerReadable,
       createRuntime,
       compute: async (readDb) => {
         const read = await Result.tryPromise({
@@ -249,6 +278,7 @@ test("reads left when the refresh budget is spent go unread, and what was read i
   let started = 0;
   let refused: unknown;
   const spent = createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime,
     readBudget: () => AbortSignal.abort(),
     compute: async (readDb) => {
@@ -279,6 +309,7 @@ test("a held coverage refresh computes nothing and keeps the stored answer", asy
   const published = await storedSummary();
   let computations = 0;
   const held = createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime: (options) =>
       createScriptBackfillRuntime({
         ...options,
@@ -328,6 +359,7 @@ test("a coverage refresh yields to a schema upgrade holding the lane", async () 
   });
   let computations = 0;
   const yielded = createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime,
     laneSleep: async () => {},
     compute: async () => {
@@ -386,6 +418,7 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
   await resetCheckpoint();
   expect(
     await createCaseLawCoverageRefreshTask({
+      storedAnswerReadable: storedCoverageAnswerReadable,
       createRuntime: (options) => {
         declared.push(options);
         return createScriptBackfillRuntime({
@@ -439,6 +472,7 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
   await resetCheckpoint();
   let now = Date.parse("2026-10-01T12:00:00Z");
   const stopped = createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime: (options) =>
       createScriptBackfillRuntime({
         ...options,
@@ -465,6 +499,7 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
   await resetCheckpoint();
   expect(
     await createCaseLawCoverageRefreshTask({
+      storedAnswerReadable: storedCoverageAnswerReadable,
       createRuntime: (options) =>
         createScriptBackfillRuntime({
           ...options,

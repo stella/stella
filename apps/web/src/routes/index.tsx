@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { detached } from "@/lib/detached";
@@ -9,10 +10,16 @@ import { redirectRouteComponent } from "@/routes/-route-pending-view";
 
 // The root sends almost every visitor on to the chat, so while the session
 // is read it shows the chat home's pending view in the member frame; a
-// visitor without a session goes on to sign in from there.
+// visitor without a session goes on to sign in from there. A production
+// server usually redirects a document request for `/` before rendering
+// (`@/root-redirect`); this navigator serves in-app navigations to `/` and
+// servers that leave the root to the browser.
 export const Route = createFileRoute("/")({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
-  component: redirectRouteComponent({ navigator: RootNavigator, to: "/chat" }),
+  component: redirectRouteComponent({
+    navigator: RootNavigator,
+    to: WEB_ROOT_SIGNED_IN_PATH,
+  }),
 });
 
 // Dispatch from a mounted component instead of throwing redirect from

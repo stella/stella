@@ -1,3 +1,4 @@
+// parser-output-unchanged: Naming the transport bytes before their existing checked read preserves each parsed response.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -101,7 +102,8 @@ export const readHudoc = async <TValue>(
         signal,
         headers: { "User-Agent": INGESTION_USER_AGENT },
       });
-      return { outcome, bytes: await readBodyBytes(outcome, signal) };
+      const bytes = await readBodyBytes(outcome, signal);
+      return { outcome, bytes };
     },
     catch: adapterCatch(ECHR_KEY, null),
   });

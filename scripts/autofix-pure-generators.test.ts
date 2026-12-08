@@ -20,6 +20,7 @@ import {
   generatorsForFiles,
   matchesGeneratedGlob,
 } from "./generated-files";
+import { PR_GENERATORS } from "./pr-regeneration";
 
 // Generators that autofix may run because their output is a pure function of
 // committed source: no network, secrets, clock, randomness, or untracked
@@ -29,6 +30,11 @@ const PURE_AUTOFIX = {
   "data-export-schema": "apps/api/scripts/generate-data-export-schema.ts",
   // Emits export lines from committed entry filenames; values stay in their owners.
   "online-migration-entries": "scripts/generate-online-migration-entries.ts",
+  // Compares committed entries with the release tag the committed manifest
+  // names; a release tag never moves, and a tagless checkout fetches just it.
+  // Only removes exemptions; never adds or rewrites one.
+  "online-migration-lifecycle-exemptions":
+    "scripts/check-online-migration-lifecycle.ts",
   "db-registry-entries": "scripts/db-registry-entries.ts",
   // Reads canonical source-entry JSON; Git staging never changes the literal maps.
   "parser-registry": "scripts/generate-parser-registry.ts",
@@ -43,6 +49,9 @@ const PURE_AUTOFIX = {
   "api-image-install-tooling": "scripts/docker-source-closure.ts",
   // Serializes package.json's packageManager pin.
   "bun-toolchain": "scripts/generate-bun-toolchain.ts",
+  // Serializes the committed key, channel and queue registries; no I/O but
+  // the one output file.
+  "valkey-acl-manifest": "scripts/valkey-acl-manifest.ts",
   // Parses the committed CI workflow and formats a deterministic JSON map.
   "main-heavy-infrastructure-steps":
     "scripts/generate-main-heavy-infrastructure-steps.ts",
@@ -76,6 +85,8 @@ const PURE_AUTOFIX = {
   // Resolves the committed web theme against the lockfile-pinned Tailwind
   // palette with lightningcss; no network, clock or environment.
   "mobile-ui-theme": "scripts/generate-mobile-ui-theme.ts",
+  // The same resolution for the extension popup's token sheet.
+  "extension-popup-theme": "scripts/generate-extension-popup-theme.ts",
   // Rewrites the web's icon module and wordmark for lucide's native build,
   // and copies lucide-static's outlines, pinned by the lockfile, into the
   // app's asset catalog folder; reads only committed and installed files.
@@ -92,6 +103,9 @@ const PURE_AUTOFIX = {
   // Validates the committed holiday snapshot against its recorded SHA-256 and
   // renders a typed table; the Python exporter is a separate manual refresh.
   holidays: "scripts/generate-holidays.ts",
+  // Keys the committed statute-title projections and lists the shared ones;
+  // `--refresh-inputs` re-projects a corpus export and is run by hand.
+  "shared-subject-titles": "scripts/generate-shared-subject-titles.ts",
   // Reads sorted in-tree manifests, icons and skill files; GitHub entries
   // remain references and never trigger network access.
   catalogue: "generate",
@@ -155,11 +169,20 @@ const EXCLUDED_AUTOFIX = {
     "Requires canonical Linux Rust host and external WASM toolchain",
   "recording-wasm":
     "Requires canonical Linux Rust host and external WASM toolchain",
-  "chat-transcripts": "Runs service-backed chat recording suites",
+  // Recording rewrites happen only on request, through the pull request
+  // regeneration dispatch (scripts/pr-regeneration.ts).
+  "chat-transcripts":
+    "Rewrites the committed chat recordings, which only a request may do",
   "case-law-publication-migration":
     "Migration SQL requires review rather than automatic rewriting",
   "package-api-reports":
     "API changes require explicit review and release intent",
+  "ui-api-snapshot":
+    "Public UI exports and closed prop unions require explicit review and DESIGN.md intent",
+  "web-browser-floor":
+    "The browser floor moves only through an explicit reviewed change",
+  "web-browser-api-probes":
+    "Derived from a production web build and checked by the supported browser API check",
 } as const;
 
 test("every committed generator has an explicit autofix purity decision", () => {
@@ -171,6 +194,17 @@ test("every committed generator has an explicit autofix purity decision", () => 
   ).toEqual(committed.map(({ id }) => id).toSorted());
   for (const id of Object.keys(EXCLUDED_AUTOFIX)) {
     expect(generator(id).autofix, id).toBe(false);
+  }
+});
+
+test("a requestable generator stays out of automatic autofix", () => {
+  const requestable = GENERATORS.filter(({ id }) =>
+    Object.hasOwn(PR_GENERATORS, id),
+  );
+  expect(requestable.map(({ id }) => id)).toEqual(["chat-transcripts"]);
+  for (const { id, autofix } of requestable) {
+    expect(autofix, id).toBe(false);
+    expect(Object.keys(EXCLUDED_AUTOFIX), id).toContain(id);
   }
 });
 

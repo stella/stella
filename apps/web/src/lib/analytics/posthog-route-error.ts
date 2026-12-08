@@ -1,8 +1,7 @@
-import type { CaptureResult, PostHog } from "posthog-js";
+import type { CaptureResult } from "posthog-js/dist/module.slim";
 
 import { isErrorReference } from "@/lib/analytics/error-reference";
 import { pickIngestionRequired } from "@/lib/analytics/posthog-ingestion";
-import { WEB_ANALYTICS_EVENTS } from "@/lib/analytics/types";
 import type { RouteErrorLifecycleProperties } from "@/lib/analytics/types";
 
 const STATUS_PATTERN = /^(?:shown|retry_started|recurred)$/u;
@@ -63,17 +62,14 @@ export const sanitizeRouteErrorLifecycleEvent = (
   };
 };
 
-export const captureRouteErrorLifecycle = (
-  client: Pick<PostHog, "capture">,
+export const routeErrorLifecycleEventProperties = (
   properties: RouteErrorLifecycleProperties,
-) => {
-  client.capture(WEB_ANALYTICS_EVENTS.routeErrorRecovery, {
-    error_reference: properties.reference,
-    error_fingerprint: properties.errorFingerprint,
-    incident_reference: properties.incidentReference,
-    inspector_state: properties.inspectorState,
-    recovery: properties.recovery,
-    route_template: properties.routeTemplate,
-    status: properties.status,
-  });
-};
+) => ({
+  error_reference: properties.reference,
+  error_fingerprint: properties.errorFingerprint,
+  incident_reference: properties.incidentReference,
+  inspector_state: properties.inspectorState,
+  recovery: properties.recovery,
+  route_template: properties.routeTemplate,
+  status: properties.status,
+});

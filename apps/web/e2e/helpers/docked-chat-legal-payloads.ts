@@ -2,6 +2,7 @@ import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-sour
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import {
   currentStatuteViewerFixture,
   historicalStatuteViewerFixture,
@@ -44,6 +45,7 @@ const decision = {
     "Synthetic decision text for docked composer geometry.\n\nThe court considered the contract and resolved the claim.",
   headnote: absentText,
   id: toSafeId<"caseLawDecision">("019a0000-0000-7000-8000-000000000101"),
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 1/2026" },
   ],
@@ -91,6 +93,7 @@ const bilingualDecision = {
   ...decision,
   caseNumber: "SYN 2/2026",
   id: toSafeId<"caseLawDecision">("019a0000-0000-7000-8000-000000000104"),
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 2/2026" },
   ],
@@ -109,11 +112,13 @@ const statute = {
   ...currentStatuteViewerFixture,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000105"),
   pendingChanges: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 const olderStatute = {
   ...historicalStatuteViewerFixture,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000107"),
   pendingChanges: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 
 const noProvisions = {
@@ -153,6 +158,7 @@ const citationSummary = {
 const {
   citationCaseCount: _citationCaseCount,
   documentAst: _documentAst,
+  documentWindow: _documentWindow,
   fulltext: _fulltext,
   sections: _sections,
   createdAt: _createdAt,

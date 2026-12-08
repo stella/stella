@@ -87,6 +87,7 @@ export const restorationPlanReader = ({
         coalesce((SELECT jsonb_agg(k ORDER BY k) FROM case_law_corpus_upload_intents i
           CROSS JOIN LATERAL unnest(ARRAY[i.text_s3_key,i.normalized_s3_key,i.ast_s3_key]) AS k
           WHERE i.decision_id = case_law_decisions.id AND i.status = 'active'), '[]'::jsonb) AS "uploadPointers",
+        -- Any stored bytes count as payload evidence for restoration.
         (text_s3_key IS NOT NULL OR ast_s3_key IS NOT NULL OR octet_length(fulltext) > 0) IS TRUE AS "payloadAddressPresent",
         analysis IS NOT NULL AS "hasAnalysis",
         (SELECT jsonb_build_object('generation', generation::text,

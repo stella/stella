@@ -8,11 +8,12 @@ import { Button } from "@stll/ui/button";
 import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
 
 import type { CopyControlState } from "@/components/copy-control";
-import {
-  citationCopyText,
-  previewQuotation,
-} from "@/components/legal-reader/citation-copy.logic";
+import { previewQuotation } from "@/components/legal-reader/citation-copy.logic";
 import type { QuotationMarks } from "@/components/legal-reader/citation-copy.logic";
+import {
+  punctuateCitation,
+  selectionCopyText,
+} from "@/components/selection-toolbar-copy.logic";
 import { detached } from "@/lib/detached";
 
 /**
@@ -40,6 +41,13 @@ export const CitationCopyOptions = ({
   const t = useTranslations();
   const [previewMode, setPreviewMode] = useState<ReaderCopyMode | null>(null);
   const previewQuote = previewQuotation(quote);
+  const textFor = (mode: ReaderCopyMode, words: string) =>
+    selectionCopyText({
+      citation: punctuateCitation(citation),
+      marks,
+      mode,
+      quote: words,
+    }).plain;
 
   return (
     <MenuPreviewLayout
@@ -52,11 +60,7 @@ export const CitationCopyOptions = ({
         >
           {previewMode !== null && (
             <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
-              {citationCopyText(previewMode, {
-                citation,
-                marks,
-                quote: previewQuote,
-              })}
+              {textFor(previewMode, previewQuote)}
             </p>
           )}
         </PreviewPane>
@@ -69,7 +73,7 @@ export const CitationCopyOptions = ({
           variant="plain"
           key={mode}
           onClick={() => {
-            const text = citationCopyText(mode, { citation, marks, quote });
+            const text = textFor(mode, quote);
             detached(
               (async () => {
                 // A failed copy keeps the menu open, so the reader can retry.

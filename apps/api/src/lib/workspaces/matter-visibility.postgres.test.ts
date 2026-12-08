@@ -23,6 +23,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 
@@ -364,8 +365,9 @@ describe.skipIf(!runPostgresTests)("matter visibility (postgres)", () => {
       const firstMayCommit = new Promise<void>((resolve) => {
         releaseFirst = resolve;
       });
-      let firstRemoved: () => void = () => undefined;
-      const firstHasRemoved = new Promise<void>((resolve) => {
+      type Removal = Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0];
+      let firstRemoved: (removal: Removal) => void = () => undefined;
+      const firstHasRemoved = new Promise<Removal>((resolve) => {
         firstRemoved = resolve;
       });
       const firstRemoval = firstDb.transaction(async (tx) => {
@@ -377,10 +379,11 @@ describe.skipIf(!runPostgresTests)("matter visibility (postgres)", () => {
               eq(workspaceMembers.userId, a.users.member),
             ),
           );
-        firstRemoved();
+        firstRemoved(tx);
         await firstMayCommit;
       });
-      await firstHasRemoved;
+      // The first removal's session, which holds the stewardship lock.
+      const holder = await firstHasRemoved;
       const secondRemoval = Result.tryPromise(
         async () =>
           await secondDb.transaction(async (tx) => {
@@ -397,12 +400,10 @@ describe.skipIf(!runPostgresTests)("matter visibility (postgres)", () => {
       // The second removal waits for the matter's stewardship lock.
       await waitFor(
         async () =>
-          executedRows(
-            await db.execute(sql`
-              SELECT 1 FROM pg_catalog.pg_locks
-              WHERE locktype = 'advisory' AND classid = 1836282981 AND NOT granted
-            `),
-          ).length > 0
+          (await countHeldLockWaiters(
+            async (text) => await holder.execute(sql.raw(text)),
+            { locktypes: ["advisory"] },
+          )) > 0
             ? true
             : undefined,
         { description: "the second removal to wait for the stewardship lock" },

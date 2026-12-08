@@ -19,6 +19,7 @@ import {
   DictationLevel,
   KeptDictationBar,
 } from "@/components/dictate-button";
+import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { ThreadMatter } from "@/components/thread-matter";
 import { useChatAttachments } from "@/components/use-chat-attachments";
 import type { AttachmentNotice } from "@/components/use-chat-attachments";
@@ -88,6 +89,7 @@ export const ChatComposer = ({
   onSend,
   onSteer,
   onStop,
+  placeholder,
   sendError,
   shareId,
   steerRefusal,
@@ -116,6 +118,8 @@ export const ChatComposer = ({
    */
   onSteer: ((draft: ChatDraft, onRefused: () => void) => boolean) | undefined;
   onStop: () => void;
+  /** What the empty box asks for, where it is not the usual question to stella. */
+  placeholder?: string | undefined;
   /** Why the last message was not sent, if it was not. */
   sendError: SendRefusal | undefined;
   /** Why the agent did not take the last steered message, if it did not. */
@@ -124,6 +128,7 @@ export const ChatComposer = ({
   shareId: string | undefined;
 }) => {
   const t = useTranslations("chat");
+  const prompt = placeholder ?? t("composerPlaceholder");
   const [draft, setDraft] = useState(dictated ?? "");
   useImperativeHandle(handle, () => ({
     handBack: (text: string) => {
@@ -343,10 +348,10 @@ export const ChatComposer = ({
         text={
           dictation.phase === "idle" ? (
             <Textarea
-              accessibilityLabel={t("composerPlaceholder")}
+              accessibilityLabel={prompt}
               appearance="composer"
               {...field.inputProps}
-              placeholder={t("composerPlaceholder")}
+              placeholder={prompt}
               value={draft}
             />
           ) : (
@@ -510,6 +515,7 @@ function useNoticeText({
   const t = useTranslations("chat");
   const scanT = useTranslations("scan");
   const shareT = useTranslations("share");
+  const refusalText = useSharedChatRefusalText();
   if (dictationNotice !== undefined) {
     const dictationText = {
       denied: t("dictationDenied"),
@@ -539,8 +545,14 @@ function useNoticeText({
       "file-refused": t("sendFileRefused"),
       "file-not-anonymizable": t("sendFileNotAnonymizable"),
       "local-run-not-anonymizable": t("sendLocalRunNotAnonymizable"),
-    } as const satisfies Record<SendRefusal, string>;
-    return { of: "send", text: sendErrorText[sendError] };
+    } as const satisfies Record<Exclude<SendRefusal, object>, string>;
+    return {
+      of: "send",
+      text:
+        typeof sendError === "string"
+          ? sendErrorText[sendError]
+          : refusalText(sendError),
+    };
   }
   if (steerRefusal !== undefined) {
     const steerRefusalText = {

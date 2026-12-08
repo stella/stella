@@ -970,7 +970,7 @@ const BlockPermalink = ({
       <a
         aria-label={messages[copied ? "common.copied" : "common.copyLink"]}
         className={cn(
-          "text-foreground-disabled hover:text-foreground focus-visible:ring-ring rounded-sm px-1 leading-[inherit] no-underline focus-visible:ring-2 focus-visible:outline-none print:hidden",
+          "text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded-sm px-1 leading-[inherit] no-underline focus-visible:ring-2 focus-visible:outline-none print:hidden",
           READER_BLOCK_CHROME_REVEAL_CLASS,
           PERMALINK_PLACEMENT_CLASS[placement],
         )}
@@ -1549,17 +1549,28 @@ const renderParagraphBlock = ({
         </span>
       )}
       {block.number !== undefined && (
-        <HighlightedText
-          activeMatchIndex={activeMatchIndex}
-          className="reader-chrome text-muted-foreground absolute start-0 text-[0.8em] select-none"
+        // The hanging box keeps the paragraph's own face, size and line
+        // height, so its first line box, and with it its baseline, is the
+        // paragraph's first line's at every size and zoom; only the number
+        // inside it is set smaller in the chrome face, standing on that
+        // baseline. `data-paragraph-number` names the box for tests and
+        // recordings, so they never depend on how it is styled.
+        <span
+          className="absolute start-0 select-none"
+          data-paragraph-number=""
           data-reader-chrome=""
-          pieceId={getParagraphNumberPieceId(block.id)}
-          ranges={rangesForPiece(
-            rangesByPieceId,
-            getParagraphNumberPieceId(block.id),
-          )}
-          text={String(block.number)}
-        />
+        >
+          <HighlightedText
+            activeMatchIndex={activeMatchIndex}
+            className="reader-chrome text-muted-foreground text-[0.8em]"
+            pieceId={getParagraphNumberPieceId(block.id)}
+            ranges={rangesForPiece(
+              rangesByPieceId,
+              getParagraphNumberPieceId(block.id),
+            )}
+            text={String(block.number)}
+          />
+        </span>
       )}
       {listMarker !== null && (
         <HighlightedText

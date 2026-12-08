@@ -1,5 +1,0 @@
-{
-  "metric": "direct-third-party-declarations",
-  "delta": 1,
-  "reason": "Add samlify@2.15.1, the version @better-auth/sso already resolves, as an apps/api dev dependency: the SAML sign-in tests sign responses with it, as an identity provider would."
-}

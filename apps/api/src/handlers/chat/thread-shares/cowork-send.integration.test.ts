@@ -1,18 +1,22 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  chatMessageRewrites,
   chatMessages,
+  chatQueuedMessages,
   chatThreads,
   chatThreadShares,
   chatTurns,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -22,6 +26,7 @@ import {
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -29,6 +34,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A colleague a thread is shared with to co-work sends into it through the
 // real send handler and its scripted model: their turn and both its messages
@@ -39,7 +46,7 @@ let testDb: TestDatabase;
 let ids: TestIds;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -66,6 +73,7 @@ const harnessOf = (
     createSafeDb(testDb, workspaceIds, ids.orgA, userId),
   );
   return createApprovalHarness({
+    model: installScriptedProvider({ testState }),
     ids,
     safeDb,
     scopedDb,
@@ -172,7 +180,7 @@ describe("a send into a thread shared to co-work", () => {
     expect(await turnSendersOf(threadId)).toEqual([ids.userA1, ids.userA2]);
   });
 
-  test("a second co-worker can neither answer the first's approval nor rewrite the history", async () => {
+  test("a second co-worker can neither answer the first's approval nor rewrite the history while it waits", async () => {
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     const runId = `run-${Bun.randomUUIDv7()}`;
@@ -267,13 +275,10 @@ describe("a send into a thread shared to co-work", () => {
           Object.assign(props, { turnIntent: CHAT_TURN_INTENT.regenerate });
         }
       }
-      expect(await second.send(regenerate)).toEqual({
-        rejection: {
-          code: 403,
-          response: expect.objectContaining({
-            code: CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly,
-          }),
-        },
+      // A rewrite waits for the turn: the first co-worker's approval is
+      // still theirs to give.
+      expect(await second.send(regenerate)).toMatchObject({
+        rejection: { code: 409 },
         status: "rejected",
       });
     } finally {
@@ -288,5 +293,349 @@ describe("a send into a thread shared to co-work", () => {
       `user:${ids.userA2}`,
       `assistant:${ids.userA2}`,
     ]);
+  });
+});
+
+/** The thread's question and answer, in thread order. */
+const storedOf = async (threadId: SafeId<"chatThread">) =>
+  await testDb
+    .select({
+      id: chatMessages.id,
+      role: chatMessages.role,
+      userId: chatMessages.userId,
+    })
+    .from(chatMessages)
+    .where(eq(chatMessages.threadId, threadId))
+    .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+
+/**
+ * `userId` rewrites the thread's message `messageId`: an edit to `text`, or
+ * a regeneration of its answer, with whatever else the request adds.
+ */
+const rewriteAs = async ({
+  extra = {},
+  intent,
+  messageId,
+  text,
+  threadId,
+  userId,
+  workspaceIds,
+}: {
+  extra?: Record<string, unknown>;
+  intent: "edit" | "regenerate";
+  messageId: SafeId<"chatMessage">;
+  text: string;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+  workspaceIds: SafeId<"workspace">[];
+}) => {
+  const harness = harnessOf(userId, workspaceIds);
+  try {
+    harness.script(threadId, [
+      { finishReason: "stop", text: "Lhůta běží tři roky.", type: "text" },
+    ]);
+    const context = harness.sendContext({
+      message: {
+        id: messageId,
+        parts: [{ content: text, type: "text" }],
+        role: "user",
+      },
+      runId: `run-${Bun.randomUUIDv7()}`,
+      threadId,
+    });
+    for (const props of [context.body.forwardedProps, context.body.data]) {
+      if (props !== undefined) {
+        Object.assign(props, {
+          turnIntent:
+            intent === "edit"
+              ? CHAT_TURN_INTENT.edit
+              : CHAT_TURN_INTENT.regenerate,
+          ...(intent === "edit" ? { truncateAfterMessageId: messageId } : {}),
+          ...extra,
+        });
+      }
+    }
+    return await harness.send(context);
+  } finally {
+    await harness.close();
+  }
+};
+
+const rewritesOf = async (threadId: SafeId<"chatThread">) =>
+  await testDb
+    .select({
+      rewriteId: chatMessageRewrites.rewriteId,
+      messageId: chatMessageRewrites.messageId,
+      fate: chatMessageRewrites.fate,
+      kind: chatMessageRewrites.kind,
+      role: chatMessageRewrites.role,
+      authorUserId: chatMessageRewrites.authorUserId,
+      editorUserId: chatMessageRewrites.editorUserId,
+      content: chatMessageRewrites.content,
+    })
+    .from(chatMessageRewrites)
+    .where(eq(chatMessageRewrites.threadId, threadId))
+    .orderBy(asc(chatMessageRewrites.messageCreatedAt));
+
+/** A thread the owner (A1) asked one question in, shared to co-work with A2 and to view with the admin. */
+const sharedQuestion = async () => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(threadId);
+  expect(await sendAs(ids.userA1, [ids.wsA1, ids.wsA2], threadId)).toEqual({
+    status: "streamed",
+  });
+  await testDb.insert(chatThreadShares).values([
+    {
+      threadId,
+      organizationId: ids.orgA,
+      targetKind: "member",
+      userId: ids.userA2,
+      role: "cowork",
+      invitedByUserId: ids.userA1,
+    },
+    {
+      threadId,
+      organizationId: ids.orgA,
+      targetKind: "member",
+      userId: ids.userAdmin,
+      role: "view",
+      invitedByUserId: ids.userA1,
+    },
+  ]);
+  const [question, answer] = await storedOf(threadId);
+  if (question === undefined || answer === undefined) {
+    return panic("The owner's question was not answered");
+  }
+  return { answer, question, threadId };
+};
+
+const textOf = (content: unknown) => JSON.stringify(content);
+
+describe("rewriting a thread shared to co-work", () => {
+  test("a co-worker edits the owner's question: it runs as them, the owner stays its author, and the question and answer it replaced are kept with the editor", async () => {
+    const { answer, question, threadId } = await sharedQuestion();
+    expect(
+      await rewriteAs({
+        intent: "edit",
+        messageId: question.id,
+        text: "Jak dlouho běží promlčecí lhůta?",
+        threadId,
+        userId: ids.userA2,
+        workspaceIds: [ids.wsA2],
+        // A request naming someone else as the editor changes nothing: the
+        // server records the sender.
+        extra: { editorUserId: ids.userA1 },
+      }),
+    ).toEqual({ status: "streamed" });
+
+    // The edited question keeps its author; the new answer is the editor's.
+    const stored = await storedOf(threadId);
+    expect(stored.map(({ id, role, userId }) => [id, role, userId])).toEqual([
+      [question.id, "user", ids.userA1],
+      [expect.any(String), "assistant", ids.userA2],
+    ]);
+    expect(stored.map(({ id }) => id)).not.toContain(answer.id);
+    // The replaced answer's turn goes with it; the answer itself is kept.
+    expect(await turnSendersOf(threadId)).toEqual([ids.userA2]);
+
+    const kept = await rewritesOf(threadId);
+    expect(
+      kept.map(
+        ({ authorUserId, editorUserId, fate, kind, messageId, role }) => ({
+          authorUserId,
+          editorUserId,
+          fate,
+          kind,
+          messageId,
+          role,
+        }),
+      ),
+    ).toEqual([
+      {
+        authorUserId: ids.userA1,
+        editorUserId: ids.userA2,
+        fate: "replaced",
+        kind: "edit",
+        messageId: question.id,
+        role: "user",
+      },
+      {
+        authorUserId: ids.userA1,
+        editorUserId: ids.userA2,
+        fate: "removed",
+        kind: "edit",
+        messageId: answer.id,
+        role: "assistant",
+      },
+    ]);
+    expect(new Set(kept.map(({ rewriteId }) => rewriteId)).size).toBe(1);
+    expect(textOf(kept[0]?.content)).toContain("Jak dlouho běží lhůta?");
+    expect(textOf(kept[1]?.content)).toContain("Lhůta běží dva roky.");
+  });
+
+  test("a view reader, a removed and a downgraded co-worker cannot rewrite, nor can a co-worker draw on a matter only the author can open", async () => {
+    const { question, threadId } = await sharedQuestion();
+    const edit = async (userId: SafeId<"user">, extra = {}) =>
+      await rewriteAs({
+        extra,
+        intent: "edit",
+        messageId: question.id,
+        text: "Upraveno",
+        threadId,
+        userId,
+        workspaceIds: userId === ids.userA2 ? [ids.wsA2] : [ids.wsA1, ids.wsA2],
+      });
+    const refusal = (code: number, refusalCode: string) => ({
+      rejection: {
+        code,
+        response: expect.objectContaining({ code: refusalCode }),
+      },
+      status: "rejected",
+    });
+
+    expect(await edit(ids.userAdmin)).toMatchObject(
+      refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly),
+    );
+    // The original author's matter (wsA1) is not the co-worker's to open.
+    expect(
+      await edit(ids.userA2, { contextMatterIds: [ids.wsA1] }),
+    ).toMatchObject({ status: "rejected" });
+
+    await testDb
+      .update(chatThreadShares)
+      .set({ role: "view" })
+      .where(
+        and(
+          eq(chatThreadShares.threadId, threadId),
+          eq(chatThreadShares.userId, ids.userA2),
+        ),
+      );
+    expect(await edit(ids.userA2)).toMatchObject(
+      refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly),
+    );
+    await testDb
+      .delete(chatThreadShares)
+      .where(
+        and(
+          eq(chatThreadShares.threadId, threadId),
+          eq(chatThreadShares.userId, ids.userA2),
+        ),
+      );
+    expect(await edit(ids.userA2)).toMatchObject({
+      rejection: { code: 404 },
+      status: "rejected",
+    });
+
+    expect(await rewritesOf(threadId)).toEqual([]);
+    expect(
+      (await storedOf(threadId)).map(({ role, userId }) => [role, userId]),
+    ).toEqual([
+      ["user", ids.userA1],
+      ["assistant", ids.userA1],
+    ]);
+  });
+
+  test("a rewrite waits for other people's queued messages, and regenerates once the queue holds only the editor's", async () => {
+    const { question, threadId } = await sharedQuestion();
+    const queued = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    await testDb.insert(chatQueuedMessages).values({
+      id: queued,
+      organizationId: ids.orgA,
+      userId: ids.userA2,
+      workspaceId: ids.wsA2,
+      threadId,
+      position: 1,
+      request: {},
+    });
+    const regenerate = async () =>
+      await rewriteAs({
+        intent: "regenerate",
+        messageId: question.id,
+        text: "Jak dlouho běží lhůta?",
+        threadId,
+        userId: ids.userA1,
+        workspaceIds: [ids.wsA1, ids.wsA2],
+      });
+    expect(await regenerate()).toEqual({
+      rejection: {
+        code: 409,
+        response: expect.objectContaining({
+          code: CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteWhileQueued,
+        }),
+      },
+      status: "rejected",
+    });
+    expect(await rewritesOf(threadId)).toEqual([]);
+
+    await testDb
+      .delete(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.id, queued));
+    expect(await regenerate()).toEqual({ status: "streamed" });
+    expect(
+      (await rewritesOf(threadId)).map(({ editorUserId, fate, kind }) => [
+        editorUserId,
+        fate,
+        kind,
+      ]),
+    ).toEqual([
+      [ids.userA1, "replaced", "regenerate"],
+      [ids.userA1, "removed", "regenerate"],
+    ]);
+  });
+
+  test("a thread that keeps rewrites keeps every later one once no one shares it, and its data scope keeps the matters the kept answers drew on", async () => {
+    const { question, threadId } = await sharedQuestion();
+    expect(
+      await rewriteAs({
+        intent: "edit",
+        messageId: question.id,
+        text: "Jak dlouho běží promlčecí lhůta?",
+        threadId,
+        userId: ids.userA2,
+        workspaceIds: [ids.wsA2],
+      }),
+    ).toEqual({ status: "streamed" });
+    // Nobody shares it any more, and an answer it kept drew on a matter
+    // nothing left in the thread names.
+    await testDb
+      .delete(chatThreadShares)
+      .where(eq(chatThreadShares.threadId, threadId));
+    await testDb
+      .update(chatThreads)
+      .set({ dataWorkspaceIds: [ids.wsA2, ids.wsA1] })
+      .where(eq(chatThreads.id, threadId));
+
+    expect(
+      await rewriteAs({
+        intent: "regenerate",
+        messageId: question.id,
+        text: "Jak dlouho běží promlčecí lhůta?",
+        threadId,
+        userId: ids.userA1,
+        workspaceIds: [ids.wsA1, ids.wsA2],
+      }),
+    ).toEqual({ status: "streamed" });
+    expect(
+      (await rewritesOf(threadId))
+        .map(
+          ({ editorUserId, fate, kind }) =>
+            `${fate} ${kind} ${editorUserId ?? "no editor"}`,
+        )
+        .toSorted(),
+    ).toEqual(
+      [
+        `replaced edit ${ids.userA2}`,
+        `removed edit ${ids.userA2}`,
+        `replaced regenerate ${ids.userA1}`,
+        `removed regenerate ${ids.userA1}`,
+      ].toSorted(),
+    );
+    const [scope] = await testDb
+      .select({ dataWorkspaceIds: chatThreads.dataWorkspaceIds })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId));
+    expect(scope?.dataWorkspaceIds).toEqual(
+      expect.arrayContaining([ids.wsA2, ids.wsA1]),
+    );
   });
 });

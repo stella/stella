@@ -83,11 +83,6 @@ export const DECISION_TEXT_SURFACES = [
     modules: ["lib/case-law/court-paragraph-numbers.ts"],
   },
   {
-    key: "document-context",
-    state: "fenced",
-    modules: ["lib/legal-search/document-context.ts"],
-  },
-  {
     key: "annotation-target",
     state: "fenced",
     modules: ["handlers/legal-reader/annotations/document-blocks.ts"],

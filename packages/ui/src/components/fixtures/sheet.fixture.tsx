@@ -11,8 +11,8 @@ const SheetFixture = () => (
       <SheetTrigger>Full-width inspector</SheetTrigger>
       <SheetPopup
         className="h-dvh w-full max-w-none border-0"
+        closeLabel="Close"
         side="inline-end"
-        showCloseButton
       >
         <SheetTitle>Full-width inspector</SheetTitle>
         <div data-testid="inspector-content">Inspector content</div>
@@ -20,7 +20,7 @@ const SheetFixture = () => (
     </Sheet>
     <Sheet>
       <SheetTrigger>Normal-width sheet</SheetTrigger>
-      <SheetPopup showCloseButton>
+      <SheetPopup closeLabel="Close">
         <SheetTitle>Normal-width sheet</SheetTitle>
         <div data-testid="normal-content">Sheet content</div>
       </SheetPopup>

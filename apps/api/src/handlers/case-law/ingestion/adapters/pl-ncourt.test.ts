@@ -495,7 +495,7 @@ describe("building a judgment", () => {
       await fixture(`pl-ncourt-detail-${REASONS}.xml`)
     ).replace(
       "</judgement>",
-      "<publisherLabel>\\rtf1 rejected</publisherLabel></judgement>",
+      "<publisherLabel>{\\rtf1 rejected}</publisherLabel></judgement>",
     );
     const contentXml = await fixture(`pl-ncourt-content-${REASONS}.xml.gz`);
     const detail = readPlNcourtDetail(detailXml);

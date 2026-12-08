@@ -5,11 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { WorkspaceStatus } from "@stll/api-contract/workspace-status";
 import { Button } from "@stll/ui/button";
-import {
-  ColorPicker,
-  ColorPickerContent,
-  DEFAULT_PRESETS,
-} from "@stll/ui/color-picker";
+import { ColorPicker, ColorPickerContent } from "@stll/ui/color-picker";
 import { ContextMenuSurface } from "@stll/ui/entity-actions";
 import {
   getMatterPickerColor,
@@ -19,6 +15,7 @@ import {
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
+import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { matterRouteView } from "@/lib/workspaces/archived-matters.logic";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
@@ -43,15 +40,15 @@ type MatterColorPickerContentProps = {
 const MatterColorPickerContent = ({
   matter,
 }: MatterColorPickerContentProps) => {
-  const { moreLabel, selectColor } = useMatterColorPicker(matter);
+  const { labels, presets, selectColor } = useMatterColorPicker(matter);
 
   return (
     <ColorPickerContent
       columns={9}
       defaultExpanded={false}
-      moreLabel={moreLabel}
+      labels={labels}
       onSelect={selectColor}
-      presets={DEFAULT_PRESETS}
+      presets={presets}
       value={getMatterPickerColor(matter.id, matter.color)}
     />
   );
@@ -99,13 +96,14 @@ const WritableMatterColorPicker = ({
   label,
   matter,
 }: MatterColorPickerProps) => {
-  const { moreLabel, selectColor } = useMatterColorPicker(matter);
+  const { labels, presets, selectColor } = useMatterColorPicker(matter);
 
   return (
     <ColorPicker
       defaultExpanded={false}
-      moreLabel={moreLabel}
+      labels={labels}
       onSelect={selectColor}
+      presets={presets}
       trigger={
         <Button
           aria-label={label}
@@ -218,10 +216,12 @@ const WritableMatterColorContextPicker = ({
 
 const useMatterColorPicker = (matter: MatterColorIdentity) => {
   const t = useTranslations();
+  const { labels, presets } = useColorPickerText();
   const updateWorkspace = useUpdateWorkspace();
 
   return {
-    moreLabel: t("common.showMore"),
+    labels,
+    presets,
     selectColor: (color: string) => {
       updateWorkspace.mutate(
         {

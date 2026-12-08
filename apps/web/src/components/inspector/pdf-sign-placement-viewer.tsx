@@ -69,7 +69,7 @@ export const PdfSignPlacementBar = ({ fieldId }: PdfSignPlacementBarProps) => {
   const showsOwnPages = useShowsOwnPages();
   const lastPageId = usePDFStore((state) =>
     state.document?.pageSource === "document"
-      ? state.pages.keys().toArray().at(-1)
+      ? Array.from(state.pages.keys()).at(-1)
       : undefined,
   );
   const pdfStore = usePDFStoreApi();

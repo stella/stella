@@ -1,0 +1,176 @@
+{
+  "sourceCommit": "7f914e4f0815119573367c63a0f1e028fdc889df",
+  "cases": [
+    {
+      "name": "AUT:primary-first",
+      "title": "AUT 92833/2029 · ECLI:AUT:TEST:2029:92833 · [2029] AUT 92833 — AUT Test Court",
+      "fingerprints": {
+        "case_law_v5": "182719a522ac78df4cf51c99fcfb420c0d41a80900a94f4f302d1f28c4fcb071",
+        "case_law_v7": "f2fe6e33ad44e35acad1366950d6c9530e3e929d3f8eab12c6ae91a4c09df1e2",
+        "case_law_v9": "456d15134c6884907b260780b782e727b6c872eda1b9ee1f3d13fbab1f4c53a6"
+      }
+    },
+    {
+      "name": "AUT:authority-first",
+      "title": "AUT-92833 · AUT 92833/2029 · ECLI:AUT:TEST:2029:92833 · [2029] AUT 92833 — AUT Test Court",
+      "fingerprints": {
+        "case_law_v5": "611b744883d3f7e980df6fdfa939fd7f57d3e5775932a944d80235f65b228d9f",
+        "case_law_v7": "4df528edbb7cdb591b9fc6fee2b350d4f5f139df51a37f9bf38627e5b539377c",
+        "case_law_v9": "8b47ade71f99dc591ec062ba11ab1f7bc131c7359a7fa75f3baedbffb9a181cb"
+      }
+    },
+    {
+      "name": "BRA:primary-first",
+      "title": "BRA 92833/2029 · ECLI:BRA:TEST:2029:92833 · [2029] BRA 92833 — BRA Test Court",
+      "fingerprints": {
+        "case_law_v5": "7ef28c244a11229e5e2c782512e3b37b76af5bf948e0adc962c581dc55a248e6",
+        "case_law_v7": "34f0585b2ef01e27420a926130a98251d49f83adc1bd87b8ebba4231eb002ea3",
+        "case_law_v9": "1669e1ca1613492c7600cc146adc39f2c7b87acb0de5b78c7c107f516e90d74f"
+      }
+    },
+    {
+      "name": "BRA:authority-first",
+      "title": "BRA-92833 · BRA 92833/2029 · ECLI:BRA:TEST:2029:92833 · [2029] BRA 92833 — BRA Test Court",
+      "fingerprints": {
+        "case_law_v5": "9d6a1960b0584fe00b7807989f9d8e88e2b0110f0def02a6db2af747bf825cbd",
+        "case_law_v7": "915522674b376a1f223b1f144a9fb360927818d7e98e28ac2f97a2afd06a87ba",
+        "case_law_v9": "ae8591556db92800515706c397cb756086e56f4f11a09f551134f3cf683f3e63"
+      }
+    },
+    {
+      "name": "COE:primary-first",
+      "title": "COE 92833/2029 · ECLI:COE:TEST:2029:92833 · [2029] COE 92833 — COE Test Court",
+      "fingerprints": {
+        "case_law_v5": "90897cf1ca6b945392e68bea337ec7fed2f9efc770698268122f64af1c334e86",
+        "case_law_v7": "e215e5492b0082f81bc2196440ca35b2ff057df6599cc9d776e78ba45d732472",
+        "case_law_v9": "6a0cc1885b4209dd810a15ea7ff83151a1dfad3aba38427d11324fb12a5283da"
+      }
+    },
+    {
+      "name": "COE:authority-first",
+      "title": "COE-92833 · COE 92833/2029 · ECLI:COE:TEST:2029:92833 · [2029] COE 92833 — COE Test Court",
+      "fingerprints": {
+        "case_law_v5": "27bc9b071850ce637c2358b312ef357b6c0e964536202977d21d4ae4282155eb",
+        "case_law_v7": "0f468fd3b88d4e70495c729136505e171d71a92ef3b5d7cdd6c8f38c7200448e",
+        "case_law_v9": "54e3e4e7956d3479bd3226b4b7052dac8cb5db5a6271e3af11cfe5f65644705e"
+      }
+    },
+    {
+      "name": "CZE:primary-first",
+      "title": "CZE 92833/2029 · ECLI:CZE:TEST:2029:92833 · [2029] CZE 92833 — CZE Test Court",
+      "fingerprints": {
+        "case_law_v5": "c0fb4b50cc4ac05169e9cd744d8a19f8b8cdc7d6c5dd281cce64eb80bc5bb0f1",
+        "case_law_v7": "4f1c6d58e775ecc74ac0aac6c3c64caf89ad3e41f18fc7e43d8b5cc1726cd797",
+        "case_law_v9": "6ffb9a177bc223bf99ec62999babd23ae9462fbd06988bdf95597682da916b7f"
+      }
+    },
+    {
+      "name": "CZE:authority-first",
+      "title": "CZE-92833 · CZE 92833/2029 · ECLI:CZE:TEST:2029:92833 · [2029] CZE 92833 — CZE Test Court",
+      "fingerprints": {
+        "case_law_v5": "dabcf6710c30cfdd0fc94e113824604d49aab86de1d9ca8745353f43cb05116a",
+        "case_law_v7": "26c720347e00549bf1a7aa2b14b204047bdeedb1bc6bb1290eb9b6a54db771e8",
+        "case_law_v9": "181a1384debfc6d358bcb4ccc709db370a2f8b49f749825c43a4e2153c122d45"
+      }
+    },
+    {
+      "name": "EU:primary-first",
+      "title": "EU 92833/2029 · ECLI:EU:TEST:2029:92833 · [2029] EU 92833 — EU Test Court",
+      "fingerprints": {
+        "case_law_v5": "3cc89265c0062a79d38e61f083a9ebdfff6c58b7fb58be17b9fd4ec9e16c0e80",
+        "case_law_v7": "9160a22cdfb7c84ba8070699c44667d6001fb367cc07271a02fb01afe0d14834",
+        "case_law_v9": "4fea16f0f02cfeaea5d67fd51c0e34fefe82e5c2c1b64aa642790c0e7e69fb2f"
+      }
+    },
+    {
+      "name": "EU:authority-first",
+      "title": "EU-92833 · EU 92833/2029 · ECLI:EU:TEST:2029:92833 · [2029] EU 92833 — EU Test Court",
+      "fingerprints": {
+        "case_law_v5": "4bd81d680ba4731fc9a425af6ea80eed86cbaba984e3ef82ce371918bc1a3b04",
+        "case_law_v7": "74a4908238789e02a8c45e3081bc2d2baab56ede276145602cc19bb7e7dd9a51",
+        "case_law_v9": "8f72463458be3efd185b5f859a9e340b0bab4f57abb746ffea9dfc8c237c4302"
+      }
+    },
+    {
+      "name": "GBR:primary-first",
+      "title": "GBR 92833/2029 · ECLI:GBR:TEST:2029:92833 · [2029] GBR 92833 — GBR Test Court",
+      "fingerprints": {
+        "case_law_v5": "e478a03bbfe384c9c5dca10bdc6ea7dbf2085393a5450709a7e6ce66e5fc7c8f",
+        "case_law_v7": "89711ffd6fa3bc220c0a033f286d24230386b8b9a7aaff85bd6dd230712f0391",
+        "case_law_v9": "f7736d85086a89afb59dca4251420b3b8bd845a6c98ed0f6483c325eec09b940"
+      }
+    },
+    {
+      "name": "GBR:authority-first",
+      "title": "GBR-92833 · GBR 92833/2029 · ECLI:GBR:TEST:2029:92833 · [2029] GBR 92833 — GBR Test Court",
+      "fingerprints": {
+        "case_law_v5": "4ab598682d2c4ec3f7687b12c876e46bbb23a0d6fef149d322a25c152f17a7cf",
+        "case_law_v7": "f226b9472b98b0b4b9e95bba88c0a77671aa262548b35a27fa9b187a9c823faa",
+        "case_law_v9": "25b8440666535eb49392d4b794d06d718a862710a2487485a04b03ff067e9d5d"
+      }
+    },
+    {
+      "name": "HUN:primary-first",
+      "title": "HUN 92833/2029 · ECLI:HUN:TEST:2029:92833 · [2029] HUN 92833 — HUN Test Court",
+      "fingerprints": {
+        "case_law_v5": "818d96e75bfecb608eafff7c96f39da28d90691c4a442e27757965a26b90a3a5",
+        "case_law_v7": "a90b218799c3bb51367ecf8d42ae943ad899456d1b7d9560dc7a8d126fbb9b31",
+        "case_law_v9": "e8f7de308b33b995059a13230ab1b7bdc8700104f90137ddf18cf82cca24da18"
+      }
+    },
+    {
+      "name": "HUN:authority-first",
+      "title": "HUN-92833 · HUN 92833/2029 · ECLI:HUN:TEST:2029:92833 · [2029] HUN 92833 — HUN Test Court",
+      "fingerprints": {
+        "case_law_v5": "6dfaca37020301cf51a9d44b11b561ba26587063aa3bca4d053f14c8f769254e",
+        "case_law_v7": "2d4fe61ef87c6aa2f3c38d77b22e92a37fa12601913c688aba1d6d7d8cea9ea6",
+        "case_law_v9": "e6a8967d85000d54c3a02f0b984586c6edf9a8e17f9ab172be52db26c92b51c1"
+      }
+    },
+    {
+      "name": "POL:primary-first",
+      "title": "POL 92833/2029 · ECLI:POL:TEST:2029:92833 · [2029] POL 92833 — POL Test Court",
+      "fingerprints": {
+        "case_law_v5": "0eea56eafc62c12b53331d51d9308b12d54f831a3c2e4503d19063878a6caf3e",
+        "case_law_v7": "f154849bbf4a67cd201e5ad9a210658b8f53878ba9aece5c54e47be9696c37be",
+        "case_law_v9": "67eaa616c4774a6d155e7e50362196813f7eeef2e91bea9f62b353d9400e5a06"
+      }
+    },
+    {
+      "name": "POL:authority-first",
+      "title": "POL-92833 · POL 92833/2029 · ECLI:POL:TEST:2029:92833 · [2029] POL 92833 — POL Test Court",
+      "fingerprints": {
+        "case_law_v5": "1ce81cd7d6d7278b0d17843ff36f2ce0e5123adae6979375a2dd2687e01256b7",
+        "case_law_v7": "720fade6cbed1b8e0e9918052906e98021394bdb0d033291bb5a23b08a8638ae",
+        "case_law_v9": "8d50e9dda4b298ccc43fe17faed4f2f70eb579b4755604183e56ff2d7ddf5f09"
+      }
+    },
+    {
+      "name": "SVK:primary-first",
+      "title": "SVK 92833/2029 · ECLI:SVK:TEST:2029:92833 · [2029] SVK 92833 — SVK Test Court",
+      "fingerprints": {
+        "case_law_v5": "298013ef56820eb2ee9baff2ee74e171f79bc25d83e95b9187d806ed305a2d17",
+        "case_law_v7": "8022668a82485992f2dd91a38429d93a679a5a03f1555bf2ed1fe29d763228ac",
+        "case_law_v9": "efdbce8109f2daa7e32a1f0b96a7a6ccaaa61aefa5a559222eef0d0a7b869d97"
+      }
+    },
+    {
+      "name": "SVK:authority-first",
+      "title": "SVK-92833 · SVK 92833/2029 · ECLI:SVK:TEST:2029:92833 · [2029] SVK 92833 — SVK Test Court",
+      "fingerprints": {
+        "case_law_v5": "336b21af9b16d5600d806fd29fdbacb546ce6d3ec61da4966f537ebe96250a9e",
+        "case_law_v7": "6606ce7b7cd435d942942b76fdfd320c6b13831adcd5f86f6d93acb3a77b094c",
+        "case_law_v9": "a031bcd5a46dda0a2826c0a26f61c09b727da6b4c772cd6e31ae94949c7ed0c4"
+      }
+    },
+    {
+      "name": "USA:primary-first",
+      "title": "USA 92833/2029 · ECLI:USA:TEST:2029:92833 · [2029] USA 92833 — Supreme Court of the United States",
+      "fingerprints": {
+        "case_law_v5": "247a89c7c309229493a4ac75d3eedcf928f7cbb6883827038997e1c04715a922",
+        "case_law_v7": "b31f13db08b21706b77af8ded78bb1c886d00a449aaa674ad42649a15b7425ef",
+        "case_law_v9": "f9e17978ab8785ef60e1b30ea3b5fbe65542ad80dcc5449c4f0c9efc24b47dce"
+      }
+    }
+  ]
+}

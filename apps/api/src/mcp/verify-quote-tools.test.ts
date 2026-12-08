@@ -9,6 +9,8 @@ import { status } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { LIMITS } from "@/api/lib/limits";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import type { ReadCaseLawDecisionSuccess } from "./public-law-handlers";
@@ -76,9 +78,7 @@ const readOf = () =>
     sourceLanguages: [],
   }) satisfies ReadCaseLawDecisionSuccess;
 
-type ToolContext = Parameters<
-  typeof VERIFY_QUOTE_TOOL_SET.handlers.verify_quote
->[0]["context"];
+type ToolContext = AuthorizedMcpRequestContext;
 type Dependencies = NonNullable<ToolContext["testDependencies"]>;
 const call = async (
   read: Awaited<
@@ -95,7 +95,10 @@ const call = async (
       return read;
     },
   } satisfies Dependencies;
-  const response = await VERIFY_QUOTE_TOOL_SET.handlers.verify_quote({
+  const response = await mcpToolHandler(
+    VERIFY_QUOTE_TOOL_SET,
+    "verify_quote",
+  )({
     args: { decision_id: id, text },
     context: asTestRaw<ToolContext>({ testDependencies }),
   });
@@ -123,7 +126,10 @@ test("the real tool schema accepts quote requests and rejects malformed ids and 
     { decision_id: "invalid", text: "quote" },
     { decision_id: id, text: "[…]" },
   ]) {
-    const response = await VERIFY_QUOTE_TOOL_SET.handlers.verify_quote({
+    const response = await mcpToolHandler(
+      VERIFY_QUOTE_TOOL_SET,
+      "verify_quote",
+    )({
       args,
       context: asTestRaw<ToolContext>({}),
     });

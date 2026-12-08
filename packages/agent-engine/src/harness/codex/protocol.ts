@@ -498,6 +498,51 @@ export type CodexClientRequestMethod =
   | "thread/backgroundTerminals/clean";
 
 /**
+ * Who answers the approval requests Codex raises (leaving the sandbox, the
+ * network, an MCP tool): the member, through stella. Left unset, Codex may
+ * route a session's requests to a model reviewer instead, so every thread
+ * names it, whatever its approval policy.
+ */
+export const CODEX_APPROVALS_REVIEWER = "user";
+
+/**
+ * The settings `thread/start`, `thread/resume` and `thread/fork` carry. The
+ * reviewer is required, so no thread opens without it.
+ */
+export type CodexThreadSettings = {
+  readonly model?: string;
+  readonly cwd: string;
+  readonly approvalPolicy: "untrusted" | "on-request" | "never";
+  readonly approvalsReviewer: typeof CODEX_APPROVALS_REVIEWER;
+  readonly sandbox: "workspace-write" | "read-only";
+  readonly developerInstructions?: string;
+  readonly config?: Readonly<Record<string, unknown>>;
+};
+
+/** A request's method and what it carries; the thread methods take a thread's settings. */
+type CodexClientRequestCall<TOnAnswer> =
+  | [method: "thread/start", params: CodexThreadSettings, onAnswer?: TOnAnswer]
+  | [
+      method: "thread/resume" | "thread/fork",
+      params: CodexThreadSettings & {
+        readonly threadId: string;
+        readonly excludeTurns: boolean;
+        /** `thread/fork` only: the turn the fork runs through, inclusive. */
+        readonly lastTurnId?: string;
+      },
+      onAnswer?: TOnAnswer,
+    ]
+  | [
+      method: Exclude<
+        CodexClientRequestMethod,
+        "thread/start" | "thread/resume" | "thread/fork"
+      >,
+      params: unknown,
+      onAnswer?: TOnAnswer,
+    ];
+export type { CodexClientRequestCall };
+
+/**
  * A page of the thread's background terminals: commands the agent left
  * running (`exec_command` past its yield), which the app-server keeps for the
  * thread until they exit or are cleaned. Experimental protocol.

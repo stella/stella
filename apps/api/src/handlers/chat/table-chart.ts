@@ -3,11 +3,15 @@ import * as v from "valibot";
 
 import { tableChartRequestSchema } from "@stll/api-contract/table-chart";
 
-import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
+import type {
+  TableChartCompletionDeps,
+  TableChartDecisionCaller,
+} from "@/api/handlers/chat/table-chart-plan";
 import { planTableChart } from "@/api/handlers/chat/table-chart-plan";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -35,9 +39,16 @@ const config = {
   },
 } satisfies HandlerConfig;
 
-type CreateTableChartOptions = { decide: TableChartDecisionCaller };
+type CreateTableChartOptions = {
+  decide: TableChartDecisionCaller;
+  /** Where the plan's decisions run; the running service's own by default. */
+  completionDeps?: TableChartCompletionDeps | undefined;
+};
 
-export const createTableChart = ({ decide }: CreateTableChartOptions) =>
+export const createTableChart = ({
+  decide,
+  completionDeps = customerCompletionDeps,
+}: CreateTableChartOptions) =>
   createSafeRootHandler(
     config,
     async function* ({
@@ -81,6 +92,7 @@ export const createTableChart = ({ decide }: CreateTableChartOptions) =>
         await planTableChart({
           table: table.output,
           decide,
+          completion: completionDeps(safeDb),
           decisionOptions: {
             orgAIConfig,
             abortSignal,

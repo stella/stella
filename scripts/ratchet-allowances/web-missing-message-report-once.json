@@ -1,5 +1,0 @@
-{
-  "metric": "module-level-mutable-collections",
-  "delta": 1,
-  "reason": "Missing-message telemetry reports each locale and key once per page. The set is bounded by the catalog's keys times the supported locales; reportErrorOnce dedupes by Error identity, which a per-render missing message never repeats, so no existing owner fits."
-}

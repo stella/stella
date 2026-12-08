@@ -8,9 +8,12 @@ import {
 } from "../harness-process";
 import type { HarnessSpawnError } from "../process-tree";
 import type { Detached, HarnessExit } from "../turn-lifecycle";
+import { type ClaudeArg, claudeArgv } from "./argv";
 import {
   type ClaudeHostControlRequest,
   ClaudeOutputEnvelopeSchema,
+  claudeUserFrame,
+  type ClaudeUserInput,
   ControlCancelRequestSchema,
   ControlRequestSchema,
   ControlResponseSchema,
@@ -52,7 +55,8 @@ export type ClaudeCliLaunch = {
 type StartClaudeCliOptions = {
   launch: ClaudeCliLaunch;
   protocolLog: ProtocolLog;
-  args: readonly string[];
+  /** The adapter's flags; `claudeArgv` writes them. */
+  args: readonly ClaudeArg[];
   detached: Detached;
   deadlines: HarnessProcessDeadlines;
   cwd: string;
@@ -62,12 +66,13 @@ type StartClaudeCliOptions = {
 
 /**
  * Startup requests, which wait on the startup deadline: initialize covers
- * the CLI's first launch (an antivirus scan, a busy computer); registering
- * stella's MCP server waits on the CLI's own connect, itself up to 30
- * seconds a server.
+ * the CLI's first launch (an antivirus scan, a busy computer), and the
+ * settings check right after it the same start; registering stella's MCP
+ * server waits on the CLI's own connect, itself up to 30 seconds a server.
  */
 const STARTUP_REQUESTS: ReadonlySet<ClaudeHostControlRequest> = new Set([
   "initialize",
+  "get_settings",
   "mcp_set_servers",
 ]);
 
@@ -77,8 +82,11 @@ export type ClaudeCliClient = {
     subtype: ClaudeHostControlRequest,
     fields?: Record<string, unknown>,
   ) => Promise<Result<unknown, ClaudeCliRequestError>>;
-  /** Writes a conversation message, such as the turn's user message. */
-  send: (message: object) => void;
+  /**
+   * Writes a user message: the turn's prompt or a steer. The only way a
+   * conversation message reaches stdin, so each one is taken as written.
+   */
+  sendUser: (input: ClaudeUserInput) => void;
   respond: (requestId: string, response: object) => void;
   respondError: (requestId: string, message: string) => void;
   /** Settles when the process has exited, however that happened. */
@@ -162,7 +170,7 @@ export const startClaudeCli = ({
   };
 
   const started = startHarnessProcess<string, ClaudeCliRequestError>({
-    command: [launch.executable, ...launch.args, ...args],
+    command: [launch.executable, ...launch.args, ...claudeArgv(args)],
     cwd,
     env,
     detached,
@@ -195,7 +203,9 @@ export const startClaudeCli = ({
         STARTUP_REQUESTS.has(subtype) ? deadlines.startupRequestMs : undefined,
       );
     },
-    send: cli.write,
+    sendUser: (input) => {
+      cli.write(claudeUserFrame(input));
+    },
     respond: (requestId, response) => {
       cli.write({
         type: "control_response",

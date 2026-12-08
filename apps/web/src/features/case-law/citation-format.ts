@@ -3,13 +3,17 @@ import { createFormatter } from "use-intl/core";
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
 import { CASE_LAW_REGION_BY_JURISDICTION } from "@stll/api-contract/case-law-jurisdictions";
 import type { CaseLawBrowserCountry } from "@stll/api-contract/case-law-launch-readiness";
+import { courtCitationGenitive } from "@stll/api-contract/court-citation-aliases";
 import { US_ABBREVIATED_COURTS } from "@stll/api-contract/us-court-abbreviations";
 import type { UsAbbreviatedCourtId } from "@stll/api-contract/us-court-abbreviations";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { parsePlainDate, Temporal } from "@stll/time";
 
-import { quotationMarksFor } from "@/components/legal-reader/citation-copy.logic";
+import {
+  quotationMarksFor,
+  quoteIn,
+} from "@/components/legal-reader/citation-copy.logic";
 import { fromCaseLawCountryParam } from "@/features/case-law/case-law-jurisdiction";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 
@@ -24,9 +28,9 @@ type IntlFormatter = ReturnType<typeof createFormatter>;
  * bracketed locators, and the court's paragraph number for Czech and Slovak
  * decisions ("bod N") when the caller located the passage; EU paragraph
  * pincites are not emitted yet. Czech and
- * Slovak court names are inflected to the genitive by a suffix rule that
- * covers the standing court names; an unrecognized name passes through
- * unchanged rather than guessing.
+ * Slovak decision bodies are named in the genitive the court directory
+ * records for them; a name it does not list passes through unchanged rather
+ * than guessing.
  */
 
 export type CitationInput = {
@@ -43,12 +47,16 @@ export type CitationInput = {
   /** Supplied pinpoint locator, formatted by the cited jurisdiction. */
   pincite: string | null;
   /**
-   * The number the court printed on the cited paragraph, when the quotation
-   * was located in a numbered block (Czech and Slovak "bod N"); null when the
-   * passage is unlocated or the court numbered none.
+   * The numbers the court printed on the first and last cited paragraph,
+   * when the quotation was located in numbered blocks (Czech and Slovak
+   * "bod N", "body N–M"); null when the passage is unlocated or the court
+   * numbered none of them.
    */
-  paragraph: number | null;
+  paragraph: CitedParagraphs | null;
 };
+
+/** The court's numbered paragraphs a quotation runs over, in reading order. */
+export type CitedParagraphs = { first: number; last: number };
 
 export const parseDecisionDate = (
   value: Date | string | null,
@@ -89,60 +97,28 @@ const dottedDate = (date: Temporal.PlainDate): string =>
   `${String(date.day)}. ${String(date.month)}. ${String(date.year)}`;
 
 /**
- * Czech/Slovak genitive of a court name: leading adjectives take the
- * genitive ending and the head noun "soud"/"súd" becomes "soudu"/"súdu";
- * everything after the head noun (e.g. "v Praze") is already invariant.
+ * A Czech or Slovak citation names the decision body in the genitive. The
+ * court directory owns that form; a name it does not list stands as stored
+ * rather than being guessed at.
  */
-const COURT_GENITIVE_SUFFIXES: readonly (readonly [string, string])[] = [
-  ["ší", "šího"],
-  ["ný", "ného"],
-  ["ní", "ního"],
-  ["ký", "kého"],
-  ["ší", "šieho"],
-];
-
-const genitiveCourt = (court: string, language: "cs" | "sk"): string => {
-  const words = court.split(" ");
-  const headIndex = words.findIndex(
-    (word) => word === "soud" || word === "súd",
-  );
-  if (headIndex === -1) {
-    return court;
-  }
-  const inflected = words.map((word, index) => {
-    if (index === headIndex) {
-      return word === "soud" ? "soudu" : "súdu";
-    }
-    if (index > headIndex) {
-      return word;
-    }
-    if (language === "sk") {
-      if (word.endsWith("ší")) {
-        return `${word.slice(0, -2)}šieho`;
-      }
-      if (word.endsWith("ý")) {
-        return `${word.slice(0, -1)}ého`;
-      }
-      return word;
-    }
-    for (const [suffix, replacement] of COURT_GENITIVE_SUFFIXES) {
-      if (word.endsWith(suffix)) {
-        return `${word.slice(0, -suffix.length)}${replacement}`;
-      }
-    }
-    return word;
-  });
-  return inflected.join(" ");
-};
+const genitiveCourt = (court: string, country: "CZE" | "SVK"): string =>
+  courtCitationGenitive(country, court) ?? court;
 
 // Czech and Slovak practice pinpoints a passage by the court's own numbered
-// paragraph: "…, sp. zn. III. ÚS 2429/24, bod 12".
-const paragraphPincite = (input: CitationInput): string =>
-  input.paragraph === null ? "" : `, bod ${String(input.paragraph)}`;
+// paragraphs: "…, sp. zn. III. ÚS 2429/24, bod 12", and a passage over
+// several "body 12–14", with an unspaced en dash in both languages.
+const paragraphPincite = ({ paragraph }: CitationInput): string => {
+  if (paragraph === null) {
+    return "";
+  }
+  return paragraph.first === paragraph.last
+    ? `, bod ${String(paragraph.first)}`
+    : `, body ${String(paragraph.first)}–${String(paragraph.last)}`;
+};
 
 const czechCitation = (input: CitationInput): string => {
   const type = input.decisionType ?? "rozhodnutí";
-  const court = genitiveCourt(input.court, "cs");
+  const court = genitiveCourt(input.court, "CZE");
   const date = parseDecisionDate(input.decisionDate);
   const dated = date === null ? "" : ` ze dne ${dottedDate(date)}`;
   return `${type} ${court}${dated}, sp. zn. ${input.caseNumber}${paragraphPincite(input)}`;
@@ -150,7 +126,7 @@ const czechCitation = (input: CitationInput): string => {
 
 const slovakCitation = (input: CitationInput): string => {
   const type = input.decisionType ?? "rozhodnutie";
-  const court = genitiveCourt(input.court, "sk");
+  const court = genitiveCourt(input.court, "SVK");
   const date = parseDecisionDate(input.decisionDate);
   const dated = date === null ? "" : ` zo dňa ${dottedDate(date)}`;
   return `${type} ${court}${dated}, sp. zn. ${input.caseNumber}${paragraphPincite(input)}`;
@@ -270,10 +246,7 @@ export const jurisdictionQuotationMarks = (country: string) => {
 export const formatJurisdictionQuotation = (
   text: string,
   country: string,
-): string => {
-  const marks = jurisdictionQuotationMarks(country);
-  return `${marks.open}${text}${marks.close}`;
-};
+): string => quoteIn(jurisdictionQuotationMarks(country), text);
 
 const austrianCitation = (input: CitationInput): string => {
   const date = parseDecisionDate(input.decisionDate);

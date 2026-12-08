@@ -1,3 +1,5 @@
+// parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
+// parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -20,6 +22,7 @@ import {
 } from "@stll/api-contract/decision-docket-grammar";
 import { ownEntry } from "@stll/api-contract/own-key";
 import type { DocumentStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { DAY_IN_MS } from "@stll/time";
 
 import {
   CZ_ECLI_COURTS,
@@ -33,6 +36,7 @@ import {
   IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
 } from "./ingestion-constants";
+import type { SourceTotalBasis, SourceTotalCount } from "./ingestion-types";
 
 type SourcePlaceholderPattern = {
   readonly type: "exact";
@@ -69,6 +73,115 @@ export type AdapterEdition =
 
 const LIVE_EDITION = { type: "live" } as const satisfies AdapterEdition;
 
+// parser-output-unchanged: schedules and publisher-total declarations say how a source is run and counted; parsed output is unchanged.
+/**
+ * How the adapter's cycles are started.
+ *
+ * `standing` runs on the ingestion loop's own schedule: it records a cycle
+ * event every day, so a source with none while the rest run is not being run.
+ * `on-request` runs only when an operator starts a cycle: no event is expected
+ * between requests, so its health is read from what those cycles recorded and
+ * never from their absence.
+ */
+/**
+ * How recently both counts, ours and the publisher's, must have been taken
+ * for a completeness to be stated from them. Past this the ratio is still
+ * shown, with the date of the older count: an old count is a fact worth
+ * stating, not a number to present as today's. Our count is refreshed inside
+ * every ingestion cycle and the publisher's by the total poll, whose ask
+ * bound is derived from this one.
+ */
+export const COVERAGE_COUNT_FRESH_WITHIN_MS = 3 * DAY_IN_MS;
+
+export const ADAPTER_SCHEDULE = {
+  STANDING: "standing",
+  ON_REQUEST: "on-request",
+} as const;
+
+export type AdapterSchedule =
+  (typeof ADAPTER_SCHEDULE)[keyof typeof ADAPTER_SCHEDULE];
+
+/**
+ * What the publisher's total counts, set beside the rows this adapter stores.
+ *
+ * `stored-row` when one counted item is one stored row; `other` names what
+ * the publisher counts instead, so a ratio of the two is shown but never
+ * stated as complete.
+ */
+export type PublisherTotalUnit =
+  | { readonly type: "stored-row" }
+  | { readonly type: "other"; readonly counts: string };
+
+/**
+ * How a publisher states the number we read:
+ * - `stated-total`: the publisher states how many items it holds;
+ * - `search-results`: the hit count of a search or listing query, which a
+ *   query window may cap;
+ * - `derived`: our arithmetic over several numbers the publisher states.
+ */
+export type PublisherTotalStatement =
+  | { readonly type: "stated-total" }
+  | { readonly type: "search-results" }
+  | { readonly type: "derived"; readonly arithmetic: "sum" | "difference" };
+
+/**
+ * Where an adapter's total comes from, declared beside the adapter so every
+ * new source states it: a count the publisher states (and how it states
+ * it), the length of the source's own listing, or no count at all. The total
+ * poll refuses a count whose basis is not the declared one.
+ */
+export type PublisherTotalDeclaration =
+  | { readonly type: "none" }
+  | {
+      readonly type: "count";
+      readonly basis: Extract<SourceTotalBasis, "own-listing">;
+      readonly unit: PublisherTotalUnit;
+    }
+  | {
+      readonly type: "count";
+      readonly basis: Extract<SourceTotalBasis, "publisher-stated">;
+      readonly statement: PublisherTotalStatement;
+      readonly unit: PublisherTotalUnit;
+    };
+
+const STORED_ROW = { type: "stored-row" } as const satisfies PublisherTotalUnit;
+/** The publisher states its holding. */
+const STATED_TOTAL_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "stated-total" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** The hit count of a search or listing query the publisher answers. */
+const SEARCH_RESULT_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "search-results" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** Our sum of several counts the publisher states. */
+const DERIVED_SUM_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "derived", arithmetic: "sum" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** Our difference of counts the publisher states. */
+const DERIVED_DIFFERENCE_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "derived", arithmetic: "difference" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+const OWN_LISTING_ROWS = {
+  type: "count",
+  basis: "own-listing",
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+const NO_PUBLISHER_TOTAL = {
+  type: "none",
+} as const satisfies PublisherTotalDeclaration;
+
 type AdapterJurisdictionDeclaration = {
   readonly [TJurisdiction in CaseLawJurisdiction]: {
     readonly country: TJurisdiction;
@@ -98,6 +211,29 @@ export const STATED_ECLI_IDENTITY = {
 
 export type StatedEcliIdentity =
   (typeof STATED_ECLI_IDENTITY)[keyof typeof STATED_ECLI_IDENTITY];
+
+/**
+ * What makes two of a source's rows language versions of one decision.
+ *
+ * `ecli-or-docket` groups by the ECLI, or else by the source's docket: the
+ * same judgment published in two languages shares both. That fails where
+ * the primary reference is not a docket, may change, or names more than one
+ * decision: a decision first listed under its docket and later under its
+ * reporter citation would move group, and decisions sharing a reference
+ * (every decision of one proceeding's file number) would merge. There the
+ * publisher's own document identity is the group (`source-document`), and
+ * the source's rows must carry one. Where the source states a work's ECLI
+ * but leaves it blank for some items, each unidentified item stays in its
+ * own group (`ecli-or-source-document`).
+ */
+export const DECISION_LANGUAGE_IDENTITY = {
+  ECLI_OR_DOCKET: "ecli-or-docket",
+  ECLI_OR_SOURCE_DOCUMENT: "ecli-or-source-document",
+  SOURCE_DOCUMENT: "source-document",
+} as const;
+
+export type DecisionLanguageIdentity =
+  (typeof DECISION_LANGUAGE_IDENTITY)[keyof typeof DECISION_LANGUAGE_IDENTITY];
 
 type AdapterManifest<TKey extends string> = {
   readonly key: TKey;
@@ -138,11 +274,45 @@ type AdapterManifest<TKey extends string> = {
   readonly ecliCourtCodes: Readonly<Record<string, string>>;
   /** See {@link STATED_ECLI_IDENTITY}. */
   readonly statedEcliIdentity: StatedEcliIdentity;
+  /**
+   * Required, so a new adapter states what makes two of its rows language
+   * versions of one decision. See {@link DECISION_LANGUAGE_IDENTITY}.
+   */
+  readonly languageIdentity: DecisionLanguageIdentity;
   readonly placeholderPatterns: readonly SourcePlaceholderPattern[];
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
   readonly edition: AdapterEdition;
+  /** Required, so a new adapter states whether it runs on a schedule. */
+  readonly schedule: AdapterSchedule;
+  /** Required, so a new adapter states what its total counts. */
+  readonly publisherTotal: PublisherTotalDeclaration;
+  /**
+   * What a source row of this adapter must state before any cycle reads the
+   * publisher or writes a row. Absent: no requirement beyond the row itself.
+   */
+  readonly sourceControls?: AdapterSourceControls;
 } & AdapterJurisdictionDeclaration;
+
+/**
+ * Preconditions an adapter puts on its source row and on the runner.
+ *
+ * - `redistribution: "withheld"`: the row's descriptor must forbid
+ *   redistribution, so nothing the source writes reaches a public surface or
+ *   the search projection. A row with no descriptor counts as
+ *   redistributable and does not qualify.
+ * - `removalReconciliation: "enabled"`: the row's config must enable the
+ *   publisher removal sweep, so what the publisher withdraws is withdrawn
+ *   here too.
+ * - `proceedingFence: "required"`: the adapter withholds the pages of
+ *   proceedings its publisher struck off, which only works when the runner
+ *   hands it the proceeding check of its lease.
+ */
+type AdapterSourceControls = {
+  readonly redistribution: "withheld";
+  readonly removalReconciliation: "enabled";
+  readonly proceedingFence: "required";
+};
 
 type AdapterManifestMap = {
   readonly [TKey in AdapterKey]: AdapterManifest<TKey>;
@@ -227,8 +397,20 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: {
+      type: "count",
+      basis: "publisher-stated",
+      statement: { type: "derived", arithmetic: "sum" },
+      unit: {
+        type: "other",
+        counts:
+          "every item in the open-data feed, including the ministry's own administrative items, which are not stored",
+      },
+    },
     dateRange: {
       type: "publication-date",
       fromInclusive: "2020-10-01",
@@ -244,8 +426,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: STATED_TOTAL_ROWS,
     dateRange: {
       type: "publication-date",
       fromInclusive: "2010-01-01",
@@ -261,6 +446,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: [
       { type: "exact", text: "-" },
       { type: "exact", text: "–" },
@@ -268,6 +454,8 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "−" },
     ],
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2003-02-04",
@@ -283,11 +471,14 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: [
       { type: "exact", text: "Abstrakt není k dispozici." },
       { type: "exact", text: "Právní věta není k dispozici." },
     ],
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1993-01-01",
@@ -305,8 +496,11 @@ export const ADAPTER_MANIFESTS = {
     // The portal can reissue a decision under a new document id and
     // withdraw the old one; the ECLI it states stays with the decision.
     statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1965-07-11",
@@ -322,8 +516,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.SVK,
     ecliCourtCodes: SK_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1993-01-01",
@@ -339,9 +536,12 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     // SAOS copies the courts' thesis into its summary, markers and all.
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1986-05-28",
@@ -358,8 +558,11 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: NO_PUBLISHER_TOTAL,
     dateRange: {
       type: "decision-date",
       // The oldest decision date the search answers with: a query bounded at
@@ -381,8 +584,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       // The oldest issue date the search answers with. Rulings the database
@@ -401,8 +607,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
       // The Tribunal's first ruling, U 1/86; the portal lists nothing older.
@@ -423,10 +632,13 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     // The pinned dataset revision's own date (`PL_NSA_SNAPSHOT` reads it
     // from here); no run can add a decision the revision does not hold.
     edition: { type: "snapshot", snapshotDate: "2025-03-06" },
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The oldest and newest decision dates the pinned revision holds.
       type: "decision-date",
@@ -443,8 +655,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       // The oldest judgment date the listing answers with, sorted by date.
@@ -461,8 +676,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1925-04-01",
@@ -478,8 +696,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1919-03-01",
@@ -495,8 +716,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1876-10-01",
@@ -512,8 +736,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2014-01-01",
@@ -529,8 +756,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2002-03-01",
@@ -546,8 +776,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2008-07-01",
@@ -563,8 +796,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
@@ -580,8 +816,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-02-01",
@@ -597,8 +836,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1994-04-01",
@@ -614,8 +856,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1995-10-01",
@@ -631,8 +876,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
@@ -648,8 +896,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2003-01-01",
@@ -665,8 +916,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.GBR,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-01-01",
@@ -683,10 +937,22 @@ export const ADAPTER_MANIFESTS = {
     // Hungary issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     // The collection prints no "not available" stand-in: a decision without a
     // résumé states `Rezume: null`.
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: {
+      type: "count",
+      basis: "publisher-stated",
+      statement: { type: "derived", arithmetic: "sum" },
+      unit: {
+        type: "other",
+        counts:
+          "in years that reach the search cap, one per college listing; a decision filed under two colleges counts twice",
+      },
+    },
     dateRange: {
       // `MeghozatalIdejeTol`/`Ig` take a year, and the search form's own list
       // opens at 1988. 1990 to 1995 answer nothing; they are inside the range
@@ -705,8 +971,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       // One general interpretation of 2004 predates the individual ones, which
       // open in July 2007.
@@ -725,8 +994,11 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The authority's own decisions start in 2018; the court rulings the
       // portal files beside them reach back to a 1981 judgment, and the
@@ -746,8 +1018,20 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: {
+      type: "count",
+      basis: "publisher-stated",
+      statement: { type: "stated-total" },
+      unit: {
+        type: "other",
+        counts:
+          "one per decision in the publisher's view; the corpus also stores each court ruling attached to a decision as a row of its own",
+      },
+    },
     dateRange: {
       // The register's oldest decision is dated 4 January 2000.
       type: "decision-date",
@@ -765,8 +1049,12 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A file number names every decision taken in one proceeding.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-01-01",
@@ -785,8 +1073,12 @@ export const ADAPTER_MANIFESTS = {
     // entries differs from the court database's (a four-digit docket year,
     // `NSČR`), so it does not name the decision across sources.
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    // The collection is read in bounded cycles an operator starts.
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The earliest decision date the collection states, in its Vážný
       // volumes of the interwar Supreme Court (measured over all 9,832
@@ -807,8 +1099,18 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: CZ_ECLI_COURTS,
     // The register's documents state no ECLI.
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: NO_PUBLISHER_TOTAL,
+    // The register's documents name natural persons, and its service
+    // description asks recipients not to pass on what it struck off.
+    sourceControls: {
+      redistribution: "withheld",
+      removalReconciliation: "enabled",
+      proceedingFence: "required",
+    },
     dateRange: {
       // The register opened on 1 January 2008 (insolvenční zákon in force).
       // It strikes a debtor's file off five years after the proceeding
@@ -829,8 +1131,12 @@ export const ADAPTER_MANIFESTS = {
     // Brazil issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A decision's reference may be corrected to its reporter citation.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       // Sliced by publication date. The court sits since 1960, but the
       // search dates 21 acórdãos between 1900 and 1957 (data-entry dates,
@@ -850,8 +1156,12 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.BRA,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A decision's reference may be corrected to its reporter citation.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "publication-date",
       fromInclusive: "1985-01-01",
@@ -867,8 +1177,11 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.EU,
     ecliCourtCodes: EU_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: DERIVED_SUM_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1952-01-01",
@@ -885,8 +1198,13 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.COE,
     ecliCourtCodes: ECHR_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // An application number names many judgments; an item without its ECLI
+    // stays its own group.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1959-01-01",
@@ -906,7 +1224,13 @@ export const IMPORT_SOURCE_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.USA,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A docket is later listed under its reporter citation.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    // An operator loads each release.
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    // An import of bulk records: no total is polled.
+    publisherTotal: NO_PUBLISHER_TOTAL,
   },
 } as const satisfies {
   readonly [TKey in ImportSourceKey]: Omit<
@@ -1039,6 +1363,16 @@ export const isAdapterActive = (
   );
 };
 
+/** The controls a registered adapter puts on its source row, if any. */
+export const adapterSourceControls = (
+  key: string,
+): AdapterSourceControls | undefined => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return manifest !== undefined && "sourceControls" in manifest
+    ? manifest.sourceControls
+    : undefined;
+};
+
 /** Whether a registered source requires explicit activation and lacks it. */
 export const isOptInAdapterInactive = (
   key: string,
@@ -1079,3 +1413,44 @@ export const isDeferredDocumentAdapterKey = (
   key: string,
 ): key is DeferredDocumentAdapterKey =>
   DEFERRED_DOCUMENT_ADAPTER_KEYS.some((deferred) => deferred === key);
+
+/**
+ * A count whose basis is not the one the adapter's manifest declares: the
+ * adapter's code and its declaration disagree, so the number is not used.
+ */
+export const UNDECLARED_TOTAL_BASIS = "undeclared-basis";
+
+/** What one probe's answer means for the source row. */
+export type SourceTotalReading =
+  | { type: "no-count" }
+  | { type: "unreadable"; errorTag: string }
+  | { type: "total"; total: number; basis: SourceTotalBasis };
+
+/**
+ * The one rule every poller of publisher totals follows, the standing sweep
+ * and the operator script alike: a failed probe is recorded as unreadable,
+ * and a count is used only on the basis its adapter declares.
+ */
+export const readingOfSourceTotal = ({
+  adapterKey,
+  count,
+}: {
+  adapterKey: keyof typeof ADAPTER_MANIFESTS;
+  count: SourceTotalCount;
+}): SourceTotalReading => {
+  switch (count.type) {
+    case "no-count-endpoint":
+      return { type: "no-count" };
+    case "probe-failed":
+      return { type: "unreadable", errorTag: count.errorTag };
+    case "count": {
+      const declared = ADAPTER_MANIFESTS[adapterKey].publisherTotal;
+      return declared.type === "count" && declared.basis === count.basis
+        ? { type: "total", total: count.total, basis: count.basis }
+        : { type: "unreadable", errorTag: UNDECLARED_TOTAL_BASIS };
+    }
+    default:
+      count satisfies never;
+      return panic(`Unhandled source total: ${JSON.stringify(count)}`);
+  }
+};

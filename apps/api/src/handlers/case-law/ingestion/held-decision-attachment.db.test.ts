@@ -5,6 +5,7 @@
  * decision as usual, and the declaring source's record either attaches to it,
  * becomes a decision of its own, or is parked.
  */
+import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -15,36 +16,62 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createSha256 } from "@stll/sha256/node";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawCitations,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
+  caseLawIngestionFailureEvidence,
   caseLawSources,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { decisionIdsNamedBy } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
+  classifyObservation,
+  resolveExistingDecisionPolicy,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import {
+  DECISION_IDENTITY_OUTCOME,
+  observeDecision,
+  resolveDecisionIdentityTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import {
+  PROCESS_DECISION_KEPT,
+  PROCESS_DECISION_STATUS,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import {
   type SourceContract,
   sourceContractForAdapter,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import type { SafeId } from "@/api/lib/branded-types";
+import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
 import { readHeldDecisionAttachmentCensus } from "@/api/lib/case-law/held-decision-attachment-census";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { readStoredListingIdentities } from "@/api/lib/case-law/stored-listing-identities";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   HELD_DECISION_MATCH_BASIS,
   HELD_DECISION_REVIEW,
 } from "@/api/lib/legal-search/held-decision-attachment-values";
+import { mirrorSourceRedistributionStep } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { WITHHELD_DESCRIPTOR } from "@/api/tests/helpers/controlled-source-row";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -294,6 +321,108 @@ if (!databaseUrl || !runPostgresTests) {
     const heldDecision = (sourceDocumentId = "ns-1", ecli = HELD_ECLI) =>
       observation({ sourceDocumentId, ecli });
 
+    // timeout: Coordinates two real transactions at the decision row lock.
+    test("a complete watermark clears an older park that commits while the write waits", async () => {
+      const { id: sourceId } = await createSource("unread-race");
+      const sourceDocumentId = "publisher-record";
+      const input = observation({ sourceDocumentId });
+      await store(sourceId, input, hostContract, 1);
+      const observed = observeDecision({ input, sourceId }).unwrap();
+      const resolved = await scopedDb(
+        async (tx) =>
+          await resolveDecisionIdentityTx(tx, {
+            ...observed,
+            sourceId,
+            statedEcliIdentity: hostContract.statedEcliIdentity,
+            proposedDecisionId: createSafeId<"caseLawDecision">(),
+          }),
+      );
+      if (
+        resolved.type !== DECISION_IDENTITY_OUTCOME.RESOLVED ||
+        resolved.existing === undefined
+      ) {
+        panic("Expected the existing own decision");
+      }
+      const { existing } = resolved;
+      const observedAt = new Date("2026-11-18T10:00:00Z");
+      const staged = Promise.withResolvers<null>();
+      const release = Promise.withResolvers<null>();
+      const park = scopedDb(async (tx) => {
+        (
+          await parkIngestionFailureTx(tx, {
+            input: { ...input, isListingOnly: true },
+            sourceId,
+            observation: { order: 2n, observedAt },
+            errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+            errorMessage: "Detail pending",
+          })
+        ).unwrap();
+        staged.resolve(null);
+        await release.promise;
+      });
+      const evidence = async () =>
+        await db
+          .select({ errorType: caseLawIngestionFailureEvidence.errorType })
+          .from(caseLawIngestionFailureEvidence)
+          .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId));
+      await Promise.race([staged.promise, park]);
+      const writerStarted = Promise.withResolvers<number>();
+      const writerDb: ScopedDb = async (work) =>
+        await scopedDb(async (tx) => {
+          const [{ pid } = { pid: null }] = await tx.execute<{ pid: number }>(
+            sql`SELECT pg_backend_pid() AS pid`,
+            "objects",
+          );
+          writerStarted.resolve(pid ?? panic("Expected a PostgreSQL backend"));
+          return await work(tx);
+        });
+      const write = resolveExistingDecisionPolicy({
+        scopedDb: writerDb,
+        sourceId,
+        existing,
+        result: observed.observed,
+        shape: classifyObservation({ result: observed.observed, existing }),
+        observedAt,
+        observationOrder: 3n,
+        refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+        sourceFingerprintVersion: existing.sourceHashVersion,
+        sourceFingerprintFromStoredRaw: async () => input.rawHash,
+      });
+      try {
+        expect(await evidence()).toEqual([]);
+        const pid = await Promise.race([
+          writerStarted.promise,
+          write.then(() => panic("The writer did not reach the row update")),
+        ]);
+        await waitForExternalState({
+          description: "the watermark update waits for the staged park",
+          read: async () => {
+            const waiting = await db.execute<{ blocked: boolean }>(
+              sql`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`,
+              "objects",
+            );
+            return waiting.at(0)?.blocked === true;
+          },
+        });
+      } finally {
+        release.resolve(null);
+        await Promise.all([park, write]);
+      }
+      expect(await write).toEqual({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed: false,
+        derived: {
+          citationExtractionVersion: existing.citationExtractionVersion,
+          reviewExtractionVersion: existing.reviewExtractionVersion,
+        },
+        searchVectorFailed: false,
+      });
+      expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);
+      expect(await evidence()).toEqual([]);
+    }, 15_000);
+
     test("attaches by a differently spelled ECLI and leaves the host row as it was", async () => {
       const { host, collection, collectionContract } = await sources();
       await store(host, heldDecision(), hostContract);
@@ -307,6 +436,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(outcome).toEqual({
         status: "complete",
         inserted: false,
+        kept: "nothing",
         searchVectorFailed: false,
       });
 
@@ -342,6 +472,256 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
       expect(named.map(({ id }) => id)).toContain(before.id);
+    });
+
+    test("a source whose rows may not be redistributed declares nothing on its host", async () => {
+      const { host, collection, collectionContract } = await sources();
+      await db
+        .update(caseLawSources)
+        .set({ descriptor: WITHHELD_DESCRIPTOR })
+        .where(eq(caseLawSources.id, collection));
+      await store(host, heldDecision(), hostContract);
+      const before = await onlyRow(host);
+      const hostIdentifiers = await identifiersOf(before.id);
+
+      await store(collection, collectionEntry(), collectionContract, 10);
+
+      const attachment = await onlyAttachment(collection);
+      expect(attachment.hostDecisionId).toBe(before.id);
+      expect(attachment.declaredIdentifiers).toEqual([]);
+      expect(await identifiersOf(before.id)).toEqual(hostIdentifiers);
+      // The same record again, later: still a fixed point.
+      await store(collection, collectionEntry(), collectionContract, 11);
+      expect(await onlyAttachment(collection)).toEqual(attachment);
+      const named = await db.transaction(
+        async (tx) =>
+          await decisionIdsNamedBy({
+            country: "CZE",
+            familyKey: null,
+            locator: { kind: "reporter", value: REPORTER },
+            tx,
+          }),
+      );
+      expect(named.map(({ id }) => id)).not.toContain(before.id);
+    });
+
+    type Withdrawn = {
+      declarations: number;
+      identifiers: number;
+      reopened: number;
+    };
+    const NOTHING_WITHDRAWN: Withdrawn = {
+      declarations: 0,
+      identifiers: 0,
+      reopened: 0,
+    };
+
+    /** A citation from another decision, resolved to the host. */
+    const citeHost = async (
+      sourceId: SafeId<"caseLawSource">,
+      hostId: SafeId<"caseLawDecision">,
+    ) => {
+      const citing = createSafeId<"caseLawDecision">();
+      await db.insert(caseLawDecisions).values({
+        id: citing,
+        sourceId,
+        caseNumber: "7 As 77/2026",
+        country: "CZE",
+        language: "cs",
+        court: "Test court",
+      });
+      const id = createSafeId<"caseLawCitation">();
+      await db.insert(caseLawCitations).values({
+        id,
+        citingDecisionId: citing,
+        citedDecisionId: hostId,
+        citationText: REPORTER,
+        resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+        resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+      });
+      return id;
+    };
+    const citationOf = async (id: SafeId<"caseLawCitation">) =>
+      (
+        await db
+          .select({
+            cited: caseLawCitations.citedDecisionId,
+            status: caseLawCitations.resolutionStatus,
+          })
+          .from(caseLawCitations)
+          .where(eq(caseLawCitations.id, id))
+      ).at(0);
+
+    /**
+     * Mirror steps, each in a transaction of its own, until no source owes a
+     * walk; sums what the steps report to the run's audit record.
+     */
+    const mirrorUntilIdle = async (
+      cursor: string | null = null,
+      left = 400,
+      withdrawn = NOTHING_WITHDRAWN,
+    ): Promise<Withdrawn> => {
+      const next = await db.transaction(
+        async (tx) => await mirrorSourceRedistributionStep(tx, cursor, 250),
+      );
+      const total = {
+        declarations: withdrawn.declarations + next.withdrawnDeclarations,
+        identifiers: withdrawn.identifiers + next.withdrawnIdentifiers,
+        reopened: withdrawn.reopened + next.reopenedCitations,
+      };
+      if (next.phase === "idle") {
+        return total;
+      }
+      if (left === 0) {
+        throw new Error("the redistribution mirror did not settle");
+      }
+      return await mirrorUntilIdle(
+        next.walk === null ? null : JSON.stringify(next.walk),
+        left - 1,
+        total,
+      );
+    };
+
+    test("a source that comes to withhold redistribution withdraws what it declared on its host", async () => {
+      const { host, collection, collectionContract } = await sources();
+      await store(host, heldDecision(), hostContract);
+      const before = await onlyRow(host);
+      const hostIdentifiers = await identifiersOf(before.id);
+      await store(collection, collectionEntry(), collectionContract, 10);
+      expect(
+        (await onlyAttachment(collection)).declaredIdentifiers,
+      ).not.toEqual([]);
+      const attached = await identifiersOf(before.id);
+      expect(attached).not.toEqual(hostIdentifiers);
+      const citation = await citeHost(host, before.id);
+
+      await db
+        .update(caseLawSources)
+        .set({ descriptor: WITHHELD_DESCRIPTOR })
+        .where(eq(caseLawSources.id, collection));
+      // The counts the mirror run records in its audit.
+      expect(await mirrorUntilIdle()).toEqual({
+        declarations: 1,
+        identifiers: attached.length - hostIdentifiers.length,
+        reopened: 1,
+      });
+      // The citation may have matched the host by a withdrawn identifier, so
+      // it is decided again; the link stays until the resolver answers.
+      expect(await citationOf(citation)).toEqual({
+        cited: before.id,
+        status: CITATION_RESOLUTION_STATUS.PENDING,
+      });
+
+      // Withdrawn by the mirror, with no new observation of the record.
+      expect((await onlyAttachment(collection)).declaredIdentifiers).toEqual(
+        [],
+      );
+      expect(await identifiersOf(before.id)).toEqual(hostIdentifiers);
+      const named = await db.transaction(
+        async (tx) =>
+          await decisionIdsNamedBy({
+            country: "CZE",
+            familyKey: null,
+            locator: { kind: "reporter", value: REPORTER },
+            tx,
+          }),
+      );
+      expect(named.map(({ id }) => id)).not.toContain(before.id);
+    });
+
+    test("a declaration that lands after the mirror's pass is withdrawn on its next pass", async () => {
+      const { host, collection, collectionContract } = await sources();
+      await store(host, heldDecision(), hostContract);
+      const before = await onlyRow(host);
+      const hostIdentifiers = await identifiersOf(before.id);
+      await store(collection, collectionEntry(), collectionContract, 10);
+      const { declaredIdentifiers } = await onlyAttachment(collection);
+      const claimed = await db
+        .select()
+        .from(caseLawDecisionIdentifiers)
+        .where(eq(caseLawDecisionIdentifiers.decisionId, before.id));
+      const attached = await identifiersOf(before.id);
+      await db
+        .update(caseLawSources)
+        .set({ descriptor: WITHHELD_DESCRIPTOR })
+        .where(eq(caseLawSources.id, collection));
+      await mirrorUntilIdle();
+      expect(await identifiersOf(before.id)).toEqual(hostIdentifiers);
+      const epochs = async () =>
+        await db
+          .select({
+            epoch: caseLawSources.redistributionEpoch,
+            mirrored: caseLawSources.redistributionMirroredEpoch,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, collection));
+      const settled = await epochs();
+      expect(settled).toHaveLength(1);
+      expect(settled[0]?.mirrored).toBe(settled[0]?.epoch);
+
+      // A writer that read the earlier policy commits after the pass settled
+      // the source's epoch.
+      await db.transaction(async (tx) => {
+        await tx
+          .update(caseLawHeldDecisionAttachments)
+          .set({ declaredIdentifiers })
+          .where(eq(caseLawHeldDecisionAttachments.sourceId, collection));
+        await tx
+          .insert(caseLawDecisionIdentifiers)
+          .values(claimed)
+          .onConflictDoNothing();
+      });
+      expect(await identifiersOf(before.id)).toEqual(attached);
+
+      // No policy change is owed, and the next pass still withdraws it. No
+      // citation is resolved to the host here, so none is reopened.
+      expect(await mirrorUntilIdle()).toEqual({
+        declarations: 1,
+        identifiers: attached.length - hostIdentifiers.length,
+        reopened: 0,
+      });
+      expect((await onlyAttachment(collection)).declaredIdentifiers).toEqual(
+        [],
+      );
+      expect(await identifiersOf(before.id)).toEqual(hostIdentifiers);
+      // The sweep settles no policy change of its own.
+      expect(await epochs()).toEqual(settled);
+    });
+
+    test("a record that stops declaring an identifier reopens the citations resolved to its host", async () => {
+      const { host, collection, collectionContract } = await sources();
+      await store(host, heldDecision(), hostContract);
+      const before = await onlyRow(host);
+      await store(collection, collectionEntry(), collectionContract, 10);
+      const citation = await citeHost(host, before.id);
+      const reopenRuns = async () =>
+        await db
+          .select({ id: systemAuditRuns.id, counts: systemAuditRuns.counts })
+          .from(systemAuditRuns)
+          .where(eq(systemAuditRuns.actor, "system:case-law-citation-reopen"));
+      const runsBefore = new Set((await reopenRuns()).map(({ id }) => id));
+
+      // The same record, later, under another reporter citation.
+      await store(
+        collection,
+        collectionEntry({ reporter: "R 10/1972" }),
+        collectionContract,
+        11,
+      );
+
+      expect(
+        (await identifiersOf(before.id)).map(({ value }) => value),
+      ).not.toContain(REPORTER);
+      expect(await citationOf(citation)).toEqual({
+        cited: before.id,
+        status: CITATION_RESOLUTION_STATUS.PENDING,
+      });
+      // Ingestion has no run record, so the reopen is recorded as its own.
+      expect(
+        (await reopenRuns())
+          .filter(({ id }) => !runsBefore.has(id))
+          .map(({ counts }) => counts),
+      ).toEqual([{ reopenedCitations: 1 }]);
     });
 
     test("attaches across a register spelled with and without its diacritic", async () => {
@@ -733,6 +1113,7 @@ if (!databaseUrl || !runPostgresTests) {
         {
           adapterKey: collectionKey,
           hostVanished: { count: 0, sample: [] },
+          unreadDetail: { count: 0 },
           ownRowsMatchingHost: {
             count: 1,
             sample: [

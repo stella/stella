@@ -85,6 +85,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   caseLawPolarityRule: { type: "non_resource", reason: "policy" },
   caseLawProvisionCitation: { type: "non_resource", reason: "association" },
   caseLawReconciliationItem: { type: "non_resource", reason: "workflow" },
+  caseLawReconciliationWalk: { type: "non_resource", reason: "workflow" },
   caseLawRemovalReconciliationItem: {
     type: "non_resource",
     reason: "workflow",
@@ -102,11 +103,16 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     resourceType: RESOURCE_TYPE.CASE_LAW_SOURCE,
   },
   caseLawSourceIngestionLease: { type: "non_resource", reason: "job" },
+  caseLawWholeSourceRolloverCharge: {
+    type: "non_resource",
+    reason: "workflow",
+  },
   chatMessage: {
     type: "resource",
     resourceType: RESOURCE_TYPE.CHAT_MESSAGE,
   },
   chatMessageRevision: { type: "non_resource", reason: "subresource" },
+  chatMessageRewrite: { type: "non_resource", reason: "subresource" },
   chatTurn: { type: "non_resource", reason: "workflow" },
   chatThreadCompaction: { type: "non_resource", reason: "projection" },
   chatThread: {
@@ -115,6 +121,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   },
   // A share of a thread: who besides its owner may read it, and how.
   chatThreadShare: { type: "non_resource", reason: "policy" },
+  aiExecutionRecord: { type: "non_resource", reason: "event" },
   // A stored approval grant: the caller's own standing tool-approval policy.
   chatToolGrant: { type: "non_resource", reason: "policy" },
   // A stored browser site approval: the caller's own standing policy.
@@ -155,6 +162,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   },
   correspondenceDropLog: { type: "non_resource", reason: "event" },
   contactExtractionUpload: { type: "non_resource", reason: "workflow" },
+  sellerLogoUpload: { type: "non_resource", reason: "workflow" },
   contactImportRequest: { type: "non_resource", reason: "workflow" },
   contactRelationship: { type: "non_resource", reason: "association" },
   corpusIndexProjectionIntent: { type: "non_resource", reason: "workflow" },
@@ -340,6 +348,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   softLawIngestionLease: { type: "non_resource", reason: "job" },
   softLawIngestionAttempt: { type: "non_resource", reason: "job" },
   sharepointConnection: { type: "non_resource", reason: "credential" },
+  sharepointFileLink: { type: "non_resource", reason: "association" },
   sharepointOAuthState: { type: "non_resource", reason: "credential" },
   styleSet: { type: "resource", resourceType: RESOURCE_TYPE.STYLE_SET },
   taskAssignee: { type: "non_resource", reason: "association" },

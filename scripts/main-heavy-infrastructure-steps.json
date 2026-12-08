@@ -190,7 +190,8 @@
       "Visual sandbox document tests",
       "Web API types determinism guard",
       "Workspace package export map guard",
-      "npm release jobs match the package dependency graph"
+      "npm release jobs match the package dependency graph",
+      "parser-output-proof: Prove unchanged parser output"
     ],
     "steps": [
       "Checkout",
@@ -618,6 +619,7 @@
       "Prod-deps web boot smoke",
       "Setup Bun",
       "Startup bundle gates",
+      "Supported browser API check",
       "Upload failed Bun install logs",
       "Upload production E2E web build"
     ],
@@ -1033,7 +1035,8 @@
       "Smoke native desktop transport against the local API contract",
       "Smoke test native Activity capture",
       "Test",
-      "Test signer against the certificate store"
+      "Test signer against the certificate store",
+      "Verify crate environment readers"
     ],
     "steps": [
       "Cache Rust dependencies and build artifacts",

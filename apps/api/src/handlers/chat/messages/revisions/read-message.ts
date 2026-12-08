@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
@@ -5,10 +6,19 @@ import type { Transaction } from "@/api/db/types";
 import { hasChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import type { ChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
+import {
+  chatThreadWriterColumns,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
+import {
+  chatAnswerEditRefusal,
+  chatAnswerEditStandingOf,
+} from "@/api/handlers/chat/thread-shares/actor";
 import type { WorkspaceStatusAccess } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { projectThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
 import { readThreadStoredContentSendModeOnTx } from "@/api/lib/chat/thread-stored-content-send-mode";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -26,6 +36,11 @@ type ReadEditableMessageOptions = {
   getWorkspaceAccess: ChatWorkspaceAccess;
 };
 
+/**
+ * A stored message with its thread, for whoever may edit it as an answer
+ * (`chatAnswerEditStandingOf`): `not-found` when the caller cannot read it,
+ * or where they stand when they can read it but not edit it.
+ */
 export const readEditableMessageOnTx = async ({
   admitted,
   tx,
@@ -35,9 +50,14 @@ export const readEditableMessageOnTx = async ({
   userId,
   getWorkspaceAccess,
 }: ReadEditableMessageOptions) => {
+  const reader = { organizationId, userId };
   const row = (
     await tx
-      .select({ message: chatMessages, thread: chatThreads })
+      .select({
+        message: chatMessages,
+        thread: chatThreads,
+        ...chatThreadWriterColumns(reader),
+      })
       .from(chatMessages)
       .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
       .where(
@@ -45,7 +65,7 @@ export const readEditableMessageOnTx = async ({
           eq(chatMessages.id, messageId),
           eq(chatThreads.id, threadId),
           eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
+          readableChatThreadPredicate(reader),
         ),
       )
       .limit(1)
@@ -58,7 +78,14 @@ export const readEditableMessageOnTx = async ({
       getWorkspaceAccess,
     }))
   ) {
-    return null;
+    return { type: "not-found" } as const;
+  }
+  const standing = chatAnswerEditStandingOf(row, {
+    senderId: row.message.userId,
+    userId,
+  });
+  if (standing !== "editable") {
+    return { type: standing } as const;
   }
   const active = (
     await tx
@@ -76,6 +103,7 @@ export const readEditableMessageOnTx = async ({
   // never disclosed through this stored-content model request.
   const sendMode = await readThreadStoredContentSendModeOnTx({ tx, threadId });
   return {
+    type: "editable",
     message: {
       id: row.message.id,
       threadId: row.message.threadId,
@@ -125,12 +153,36 @@ export const readEditableMessageOnTx = async ({
     },
     active: active !== undefined,
     sendMode,
-  };
+  } as const;
 };
 
-type EditableMessage = NonNullable<
-  Awaited<ReturnType<typeof readEditableMessageOnTx>>
+/** A message the caller may edit, as {@link readEditableMessageOnTx} read it. */
+export type EditableMessage = Extract<
+  Awaited<ReturnType<typeof readEditableMessageOnTx>>,
+  { type: "editable" }
 >;
+
+/**
+ * The message {@link readEditableMessageOnTx} found, or why the caller may
+ * not edit it.
+ */
+export const editableAnswerOf = (
+  read: Exclude<
+    Awaited<ReturnType<typeof readEditableMessageOnTx>>,
+    { type: "not-found" }
+  >,
+): Result<EditableMessage, HandlerError<403>> => {
+  switch (read.type) {
+    case "editable":
+      return Result.ok(read);
+    case "view-only":
+    case "not-turn-sender":
+      return Result.err(chatAnswerEditRefusal(read.type));
+    default:
+      read satisfies never;
+      return panic("Unhandled chat answer read");
+  }
+};
 
 true satisfies UnprojectedColumns<
   typeof chatMessages.$inferSelect,

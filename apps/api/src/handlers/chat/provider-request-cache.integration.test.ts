@@ -98,7 +98,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 // prompt cache, held on the request bodies the provider SDKs write. A
 // conversation runs through the real send handler and `streamChat` into the
 // organization's real adapter, and the provider wire replay captures each
-// body, as in `provider-request-schemas.integration.test.ts`; this file runs
+// body, as in `provider-request-schemas-shard.ts`; this file runs
 // in a process of its own.
 
 const cassettes = loadProviderWireCassettes();

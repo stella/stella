@@ -1,7 +1,7 @@
 import { EventType, StreamProcessor } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
@@ -9,10 +9,12 @@ import { getOutputTokenLimit } from "@stll/ai-catalog";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads, chatToolGrants, mcpConnectors } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
 import { createForkThread } from "@/api/handlers/chat/fork/create";
 import type { CreateDocumentToolOutput } from "@/api/handlers/chat/tools/create-document-tool";
@@ -39,6 +41,7 @@ import { readClientStreamChunks } from "@/api/tests/helpers/chat-live-view";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { findOfferedInteractions } from "@/api/tests/helpers/chat-thread-invariants";
 import { loadWebChat } from "@/api/tests/helpers/chat-web-client";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
@@ -51,6 +54,8 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // Whole conversations driven through the production path from both ends: the
 // web app's own chat runtime posts what its live view holds and answers only
@@ -74,7 +79,7 @@ const seededThreadIds: SafeId<"chatThread">[] = [];
  *  grant covers. */
 const APPROVAL_CONNECTOR_ID = toSafeId<"mcpConnector">(Bun.randomUUIDv7());
 
-beforeAll(
+testState.beforeAll(
   async () =>
     await profile.measure("fixture", async () => {
       const fixture = await getRlsFixture();
@@ -1448,6 +1453,7 @@ const openConversation = async () => {
     .delete(chatToolGrants)
     .where(eq(chatToolGrants.mcpConnectorId, APPROVAL_CONNECTOR_ID));
   const harness = createApprovalHarness({
+    model: installScriptedProvider({ testState }),
     grantableApprovalConnectorId: APPROVAL_CONNECTOR_ID,
     ids,
     profile,

@@ -38,7 +38,7 @@ const MOVE = {
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <IntlProvider locale="en" messages={messages}>
-    <ToastProvider>{children}</ToastProvider>
+    <ToastProvider closeLabel="Close notification">{children}</ToastProvider>
   </IntlProvider>
 );
 

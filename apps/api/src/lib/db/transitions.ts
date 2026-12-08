@@ -27,6 +27,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
   BILLING_STATUS,
+  caseLawIngestionFailureEvidence,
   expenses,
   INVOICE_ATTACHMENT,
   timeEntries,
@@ -40,9 +41,18 @@ import {
 import { revokeInvoiceLinksAfterTransition } from "@/api/lib/billing/invoice-send-revocation";
 import type { InvoiceTransitionEffectContext } from "@/api/lib/billing/invoice-send-revocation";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  EVIDENCE_RETRY_HOLD_REASON,
+  EVIDENCE_RETRY_STATE,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
+import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import type { AcquiredInvoiceMatterLocks } from "@/api/lib/db/aggregate-lock";
 import { lockedInvoiceTransitionSource } from "@/api/lib/db/aggregate-lock/invoice-transition-source";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  type NonLibraryTable,
+  nonLibraryTableSql,
+} from "@/api/lib/library/last-editor";
 import { isRecord } from "@/api/lib/type-guards";
 
 const TRANSITION_INSERT_BATCH_SIZE = 128;
@@ -89,7 +99,8 @@ export type ScopedTransitionSpec<
     Record<StateValue<TTable, TState>, readonly StateValue<TTable, TState>[]>
   >,
 > = ScopedTransitionDeclaration & {
-  readonly table: TTable;
+  /** A state table: a library item takes no transitions. */
+  readonly table: NonLibraryTable<TTable>;
   readonly key: TKey;
   readonly scope: TScope;
   readonly stateColumn: TState;
@@ -126,7 +137,7 @@ export const defineScopedTransitions = <
   initial,
   sameStateUpsert,
 }: {
-  table: TTable;
+  table: NonLibraryTable<TTable>;
   key: TKey;
   scope: TScope;
   stateColumn: TState;
@@ -350,7 +361,7 @@ const executeScopedUpsertWrites = async <
     spec.initial.length === 0
       ? []
       : await tx.execute(sql`
-          INSERT INTO ${spec.table} (${sql.join(
+          INSERT INTO ${nonLibraryTableSql<TTable>(spec.table)} (${sql.join(
             insertColumns.map((column) => sql.identifier(column.name)),
             sql`, `,
           )})
@@ -395,7 +406,7 @@ const executeScopedUpsertWrites = async <
     priorStates.length === 0
       ? []
       : await tx.execute(sql`
-          UPDATE ${spec.table} AS current
+          UPDATE ${nonLibraryTableSql<TTable>(spec.table)} AS current
           SET ${sql.join(
             updateColumns.map(
               (column) =>
@@ -426,7 +437,7 @@ const executeScopedUpsertWrites = async <
         `);
   if (spec.sameStateUpsert === "update" && updateColumns.length > 0) {
     await tx.execute(sql`
-      UPDATE ${spec.table} AS current
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)} AS current
       SET ${sql.join(
         updateColumns.map(
           (column) =>
@@ -571,9 +582,9 @@ export const transitionScopedCount = async <
   const { state, assignments } = scopedTransitionAssignments(spec, options);
   const rows = await tx.execute(sql`
     WITH changed AS (
-      UPDATE ${spec.table}
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)}
       SET ${sql.join(assignments, sql`, `)}
-      WHERE ${where}
+      WHERE (${where})
         AND ${state} IN (${sql.join(
           options.from.map((from) => sql`${sql.param(from, state)}`),
           sql`, `,
@@ -590,6 +601,97 @@ export const transitionScopedCount = async <
     await recordTransitionAuditEvent(tx, count);
   }
   return count;
+};
+
+/**
+ * A set-based transition over every row `where` selects: one statement,
+ * which returns how many rows moved and the keys of at most `sample` of
+ * them, so a caller can act on a bounded handful in the same transaction
+ * while the change itself stays out of JS memory. The audit records the
+ * count once.
+ */
+export const transitionScopedSample = async <
+  TTx extends { execute: (query: SQL) => PromiseLike<unknown> },
+  TTable extends ScopedStateTable,
+  TKey extends ColumnKey<TTable>,
+  TState extends ColumnKey<TTable>,
+  const TEdges extends Readonly<
+    Record<StateValue<TTable, TState>, readonly StateValue<TTable, TState>[]>
+  >,
+>({
+  tx,
+  spec,
+  where,
+  sample,
+  options,
+  recordTransitionAuditEvent,
+}: {
+  /**
+   * Only `execute` is used: the migrate-time decision-date repair reaches this
+   * on a raw connection (`decision-date-ceiling-repair.ts`), so the owner
+   * cannot demand a drizzle transaction; callers hold one by contract.
+   */
+  tx: TTx;
+  /** A lifecycle keyed by one column, so a sampled key names one row. */
+  spec: ScopedTransitionSpec<TTable, TKey, readonly [], TState, TEdges>;
+  where: SQL;
+  sample: number;
+  options: ScopedMove<TEdges> & { set?: Readonly<Record<string, unknown>> };
+  recordTransitionAuditEvent: (tx: TTx, count: number) => void | Promise<void>;
+}): Promise<{ count: number; sampled: readonly string[] }> => {
+  if (!Number.isSafeInteger(sample) || sample < 0) {
+    panic("A transition sample must be a non-negative integer");
+  }
+  // Every written row changes state, so replaying the statement writes
+  // nothing: the replay-writer registry classifies it on that invariant.
+  const sources: readonly string[] = options.from;
+  if (sources.includes(options.to)) {
+    panic("A sampled transition cannot keep a row in its state");
+  }
+  const { state, assignments, columns } = scopedTransitionAssignments(
+    spec,
+    options,
+  );
+  const key = columns[spec.key];
+  if (key === undefined) {
+    panic("Declared identity column is missing");
+  }
+  const rows = await tx.execute(sql`
+    WITH changed AS (
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)}
+      SET ${sql.join(assignments, sql`, `)}
+      WHERE (${where})
+        AND ${state} IN (${sql.join(
+          options.from.map((from) => sql`${sql.param(from, state)}`),
+          sql`, `,
+        )})
+      RETURNING ${key}::text AS key
+    )
+    SELECT
+      (SELECT count(*)::double precision FROM changed) AS count,
+      (SELECT coalesce(array_agg(picked.key), ARRAY[]::text[])
+         FROM (SELECT key FROM changed LIMIT ${sample}) picked) AS sampled
+  `);
+  const row = returnedTransitionRows(rows).at(0);
+  const count = row?.["count"];
+  const sampled: unknown = row?.["sampled"];
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+    panic("Transition count returned an invalid aggregate");
+  }
+  if (
+    !Array.isArray(sampled) ||
+    sampled.length > Math.min(count, sample) ||
+    sampled.some((value) => typeof value !== "string")
+  ) {
+    panic("Transition sample returned invalid keys");
+  }
+  if (count > 0) {
+    await recordTransitionAuditEvent(tx, count);
+  }
+  return {
+    count,
+    sampled: sampled.filter((value) => typeof value === "string"),
+  };
 };
 
 /** One UPDATE handles a bounded set of complete composite identities. */
@@ -661,7 +763,7 @@ export const transitionScopedBatch = async <
       )})`,
   );
   const rows = await tx.execute(sql`
-    UPDATE ${table}
+    UPDATE ${nonLibraryTableSql<TTable>(table)}
     SET ${sql.join(assignments, sql`, `)}
     WHERE (${sql.join(identityPredicates, sql` OR `)})
       AND ${state} IN (${sql.join(
@@ -914,10 +1016,18 @@ type DefineKeyedTransitionsArgs<
     terminal: readonly Status<TTable>[];
     fence?: FenceKey<TTable>;
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns?: readonly (keyof TTable["_"]["columns"] &
+      string)[];
   },
   TScope extends readonly (keyof TTable["_"]["columns"] & string)[] | undefined,
 > = {
-  table: TTable;
+  /** A state table: a library item takes no transitions. */
+  table: NonLibraryTable<TTable>;
   key: TKey;
   edges: TEdges;
   options: TOptions;
@@ -935,6 +1045,13 @@ export const defineKeyedTransitions = <
     terminal: readonly Status<TTable>[];
     fence?: FenceKey<TTable>;
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns?: readonly (keyof TTable["_"]["columns"] &
+      string)[];
   },
   const TScope extends
     readonly (keyof TTable["_"]["columns"] & string)[] | undefined = undefined,
@@ -1007,9 +1124,16 @@ export const defineTransitions = <
     terminal: readonly Status<TTable>[];
     fence?: FenceKey<TTable>;
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns?: readonly (keyof TTable["_"]["columns"] &
+      string)[];
   },
 >(
-  table: TTable,
+  table: NonLibraryTable<TTable>,
   edges: TEdges,
   options: TOptions,
 ) => defineKeyedTransitions({ table, key: "id", edges, options });
@@ -1018,7 +1142,11 @@ type DefinedTransitions<
   TTable extends LifecycleTable,
   TEdges extends Readonly<Record<string, readonly string[]>>,
   TOptions extends { terminal: readonly string[]; fence?: string },
-> = TransitionSpec & { table: TTable; options: TOptions; edges: TEdges };
+> = TransitionSpec & {
+  table: NonLibraryTable<TTable>;
+  options: TOptions;
+  edges: TEdges;
+};
 
 type Move<TEdges extends Readonly<Record<string, readonly string[]>>> = {
   [TTarget in keyof TEdges & string]: {
@@ -1072,6 +1200,163 @@ export type TransitionResult<TId, TStatus> =
 export type TransitionTransaction = {
   execute: (query: SQLWrapper | string) => PromiseLike<unknown>;
 } & Pick<Transaction, "rollback">;
+
+const evidenceRetryTargets = [
+  EVIDENCE_RETRY_STATE.RESERVED,
+  EVIDENCE_RETRY_STATE.WAITING,
+  EVIDENCE_RETRY_STATE.HELD,
+] as const;
+
+export const CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS = defineScopedTransitions({
+  table: caseLawIngestionFailureEvidence,
+  key: "sourceId",
+  scope: ["recordIdentity", "payloadHash", "errorType"],
+  stateColumn: "retryState",
+  edges: {
+    pending: evidenceRetryTargets,
+    reserved: evidenceRetryTargets,
+    waiting: evidenceRetryTargets,
+    held: evidenceRetryTargets,
+  },
+  initial: [
+    EVIDENCE_RETRY_STATE.PENDING,
+    EVIDENCE_RETRY_STATE.WAITING,
+    EVIDENCE_RETRY_STATE.HELD,
+  ],
+});
+
+type EvidenceRetryState =
+  typeof caseLawIngestionFailureEvidence.$inferSelect.retryState;
+type EvidenceRetryMetadata = Omit<
+  PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>,
+  "retryState"
+>;
+
+type RetainedEvidenceObservation = Pick<
+  typeof caseLawIngestionFailureEvidence.$inferInsert,
+  | "sourceId"
+  | "recordIdentity"
+  | "payloadHash"
+  | "errorType"
+  | "observationOrder"
+>;
+
+type RetainedEvidenceTransitionOptions = {
+  tx: TransitionTransaction;
+  evidence: typeof caseLawIngestionFailureEvidence;
+  observation: RetainedEvidenceObservation;
+  values: EvidenceRetryMetadata & {
+    retryState: Exclude<EvidenceRetryState, "reserved">;
+  };
+};
+
+/** The locked record may advance only older observations and their claim fences. */
+export const transitionRetainedEvidenceObservation = async ({
+  tx,
+  evidence,
+  observation,
+  values,
+}: RetainedEvidenceTransitionOptions): Promise<void> => {
+  // A new observation starts a generation. It may inherit a scheduled retry,
+  // but it never inherits the preceding generation's reserved claim.
+  if (
+    !CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS.initial.includes(values.retryState)
+  ) {
+    panic("Illegal initial retained evidence state");
+  }
+  const priorObservations = sql`${evidence.sourceId} = ${observation.sourceId}
+    AND ${evidence.recordIdentity} = ${observation.recordIdentity}
+    AND ${evidence.observationOrder} < ${observation.observationOrder}`;
+  // The writer holds the record lock across admission and both transitions.
+  await replayRawWrite({
+    table: evidence,
+    values,
+    predicate: sql`${priorObservations}
+      AND ${evidence.payloadHash} = ${observation.payloadHash}
+      AND ${evidence.errorType} = ${observation.errorType}`,
+    operation: { kind: "update" },
+  }).execute({ kind: "drizzle", connection: tx });
+
+  // Preserve typed exhaustion for history while invalidating older claims.
+  await replayRawWrite({
+    table: evidence,
+    values: {
+      retryState: EVIDENCE_RETRY_STATE.HELD,
+      retryAt: null,
+      retryClaimOrder: null,
+      retryHoldReason: sql`CASE WHEN ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}
+        THEN ${evidence.retryHoldReason} ELSE ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED} END`,
+    },
+    predicate: priorObservations,
+    operation: { kind: "update" },
+  }).execute({ kind: "drizzle", connection: tx });
+};
+
+type RetainedEvidenceFencedWrite = Omit<
+  RetainedEvidenceTransitionOptions,
+  "observation" | "values"
+> & {
+  predicate: SQL;
+  values: PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>;
+};
+
+const writeRetainedEvidenceWithFence = async ({
+  tx,
+  evidence,
+  predicate,
+  values,
+}: RetainedEvidenceFencedWrite): Promise<boolean> => {
+  const changed = executedRows(
+    await replayRawWrite({
+      table: evidence,
+      values,
+      predicate,
+      operation: { kind: "update" },
+      result: { kind: "rows", columns: sql`1` },
+    }).execute({ kind: "drizzle", connection: tx }),
+  );
+  if (changed.length > 1) {
+    return panic("A retained evidence transition changed several observations");
+  }
+  return changed.length === 1;
+};
+
+type RetainedEvidenceRetryMove = Omit<RetainedEvidenceFencedWrite, "values"> & {
+  from: EvidenceRetryState;
+  values: EvidenceRetryMetadata & {
+    retryState: (typeof evidenceRetryTargets)[number];
+  };
+};
+
+/** Apply one exact claim fence within the current observation generation. */
+export const transitionRetainedEvidenceRetry = async ({
+  tx,
+  evidence,
+  predicate,
+  from,
+  values,
+}: RetainedEvidenceRetryMove): Promise<boolean> => {
+  if (
+    !CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS.edges[from].includes(
+      values.retryState,
+    )
+  ) {
+    return panic("Illegal retained evidence retry transition");
+  }
+  return await writeRetainedEvidenceWithFence({
+    tx,
+    evidence,
+    predicate: sql`${predicate} AND ${evidence.retryState} = ${from}`,
+    values,
+  });
+};
+
+/** Classifying an older refusal leaves its retry state and claim untouched. */
+export const classifyRetainedEvidence = async (
+  options: Omit<RetainedEvidenceFencedWrite, "values"> & {
+    values: EvidenceRetryMetadata & { retryState?: never };
+  },
+): Promise<boolean> => await writeRetainedEvidenceWithFence(options);
 
 type InvoiceEffectArgs<
   TTx extends TransitionTransaction,
@@ -1137,10 +1422,11 @@ type LifecycleMove = {
 
 type LifecycleUpdateArgs<
   TTx extends TransitionTransaction = TransitionTransaction,
+  TTable extends PgTable = PgTable,
 > = {
   tx: TTx;
   invoiceEffect?: { context: InvoiceTransitionEffectContext<TTx> };
-  table: PgTable;
+  table: NonLibraryTable<TTable>;
   identity: { key: string; column: AnyPgColumn };
   ids: readonly unknown[];
   match: "one" | "many";
@@ -1199,7 +1485,10 @@ const lifecycleUpdatePredicate = ({
 };
 
 /** One conditional update; every moved column's expected sources join its predicate. */
-const lifecycleUpdate = async <TTx extends TransitionTransaction>({
+const lifecycleUpdate = async <
+  TTx extends TransitionTransaction,
+  TTable extends PgTable,
+>({
   tx,
   invoiceEffect,
   table,
@@ -1212,7 +1501,7 @@ const lifecycleUpdate = async <TTx extends TransitionTransaction>({
   fence: { key: fenceKey, value: expectedFence, nextValue: nextFence },
   guard,
   recordTransitionAuditEvent,
-}: LifecycleUpdateArgs<TTx>) => {
+}: LifecycleUpdateArgs<TTx, TTable>) => {
   if (
     moves.length === 0 ||
     moves.some(
@@ -1297,14 +1586,14 @@ const lifecycleUpdate = async <TTx extends TransitionTransaction>({
   const executed = await tx.execute(
     source === null
       ? sql`
-        UPDATE ${table}
+        UPDATE ${nonLibraryTableSql<TTable>(table)}
         SET ${sql.join(assignments, sql`, `)}
         WHERE ${predicate}
         RETURNING ${identity.column} AS "id"${sql.join(returned, sql``)}
       `
       : sql`
         WITH transition_source AS MATERIALIZED (${source})
-        UPDATE ${table}
+        UPDATE ${nonLibraryTableSql<TTable>(table)}
         SET ${sql.join(assignments, sql`, `)}
         FROM transition_source
         WHERE ${identity.column} = transition_source.source_id
@@ -1326,11 +1615,14 @@ const lifecycleUpdate = async <TTx extends TransitionTransaction>({
   return rows;
 };
 
-type StatusUpdateArgs<TTx extends TransitionTransaction> = Pick<
+type StatusUpdateArgs<
+  TTx extends TransitionTransaction,
+  TTable extends StatusTable,
+> = Pick<
   LifecycleUpdateArgs<TTx>,
   "tx" | "identity" | "ids" | "match" | "recordTransitionAuditEvent"
 > & {
-  spec: TransitionSpec & { table: StatusTable };
+  spec: TransitionSpec & { table: NonLibraryTable<TTable> };
   effectContext: InvoiceTransitionEffectContext<TTx> | undefined;
   scope?: TransitionScopeOptions;
   // Untyped callers still need fence validation when the generic excludes a fence.
@@ -1344,7 +1636,10 @@ type StatusUpdateArgs<TTx extends TransitionTransaction> = Pick<
   };
 };
 
-const statusUpdate = async <TTx extends TransitionTransaction>({
+const statusUpdate = async <
+  TTx extends TransitionTransaction,
+  TTable extends StatusTable,
+>({
   tx,
   spec,
   identity,
@@ -1354,8 +1649,8 @@ const statusUpdate = async <TTx extends TransitionTransaction>({
   scope,
   recordTransitionAuditEvent,
   effectContext,
-}: StatusUpdateArgs<TTx>) =>
-  await lifecycleUpdate({
+}: StatusUpdateArgs<TTx, TTable>) =>
+  await lifecycleUpdate<TTx, TTable>({
     tx,
     ...(spec.invoiceLinkAuthority === undefined
       ? {}
@@ -1417,7 +1712,7 @@ export const transition = async <
     id: idDecoder.mapFromDriverValue(row["id"]),
     status: statusDecoder.mapFromDriverValue(row["status"]),
   });
-  const rows = await statusUpdate({
+  const rows = await statusUpdate<TTx, TTable>({
     tx,
     spec,
     identity: { key: "id", column: spec.table.id },
@@ -1449,7 +1744,7 @@ type TransitionBatchArgs<
 > = {
   tx: TTx;
   spec: TransitionSpec & {
-    table: TTable;
+    table: NonLibraryTable<TTable>;
     key: TKey;
     idColumn: TTable["_"]["columns"][TKey];
     edges: TEdges;
@@ -1521,7 +1816,7 @@ export const transitionBatch = async <
       id: idDecoder.mapFromDriverValue(row["id"]),
       status: statusDecoder.mapFromDriverValue(row["status"]),
     }));
-  const rows = await statusUpdate({
+  const rows = await statusUpdate<TTx, TTable>({
     tx,
     spec,
     identity: { key: spec.key, column: spec.idColumn },
@@ -1577,7 +1872,12 @@ type DefineLifecycleArgs<
   TTable extends PgTable,
   TKey extends ColumnKey<TTable>,
   TGraphs extends LifecycleGraphs<TTable>,
-> = { table: TTable; key: TKey; graphs: TGraphs };
+> = {
+  /** A state table: a library item takes no transitions. */
+  table: NonLibraryTable<TTable>;
+  key: TKey;
+  graphs: TGraphs;
+};
 
 /**
  * Rows whose lifecycle spans several columns that move together. Each column
@@ -1644,7 +1944,7 @@ type DefinedLifecycle<
   TGraphs extends LifecycleGraphs<TTable>,
 > = {
   readonly kind: "lifecycle";
-  readonly table: TTable;
+  readonly table: NonLibraryTable<TTable>;
   readonly key: TKey;
   readonly idColumn: TTable["_"]["columns"][TKey];
   readonly graphs: TGraphs;

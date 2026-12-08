@@ -6,7 +6,7 @@ import fc from "fast-check";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { assertProperty } from "@stll/property-testing";
 
-import { buildTurnPrompt } from "./transcript-handoff";
+import { buildTurnParts, buildTurnPrompt } from "./transcript-handoff";
 
 const user = (content: string): ModelMessage => ({ role: "user", content });
 
@@ -56,6 +56,27 @@ describe("turn prompt from the portable transcript", () => {
     expect(prompt(transcript, "resumed")).toBe(
       "And the notice period?\n[image attachment not carried over]",
     );
+  });
+
+  test("the history and the member's request come apart, the request as they wrote it", () => {
+    const parts = (mode: "resumed" | "standalone") => {
+      const built = buildTurnParts({ transcript, mode });
+      if (Result.isError(built)) {
+        throw built.error;
+      }
+      return built.value;
+    };
+    const request =
+      "And the notice period?\n[image attachment not carried over]";
+    const standalone = parts("standalone");
+    expect(standalone.request).toBe(request);
+    expect(standalone.history).toContain("User: Summarise the lease.");
+    expect(standalone.history).not.toContain("And the notice period?");
+    expect(parts("resumed")).toEqual({ history: null, request });
+    // A first message has no history to hand over.
+    expect(
+      buildTurnParts({ transcript: [user("Hello.")], mode: "standalone" }),
+    ).toEqual(Result.ok({ history: null, request: "Hello." }));
   });
 
   test("a standalone session carries the history, without provider reasoning", () => {

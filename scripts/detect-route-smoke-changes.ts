@@ -172,9 +172,20 @@ const importCandidates = (importer: string, specifier: string): string[] => {
   return candidates;
 };
 
+/** The repository files an import in `importer` may load. */
+export type ImportResolver = (
+  importer: string,
+  specifier: string,
+) => readonly string[];
+
+/**
+ * Every file the entry points reach through imports. The default resolver
+ * needs no install; a caller that runs after one can pass an exact resolver.
+ */
 export const sourceImportClosure = (
   entryPoints: readonly string[],
   root: string,
+  resolveImport: ImportResolver = importCandidates,
 ): ReadonlySet<string> => {
   const visited = new Set<string>();
   const pending = [...entryPoints];
@@ -208,7 +219,7 @@ export const sourceImportClosure = (
     for (const imported of parserFor(extension).scanImports(
       readFileSync(absolute, "utf-8").replace(/^#![^\n]*/u, ""),
     )) {
-      pending.push(...importCandidates(file, imported.path));
+      pending.push(...resolveImport(file, imported.path));
     }
   }
   return visited;

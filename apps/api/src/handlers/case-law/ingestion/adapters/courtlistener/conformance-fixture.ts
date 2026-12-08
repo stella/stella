@@ -39,8 +39,9 @@ const record = () =>
     }),
     docket: docketRow({
       appeal_from_str: "Court below",
-      docket_number_core: "915746",
-      docket_number_raw: "91-5746",
+      docket_number: "No. 38-84727 (CON); August Term, 2017",
+      docket_number_core: "3884727",
+      docket_number_raw: "38-84727 (CON)",
       date_argued: "1991-01-01",
     }),
     opinions: [

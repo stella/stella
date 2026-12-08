@@ -36,12 +36,9 @@ import { useOnboardingProgress } from "@/features/guides/use-onboarding-progress
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { roleOptions } from "@/lib/auth-queries";
-import {
-  COMMUNITY_FORUM_URL,
-  CONTACT_EMAIL,
-  GITHUB_FEEDBACK_URL,
-} from "@/lib/consts";
+import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
+import { CONTACT_EMAIL } from "@/lib/platform/contact";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
@@ -173,7 +170,7 @@ export const GuideHelpDrawer = ({
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup side="inline-start">
+      <SheetPopup side="inline-start" closeLabel={t("common.close")}>
         <SheetHeader>
           <SheetTitle>{t("guides.help.title")}</SheetTitle>
         </SheetHeader>

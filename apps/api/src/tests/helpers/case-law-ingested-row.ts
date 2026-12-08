@@ -18,7 +18,8 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { insertedIdentifierRows } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import { describeDecisionRow } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
@@ -41,6 +42,7 @@ export const storeIngestedProjection = async ({
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
 }): Promise<void> => {
+  const { languageIdentity } = await readSourceContract(sourceId, scopedDb);
   const observation = readObservedDecision({ input: result });
   if (Result.isError(observation)) {
     return panic("A fixture's observation must be one the writer accepts", {
@@ -49,7 +51,11 @@ export const storeIngestedProjection = async ({
   }
   const { observed, persistedDecisionDate, storageIdentity } =
     observation.value;
-  const projected = planDecisionProjection({ result: observed, sourceId });
+  const projected = planDecisionProjection({
+    languageIdentity,
+    result: observed,
+    sourceId,
+  });
   if (Result.isError(projected)) {
     return panic("A fixture's observation must be one the writer plans", {
       cause: projected.error,
@@ -99,7 +105,7 @@ export const storeIngestedProjection = async ({
     result: projection.preparedResult,
     existing,
     decisionId: id,
-    corpus: CASE_LAW_CORPUS_DEPENDENCIES,
+    corpus: caseLawCorpusDependencies(),
     preserveStoredDocument: !shape.incomingCarriesDocument && holdsDocument,
     pendingMirrorPayload: null,
     sourceId,

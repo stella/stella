@@ -387,11 +387,10 @@ export type SelectReconciliationWorkUnitInput = {
   wideRetrySlice?: string | undefined;
   /**
    * Stale short ledger rows that still owe a walk, oldest-checked first.
-   * Already partitioned by `partitionShortSliceCandidates`: a settled row is
-   * not work, and deciding that is the assembly's job because it also has to
-   * touch the row.
+   * The ledger reader excludes slices accounted for by terminal items before
+   * bounding its candidate window.
    */
-  unsettledShortSlices: readonly ShortSliceCandidate[];
+  unsettledShortSlices: readonly LedgerSlice[];
   /**
    * The source's whole-source slice when its last walk left decisions that
    * no tracked item accounts for; null otherwise. See
@@ -536,9 +535,7 @@ export const selectReconciliationWorkUnit = ({
     };
   }
 
-  // Already partitioned by the assembly, which had to look at settledness
-  // anyway to know which rows to touch; re-deciding it here would be a second
-  // copy of the rule free to drift from that one.
+  // The reader already excluded slices settled through retirement.
   const owed = unsettledShortSlices.find(
     ({ slice }) => !slicesHeldForRetry.has(slice),
   );

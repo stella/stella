@@ -66,6 +66,7 @@ const thread = (
   updatedAt,
   readState: CHAT_THREAD_READ_STATE.unread,
   pinState,
+  access: { type: "owner", sharing: "private" } as const,
   // Fields the app does not show ride along and are ignored.
   createdAt: updatedAt,
   usedAnonymization: false,
@@ -109,6 +110,7 @@ describe("listing chat threads", () => {
           matterColor: "--option-amber",
           pinState: "unpinned",
           readState: "unread",
+          access: { type: "owner", sharing: "private" },
         },
         {
           id: "g1",
@@ -119,6 +121,7 @@ describe("listing chat threads", () => {
           matterColor: null,
           pinState: "unpinned",
           readState: "unread",
+          access: { type: "owner", sharing: "private" },
         },
       ],
     });
@@ -267,6 +270,7 @@ describe("sectioning threads by day", () => {
     matterColor: null,
     pinState: CHAT_THREAD_PIN_STATE.unpinned,
     readState: CHAT_THREAD_READ_STATE.read,
+    access: { type: "owner", sharing: "private" },
   });
 
   test("puts each thread under today, yesterday, the previous week or earlier", () => {

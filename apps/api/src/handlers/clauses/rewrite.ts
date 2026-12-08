@@ -16,9 +16,19 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -115,115 +125,145 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies HandlerConfig;
 
-const rewriteClause = createSafeRootHandler(
-  config,
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    session,
-    body,
-    safeDb,
-    user,
-    orgAIConfig,
-    managedAIResidency,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
+// A rewrite says where it ran; a clause with nothing to rewrite ran nowhere.
+type ClauseRewriteResult =
+  OwnedResult<{ body: ClauseBody }> | { body: ClauseBody; ranOn?: never };
 
-    const organizationId = session.activeOrganizationId;
-
-    // Editable paragraphs = non-directive with non-empty text; directives and
-    // blank spacers are never sent and never changed.
-    const editable = body.body.flatMap((paragraph, index) =>
-      paragraph.isDirective === true || paragraph.text.trim() === ""
-        ? []
-        : [{ index, text: paragraph.text }],
-    );
-
-    if (editable.length === 0) {
-      return Result.ok({ body: body.body });
-    }
-
-    const numbered = editable.map((p) => `[${p.index}] ${p.text}`).join("\n");
-
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId,
-        safeDb,
-        serviceTier: "standard",
-        userId: user.id,
-        workspaceId: null,
-      },
-      feature: "clauses.rewrite",
-      modelTask: "short-text",
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createRewriteClause = (
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<
+      Pick<CustomerObjectDeps, "generateObject">
+    > = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
+      session,
+      body,
+      safeDb,
+      user,
       orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: organizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
-
-    const output = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await generateTanStackObjectForTask({
-            userId: user.id,
-            dataClass: "customer",
-            admission: configuredModelAdmission({ modelAdmission }),
-            task: "short-text",
-            orgAIConfig,
-            managedAIResidency,
-            organizationId,
-            // Root-scoped handler: no workspace id is available here.
-            tenantWorkspaceIds: [],
-            analytics: aiAnalytics,
-            caching: resolveCaching({
-              promptCachingEnabled: false,
-              task: "short-text",
-              scopeKey: organizationId,
-            }),
-            system: SYSTEM_PROMPT,
-            prompt: buildPrompt({
-              numbered,
-              instruction: body.instruction,
-              usageNotes: body.usageNotes,
-              title: body.title,
-            }),
-            outputSchema: rewriteOutputSchema,
-            serviceTier: "standard",
-            deadlineMs: REWRITE_TIMEOUT_MS,
-          }),
-        catch: (cause) => {
-          aiAnalytics.captureError(cause);
-          return new HandlerError({
-            status: 502,
-            code: "internal_error",
-            message: "AI rewrite failed",
-            cause,
-          });
-        },
-      }),
-    );
-
-    const revisions = new Map(
-      output.paragraphs.map((p) => [p.index, p.text.trim()]),
-    );
-
-    // Swap only the prose of returned, editable paragraphs. Changed paragraphs
-    // collapse to a single run (inline bold/italic is lost on those — an
-    // accepted trade-off; structure, lists, and directives are untouched).
-    const revisedBody: ClauseBody = body.body.map((paragraph, index) => {
-      const text = revisions.get(index);
-      if (text === undefined || text === "" || paragraph.isDirective === true) {
-        return paragraph;
+      managedAIResidency,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
       }
-      return { ...paragraph, text, runs: [{ text }] };
-    });
 
-    return Result.ok({ body: revisedBody });
-  },
-);
+      const organizationId = session.activeOrganizationId;
 
-export default rewriteClause;
+      // Editable paragraphs = non-directive with non-empty text; directives and
+      // blank spacers are never sent and never changed.
+      const editable = body.body.flatMap((paragraph, index) =>
+        paragraph.isDirective === true || paragraph.text.trim() === ""
+          ? []
+          : [{ index, text: paragraph.text }],
+      );
+
+      if (editable.length === 0) {
+        return Result.ok<ClauseRewriteResult>({ body: body.body });
+      }
+
+      const numbered = editable.map((p) => `[${p.index}] ${p.text}`).join("\n");
+
+      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
+          organizationId,
+          safeDb,
+          serviceTier: "standard",
+          userId: user.id,
+          workspaceId: null,
+        },
+        feature: "clauses.rewrite",
+        modelTask: "short-text",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: organizationId },
+        traceId: Bun.randomUUIDv7(),
+      });
+
+      const output = yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await generateCustomerObject(
+              {
+                userId: user.id,
+                dataClass: "customer",
+                admission: configuredModelAdmission({ modelAdmission }),
+                task: "short-text",
+                orgAIConfig,
+                managedAIResidency,
+                organizationId,
+                // Root-scoped handler: no workspace id is available here.
+                tenantWorkspaceIds: [],
+                analytics: aiAnalytics,
+                caching: resolveCaching({
+                  promptCachingEnabled: false,
+                  task: "short-text",
+                  scopeKey: organizationId,
+                }),
+                system: SYSTEM_PROMPT,
+                prompt: buildPrompt({
+                  numbered,
+                  instruction: body.instruction,
+                  usageNotes: body.usageNotes,
+                  title: body.title,
+                }),
+                outputSchema: rewriteOutputSchema,
+                serviceTier: "standard",
+                deadlineMs: REWRITE_TIMEOUT_MS,
+              },
+              {
+                generateObject: async (cloud) =>
+                  await generateTanStackObjectForTask(cloud),
+                ...completionDeps(safeDb),
+              },
+            ),
+          catch: (cause) => {
+            aiAnalytics.captureError(cause);
+            return new HandlerError({
+              status: 502,
+              code: "internal_error",
+              message: "AI rewrite failed",
+              cause,
+            });
+          },
+        }),
+      );
+
+      const revisions = new Map(
+        output.object.paragraphs.map((p) => [p.index, p.text.trim()]),
+      );
+
+      // Swap only the prose of returned, editable paragraphs. Changed paragraphs
+      // collapse to a single run (inline bold/italic is lost on those — an
+      // accepted trade-off; structure, lists, and directives are untouched).
+      const revisedBody: ClauseBody = body.body.map((paragraph, index) => {
+        const text = revisions.get(index);
+        if (
+          text === undefined ||
+          text === "" ||
+          paragraph.isDirective === true
+        ) {
+          return paragraph;
+        }
+        return { ...paragraph, text, runs: [{ text }] };
+      });
+
+      return Result.ok<ClauseRewriteResult>({
+        body: revisedBody,
+        ranOn: ranOnOf(output.execution),
+      });
+    },
+  );
+
+export default createRewriteClause();

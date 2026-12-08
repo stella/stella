@@ -29,13 +29,21 @@ import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  hasUsableAst,
+  resolveDocumentHeadingAnchor,
+} from "@stll/legal-ast/document-ast";
+import { provisionHeadingChain } from "@stll/legal-ast/provision-preview";
 import {
   annexDesignator,
   requestedAnnexDesignator,
 } from "@stll/legal-ast/statute-anchor-scheme";
-import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
+import type {
+  StatuteAnchorScheme,
+  StatuteBlocks,
+} from "@stll/legal-ast/statute-anchor-scheme";
 import { anchorProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
+import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { STATUTE_TIMELINE_RESOURCE_URI } from "@stll/mcp-apps/resource-uri";
 
 import type { StatuteExpressionResolution } from "@/api/handlers/legislation/by-eli";
@@ -54,6 +62,7 @@ import {
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -102,6 +111,12 @@ import {
   runContinuablePublicRead,
 } from "@/api/mcp/public-read-continuation";
 import { serializeAuthorizedCorpusMcpResourceName } from "@/api/mcp/resource-serialization";
+import { buildStatuteOutline } from "@/api/mcp/statute-outline";
+import {
+  decodeStatuteQueryCursor,
+  encodeStatuteQueryCursor,
+  searchStatuteProvisions,
+} from "@/api/mcp/statute-provision-search";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
@@ -122,6 +137,7 @@ import {
   MCP_CONTENT_MAX_CHARS,
   notFoundResult,
   searchRefusalResult,
+  structuredErrorResult,
   toolDataResult,
   toPlainCorpusText,
   toPlainTextSnippet,
@@ -261,6 +277,13 @@ const readStatuteArgsSchema = nullAsAbsent(
     cursor: cursorInput({
       description: "nextCursor from the previous window",
     }),
+    query: v.optional(
+      v.pipe(
+        v.string(),
+        v.maxLength(LIMITS.searchQueryMaxLength),
+        v.description("Phrase to find in any inflection (finanční asistenci)"),
+      ),
+    ),
   }),
 );
 
@@ -374,17 +397,15 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Read one statute by ELI as it stood on a date: `as_of` picks the " +
-      "consolidation in force that day, and omitting it reads the text in " +
-      "force today. Returns that consolidation's metadata and validity " +
-      "window, `pendingChanges` (publisher-stated future or undated effects), " +
-      "`versions` (the newest page of the work's consolidations, with `amendedBy` effects), " +
-      "`outline` (its heading anchors, the input read_statute_provisions " +
-      "takes) on page 1, plus its plain text. Later pages (nextCursor) omit " +
-      "outline and versions. A source that bars " +
-      "AI use of its wording still answers with metadata, versions and " +
-      "outline, and `textWithheldReason` in place of the text. " +
-      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+      "Read one statute by ELI in force on `as_of` (default today): " +
+      "metadata, validity window, `pendingChanges`, `versions`, `outline` " +
+      "(anchors for read_statute_provisions; divisions first, " +
+      "`outlineOmitted` counts the rest) and text; nextCursor pages omit " +
+      "outline and versions. `query` returns `matches` instead: each " +
+      "provision holding the phrase, with anchor, headingPath, snippet; " +
+      "its nextCursor pages them. " +
+      "Barred AI use: `textWithheldReason` replaces text and snippets. " +
+      "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteArgsSchema,
     inputNormalization: { eli: ELI_NORMALIZATION },
     access: "read",
@@ -709,48 +730,6 @@ const isStatuteVersionsPage = (
 ): value is StatuteVersionsPage =>
   typeof value === "object" && "items" in value && Array.isArray(value.items);
 
-/**
- * The heading blocks a consolidation carries, in document order, bounded.
- *
- * Annexes come last in an act and are cited by number, so a bound that kept
- * only the first headings would hide every annex anchor of a long act. Every
- * annex heading is kept (up to half the bound) and the other headings fill
- * the rest, still in document order.
- */
-const buildStatuteOutline = (
-  blocks: readonly Block[],
-  scheme: StatuteAnchorScheme,
-) => {
-  const headings = blocks.flatMap((block) =>
-    block.type === "heading"
-      ? [
-          {
-            anchorId: block.anchorId,
-            level: block.level,
-            text: block.plainText,
-          },
-        ]
-      : [],
-  );
-  const max = LIMITS.legislationOutlineHeadingsMax;
-  if (headings.length <= max) {
-    return { outline: headings, outlineTruncated: false };
-  }
-  const isAnnex = (heading: { anchorId: string }) =>
-    annexDesignator(scheme, heading.anchorId) !== null;
-  const annexes = headings.filter(isAnnex).slice(0, Math.floor(max / 2));
-  const kept = new Set([
-    ...headings
-      .filter((heading) => !isAnnex(heading))
-      .slice(0, max - annexes.length),
-    ...annexes,
-  ]);
-  return {
-    outline: headings.filter((heading) => kept.has(heading)),
-    outlineTruncated: true,
-  };
-};
-
 // Reader hrefs are UI navigation metadata; the tool keeps its established
 // publisher-ELI projection and does not carry browser-only canonical routes.
 const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
@@ -797,10 +776,12 @@ const readStatutePageContext = async ({
     ? buildStatuteOutline(
         document.documentAst.blocks,
         statuteAnchorSchemeFor(document.country),
+        LIMITS.legislationOutlineHeadingsMax,
       )
-    : { outline: [], outlineTruncated: false };
+    : { outline: [], outlineOmitted: null };
   return {
     ...navigation,
+    outlineTruncated: navigation.outlineOmitted !== null,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
@@ -814,6 +795,125 @@ const readStatutePageContext = async ({
   };
 };
 
+/** What every read_statute answer states about the consolidation it read. */
+const statuteMetadataFields = (
+  document: StatuteDocument,
+  asOf: string | undefined,
+) => ({
+  ...legalCitationLinkFields({
+    url: buildLegislationDocumentAppUrl({
+      country: document.country,
+      documentId: document.id,
+      eli: document.eli,
+      slug: document.slug,
+      version: asOf === undefined ? null : document.versionValidFrom,
+    }),
+    sourceUrl: document.sourceUrl,
+  }),
+  country: document.country,
+  documentId: document.id,
+  documentType: document.documentType,
+  effectiveDate: document.effectiveDate,
+  eli: document.eli,
+  language: document.language,
+  resourceName: legislationResourceName(document.id),
+  status: document.status,
+  title: document.title,
+  versionValidFrom: document.versionValidFrom,
+  versionValidTo: document.versionValidTo,
+  expressionKind: document.expressionKind,
+  windowDisposition: document.windowDisposition,
+  windowDispositionBasis: document.windowDispositionBasis,
+  pendingChanges: projectToolAmendmentPage(document.pendingChanges),
+  ...(document.allowsDerivedAi
+    ? {}
+    : {
+        textWithheldReason:
+          "The source licence does not permit AI use of the full text.",
+      }),
+});
+
+/** A typed refusal of one input, naming the field to change. */
+const readStatuteArgumentError = (
+  path: string,
+  message: string,
+  hint: string,
+) =>
+  structuredErrorResult({
+    code: "validation_error",
+    message,
+    issues: [{ path, message }],
+    hint,
+  });
+
+type StatuteQueryMatchesOptions = {
+  asOf: string | undefined;
+  cursor: string | undefined;
+  document: StatuteDocument;
+  query: string;
+};
+
+/**
+ * read_statute's answer to a `query`: one page of the provisions holding
+ * it, in place of the text, outline and versions, and the cursor to the
+ * next. Where the source bars AI use of its wording, each provision still
+ * names its anchor, heading and place in the act, as the outline does, but
+ * carries no snippet.
+ */
+const readStatuteQuery = ({
+  asOf,
+  cursor,
+  document,
+  query,
+}: StatuteQueryMatchesOptions): InternalToolResult<
+  v.InferInput<typeof READ_STATUTE_PROJECTION>
+> => {
+  if (!hasUsableAst(document.documentAst)) {
+    return errorResult(
+      "This consolidation carries no provision structure to search. Drop query and read its text instead.",
+    );
+  }
+  const scope = { documentId: document.id, query };
+  const after =
+    cursor === undefined ? 0 : decodeStatuteQueryCursor({ ...scope, cursor });
+  if (after === null) {
+    return readStatuteArgumentError(
+      "cursor",
+      "With query, cursor continues that query's matches; this one belongs to another query, consolidation or text window.",
+      "Send the nextCursor of this query unchanged with the same eli, as_of and query, or drop cursor to start over.",
+    );
+  }
+  const found = searchStatuteProvisions({
+    after,
+    blocks: document.documentAst.blocks,
+    language: document.language,
+    limit: LIMITS.legislationQueryProvisionsMax,
+    query,
+    snippetChars: LIMITS.legislationQuerySnippetChars,
+  });
+  return toolDataResult(
+    projectionPayload(READ_STATUTE_PROJECTION, {
+      nextCursor:
+        found.nextAfter === null
+          ? null
+          : encodeStatuteQueryCursor({ ...scope, after: found.nextAfter }),
+      statute: {
+        ...statuteMetadataFields(document, asOf),
+        charCount: null,
+        matches: {
+          hitCount: found.hitCount,
+          provisions: found.provisions.map(({ snippet, ...provision }) => ({
+            ...provision,
+            ...(document.allowsDerivedAi ? { snippet } : {}),
+          })),
+        },
+        text: null,
+        truncated: false,
+      },
+    }),
+  );
+};
+
 const handleReadStatuteTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_STATUTE_PROJECTION>
 > = async ({ args, context }) => {
@@ -821,7 +921,14 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { as_of: asOf, cursor, eli, language } = parsed.output;
+  const { as_of: asOf, cursor, eli, language, query } = parsed.output;
+  if (query !== undefined && corpusTokens(query).length === 0) {
+    return readStatuteArgumentError(
+      "query",
+      "query holds no word to match.",
+      "Send the words a matching provision must contain.",
+    );
+  }
 
   const resolved = await (
     context.testDependencies?.resolveStatuteExpression ??
@@ -851,6 +958,10 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     return notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
   }
 
+  if (query !== undefined) {
+    return readStatuteQuery({ asOf, cursor, document, query });
+  }
+
   const pageContext = await readStatutePageContext({
     cursor,
     document,
@@ -859,14 +970,15 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   if (isToolErrorResult(pageContext)) {
     return pageContext;
   }
-  const ast = hasUsableAst(document.documentAst) ? document.documentAst : null;
 
   // Displaying the wording and feeding it to a model are separate
   // permissions: a source cleared only for display answers with everything
   // except the text.
   const plainText = document.allowsDerivedAi
     ? toPlainCorpusText({
-        blocks: ast?.blocks ?? null,
+        blocks: hasUsableAst(document.documentAst)
+          ? document.documentAst.blocks
+          : null,
         fulltext: document.fulltext,
       })
     : null;
@@ -886,41 +998,11 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     projectionPayload(READ_STATUTE_PROJECTION, {
       nextCursor: window?.nextCursor ?? null,
       statute: {
-        ...legalCitationLinkFields({
-          url: buildLegislationDocumentAppUrl({
-            country: document.country,
-            documentId: document.id,
-            eli: document.eli,
-            slug: document.slug,
-            version: asOf === undefined ? null : document.versionValidFrom,
-          }),
-          sourceUrl: document.sourceUrl,
-        }),
-        charCount: window?.charCount ?? null,
-        country: document.country,
-        documentId: document.id,
-        documentType: document.documentType,
-        effectiveDate: document.effectiveDate,
-        eli: document.eli,
-        language: document.language,
+        ...statuteMetadataFields(document, asOf),
         ...pageContext,
-        resourceName: legislationResourceName(document.id),
-        status: document.status,
+        charCount: window?.charCount ?? null,
         text: window?.text ?? null,
-        title: document.title,
         truncated: window?.truncated ?? false,
-        versionValidFrom: document.versionValidFrom,
-        versionValidTo: document.versionValidTo,
-        expressionKind: document.expressionKind,
-        windowDisposition: document.windowDisposition,
-        windowDispositionBasis: document.windowDispositionBasis,
-        pendingChanges: projectToolAmendmentPage(document.pendingChanges),
-        ...(document.allowsDerivedAi
-          ? {}
-          : {
-              textWithheldReason:
-                "The source licence does not permit AI use of the full text.",
-            }),
       },
     }),
   );
@@ -970,6 +1052,38 @@ const provisionCitationField = ({
           workIdentifier: work,
         });
   return citation === null ? {} : { citation };
+};
+
+/**
+ * Where a provision sits in its act: the headings enclosing it, outermost
+ * first, ending with its own heading (designation and caption), each as the
+ * publisher prints it. A path past the bound keeps the outermost heading and
+ * the nearest ones and says it was cut.
+ */
+const provisionHeadingPathFields = (
+  statute: StatuteBlocks<Block>,
+  provisionAnchor: string,
+): { headingPath?: string[]; headingPathTruncated?: true } => {
+  const own = resolveDocumentHeadingAnchor(statute, provisionAnchor);
+  const chain = provisionHeadingChain(statute, provisionAnchor);
+  if (own === null || chain === null) {
+    return {};
+  }
+  const titles = [...chain, own].flatMap((heading) => {
+    const title = heading.plainText.trim();
+    return title === "" ? [] : [title];
+  });
+  if (titles.length === 0) {
+    return {};
+  }
+  const max = LIMITS.legislationProvisionHeadingPathMax;
+  if (titles.length <= max) {
+    return { headingPath: titles };
+  }
+  return {
+    headingPath: [...titles.slice(0, 1), ...titles.slice(1 - max)],
+    headingPathTruncated: true,
+  };
 };
 
 const provisionItemResult = ({
@@ -1071,15 +1185,18 @@ const provisionItemResult = ({
       const blocks =
         blocksByDocumentId.get(String(version.id)) ??
         panic(`No block list was read for consolidation ${version.id}`);
-      const scheme = statuteAnchorSchemeFor(version.country);
-      const reading = readProvision({ blocks, scheme }, item.anchor);
+      const statute = {
+        blocks,
+        scheme: statuteAnchorSchemeFor(version.country),
+      };
+      const reading = readProvision(statute, item.anchor);
       if (reading === null) {
         return {
           type: "item",
           item: {
             ...subject,
             message: `This consolidation carries no such anchor. ${annexAnchorHint(
-              { blocks, scheme },
+              statute,
               item.anchor,
             )}${PICK_AN_ANCHOR_HINT}`,
             status: PROVISION_STATUS.provisionNotFound,
@@ -1096,6 +1213,7 @@ const provisionItemResult = ({
       if (window.type === "invalid-cursor") {
         return { type: "invalid-cursor" };
       }
+      const firstWindow = item.text_cursor === undefined;
       return {
         type: "item",
         item: {
@@ -1103,10 +1221,20 @@ const provisionItemResult = ({
           ...cited,
           text: window.text,
           // Once per read: a continuation window carries on the same text.
-          governingText:
-            item.text_cursor === undefined ? reading.governing : [],
-          ...(item.text_cursor === undefined && reading.governingTruncated
+          governingText: firstWindow ? reading.governing : [],
+          ...(firstWindow && reading.governingTruncated
             ? { governingTextTruncated: true as const }
+            : {}),
+          ...(firstWindow
+            ? {
+                ...provisionHeadingPathFields(statute, reading.provisionAnchor),
+                ...statuteTermFields({
+                  blocks,
+                  language: version.language,
+                  provisionAnchor: reading.provisionAnchor,
+                  text: reading.text,
+                }),
+              }
             : {}),
           truncated: window.truncated,
           nextTextCursor: window.nextTextCursor,

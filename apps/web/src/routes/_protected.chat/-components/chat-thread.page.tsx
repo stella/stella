@@ -19,6 +19,11 @@ import {
   type ChatTurnSteering,
   isChatSendSteering,
 } from "@stll/api-contract/chat-send-intent";
+import {
+  type ChatThreadSeat,
+  sharedChatEnded,
+  withOlderAuthors,
+} from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
   useKeyedState,
@@ -99,12 +104,7 @@ import {
   ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
-import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { scopeLockedWayOut } from "@/features/chat/thread-shares/thread-cowork.logic";
-import {
-  type ChatThreadSeat,
-  sharedChatEnded,
-} from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useChatThreadSeat } from "@/features/chat/thread-shares/use-chat-thread-seat";
 import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import {

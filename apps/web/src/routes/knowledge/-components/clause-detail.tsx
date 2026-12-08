@@ -1160,6 +1160,8 @@ const ClauseLanguageField = ({
           id="clause-language"
           placeholder={t("clauses.languagePlaceholder")}
           showClear
+          triggerLabel={t("common.showOptions")}
+          clearLabel={t("common.clearSelection")}
         />
         <ComboboxPopup>
           <ComboboxList>

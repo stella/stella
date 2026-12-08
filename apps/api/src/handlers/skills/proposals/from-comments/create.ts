@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
 import { abortableTx } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillComments, agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
@@ -12,9 +15,17 @@ import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
 } from "@/api/lib/agent-skills/revisions";
-import { resolveCaching } from "@/api/lib/ai-config";
+import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
+import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -25,6 +36,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -124,250 +136,348 @@ type AppliedComment = {
   rangeStart: number;
 };
 
-const createProposalFromComments = createSafeRootHandler(
-  config,
-  async function* ({
-    modelAdmission,
-    body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    params,
-    promptCachingEnabled,
-    recordAuditEvent,
-    safeDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
-      task: "short-text",
+/** Why a batch of comments cannot become one proposal, or null when it can. */
+const commentBatchRefusal = (
+  read: Awaited<ReturnType<typeof readBounded<{ id: string }>>>,
+  commentIds: readonly SafeId<"agentSkillComment">[] | undefined,
+): HandlerError | null => {
+  // More open comments than one proposal applies: the member picks which,
+  // rather than the oldest being applied and the rest silently left out.
+  if (read.type === "overflow") {
+    return new HandlerError({
+      status: 400,
+      code: "skill_proposal_comments_too_many",
+      message: `This skill has more than ${COMMENTS_MAX} open comments. Select up to ${COMMENTS_MAX} to apply.`,
     });
+  }
+  // An id the caller named but cannot see (another skill, another org)
+  // must not be silently dropped from the batch it asked for.
+  if (commentIds && read.rows.length !== new Set(commentIds).size) {
+    return new HandlerError({
+      status: 404,
+      code: "not_found",
+      message: "Comment not found",
+    });
+  }
+  if (read.rows.length === 0) {
+    return new HandlerError({
+      status: 400,
+      code: "skill_proposal_comments_required",
+      message: "No comments to apply",
+    });
+  }
+  return null;
+};
 
-    const source = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
+/**
+ * The skill's latest revision and the comments to apply to it: those the
+ * caller named, or every open comment on that revision. Locks the skill's
+ * anchor for the batch.
+ */
+const loadCommentSource = async (
+  tx: Parameters<typeof loadVisibleSkill>[0],
+  {
+    skillId,
+    organizationId,
+    commentIds,
+  }: {
+    skillId: SafeId<"agentSkill">;
+    organizationId: SafeId<"organization">;
+    commentIds: readonly SafeId<"agentSkillComment">[] | undefined;
+  },
+) => {
+  const skill = await loadVisibleSkill(tx, {
+    skillId,
+    organizationId,
+  });
 
-        const editableOrigin = requireEditableSkillOrigin(skill.origin);
-        if (Result.isError(editableOrigin)) {
-          throw editableOrigin.error;
-        }
+  const editableOrigin = requireEditableSkillOrigin(skill.origin);
+  if (Result.isError(editableOrigin)) {
+    throw editableOrigin.error;
+  }
 
-        await lockSkillForAnchor(tx, params.skillId);
+  await lockSkillForAnchor(tx, skillId);
 
-        const revision = await loadLatestSkillRevision(tx, {
-          skillId: params.skillId,
+  const revision = await loadLatestSkillRevision(tx, {
+    skillId,
 
-          organizationId: session.activeOrganizationId,
-        });
-        if (!revision) {
-          panic("agent skill has no revision");
-        }
+    organizationId,
+  });
+  if (!revision) {
+    panic("agent skill has no revision");
+  }
 
-        const scoped = and(
-          eq(agentSkillComments.skillId, params.skillId),
-          eq(agentSkillComments.organizationId, session.activeOrganizationId),
-        );
-        const comments = await tx
-          .select({
-            id: agentSkillComments.id,
-            rangeStart: agentSkillComments.rangeStart,
-            rangeEnd: agentSkillComments.rangeEnd,
-            anchorText: agentSkillComments.anchorText,
-            body: agentSkillComments.body,
-          })
-          .from(agentSkillComments)
-          .where(
-            body.commentIds
-              ? and(scoped, inArray(agentSkillComments.id, body.commentIds))
-              : and(
-                  scoped,
-                  eq(agentSkillComments.revisionId, revision.id),
-                  isNull(agentSkillComments.proposalId),
-                  isNull(agentSkillComments.resolvedAt),
-                ),
-          )
-          .orderBy(
-            asc(agentSkillComments.createdAt),
-            asc(agentSkillComments.id),
-          )
-          .limit(COMMENTS_MAX);
+  const scoped = and(
+    eq(agentSkillComments.skillId, skillId),
+    eq(agentSkillComments.organizationId, organizationId),
+  );
+  const read = await readBounded(
+    tx
+      .select({
+        id: agentSkillComments.id,
+        rangeStart: agentSkillComments.rangeStart,
+        rangeEnd: agentSkillComments.rangeEnd,
+        anchorText: agentSkillComments.anchorText,
+        body: agentSkillComments.body,
+      })
+      .from(agentSkillComments)
+      .where(
+        commentIds
+          ? and(scoped, inArray(agentSkillComments.id, commentIds))
+          : and(
+              scoped,
+              eq(agentSkillComments.revisionId, revision.id),
+              isNull(agentSkillComments.proposalId),
+              isNull(agentSkillComments.resolvedAt),
+            ),
+      )
+      .orderBy(asc(agentSkillComments.createdAt), asc(agentSkillComments.id))
+      .$dynamic(),
+    COMMENTS_MAX,
+  );
+  const refusal = commentBatchRefusal(read, commentIds);
+  if (refusal !== null) {
+    throw refusal;
+  }
+  const comments = read.type === "complete" ? read.rows : [];
 
-        // An id the caller named but cannot see (another skill, another org)
-        // must not be silently dropped from the batch it asked for.
-        if (
-          body.commentIds &&
-          comments.length !== new Set(body.commentIds).size
-        ) {
-          throw new HandlerError({
-            status: 404,
-            message: "Comment not found",
-          });
-        }
-        if (comments.length === 0) {
-          throw new HandlerError({
-            status: 400,
-            message: "No comments to apply",
-          });
-        }
+  return { comments, revision };
+};
 
-        return { comments, revision };
-      }),
-    );
+/** Applying comments' usage metering and analytics, billed at the flex tier. */
+const applyCommentsAnalytics = ({
+  organizationId,
+  safeDb,
+  userId,
+  orgAIConfig,
+  modelTier,
+}: {
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  userId: SafeId<"user">;
+  orgAIConfig: OrgAIConfig | null;
+  modelTier: ReturnType<typeof configuredModelAdmission>["modelTier"];
+}) =>
+  createTanStackAIAnalyticsCallbacks({
+    dataClass: "customer",
+    usageMetering: {
+      actionType: "chat",
+      organizationId,
+      safeDb,
+      serviceTier: "flex",
+      userId,
+      workspaceId: null,
+    },
+    feature: "skills.apply_comments",
+    modelTask: "short-text",
+    orgAIConfig,
+    modelTier,
+    properties: { organization_id: organizationId },
+    traceId: Bun.randomUUIDv7(),
+  });
 
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createCreateProposalFromComments = (
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<
+      Pick<CustomerObjectDeps, "generateObject">
+    > = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      modelAdmission,
+      body,
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      params,
+      promptCachingEnabled,
+      recordAuditEvent,
+      safeDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
+
+      yield* requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus: orgAIConfigStatus,
+        orgConfig: orgAIConfig,
+        task: "short-text",
+      });
+
+      const source = yield* Result.await(
+        abortableTx(
+          safeDb,
+          async (tx) =>
+            await loadCommentSource(tx, {
+              skillId: params.skillId,
+              organizationId: session.activeOrganizationId,
+              commentIds: body.commentIds,
+            }),
+        ),
+      );
+
+      const aiAnalytics = applyCommentsAnalytics({
         organizationId: session.activeOrganizationId,
         safeDb,
-        serviceTier: "flex",
         userId: user.id,
-        workspaceId: null,
-      },
-      feature: "skills.apply_comments",
-      modelTask: "short-text",
-      orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: session.activeOrganizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+      });
 
-    const generation = await Result.tryPromise({
-      try: async () =>
-        await generateTanStackObjectForTask({
-          userId: user.id,
-          dataClass: "customer",
-          admission: configuredModelAdmission({ modelAdmission }),
-          deadlineMs: GENERATION_TIMEOUT_MS,
-          maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
-          task: "short-text",
-          serviceTier: "flex",
-          orgAIConfig,
-          managedAIResidency,
-          organizationId: session.activeOrganizationId,
-          // Root-scoped handler: no workspace id is available here.
-          tenantWorkspaceIds: [],
-          analytics: aiAnalytics,
-          caching: resolveCaching({
-            promptCachingEnabled,
-            task: "short-text",
-            scopeKey: `${session.activeOrganizationId}:skills:${params.skillId}:comments`,
-          }),
-          outputSchema: aiRevisionSchema,
-          prompt: buildPrompt({
-            comments: source.comments,
-            currentBody: source.revision.body,
-            instructions: body.instructions,
-          }),
-        }),
-      catch: (cause) => {
-        aiAnalytics.captureError(cause);
-        return new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "Could not apply the comments. Please try again.",
-          cause,
-        });
-      },
-    });
-    if (Result.isError(generation)) {
-      return Result.err(generation.error);
-    }
-
-    const markdown = stripMarkdownFences(generation.value.markdown);
-    if (!markdown) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "The revised skill was empty. Please try again.",
-        }),
-      );
-    }
-    if (markdown.length > LIMITS.agentSkillBodyMaxChars) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "The revised skill exceeds the maximum size.",
-        }),
-      );
-    }
-    if (
-      !preservesFrontmatter({
-        original: source.revision.body,
-        revised: markdown,
-      })
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message:
-            "The revised skill dropped or altered its frontmatter. Please try again.",
-        }),
-      );
-    }
-
-    const summary = buildSummary({
-      applied: source.comments.length,
-      generated: generation.value.summary,
-    });
-    const commentIds = source.comments.map((comment) => comment.id);
-
-    const created = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const rows = await tx
-          .insert(agentSkillProposals)
-          .values({
-            organizationId: session.activeOrganizationId,
-            skillId: params.skillId,
-            baseRevisionId: source.revision.id,
-            body: markdown,
-            summary,
-            status: "draft",
-            authorId: user.id,
-          })
-          .returning({ id: agentSkillProposals.id });
-
-        const row = rows.at(0);
-        if (!row) {
-          throw new HandlerError({
-            status: 500,
-            message: "Could not create proposal",
+      const generation = await Result.tryPromise({
+        try: async () =>
+          await generateCustomerObject(
+            {
+              userId: user.id,
+              dataClass: "customer",
+              admission: configuredModelAdmission({ modelAdmission }),
+              deadlineMs: GENERATION_TIMEOUT_MS,
+              maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+              task: "short-text",
+              serviceTier: "flex",
+              orgAIConfig,
+              managedAIResidency,
+              organizationId: session.activeOrganizationId,
+              // Root-scoped handler: no workspace id is available here.
+              tenantWorkspaceIds: [],
+              analytics: aiAnalytics,
+              caching: resolveCaching({
+                promptCachingEnabled,
+                task: "short-text",
+                scopeKey: `${session.activeOrganizationId}:skills:${params.skillId}:comments`,
+              }),
+              outputSchema: aiRevisionSchema,
+              prompt: buildPrompt({
+                comments: source.comments,
+                currentBody: source.revision.body,
+                instructions: body.instructions,
+              }),
+            },
+            {
+              generateObject: async (cloud) =>
+                await generateTanStackObjectForTask(cloud),
+              ...completionDeps(safeDb),
+            },
+          ),
+        catch: (cause) => {
+          aiAnalytics.captureError(cause);
+          return new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "Could not apply the comments. Please try again.",
+            cause,
           });
-        }
+        },
+      });
+      if (Result.isError(generation)) {
+        return Result.err(generation.error);
+      }
 
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
-          resourceId: row.id,
-          changes: {
-            status: { old: null, new: "draft" },
-          },
-          metadata: {
-            skillId: params.skillId,
-            commentIds,
-          },
-        });
+      const markdown = stripMarkdownFences(generation.value.object.markdown);
+      if (!markdown) {
+        return Result.err(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "The revised skill was empty. Please try again.",
+          }),
+        );
+      }
+      if (markdown.length > LIMITS.agentSkillBodyMaxChars) {
+        return Result.err(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "The revised skill exceeds the maximum size.",
+          }),
+        );
+      }
+      if (
+        !preservesFrontmatter({
+          original: source.revision.body,
+          revised: markdown,
+        })
+      ) {
+        return Result.err(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message:
+              "The revised skill dropped or altered its frontmatter. Please try again.",
+          }),
+        );
+      }
 
-        return row;
-      }),
-    );
+      const summary = buildSummary({
+        applied: source.comments.length,
+        generated: generation.value.object.summary,
+      });
+      const commentIds = source.comments.map((comment) => comment.id);
 
-    return Result.ok({ id: created.id, summary });
-  },
-);
+      const created = yield* Result.await(
+        abortableTx(safeDb, async (tx) => {
+          const rows = await tx
+            .insert(agentSkillProposals)
+            .values({
+              organizationId: session.activeOrganizationId,
+              skillId: params.skillId,
+              baseRevisionId: source.revision.id,
+              body: markdown,
+              summary,
+              status: "draft",
+              authorId: user.id,
+            })
+            .returning({ id: agentSkillProposals.id });
+
+          const row = rows.at(0);
+          if (!row) {
+            throw new HandlerError({
+              status: 500,
+              message: "Could not create proposal",
+            });
+          }
+
+          // The proposal keeps where it was written.
+          await recordAIExecution(tx, {
+            organizationId: session.activeOrganizationId,
+            subject: { type: "skill_proposal", id: row.id, workspaceId: null },
+            record: generation.value.execution,
+          });
+
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+            resourceId: row.id,
+            changes: {
+              status: { old: null, new: "draft" },
+            },
+            metadata: {
+              skillId: params.skillId,
+              commentIds,
+            },
+          });
+
+          return row;
+        }),
+      );
+
+      return Result.ok({
+        id: created.id,
+        summary,
+        ranOn: ranOnOf(generation.value.execution),
+      } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
+    },
+  );
 
 const buildSummary = ({
   applied,
@@ -419,4 +529,4 @@ Rules:
   return sections.join("\n\n");
 };
 
-export default createProposalFromComments;
+export default createCreateProposalFromComments();

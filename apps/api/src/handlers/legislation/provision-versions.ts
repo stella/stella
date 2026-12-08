@@ -30,6 +30,8 @@ export type LegislationProvisionVersion = {
   id: SafeId<"legislationDocument">;
   eli: string;
   country: string;
+  /** The consolidation's language, which keys its definition grammar. */
+  language: string;
   slug: string | null;
   sourceUrl: string | null;
   astS3Key: string | null;
@@ -68,9 +70,10 @@ export const readLegislationProvisionVersions = async ({
     async (tx) =>
       await tx
         .select({
-          ...versionAstColumns,
+          ...versionAstColumns(),
           eli: legislationDocuments.eli,
           country: legislationDocuments.country,
+          language: legislationDocuments.language,
           slug: legislationDocuments.slug,
           sourceUrl: legislationDocuments.sourceUrl,
 

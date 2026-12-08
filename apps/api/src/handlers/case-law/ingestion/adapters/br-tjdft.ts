@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [br-tjdft] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -58,9 +59,15 @@ import {
   formatDecisionDocket,
 } from "@stll/api-contract/decision-docket-grammar";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  inspectPublisherJson,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
-  readPublisherText,
+  readPageResponseText,
+  readPublisher,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -280,6 +287,13 @@ export const readBrTjdftSearch = (
     try: (): unknown => JSON.parse(raw),
     catch: () => null,
   }).unwrapOr(null);
+  return brTjdftSearchOf(parsed, raw);
+};
+
+const brTjdftSearchOf = (
+  parsed: unknown,
+  raw: string,
+): BrTjdftSearchResponse | null => {
   const read = v.safeParse(searchResponseSchema, parsed);
   if (!read.success) {
     return null;
@@ -300,8 +314,8 @@ type SearchOptions = {
   signal?: AbortSignal | undefined;
 };
 
-const postSearch = async ({ body, stage, signal }: SearchOptions) =>
-  await readPublisherText(SEARCH_URL, {
+const postSearch = async ({ body, stage, signal }: SearchOptions) => {
+  const response = await readPublisher(SEARCH_URL, {
     adapterKey: KEY,
     fetchStage: stage,
     method: "POST",
@@ -318,6 +332,11 @@ const postSearch = async ({ body, stage, signal }: SearchOptions) =>
     ...(signal === undefined ? {} : { signal }),
   });
 
+  return response.type === "present"
+    ? await readPageResponseText(response.value, signal)
+    : response;
+};
+
 /** A listing or count request, as a value or the error that fails the page. */
 const search = async (
   options: SearchOptions,
@@ -333,16 +352,19 @@ const search = async (
       }),
     );
   }
-  const response = readBrTjdftSearch(read.value);
-  return response === null
-    ? Result.err(
-        new AdapterFetchError({
-          message: `TJDFT search answered no readable result: ${read.value.slice(0, 200)}`,
-          adapterKey: KEY,
-          cursor: options.cursor,
-        }),
-      )
-    : Result.ok(response);
+  const context = { adapterKey: KEY, cursor: options.cursor };
+  return await settleCheckedPublisherPage(
+    readPublisherTextPage<BrTjdftSearchResponse>({
+      ...context,
+      ...read.value,
+      refusalScope: "source",
+      isEmpty: (page) => page.rows.length === 0,
+      inspect: (raw) =>
+        inspectPublisherJson(raw, (json) => brTjdftSearchOf(json, raw)),
+    }),
+    context,
+    options.signal,
+  );
 };
 
 type DetailRead =
@@ -358,12 +380,15 @@ const unreadDetail = (
 ): DetailRead => ({
   type: "unread",
   outcome: { type: "unavailable", cause: { kind: "thrown", error } },
-  error: new AdapterFetchError({
-    message,
-    adapterKey: KEY,
-    cursor,
-    cause: error,
-  }),
+  error:
+    error instanceof AdapterFetchError
+      ? error
+      : new AdapterFetchError({
+          message,
+          adapterKey: KEY,
+          cursor,
+          cause: error,
+        }),
 });
 
 /**
@@ -410,26 +435,37 @@ const readDetail = async (
       read satisfies never;
       return panic(`Unhandled TJDFT read: ${JSON.stringify(read)}`);
   }
-  const response = readBrTjdftSearch(read.value);
-  if (response === null) {
-    return Result.ok(
-      unreadDetail(cursor, "TJDFT detail answered no readable result", null),
-    );
+  const context = { adapterKey: KEY, cursor };
+  const checked = await settleCheckedPublisherPage(
+    readPublisherTextPage<DetailRead>({
+      ...context,
+      ...read.value,
+      refusalScope: "source",
+      isEmpty: (page) => page.type === "absent",
+      inspect: (raw) =>
+        inspectPublisherJson(raw, (json): DetailRead | null => {
+          const response = brTjdftSearchOf(json, raw);
+          if (response === null) {
+            return null;
+          }
+          if (response.total === 0 && response.rows.length === 0) {
+            return { type: "absent" };
+          }
+          const record = response.rows.at(0);
+          return response.rows.length === 1 && record?.["uuid"] === uuid
+            ? { type: "read", record, raw }
+            : null;
+        }),
+    }),
+    context,
+    signal,
+  );
+  if (checked.isOk() || checked.error.stopKind === "publisher_refusal") {
+    return checked;
   }
-  if (response.total === 0 && response.rows.length === 0) {
-    return Result.ok({ type: "absent" });
-  }
-  const record = response.rows.at(0);
-  if (response.rows.length !== 1 || record?.["uuid"] !== uuid) {
-    return Result.ok(
-      unreadDetail(
-        cursor,
-        `TJDFT detail for ${uuid} answered another record`,
-        null,
-      ),
-    );
-  }
-  return Result.ok({ type: "read", record, raw: response.raw });
+  return Result.ok(
+    unreadDetail(cursor, "TJDFT detail could not be read", checked.error),
+  );
 };
 
 // ── Record fields ────────────────────────────────────────
@@ -796,7 +832,7 @@ type RowBuild =
   | { type: "built"; decision: IngestionResult }
   /** The search no longer lists the record under its id. */
   | { type: "detail-absent"; decision: IngestionResult }
-  | { type: "unread"; item: UnreadListedItem }
+  | { type: "unread"; item: UnreadListedItem; error: AdapterFetchError }
   /** A row with no publisher id, kept under a content-addressed identity. */
   | { type: "quarantined"; decision: IngestionResult }
   /**
@@ -855,6 +891,7 @@ const buildRow = async (
       });
       return Result.ok({
         type: "unread",
+        error: read.value.error,
         item: {
           listing: { ...listed, sourceDocumentId: uuid, isListingOnly: true },
           outcome: read.value.outcome,
@@ -1429,13 +1466,7 @@ const buildReconciliationDecision = async (
     case "excluded":
       return { type: "unkeyable" };
     case "unread":
-      return await Promise.reject(
-        new AdapterFetchError({
-          message: "TJDFT reconciliation could not read a detail",
-          adapterKey: KEY,
-          cursor: null,
-        }),
-      );
+      return await Promise.reject(built.value.error);
     default:
       built.value satisfies never;
       return panic(`Unhandled TJDFT build: ${JSON.stringify(built.value)}`);

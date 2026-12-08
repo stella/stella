@@ -48,16 +48,24 @@ const source = (
   adapterKey: string,
   name: string,
   publicHomeUrl: string,
-  health: CorpusStatus["health"],
-  lastSyncAt: string | null,
-) => ({ adapterKey, name, publicHomeUrl, health, lastSyncAt });
+  state: "current" | "delayed" | "stalled",
+  lastSyncAt: string,
+): CorpusStatus["sources"][number] => ({
+  adapterKey,
+  name,
+  publicHomeUrl,
+  health: { state, lastSyncAt },
+  lastSyncAt,
+});
 
 /** Five main sources four days behind, and a small collection ten days behind. */
 const PAUSED = {
   decisions: 1_068_464,
   updatedAt: daysAgo(4),
   health: "delayed",
-  syncedAt: daysAgo(4),
+  latestSourceSyncAt: daysAgo(4),
+  sourcesBehind: 6,
+  ingestionRun: { state: "running" },
   sources: [
     source(
       "cz-regional",
@@ -107,7 +115,8 @@ const PAUSED = {
 const CURRENT = {
   ...PAUSED,
   health: "current",
-  syncedAt: daysAgo(0.25),
+  latestSourceSyncAt: daysAgo(0.25),
+  sourcesBehind: 0,
   sources: [
     source(
       "cz-ns",
@@ -166,13 +175,46 @@ afterAll(async () => {
 });
 
 describe("the case-law freshness badge", () => {
-  test("names its subject and how long ago it was updated", () => {
+  test("names its subject, how long ago it was updated and how many sources are behind", () => {
     mount(PAUSED);
 
-    expect(trigger().textContent).toBe("Case law updated 4 days ago");
+    expect(trigger().textContent).toBe(
+      "Case law updated 4 days ago · 6 sources behind",
+    );
     // The state is spoken too, so the dot's colour is never the only signal.
     expect(trigger().getAttribute("aria-label")).toBe(
-      "Case law updated 4 days ago. Delayed",
+      "Case law updated 4 days ago · 6 sources behind. Delayed",
+    );
+  });
+
+  test("one stalled collection never holds back the country's update time", async () => {
+    mount({
+      ...CURRENT,
+      health: "delayed",
+      latestSourceSyncAt: daysAgo(0.25),
+      sourcesBehind: 1,
+      sources: [
+        ...CURRENT.sources,
+        source(
+          "cz-ns-sbirka",
+          "Nejvyšší soud",
+          "https://sbirka.nsoud.cz",
+          "stalled",
+          daysAgo(17),
+        ),
+      ],
+    });
+
+    expect(trigger().textContent).toBe(
+      "Case law updated 6 hours ago · 1 source behind",
+    );
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+    // The source behind keeps its own time in the details.
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Nejvyšší soud · sbirka.nsoud.cz17 days ago",
     );
   });
 
@@ -190,9 +232,37 @@ describe("the case-law freshness badge", () => {
     ["disabled", "Case law updates switched off"],
     ["unknown", "Case law update time unknown"],
   ] as const)("a %s country says why it has no update time", (health, text) => {
-    mount({ ...PAUSED, health, syncedAt: null, sources: [] });
+    mount({
+      ...PAUSED,
+      health,
+      latestSourceSyncAt: null,
+      sourcesBehind: 0,
+      sources: [],
+    });
 
     expect(trigger().textContent).toBe(text);
+  });
+
+  test("a country whose only source never synced is behind with no update time", () => {
+    mount({
+      ...PAUSED,
+      health: "stalled",
+      latestSourceSyncAt: null,
+      sourcesBehind: 1,
+      sources: [
+        {
+          adapterKey: "cz-ns-sbirka",
+          name: "Nejvyšší soud",
+          publicHomeUrl: "https://sbirka.nsoud.cz",
+          health: { state: "not-run", lastAttemptAt: null, lastSyncAt: null },
+          lastSyncAt: null,
+        },
+      ],
+    });
+
+    expect(trigger().getAttribute("aria-label")).toBe(
+      "Case law update time unknown. Not updating",
+    );
   });
 
   test("the details name only the sources behind, oldest first, and tell same-named ones apart", async () => {
@@ -223,5 +293,80 @@ describe("the case-law freshness badge", () => {
       screen.queryByRole("list", { name: "Sources not up to date" }),
     ).toBeNull();
     expect(screen.getByText("2 of 2")).toBeDefined();
+  });
+
+  test("a failing source says since when, not how long ago it last synced", async () => {
+    mount({
+      ...PAUSED,
+      sources: [
+        {
+          ...source(
+            "cz-us",
+            "Ústavní soud",
+            "https://nalus.usoud.cz",
+            "delayed",
+            daysAgo(4),
+          ),
+          health: {
+            state: "failing",
+            since: daysAgo(3),
+            failedAttempts: 6,
+            lastSyncAt: daysAgo(4),
+          },
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Ústavní soudUpdates failing since Nov 26, 2026",
+    );
+  });
+
+  test("a source nothing asks says since when it last ran", async () => {
+    mount({
+      ...PAUSED,
+      sources: [
+        {
+          ...source(
+            "cz-us",
+            "Ústavní soud",
+            "https://nalus.usoud.cz",
+            "stalled",
+            daysAgo(60),
+          ),
+          health: {
+            state: "not-run",
+            lastAttemptAt: daysAgo(60),
+            lastSyncAt: daysAgo(60),
+          },
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Ústavní soudNot run since Sep 30, 2026",
+    );
+  });
+
+  test("ingestion that has stopped says so, with the day its figures date from", async () => {
+    mount({
+      ...PAUSED,
+      ingestionRun: { state: "not-running", lastEventAt: daysAgo(4) },
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    expect(
+      screen.getByText("Updates have not run since Nov 25, 2026."),
+    ).toBeDefined();
   });
 });

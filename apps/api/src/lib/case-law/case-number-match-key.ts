@@ -74,6 +74,16 @@ export const sameStoredCaseNumberKeySql = (
 ): SQL => sql`${left} = ${right}`;
 
 /**
+ * A stored document number is the cited one in full. Read where the time rule
+ * no longer tells two printings apart: a document number linked past it names
+ * its document only whole, so no year is folded.
+ */
+export const wholeDocumentNumberSql = (
+  stored: SQLWrapper,
+  cited: SQLWrapper,
+): SQL => sql`${stored} = ${cited}`;
+
+/**
  * A key expression names one of the given keys. The keys are folded here and
  * bound, so the probe is the indexed expression against constants.
  */

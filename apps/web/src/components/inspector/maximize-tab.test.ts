@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { ChatTab } from "@/components/inspector/inspector-store-types";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
-import { chatThreadOptions } from "@/features/chat/queries";
+import { chatThreadOptions, nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { useThreadActiveSkillStore } from "@/features/chat/thread-active-skill-store";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -39,6 +39,7 @@ const unsentThread = (): ChatThreadFetched => ({
   olderCursor: null,
   contextMatterIds: [],
   lastActivityAt: null,
+  readAt: nextChatThreadTick(),
   threadRevision: null,
   activeSkill: null,
   access: { type: "owner" as const, sharing: "private" as const },

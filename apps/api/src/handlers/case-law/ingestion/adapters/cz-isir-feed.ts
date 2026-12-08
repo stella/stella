@@ -20,10 +20,20 @@
  * Documentation: https://isir.justice.cz/isir/help/Popis_WS_1_v2_10.pdf
  * (version 2.10), note schema poznamka_1_11.xsd.
  */
+// parser-output-unchanged: Strike-off processing gates eligibility without changing action decoding or document text.
+// parser-output-unchanged: Scope filtering changes which actions are selected while leaving action decoding unchanged.
 import { panic, Result, TaggedError } from "better-result";
 import { SaxesParser } from "saxes";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import type { PublisherProceedingStrikeOff } from "@stll/case-law-ingestion-core/ingestion-types";
+
+import {
+  CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
+  CZ_ISIR_SUBSTANTIVE_ICM_EVENTS,
+  CZ_ISIR_SUBSTANTIVE_INS_EVENTS,
+} from "./cz-isir-insolvency-court-events";
+
 /** The feed's SOAP endpoint. */
 export const CZ_ISIR_FEED_URL =
   "https://isir.justice.cz:8443/isir_public_ws/IsirWsPublicService";
@@ -487,10 +497,33 @@ export const CZ_ISIR_DECISION_SCOPE = {
   APPELLATE: "appellate",
   /** Those, and the insolvency courts' own decisions. */
   APPELLATE_AND_INSOLVENCY_COURT: "appellate-and-insolvency-court",
+  /** Appeals, substantive INS orders, and decisions disposing of ICm disputes. */
+  APPELLATE_AND_SUBSTANTIVE_INSOLVENCY: "appellate-and-substantive-insolvency",
 } as const;
 
 export type CzIsirDecisionScope =
   (typeof CZ_ISIR_DECISION_SCOPE)[keyof typeof CZ_ISIR_DECISION_SCOPE];
+
+const INCIDENTAL_DISPUTE_SECTION = /^C[0-9]*$/u;
+
+const isScopedInsolvencyDecision = (
+  { section, eventType }: CzIsirAction,
+  scope: CzIsirDecisionScope,
+): boolean => {
+  switch (scope) {
+    case CZ_ISIR_DECISION_SCOPE.APPELLATE:
+      return false;
+    case CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT:
+      return CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(eventType);
+    case CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY:
+      return section !== null && INCIDENTAL_DISPUTE_SECTION.test(section)
+        ? CZ_ISIR_SUBSTANTIVE_ICM_EVENTS.has(eventType)
+        : CZ_ISIR_SUBSTANTIVE_INS_EVENTS.has(eventType);
+    default:
+      scope satisfies never;
+      return panic("Unhandled ISIR decision scope");
+  }
+};
 
 /** Why an action of a decision event type is not read as a decision. */
 export const CZ_ISIR_ACTION_SKIP = {
@@ -520,14 +553,12 @@ export type CzIsirActionSkip =
 export const czIsirDecisionAction = (
   action: CzIsirAction,
   scope: CzIsirDecisionScope,
-  insolvencyCourtEvents: ReadonlySet<number>,
 ):
   | { type: "decision"; documentId: string }
   | { type: "skip"; reason: CzIsirActionSkip } => {
   const inScope =
     CZ_ISIR_APPELLATE_DECISION_EVENTS.has(action.eventType) ||
-    (scope === CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT &&
-      insolvencyCourtEvents.has(action.eventType));
+    isScopedInsolvencyDecision(action, scope);
   if (!inScope) {
     return { type: "skip", reason: CZ_ISIR_ACTION_SKIP.NOT_A_DECISION };
   }
@@ -555,16 +586,33 @@ export type CzIsirProceeding = {
   readonly fileMark: string;
 };
 
+const isStrikeOff = (action: CzIsirAction) =>
+  action.eventType === CZ_ISIR_STRIKE_OFF_EVENT ||
+  action.note.struckOffOn !== null;
+
+/** Only an active strike-off may authorize removal of an earlier publication. */
+export const czIsirActiveStrikeOffs = (
+  actions: readonly CzIsirAction[],
+): PublisherProceedingStrikeOff[] =>
+  actions.flatMap((action) =>
+    isStrikeOff(action) && action.note.cancelledAt === null
+      ? [
+          {
+            actionId: action.id,
+            courtCode: action.courtCode,
+            fileMark: action.fileMark,
+          },
+        ]
+      : [],
+  );
+
 /** The proceedings a page strikes off the register (§ 425 insolvenčního zákona). */
 export const czIsirStruckOffProceedings = (
   actions: readonly CzIsirAction[],
 ): CzIsirProceeding[] => {
   const seen = new Map<string, CzIsirProceeding>();
   for (const action of actions) {
-    if (
-      action.eventType === CZ_ISIR_STRIKE_OFF_EVENT ||
-      action.note.struckOffOn !== null
-    ) {
+    if (isStrikeOff(action)) {
       seen.set(`${action.courtCode ?? ""}\u0000${action.fileMark}`, {
         courtCode: action.courtCode,
         fileMark: action.fileMark,
@@ -584,8 +632,9 @@ const proceedingKey = (courtCode: string, fileMark: string) =>
  */
 export const czIsirStruckOffOnPage = (
   actions: readonly CzIsirAction[],
+  blocked: readonly CzIsirProceeding[] = [],
 ): ((action: CzIsirAction) => boolean) => {
-  const struckOff = czIsirStruckOffProceedings(actions);
+  const struckOff = [...czIsirStruckOffProceedings(actions), ...blocked];
   const keyed = new Set(
     struckOff.flatMap(({ courtCode, fileMark }) =>
       courtCode === null ? [] : [proceedingKey(courtCode, fileMark)],

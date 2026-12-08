@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { DECISION_AI_MODE } from "../../src/features/case-law/components/case-viewer/decision-ai-mode";
-import { expect } from "./test";
+import { gotoWithBusyRetry } from "./busy-navigation";
+import { expect, test } from "./test";
 
 /** The public page a decision spec boots the app on before navigating. */
 export const DECISION_READER_BOOT_PATH = "/law";
@@ -62,7 +63,12 @@ const navigateInApp = async (
   page: Page,
   { bootPath, path }: OpenDecisionOptions,
 ) => {
-  await page.goto(bootPath, { waitUntil: "domcontentloaded" });
+  const { project, timeout } = test.info();
+  await gotoWithBusyRetry(
+    page,
+    bootPath,
+    project.use.navigationTimeout ?? timeout,
+  );
   await pushRouterPath(page, path);
 };
 

@@ -357,6 +357,7 @@ export const deleteUnreferencedStyleSetPackage = async (
     await getS3().delete(s3Key);
   }
   // audit: skip — cleanup metadata on the already-audited style set.
+  // last-editor: none - storage cleanup bookkeeping after a package was replaced
   await db
     .update(styleSets)
     .set({ cleanupS3Key: null })
@@ -449,6 +450,7 @@ export const reconcileDeletedStyleSetPackages = async ({
       const recorded = await Result.tryPromise({
         try: async () => {
           // audit: skip - retry metadata for an already audited deletion tombstone
+          // last-editor: none - cleanup retry bookkeeping on a deleted style set
           const updated = await db
             .update(styleSets)
             .set({

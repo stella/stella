@@ -251,7 +251,12 @@ const failReaderAnswerStream = async ({
   emit,
 }: FailReaderAnswerStreamOptions) => {
   observeFailure(error, { sink: READER_ANSWER_GENERATION_FAILURE });
-  const partial = validateReaderAnswerCitations({ content, allowed });
+  const partial = validateReaderAnswerCitations({
+    content,
+    allowed,
+    decision: prepared.decision,
+    thread: prepared.history,
+  });
   const failureCode = readerAnswerFailureCode(error, fallbackCode);
   let failed = await persistReaderAnswerSettlement({
     scope,
@@ -433,6 +438,8 @@ export const streamReaderAnswer = ({
                           const validated = validateReaderAnswerCitations({
                             content: output.content,
                             allowed,
+                            decision: prepared.decision,
+                            thread: prepared.history,
                           });
                           failureCode = "persistence";
                           const saved = yield* Result.await(

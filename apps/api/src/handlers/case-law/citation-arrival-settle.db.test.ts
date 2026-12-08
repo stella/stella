@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -11,17 +12,16 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import {
-  CITATION_ARRIVAL_SETTLE_CAP,
-  settleReopenedCitations,
-} from "@/api/handlers/case-law/citation-resolution";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
+import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -121,7 +121,7 @@ const waitingCitation = (key: string, text: string) => ({
   id: createSafeId<"caseLawCitation">(),
   citingDecisionId: citing,
   citationText: text,
-  citationKey: key,
+  citationKey: citationFixtureKeyOf(key),
   identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   normalizedIdentifierValue: key,
   resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
@@ -154,7 +154,11 @@ test("a citation is linked by the write that stores the decision it names", asyn
     decisionDate: "2017-08-17",
   });
 
-  expect(reopened).toEqual({ reopened: 1, citationIds: [citation.id] });
+  expect(reopened).toEqual({
+    reopened: 1,
+    citationIds: [citation.id],
+    queuedHosts: 0,
+  });
   expect(settled).toMatchObject({ scanned: 1, resolved: 1 });
   expect(await rowOf(citation.id)).toEqual({
     cited: target,
@@ -242,7 +246,12 @@ test("a write settles at most the cap and leaves the rest to the walk", async ()
       cited: caseLawCitations.citedDecisionId,
     })
     .from(caseLawCitations)
-    .where(eq(caseLawCitations.citationKey, key));
+    .where(
+      eq(
+        caseLawCitations.citationKey,
+        citationFixtureKeyOf(key) ?? panic("fixture key is empty"),
+      ),
+    );
   expect(
     rows.filter(
       (row) =>

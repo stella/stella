@@ -12,6 +12,8 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 // Constants only: safe to load before the fixture's environment is read.
 import { SETTING_USER_ID } from "@/api/db/rls";
 
+import { API_TEST_PRELOADS } from "../../../scripts/test-preloads";
+
 const email = process.env["APP_REVIEW_ACCOUNT_EMAIL"];
 const organizationId = process.env["APP_REVIEW_ORGANIZATION_ID"];
 
@@ -82,7 +84,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
       cmd: [
         process.execPath,
         "--preload",
-        "./src/tests/setup-env.ts",
+        API_TEST_PRELOADS.environment,
         `${import.meta.dir}/../../scripts/review-account.ts`,
         command,
       ],

@@ -262,7 +262,11 @@ const readAddress = async ({
         async (tx) => await read(asTestRaw(tx)),
       ),
     params: { slug },
-    query: { country, ...(asOf === undefined ? {} : { asOf }) },
+    query: {
+      country,
+      window: "whole",
+      ...(asOf === undefined ? {} : { asOf }),
+    },
   });
 
 describe("legislation writer identity", () => {

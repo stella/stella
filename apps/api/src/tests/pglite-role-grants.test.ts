@@ -65,8 +65,6 @@ const INGESTION_ROLE_HELPER_EXEMPTIONS = {
     "Postgres reconciliation fixture owns its transaction boundary",
   "handlers/case-law/ingestion/replay-apply.db.test.ts":
     "replay-apply fixture belongs to a separate suite owner",
-  "handlers/case-law/ingestion/source-total-maintenance.db.test.ts":
-    "Postgres fixture uses production createIngestionDb",
   "handlers/case-law/ingestion/supplement-fold.db.test.ts":
     "supplement-fold fixture belongs to a separate suite owner",
   "lib/case-law/replay-write-contracts.postgres.test.ts":

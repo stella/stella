@@ -1,6 +1,0 @@
-{
-  "metric": "case-law-unchecked-publisher-readers",
-  "file": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#readNalusResponseText/readCappedBytes",
-  "delta": 1,
-  "reason": "Register this publisher reader or response case awaiting fixture coverage."
-}

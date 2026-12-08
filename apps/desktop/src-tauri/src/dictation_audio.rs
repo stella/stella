@@ -42,6 +42,10 @@ pub const PAUSE_MILLIS: usize = 500;
 pub const MIN_STRETCH_MILLIS: usize = 1_000;
 /// Silence kept before speech; longer silence is dropped as it arrives.
 pub const LEAD_MILLIS: usize = PAUSE_MILLIS / 2;
+/// The audio after the last pause is transcribed on the pause gate's word
+/// once its loud frames add up to this much: longer than the click of the
+/// key coming up, shorter than a soft, short word.
+pub const GATED_SPEECH_MILLIS: usize = 3 * FRAME_MILLIS;
 // Whole frames make up a pause, and a stretch outlasts the pause ending it.
 const _: () = assert!(
   PAUSE_MILLIS.is_multiple_of(FRAME_MILLIS) && MIN_STRETCH_MILLIS > PAUSE_MILLIS
@@ -198,9 +202,51 @@ fn heard(samples: &[f32]) -> bool {
       .is_some_and(|floor| lasts(threshold(Some(floor)), SUSTAINED_MILLIS))
 }
 
-/// Whether 16 kHz audio is long and loud enough to be worth transcribing.
-pub fn holds_speech(samples: &[f32]) -> bool {
-  samples.len() >= MIN_SPEECH_SAMPLES && heard(samples)
+/// What decides whether a piece of audio holds speech.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speech {
+  /// Its own windows: speech at the speech level or clearly above the
+  /// piece's noise, lasting longer than a click or a breath.
+  Sustained,
+  /// The pause gate that cut the recording heard at least
+  /// [`GATED_SPEECH_MILLIS`] of loud frames in it, against the noise of the
+  /// whole recording. Enough for the audio after the last pause, where a
+  /// soft last word is often too short to be sustained.
+  Gated,
+}
+
+/// Whether 16 kHz audio is long enough to be worth transcribing and holds
+/// speech by `speech`.
+pub fn holds_speech(samples: &[f32], speech: Speech) -> bool {
+  samples.len() >= MIN_SPEECH_SAMPLES
+    && match speech {
+      Speech::Sustained => heard(samples),
+      Speech::Gated => true,
+    }
+}
+
+/// A tone at `dbfs` lasting `millis` at `rate`, for tests across the
+/// dictation modules.
+#[cfg(test)]
+pub fn tone_at_dbfs(dbfs: f32, millis: usize, rate: u32) -> Vec<f32> {
+  let peak = 10f64.powf(f64::from(dbfs) / 20.0) * std::f64::consts::SQRT_2;
+  (0..samples_in(millis, rate))
+    .map(|index| {
+      let time = index as f64 / f64::from(rate);
+      (peak * (std::f64::consts::TAU * 220.0 * time).sin()) as f32
+    })
+    .collect()
+}
+
+/// The audio a quiet microphone leaves after the last pause when the
+/// speaker ends on a short, soft word: a quarter second of room noise at
+/// -72 dBFS, the word at -58 dBFS for 150 ms, then 100 ms of noise.
+#[cfg(test)]
+pub fn soft_last_word(rate: u32) -> Vec<f32> {
+  [(-72.0, 250), (-58.0, 150), (-72.0, 100)]
+    .into_iter()
+    .flat_map(|(dbfs, millis)| tone_at_dbfs(dbfs, millis, rate))
+    .collect()
 }
 
 #[cfg(test)]
@@ -282,17 +328,26 @@ mod tests {
 
   #[test]
   fn a_brief_press_is_not_speech() {
-    assert!(!holds_speech(&sine(440.0, MODEL_SAMPLE_RATE, 0.1)));
+    assert!(!holds_speech(
+      &sine(440.0, MODEL_SAMPLE_RATE, 0.1),
+      Speech::Sustained
+    ));
   }
 
   #[test]
   fn silence_is_not_speech() {
-    assert!(!holds_speech(&vec![0.0; MODEL_SAMPLE_RATE as usize]));
+    assert!(!holds_speech(
+      &vec![0.0; MODEL_SAMPLE_RATE as usize],
+      Speech::Sustained
+    ));
   }
 
   #[test]
   fn audible_audio_is_speech() {
-    assert!(holds_speech(&sine(440.0, MODEL_SAMPLE_RATE, 1.0)));
+    assert!(holds_speech(
+      &sine(440.0, MODEL_SAMPLE_RATE, 1.0),
+      Speech::Sustained
+    ));
   }
 
   /// A tone whose level is `dbfs`, riding on a constant `offset`.
@@ -332,20 +387,32 @@ mod tests {
   fn quiet_is_the_same_level_speech_is_measured_against() {
     assert!(quiet(&tone_at(SPEECH_DBFS - 1.0, 0.0, 1.0)));
     assert!(!quiet(&tone_at(SPEECH_DBFS + 1.0, 0.0, 1.0)));
-    assert!(!holds_speech(&tone_at(SPEECH_DBFS - 1.0, 0.0, 1.0)));
-    assert!(holds_speech(&tone_at(SPEECH_DBFS + 1.0, 0.0, 1.0)));
+    assert!(!holds_speech(
+      &tone_at(SPEECH_DBFS - 1.0, 0.0, 1.0),
+      Speech::Sustained
+    ));
+    assert!(holds_speech(
+      &tone_at(SPEECH_DBFS + 1.0, 0.0, 1.0),
+      Speech::Sustained
+    ));
     assert!(quiet(&[]));
   }
 
   #[test]
   fn a_steady_offset_is_not_sound() {
     assert!(quiet(&vec![0.05; 320]));
-    assert!(!holds_speech(&vec![0.05; MODEL_SAMPLE_RATE as usize]));
+    assert!(!holds_speech(
+      &vec![0.05; MODEL_SAMPLE_RATE as usize],
+      Speech::Sustained
+    ));
   }
 
   #[test]
   fn speech_on_a_steady_offset_is_heard() {
-    assert!(holds_speech(&tone_at(SPEECH_DBFS + 3.0, 0.05, 1.0)));
+    assert!(holds_speech(
+      &tone_at(SPEECH_DBFS + 3.0, 0.05, 1.0),
+      Speech::Sustained
+    ));
   }
 
   #[test]
@@ -353,7 +420,7 @@ mod tests {
     let mut audio = noise_at(-78.0, 2.0);
     mix(&mut audio, 8_000, &tone_at(-60.0, 0.0, 0.5));
 
-    assert!(holds_speech(&audio));
+    assert!(holds_speech(&audio, Speech::Sustained));
   }
 
   #[test]
@@ -361,7 +428,7 @@ mod tests {
     let mut audio = noise_at(-78.0, 2.0);
     mix(&mut audio, 8_000, &tone_at(-60.0, 0.0, 0.06));
 
-    assert!(!holds_speech(&audio));
+    assert!(!holds_speech(&audio, Speech::Sustained));
   }
 
   #[test]
@@ -369,7 +436,7 @@ mod tests {
     let mut audio = noise_at(-64.0, 2.0);
     mix(&mut audio, 8_000, &tone_at(-60.0, 0.0, 0.5));
 
-    assert!(!holds_speech(&audio));
+    assert!(!holds_speech(&audio, Speech::Sustained));
   }
 
   #[test]
@@ -377,7 +444,7 @@ mod tests {
     let mut audio = vec![0.0; MODEL_SAMPLE_RATE as usize];
     mix(&mut audio, 8_000, &tone_at(-40.0, 0.0, 0.03));
 
-    assert!(!holds_speech(&audio));
+    assert!(!holds_speech(&audio, Speech::Sustained));
   }
 
   #[test]
@@ -397,8 +464,24 @@ mod tests {
   }
 
   #[test]
+  fn a_soft_short_word_counts_once_the_gate_heard_it() {
+    let rest = soft_last_word(MODEL_SAMPLE_RATE);
+
+    // Too short above the room to be sustained, and below the speech level.
+    assert!(!holds_speech(&rest, Speech::Sustained));
+    assert!(holds_speech(&rest, Speech::Gated));
+  }
+
+  #[test]
+  fn a_brief_press_is_not_speech_even_when_the_gate_heard_it() {
+    let press = tone_at(SPEECH_DBFS + 20.0, 0.0, 0.2);
+
+    assert!(!holds_speech(&press, Speech::Gated));
+  }
+
+  #[test]
   fn room_noise_alone_is_not_speech() {
-    assert!(!holds_speech(&noise_at(-60.0, 2.0)));
+    assert!(!holds_speech(&noise_at(-60.0, 2.0), Speech::Sustained));
   }
 
   #[test]
@@ -411,6 +494,6 @@ mod tests {
       &tone_at(LOWEST_SPEECH_DBFS - 2.0, 0.0, 0.5),
     );
 
-    assert!(!holds_speech(&audio));
+    assert!(!holds_speech(&audio, Speech::Sustained));
   }
 }

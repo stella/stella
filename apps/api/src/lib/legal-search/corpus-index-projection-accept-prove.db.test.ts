@@ -1721,9 +1721,10 @@ describe("a route's reservation backlog", () => {
     return reservable;
   };
 
-  test("reads as idle exactly when a reservation of the route would take nothing", async () => {
-    const entityIds = await seedEntities(2);
-    const indexId = await desiredIndexOf(entityIds.at(0) ?? panic("No entity"));
+  test("keeps the reservation head beyond the counted prefix and reads idle only when reservation does", async () => {
+    const entityIds = await seedEntities(33);
+    const last = entityIds.at(-1) ?? panic("No entity past the prefix");
+    const indexId = await desiredIndexOf(last);
     // Other suites' entities share the route; settle them out of the queue.
     await db
       .update(corpusIndexProjectionStates)
@@ -1743,14 +1744,48 @@ describe("a route's reservation backlog", () => {
           )})`,
         ),
       );
-    expect(await reservableOn(indexId)).toBe(2);
-    expect(await backlogOf(indexId)).toBeNumber();
-
+    const older = entityIds.slice(0, -1);
+    const firstAt = new Date("2020-01-01T00:00:00Z");
+    const lastAt = new Date(firstAt.getTime() + 1000);
+    await db
+      .update(corpusIndexProjectionStates)
+      .set({ updatedAt: firstAt })
+      .where(inArray(corpusIndexProjectionStates.entityId, older));
+    await db
+      .update(corpusIndexProjectionStates)
+      .set({ updatedAt: lastAt })
+      .where(eq(corpusIndexProjectionStates.entityId, last));
+    expect(await backlogOf(indexId)).toMatchObject({
+      runnableSinceMs: firstAt.getTime(),
+      statistics: {
+        indexId,
+        dueExamined: 1,
+        intentGateRejected: 0,
+        capped: false,
+      },
+    });
     const harness = freshHarness();
-    await appendCycle(harness, entityIds, QUEUED_ENGINE);
-    // Accepted and awaiting proof: the gate holds both entities.
+    await insertProvableRevisions(harness, older);
+    expect(await reservableOn(indexId)).toBe(1);
+    const measured = await backlogOf(indexId);
+    expect(measured).toMatchObject({
+      runnableSinceMs: lastAt.getTime(),
+      statistics: {
+        indexId,
+        dueExamined: 32,
+        intentGateRejected: 32,
+        capped: true,
+      },
+    });
+    expect(measured.statistics.exactMs).toBeGreaterThanOrEqual(0);
+
+    await appendCycle(harness, [last], QUEUED_ENGINE);
+    // Every due entity was accepted and is awaiting proof.
     expect(await reservableOn(indexId)).toBe(0);
-    expect(await backlogOf(indexId)).toBeNull();
+    expect(await backlogOf(indexId)).toMatchObject({
+      runnableSinceMs: null,
+      statistics: { dueExamined: 32, intentGateRejected: 32, capped: true },
+    });
 
     // A re-projection of an entity whose accepted copy awaits proof is held
     // too: no second copy is appended while the first may still publish.
@@ -1762,7 +1797,7 @@ describe("a route's reservation backlog", () => {
       })
       .where(inArray(corpusIndexProjectionStates.entityId, entityIds));
     expect(await reservableOn(indexId)).toBe(0);
-    expect(await backlogOf(indexId)).toBeNull();
+    expect((await backlogOf(indexId)).runnableSinceMs).toBeNull();
   });
 });
 

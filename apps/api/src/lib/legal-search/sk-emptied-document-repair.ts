@@ -9,6 +9,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  not,
   sql,
 } from "drizzle-orm";
 
@@ -17,13 +18,14 @@ import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import { storedInlineTextIsPresentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
 import {
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   lockActiveCorpusProjectionSourceByIdTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { storesNoCorpusDocument } from "@/api/lib/legal-search/sk-document-backfill";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 
@@ -65,7 +67,7 @@ const emptiedDocumentPredicate = (since: Date) =>
     isNull(caseLawDecisions.textWithdrawnAt),
     isNotNull(caseLawDecisions.documentUrl),
     isNotNull(caseLawDecisions.fulltext),
-    sql`btrim(${caseLawDecisions.fulltext}) = ''`,
+    not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),
     storesNoCorpusDocument,
     storedAstHasNoBlocks,
     // The operator names the window to the second; cast so the comparison

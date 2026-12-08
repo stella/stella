@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
 
+import { checkEnvWrite } from "./env-write-guard";
+
 const activeFiles = new Set<string>();
 
 type TestStateOptions<Config extends object> = {
@@ -106,31 +108,42 @@ export const createTestState = <Config extends object>({
     });
   };
   const setEnv = (key: string, value: string) => {
+    checkEnvWrite(key);
     captureEnv(key);
     process.env[key] = value;
   };
 
-  const forConfig = <Target extends object>(target: Target) => ({
-    setConfig: <Key extends keyof Target>(key: Key, value: Target[Key]) => {
-      captureConfig(target, key);
-      target[key] = value;
-    },
-    deleteConfig: (key: keyof Target) => {
-      captureConfig(target, key);
-      if (!Reflect.deleteProperty(target, key)) {
-        panic(`Could not delete test configuration key ${String(key)}`);
+  const forConfig = <Target extends object>(target: Target) => {
+    const checkWrite = (key: PropertyKey) => {
+      if (target === process.env) {
+        checkEnvWrite(String(key));
       }
-    },
-    patchConfig: (values: Partial<Target>) => {
-      assertOpen();
-      for (const key of Reflect.ownKeys(values)) {
+    };
+    return {
+      setConfig: <Key extends keyof Target>(key: Key, value: Target[Key]) => {
+        checkWrite(key);
         captureConfig(target, key);
-        if (!Reflect.set(target, key, Reflect.get(values, key))) {
-          panic(`Could not set test configuration key ${String(key)}`);
+        target[key] = value;
+      },
+      deleteConfig: (key: keyof Target) => {
+        checkWrite(key);
+        captureConfig(target, key);
+        if (!Reflect.deleteProperty(target, key)) {
+          panic(`Could not delete test configuration key ${String(key)}`);
         }
-      }
-    },
-  });
+      },
+      patchConfig: (values: Partial<Target>) => {
+        assertOpen();
+        for (const key of Reflect.ownKeys(values)) {
+          checkWrite(key);
+          captureConfig(target, key);
+          if (!Reflect.set(target, key, Reflect.get(values, key))) {
+            panic(`Could not set test configuration key ${String(key)}`);
+          }
+        }
+      },
+    };
+  };
 
   beforeEach(() => {
     // A later teardown hook can write after our afterEach has already run.
@@ -185,11 +198,13 @@ export const createTestState = <Config extends object>({
     setEnv,
     setEnvIfAbsent: (key: string, value: string) => {
       assertOpen();
+      checkEnvWrite(key);
       if (process.env[key] === undefined) {
         setEnv(key, value);
       }
     },
     deleteEnv: (key: string) => {
+      checkEnvWrite(key);
       captureEnv(key);
       if (!Reflect.deleteProperty(process.env, key)) {
         panic(`Could not delete test environment key ${key}`);

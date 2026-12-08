@@ -96,6 +96,8 @@ mod dictation_retype;
 #[cfg(dictation)]
 mod dictation_sounds;
 mod dictation_spelling;
+#[cfg(dictation)]
+mod dictation_stream_format;
 mod dictation_trace;
 mod dictation_voice_commands;
 mod dictation_words;
@@ -136,6 +138,7 @@ mod permissions;
 mod pkcs11_module_setting;
 mod pkcs11_signing;
 mod presence;
+mod proxy_notice;
 mod recording_cleanup;
 mod registry;
 mod runner_protocol;
@@ -307,6 +310,9 @@ pub fn run() {
     .manage(desktop_telemetry.clone())
     .setup(move |app| {
       let handle = app.handle().clone();
+      // Before any request, so a destination the proxy settings block says
+      // what to change from the first one.
+      proxy_notice::install(&handle);
       // Before any window exists, so none opens in the wrong scheme first.
       appearance::apply(&handle, appearance::saved());
       // Sound a dictation lowered or paused before a crash comes back.

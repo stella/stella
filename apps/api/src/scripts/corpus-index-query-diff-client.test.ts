@@ -1,18 +1,17 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
+import { createTestState } from "@stll/test-state";
+
 import { envBase } from "@/api/env-base";
 import { corpusIndexQueryDiffClientForGeneration } from "@/api/scripts/corpus-index-query-diff-client";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
+const baseState = createTestState({ file: import.meta.path, config: envBase });
 const testFetchState = createTestFetch();
 
 type RecordedRequest = { host: string };
 
 const originalFetch = globalThis.fetch;
-const originalEndpoints = {
-  CORPUS_INDEX_Q09_ENDPOINT: envBase.CORPUS_INDEX_Q09_ENDPOINT,
-  CORPUS_INDEX_Q09_SEARCH_ENDPOINT: envBase.CORPUS_INDEX_Q09_SEARCH_ENDPOINT,
-};
 
 let requests: RecordedRequest[];
 
@@ -40,7 +39,7 @@ beforeEach(() => {
       preconnect: originalFetch.preconnect,
     }),
   );
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: "http://localhost:7292",
   });
@@ -48,7 +47,6 @@ beforeEach(() => {
 
 afterEach(() => {
   testFetchState.restore();
-  Object.assign(envBase, originalEndpoints);
 });
 
 test("compared generations read through the search endpoint, not the mutation one", async () => {

@@ -13,9 +13,12 @@ import { TOOLBAR_ROW_TEXT } from "../inspector/layout-tokens";
 import { cn } from "../lib/utils";
 import { DirectionalIcon } from "./directional-icon";
 
-const Breadcrumb = ({ ...props }: React.ComponentProps<"nav">) => (
-  <nav aria-label="Breadcrumb" data-slot="breadcrumb" {...props} />
-);
+const Breadcrumb = (
+  props: React.ComponentProps<"nav"> & {
+    /** Names the navigation landmark in the consumer's language. */
+    "aria-label": string;
+  },
+) => <nav data-slot="breadcrumb" {...props} />;
 
 const BreadcrumbList = ({
   className,
@@ -100,7 +103,6 @@ const BreadcrumbEllipsis = ({
     {...props}
   >
     <MoreHorizontal className="size-4" />
-    <span className="sr-only">More</span>
   </span>
 );
 

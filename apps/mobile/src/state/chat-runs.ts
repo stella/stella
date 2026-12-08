@@ -6,6 +6,7 @@ import {
   CHAT_THREAD_PIN_STATE,
 } from "@stll/api-contract/chat";
 import type { ChatActiveRunState } from "@stll/api-contract/chat";
+import { splitSharedWithMe } from "@stll/api-contract/chat-thread-seat";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -174,14 +175,19 @@ export type InboxThread =
     };
 
 type InboxSection = {
-  readonly key: "needsYou" | "working" | "pinned" | ChatThreadSection["key"];
+  readonly key:
+    | "needsYou"
+    | "working"
+    | "pinned"
+    | "sharedWithMe"
+    | ChatThreadSection["key"];
   readonly data: readonly InboxThread[];
 };
 
 /**
  * The chats list as an inbox: chats waiting on the person, then chats
- * working, then the ones they pinned, then the rest under their day
- * headings; each chat once, in the first of these it belongs to. A
+ * working, then the ones they pinned, then the chats colleagues shared with
+ * them, then the rest under their day headings; each chat once, in the first of these it belongs to. A
  * searched list lifts only threads the search found; an unsearched one
  * lifts every open run, even one older than the threads loaded so far.
  */
@@ -247,6 +253,9 @@ export const inboxSections = ({
   const inState = (state: ChatActiveRunState) =>
     [...lifted.values()].filter(({ runState }) => runState === state);
   const left = threads.filter((thread) => !lifted.has(thread.id));
+  const { own, sharedWithMe } = splitSharedWithMe(
+    left.filter(({ pinState }) => pinState === CHAT_THREAD_PIN_STATE.unpinned),
+  );
   const lead = [
     { key: "needsYou", data: inState(CHAT_ACTIVE_RUN_STATE.needsYou) },
     { key: "working", data: inState(CHAT_ACTIVE_RUN_STATE.working) },
@@ -256,12 +265,12 @@ export const inboxSections = ({
         .filter(({ pinState }) => pinState === CHAT_THREAD_PIN_STATE.pinned)
         .map((thread) => listed(thread)),
     },
+    {
+      key: "sharedWithMe",
+      data: sharedWithMe.map((thread) => listed(thread)),
+    },
   ] as const satisfies readonly InboxSection[];
-  const rest = sectionThreads(
-    left.filter(({ pinState }) => pinState === CHAT_THREAD_PIN_STATE.unpinned),
-    now,
-    timeZone,
-  ).map(({ data, key }) => ({
+  const rest = sectionThreads(own, now, timeZone).map(({ data, key }) => ({
     key,
     data: data.map((thread) => listed(thread)),
   }));

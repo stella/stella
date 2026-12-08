@@ -330,17 +330,13 @@ test.describe("coarse-pointer controls", () => {
     await page.getByTestId("resize-composer").tap();
     await expect(firstTick).toHaveAttribute("aria-expanded", "false");
     await ticks.tap({ position: { x: 1, y: 1 } });
-    const collapse = page
-      .getByRole("button", { name: "Collapse", exact: true })
-      .first();
+    const collapse = page.getByRole("button", { name: /^Collapse /u }).first();
     await assertTouchTarget(collapse);
     await assertTouchTarget(
       page.getByRole("button", { name: "Page 1", exact: true }).first(),
     );
     await collapse.click();
-    const expand = page
-      .getByRole("button", { name: "Expand", exact: true })
-      .first();
+    const expand = page.getByRole("button", { name: /^Expand /u }).first();
     await assertTouchTarget(expand);
     await expand.click();
     await expect(collapse).toBeVisible();

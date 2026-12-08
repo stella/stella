@@ -17,6 +17,29 @@ test("residue warnings retain every rule and bound offsets while counting every 
   expect(markupResidueWarnings(text)).toEqual(markupResidueWarnings(text));
 });
 
+test("shared RTF evidence keeps diagnostic priority, count and source offsets", () => {
+  const header = String.raw`{\rtf1 court}`;
+  const prefix = "<p>Text</p> ";
+  const section = `${header} Continued. `;
+  const text = prefix + section.repeat(4);
+  expect(markupResidueIn(text)).toMatchObject({
+    rule: "rtf-control",
+    excerpt: text.slice(prefix.length).trim(),
+  });
+  expect(markupResidueWarnings(text)).toEqual([
+    {
+      rule: "rtf-control",
+      count: 4,
+      firstOffsets: [
+        prefix.length,
+        prefix.length + section.length,
+        prefix.length + 2 * section.length,
+      ],
+    },
+    { rule: "html-tag", count: 2, firstOffsets: [0, 7] },
+  ]);
+});
+
 test("residue warning counts and locations survive repeated scans", () => {
   assertProperty(
     "residue warning counts and locations survive repeated scans",

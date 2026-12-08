@@ -49,6 +49,7 @@ import {
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import { GuestAnnotationPrompt } from "@/components/legal-reader/annotations/guest-annotation-prompt";
 import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
+import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
@@ -125,6 +126,7 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
+import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { useReaderProvisionMode } from "@/hooks/use-reader-provision-mode";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -141,7 +143,10 @@ import {
   citedDecisionRead,
   resolveReaderAnswerCitation,
 } from "./reader-answer-citation.logic";
-import { ReaderAnswerLanguagePicker } from "./reader-answer-language-picker";
+import {
+  ReaderAnswerLanguagePicker,
+  useExplainLanguageMenu,
+} from "./reader-answer-language-picker";
 import {
   attachReaderAnswerMarkers,
   jumpReaderAnswerCitation,
@@ -153,6 +158,7 @@ import {
   readerAnswerFailureKind,
 } from "./reader-answers.logic";
 import type { ReaderAnswerFailureNotice } from "./reader-answers.logic";
+import { READER_NOTES_TOOLBAR_CLASS } from "./reader-notes-toolbar";
 import { useReaderAnswers } from "./use-reader-answers";
 
 type DecisionWorkspaceDecision = Pick<
@@ -510,6 +516,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     hasIncomingCitations(citationSummary.items);
   const t = useTranslations();
   const format = useFormatter();
+  const outlineLabels = useOutlineRailLabels();
   const ast = parseDocumentAst(decision.documentAst);
   const astBlocks = decisionBlocks(ast);
   // The case's citable name, for the legal copy modes.
@@ -528,6 +535,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     ecli: decision.ecli ?? null,
     id: decisionId,
     name: caseName,
+    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(astBlocks),
   } as const satisfies ReaderAnnotationTarget;
   const { element: contentElement, attach: attachContent } =
     useReaderElement<HTMLElement>();
@@ -551,6 +559,16 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     decisionId,
     generationMode: props.aiMode,
     documentLanguage: decision.language,
+  });
+  const explainLanguageMenu = useExplainLanguageMenu({
+    documentLanguage: decision.language,
+    value: answers.languagePreference,
+    disabled: answers.isLanguagePending,
+    onChange: (language) =>
+      detachedUserAction(answers.setAnswerLanguage(language), {
+        context: "reader-answer.explain",
+        failureMessage: t("errors.actionFailed"),
+      }),
   });
   const visibleAnswers = annotationsForMarksFilter(
     answers.answers,
@@ -717,6 +735,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
             panic("Every cited decision must have a read"),
         }),
       language: decision.language,
+      paragraphNumbers: annotationTarget.paragraphNumberByAnchorId,
       onCitation: (citation) =>
         detachedUserAction(
           jumpReaderAnswerCitation({
@@ -1106,7 +1125,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
           viewport={viewportElement}
           key={decisionId}
         />
-        <div className="bg-background/80 supports-[backdrop-filter]:bg-background/55 shadow-floating absolute start-3 bottom-3 z-30 flex items-center overflow-hidden rounded-lg border backdrop-blur-xl max-lg:hidden">
+        <div className={READER_NOTES_TOOLBAR_CLASS}>
           {notesFilterOptions.map((option) => (
             <ReaderPanelToggle
               icon={option.icon}
@@ -1145,6 +1164,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
               <OutlineRail
                 ariaLabel={t("statutes.outline")}
                 items={[...railOutline.items]}
+                labels={outlineLabels}
                 // The shared breadcrumb and zoom row owns the top band.
                 topOffset={READER_BREADCRUMB_CLEARANCE}
                 onJump={(id, container) => {
@@ -1402,19 +1422,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
               ? (spans) => detached(explain(spans), "reader-answer.explain")
               : undefined
           }
-          explainLanguagePicker={
-            <ReaderAnswerLanguagePicker
-              documentLanguage={decision.language}
-              value={answers.languagePreference}
-              disabled={answers.isLanguagePending}
-              onChange={(language) =>
-                detachedUserAction(answers.setAnswerLanguage(language), {
-                  context: "reader-answer.explain",
-                  failureMessage: t("errors.actionFailed"),
-                })
-              }
-            />
-          }
+          explainMenu={explainLanguageMenu}
           explainRefusal={(spans) => {
             if (answers.isSavingLanguage) {
               return t("common.saving");

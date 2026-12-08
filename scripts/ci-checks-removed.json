@@ -1,5 +1,13 @@
 [
   {
+    "name": "Release CLI coupling guard",
+    "reason": "Replaced by Release CLI coupling guard per queue entry: it read VERSION against main's tip, so an entry queued behind a release was checked as that release."
+  },
+  {
+    "name": "Release queue history guard",
+    "reason": "Replaced by Release queue history guard per queue entry: it decided whether an entry releases against main's tip, so an entry queued behind a release ran it for that release."
+  },
+  {
     "name": "Release CLI changeset hold",
     "reason": "Release versions are bound to their version commits; later CLI changesets cannot enter an existing release."
   },
@@ -150,5 +158,9 @@
   {
     "name": "Knip dead-export check (packages/cli)",
     "reason": "Covered at zero by Knip dead-export budget (all workspaces), which runs knip-exports-ratchet.ts --check across every workspace including packages/cli."
+  },
+  {
+    "name": "Test desktop bridge CI guards",
+    "reason": "Replaced by Test desktop bridge version guard: the desktop Rust change selection it also tested moved into the CI planner, whose tests cover it."
   }
 ]

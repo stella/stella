@@ -1,3 +1,4 @@
+// parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
 // parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
 // parser-output-unchanged: [cz-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -84,7 +85,6 @@ import { classifyFailure } from "@stll/errors";
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -905,6 +905,13 @@ const detailMetadata = (
   );
 
 /**
+ * The identifier limit this adapter's output was built under. Raising it to
+ * the stored cap would keep more parallel citations of a decision citing
+ * over 30; that is a separate, replayed change.
+ */
+const CZ_US_IDENTIFIER_LIMIT = 32;
+
+/**
  * The ruling's gazette number and reporter entry, as reporter identifiers, so
  * a decision citing it either way resolves to it. Read from the record card's
  * two cells and the document page's combined field alike; the case number
@@ -922,7 +929,7 @@ const parallelCitationIdentifiers = ({
     ...(detail === null
       ? []
       : [...detail.parallelCitationLaws, ...detail.parallelCitationReports]),
-  ]).slice(0, DECISION_IDENTIFIER_MAX_COUNT - 2);
+  ]).slice(0, CZ_US_IDENTIFIER_LIMIT - 2);
   return first === undefined ? undefined : [first, ...rest];
 };
 

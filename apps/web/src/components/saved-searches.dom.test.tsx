@@ -192,7 +192,7 @@ const editName = async () => {
               isOpen
               onApply={() => undefined}
             />
-            <ToastProvider />
+            <ToastProvider closeLabel="Close notification" />
           </TooltipProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>

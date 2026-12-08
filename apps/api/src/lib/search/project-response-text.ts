@@ -5,12 +5,28 @@ import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema"
 import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
-const matchesBranch = (
+/**
+ * Whether a value can be a branch's: a fixed value names it by `const`, and a
+ * discriminator drawn from a picklist by `enum`, so a variant whose first
+ * branch lists several states is not chosen for every object.
+ */
+const matchesFixedValue = (
   value: unknown,
   schema: Record<string, unknown>,
 ): boolean => {
   if ("const" in schema) {
     return value === schema["const"];
+  }
+  const values = schema["enum"];
+  return !isUnknownArray(values) || values.includes(value);
+};
+
+const matchesBranch = (
+  value: unknown,
+  schema: Record<string, unknown>,
+): boolean => {
+  if ("const" in schema || "enum" in schema) {
+    return matchesFixedValue(value, schema);
   }
   if (schema["type"] === "null") {
     return value === null;
@@ -28,9 +44,7 @@ const matchesBranch = (
     }
     return Object.entries(properties).every(
       ([key, property]) =>
-        !isRecord(property) ||
-        !("const" in property) ||
-        value[key] === property["const"],
+        !isRecord(property) || matchesFixedValue(value[key], property),
     );
   }
   return true;
@@ -52,8 +66,16 @@ const project = (value: unknown, schema: unknown): unknown => {
     return truncateTextBytes(value, cap);
   }
   if (Array.isArray(value)) {
+    // A tuple renders its positions as an `items` list and the rest as
+    // `additionalItems`; a plain list renders one `items` schema.
+    const items = schema["items"];
     for (const [index, item] of value.entries()) {
-      value[index] = project(item, schema["items"]);
+      value[index] = project(
+        item,
+        isUnknownArray(items)
+          ? (items[index] ?? schema["additionalItems"])
+          : items,
+      );
     }
     return value;
   }
@@ -78,8 +100,9 @@ type DeepMutable<T> =
     ? T
     : T extends Response | string | number | boolean | bigint | null | undefined
       ? T
-      : T extends readonly (infer Item)[]
-        ? DeepMutable<Item>[]
+      : // Mapped over the array type itself, so a tuple stays a tuple.
+        T extends readonly unknown[]
+        ? { -readonly [Key in keyof T]: DeepMutable<T[Key]> }
         : T extends object
           ? { -readonly [Key in keyof T]: DeepMutable<T[Key]> }
           : T;

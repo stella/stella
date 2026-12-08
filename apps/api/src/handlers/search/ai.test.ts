@@ -5,7 +5,6 @@ import { DrizzleQueryError } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
-import { createTestState } from "@stll/test-state";
 
 import {
   createSearchSummaryChatThread,
@@ -25,20 +24,6 @@ import {
   rootDbSelectMock,
 } from "@/api/tests/helpers/mock-root-db";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
-
-const testState = createTestState({ file: import.meta.path, config: {} });
-
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-testState.setEnvIfAbsent("SMTP_HOST", "localhost");
-testState.setEnvIfAbsent("SMTP_PORT", "1025");
-testState.setEnvIfAbsent("TRANSACTIONAL_EMAIL_FROM", "test@example.com");
-testState.setEnvIfAbsent("FRONTEND_URL", "http://localhost:3000");
-testState.setEnvIfAbsent("BETTER_AUTH_SECRET", "x".repeat(32));
-testState.setEnvIfAbsent("BETTER_AUTH_URL", "http://localhost:3001");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3002");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "test");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "test");
 
 const searchGlobalMock = mock();
 const upsertSearchDocumentMock = mock(async () => undefined);

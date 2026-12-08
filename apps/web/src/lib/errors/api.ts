@@ -59,6 +59,11 @@ import {
 } from "@stll/api-contract/public-country-capability";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import {
+  SELLER_LOGO_INVALID_CODE,
+  SELLER_LOGO_REFUSAL_CODE,
+  type SellerLogoRefusalCode,
+} from "@stll/api-contract/seller-logo";
+import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
@@ -365,6 +370,12 @@ const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.chatShareTurnRunning",
   [CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender]:
     "errors.apiCodes.chatShareNotQueuedMessageSender",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteWhileQueued]:
+    "errors.apiCodes.chatShareRewriteWhileQueued",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteTooLong]:
+    "errors.apiCodes.chatShareRewriteTooLong",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notTurnSender]:
+    "errors.apiCodes.chatShareNotTurnSender",
   [CHAT_QUEUE_ERROR_CODE.senderFull]: "errors.apiCodes.chatQueueSenderFull",
 } as const satisfies Record<
   ChatThreadShareRefusalCode | typeof CHAT_QUEUE_ERROR_CODE.senderFull,
@@ -387,6 +398,30 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.fileTooLarge]:
     "errors.apiCodes.sharepointFileTooLarge",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
+
+/**
+ * Why an issuer profile's logo was refused or could not be printed: total
+ * over the contract's refusal codes and its per-reason invalid-upload codes,
+ * so a new reason cannot ship without its message.
+ */
+const SELLER_LOGO_REFUSAL_ERROR_KEYS = {
+  [SELLER_LOGO_INVALID_CODE.unreadable_svg]:
+    "errors.apiCodes.sellerLogoUnreadableSvg",
+  [SELLER_LOGO_INVALID_CODE.external_reference]:
+    "errors.apiCodes.sellerLogoExternalReference",
+  [SELLER_LOGO_INVALID_CODE.empty_drawing]:
+    "errors.apiCodes.sellerLogoEmptyDrawing",
+  [SELLER_LOGO_INVALID_CODE.unreadable_image]:
+    "errors.apiCodes.sellerLogoUnreadableImage",
+  [SELLER_LOGO_INVALID_CODE.oversized_image]:
+    "errors.apiCodes.sellerLogoOversizedImage",
+  [SELLER_LOGO_INVALID_CODE.unsupported_type]:
+    "errors.apiCodes.sellerLogoUnsupportedType",
+  [SELLER_LOGO_REFUSAL_CODE.uploadUnavailable]:
+    "errors.apiCodes.sellerLogoUploadUnavailable",
+  [SELLER_LOGO_REFUSAL_CODE.unreadable]:
+    "errors.apiCodes.invoiceSellerLogoUnreadable",
+} as const satisfies Record<SellerLogoRefusalCode, TranslationKey>;
 
 /** Why the organization's SSO settings refused a change, in plain words. */
 const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
@@ -442,6 +477,7 @@ const CODE_ERROR_KEYS = {
   ...MODEL_RUN_CAP_ERROR_KEYS,
   ...INVOICE_ISSUE_ERROR_KEYS,
   ...SHAREPOINT_REFUSAL_ERROR_KEYS,
+  ...SELLER_LOGO_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:

@@ -416,6 +416,101 @@ describe("test input coverage", () => {
     expect(checkTestInputCoverage(root)).toEqual([]);
   });
 
+  test("ignores a path-shaped value the test writes into a temporary fixture", () => {
+    const root = createRoot({
+      files: {
+        "apps/alpha/src/workspace.test.ts": [
+          "const tmp = mkdtempSync(path.join(tmpdir(), 'fixture-'));",
+          "const workspace = path.join(tmp, 'workspace');",
+          "writeFileSync(",
+          "  path.join(workspace, 'package.json'),",
+          '  JSON.stringify({ private: true, workspaces: ["apps/*"] }),',
+          ");",
+          'const manifest = { workspaces: ["packages/*", "apps/beta"] };',
+          "await Bun.write(path.join(workspace, 'b.json'), JSON.stringify(manifest));",
+          'writeFile(path.join(workspace, "c.txt"), "apps/beta/src/route.ts");',
+          'mkdirSync(path.join(workspace, "apps/beta/src"), { recursive: true });',
+        ].join("\n"),
+      },
+      tasks: {},
+    });
+
+    expect(checkTestInputCoverage(root)).toEqual([]);
+  });
+
+  test("still counts a read that sits beside or inside fixture data", () => {
+    const root = createRoot({
+      files: {
+        "apps/alpha/src/workspace.test.ts": [
+          "const tmp = mkdtempSync(path.join(tmpdir(), 'fixture-'));",
+          // The data of a write is a read when another call produces it.
+          'writeFileSync(path.join(tmp, "a"), readFileSync(path.join(root, "apps/beta/src/route.ts")));',
+          // A fixture object that is also handed to anything else is a read.
+          'const manifest = { workspaces: ["packages/*"] };',
+          "writeFileSync(path.join(tmp, 'b.json'), JSON.stringify(manifest));",
+          "scanWorkspaces(manifest);",
+          // A join under a parameter may be under the repository.
+          'const read = (base: string) => readFileSync(path.join(base, "lint.config.ts"));',
+          // So is a join under a name that is not only ever temporary.
+          "let dir = tmpdir();",
+          "dir = repoRoot;",
+          'readFileSync(path.join(dir, "apps/beta/src/route.ts"));',
+          // The destination of a write stays a path.
+          'writeFileSync("apps/beta/src/route.ts", "export {};");',
+        ].join("\n"),
+      },
+      tasks: {},
+    });
+    const errors = checkTestInputCoverage(root);
+
+    expect(errors.map((error) => error.slice(0, error.indexOf(",")))).toEqual([
+      'apps/alpha/src/workspace.test.ts:2 reads "apps/beta/src/route.ts" (apps/beta/src/route.ts)',
+      'apps/alpha/src/workspace.test.ts:3 reads "packages/*" (packages)',
+      'apps/alpha/src/workspace.test.ts:6 reads "lint.config.ts" (lint.config.ts)',
+      'apps/alpha/src/workspace.test.ts:9 reads "apps/beta/src/route.ts" (apps/beta/src/route.ts)',
+      'apps/alpha/src/workspace.test.ts:10 reads "apps/beta/src/route.ts" (apps/beta/src/route.ts)',
+    ]);
+  });
+
+  test("counts a file the package's test script runs", () => {
+    const files = {
+      "apps/alpha/package.json": JSON.stringify(
+        {
+          dependencies: { "@stll/shared": "workspace:*" },
+          name: "@stll/alpha",
+          scripts: {
+            prepare: "bun ../../lint.config.ts --out=../../apps/beta/src",
+            test: "bun run prepare && bun test",
+            unrelated: "bun ../../apps/beta/src/route.ts",
+          },
+        },
+        null,
+        2,
+      ),
+    };
+    const errors = checkTestInputCoverage(createRoot({ files, tasks: {} }));
+
+    expect(errors.map((error) => error.slice(0, error.indexOf(",")))).toEqual([
+      'apps/alpha/package.json:7 reads "../../lint.config.ts" (lint.config.ts)',
+      'apps/alpha/package.json:7 reads "../../apps/beta/src" (apps/beta/src)',
+    ]);
+    expect(
+      checkTestInputCoverage(
+        createRoot({
+          files,
+          tasks: {
+            "@stll/alpha#test": {
+              inputs: [
+                "$TURBO_ROOT$/lint.config.ts",
+                "$TURBO_ROOT$/apps/beta/**",
+              ],
+            },
+          },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   test("fails an input no test reads any more, so the list can only shrink", () => {
     const root = createRoot({
       files: { "apps/alpha/src/guard.test.ts": "expect(1).toBe(1);\n" },

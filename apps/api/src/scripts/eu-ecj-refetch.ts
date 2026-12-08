@@ -8,11 +8,15 @@ import { printError } from "@stll/errors";
 import { caseLawSources } from "@/api/db/schema";
 import {
   ECJ_LISTING_TIMEOUT_MS,
-  fetchDecisionsByCelex,
   isValidCelex,
   listCelexVariants,
+  readDecisionsByCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  isHeldPublisherPartDeferral,
+  withPublisherPartSource,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -21,6 +25,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { runEcjFormexRefresh } from "@/api/scripts/eu-ecj-formex-refresh";
@@ -306,6 +311,75 @@ type CelexRefreshOptions = Omit<FormexOnlyOptions, "resultsOut"> & {
   delayMs: number;
   failedOutPath: string;
 };
+const readCelexUnderLease = async (
+  celex: string,
+  sourceLease: Pick<CaseLawSourceIngestionLease, "beforeRemoteEffect">,
+  counts: { variantsExpected: number },
+) => {
+  // The expected listing count detects variants missing from the full read.
+  const expected = await sourceLease.beforeRemoteEffect(
+    async () =>
+      await listCelexVariants({
+        celexNumbers: [celex],
+        signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
+      }),
+  );
+  counts.variantsExpected += expected.length;
+  const results = await sourceLease.beforeRemoteEffect(
+    async () =>
+      await readDecisionsByCelex({
+        celexNumbers: [celex],
+        signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
+      }),
+  );
+  return { expected, results };
+};
+
+type CelexRefetchResult =
+  | { type: "completed" }
+  | { type: "completed-with-deferrals"; deferredCelex: readonly string[] }
+  | { type: "halted"; reason: string; deferredCelex: readonly string[] };
+
+export const createCelexRefetchTracker = () => {
+  const failed: string[] = [];
+  const deferred: string[] = [];
+  let consecutiveFailures = 0;
+  return {
+    failed,
+    deferred,
+    consecutiveFailures: () => consecutiveFailures,
+    async visit(celex: string, refetch: () => Promise<"failed" | "completed">) {
+      let outcome: "failed" | "completed";
+      try {
+        outcome = await refetch();
+      } catch (error) {
+        if (isHeldPublisherPartDeferral(error)) {
+          deferred.push(celex);
+          console.error(`${celex}: deferred while a publisher part is held`);
+          return "deferred";
+        }
+        outcome = "failed";
+        printError(`${celex}: failed`, error);
+      }
+      if (outcome === "failed") {
+        failed.push(celex);
+        consecutiveFailures += 1;
+      } else {
+        consecutiveFailures = 0;
+      }
+      return outcome;
+    },
+    finish(reason: string | null): CelexRefetchResult {
+      if (reason !== null) {
+        return { type: "halted", reason, deferredCelex: deferred };
+      }
+      return deferred.length === 0
+        ? { type: "completed" }
+        : { type: "completed-with-deferrals", deferredCelex: deferred };
+    },
+  };
+};
+
 const runCelexRefresh = async ({
   flagValue,
   apply,
@@ -403,106 +477,106 @@ const runCelexRefresh = async ({
     retryable: 0,
     missingVariants: 0,
   };
-  const failedCelex: string[] = [];
-  let lastVisited: string | null = null;
-  let consecutiveFailures = 0;
-  let haltReason: string | null = null;
-
+  const tracker = createCelexRefetchTracker();
+  const failedCelex = tracker.failed;
+  let walk: { result: CelexRefetchResult; lastVisited: string | null };
   try {
-    for (const celex of plan) {
-      if (runState.interrupted) {
-        haltReason = "interrupted";
-        break;
-      }
-      if (consecutiveFailures >= FAILURE_HALT_THRESHOLD) {
-        haltReason = `${FAILURE_HALT_THRESHOLD} consecutive CELEX failed`;
-        break;
-      }
-      counts.visited += 1;
-      lastVisited = celex;
-      let celexFailed = false;
-      try {
-        // Listed again right before the fetch: the count is what detects a
-        // variant the fetch dropped silently, and the extra query per CELEX
-        // is noise next to the manifestation downloads themselves.
-        const expected = await listCelexVariants({
-          celexNumbers: [celex],
-          signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
-        });
-        counts.variantsExpected += expected.length;
-        const results = await fetchDecisionsByCelex({
-          celexNumbers: [celex],
-          signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
-        });
-        if (results.length < expected.length) {
-          // The missing variants stay stored as they were; the CELEX goes to
-          // the failed set so a retry revisits every variant.
-          counts.missingVariants += expected.length - results.length;
-          celexFailed = true;
-          console.error(
-            `${celex}: fetched ${results.length} of ${expected.length} listed variants`,
-          );
+    walk = await withPublisherPartSource(fencedDb, source.id, async () => {
+      let lastAttempted: string | null = null;
+      for (const celex of plan) {
+        if (runState.interrupted) {
+          return {
+            result: tracker.finish("interrupted"),
+            lastVisited: lastAttempted,
+          };
         }
-        for (const result of results) {
-          counts.variantsFetched += 1;
-          await sourceLease.beforeDatabaseMark();
-          // db-await-in-loop: lease-guarded counter: every write needs its own monotonic observation order
-          const observationOrder = await allocateSourceObservationOrder({
-            leaseToken: sourceLease.leaseToken,
-            scopedDb: ingestionDb,
-            sourceId: source.id,
-          });
-          // db-await-in-loop: per-decision ingest pipeline, ordered by the observation number allocated just above
-          const written = await processDecision(
-            {
-              input: result,
-              sourceId: source.id,
-              scopedDb: fencedDb,
-              observedAt: new Date(),
-              observationOrder,
-              refresh: DECISION_REFRESH.ALWAYS,
-            },
-            resolveSourceContract,
+        if (tracker.consecutiveFailures() >= FAILURE_HALT_THRESHOLD) {
+          return {
+            result: tracker.finish(
+              `${FAILURE_HALT_THRESHOLD} consecutive CELEX failed`,
+            ),
+            lastVisited: lastAttempted,
+          };
+        }
+        counts.visited += 1;
+        lastAttempted = celex;
+        const outcome = await tracker.visit(celex, async () => {
+          let celexFailed = false;
+          const { expected, results } = await readCelexUnderLease(
+            celex,
+            sourceLease,
+            counts,
           );
-          if (written.isErr()) {
-            celexFailed = true;
-            printError(`${celex}: failed`, written.error);
-            continue;
-          }
-          const processed = written.value;
-          if (processed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-            counts.retryable += 1;
+          if (results.length < expected.length) {
+            // The missing variants stay stored as they were; the CELEX goes to
+            // the failed set so a retry revisits every variant.
+            counts.missingVariants += expected.length - results.length;
             celexFailed = true;
             console.error(
-              `${celex} (${result.language}): retryable — ${processed.reason}`,
+              `${celex}: fetched ${results.length} of ${expected.length} listed variants`,
             );
-          } else {
-            counts.complete += 1;
           }
+          for (const decision of results) {
+            counts.variantsFetched += 1;
+            await sourceLease.beforeDatabaseMark();
+            // db-await-in-loop: lease-guarded counter: every write needs its own monotonic observation order
+            const observationOrder = await allocateSourceObservationOrder({
+              leaseToken: sourceLease.leaseToken,
+              scopedDb: ingestionDb,
+              sourceId: source.id,
+            });
+            // db-await-in-loop: per-decision ingest pipeline, ordered by the observation number allocated just above
+            const written = await processDecision(
+              {
+                input: decision,
+                sourceId: source.id,
+                scopedDb: fencedDb,
+                observedAt: new Date(),
+                observationOrder,
+                refresh: DECISION_REFRESH.ALWAYS,
+              },
+              resolveSourceContract,
+            );
+            if (written.isErr()) {
+              celexFailed = true;
+              printError(`${celex}: failed`, written.error);
+              continue;
+            }
+            const processed = written.value;
+            if (processed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
+              counts.retryable += 1;
+              celexFailed = true;
+              console.error(
+                `${celex} (${decision.language}): retryable — ${processed.reason}`,
+              );
+            } else {
+              counts.complete += 1;
+            }
+          }
+          return celexFailed ? "failed" : "completed";
+        });
+        if (outcome === "deferred") {
+          await Bun.sleep(delayMs);
+          continue;
         }
-      } catch (error) {
-        celexFailed = true;
-        printError(`${celex}: failed`, error);
+        if (counts.visited % 25 === 0) {
+          console.error(
+            `progress: ${counts.visited}/${plan.length} celex, ${counts.complete} variants written, ${failedCelex.length} celex failed`,
+          );
+        }
+        await Bun.sleep(delayMs);
       }
-      if (celexFailed) {
-        failedCelex.push(celex);
-        consecutiveFailures += 1;
-      } else {
-        consecutiveFailures = 0;
-      }
-      if (counts.visited % 25 === 0) {
-        console.error(
-          `progress: ${counts.visited}/${plan.length} celex, ${counts.complete} variants written, ${failedCelex.length} celex failed`,
-        );
-      }
-      await Bun.sleep(delayMs);
-    }
+      return { result: tracker.finish(null), lastVisited: lastAttempted };
+    });
   } finally {
     await held.release();
   }
+  const { result, lastVisited } = walk;
 
   console.log("--- outcomes ---");
   console.log(`celex visited:     ${counts.visited} of ${plan.length}`);
+  console.log(`celex deferred:    ${tracker.deferred.length}`);
+  console.log(JSON.stringify(result));
   console.log(`variants listed:   ${counts.variantsExpected}`);
   console.log(`variants fetched:  ${counts.variantsFetched}`);
   console.log(`written:           ${counts.complete}`);
@@ -513,13 +587,13 @@ const runCelexRefresh = async ({
     console.log(`celex failed:      ${failedCelex.length} → ${failedOutPath}`);
     console.log(`retry them with:   --celex-file ${failedOutPath} --apply`);
   }
-  if (haltReason !== null) {
-    console.log(`halted:            ${haltReason}`);
+  if (result.type === "halted") {
+    console.log(`halted:            ${result.reason}`);
   }
   if (lastVisited !== null && counts.visited < plan.length) {
     console.log(`resume with:       --after ${lastVisited}`);
   }
-  return haltReason === null || haltReason === "interrupted" ? 0 : 1;
+  return result.type !== "halted" || result.reason === "interrupted" ? 0 : 1;
 };
 
 /** Selects the missing-language-versions backfill instead of a refetch. */

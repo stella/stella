@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { AiExtractablePropertyContent } from "@/api/db/schema-validators";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -11,7 +12,10 @@ import {
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { defaultVarcharSchema } from "@/api/lib/custom-schema";
-import { suggestColumnPrompt } from "@/api/lib/properties/column-prompt-suggestion";
+import {
+  type ColumnPromptCompletionDeps,
+  suggestColumnPrompt,
+} from "@/api/lib/properties/column-prompt-suggestion";
 
 const suggestableContentType = v.picklist([
   "text",
@@ -69,45 +73,53 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies WorkspaceHandlerConfig;
 
-const suggestPrompt = createSafeHandler(
-  config,
-  // oxlint-disable-next-line require-yield -- createSafeHandler mandates AsyncGenerator; no DB ops to Result.await
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    body,
-    orgAIConfig,
-    managedAIResidency,
-    promptCachingEnabled,
-    request,
-    safeDb,
-    session,
-    user,
-    workspaceId,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    return await suggestColumnPrompt({
-      admission: configuredModelAdmission({ modelAdmission }),
-      draft: {
-        name: body.name,
-        contentType: body.contentType,
-        options: body.options?.map((option) => option.value),
-        currentPrompt: body.currentPrompt,
-        instruction: body.instruction,
-      },
-      context: { kind: "workspace", workspaceId },
-      organizationId: session.activeOrganizationId,
-      userId: user.id,
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createSuggestPrompt = (
+  completionDeps: ColumnPromptCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeHandler(
+    config,
+    // oxlint-disable-next-line require-yield -- createSafeHandler mandates AsyncGenerator; no DB ops to Result.await
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
+      body,
       orgAIConfig,
       managedAIResidency,
       promptCachingEnabled,
+      request,
       safeDb,
-      abortSignal: request.signal,
-    });
-  },
-);
+      session,
+      user,
+      workspaceId,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-export default suggestPrompt;
+      return await suggestColumnPrompt({
+        completion: completionDeps(safeDb),
+        admission: configuredModelAdmission({ modelAdmission }),
+        draft: {
+          name: body.name,
+          contentType: body.contentType,
+          options: body.options?.map((option) => option.value),
+          currentPrompt: body.currentPrompt,
+          instruction: body.instruction,
+        },
+        context: { kind: "workspace", workspaceId },
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+        orgAIConfig,
+        managedAIResidency,
+        promptCachingEnabled,
+        safeDb,
+        abortSignal: request.signal,
+      });
+    },
+  );
+
+export default createSuggestPrompt();

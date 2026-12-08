@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import {
   NODE_ENV,
@@ -43,7 +44,6 @@ import {
 } from "@/api/lib/observability/data-invariants/config-schema";
 import { rateLimitBudgetEnvSchema } from "@/api/lib/rate-limit/budget-config-schema";
 import { MCP_READ_MAX_ENTRIES } from "@/api/lib/rate-limit/mcp-read-fence-policy";
-import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 import {
   isSecureGotenbergUrl,
   isTlsOrLoopbackUrl,
@@ -230,10 +230,6 @@ export const envApiServerSchema = {
     ),
   ),
   OPENAI_API_KEY: v.optional(v.string()),
-  AZURE_API_KEY: v.optional(v.string()),
-  AZURE_RESOURCE_NAME: v.optional(v.string()),
-  AZURE_BASE_URL: v.optional(v.pipe(v.string(), v.url())),
-  AZURE_API_VERSION: v.optional(v.string()),
   ANTHROPIC_API_KEY: v.optional(v.string()),
   /**
    * Instance decision model key (TypeSafe System One). An org may set its own
@@ -245,8 +241,6 @@ export const envApiServerSchema = {
   TYPESAFE_MODEL: v.optional(v.string()),
   BEDROCK_API_KEY: v.optional(v.string()),
   MISTRAL_API_KEY: v.optional(v.string()),
-  GOOGLE_AI_API_KEY_EU: v.optional(v.string()),
-  GOOGLE_AI_API_KEY_CH: v.optional(v.string()),
   /**
    * ElevenLabs key for stella AI transcription straight to ElevenLabs
    * (Scribe). Requests ask for zero retention unless

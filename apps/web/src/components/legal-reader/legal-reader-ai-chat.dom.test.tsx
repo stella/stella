@@ -223,6 +223,7 @@ test("asking about a passage leaves the docked chat as the only composer", async
           ecli: null,
           id: decisionId,
           name: null,
+          paragraphNumberByAnchorId: new Map(),
         },
       });
     });

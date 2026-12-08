@@ -1,6 +1,8 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -24,14 +26,16 @@ import {
 import { finalizeEntityCreate } from "./entity-create";
 import { promoteTmpObjectWithUsage } from "./promote-tmp-object";
 
+const workerState = createTestState({
+  file: import.meta.path,
+  config: envDocumentProcessingWorker,
+});
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
-const originalFlag = envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
-beforeAll(async () => {
+workerState.beforeAll(async () => {
   fixture = await getRlsFixture();
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = false;
+  workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
 });
 afterAll(async () => {
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = originalFlag;
   await releaseRlsFixture();
 });
 

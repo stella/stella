@@ -875,7 +875,7 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       "Re-stamp the unmerged migration",
     );
     expect(stale.stderr.toString()).toContain(
-      "Fix on the branch: git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main --update-tests",
+      "Fix on the branch: git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main --update-references",
     );
     runGit("switch", "main");
 

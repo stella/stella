@@ -19,6 +19,8 @@ import { parseArgs } from "node:util";
 
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
+import { API_TEST_PRELOADS } from "./test-preloads";
+
 const BASELINE_PATH = path.resolve(
   import.meta.dir,
   "../src/tests/query-perf/search-score.baseline.json",
@@ -54,9 +56,9 @@ const child = Bun.spawn(
     "test",
     "--max-concurrency=1",
     "--preload",
-    "./src/tests/setup-env.ts",
+    API_TEST_PRELOADS.environment,
     "--preload",
-    "./src/tests/query-perf/request-work-env.ts",
+    API_TEST_PRELOADS.requestWorkEnvironment,
     "src/tests/query-perf/search-score.test.ts",
   ],
   {

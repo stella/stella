@@ -31,6 +31,7 @@ const {
   chatThreadOptions,
   chatThreadTitleOptions,
   mergeGroupedChatThreadPages,
+  nextChatThreadTick,
 } = await import("@/features/chat/queries");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ContactBreadcrumb } = await import("./contact-breadcrumb");
@@ -84,6 +85,7 @@ const persistedThread = {
   olderCursor: null,
   contextMatterIds: [],
   lastActivityAt: null,
+  readAt: nextChatThreadTick(),
   threadRevision: null,
   activeSkill: null,
   access: { type: "owner" as const, sharing: "private" as const },

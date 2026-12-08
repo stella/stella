@@ -6,7 +6,7 @@ import {
   ActionAdmissionError,
   actionAdmissionRefusal,
 } from "@/api/lib/errors/action-admission-error";
-import { fileDeliveryUrlSchema } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryTextReadInput } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceTooLarge,
   FileDeliverySourceUnavailable,
@@ -15,7 +15,6 @@ import {
 import {
   extractFileDeliveryText,
   FILE_DELIVERY_TEXT_MAX_BYTES,
-  fileDeliveryTextCursorSchema,
 } from "@/api/lib/file-delivery/text";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -33,17 +32,7 @@ import {
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 
-const inputSchema = nullAsAbsent(
-  v.strictObject({
-    download_url: fileDeliveryUrlSchema,
-    text_cursor: v.pipe(
-      fileDeliveryTextCursorSchema,
-      v.description(
-        "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning.",
-      ),
-    ),
-  }),
-);
+const inputSchema = nullAsAbsent(v.strictObject(fileDeliveryTextReadInput));
 
 export const READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION = defineValibotMcpTool({
   name: "read_file_delivery_text",

@@ -55,5 +55,5 @@ export const dockedChatFileThreadPage = {
   threadId: THREAD_ID,
 };
 export const dockedChatTemplateThread = { threadId: THREAD_ID };
-export const dockedChatSuggestedPrompts = { prompts: [] };
+export const dockedChatSuggestedPrompts: { prompts: [] } = { prompts: [] };
 export const dockedChatTitle = { title: "Geometry fixture" };

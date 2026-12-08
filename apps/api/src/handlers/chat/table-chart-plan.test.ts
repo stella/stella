@@ -16,6 +16,7 @@ import {
   SYSTEM_ONE_MAX_REQUEST_BYTES,
 } from "@/api/lib/workflow/decisions/system-one";
 import type { ChoiceAnswer } from "@/api/lib/workflow/decisions/system-one";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -76,6 +77,7 @@ const generation = {
 
 const plan = async (decide: TableChartDecisionCaller) =>
   await planTableChart({
+    completion: cloudOnlyCompletionDeps(),
     table,
     decide,
     decisionOptions: { orgAIConfig: null, generation },
@@ -100,6 +102,8 @@ describe("table chart decisions", () => {
     expect(calls).toBe(1);
     expect(result).toEqual({
       status: "ready",
+      // The test's decisions come without a model call: stella's cloud.
+      ranOn: { target: "cloud" },
       plan: {
         kind: "bar",
         sort: "none",
@@ -148,6 +152,7 @@ describe("table chart decisions", () => {
     ).toEqual({ status: "unavailable" });
     expect(
       await planTableChart({
+        completion: cloudOnlyCompletionDeps(),
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
         decisionOptions: { orgAIConfig: null, generation },
@@ -158,6 +163,7 @@ describe("table chart decisions", () => {
   test("a table without a numeric column spends no decision", async () => {
     let calls = 0;
     const result = await planTableChart({
+      completion: cloudOnlyCompletionDeps(),
       table: {
         headers: ["Situace", "Následek"],
         rows: [
@@ -189,6 +195,7 @@ describe("table chart decisions", () => {
     analytics = installRecordingAnalytics();
     const controller = new AbortController();
     const result = await planTableChart({
+      completion: cloudOnlyCompletionDeps(),
       table,
       decisionOptions: {
         orgAIConfig: null,
@@ -228,6 +235,7 @@ describe("table chart decisions", () => {
       const bounded = v.parse(tableChartRequestSchema, { headers, rows });
       let decided = false;
       await planTableChart({
+        completion: cloudOnlyCompletionDeps(),
         table: bounded,
         decisionOptions: { orgAIConfig: null, generation },
         decide: async ({ state, questions }) => {

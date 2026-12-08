@@ -326,11 +326,9 @@ fn set_tray_icon(
   tray: &tauri::tray::TrayIcon,
   icon: tauri::image::Image<'_>,
 ) -> tauri::Result<()> {
-  // Replacing the image clears macOS template tinting.
-  tray.set_icon(Some(icon))?;
-  #[cfg(target_os = "macos")]
-  tray.set_icon_as_template(true)?;
-  Ok(())
+  // Sets the image and its macOS template tinting in one call; elsewhere it
+  // is a plain icon.
+  tray.set_icon_templated(Some(icon))
 }
 
 const SESSION_OPEN_PREFIX: &str = "session-open:";

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: The shared SAOS search check returns the same valid JSON records and counts.
 // parser-output-unchanged: Typed dump validation keeps the same items and item parser.
 // parser-output-unchanged: [pl-courts] Checked SAOS search pages preserve accepted listing payloads and counts.
@@ -2765,6 +2766,7 @@ export const plCourtsAdapter = defineSourceAdapter({
    */
   reconciliation: {
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.
+    heldRequiresDetail: false,
     revisionOf: (payload) =>
       isRecord(payload)
         ? {

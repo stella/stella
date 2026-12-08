@@ -1,9 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { UNFINISHED_APPROVED_CALL_ERROR } from "@/api/handlers/chat/chat-turn-settlement";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import type { PersistedChatMessageContent } from "@/api/handlers/chat/types";
@@ -18,6 +21,7 @@ import {
   createApprovalHarness,
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { findUnownedPendingInteractions } from "@/api/tests/helpers/chat-thread-invariants";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -30,6 +34,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createForkThread } from "./create";
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 // A fork copies history but not turn ownership (`chat_turns`). This suite runs
 // a real approval round trip — the `chat()` loop pausing on an approval-gated
 // tool, persisted through `send-message` — then forks the thread at that
@@ -41,7 +47,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -62,7 +68,13 @@ afterAll(async () => {
 
 describe("forking a thread at a pending approval", () => {
   test("the fork carries no answerable approval, and the approved tool runs once, on the source thread", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     try {
       const {
         approveContext,
@@ -179,7 +191,13 @@ describe("forking a thread at a pending approval", () => {
 
 describe("forking a thread whose approved call lost its result", () => {
   test("the fork holds the call as unfinished and never runs it", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     try {
       const { executions, lastAssistant, script, send, sendContext } = harness;
       const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
@@ -301,7 +319,13 @@ describe("forking a thread whose approved call lost its result", () => {
 
 describe("forking a thread at a pending ask-user card", () => {
   test("a message sent on the fork runs the model", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     try {
       const { lastAssistant, script, send, sendContext } = harness;
       const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());

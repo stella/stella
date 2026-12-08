@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-uodo] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -66,6 +67,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { parsePlUodoDecisionXml } from "@stll/case-law-parsers/pl-uodo";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 /**
@@ -117,9 +119,19 @@ import { buildPlainTextItem } from "./item-build";
 import { plAdministrativeCourtRulingKeys } from "./pl-administrative-ruling-keys";
 import { plCommonCourtRulingKeys } from "./pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
-import { publisherRequestIntervalMs } from "./publisher-policy";
 // parser-output-unchanged: publisher reads now route through typed readPublisherBytes; served payloads and parsed decisions are unchanged.
-import { readPublisherBytes, unreadPublisherError } from "./publisher-read";
+import {
+  inspectPublisherJson,
+  readPublisherBytesPage,
+  settleCheckedPublisherPage,
+} from "./publisher-page";
+import { publisherRequestIntervalMs } from "./publisher-policy";
+import {
+  readCheckedDocumentBytes,
+  readPageResponseBytes,
+  readPublisher,
+  unreadPublisherError,
+} from "./publisher-read";
 import { adapterCatch } from "./utils";
 
 // ── Publisher boundary ───────────────────────────────────
@@ -1000,52 +1012,57 @@ const search = async ({
     return panic(ESCAPED_ORIGIN);
   }
   const url = target.toString();
-  const outcome = await readPublisherBytes(url, {
+  const context = { adapterKey: ADAPTER_KEYS.PL_UODO, cursor };
+  const response = await readPublisher(url, {
     fetchStage: "listing",
     refusalScope: "source",
-    adapterKey: ADAPTER_KEYS.PL_UODO,
+    adapterKey: context.adapterKey,
     signal,
     timeoutMs: ADAPTER_TIMEOUT.LIST,
     headers: { Accept: "application/json" },
     redirect: "error",
   });
-  if (outcome.type !== "present") {
+  const read =
+    response.type === "present"
+      ? await readPageResponseBytes(response.value, signal)
+      : response;
+  if (read.type !== "present") {
     return Result.err(
       unreadPublisherError({
-        outcome,
-        adapterKey: ADAPTER_KEYS.PL_UODO,
-        cursor,
+        ...context,
+        outcome: read,
         message: "uodo.gov.pl search failed",
       }),
     );
   }
-  const bytes = outcome.value;
-  if (bytes.length > SEARCH_MAX_BYTES) {
-    return Result.err(
-      publisherError(cursor, `search answered over ${SEARCH_MAX_BYTES} bytes`),
-    );
-  }
-  const parsed = Result.try({
-    try: (): unknown => JSON.parse(new TextDecoder().decode(bytes)),
-    catch: () => null,
-  }).unwrapOr(null);
-  if (!Array.isArray(parsed)) {
-    return Result.err(publisherError(cursor, "search answered no JSON array"));
-  }
-  const entries: unknown[] = parsed;
-  const rows = entries.filter(isRecord);
-  if (rows.length !== entries.length) {
-    // `fields` asks for records; bare ids or anything else in their place is
-    // an answer this adapter cannot read, and reading past it would advance
-    // the cursor over rows it never saw.
-    return Result.err(
-      publisherError(
-        cursor,
-        `search answered ${entries.length - rows.length} entries that are not records`,
-      ),
-    );
-  }
-  return Result.ok({ rows, served: entries.length, url });
+  return await settleCheckedPublisherPage(
+    readPublisherBytesPage<SearchAnswer>({
+      ...context,
+      ...read.value,
+      refusalScope: "source",
+      isEmpty: ({ served }) => served === 0,
+      inspect: (bytes) => {
+        if (bytes.length > SEARCH_MAX_BYTES) {
+          return Result.err({
+            type: "expected-content-invalid",
+            message: `search answered over ${SEARCH_MAX_BYTES} bytes`,
+          });
+        }
+        return inspectPublisherJson(new TextDecoder().decode(bytes), (json) => {
+          if (!Array.isArray(json)) {
+            return null;
+          }
+          const entries: unknown[] = json;
+          const rows = entries.filter(isRecord);
+          return rows.length === entries.length
+            ? { rows, served: entries.length, url }
+            : null;
+        });
+      },
+    }),
+    context,
+    signal,
+  );
 };
 
 /**
@@ -1184,14 +1201,32 @@ const fetchBody = async ({
   if (target === null) {
     return panic(ESCAPED_ORIGIN);
   }
-  const outcome = await readPublisherBytes(target.toString(), {
-    fetchStage: "document",
-    adapterKey: ADAPTER_KEYS.PL_UODO,
-    signal,
-    timeoutMs: ADAPTER_TIMEOUT.PAGE,
-    headers: { Accept: "application/xml" },
-    redirect: "error",
-  });
+  const outcome = await readCheckedDocumentBytes(
+    await readPublisher(target.toString(), {
+      fetchStage: "document",
+      adapterKey: ADAPTER_KEYS.PL_UODO,
+      signal,
+      timeoutMs: ADAPTER_TIMEOUT.PAGE,
+      headers: { Accept: "application/xml" },
+      redirect: "error",
+    }),
+    {
+      adapterKey: ADAPTER_KEYS.PL_UODO,
+      cursor,
+      signal,
+      inspect: (bytes) => {
+        const head = decodeUtf8(bytes)
+          .trimStart()
+          .replace(/^(?:<\?[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*)+/u, "");
+        const xml =
+          /^<(?!html\b|form\b)[A-Za-z_][\w:.-]*(?=[\s/>])/iu.test(head) ||
+          /^<!DOCTYPE\s+(?!html\b)[A-Za-z_][\w:.-]*(?=[\s[>])/iu.test(head);
+        return xml
+          ? Result.ok(bytes)
+          : Result.err({ type: "expected-content-missing" });
+      },
+    },
+  );
   switch (outcome.type) {
     case "absent":
       return Result.ok({

@@ -114,9 +114,6 @@ const INTERNAL_SERVER_KEYS = new Set([
   "OPENROUTER_FAST_TIER_WIF_POLICY_ID",
   "OPENROUTER_WIF_AUDIENCE",
   "OPENROUTER_WIF_STS_REGION",
-  "AZURE_API_VERSION",
-  "AZURE_BASE_URL",
-  "AZURE_RESOURCE_NAME",
   "BETTER_AUTH_COOKIE_PREFIX",
   "BETTER_AUTH_URL",
   "CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH",
@@ -142,7 +139,6 @@ const INTERNAL_SERVER_KEYS = new Set([
   "CORPUS_INDEX_Q09_ENDPOINT",
   "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
   "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
-  "CORPUS_INDEX_S3_BUCKET",
   "CORPUS_STORAGE_ENABLED",
   "MANAGED_PROVIDER_CHECK_INTERVAL_MS",
   "MANAGED_PROVIDER_CHECK_TIMEOUT_MS",
@@ -648,7 +644,9 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   REDIS_TLS_REJECT_UNAUTHORIZED:
     "Whether a rediss:// connection verifies the server certificate chain. " +
     "Leave on unless the endpoint presents a certificate no trust anchor can " +
-    "validate and the private network is the boundary instead.",
+    "validate and the private network is the boundary instead. Ignored " +
+    "when REDIS_CONNECTION_ENFORCED is on, which always verifies against " +
+    "the pinned CA and server name.",
   REDIS_URL:
     "Valkey or Redis URL used for cross-instance broadcasts and rate limits. Set maxmemory-policy noeviction on the server for durable coordination, including queues, locks, reservations, and fences. Treated as secret because it may contain credentials.",
   S3_ACCESS_KEY_ID:
@@ -865,10 +863,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   ANTHROPIC_API_KEY: ENV_CREDENTIAL_KIND.credential,
   APP_REVIEW_ACCOUNT_EMAIL: ENV_CREDENTIAL_KIND.notCredential,
   APP_REVIEW_ORGANIZATION_ID: ENV_CREDENTIAL_KIND.notCredential,
-  AZURE_API_KEY: ENV_CREDENTIAL_KIND.credential,
-  AZURE_API_VERSION: ENV_CREDENTIAL_KIND.notCredential,
-  AZURE_BASE_URL: ENV_CREDENTIAL_KIND.notCredential,
-  AZURE_RESOURCE_NAME: ENV_CREDENTIAL_KIND.notCredential,
   BEDROCK_API_KEY: ENV_CREDENTIAL_KIND.credential,
   BETTER_AUTH_COOKIE_PREFIX: ENV_CREDENTIAL_KIND.notCredential,
   DEPLOY_ENVIRONMENT: ENV_CREDENTIAL_KIND.notCredential,
@@ -892,7 +886,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_QUERY_VARIANT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_RANKING_MODE: ENV_CREDENTIAL_KIND.notCredential,
-  CORPUS_INDEX_S3_BUCKET: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_MEMBER_LAYOUT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_PROJECTION_OWNER: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_STORAGE_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
@@ -971,8 +964,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   FRONTEND_URL: ENV_CREDENTIAL_KIND.notCredential,
   GITHUB_TOKEN: ENV_CREDENTIAL_KIND.credential,
   SKILL_IMPORT_GITHUB_TOKEN: ENV_CREDENTIAL_KIND.credential,
-  GOOGLE_AI_API_KEY_CH: ENV_CREDENTIAL_KIND.credential,
-  GOOGLE_AI_API_KEY_EU: ENV_CREDENTIAL_KIND.credential,
   APPLE_AUTH_CLIENT_ID: ENV_CREDENTIAL_KIND.notCredential,
   APPLE_AUTH_KEY_ID: ENV_CREDENTIAL_KIND.notCredential,
   APPLE_AUTH_PRIVATE_KEY: ENV_CREDENTIAL_KIND.credential,
@@ -1447,6 +1438,7 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "HOME",
   "MAX_CONCURRENT_ADAPTER_CYCLES",
   "MAX_CONCURRENT_DB_WRITES",
+  "OPT_IN_ADAPTERS",
   "PROD",
   "RECONCILIATION_FETCH_DELAY_MS",
   "SK_DOCUMENT_BACKFILL_ENABLED",
@@ -1473,13 +1465,14 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_DESKTOP_BRIDGE_PORT",
   "STELLA_DESKTOP_DEFAULT_API_BASE_URLS",
   "STELLA_DESKTOP_DEFAULT_ORIGINS",
-  "STELLA_DESKTOP_REGISTRY_WEB_ORIGIN",
   "STELLA_DESKTOP_TELEMETRY_LOCAL_DEBUG",
   "STELLA_DESKTOP_VIEW_PORT",
+  "STELLA_ENABLE_DEBUG_ACTIVITY_PERSISTENCE",
   "STELLA_ENABLE_DEBUG_CLIPBOARD_PERSISTENCE",
+  "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE",
+  "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE",
   "STELLA_GENERATED_STORE",
   "STELLA_MARKETING_CAPTURE",
-  "STELLA_OPEN_CLIPBOARD_ON_LAUNCH",
   "STELLA_PGLITE_SNAPSHOT_CACHE_DIR",
   "STELLA_SEED_EMAIL_WORKSPACE_ID",
   "STELLA_SERVER_URL",
@@ -1500,6 +1493,7 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_ZIP_NAME_CODE_PAGE",
   "XDG_CACHE_HOME",
   "XDG_CONFIG_HOME",
+  // Read by the dirs crate; see DEPENDENCY_ENV_READERS.
   "XDG_STATE_HOME",
   "SSR",
 ]);
@@ -1567,6 +1561,18 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
 
 export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_SHARED_POSTGRES_TESTS",
+  // packages/scripts/src/agent-local-runner.ts hands the desktop runner's
+  // stand-in (apps/desktop/src-tauri/src/desktop_runner/stand_in.rs) the
+  // local stack it links to.
+  "STELLA_STAND_IN_API",
+  "STELLA_STAND_IN_BUN",
+  "STELLA_STAND_IN_CLAUDE_CODE",
+  "STELLA_STAND_IN_CODEX",
+  "STELLA_STAND_IN_COOKIE",
+  "STELLA_STAND_IN_ORGANIZATION_ID",
+  "STELLA_STAND_IN_STATE",
+  "STELLA_STAND_IN_USER_ID",
+  "STELLA_STAND_IN_WEB",
 
   // Dated guard-rollout healing requests full scope before removing the temporary scope.
   "STELLA_GUARD_SCOPE",
@@ -2196,6 +2202,8 @@ export const AMBIENT_ENV_KEYS = new Set([
   "AWS_REGION",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
+  // Cargo's home; env-dependency-readers.ts reads cited crates from its registry.
+  "CARGO_HOME",
   "CARGO_CFG_TARGET_ARCH",
   "CARGO_CFG_TARGET_OS",
   "CARGO_MANIFEST_DIR",

@@ -27,7 +27,6 @@ import {
 } from "@/api/lib/case-law/search-sql";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
 import { primaryReferenceTypeFromStored } from "@/api/lib/legal-search/decision-primary-reference";
-import { loadDocumentContext } from "@/api/lib/legal-search/document-context";
 import type { FtsSearchConfig } from "@/api/lib/legal-search/fts-config";
 import { pgFtsBrowseFacets } from "@/api/lib/legal-search/pg-fts-browse-facets";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
@@ -193,6 +192,7 @@ export const providerSearchPlan = ({
         THEN ts_headline(
           ${headlineRegconfig},
           left(
+            -- Whitespace-only previews are still excerpt input.
             coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
             ${LIMITS.searchHeadlineDocumentMaxChars}
           ),
@@ -381,5 +381,4 @@ export const pgFtsLegalProvider: LegalSearchProvider = {
   search,
   browseFacets: async (query) =>
     await pgFtsBrowseFacets(query, caseLawPublicReadDb),
-  getDocumentContext: loadDocumentContext,
 };

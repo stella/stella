@@ -63,6 +63,7 @@ const validResponse = {
           value: "case-reference",
         },
       ],
+      identifiersOmitted: 0,
       court: "court",
       courtAbbreviation: null,
       courtTier: "other",

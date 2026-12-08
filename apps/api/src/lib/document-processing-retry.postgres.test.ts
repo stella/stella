@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -12,6 +12,7 @@ import {
   entities,
   entityVersions,
   fields,
+  legalLists,
   properties,
   workspaces,
 } from "@/api/db/schema";
@@ -642,6 +643,68 @@ if (!databaseUrl || !runPostgresTests) {
       }
     });
 
+  test("a file that settles with its structure in an active matter is described ahead of a request", async () => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const fixture = await seedFixture(db);
+      const database = asTestRaw<typeof rootDb>(db);
+      try {
+        const runId = await fixture.insertRun({
+          kind: "structure",
+          processorVersion: DOCUMENT_STRUCTURE_VERSION,
+          requestSource: "repair",
+        });
+        const [run] = await db
+          .select()
+          .from(documentProcessingRuns)
+          .where(eq(documentProcessingRuns.id, runId));
+        await db.insert(legalLists).values({
+          id: createSafeId<"legalList">(),
+          workspaceId: run?.workspaceId ?? panic("The run was inserted"),
+          name: "Claims",
+        });
+        await processDocumentProcessingRun(
+          database,
+          runId,
+          new AbortController().signal,
+          {
+            executeStructureRun: async (input) =>
+              await executeStructureRun({
+                ...input,
+                dependencies: {
+                  readSource: async () =>
+                    testScannedFile({
+                      bytes: new TextEncoder().encode("%PDF-1.4").buffer,
+                      mimeType: "application/pdf",
+                    }),
+                  readStructure: async () =>
+                    Result.ok(
+                      pdfReading({ pageCount: 1, pageHasText: () => true }),
+                    ),
+                  recordStructure: recordDocumentStructure,
+                },
+              }),
+          },
+        );
+        const described = await db
+          .select({
+            requestedBy: documentProcessingRuns.requestedBy,
+            status: documentProcessingRuns.status,
+          })
+          .from(documentProcessingRuns)
+          .where(
+            and(
+              eq(documentProcessingRuns.organizationId, fixture.organizationId),
+              eq(documentProcessingRuns.kind, "description"),
+            ),
+          );
+        expect(described).toEqual([{ requestedBy: null, status: "queued" }]);
+      } finally {
+        await deleteOrganizationsForTest(db, [fixture.organizationId]);
+      }
+    });
+  });
+
   test("the processing worker never claims a description run", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
@@ -693,6 +756,20 @@ if (!databaseUrl || !runPostgresTests) {
       errorCode: ACTION_ADMISSION_CODES.periodExhausted,
       nextAttemptAt: until,
     });
+  });
+
+  test("a description run whose file is still being read waits without using an attempt", async () => {
+    const stored = await processDescriptionRun(
+      Result.ok({ type: "text_pending" }),
+    );
+    expect(stored).toMatchObject({
+      status: "queued",
+      attemptCount: 0,
+      claimedBy: null,
+      errorCode: "text_pending",
+    });
+    // It is tried again later, once the reading has had time to settle.
+    expect(stored?.nextAttemptAt).toBeInstanceOf(Date);
   });
 
   test("a description run nobody may ask for any more is cancelled", async () => {

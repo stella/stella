@@ -62,7 +62,7 @@ for (const { locale, messages } of [
     test(`${locale}: ${failureReason} replaces the waiting toast on the first status read`, async () => {
       const ui = render(
         <IntlProvider locale={locale} messages={messages}>
-          <ToastProvider />
+          <ToastProvider closeLabel="Close notification" />
         </IntlProvider>,
       );
       const copy = messages.workspaces.files.desktopEdit;
@@ -160,7 +160,9 @@ test.each(Object.values(DESKTOP_HANDOFF_FAILURE))(
         wrapper: ({ children }) => (
           <IntlProvider locale="en" messages={en}>
             <QueryClientProvider client={client}>
-              <ToastProvider>{children}</ToastProvider>
+              <ToastProvider closeLabel="Close notification">
+                {children}
+              </ToastProvider>
             </QueryClientProvider>
           </IntlProvider>
         ),

@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
+import type { ValkeySendCall } from "@stll/redis-config/commands";
+import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
+import { createTestState } from "@stll/test-state";
+
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -27,6 +31,7 @@ import {
 } from "./concurrency-lease";
 import { withMcpPublicReadAdmission } from "./mcp-public-read-admission";
 
+const baseState = createTestState({ file: import.meta.path, config: envBase });
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const caller = () => ({
   organizationId: toSafeId<"organization">(
@@ -48,8 +53,7 @@ const withStore = async (
   await client.connect();
   try {
     await run({
-      send: async (command, args): Promise<unknown> =>
-        await client.send(command, args),
+      send: async (...call): Promise<unknown> => await client.send(...call),
     });
   } finally {
     client.close();
@@ -60,13 +64,11 @@ const withSearchServer = async (
   fetch: (request: Request) => Promise<Response>,
   run: (url: string) => Promise<void>,
 ) => {
-  const originalMutationEndpoint = envBase[MUTATION_ENDPOINT_ENV];
-  const originalSearchEndpoint = envBase[SEARCH_ENDPOINT_ENV];
   const server = Bun.serve({
     port: 0,
     fetch,
   });
-  Object.assign(envBase, {
+  baseState.patchConfig({
     [MUTATION_ENDPOINT_ENV]: server.url.href,
     [SEARCH_ENDPOINT_ENV]: server.url.href,
   });
@@ -74,10 +76,6 @@ const withSearchServer = async (
     await run(server.url.href);
   } finally {
     await server.stop(true);
-    Object.assign(envBase, {
-      [MUTATION_ENDPOINT_ENV]: originalMutationEndpoint,
-      [SEARCH_ENDPOINT_ENV]: originalSearchEndpoint,
-    });
   }
 };
 
@@ -168,14 +166,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             const identity = caller();
             let releaseAttempts = 0;
             const redis = {
-              send: async (
-                command: string,
-                args: string[],
-              ): Promise<unknown> => {
+              send: async (...call: ValkeySendCall): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0) === RELEASE_SCRIPT) {
                   releaseAttempts += 1;
                 }
-                return await client.send(command, args);
+                return await client.send(...call);
               },
             };
             const callbackSettled = Promise.withResolvers<undefined>();
@@ -260,11 +256,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             caller: identity,
             limit: 1,
             redis: {
-              send: async (command, args): Promise<unknown> => {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
                 if (args.at(0) === RELEASE_SCRIPT) {
                   releases += 1;
                 }
-                return await redis.send(command, args);
+                return await redis.send(...call);
               },
             },
             run: async (signal) =>
@@ -403,7 +400,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         let requestSettledValue = false;
         let bodySettledValue = false;
         const redis = {
-          send: async (command: string, args: string[]): Promise<unknown> => {
+          send: async (...call: ValkeySendCall): Promise<unknown> => {
+            const [, args] = call;
             const script = args.at(0);
             if (script === ACQUIRE_SCRIPT) {
               const key = args.at(2);
@@ -420,7 +418,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 requestSettled: requestSettledValue,
               });
             }
-            const result = await client.send(command, args);
+            const result = await client.send(...call);
             if (script === RENEW_SCRIPT) {
               renewed.resolve(result);
             }
@@ -478,7 +476,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         });
         try {
           const { key, leaseId } = await acquired.promise;
-          expect(await client.send("ZREM", [key, leaseId])).toBe(1);
+          expect(
+            await client.send("ZREM", [observedCoordinationKey(key), leaseId]),
+          ).toBe(1);
           if (renew === undefined) {
             panic("Expected a scheduled lease renewal");
           }

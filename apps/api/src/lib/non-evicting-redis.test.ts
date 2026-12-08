@@ -1,10 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
+import type { ValkeySendCall } from "@stll/redis-config/commands";
+import { coordinationKey } from "@stll/redis-config/keys";
+
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import {
   nonEvictingRedis,
   type StorePolicyObservation,
 } from "@/api/lib/non-evicting-redis";
+
+const RAW_READ_KEY = coordinationKey({
+  scope: "action-admission",
+  slot: "raw-read",
+});
 
 const fixture = (initialInfo: unknown) => {
   let info = initialInfo;
@@ -14,7 +22,7 @@ const fixture = (initialInfo: unknown) => {
   let cancelled = false;
   const observations: StorePolicyObservation[] = [];
   const client = {
-    send: async (command: string) => {
+    send: async (...[command]: ValkeySendCall) => {
       if (command === "INFO") {
         infoCalls += 1;
         if (info instanceof Error) {
@@ -83,7 +91,7 @@ describe("non-evicting admission coordination", () => {
     });
     expect(f.stats().commands).toBe(0);
     expect(f.observations).toEqual([{ status: "refused" }]);
-    expect(await f.client.send("GET")).toBe("OK");
+    expect(await f.client.send("GET", [RAW_READ_KEY])).toBe("OK");
     f.store.close();
   });
 

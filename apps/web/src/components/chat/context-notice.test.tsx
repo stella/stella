@@ -9,6 +9,7 @@ import {
   LocalRunNotices,
 } from "@/components/chat/context-notice";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
+import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 
 const render = (metadata: ChatMessageMetadata | undefined) =>
@@ -51,7 +52,9 @@ const renderNotices = (
 ) =>
   renderToStaticMarkup(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <LocalRunNotices isTurnActive={isTurnActive} metadata={metadata} />
+      <FormattingProvider locale="en" timeZone="UTC">
+        <LocalRunNotices isTurnActive={isTurnActive} metadata={metadata} />
+      </FormattingProvider>
     </IntlProvider>,
   );
 
@@ -66,18 +69,45 @@ describe("what an answer's local run said about itself", () => {
       localRunNotices: [
         { kind: "config_warning" },
         { kind: "capability_unavailable", capability: "browser" },
+        { kind: "capability_unavailable", capability: "skills" },
         { kind: "retrying", status: "retrying", attempt: 2, maxAttempts: 5 },
       ],
     });
 
     expect(markup.match(/role="status"/gu)).toHaveLength(1);
     expect(markup).toContain('aria-live="polite"');
-    expect(markup.match(/<p /gu)).toHaveLength(3);
+    expect(markup.match(/<p /gu)).toHaveLength(4);
     // Read once, by the live region; the visible lines are not read again.
     expect(markup.split(notices.configWarning)).toHaveLength(3);
     expect(markup).toContain('<div aria-hidden="true">');
     expect(markup).toContain(notices.browserUnavailable);
+    expect(markup).toContain(notices.skillsUnavailable);
     expect(markup).toContain("is trying again (attempt 2 of 5).");
+  });
+
+  test("a sign-in that ends soon reads the days it can end between, in the member's locale", () => {
+    const markup = renderNotices({
+      localRunNotices: [
+        {
+          kind: "sign_in_ending",
+          from: "2026-12-10T09:00:00Z",
+          until: "2026-12-13T09:00:00Z",
+        },
+      ],
+    });
+    expect(markup.match(/<p /gu)).toHaveLength(1);
+    expect(markup).toContain(
+      "will need you to sign in again between Dec 10, 2026 and Dec 13, 2026.",
+    );
+    expect(markup).not.toContain("2026-12-13T09:00:00Z");
+  });
+
+  test("a problem the agent reported reads as the agent's, not as its settings", () => {
+    const markup = renderNotices({
+      localRunNotices: [{ kind: "agent_notice" }],
+    });
+    expect(markup.split(notices.agentNotice)).toHaveLength(3);
+    expect(markup).not.toContain(notices.configWarning);
   });
 
   test("a retry without a count reads without one, and a recovered one says so", () => {

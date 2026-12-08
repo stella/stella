@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import { normalizeRevisionContent } from "@/api/handlers/chat/messages/revisions/normalize-revision-content";
-import type { readEditableMessageOnTx } from "@/api/handlers/chat/messages/revisions/read-message";
+import type { EditableMessage } from "@/api/handlers/chat/messages/revisions/read-message";
 import { hasUnsettledRevisionContent } from "@/api/handlers/chat/messages/revisions/revision-settlement";
 import { findAnchoredSpan } from "@/api/handlers/chat/messages/revisions/span-proposal";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
@@ -12,7 +12,7 @@ const MAX_ANSWER_CONTEXT_LENGTH = 100_000;
 
 type PrepareSpanRewriteOptions = {
   projection: WithdrawnCopyProjection;
-  loaded: NonNullable<Awaited<ReturnType<typeof readEditableMessageOnTx>>>;
+  loaded: EditableMessage;
   body: {
     baseRevision: number;
     start: number;

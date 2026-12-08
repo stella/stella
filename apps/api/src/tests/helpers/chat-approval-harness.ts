@@ -25,10 +25,7 @@ import type {
 import { reapOwnerlessChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import { relinquishChatTurnRuns } from "@/api/handlers/chat/chat-turn-run";
 import type { LocalChatRun } from "@/api/handlers/chat/local-run-chunks";
-import {
-  decodeMessagePageCursor,
-  loadChatMessagePage,
-} from "@/api/handlers/chat/message-page";
+import { decodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import type { SendMessageDependencies } from "@/api/handlers/chat/send-message";
@@ -80,8 +77,9 @@ import { relayLiveResponse } from "@/api/tests/helpers/chat-live-response";
 import {
   deliveredInterrupts,
   loadReloadPage,
-  loadReloadView,
   readClientStreamChunks,
+  readServedChatPage,
+  reloadFromServedChatPage,
 } from "@/api/tests/helpers/chat-live-view";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type {
@@ -92,8 +90,10 @@ import { createRefStabilityLedger } from "@/api/tests/helpers/chat-ref-stability
 import { createTornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import type { TornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import { drainResponse } from "@/api/tests/helpers/chat-round-trip";
-import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
-import type { ScriptedRun } from "@/api/tests/helpers/chat-scripted-provider";
+import type {
+  installScriptedProvider,
+  ScriptedRun,
+} from "@/api/tests/helpers/chat-scripted-provider";
 import {
   offeredInteractionsOf,
   readThreadInvariantSnapshot,
@@ -112,6 +112,7 @@ import type {
   WebChatClient,
   WebChatContext,
 } from "@/api/tests/helpers/chat-web-client";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -283,7 +284,7 @@ export const createApprovalHarness = ({
   grantableApprovalConnectorId,
   ids,
   localRunOf,
-  model,
+  model: provider,
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
   profile,
@@ -291,7 +292,6 @@ export const createApprovalHarness = ({
   scopedDb,
   sources = {},
   testDb,
-  textAdapterFactory,
   user,
   withDirectRefTool = false,
   workspaceId: homeWorkspaceId,
@@ -362,12 +362,8 @@ export const createApprovalHarness = ({
   withDirectRefTool?: boolean | undefined;
   /** Home matter supplied by the route's authorized workspace boundary. */
   workspaceId?: SafeId<"workspace"> | undefined;
-  /** Uses a local adapter through the same resolution seam as scripted replies. */
-  textAdapterFactory?: NonNullable<
-    Parameters<typeof installScriptedProvider>[0]
-  >["textAdapterFactory"];
-  /** Defaults to the scripted provider. */
-  model?: HarnessModel | undefined;
+  /** Usually `installScriptedProvider`; the harness restores it on `close`. */
+  model: HarnessModel;
   /** The organization's model selection; defaults to the harness's own. */
   organizationAIConfig?: OrgAIConfig | undefined;
   profile?: ChatHarnessProfile | undefined;
@@ -402,7 +398,6 @@ export const createApprovalHarness = ({
   // Every database access of a turn goes to the test database; one that
   // reaches the shared pools escaped it, and fails the test at `close`.
   const rootPoolConnectionsAtStart = rootPoolConnectionCount();
-  const provider = model ?? installScriptedProvider({ textAdapterFactory });
   const executions: string[] = [];
   // Built for each request, as a connector's tools are: a grant ungates the
   // request's own tool object.
@@ -462,6 +457,8 @@ export const createApprovalHarness = ({
       return await startExecutionAdmission(options);
     },
     indexThread: async () => await Promise.resolve(undefined),
+    // A new thread's title is generated in the cloud, not on a computer.
+    titleCompletionDeps: cloudOnlyCompletionDeps,
     // Delayed tools rebuild live authority from this test's database, not the
     // shared pools.
     resolveCurrentExecutionContext: async ({
@@ -843,15 +840,22 @@ export const createApprovalHarness = ({
       }
     });
 
-  const reloadView = async (threadId: SafeId<"chatThread">) =>
-    await measure(
-      "oracle",
-      async () => await loadReloadView({ safeDb, threadId, userId }),
-    );
   const reloadPage = async (threadId: SafeId<"chatThread">) =>
     await measure(
       "oracle",
       async () => await loadReloadPage({ safeDb, threadId, userId }),
+    );
+  const reloadView = async (threadId: SafeId<"chatThread">) =>
+    (await reloadPage(threadId)).messages;
+
+  const readPage = async (
+    threadId: SafeId<"chatThread">,
+    before?: SafeId<"chatMessage">,
+  ) =>
+    await measure(
+      "oracle",
+      async () =>
+        await readServedChatPage({ before, safeDb, threadId, userId }),
     );
 
   type CancelTurnCtx = Parameters<typeof cancelTurn.handler>[0];
@@ -897,6 +901,16 @@ export const createApprovalHarness = ({
       "oracle",
       async () => await readThreadInvariantSnapshot({ db: testDb, threadId }),
     );
+
+  const observeSettledThread = async (threadId: SafeId<"chatThread">) => {
+    const unsettled = await awaitSettledTurns(threadId);
+    const [snapshot, page] = await Promise.all([
+      readSnapshot(threadId),
+      readPage(threadId),
+    ]);
+    const { messages: reload } = await reloadFromServedChatPage(page);
+    return { page, reload, snapshot, unsettled };
+  };
 
   const persistedViolationsOf = (
     snapshot: ThreadInvariantSnapshot,
@@ -973,7 +987,7 @@ export const createApprovalHarness = ({
     chunks: Parameters<typeof findTurnOutcomeViolations>[0]["chunks"];
     ended: RecordedExchange["ended"];
     snapshot: ThreadInvariantSnapshot;
-    reload: Awaited<ReturnType<typeof reloadView>>;
+    reload: Awaited<ReturnType<typeof reloadPage>>["messages"];
     threadId: SafeId<"chatThread">;
     turnId: string | null;
   }): Promise<OracleViolation[]> =>
@@ -1044,14 +1058,14 @@ export const createApprovalHarness = ({
         runId: body.runId,
         threadId,
       });
-      const unsettled = await awaitSettledTurns(threadId);
-      const [snapshot, reload] = await Promise.all([
-        readSnapshot(threadId),
-        reloadView(threadId),
-      ]);
+      const { page, reload, snapshot, unsettled } =
+        await observeSettledThread(threadId);
       return {
         chunks,
         headers: result.headers,
+        page,
+        reload,
+        snapshot,
         status: "streamed",
         text,
         violations: await measure("oracle", async () => [
@@ -1070,7 +1084,7 @@ export const createApprovalHarness = ({
           }),
           ...findUnservedSnapshotMessages({
             chunks,
-            served: await readAllMessages(threadId),
+            served: await readAllMessages(threadId, page),
           }),
           ...persistedViolationsOf(snapshot),
           ...(await findSettledTurnViolations({
@@ -1119,6 +1133,13 @@ export const createApprovalHarness = ({
 
   /** Findings from web-client requests since the last `checkWebClient`. */
   const clientFindings: OracleViolation[] = [];
+  const bufferedViews = new Map<
+    SafeId<"chatThread">,
+    Pick<
+      Awaited<ReturnType<typeof observeSettledThread>>,
+      "reload" | "snapshot"
+    >
+  >();
   /** Per thread: the interrupts its page received with the latest response. */
   const delivered = new Map<string, DeliveredInterrupt[]>();
   /** Per recorded thread: every request its pages sent, as answered. */
@@ -1206,27 +1227,12 @@ export const createApprovalHarness = ({
     throw new ChatConnectionLostError({ message: "Failed to fetch" });
   };
 
-  const readPage = async (
+  const readAllMessages = async (
     threadId: SafeId<"chatThread">,
-    before?: SafeId<"chatMessage">,
-  ): Promise<RecordedPage> => {
-    const page = await loadChatMessagePage({
-      safeDb,
-      threadId,
-      userId,
-      before,
-    });
-    if (Result.isError(page)) {
-      return panic("The thread's message page failed to load", page.error);
-    }
-    // The page as the browser receives it: a JSON body.
-    return asTestRaw<RecordedPage>(await Response.json(page.value).json());
-  };
-
-  const readAllMessages = async (threadId: SafeId<"chatThread">) => {
-    const messages: unknown[] = [];
-    let page = await readPage(threadId);
-    messages.push(...page.messages);
+    firstPage: ChatMessagePage,
+  ) => {
+    const messages = [...firstPage.messages];
+    let page = firstPage;
     while (page.olderCursor !== null) {
       const before = decodeMessagePageCursor(page.olderCursor);
       if (before === null) {
@@ -1240,6 +1246,7 @@ export const createApprovalHarness = ({
 
   type RecordEnd = (
     exchange: Pick<RecordedExchange, "ended" | "response">,
+    page?: RecordedPage,
   ) => Promise<void>;
 
   /**
@@ -1255,8 +1262,10 @@ export const createApprovalHarness = ({
     }
     const entry = asTestRaw<RecordedExchange>({ request: raw });
     recording.push(entry);
-    return async (exchange) => {
-      Object.assign(entry, exchange, { page: await readPage(raw.threadId) });
+    return async (exchange, page) => {
+      Object.assign(entry, exchange, {
+        page: page ?? (await readPage(raw.threadId)),
+      });
     };
   };
 
@@ -1290,11 +1299,9 @@ export const createApprovalHarness = ({
         runId: raw.runId,
         threadId: raw.threadId,
       });
-      const unsettled = await awaitSettledTurns(raw.threadId);
-      const [snapshot, reload] = await Promise.all([
-        readSnapshot(raw.threadId),
-        reloadView(raw.threadId),
-      ]);
+      const { page, reload, snapshot, unsettled } = await observeSettledThread(
+        raw.threadId,
+      );
       clientFindings.push(
         ...unsettled,
         ...findRunViolations({ ctx, ended, snapshot, turnId }),
@@ -1305,7 +1312,7 @@ export const createApprovalHarness = ({
         }),
         ...findUnservedSnapshotMessages({
           chunks,
-          served: await readAllMessages(raw.threadId),
+          served: await readAllMessages(raw.threadId, page),
         }),
         ...persistedViolationsOf(snapshot),
         ...(await findSettledTurnViolations({
@@ -1320,7 +1327,10 @@ export const createApprovalHarness = ({
         ...(await findUnstableRefs(raw.threadId, snapshot)),
       );
       delivered.set(raw.threadId, deliveredInterrupts(chunks));
-      await endRecord({ ended, response: { body: text, status: 200, turnId } });
+      await endRecord(
+        { ended, response: { body: text, status: 200, turnId } },
+        page,
+      );
     });
 
   /**
@@ -1436,6 +1446,7 @@ export const createApprovalHarness = ({
       };
     }
     const raw = decoded.output;
+    bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
     if (raw.forwardedProps.turnIntent === CHAT_TURN_INTENT.regenerate) {
       provider.promptLedgerOf(raw.threadId).replacesTail();
@@ -1489,15 +1500,22 @@ export const createApprovalHarness = ({
       };
     }
     clientFindings.push(...outcome.violations);
-    delivered.set(raw.threadId, deliveredInterrupts(outcome.chunks));
-    await endRecord({
-      ended: "complete",
-      response: {
-        body: outcome.text,
-        status: 200,
-        turnId: outcome.headers.get(CHAT_TURN_ID_HEADER),
-      },
+    bufferedViews.set(raw.threadId, {
+      reload: outcome.reload,
+      snapshot: outcome.snapshot,
     });
+    delivered.set(raw.threadId, deliveredInterrupts(outcome.chunks));
+    await endRecord(
+      {
+        ended: "complete",
+        response: {
+          body: outcome.text,
+          status: 200,
+          turnId: outcome.headers.get(CHAT_TURN_ID_HEADER),
+        },
+      },
+      outcome.page,
+    );
     return {
       done: Promise.resolve(),
       response: new Response(outcome.text, { headers: outcome.headers }),
@@ -1555,6 +1573,7 @@ export const createApprovalHarness = ({
       cancel["turnId"] !== undefined &&
       init?.method === "POST"
     ) {
+      bufferedViews.delete(toSafeId<"chatThread">(cancel["threadId"]));
       // Marked before the route answers: a run in this process ends its
       // response before the Stop's answer comes back. A refused Stop ends
       // nothing, so it takes the mark back.
@@ -1618,6 +1637,7 @@ export const createApprovalHarness = ({
     await measure("clientSetup", async () => {
       provider.script(threadId);
       delivered.delete(threadId);
+      bufferedViews.delete(threadId);
       return await createWebChatClient({
         context,
         profile,
@@ -1642,6 +1662,7 @@ export const createApprovalHarness = ({
   const checkWebClient = async ({
     client,
     expected = {},
+    view = "fresh",
     threadId,
   }: {
     client: WebChatClient;
@@ -1651,16 +1672,23 @@ export const createApprovalHarness = ({
      * `refusal` the route refusing a request the page sent.
      */
     expected?: { refusal?: boolean; runFailure?: boolean };
+    /** Compare against the last buffered response's settled reload. Use
+     * immediately after a buffered send or approval, before changing the thread. */
+    view?: "fresh" | "buffered";
     threadId: SafeId<"chatThread">;
   }): Promise<OracleViolation[]> =>
     await measure("oracle", async () => {
-      const unsettled = await awaitSettledTurns(threadId);
-      const [snapshot, reload] = await Promise.all([
-        readSnapshot(threadId),
-        reloadView(threadId),
-      ]);
+      const buffered = bufferedViews.get(threadId);
+      bufferedViews.delete(threadId);
+      const { reload, snapshot, unsettled } =
+        view === "buffered"
+          ? {
+              ...(buffered ??
+                panic("The web client did not receive a buffered response")),
+              unsettled: [],
+            }
+          : await observeSettledThread(threadId);
       const offered = offeredInteractionsOf(snapshot);
-      const persisted = persistedViolationsOf(snapshot);
       const { changedToolResults, unconsumedScripts, unscriptedCalls } =
         provider.takeFindings(threadId);
       const requests = clientFindings.splice(0);
@@ -1695,7 +1723,7 @@ export const createApprovalHarness = ({
             ])
           : []),
         ...unsettled,
-        ...persisted,
+        ...(view === "fresh" ? persistedViolationsOf(snapshot) : []),
         ...violationsOf(CHAT_ORACLE.providerScriptsConsumed, [
           ...unconsumedScripts.map((script) => ({ unconsumed: script })),
           ...unscriptedCalls.map((call) => ({ unscripted: call })),
@@ -1727,6 +1755,7 @@ export const createApprovalHarness = ({
   const expectSoundWebClient = async (options: {
     client: WebChatClient;
     threadId: SafeId<"chatThread">;
+    view?: "fresh" | "buffered";
   }): Promise<void> => {
     const violations = await checkWebClient(options);
     if (violations.length > 0) {

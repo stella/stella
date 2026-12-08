@@ -386,7 +386,7 @@ const AddFactSheet = ({
         {t("avt.gap.addFact")}
       </Button>
       {open && (
-        <SheetPopup side="inline-end">
+        <SheetPopup side="inline-end" closeLabel={t("common.close")}>
           <SheetHeader>
             <SheetTitle>{t("avt.gap.sheet.title")}</SheetTitle>
           </SheetHeader>

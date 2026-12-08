@@ -4,6 +4,7 @@ import { eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
+import { stellaIngestion } from "@/api/db/rls";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -14,18 +15,21 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   runCitationGraphTransaction,
   tryCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
-import { createSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { createAggregateSavepointDatabase } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   type InterleavingToken,
@@ -34,7 +38,7 @@ import {
 
 import { citationKeyOf } from "./citation-extractor";
 import {
-  DECISION_IDENTIFIER_BACKFILL_VERSION,
+  DECISION_IDENTIFIER_RECONCILIATION_VERSION,
   runDecisionIdentifierBackfill,
 } from "./decision-identifier-backfill";
 import { processDecision } from "./pipeline/decision";
@@ -51,7 +55,10 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "./pipeline/dependencies";
-import { sourceContractForAdapter } from "./pipeline/source-contract";
+import {
+  languageIdentityForAdapter,
+  sourceContractForAdapter,
+} from "./pipeline/source-contract";
 import { DECISION_REFRESH, DECISION_ROW_WRITE_STATUS } from "./pipeline/types";
 import type { DecisionRowWriteStatus } from "./pipeline/types";
 import { absorbStandaloneSupplementRow } from "./supplement-absorption";
@@ -84,6 +91,7 @@ if (!databaseUrl || !enabled) {
         phase: (typeof CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE)[keyof typeof CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE],
       ) => Promise<void>;
       participant: (tx: Transaction) => ScopedDb;
+      backfillParticipant: (tx: Transaction) => Promise<CaseLawRootHandle>;
       reset: () => Promise<void>;
       refresh: () => DecisionRowWrite;
       sourceId: ReturnType<typeof createSafeId<"caseLawSource">>;
@@ -176,6 +184,42 @@ if (!databaseUrl || !enabled) {
         await db.execute(
           sql`ALTER TABLE ${schema}.case_law_decision_identifiers ADD FOREIGN KEY (decision_id) REFERENCES ${schema}.case_law_decisions(id)`,
         );
+        // Work that takes the ingestion role must resolve to these clones too:
+        // a schema the role cannot use is skipped on its search path. Each
+        // clone gets the role's own privileges on its public table, no more.
+        await db.execute(
+          sql`GRANT USAGE ON SCHEMA ${schema} TO ${sql.identifier(stellaIngestion.name)}`,
+        );
+        const held = executedRows(
+          await db.execute(sql`
+            SELECT t.tablename AS name,
+                   string_agg(p.privilege, ', ' ORDER BY p.privilege) AS privileges
+              FROM pg_tables t
+             CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+                   AS p(privilege)
+             WHERE t.schemaname = 'public'
+               AND (t.tablename LIKE 'case_law_%' OR t.tablename LIKE 'corpus_%')
+               AND has_table_privilege(${stellaIngestion.name},
+                     format('public.%I', t.tablename), p.privilege)
+             GROUP BY t.tablename
+          `),
+        );
+        for (const row of held) {
+          if (
+            !isRecord(row) ||
+            typeof row["name"] !== "string" ||
+            typeof row["privileges"] !== "string" ||
+            !/^(?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*$/u.test(
+              row["privileges"],
+            )
+          ) {
+            throw new Error("Ingestion grant fixture read an unexpected row");
+          }
+          // db-await-in-loop: schema fixture grants are ordered before use
+          await db.execute(
+            sql`GRANT ${sql.raw(row["privileges"])} ON ${schema}.${sql.identifier(row["name"])} TO ${sql.identifier(stellaIngestion.name)}`,
+          );
+        }
         const configure = async (tx: Transaction) => {
           await tx.execute(
             sql`SELECT set_config('search_path', ${`${schemaName}, public`}, true)`,
@@ -195,6 +239,16 @@ if (!databaseUrl || !enabled) {
             await configure(tx);
             return await callback(tx);
           };
+        // Backfill owns each transaction it opens. The scheduler needs the
+        // same backend until the actor commits, so lend it tracked savepoints.
+        const backfillParticipant = async (
+          tx: Transaction,
+        ): Promise<CaseLawRootHandle> => {
+          await configure(tx);
+          return Object.assign(createAggregateSavepointDatabase(tx), {
+            execute: tx.execute.bind(tx),
+          });
+        };
         const sourceId = createSafeId<"caseLawSource">();
         let prepared: DecisionRowWrite | undefined;
         let standalone = createSafeId<"caseLawDecision">();
@@ -287,6 +341,7 @@ if (!databaseUrl || !enabled) {
           const plan = (
             await planDecisionWrite({
               adapterKey: "test",
+              languageIdentity: languageIdentityForAdapter("test"),
               result: observed.observed,
               existing: identity.existing,
               decisionId: standalone,
@@ -368,12 +423,13 @@ if (!databaseUrl || !enabled) {
                 .where(
                   eq(
                     caseLawDecisionIdentifierBackfills.version,
-                    DECISION_IDENTIFIER_BACKFILL_VERSION,
+                    DECISION_IDENTIFIER_RECONCILIATION_VERSION,
                   ),
                 );
             });
           },
           participant,
+          backfillParticipant,
           reset,
           refresh: () => prepared ?? panic("Fixture not prepared"),
           sourceId,
@@ -502,10 +558,7 @@ if (!databaseUrl || !enabled) {
                           expect(absorbed.value.type).toBe("absorbed");
                         } else {
                           const backfill = await runDecisionIdentifierBackfill(
-                            {
-                              execute: tx.execute.bind(tx),
-                              transaction: scoped,
-                            },
+                            await fixture.backfillParticipant(tx),
                             { batchSize: 10 },
                           );
                           expect(backfill.status).toBe("complete");
@@ -611,12 +664,8 @@ if (!databaseUrl || !enabled) {
                   {
                     name: "verify",
                     run: async (tx) => {
-                      await fixture.participant(tx)(async () => undefined);
                       const result = await runDecisionIdentifierBackfill(
-                        {
-                          execute: tx.execute.bind(tx),
-                          transaction: fixture.participant(tx),
-                        },
+                        await fixture.backfillParticipant(tx),
                         { batchSize: 10 },
                       );
                       expect(result.status).toBe("complete");
@@ -670,7 +719,7 @@ if (!databaseUrl || !enabled) {
                       await fixture.participant(tx)(
                         async (local) =>
                           await local.execute(
-                            sql`SELECT version FROM ${caseLawDecisionIdentifierBackfills} WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION} FOR UPDATE`,
+                            sql`SELECT version FROM ${caseLawDecisionIdentifierBackfills} WHERE version = ${DECISION_IDENTIFIER_RECONCILIATION_VERSION} FOR UPDATE`,
                           ),
                       ),
                   },
@@ -692,14 +741,10 @@ if (!databaseUrl || !enabled) {
                   {
                     name: "project",
                     run: async (tx) => {
-                      await fixture.participant(tx)(async () => undefined);
                       expect(
                         (
                           await runDecisionIdentifierBackfill(
-                            {
-                              execute: tx.execute.bind(tx),
-                              transaction: fixture.participant(tx),
-                            },
+                            await fixture.backfillParticipant(tx),
                             { batchSize: 10 },
                           )
                         ).status,
@@ -1029,7 +1074,7 @@ if (!databaseUrl || !enabled) {
                         .where(
                           eq(
                             caseLawDecisionIdentifierBackfills.version,
-                            DECISION_IDENTIFIER_BACKFILL_VERSION,
+                            DECISION_IDENTIFIER_RECONCILIATION_VERSION,
                           ),
                         );
                     });
@@ -1081,7 +1126,7 @@ if (!databaseUrl || !enabled) {
                   .where(
                     eq(
                       caseLawDecisionIdentifierBackfills.version,
-                      DECISION_IDENTIFIER_BACKFILL_VERSION,
+                      DECISION_IDENTIFIER_RECONCILIATION_VERSION,
                     ),
                   )
               ).at(0),

@@ -24,10 +24,10 @@ import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk
 import { getIngestionStatus } from "@/api/handlers/case-law/ingestion/get";
 import {
   reconcilePublisherRemovals,
-  REMOVAL_RECONCILIATION_CONFIG_KEY,
   REMOVAL_RETRY_PER_KIND_BUDGET,
 } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
 import type { PublisherRemovalRead } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
+import { REMOVAL_RECONCILIATION_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/source-controls";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId } from "@/api/lib/branded-types";

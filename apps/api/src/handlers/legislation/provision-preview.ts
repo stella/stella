@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { provisionAnchorParam } from "@/api/handlers/legislation/provision-history";
 import {
   projectProvisionPreview,
   provisionPreviewSuccessResponseSchema,
@@ -46,7 +47,7 @@ const config = {
   mcp: { type: "internal", reason: "public_indexing" },
   params: v.object({
     documentId: resourceIdSchema("legislationDocument"),
-    anchor: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    anchor: provisionAnchorParam,
   }),
   query: v.object({
     citedAnchor: v.optional(
@@ -79,7 +80,7 @@ export const readProvisionPreviewHandler = async ({
   const [version] = await legislationDb(
     async (tx) =>
       await tx
-        .select({ ...previewVersionColumns, ...versionAstColumns })
+        .select({ ...previewVersionColumns, ...versionAstColumns() })
         .from(legislationDocuments)
         .innerJoin(
           legislationSources,

@@ -1,13 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { chatToolExecutor } from "@stll/api-contract/chat";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { decodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -31,6 +33,7 @@ import type {
   SavedStateFixture,
   SavedStateRows,
 } from "@/api/tests/helpers/chat-saved-state";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -41,6 +44,8 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // Threads stored by earlier releases, loaded into the current schema and
 // driven by the web app's chat runtime against the current send path. Each
@@ -63,7 +68,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(
+testState.beforeAll(
   async () =>
     await profile.measure("fixture", async () => {
       const fixture = await getRlsFixture();
@@ -398,6 +403,7 @@ const continueSavedThread = async (
   const threadId = toSafeId<"chatThread">(fixture.threadId);
   seededThreadIds.push(threadId);
   const harness = createApprovalHarness({
+    model: installScriptedProvider({ testState }),
     ids,
     profile,
     safeDb,
@@ -578,6 +584,7 @@ describe("the saved-state fixtures", () => {
 
   test("cover the shape the current code stores", async () => {
     const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
       ids,
       profile,
       safeDb,

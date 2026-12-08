@@ -1,4 +1,15 @@
 import { panic, Result } from "better-result";
+import { and, eq, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  ADAPTER_KEYS,
+  ADAPTER_TIMEOUT,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
+import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 /**
  * A reported total for a source whose publisher states none, summed from the
  * publisher's own listing.
@@ -35,14 +46,10 @@ import { panic, Result } from "better-result";
  * take back out) and continues from there; the earlier slices are not listed
  * again.
  */
-import { and, eq, sql } from "drizzle-orm";
-import * as v from "valibot";
-
-import { apiDateTimeSchema } from "@stll/api-contract/api-date";
-import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
-import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type CanaryPublisherPart,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
@@ -53,6 +60,7 @@ import {
   listReconciliationSlice,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
+import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
   setSourceReportedTotal,
   sourceTotalOriginOf,
@@ -71,6 +79,7 @@ import {
   AdapterFetchError,
   ConfigurationError,
 } from "@/api/lib/errors/tagged-errors";
+import { readIsirStruckOffProceedings } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** The key under the source's `config` that holds the census checkpoint. */
@@ -154,6 +163,13 @@ export type ListingCensusPlan = {
   toSlice: string;
   asOf: Date;
   start: ListingCensusStart;
+  publisherPartHold?: {
+    part: CanaryPublisherPart;
+    documentId: string;
+    recovery: "stored-document" | "held-part";
+    nextCanaryAt?: string;
+    recoveryOutcome?: "refused" | "unavailable" | "no-address";
+  };
 };
 
 type InspectListingCensusOptions = {
@@ -282,7 +298,11 @@ export const inspectListingCensus = async ({
     await scopedDb(
       async (tx) =>
         await tx
-          .select({ id: caseLawSources.id, config: caseLawSources.config })
+          .select({
+            id: caseLawSources.id,
+            config: caseLawSources.config,
+            descriptor: caseLawSources.descriptor,
+          })
           .from(caseLawSources)
           .where(eq(caseLawSources.adapterKey, adapter.key))
           .limit(1),
@@ -295,6 +315,18 @@ export const inspectListingCensus = async ({
   // it in; replacing a config of another shape would drop what it holds.
   if (row.config !== null && !isRecord(row.config)) {
     return refuse(adapter.key, "the source's config is not a JSON object");
+  }
+  const controls = sourceControlRefusal({
+    adapterKey: adapter.key,
+    descriptor: row.descriptor,
+    config: row.config,
+    checkPublisherProceedings: "bound-by-entry",
+  });
+  if (controls !== null) {
+    return refuse(
+      adapter.key,
+      `the source row does not meet its controls: ${controls}`,
+    );
   }
 
   const floored = floorSliceWalk({
@@ -330,9 +362,25 @@ export const inspectListingCensus = async ({
     );
   }
 
+  const hold = orderedDocumentHoldState(row.config);
+  const publisherPartHold =
+    hold?.canaryPart !== undefined
+      ? {
+          part: hold.canaryPart,
+          documentId: hold.documentId,
+          recovery: hold.recoveryProbe ?? ("stored-document" as const),
+          ...(hold.recoveryProbeOutcome === undefined
+            ? {}
+            : { recoveryOutcome: hold.recoveryProbeOutcome }),
+          ...(hold.nextCanaryAt === undefined
+            ? {}
+            : { nextCanaryAt: hold.nextCanaryAt }),
+        }
+      : undefined;
   return Result.ok({
     sourceId: row.id,
     fromSlice,
+    ...(publisherPartHold === undefined ? {} : { publisherPartHold }),
     ...resolveStart({
       checkpoint: parsed?.output,
       fromSlice,
@@ -375,13 +423,21 @@ export type RunListingCensusOptions = InspectListingCensusOptions & {
   /** The ingestion role protects publisher requests with the source lease. */
   publisherProbeDb?: ScopedDb;
   sleep: (ms: number) => Promise<void>;
+  /**
+   * Read when a slice's count returns. The last slice's time dates the read
+   * of the publisher, apart from the range end the total describes.
+   */
+  clock: () => Date;
 };
 
 type RecordSliceOptions = {
   tx: Transaction;
   adapterKey: string;
   sourceId: SafeId<"caseLawSource">;
+  /** The end of the census range: the day its total describes. */
   asOf: Date;
+  /** When this run read the publisher; orders the total against other reads. */
+  readAt: Date;
   observed: ListingCensusCheckpoint | null;
   next: ListingCensusCheckpoint;
 };
@@ -399,6 +455,7 @@ export const recordSlice = async ({
   asOf,
   next,
   observed,
+  readAt,
   sourceId,
   tx,
 }: RecordSliceOptions): Promise<RecordedSlice> => {
@@ -441,6 +498,7 @@ export const recordSlice = async ({
         total: next.total,
         asOf,
         origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
+        readAt,
       });
       return "completed";
     default: {
@@ -453,6 +511,7 @@ export const recordSlice = async ({
 type CountSliceOptions = {
   adapter: ListingCensusAdapter;
   publisherProbeDb: ScopedDb | undefined;
+  scopedDb: ScopedDb;
   slice: string;
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
@@ -461,11 +520,25 @@ type CountSliceOptions = {
 const countSlice = async ({
   adapter,
   publisherProbeDb,
+  scopedDb,
   slice: target,
   sleep,
   sourceId,
 }: CountSliceOptions): Promise<Result<number, AdapterFetchError>> => {
   const { listSlicePage, publisherRefusalHoldMs } = adapter.reconciliation;
+  const listPage: typeof listSlicePage =
+    adapter.key === ADAPTER_KEYS.CZ_ISIR
+      ? async (page) =>
+          await listSlicePage({
+            ...page,
+            checkPublisherProceedings: async ({ proceedings }) =>
+              await readIsirStruckOffProceedings({
+                scopedDb,
+                sourceId,
+                proceedings,
+              }),
+          })
+      : listSlicePage;
   const fetchError = (cause: unknown) =>
     AdapterFetchError.is(cause)
       ? cause
@@ -486,13 +559,13 @@ const countSlice = async ({
         // lease and rechecks the hold before contacting the publisher.
         listSlicePage:
           publisherRefusalHoldMs === undefined
-            ? listSlicePage
+            ? listPage
             : async (page) =>
                 (
                   await runStandalonePublisherProbe({
                     adapterKey: adapter.key,
                     minimumHoldMs: publisherRefusalHoldMs,
-                    probe: async () => await listSlicePage(page),
+                    probe: async () => await listPage(page),
                     scopedDb: publisherProbeDb,
                     sourceId,
                   })
@@ -623,6 +696,7 @@ export const runListingCensus = async (
     const counted = await countSlice({
       adapter,
       publisherProbeDb,
+      scopedDb,
       slice: target,
       sleep,
       sourceId: plan.sourceId,
@@ -630,6 +704,7 @@ export const runListingCensus = async (
     if (Result.isError(counted)) {
       return counted;
     }
+    const readAt = options.clock();
     const range = {
       fromSlice: checkpoint.fromSlice,
       toSlice: checkpoint.toSlice,
@@ -663,6 +738,7 @@ export const runListingCensus = async (
           adapterKey: adapter.key,
           sourceId: plan.sourceId,
           asOf: plan.asOf,
+          readAt,
           observed: previous,
           next,
         }),

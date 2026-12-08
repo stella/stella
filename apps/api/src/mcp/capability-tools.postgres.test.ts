@@ -16,7 +16,7 @@ import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
 import type { McpRequestResources } from "@/api/mcp/context";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import { handleMcpToolCall, type McpToolCallInput } from "@/api/mcp/tools";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -72,7 +72,7 @@ const parsePayload = (
 const invoke = async (
   context: McpRequestResources,
   capability: string,
-  input: Record<string, unknown> = {},
+  input: NonNullable<McpToolCallInput<"read_capability">["input"]> = {},
 ) =>
   await handleMcpToolCall({
     mode: "advanced",

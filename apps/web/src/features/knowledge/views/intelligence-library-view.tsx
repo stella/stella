@@ -1,3 +1,4 @@
+import { useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { Link, linkOptions } from "@tanstack/react-router";
@@ -17,7 +18,6 @@ import {
 } from "@stll/ui/icons";
 import {
   List,
-  ListEmpty,
   ListGroup,
   ListGroupAction,
   ListGroupCount,
@@ -45,8 +45,16 @@ import {
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
+import {
+  Tooltip as TooltipRoot,
+  TooltipPopup,
+  TooltipTrigger,
+} from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import type { CollectionSearch } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionCreateContent,
@@ -61,13 +69,19 @@ import {
   LIBRARY_KIND_PRESENTATION,
   LIBRARY_SORT_LABEL_KEYS,
   LIBRARY_TOOLBAR_SLOT,
+  LIBRARY_UPDATED_SLOT_CLASS,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
+import { LibraryEditorAvatar } from "@/features/knowledge/views/library-editor-avatar";
+import {
+  LibraryUsageMark,
+  useLibraryUsageLabel,
+} from "@/features/knowledge/views/library-usage-mark";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import {
-  LIBRARY_SORT_KEYS,
   LIBRARY_TABS,
+  librarySortKeysForTab,
 } from "@/lib/knowledge/intelligence-library.logic";
 import type {
   LibraryEntry,
@@ -220,33 +234,74 @@ const entrySubtitle = (entry: LibraryEntry): string | null => {
 const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
   const Icon = LIBRARY_KIND_PRESENTATION[entry.kind].icon;
   const subtitle = entrySubtitle(entry);
+  const usageLabel = useLibraryUsageLabel();
+  const usage =
+    entry.usage === null
+      ? null
+      : { value: entry.usage, label: usageLabel(entry.usage) };
+  // The row is the tooltip's trigger, so hovering or focusing it shows the
+  // use sentence beside the mark, with no keyboard stop of the mark's own.
+  const usageRef = useRef<HTMLSpanElement>(null);
+  // The avatar is drawn without a name of its own; the row says who.
+  const editorId = useId();
   return (
-    <ListItem render={<Link {...entryLink(entry)} />}>
-      <ListItemMedia>
-        <Icon />
-      </ListItemMedia>
-      {/* A row with one line keeps the height of the rows with two, so a
-          group of mixed rows stays even. */}
-      <ListItemContent
-        className={cn(subtitle === null && "min-h-9.5 justify-center")}
+    <TooltipRoot>
+      <ListItem
+        render={
+          <TooltipTrigger
+            render={
+              <Link
+                {...entryLink(entry)}
+                aria-describedby={
+                  entry.updatedBy === null ? undefined : editorId
+                }
+              />
+            }
+          />
+        }
       >
-        <ListItemTitle>{entry.title}</ListItemTitle>
-        {subtitle !== null && (
-          <ListItemDescription>{subtitle}</ListItemDescription>
-        )}
-      </ListItemContent>
-      <ListItemActions>
-        <span className="text-muted-foreground flex items-center gap-3 text-xs tabular-nums">
-          {entry.meta !== null && <EntryMeta meta={entry.meta} />}
-          {entry.updatedAt !== null && (
-            <Timestamp
-              className="w-24 text-end max-sm:hidden"
-              value={entry.updatedAt}
-            />
+        <ListItemMedia>
+          <Icon />
+        </ListItemMedia>
+        {/* A row with one line keeps the height of the rows with two, so a
+            group of mixed rows stays even. */}
+        <ListItemContent
+          className={cn(subtitle === null && "min-h-9.5 justify-center")}
+        >
+          <ListItemTitle>{entry.title}</ListItemTitle>
+          {subtitle !== null && (
+            <ListItemDescription>{subtitle}</ListItemDescription>
           )}
-        </span>
-      </ListItemActions>
-    </ListItem>
+        </ListItemContent>
+        <ListItemActions>
+          <span className="text-muted-foreground flex items-center gap-3 text-xs tabular-nums">
+            {entry.meta !== null && <EntryMeta meta={entry.meta} />}
+            {usage !== null && (
+              <LibraryUsageMark
+                label={usage.label}
+                ref={usageRef}
+                usage={usage.value}
+              />
+            )}
+            <span
+              className={LIBRARY_UPDATED_SLOT_CLASS}
+              data-slot="library-updated"
+            >
+              {entry.updatedAt !== null && (
+                <Timestamp value={entry.updatedAt} />
+              )}
+            </span>
+            <LibraryEditorAvatar
+              descriptionId={editorId}
+              editor={entry.updatedBy}
+            />
+          </span>
+        </ListItemActions>
+      </ListItem>
+      <TooltipPopup anchor={usageRef} hidden={usage === null}>
+        {usage?.label}
+      </TooltipPopup>
+    </TooltipRoot>
   );
 };
 
@@ -266,6 +321,7 @@ const LibraryGroupSection = ({
   canCreate,
   group,
   onViewAll,
+  search,
   searching,
   status,
   tab,
@@ -274,6 +330,8 @@ const LibraryGroupSection = ({
   canCreate: boolean;
   group: LibraryGroup;
   onViewAll: (kind: LibraryKind) => void;
+  /** The page's search, which an empty group's row answers to. */
+  search: CollectionSearch;
   searching: boolean;
   status: LibraryKindStatus;
   tab: LibraryTab;
@@ -293,7 +351,7 @@ const LibraryGroupSection = ({
   const loadMore = !group.failed &&
     !group.complete &&
     (tab !== "all" || searching) && (
-      <ListEmpty>
+      <ListItem>
         <Button
           disabled={status.loadingMore}
           disabledReason={t("common.loading")}
@@ -303,7 +361,7 @@ const LibraryGroupSection = ({
         >
           {t("common.loadMore")}
         </Button>
-      </ListEmpty>
+      </ListItem>
     );
   const entryRows = group.shown.map((entry) => (
     <EntryRow entry={entry} key={entry.id} />
@@ -314,24 +372,33 @@ const LibraryGroupSection = ({
     rows = (
       <>
         {entryRows}
-        <ListEmpty>{status.failure}</ListEmpty>
+        <ListItem>{status.failure}</ListItem>
       </>
     );
   } else if (empty) {
+    // `buildLibraryView` drops a fully read kind a search does not match, so
+    // the owner shows this kind's first-use row; a miss would name the query.
     rows = (
-      <ListEmpty>
-        <span className="min-w-0 flex-1">{t(messages.empty)}</span>
-        {canCreate && (
-          <Button
-            render={<Link {...kindCreateLink(group.kind)} />}
-            size="xs"
-            variant="muted"
-          >
-            <PlusIcon />
-            {t(messages.emptyAction)}
-          </Button>
-        )}
-      </ListEmpty>
+      <CollectionEmpty
+        filters={null}
+        layout="list"
+        noRecords={
+          <>
+            <span className="min-w-0 flex-1">{t(messages.empty)}</span>
+            {canCreate && (
+              <Button
+                render={<Link {...kindCreateLink(group.kind)} />}
+                size="xs"
+                variant="muted"
+              >
+                <PlusIcon />
+                {t(messages.emptyAction)}
+              </Button>
+            )}
+          </>
+        }
+        search={search}
+      />
     );
   } else {
     rows = entryRows;
@@ -433,6 +500,12 @@ export const IntelligenceLibraryView = ({
 }: IntelligenceLibraryViewProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const searchFieldRef = useRef<HTMLInputElement>(null);
+  const search: CollectionSearch = {
+    query: toSearchQuery(query),
+    onClear: () => onQueryChange(""),
+    field: searchFieldRef,
+  };
   // The one list of types both switches read: the tabs from `sm`, the menu
   // below it.
   // A tab whose count is not known (a read that failed or is not all in)
@@ -511,6 +584,7 @@ export const IntelligenceLibraryView = ({
         }
         search={
           <SearchField
+            ref={searchFieldRef}
             aria-label={t("knowledge.library.searchPlaceholder")}
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
@@ -540,7 +614,7 @@ export const IntelligenceLibraryView = ({
             <MenuPopup align="end">
               <MenuGroup>
                 <MenuGroupLabel>{t("common.sort")}</MenuGroupLabel>
-                {LIBRARY_SORT_KEYS.map((key) => (
+                {librarySortKeysForTab(tab).map((key) => (
                   <MenuItem key={key} onClick={() => onSortChange(key)}>
                     <span className="flex-1">
                       {t(LIBRARY_SORT_LABEL_KEYS[key])}
@@ -616,20 +690,14 @@ export const IntelligenceLibraryView = ({
 
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
         <IntelligenceLibraryBody>
-          {view.nothingMatches ? (
+          {view.groups.length === 0 ? (
             <List>
-              <ListEmpty>
-                <span className="min-w-0 flex-1">
-                  {t("knowledge.library.noMatches", { query: query.trim() })}
-                </span>
-                <Button
-                  onClick={() => onQueryChange("")}
-                  size="xs"
-                  variant="muted"
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              </ListEmpty>
+              <CollectionEmpty
+                filters={null}
+                layout="list"
+                noRecords={t("common.noResults")}
+                search={search}
+              />
             </List>
           ) : (
             view.groups.map((group) => (
@@ -638,6 +706,7 @@ export const IntelligenceLibraryView = ({
                 group={group}
                 key={group.kind}
                 onViewAll={onTabChange}
+                search={search}
                 searching={view.searching}
                 status={statuses[group.kind]}
                 tab={tab}

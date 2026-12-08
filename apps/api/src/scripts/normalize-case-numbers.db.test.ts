@@ -7,16 +7,17 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   normalizeSheetNumbersStatement,
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -106,7 +107,7 @@ beforeAll(
         citingDecisionId: citing,
         citedDecisionId: withSheet,
         citationText: "11 C 153/2025-28",
-        citationKey: "11c/153/2025-28",
+        citationKey: citationFixtureKeyOf("11c/153/2025-28"),
         resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
         resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
       },
@@ -114,9 +115,8 @@ beforeAll(
         id: ambiguous,
         citingDecisionId: citing,
         citationText: "11 C 153/2025-28",
-        citationKey: "11c/153/2025-28",
+        citationKey: citationFixtureKeyOf("11c/153/2025-28"),
         resolutionStatus: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
-        resolutionRuleId: CITATION_RESOLUTION_RULE.TYPE_HINT,
       },
     ]);
   },

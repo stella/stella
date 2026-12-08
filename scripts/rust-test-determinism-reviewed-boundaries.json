@@ -68,5 +68,35 @@
     "file": "apps/desktop/src-tauri/src/dictation_model_download/tests.rs",
     "line": "let started = tokio::time::Instant::now(); // kit-allow: proves the transfer outlasted the real stall timeout",
     "reason": "measures that the paced transfer took longer than the real stall timeout, which is what the test claims"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/claude_code_auth/tests.rs",
+    "line": "tokio::time::sleep(Duration::from_millis(50)).await; // kit-allow: polls the stand-in CLI process",
+    "reason": "polls the status and files a stand-in CLI shell script, run as its own process, produces; the sign-in against that process is the subject of the test, and one shared helper bounds every wait"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/codex_managed_token_broker.rs",
+    "line": "std::process::Command::new(\"/bin/sleep\") // kit-allow: a real process outside the grant; killed and reaped",
+    "reason": "the broker authorizes by process tree, so the tests need the id of a real same-user process outside the grant; the child is killed and reaped and no timing is waited on"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
+    "line": "let deadline = tokio::time::Instant::now() + WAIT; // kit-allow: waits on another process",
+    "reason": "bounds the wait for a message the stand-in holder process writes to its log; only waits on that process use this helper"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
+    "line": "assert!(tokio::time::Instant::now() < deadline, \"timed out: {what}\"); // kit-allow: waits on another process",
+    "reason": "checks the bound on a wait for a message the stand-in holder process writes to its log"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
+    "line": "tokio::time::sleep(Duration::from_millis(20)).await; // kit-allow: polls another process",
+    "reason": "polls the log the stand-in holder process writes; that process signals through its socket and files only, never to the test"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/local_store.rs",
+    "line": "let result = std::process::Command::new(\"/bin/sh\")",
+    "reason": "the umask is process-global, so the local file creation test re-runs itself in a child process under umask 0 instead of changing the umask of the shared test binary"
   }
 ]

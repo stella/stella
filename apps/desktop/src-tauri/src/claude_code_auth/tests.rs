@@ -205,31 +205,44 @@ fn fixture_with(config: ClaudeCodeAuthConfig) -> (Fixture, ClaudeCodeAuth) {
   )
 }
 
+/// The first value `probe` yields, or `None` after a generous wait. The
+/// stand-in CLI is another process that signals only through the files it
+/// writes, so its progress can be polled but not awaited.
+async fn polled<T>(mut probe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
+  for _ in 0..200 {
+    if let Some(value) = probe().await {
+      return Some(value);
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await; // kit-allow: polls the stand-in CLI process
+  }
+  None
+}
+
 /// The status once `done` holds, or a panic after a generous wait.
 async fn until(
   auth: &ClaudeCodeAuth,
   done: impl Fn(&ClaudeCodeStatus) -> bool,
 ) -> ClaudeCodeStatus {
-  for _ in 0..200 {
+  let settled = polled(async || {
     let status = auth.status().await;
-    if done(&status) {
-      return status;
-    }
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    done(&status).then_some(status)
+  })
+  .await;
+  match settled {
+    Some(status) => status,
+    None => panic!("status never settled: {:?}", auth.status().await),
   }
-  panic!("status never settled: {:?}", auth.status().await);
 }
 
 /// Returns once the stand-in CLI has written `name`, or panics after the
 /// same generous wait as [`until`].
 async fn written(fixture: &Fixture, name: &str) {
-  for _ in 0..200 {
-    if fixture.exists(name) {
-      return;
-    }
-    tokio::time::sleep(Duration::from_millis(50)).await;
+  if polled(async || fixture.exists(name).then_some(()))
+    .await
+    .is_none()
+  {
+    panic!("the stand-in CLI never wrote {name}");
   }
-  panic!("the stand-in CLI never wrote {name}");
 }
 
 async fn page_shown(auth: &ClaudeCodeAuth) {

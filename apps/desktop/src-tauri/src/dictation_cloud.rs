@@ -32,7 +32,7 @@ use tauri::{AppHandle, Manager};
 use crate::{
   account::AccountRequest,
   dictation::{self, Failure},
-  dictation_audio::{MODEL_SAMPLE_RATE, holds_speech, samples_in},
+  dictation_audio::{MODEL_SAMPLE_RATE, samples_in},
   dictation_cleanup::{self, dictation_account},
   dictation_models::{self, ListRead, Looked},
   feature_gate::{DesktopFeature, FeatureGates},
@@ -306,12 +306,15 @@ pub fn chunk_bounds(samples: &[f32], rate: u32) -> Vec<Range<usize>> {
   bounds
 }
 
-/// The chunks worth uploading: every piece that holds speech.
+/// The chunks a stretch is uploaded in. Every one goes: the stretch was
+/// already found to hold speech when it was taken
+/// (`dictation_live::Transcription::add`), and judging a piece again
+/// here by a stricter rule would drop the soft last word the pause gate
+/// heard.
 pub fn chunks(samples: &[f32], rate: u32) -> Vec<&[f32]> {
   chunk_bounds(samples, rate)
     .into_iter()
     .map(|range| &samples[range])
-    .filter(|piece| holds_speech(piece))
     .collect()
 }
 
@@ -712,6 +715,9 @@ impl CloudSession {
   /// The text of one stretch of 16 kHz audio, or an error that names no
   /// audio and no text.
   pub fn transcribe(&mut self, samples: &[f32]) -> Result<String, String> {
+    if samples.is_empty() {
+      return Ok(String::new());
+    }
     let pieces = chunks(samples, MODEL_SAMPLE_RATE)
       .into_iter()
       .map(|piece| wav(piece, MODEL_SAMPLE_RATE))
@@ -721,9 +727,6 @@ impl CloudSession {
       .any(|piece| piece.len() > contract().max_audio_bytes)
     {
       return Err("dictation audio is larger than stella AI accepts".to_string());
-    }
-    if pieces.is_empty() {
-      return Ok(String::new());
     }
     let mut budget = self.budget;
     let text =
@@ -1617,14 +1620,16 @@ mod tests {
   }
 
   #[test]
-  fn silent_pieces_are_not_uploaded() {
-    let limit = chunk_limit(RATE);
-    let mut audio = speech(limit + seconds(10.0), &[], 0);
-    for sample in &mut audio[limit - seconds(5.0)..] {
-      *sample = 0.0;
-    }
-    assert_eq!(chunk_bounds(&audio, RATE).len(), 2);
-    assert_eq!(chunks(&audio, RATE).len(), 1);
+  fn a_soft_last_word_is_uploaded() {
+    let word = crate::dictation_audio::soft_last_word(RATE);
+    assert_eq!(chunks(&word, RATE), vec![&word[..]]);
+    // At the end of a stretch longer than one chunk, it goes in the last.
+    let mut audio = speech(chunk_limit(RATE) + seconds(10.0), &[], 0);
+    audio.extend_from_slice(&word);
+    let uploaded = chunks(&audio, RATE);
+    assert_eq!(uploaded.len(), 2);
+    assert!(uploaded[1].ends_with(&word));
+    assert_eq!(uploaded.concat(), audio);
   }
 
   #[test]

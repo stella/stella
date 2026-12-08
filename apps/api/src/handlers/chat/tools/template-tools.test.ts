@@ -371,12 +371,20 @@ describe("createTemplateAuthoringTools", () => {
       dependencies: {
         suggestTemplateFields: async ({ documentText }) => {
           sentTexts.push(documentText);
-          return [
-            { fieldPath: "party.name", literalText: "[PERSON_1]" },
-            // A placeholder the turn never sent matches nothing in the
-            // document.
-            { fieldPath: "witness.name", literalText: "[PERSON_4]" },
-          ];
+          return {
+            suggestions: [
+              { fieldPath: "party.name", literalText: "[PERSON_1]" },
+              // A placeholder the turn never sent matches nothing in the
+              // document.
+              { fieldPath: "witness.name", literalText: "[PERSON_4]" },
+            ],
+            execution: {
+              target: "cloud",
+              actionKind: "chat.send",
+              model: "fixture-model",
+              fallbackReason: "no_desktop_path",
+            },
+          };
         },
       },
     });

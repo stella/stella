@@ -381,11 +381,21 @@ const readWork = (work: WorkIdentifier, profile: LawProfile): CitedActRead => {
   };
 };
 
-const isInForceOn = (
+/**
+ * Where a version's half-open window `[from, to)` stands on `date`: in force,
+ * not yet opened, or already closed. A consolidation published ahead of its
+ * start date is not yet in force, never outdated.
+ */
+const versionStatusOn = (
   from: string | null,
   to: string | null,
   date: string,
-): boolean => (from === null || from <= date) && (to === null || to > date);
+): "current" | "not_yet_in_force" | "outdated" => {
+  if (from !== null && from > date) {
+    return "not_yet_in_force";
+  }
+  return to === null || to > date ? "current" : "outdated";
+};
 
 type StructuredActRead =
   CitedActRead | { type: "incomplete"; missing: string[] };
@@ -590,9 +600,7 @@ const createLawResolver =
           preview.url ??
           panic("Resolved public-law provision has no reader URL"),
         inForce,
-        versionStatus: isInForceOn(inForce.from, inForce.to, today())
-          ? "current"
-          : "outdated",
+        versionStatus: versionStatusOn(inForce.from, inForce.to, today()),
         blocks: preview.blocks,
       },
     };

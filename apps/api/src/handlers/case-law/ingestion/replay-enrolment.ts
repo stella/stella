@@ -7,6 +7,8 @@ import { panic } from "better-result";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
+  IMPORT_SOURCE_KEYS,
+  type ImportSourceKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { HealthConfig } from "@stll/db-load-gate/health";
 
@@ -27,10 +29,25 @@ export const replayHealthConfig = (
 export type ReplayEnrolment =
   | { mode: "off" }
   | { mode: "dry-run"; dailyBudget: number }
-  | { mode: "enrolled"; dailyBudget: number; reviewedDryRun: string };
+  | {
+      mode: "enrolled";
+      dailyBudget: number;
+      reviewedDryRun: string;
+      retainedEvidence?: "enrolled";
+    };
+
+export type ReplaySourceKey = AdapterKey | ImportSourceKey;
+export type ReplayEnrolmentBySource = Readonly<
+  Record<AdapterKey, ReplayEnrolment> &
+    Partial<Record<ImportSourceKey, ReplayEnrolment>>
+>;
+
+export const isReplayCrawlerKey = (key: ReplaySourceKey): key is AdapterKey =>
+  Object.values(ADAPTER_KEYS).some((candidate) => candidate === key);
 
 // Enrolment is a reviewed code change, never an environment override.
 export const REPLAY_ENROLMENT = {
+  [IMPORT_SOURCE_KEYS.COURTLISTENER]: { mode: "off" },
   [ADAPTER_KEYS.COE_ECHR]: { mode: "off" },
   [ADAPTER_KEYS.CZ_REGIONAL]: { mode: "dry-run", dailyBudget: 50_000 },
   [ADAPTER_KEYS.CZ_NS]: { mode: "dry-run", dailyBudget: 30_000 },
@@ -67,7 +84,7 @@ export const REPLAY_ENROLMENT = {
   [ADAPTER_KEYS.CZ_ISIR]: { mode: "off" },
   [ADAPTER_KEYS.CZ_UOHS]: { mode: "dry-run", dailyBudget: 10_000 },
   [ADAPTER_KEYS.BR_TST]: { mode: "off" },
-} as const satisfies Record<AdapterKey, ReplayEnrolment>;
+} as const satisfies Record<ReplaySourceKey, ReplayEnrolment>;
 
 export const BACKGROUND_REPLAY_LIMITS = {
   // A tick still stops at maxDurationMs and on a load hold; the row cap only
@@ -103,7 +120,7 @@ export const validateReplayEnrolment = (policy: ReplayEnrolment): void => {
 };
 
 // Default stopped. Operators must explicitly enable the scheduled task.
-export const replayKillRequested = (adapterKey: AdapterKey) => {
+export const replayKillRequested = (adapterKey: ReplaySourceKey) => {
   const environment = readReplayTickEnvironment();
   return (
     !environment.CASE_LAW_REPLAY_ENABLED ||

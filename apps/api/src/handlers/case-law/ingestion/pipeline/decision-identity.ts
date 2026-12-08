@@ -334,6 +334,10 @@ const IDENTITY_COLUMNS = {
   sourceRawS3Key: true,
   sourceRawContentType: true,
   sourceUrl: true,
+  // The versions of the citations and reviews the row holds, so a write
+  // that derives neither can say they are behind.
+  citationExtractionVersion: true,
+  reviewExtractionVersion: true,
 } as const;
 
 const IDENTITY_EXTRAS = {

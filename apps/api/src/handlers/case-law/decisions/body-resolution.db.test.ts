@@ -14,15 +14,16 @@ import {
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { createTestState } from "@stll/test-state";
 
+import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { mobilePageOf } from "@/api/tests/helpers/decision-mobile-response";
 
-// The shared preload disables corpus reads. Set the isolated file's mode
-// before loading any env-bound owner; no response or storage helper is mocked.
-const testState = createTestState({ file: import.meta.path, config: {} });
-testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+// The shared preload disables corpus reads; this file reads through the
+// corpus. No response or storage helper is mocked.
+const testState = createTestState({ file: import.meta.path, config: envBase });
+testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
 const { databaseRelations } = await import("@/api/db/database-relations");
 const { caseLawDecisions, caseLawSources } = await import("@/api/db/schema");
 const { resolvedDecisionBodyOf } =
@@ -50,6 +51,7 @@ const { STELLA_TOOL_SET } = await import("@/api/mcp/stella-tools");
 const { caseLawSourceRow } =
   await import("@/api/tests/helpers/case-law-source-row");
 const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { mcpToolHandler } = await import("@/api/tests/helpers/mcp-tool-args");
 const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
 const { createTestPglite, withPublicLawReaderRole } =
   await import("@/api/tests/pglite-test-db");
@@ -324,7 +326,10 @@ test.each(cases)(
       hasBody ? "available" : "unavailable",
     );
 
-    const result = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+    const result = await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "read_case_law_decision",
+    )({
       args: { decision_ids: [id], include: [] },
       context: asTestRaw<AuthorizedMcpRequestContext>({
         testDependencies: {

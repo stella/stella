@@ -128,7 +128,7 @@ test("owner inventory orders preserved deadlines by expiry and declares concrete
   ]);
   expect(
     entries.find(({ kind }) => kind === "suppression-waiver")?.probe.attempts,
-  ).toBe(20);
+  ).toBe(1);
   expect(
     entries.find(({ kind }) => kind === "no-llms-txt")?.probe.attempts,
   ).toBe(3);
@@ -714,7 +714,7 @@ test("changed-lines guard rollouts enter the dated inventory with a full-scope p
       "bun",
       "scripts/check-fixture.ts",
     ],
-    attempts: 20,
+    attempts: 1,
   });
   expect(
     expiredWaiverFailures(entries, new Date("2026-10-19T23:59:59.999Z")),

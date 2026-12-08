@@ -171,7 +171,7 @@ export const resolveMatterLinkProvisions = async ({
       async (tx) =>
         await readBounded(
           tx
-            .select(versionAstColumns)
+            .select(versionAstColumns())
             .from(legislationDocuments)
             .where(
               and(

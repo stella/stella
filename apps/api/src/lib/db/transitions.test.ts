@@ -120,9 +120,29 @@ test("state-column ownership covers every scoped runtime transition", () => {
         scope: [],
         stateColumn: "phase",
       },
+      // A citation's resolution is one lifecycle per citation row.
+      {
+        tableName: "caseLawCitations",
+        key: "id",
+        scope: [],
+        stateColumn: "resolutionStatus",
+      },
       {
         tableName: "caseLawPopulationSeedState",
         key: "slot",
+        scope: [],
+        stateColumn: "phase",
+      },
+      // One retained observation owns the retry state for its record and input.
+      {
+        tableName: "caseLawIngestionFailureEvidence",
+        key: "sourceId",
+        scope: ["recordIdentity", "payloadHash", "errorType"],
+        stateColumn: "retryState",
+      },
+      {
+        tableName: "caseLawReconciliationWalks",
+        key: "id",
         scope: [],
         stateColumn: "phase",
       },
