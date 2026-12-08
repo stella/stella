@@ -357,7 +357,7 @@ const stampHistoricalPartPresence = async ({
         and(
           plan.setWhere,
           eq(row.sourceId, sourceId),
-          isNull(row.redactedAt),
+          decisionTextShownSql(row),
           isNull(row.sourceRawPartPresence),
           or(
             ...evidence.map(({ candidate }) =>
