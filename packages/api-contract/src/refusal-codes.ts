@@ -118,6 +118,10 @@ import type {
   TimeSubmitRefusal,
 } from "./time-entries";
 import type { TIME_ENTRY_REPORT_TOO_LARGE_CODE } from "./time-entry-report";
+import type {
+  TWO_FACTOR_SETUP_REQUIRED_CODE,
+  TwoFactorSettingsRefusalCode,
+} from "./two-factor-policy";
 import type { VerificationScopeRefusal } from "./verification-scope";
 import type { MATTER_CONTACT_CAPACITY_CODE } from "./workspace-contacts";
 
@@ -162,6 +166,7 @@ export type DomainApiRefusalCode =
   | TimeApprovalRefusal
   | TimeReturnRefusal
   | TimeSubmitRefusal
+  | TwoFactorSettingsRefusalCode
   | VerificationScopeRefusal
   | ValueOf<typeof BROWSER_DOWNLOAD_REFUSAL_CODE>
   | ValueOf<typeof BROWSER_SITE_GRANT_REFUSAL_CODE>
@@ -226,7 +231,8 @@ export type DomainApiRefusalCode =
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
   | typeof TIME_ENTRY_RATE_REQUIRED_CODE
-  | typeof TIME_ENTRY_REPORT_TOO_LARGE_CODE;
+  | typeof TIME_ENTRY_REPORT_TOO_LARGE_CODE
+  | typeof TWO_FACTOR_SETUP_REQUIRED_CODE;
 
 /**
  * Shared structural and handler refusal codes emitted by API handlers that do

@@ -6,8 +6,10 @@ import type { rootDb } from "@/api/db/root";
 import { captureError } from "@/api/lib/analytics/capture";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member-authorization";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import { errorTag } from "@/api/lib/errors/utils";
 import { insertAutomatedFlowRunWithinCap } from "@/api/lib/flows/automated-run-cap";
 import type {
@@ -204,6 +206,21 @@ export const startAutomatedFlowRun = async (
     return;
   }
   const currentAuthority = authorization.value;
+  if (
+    currentAuthority !== null &&
+    twoFactorRefuses(currentAuthority.twoFactorAccess)
+  ) {
+    logger.warn("flow.automated_run_actor_two_factor_required", logContext);
+    await recordTwoFactorRefusal({
+      organizationId,
+      userId: brandPersistedUserId(createdByUserId),
+      surface: "credential_lookup",
+      credential: "server",
+      request: null,
+      server: null,
+    });
+    return;
+  }
   if (
     !workspaceAcceptsWrites(currentAuthority?.workspace?.status) ||
     !isMemberRole(currentAuthority.role) ||

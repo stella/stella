@@ -2,13 +2,15 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { UserProfessionalUseState } from "@/api/lib/auth/professional-use";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { SsoAccess } from "@/api/lib/db/sso-access";
+import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 
 /**
  * How the caller proved who they are, which decides whether an
  * organization's single sign-on requirement is evaluated: a browser session
  * is held to it through the provider that created the session. Every other
  * credential (an app's access token, a machine key, work the server
- * started) is not evaluated against it yet.
+ * started) is not evaluated against it yet. The two-factor requirement is
+ * evaluated for both; the kind decides only what counts as single sign-on.
  */
 export type MemberAuthentication =
   { kind: "browser_session"; sessionId: string } | { kind: "credential" };
@@ -55,6 +57,11 @@ export type MemberAuthorization = {
    * statement: `sign_in_required` refuses this organization only.
    */
   ssoAccess: SsoAccess;
+  /**
+   * The organization's two-factor requirement against this caller, read in
+   * the same statement: `setup_required` refuses this organization only.
+   */
+  twoFactorAccess: TwoFactorAccess;
 };
 
 export type ResolveCredentialMemberAuthorization = (

@@ -12,6 +12,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import { ORGANIZATION_TWO_FACTOR_REQUIREMENTS } from "@stll/api-contract/two-factor-policy";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { UI_LOCALES } from "@stll/locales";
 
@@ -548,6 +549,41 @@ export const organizationSsoPolicy = pgTable(
       sql`${table.seatLimit} IS NULL OR ${table.seatLimit} >= 1`,
     ),
     tableOwnerAccess("organization_sso_policy"),
+    ...denyStellaAccessPolicies(),
+  ],
+);
+
+/**
+ * An organization's two-factor policy; no row means two-factor is optional.
+ * Only the auth layer reads or writes it, on the owner connection: the
+ * request role reaches no row, so no settings write can lift it.
+ */
+export const organizationTwoFactorPolicy = pgTable(
+  "organization_two_factor_policy",
+  {
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /**
+     * `required`: a member reaches the organization only with a verified
+     * authenticator app, or through a session the organization's own
+     * identity provider created.
+     */
+    requirement: text("requirement", {
+      enum: ORGANIZATION_TWO_FACTOR_REQUIREMENTS,
+    }).notNull(),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    updatedAt: timestamptz("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "organization_two_factor_policy_requirement_check",
+      inArray(table.requirement, ORGANIZATION_TWO_FACTOR_REQUIREMENTS),
+    ),
+    tableOwnerAccess("organization_two_factor_policy"),
     ...denyStellaAccessPolicies(),
   ],
 );
