@@ -8,10 +8,16 @@ import {
 } from "@stll/api-contract/matter-deadlines";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
-import { entities, matterDeadlines, workObligations } from "@/api/db/schema";
+import {
+  entities,
+  entityVersions,
+  fields,
+  matterDeadlines,
+  workObligations,
+} from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import type { AuditEvent } from "@/api/lib/audit-log";
-import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -171,6 +177,68 @@ describe("matter deadlines", () => {
     expect(refusalCode(result)).toBe(
       MATTER_DEADLINE_REFUSAL_CODE.quoteNotFound,
     );
+  });
+
+  test("a matter document whose text is not extracted yet is refused as unavailable, not missing", async () => {
+    const entityId = createSafeId<"entity">();
+    const versionId = createSafeId<"entityVersion">();
+    await testDb.insert(entities).values({
+      id: entityId,
+      workspaceId: ids.wsA1,
+      kind: "document",
+      name: "awaiting extraction",
+    });
+    try {
+      await testDb.insert(entityVersions).values({
+        id: versionId,
+        workspaceId: ids.wsA1,
+        entityId,
+      });
+      await testDb.insert(fields).values({
+        id: createSafeId<"field">(),
+        workspaceId: ids.wsA1,
+        propertyId: ids.filePropertyA1,
+        entityVersionId: versionId,
+        content: {
+          version: 1,
+          type: "file",
+          id: Bun.randomUUIDv7(),
+          fileName: "awaiting-extraction.docx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          sizeBytes: 1024,
+          encrypted: false,
+          sha256Hex: "c".repeat(64),
+          pdfFileId: null,
+        },
+      });
+      await testDb
+        .update(entities)
+        .set({ currentVersionId: versionId })
+        .where(eq(entities.id, entityId));
+
+      const result = await propose(
+        scopeA(),
+        appeal({
+          type: "document_excerpt",
+          documentId: entityId,
+          quote: "lhůta 15 dnů",
+        }),
+      );
+      expect(refusalCode(result)).toBe(
+        MATTER_DEADLINE_REFUSAL_CODE.documentTextUnavailable,
+      );
+    } finally {
+      await testDb
+        .update(entities)
+        .set({ currentVersionId: null })
+        .where(eq(entities.id, entityId));
+      await testDb.delete(fields).where(eq(fields.entityVersionId, versionId));
+      await testDb
+        .delete(entityVersions)
+        .where(eq(entityVersions.id, versionId));
+      await testDb.delete(entities).where(eq(entities.id, entityId));
+    }
   });
 
   test("a document of another organization's matter cannot be quoted", async () => {

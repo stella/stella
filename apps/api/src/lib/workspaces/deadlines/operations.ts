@@ -26,7 +26,10 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
-import { loadCurrentExtractedContents } from "@/api/lib/document-content-provenance";
+import {
+  loadAgentDocumentSources,
+  loadCurrentExtractedContents,
+} from "@/api/lib/document-content-provenance";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
@@ -118,19 +121,49 @@ const verifyExcerpt = async (
         workspaceIds: [scope.workspaceId],
       })
     ).unwrap("The scoped workspace authorization read must succeed");
-    return await loadCurrentExtractedContents(tx, {
+    const content = (
+      await loadCurrentExtractedContents(tx, {
+        entityIds: [documentId],
+        organizationId: scope.organizationId,
+        workspaceIds: permitted,
+      })
+    ).find(
+      (row) =>
+        row.entityId === documentId && row.workspaceId === scope.workspaceId,
+    );
+    if (content !== undefined || !permitted.includes(scope.workspaceId)) {
+      return { content, pending: false };
+    }
+    // A legal document of this matter whose text is not extracted yet can be
+    // quoted once it is; anything else is not a readable document here.
+    const sources = await loadAgentDocumentSources(tx, {
       entityIds: [documentId],
       organizationId: scope.organizationId,
       workspaceIds: permitted,
     });
+    return {
+      content,
+      pending: sources.some(
+        (source) =>
+          source.entityId === documentId &&
+          source.workspaceId === scope.workspaceId,
+      ),
+    };
   });
   if (loaded.isErr()) {
     return Result.err(loaded.error);
   }
-  const content = loaded.value.find(
-    (row) =>
-      row.entityId === documentId && row.workspaceId === scope.workspaceId,
-  );
+  const { content, pending } = loaded.value;
+  if (content === undefined && pending) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: MATTER_DEADLINE_REFUSAL_CODE.documentTextUnavailable,
+        message: "The quoted document has no extracted text to quote.",
+        hint: "Propose again once read_document shows the document's text; if it never does, give the deadline as a lawyer's instruction instead.",
+      }),
+    );
+  }
   if (content === undefined) {
     return Result.err(
       new HandlerError({
