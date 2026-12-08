@@ -30,8 +30,9 @@ import {
   reportOnlineMigrations as reportOnlineMigrationsWithOwnership,
   runOnlineMigrations,
 } from "./online-migrations";
-import { APPLICATION_RLS_ROLE_NAME } from "./role-names";
+import { APPLICATION_RLS_ROLE_NAME, INGESTION_ROLE_NAME } from "./role-names";
 import {
+  caseLawCitationHostReopens,
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
@@ -112,6 +113,9 @@ const withScratch = async (
     await admin.unsafe(
       `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APPLICATION_RLS_ROLE_NAME}') THEN CREATE ROLE "${APPLICATION_RLS_ROLE_NAME}" NOLOGIN; END IF; END $$`,
     );
+    await admin.unsafe(
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${INGESTION_ROLE_NAME}') THEN CREATE ROLE "${INGESTION_ROLE_NAME}" NOLOGIN; END IF; END $$`,
+    );
     const name = `repair_hold_${Bun.randomUUIDv7().replaceAll("-", "")}`;
     await admin.unsafe(`CREATE DATABASE "${name}"`);
     try {
@@ -173,6 +177,19 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       caseLawCitations.resolutionRuleId,
       caseLawCitations.resolutionStatus,
     ]);
+    // The repair reopens citations as the ingestion role, as in production,
+    // and queues each host cited past the write's budget.
+    const hostReopens = getTableName(caseLawCitationHostReopens);
+    await createTable(
+      hostReopens,
+      getTableConfig(caseLawCitationHostReopens).columns,
+    );
+    await client.unsafe(
+      `CREATE UNIQUE INDEX ON "${hostReopens}" ("${caseLawCitationHostReopens.hostDecisionId.name}")`,
+    );
+    await client.unsafe(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}" TO "${INGESTION_ROLE_NAME}"`,
+    );
     await client.unsafe(
       "INSERT INTO case_law_sources (id, adapter_key) VALUES ('00000000-0000-0000-0000-000000000001', 'cz-regional')",
     );

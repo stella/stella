@@ -132,6 +132,7 @@ const readWorkCitationRows = async (
       id: window.id,
       citationText: window.citationText,
       relatedId: window.relatedId,
+      farEndId: window.farEndId,
       sectionIndex: window.sectionIndex,
       ordinal: window.ordinal,
       canonical: window.canonical,
@@ -160,8 +161,10 @@ const readWorkCitationRows = async (
       },
       // An unresolved row has no far end to protect; only an outgoing row
       // can be one, since an incoming row is resolved by construction.
+      // Decided against the stored far end, so a queued one keeps the row
+      // shown or hidden as it was.
       visible: sql<boolean>`(
-          ${candidates.relatedId} IS NULL
+          ${candidates.farEndId} IS NULL
         OR (
           ${relatedSource.id} IS NOT NULL
           AND ${redistributableCaseLawSourceFor(relatedSource.descriptor)}
@@ -170,12 +173,19 @@ const readWorkCitationRows = async (
       )`,
     })
     .from(candidates)
-    .leftJoin(relatedDecision, eq(relatedDecision.id, candidates.relatedId))
+    .leftJoin(relatedDecision, eq(relatedDecision.id, candidates.farEndId))
     .leftJoin(relatedSource, eq(relatedSource.id, relatedDecision.sourceId))
     .orderBy(asc(candidates.id))
     .limit(pageLimit() + 1);
 
-  return { rows, windowSize };
+  return {
+    // A queued far end prints unlinked: its target is not handed on.
+    rows: rows.map((row) => ({
+      ...row,
+      target: row.relatedId === null ? null : row.target,
+    })),
+    windowSize,
+  };
 };
 
 const outgoingItemOf = (row: {

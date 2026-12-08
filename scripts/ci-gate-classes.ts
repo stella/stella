@@ -110,7 +110,10 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
     steps: {
       "SQL performance baseline": { class: "budget", owner: "api-performance" },
       // Warns only; the release gate runs the same script with --require.
-      "Release queue history guard": { class: "advisory", owner: "release" },
+      "Release queue history guard per queue entry": {
+        class: "advisory",
+        owner: "release",
+      },
     },
   },
   "generated-sources": {

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useRef, useState } from "react";
-import type { ReactElement, RefObject } from "react";
+import type { ComponentProps, ReactElement, RefObject } from "react";
 
 import {
   getRouteApi,
@@ -9,7 +9,6 @@ import {
 import { useTranslations } from "use-intl";
 
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
-import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
   createStatuteRouteParams,
@@ -23,12 +22,8 @@ import {
   STATUTE_OUTLINE_COLLAPSE_LEVEL,
   statuteOutlineFromHeadings,
 } from "@stll/decision-reader/reader-outline";
-import {
-  parseDocumentAst,
-  resolveDocumentAnchor,
-} from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { useMountEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { outlineEntryText, OutlineRail } from "@stll/ui/outline-rail";
 import { Separator } from "@stll/ui/separator";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -53,17 +48,28 @@ import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
 import { PendingStatuteChanges } from "@/features/statutes/components/pending-statute-changes";
+import { StatuteDocumentRestStatus } from "@/features/statutes/components/statute-document-rest";
 import {
   StatuteIneligibleVersionNotice,
   StatuteWindowGapNotice,
 } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteReaderBody } from "@/features/statutes/components/statute-reader-body";
 import { StatuteVersionMenu } from "@/features/statutes/components/statute-version-menu";
+import type {
+  PublicStatute,
+  StatutePageSource,
+} from "@/features/statutes/queries/statutes";
 import {
   NO_STATUTE_COMPARE,
   STATUTE_COMPARE_SHOW,
 } from "@/features/statutes/statute-compare-search";
 import type { StatuteCompareSearch } from "@/features/statutes/statute-compare-search";
+import {
+  usePublicStatutePage,
+  useStatuteDocument,
+} from "@/features/statutes/statute-document";
+import type { StatuteDocumentRest } from "@/features/statutes/statute-document";
+import { statuteLanding } from "@/features/statutes/statute-landing";
 import { prepareStatuteReader } from "@/features/statutes/statute-reader-blocks";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
@@ -112,7 +118,16 @@ const NoVersionOnDay = ({
   );
 };
 
-type PublicStatuteViewerProps = PublicStatuteRouteData & {
+type PublicStatuteViewerProps = Omit<
+  PublicStatuteRouteData,
+  "document" | "statute"
+> & {
+  /**
+   * The consolidation on screen, as its page read answered: its head when
+   * the act is longer than a page read carries (`useStatuteDocument` reads
+   * the rest), the whole act otherwise.
+   */
+  statute: PublicStatute | null;
   /** The day the reader asked about, while it is still being resolved. */
   asOf: string | undefined;
   /** Another consolidation to set beside this one, from the URL. */
@@ -167,6 +182,85 @@ const useRecordStatuteOpen = (
     },
   });
 };
+
+/**
+ * The act as far as it has been read, prepared for the reader: its head
+ * first when it is long, then all of it, swapped in below the head already
+ * on screen. The outline covers the whole act from the first paint: the
+ * headings after the head stand in for the text they open until it arrives.
+ * An unparseable or absent AST is a real state: the reader then renders the
+ * plain fulltext instead of blocks.
+ */
+const usePreparedStatuteDocument = (
+  statute: PublicStatute | null,
+  statuteTitle: string,
+) => {
+  const document = useStatuteDocument(statute);
+  const shownBlocks = document === null ? null : document.blocks;
+  const laterHeadings = document === null ? [] : document.laterHeadings;
+  // No parsed blocks is a real state: the reader shows the plain text.
+  const preparedReader = prepareStatuteReader(
+    shownBlocks === null
+      ? { blocks: [], statuteTitle }
+      : { blocks: shownBlocks, laterHeadings, statuteTitle },
+  );
+  const complete = document === null || document.rest.type === "complete";
+  return {
+    // A head with nothing to show (its first block alone is over the
+    // budget) waits for the rest rather than calling the act empty.
+    bodyShown:
+      complete ||
+      preparedReader.blocks.length > 0 ||
+      Boolean(document.statute.fulltext),
+    complete,
+    document,
+    outline: statuteOutlineFromHeadings([
+      ...preparedReader.blocks,
+      ...laterHeadings,
+    ]),
+    preparedReader,
+    shownBlocks,
+  };
+};
+
+type StatuteDocumentBodyProps = ComponentProps<typeof StatuteReaderBody> & {
+  /** False while a head with nothing to show waits for the rest. */
+  bodyShown: boolean;
+  rest: StatuteDocumentRest;
+};
+
+/** The act as read so far, then how the read of the rest is going. */
+const StatuteDocumentBody = ({
+  bodyShown,
+  rest,
+  ...reader
+}: StatuteDocumentBodyProps) => (
+  <>
+    {bodyShown && <StatuteReaderBody {...reader} />}
+    <StatuteDocumentRestStatus rest={rest} />
+  </>
+);
+
+type StatuteComparePaneProps = ComponentProps<typeof LazyStatuteCompareView> & {
+  /** Whether the act on screen is whole rather than its head. */
+  complete: boolean;
+};
+
+/**
+ * A comparison runs over the whole act, so it waits for the rest of it when
+ * only the head has been read.
+ */
+const StatuteComparePane = ({
+  complete,
+  ...compare
+}: StatuteComparePaneProps) =>
+  complete ? (
+    <Suspense fallback={<Skeleton className="m-6 h-24" />}>
+      <LazyStatuteCompareView {...compare} />
+    </Suspense>
+  ) : (
+    <Skeleton className="m-6 h-24" />
+  );
 
 /**
  * The public statute reader. It renders whichever consolidation the route
@@ -242,16 +336,17 @@ export const PublicStatuteViewer = ({
     query: requestedJump ?? "",
     selectedIndex: 0,
   });
-  // An unparseable or absent AST is a real state: the reader then renders
-  // the plain fulltext instead of blocks.
-  const ast = statute ? parseDocumentAst(statute.documentAst) : null;
-  const preparedReader = prepareStatuteReader({
-    blocks: ast === null ? [] : ast.blocks,
-    statuteTitle: header.title,
-  });
+  const {
+    bodyShown,
+    complete,
+    document,
+    outline,
+    preparedReader,
+    shownBlocks,
+  } = usePreparedStatuteDocument(statute, header.title);
+  const shown = document?.statute ?? null;
   const blocks = preparedReader.blocks;
   const textScale = useReaderTextScale();
-  const outline = statuteOutlineFromHeadings(blocks);
   const outlineMatches = rankOutlineMatches(outline, jump.query);
   // Clamped where it is read, not where it is set: the list changes under the
   // selection whenever the reader edits the query or moves to another
@@ -270,6 +365,7 @@ export const PublicStatuteViewer = ({
 
   useStatuteRouteLanding({
     blocks,
+    complete,
     country: header.country,
     exactJumpId: outlineMatches.exactId,
     readerRef,
@@ -298,17 +394,19 @@ export const PublicStatuteViewer = ({
     <StatuteReaderChat activeLegal={activeLegal}>
       <ReaderScrollViewport ref={attachViewport} {...textScale.rootProps}>
         <StatuteDocumentColumn columnRef={attachContent}>
-          {statute === null ? (
+          {shown === null || document === null ? (
             <NoVersionOnDay windowGap={windowGap} />
           ) : (
             <>
-              <StatuteIneligibleVersionNotice version={statute} />
-              <PendingStatuteChanges changes={statute.pendingChanges} />
-              <StatuteReaderBody
+              <StatuteIneligibleVersionNotice version={shown} />
+              <PendingStatuteChanges changes={shown.pendingChanges} />
+              <StatuteDocumentBody
                 blocks={blocks}
+                bodyShown={bodyShown}
                 masthead={preparedReader.masthead}
+                rest={document.rest}
                 scrollContainerRef={readerRef}
-                statute={statute}
+                statute={shown}
                 versionCount={versions.length}
               />
             </>
@@ -349,20 +447,19 @@ export const PublicStatuteViewer = ({
         />
         <OpenOriginalButton href={sourceHref} />
       </ChromeHeaderActions>
-      {comparison.compare !== undefined && statute !== null ? (
-        <Suspense fallback={<Skeleton className="m-6 h-24" />}>
-          <LazyStatuteCompareView
-            compare={comparison.compare}
-            onNavigate={navigateComparison}
-            onOpenVersion={openComparedVersion}
-            onScreen={statute}
-            onScreenBlocks={ast === null ? null : ast.blocks}
-            provision={comparison.provision}
-            show={comparison.show ?? STATUTE_COMPARE_SHOW.changed}
-            textScale={textScale}
-            versions={versions}
-          />
-        </Suspense>
+      {comparison.compare !== undefined && shown !== null ? (
+        <StatuteComparePane
+          compare={comparison.compare}
+          complete={complete}
+          onNavigate={navigateComparison}
+          onOpenVersion={openComparedVersion}
+          onScreen={shown}
+          onScreenBlocks={shownBlocks}
+          provision={comparison.provision}
+          show={comparison.show ?? STATUTE_COMPARE_SHOW.changed}
+          textScale={textScale}
+          versions={versions}
+        />
       ) : (
         <>
           <InspectorFindBar find={find} />
@@ -458,13 +555,60 @@ const statuteVersionRouteApi = getRouteApi(
   "/law/$country/statutes/$slug/v/$version",
 );
 
+type PublicStatuteRoutePageProps = Omit<PublicStatuteViewerProps, "statute"> & {
+  document: StatutePageSource;
+};
+
+/**
+ * The viewer over the consolidation the route resolved, read back from the
+ * query cache entry its loader filled.
+ */
+const PublicStatuteRoutePage = ({
+  document,
+  ...viewer
+}: PublicStatuteRoutePageProps) => {
+  const statute = usePublicStatutePage(document);
+  return <PublicStatuteViewer {...viewer} statute={statute} />;
+};
+
+/** The viewer for a route's loader data and search. */
+const PublicStatuteRouteView = ({
+  data: { document, statute, versions, windowGap, work },
+  ...search
+}: Pick<
+  PublicStatuteViewerProps,
+  "asOf" | "comparison" | "requestedJump" | "searchQuery"
+> & {
+  data: PublicStatuteRouteData;
+}) => {
+  const key = `${statute?.id ?? work.id}:${search.searchQuery ?? ""}`;
+  return document === null ? (
+    <PublicStatuteViewer
+      {...search}
+      key={key}
+      statute={null}
+      versions={versions}
+      windowGap={windowGap}
+      work={work}
+    />
+  ) : (
+    <PublicStatuteRoutePage
+      {...search}
+      document={document}
+      key={key}
+      versions={versions}
+      windowGap={windowGap}
+      work={work}
+    />
+  );
+};
+
 /**
  * A statute at its canonical address: the version in force on the day the
  * search asks about, today when it asks about none.
  */
 export function PublicStatutePage() {
-  const { statute, versions, windowGap, work } =
-    statuteRouteApi.useLoaderData();
+  const data = statuteRouteApi.useLoaderData();
   const asOf = statuteRouteApi.useSearch({ select: (search) => search.asOf });
   const searchQuery = statuteRouteApi.useSearch({
     select: (search) => search.q,
@@ -481,24 +625,19 @@ export function PublicStatutePage() {
   const show = statuteRouteApi.useSearch({ select: (search) => search.show });
 
   return (
-    <PublicStatuteViewer
-      comparison={{ compare, provision, show }}
+    <PublicStatuteRouteView
       asOf={asOf}
-      key={`${statute?.id ?? work.id}:${searchQuery ?? ""}`}
-      searchQuery={searchQuery}
+      comparison={{ compare, provision, show }}
+      data={data}
       requestedJump={requestedJump}
-      statute={statute}
-      versions={versions}
-      windowGap={windowGap}
-      work={work}
+      searchQuery={searchQuery}
     />
   );
 }
 
 /** One consolidation, addressed by the day its validity window opened. */
 export function PublicStatuteVersionPage() {
-  const { statute, versions, windowGap, work } =
-    statuteVersionRouteApi.useLoaderData();
+  const data = statuteVersionRouteApi.useLoaderData();
   const searchQuery = statuteVersionRouteApi.useSearch({
     select: (search) => search.q,
   });
@@ -516,16 +655,12 @@ export function PublicStatuteVersionPage() {
   });
 
   return (
-    <PublicStatuteViewer
-      comparison={{ compare, provision, show }}
+    <PublicStatuteRouteView
       asOf={undefined}
-      key={`${statute?.id ?? work.id}:${searchQuery ?? ""}`}
-      searchQuery={searchQuery}
+      comparison={{ compare, provision, show }}
+      data={data}
       requestedJump={requestedJump}
-      statute={statute}
-      versions={versions}
-      windowGap={windowGap}
-      work={work}
+      searchQuery={searchQuery}
     />
   );
 }
@@ -628,6 +763,8 @@ function useStatuteNavigation({
 
 type StatuteRouteLandingOptions = {
   blocks: readonly Block[];
+  /** Whether `blocks` is the whole act rather than its head. */
+  complete: boolean;
   /** The statute's country, whose publisher's grammar its anchors are in. */
   country: string;
   exactJumpId: string | null;
@@ -636,48 +773,51 @@ type StatuteRouteLandingOptions = {
   routeHash: string;
 };
 
+/**
+ * Land where the URL names, once: when the reader mounts with the text it
+ * names, or when the rest of a long act arrives with it. After that the
+ * reader's position is the reader's own.
+ */
 function useStatuteRouteLanding({
   blocks,
+  complete,
   country,
   exactJumpId,
   readerRef,
   requestedJump,
   routeHash,
 }: StatuteRouteLandingOptions) {
-  // A jump named in the URL is honoured once, when the reader mounts with
-  // the text already loaded; after that the field is the reader's own.
-  useMountEffect(() => {
+  const landedRef = useRef(false);
+  const firstRunRef = useRef(true);
+  const land = useLatestCallback(() => {
+    const browserLands = firstRunRef.current;
+    firstRunRef.current = false;
     const container = readerRef.current;
-
-    if (
-      requestedJump === undefined ||
-      exactJumpId === null ||
-      container === null
-    ) {
+    if (landedRef.current || container === null) {
       return;
     }
-
-    jumpToAnchor(exactJumpId, container);
+    const landing = statuteLanding({
+      blocks,
+      browserLands,
+      complete,
+      country,
+      exactJumpId,
+      requestedAnchorId: routeHash.startsWith("#")
+        ? routeHash.slice(1)
+        : routeHash,
+      requestedJump,
+    });
+    if (landing.type === "wait") {
+      return;
+    }
+    landedRef.current = true;
+    for (const anchorId of landing.jumps) {
+      jumpToAnchor(anchorId, container);
+    }
   });
-
-  // Citation extractors state the local provision id (`cl_7`), while a
-  // publisher may namespace it under a structural container
-  // (`prilohy-cl_7`). Resolve that unambiguous suffix once the AST is present.
-  useMountEffect(() => {
-    const container = readerRef.current;
-    const requestedAnchorId = routeHash.startsWith("#")
-      ? routeHash.slice(1)
-      : routeHash;
-    if (container === null || requestedAnchorId === "") {
-      return;
-    }
-    const resolved = resolveDocumentAnchor(
-      { blocks, scheme: statuteAnchorSchemeFor(country) },
-      requestedAnchorId,
-    );
-    if (resolved === null || resolved.anchorId === requestedAnchorId) {
-      return;
-    }
-    jumpToAnchor(resolved.anchorId, container);
-  });
+  // The scroll position is the external system: it is set once the text the
+  // URL names is on screen, at mount or when the rest of the act arrives.
+  useExternalSyncEffect(() => {
+    land();
+  }, [complete, land]);
 }

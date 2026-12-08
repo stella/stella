@@ -68,7 +68,7 @@ export const MINIMUM_BUDGET_SECONDS: Readonly<
   "ci-checks-rest": {
     // Its pack (480 s) and merge (600 s) tests run in one step.
     "Test CLI runtime package parity": 1200,
-    "Release CLI coupling guard": 600,
+    "Release CLI coupling guard per queue entry": 600,
     "CLI contract changeset guard": 600,
   },
 };

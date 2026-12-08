@@ -161,7 +161,7 @@ export const EditableRow = ({
       {/* Without a currency there is nothing to edit yet: the hint stands as
           plain text (a disabled Button would dim the already subtle hint). */}
       {rateNeedsCurrency ? (
-        <TruncatedText className="text-foreground-subtle text-sm">
+        <TruncatedText className="text-muted-foreground text-sm">
           {t("contacts.billing.selectCurrencyForRate")}
         </TruncatedText>
       ) : (
@@ -171,7 +171,7 @@ export const EditableRow = ({
           variant="plain"
         >
           <TruncatedText className="hover:text-foreground cursor-text text-sm whitespace-pre">
-            {displayValue || <span className="text-foreground-subtle">—</span>}
+            {displayValue || <span className="text-muted-foreground">—</span>}
           </TruncatedText>
         </Button>
       )}

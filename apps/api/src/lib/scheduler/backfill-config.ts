@@ -22,6 +22,7 @@ export const SCHEDULER_BACKFILL_IDS = {
   coverage: "caseLaw.refreshCoverage.fiveMinute",
   populationCounts: "caseLaw.foldPopulationCounts.minutely",
   sourceRedistribution: "caseLaw.mirrorSourceRedistribution.minutely",
+  citationHostReopens: "caseLaw.drainCitationHostReopens.minutely",
   calendarSeed: "caseLaw.seedCalendarCounts.minutely",
   sitemapTouches: "caseLaw.foldSitemapTouches.minutely",
   decisionIdentifiers: "caseLaw.reconcileDecisionIdentifiers.minutely",

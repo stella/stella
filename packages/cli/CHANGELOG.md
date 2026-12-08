@@ -1,10 +1,20 @@
 # @stll/cli
 
+## 8.17.0
+
+### Minor Changes
+
+- [#10362](https://github.com/stella/stella/pull/10362) [`c2746ba`](https://github.com/stella/stella/commit/c2746ba98b1fc61a153f29fa4d3600b3f05f4f4c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella seller-profile set-logo` sets an issuer profile's invoice logo (SVG, PNG or JPEG), and the `seller-profiles.logo.*` capabilities upload, store and remove it.
+
+### Patch Changes
+
+- [#10467](https://github.com/stella/stella/pull/10467) [`d3edb37`](https://github.com/stella/stella/commit/d3edb376da483541cd8d5dd06cb2cc78b9437ed7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Path parameters and numeric inputs declare the longest values the API accepts.
+
 ## 8.16.1
 
 ### Patch Changes
 
-- [#10401](https://github.com/stella/stella/pull/10401) [`a1b4a22`](https://github.com/stella/stella/commit/a1b4a22706daf693bb4269d9e8510abfb9c0263f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law search returns each result as its decision's version in the caller's reading order: `preferred_language`, then the organization's practice-jurisdiction languages, then English. The snippet stays in the language that matched.
+- [#10401](https://github.com/stella/stella/pull/10401) [`a1b4a22`](https://github.com/stella/stella/commit/a1b4a22706daf693bb4269d9e8510abfb9c0263f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law search without a `language` filter returns each result as its decision's version in the first language of the caller's reading order that the decision has: `preferred_language`, then the organization's practice-jurisdiction languages, then English, at most eight languages with English always among them. A decision in none of them, and every result with `language`, stays in the version that matched. The snippet, matching passages, headnote and keywords stay those of the version that matched.
 - Updated dependencies []:
   - @stll/agent-input@0.6.1
 

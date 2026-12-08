@@ -259,6 +259,7 @@ describe("case-law decision slug allocation", () => {
     expect(outcome).toEqual({
       status: "complete",
       inserted: false,
+      kept: "nothing",
       searchVectorFailed: false,
     });
     const rows = await db

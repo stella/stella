@@ -31,7 +31,9 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { logger } from "@/api/lib/observability/logger";
+import { isPgStatementTimeout } from "@/api/lib/pg-error";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { failureSchedule } from "@/api/lib/scheduler/parking";
 import {
   SCHEDULER_LEASE_MS,
   SCHEDULER_MAX_RUNTIME_MS,
@@ -42,6 +44,7 @@ import type {
   SchedulerJob,
   SchedulerTaskRegistry,
 } from "@/api/lib/scheduler/types";
+import { APP_COMMIT_SHA } from "@/api/lib/version";
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_LEASE_MS = SCHEDULER_LEASE_MS;
@@ -67,8 +70,14 @@ const DEFAULT_MAX_RUNTIME_MS = SCHEDULER_MAX_RUNTIME_MS;
 // database, and handed to every task through its context.
 export type { SchedulerDb };
 
+// The build this runner is: a job parked on statement timeouts stays parked
+// for it and runs again on the next release.
+const DEFAULT_RELEASE = APP_COMMIT_SHA;
+
 type RunSchedulerOnceOptions = {
   db?: SchedulerDb;
+  /** The build that parks and un-parks jobs; the running commit when omitted. */
+  release?: string;
   heartbeatIntervalMs?: number;
   runnerId?: string;
   /** Runs of jobs this sweep already ran; see `DEFAULT_RERUN_LIMIT`. */
@@ -125,6 +134,7 @@ export const runSchedulerOnce = async ({
   maxSweepDurationMs = DEFAULT_SWEEP_DURATION_MS,
   now,
   registry,
+  release = DEFAULT_RELEASE,
   rerunLimit = DEFAULT_RERUN_LIMIT,
   runnerId = defaultRunnerId(),
   signal,
@@ -183,6 +193,7 @@ export const runSchedulerOnce = async ({
       ...(eligibilityNow && { now: eligibilityNow }),
       excludeJobIds: reruns < rerunLimit ? [] : [...ranThisSweep],
       registry,
+      release,
       runnerId,
     });
     if (!job) {
@@ -204,6 +215,7 @@ export const runSchedulerOnce = async ({
       maxRuntimeMs,
       ...(eligibilityNow && { now: eligibilityNow }),
       registry,
+      release,
       runnerId,
       signal,
     });
@@ -325,6 +337,7 @@ type AcquireNextDueJobOptions = {
   runnerId: string;
   leaseMs: number;
   registry: SchedulerTaskRegistry;
+  release?: string;
   now?: () => number;
 };
 
@@ -334,6 +347,7 @@ export const acquireNextDueJob = async ({
   now,
   leaseMs,
   registry,
+  release = DEFAULT_RELEASE,
   runnerId,
 }: AcquireNextDueJobOptions): Promise<SchedulerJob | null> => {
   if (!Number.isInteger(leaseMs) || leaseMs < MIN_LEASE_MS) {
@@ -356,7 +370,7 @@ export const acquireNextDueJob = async ({
       .from(schedulerJobs)
       .where(
         and(
-          dueJobPredicate(runnableTasks, eligibilityTime),
+          dueJobPredicate(runnableTasks, eligibilityTime, release),
           excludeJobIds.length > 0
             ? notInArray(schedulerJobs.id, [...excludeJobIds])
             : undefined,
@@ -374,6 +388,13 @@ export const acquireNextDueJob = async ({
       .update(schedulerJobs)
       .set({
         pausedUntil: null,
+        // A parked job claimed here is claimed by another release: it starts
+        // over, and parks again only after as many timeouts in a row.
+        ...(candidate.parkedReason !== null && {
+          parkedReason: null,
+          parkedRelease: null,
+          consecutiveStatementTimeouts: 0,
+        }),
         lockedAt: sql`now()`,
         lockedBy: leaseToken,
         lockedUntil: leaseExpiry(leaseMs),
@@ -381,11 +402,20 @@ export const acquireNextDueJob = async ({
       .where(
         and(
           eq(schedulerJobs.id, candidate.id),
-          dueJobPredicate(runnableTasks, eligibilityTime),
+          dueJobPredicate(runnableTasks, eligibilityTime, release),
         ),
       )
       .returning();
 
+    if (job && candidate.parkedReason !== null) {
+      logger.warn("scheduler.job_unparked", {
+        "scheduler.job_id": job.id,
+        "scheduler.task": job.task,
+        "scheduler.parked_reason": candidate.parkedReason,
+        "scheduler.parked_release": candidate.parkedRelease,
+        "scheduler.release": release,
+      });
+    }
     return job ?? panic("Locked scheduler job disappeared before lease update");
   });
 };
@@ -399,10 +429,20 @@ export const acquireNextDueJob = async ({
 //
 // Lease times are read and written on the database clock, so replicas whose
 // clocks disagree still agree on when a lease expires.
-const dueJobPredicate = (runnableTasks: string[], eligibilityTime: SQL) =>
+//
+// A job parked on this release is not due; another release may run it again.
+const dueJobPredicate = (
+  runnableTasks: string[],
+  eligibilityTime: SQL,
+  release: string,
+) =>
   and(
     inArray(schedulerJobs.task, runnableTasks),
     eq(schedulerJobs.enabled, true),
+    or(
+      isNull(schedulerJobs.parkedReason),
+      sql`${schedulerJobs.parkedRelease} IS DISTINCT FROM ${release}`,
+    ),
     lte(schedulerJobs.nextRunAt, sql`${eligibilityTime}::timestamptz`),
     or(
       isNull(schedulerJobs.pausedUntil),
@@ -589,6 +629,7 @@ type RunJobOptions = {
   maxRuntimeMs: number;
   runnerId: string;
   registry: SchedulerTaskRegistry;
+  release?: string;
   signal: AbortSignal | undefined;
   now?: () => number;
 };
@@ -603,6 +644,7 @@ export const runJob = async ({
   maxRuntimeMs,
   now,
   registry,
+  release = DEFAULT_RELEASE,
   runnerId,
   signal,
 }: RunJobOptions): Promise<RunJobStatus> =>
@@ -796,6 +838,7 @@ export const runJob = async ({
         maxRuntimeMs,
         raceError,
         raceRejected,
+        release,
         runId,
         runnerId,
         startedAt,
@@ -815,6 +858,7 @@ type ResolveRunOutcomeOptions = {
   maxRuntimeMs: number;
   raceError: unknown;
   raceRejected: boolean;
+  release: string;
   runId: SafeId<"schedulerJobRun">;
   runnerId: string;
   startedAt: Date;
@@ -844,6 +888,7 @@ const resolveRunOutcome = async ({
   maxRuntimeMs,
   raceError,
   raceRejected,
+  release,
   runId,
   runnerId,
   startedAt,
@@ -870,6 +915,7 @@ const resolveRunOutcome = async ({
       error: timeoutError,
       job,
       leaseToken,
+      release,
       runId,
       startedAt,
     });
@@ -935,6 +981,7 @@ const resolveRunOutcome = async ({
     error: raceError,
     job,
     leaseToken,
+    release,
     runId,
     startedAt,
   });
@@ -1012,7 +1059,8 @@ const completeRun = async ({
   leaseToken,
   runId,
   runValues,
-}: CompleteRunOptions): Promise<void> => {
+}: CompleteRunOptions): Promise<boolean> =>
+  // Whether the job row took the values: false once the run or lease moved on.
   await db.transaction(async (tx) => {
     const [updatedRun] = await tx
       .update(schedulerJobRuns)
@@ -1026,10 +1074,10 @@ const completeRun = async ({
       .returning({ id: schedulerJobRuns.id });
 
     if (!updatedRun) {
-      return;
+      return false;
     }
 
-    await tx
+    const [updatedJob] = await tx
       .update(schedulerJobs)
       .set(jobValues)
       .where(
@@ -1037,9 +1085,10 @@ const completeRun = async ({
           eq(schedulerJobs.id, jobId),
           eq(schedulerJobs.lockedBy, leaseToken),
         ),
-      );
+      )
+      .returning({ id: schedulerJobs.id });
+    return updatedJob !== undefined;
   });
-};
 
 export const finishRunSuccess = async ({
   db,
@@ -1058,6 +1107,7 @@ export const finishRunSuccess = async ({
       lastError: null,
       lastRunAt: startedAt,
       lastSuccessAt: finishedAt,
+      consecutiveStatementTimeouts: 0,
       lockedAt: null,
       lockedBy: null,
       lockedUntil: null,
@@ -1114,6 +1164,8 @@ export const finishRunSkipped = async ({
 
 type FinishRunFailureOptions = FinishRunOptions & {
   error: unknown;
+  /** The build that would park the job; the running commit when omitted. */
+  release?: string;
 };
 
 export const finishRunFailure = async ({
@@ -1121,13 +1173,21 @@ export const finishRunFailure = async ({
   error,
   job,
   leaseToken,
+  release = DEFAULT_RELEASE,
   runId,
   startedAt,
 }: FinishRunFailureOptions): Promise<void> => {
   const finishedAt = new Date();
   const sanitizedError = errorTag(error);
+  // Anywhere in the error's causes, so a backfill failure caused by one counts.
+  const schedule = failureSchedule({
+    statementTimeout: isPgStatementTimeout(error),
+    job,
+    finishedAt,
+    release,
+  });
 
-  await completeRun({
+  const recorded = await completeRun({
     db,
     jobId: job.id,
     jobValues: {
@@ -1137,7 +1197,10 @@ export const finishRunFailure = async ({
       lockedAt: null,
       lockedBy: null,
       lockedUntil: null,
-      nextRunAt: computeNextRunAt(job.schedule, finishedAt),
+      nextRunAt: schedule.nextRunAt,
+      consecutiveStatementTimeouts: schedule.consecutiveStatementTimeouts,
+      parkedReason: schedule.parkedReason,
+      parkedRelease: schedule.parkedRelease,
     },
     leaseToken,
     runId,
@@ -1148,6 +1211,26 @@ export const finishRunFailure = async ({
       status: "failed",
     },
   });
+  // Only what the job row took: a run whose lease moved on neither backed
+  // off nor parked anything.
+  if (!recorded || schedule.consecutiveStatementTimeouts === 0) {
+    return;
+  }
+  const fields = {
+    "scheduler.job_id": job.id,
+    "scheduler.task": job.task,
+    "scheduler.statement_timeouts": schedule.consecutiveStatementTimeouts,
+    "scheduler.next_run_at": schedule.nextRunAt.toISOString(),
+  };
+  if (schedule.parkedReason === null) {
+    logger.warn("scheduler.job_statement_timeout", fields);
+  } else {
+    logger.error("scheduler.job_parked", {
+      ...fields,
+      "scheduler.parked_reason": schedule.parkedReason,
+      "scheduler.release": release,
+    });
+  }
 };
 
 const durationMs = (startedAt: Date, finishedAt: Date): number =>

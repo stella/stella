@@ -150,7 +150,7 @@ export const ClipboardImagePreview = ({
       <span
         aria-label={alt}
         className={cn(
-          "text-foreground-disabled grid size-full place-items-center",
+          "text-muted-foreground grid size-full place-items-center",
           className,
         )}
         role="img"
