@@ -13,7 +13,10 @@ export const CitationClosing = ({
 }: {
   children: ReactNode;
   closing: ReactNode;
-}) =>
+  // Explicit ReactNode: returning `children` widens the inferred return to a
+  // type containing React 19's Promise<AwaitedReactNode> member, which
+  // promise-function-async would otherwise flag on this sync component.
+}): ReactNode =>
   closing === undefined || closing === null || closing === "" ? (
     children
   ) : (
