@@ -320,18 +320,46 @@ type SupplementBlock = Extract<
   { type: "text" }
 >["blocks"][number];
 
-/** The marks drawn in one block of a publisher field's text. */
+type SupplementVariant = "abstract" | "legal-sentence";
+
+/** The rows a numbered legal sentence is drawn as, or null for one text. */
+const supplementItems = (block: SupplementBlock, variant: SupplementVariant) =>
+  variant === "legal-sentence" && block.type === "paragraph"
+    ? enumeratedItems(block.text)
+    : null;
+
+/**
+ * The marks drawn in one block of a publisher field's text. A numbered legal
+ * sentence draws only its rows and keeps the separators between them unseen,
+ * so a mark starting in a separator starts where its first row draws it (the
+ * segment that owns it, its keyboard stop included), and a mark on nothing
+ * but a separator is not drawn.
+ */
 const supplementBlockAnchors = (
   annotations: readonly AnnotationAnchorSource[],
   block: SupplementBlock,
-): AnnotationTextAnchor[] =>
-  annotationTextAnchors(
+  variant: SupplementVariant,
+): AnnotationTextAnchor[] => {
+  const anchors = annotationTextAnchors(
     annotations.filter(
       (annotation) => annotation.blockAnchorId === block.anchorId,
     ),
     block.text,
     block.start,
   );
+  const items = supplementItems(block, variant);
+  if (items === null) {
+    return anchors;
+  }
+  return anchors.flatMap((anchor) => {
+    const item = items.find(({ end }) => block.start + end > anchor.start);
+    const start =
+      item === undefined
+        ? anchor.end
+        : Math.max(anchor.start, block.start + item.start);
+    return start < anchor.end ? [{ ...anchor, start }] : [];
+  });
+};
 
 /**
  * Answer placement in the top matter's publisher text, which the document's
@@ -356,12 +384,19 @@ const supplementAnswerPlacement = ({
   const drawn = new Set<string>();
   const stopsByKey = new Map<string, Set<string>>();
   // The order the sections render in.
-  for (const source of [topMatter.legalSentence, topMatter.abstract]) {
+  for (const [source, variant] of [
+    [topMatter.legalSentence, "legal-sentence"],
+    [topMatter.abstract, "abstract"],
+  ] as const) {
     if (source?.type !== "text") {
       continue;
     }
     for (const block of source.blocks) {
-      for (const anchor of supplementBlockAnchors(annotations, block)) {
+      for (const anchor of supplementBlockAnchors(
+        annotations,
+        block,
+        variant,
+      )) {
         for (const id of anchor.answerIds) {
           if (drawn.has(id)) {
             continue;
@@ -401,26 +436,28 @@ const EditorialSupplementBody = ({
   pieceId: string;
   ranges: ReaderSearchMatchRange[];
   blocks: readonly SupplementBlock[];
-  variant: "abstract" | "legal-sentence";
+  variant: SupplementVariant;
 }) => (
   <div className="space-y-3">
     {blocks.map((block) => {
       const blockAnchorId = block.anchorId;
-      const anchors = supplementBlockAnchors(annotationAnchors, block).map(
-        (anchor): TextAnchor => ({
-          ...anchor,
-          render: (children, segment) => (
-            <AnswerPlacementScope
-              value={answerPlacement.placementAt(
-                `${blockAnchorId}\u0000${anchor.key}`,
-                segment.isRangeStart,
-              )}
-            >
-              {anchor.render(children, segment)}
-            </AnswerPlacementScope>
-          ),
-        }),
-      );
+      const anchors = supplementBlockAnchors(
+        annotationAnchors,
+        block,
+        variant,
+      ).map((anchor): TextAnchor => ({
+        ...anchor,
+        render: (children, segment) => (
+          <AnswerPlacementScope
+            value={answerPlacement.placementAt(
+              `${blockAnchorId}\u0000${anchor.key}`,
+              segment.isRangeStart,
+            )}
+          >
+            {anchor.render(children, segment)}
+          </AnswerPlacementScope>
+        ),
+      }));
       const content = (
         <InlineContent
           activeMatchIndex={activeMatchIndex}
@@ -432,10 +469,7 @@ const EditorialSupplementBody = ({
         />
       );
 
-      const items =
-        variant === "legal-sentence" && block.type === "paragraph"
-          ? enumeratedItems(block.text)
-          : null;
+      const items = supplementItems(block, variant);
       if (items !== null) {
         return (
           <p

@@ -339,9 +339,105 @@ test("an answer in a plain-text abstract has one control, its words", () => {
   );
   const controls = markup.match(/<button[^>]*Open abstract answer[^>]*>/gu);
   expect(controls).toHaveLength(1);
-  // The words are the answer's one keyboard stop.
+  // The words are the answer's one keyboard stop. The abstract is folded by
+  // default, so the stop is reached once the reader opens it, as a folded
+  // head matter answer is.
   expect(controls?.[0]).toContain('aria-label="Open abstract answer"');
   expect(controls?.[0]).not.toContain('tabindex="-1"');
+});
+
+test("an answer starting in a numbered legal sentence's separator keeps one keyboard stop", () => {
+  const published =
+    "I. Nabídka služby za úplatu je obchodní praktikou.; " +
+    "II. Zpoplatnění hovoru je informací podstatnou pro spotřebitele.";
+  const separator = published.indexOf(";");
+  for (const startOffset of [separator, separator + 1]) {
+    const answer = {
+      id: "separator-answer",
+      kind: "highlight",
+      blockAnchorId: "supplement-legal-sentence:0",
+      quote: published.slice(startOffset, startOffset + 12),
+      startOffset,
+      endOffset: startOffset + 12,
+      color: "sky",
+      style: "underline",
+      activationLabel: "Open separator answer",
+    } as const;
+    const markup = renderReaderFixture(
+      <DecisionText
+        decision={{
+          ...decision,
+          textFields: {
+            ...decision.textFields,
+            legalSentence: { type: TEXT_FIELD_TYPE.PRESENT, text: published },
+          },
+        }}
+        decisionId={decision.id}
+        isHydrated
+        annotationAnchors={[answer]}
+        onAnnotationActivate={() => undefined}
+        placements={prepareDecisionTextPlacements({
+          adapters: fakeReaderAdapters,
+          blocks: ast.blocks,
+          annotationAnchors: [answer],
+          citationAnchors: [],
+          provisionAnchors: [],
+          statuteCitationAnchors: [],
+          unresolvedCitationAnchors: [],
+        })}
+      />,
+    );
+    const stops = (
+      markup.match(/<button[^>]*Open separator answer[^>]*>/gu) ?? []
+    ).filter((button) => !button.includes('tabindex="-1"'));
+    expect(stops).toHaveLength(1);
+  }
+});
+
+test("an answer only on a numbered legal sentence's separator is listed, not drawn", () => {
+  const published =
+    "I. Nabídka služby za úplatu je obchodní praktikou.; " +
+    "II. Zpoplatnění hovoru je informací podstatnou pro spotřebitele.";
+  const separator = published.indexOf(";");
+  const answer = {
+    id: "separator-only-answer",
+    kind: "highlight",
+    blockAnchorId: "supplement-legal-sentence:0",
+    quote: ";",
+    startOffset: separator,
+    endOffset: separator + 1,
+    color: "sky",
+    style: "underline",
+    activationLabel: "Open separator-only answer",
+  } as const;
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{
+        ...decision,
+        textFields: {
+          ...decision.textFields,
+          legalSentence: { type: TEXT_FIELD_TYPE.PRESENT, text: published },
+        },
+      }}
+      decisionId={decision.id}
+      isHydrated
+      annotationAnchors={[answer]}
+      onAnnotationActivate={() => undefined}
+      placements={prepareDecisionTextPlacements({
+        adapters: fakeReaderAdapters,
+        blocks: ast.blocks,
+        annotationAnchors: [answer],
+        citationAnchors: [],
+        provisionAnchors: [],
+        statuteCitationAnchors: [],
+        unresolvedCitationAnchors: [],
+      })}
+    />,
+  );
+  const controls =
+    markup.match(/<button[^>]*Open separator-only answer[^>]*>/gu) ?? [];
+  expect(controls).toHaveLength(1);
+  expect(controls[0]).not.toContain('tabindex="-1"');
 });
 
 test("a field supplement preserves saved selectors in the web anchor namespace", () => {
