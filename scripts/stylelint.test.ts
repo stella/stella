@@ -35,7 +35,7 @@ const THEME_STYLESHEETS = [
   {
     file: "apps/extension/src/entrypoints/popup/theme.gen.css",
     reason:
-      "The generated browser extension popup tokens resolve the shared semantic tokens to sRGB; the popup loads no app stylesheet.",
+      "The generated browser extension popup tokens spell out the shared semantic tokens; the popup loads no app stylesheet.",
   },
   {
     file: "apps/mobile/ui-theme.gen.css",
