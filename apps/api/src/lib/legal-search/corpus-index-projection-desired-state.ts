@@ -1051,7 +1051,7 @@ const quarantineRefusedGenerationsTx = async (
   if (seeded.some(({ subject }) => subject.family !== family)) {
     return panic(`Corpus projection quarantine left its family: ${family}`);
   }
-  return await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+  const moved = await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
     family,
     refusals: seeded.map(({ subject, refusal }) => ({
       generation: refusal.generation,
@@ -1059,6 +1059,7 @@ const quarantineRefusedGenerationsTx = async (
       invalid: refusal.invalid,
     })),
   });
+  return new Set(moved.map(({ entityId }) => entityId));
 };
 
 /**

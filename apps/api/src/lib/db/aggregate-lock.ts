@@ -5604,6 +5604,53 @@ export const lockCorpusProjectionStatesNamingStalledCopies = async (
 };
 
 /**
+ * Share-lock the copies the given states name, by id, after the caller has
+ * locked the states themselves: the projection lock order puts states before
+ * their revisions. A cleanup reissue then cannot stall a named copy while
+ * the caller decides which states to pass by
+ * (`corpusProjectionStateNamesStalledCopy`), and the guard on a stalled
+ * copy's state refuses none of the caller's writes.
+ */
+export const lockCorpusProjectionNamedCopiesForShare = async (
+  tx: Transaction,
+  {
+    family,
+    generations,
+    entityIds,
+  }: {
+    family: CorpusFamily;
+    generations: readonly string[];
+    entityIds: readonly string[];
+  },
+) => {
+  if (generations.length === 0 || entityIds.length === 0) {
+    return [];
+  }
+  return await tx
+    .select({ id: corpusIndexProjectionIntents.id })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      inArray(
+        corpusIndexProjectionIntents.id,
+        tx
+          .select({ id: corpusIndexProjectionStates.appliedRevision })
+          .from(corpusIndexProjectionStates)
+          .where(
+            and(
+              eq(corpusIndexProjectionStates.family, family),
+              inArray(corpusIndexProjectionStates.generation, [...generations]),
+              inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+            ),
+          ),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionIntents.id))
+    // At most one named copy per state.
+    .limit(generations.length * entityIds.length)
+    .for("share");
+};
+
+/**
  * Lock the quarantined states a requeue may return: blocked as
  * `canonical_invalid` under a failure message that starts with none of
  * `currentStarts` (the current derivation's records,

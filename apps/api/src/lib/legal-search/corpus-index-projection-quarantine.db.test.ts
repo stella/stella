@@ -1357,6 +1357,90 @@ describe("a quarantine moves the refused generation's state alone", () => {
     });
   });
 
+  test("settlement counts each generation's lease of one decision by its own state", async () => {
+    const second = CORPUS_INDEX_MANIFESTS.case_law_v7.generation;
+    // Within the cap while the second generation derives it.
+    await storeIdentifiers(INVALID, DECISION_IDENTIFIER_STORED_MAX_COUNT);
+    await db.insert(corpusIndexGenerations).values({
+      family: "case_law",
+      generation: second,
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS.case_law_v7,
+      ),
+      status: "building",
+    });
+    await runInTransaction(
+      async (tx) =>
+        await ensureCorpusProjectionDesiredStateTx(
+          tx,
+          { family: "case_law", entityId: INVALID },
+          second,
+        ),
+    );
+    const reserve = async (generation: string) =>
+      (
+        await runInTransaction(
+          async (tx) =>
+            await reserveCorpusProjectionIntentsTx(tx, {
+              family: "case_law",
+              generation,
+              scope: { type: "subjects", entityIds: [INVALID] },
+              limit: 8,
+              leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+            }),
+        )
+      ).at(0) ?? panic(`No lease in ${generation}`);
+    const leases = [await reserve(GENERATION), await reserve(second)];
+    const refused = {
+      code: "identifier_count_exceeded",
+      reason: OVER_CAP_QUARANTINE.detail,
+    } as const;
+    // The second generation's state is already quarantined while its lease
+    // is out: settlement holds that lease, but its state does not move.
+    await runInTransaction(
+      async (tx) =>
+        await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+          family: "case_law",
+          refusals: [
+            { generation: second, entityId: INVALID, invalid: refused },
+          ],
+        }),
+    );
+    const before = await stateIn(INVALID, second);
+
+    const settled = await settleRejectedCorpusProjectionMaterials({
+      runInTransaction,
+      rejected: leases.map((lease) => ({
+        lease,
+        status: "canonical_invalid" as const,
+        code: refused.code,
+        reason: refused.reason,
+      })),
+      policy: { retryDelayMs: 5000, payloadRetryLimit: 3 },
+      // Both generations still refuse the row.
+      rederive: async (_run, rederived) => ({
+        reconciled: 0,
+        unchanged: 0,
+        held: 0,
+        missing: 0,
+        invalid: new Map(
+          rederived.map(({ family, generation, entityId }) => [
+            `${family}:${generation}:${entityId}`,
+            refused,
+          ]),
+        ),
+      }),
+    });
+
+    expect(settled).toMatchObject({ quarantined: 1, blocked: 1, cancelled: 1 });
+    expect(await stateIn(INVALID, GENERATION)).toMatchObject({
+      workStatus: "blocked",
+      lastFailureKind: "canonical_invalid",
+    });
+    expect(await stateIn(INVALID, second)).toEqual(before);
+  });
+
   test("settlement re-derives a row the read found invalid, and does not quarantine one a writer repaired since", async () => {
     const leases = await runInTransaction(
       async (tx) =>

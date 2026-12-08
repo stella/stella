@@ -622,28 +622,32 @@ const quarantineInvalidCorpusProjectionLeases = async ({
     const held = released.flatMap(({ entry, outcome }) =>
       outcome === "held" ? [entry] : [],
     );
-    const quarantined = await mapSequentially(
-      [...Map.groupBy(held, ({ lease }) => lease.family)],
-      async ([family, leases]) => ({
-        family,
-        entityIds: await quarantineCanonicalInvalidCorpusProjectionStatesTx(
-          tx,
-          {
-            family,
-            refusals: leases.map(({ lease, invalid: refused }) => ({
-              generation: lease.generation,
-              entityId: lease.entityId,
-              invalid: refused,
-            })),
-          },
-        ),
-      }),
+    const stateKey = (family: string, generation: string, entityId: string) =>
+      JSON.stringify([family, generation, entityId]);
+    const quarantined = new Set(
+      (
+        await mapSequentially(
+          [...Map.groupBy(held, ({ lease }) => lease.family)],
+          async ([family, leases]) =>
+            (
+              await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+                family,
+                refusals: leases.map(({ lease, invalid: refused }) => ({
+                  generation: lease.generation,
+                  entityId: lease.entityId,
+                  invalid: refused,
+                })),
+                testNow,
+              })
+            ).map(({ generation, entityId }) =>
+              stateKey(family, generation, entityId),
+            ),
+        )
+      ).flat(),
     );
+    // Each lease is its own state: two generations of one entity count apart.
     const blocked = held.filter(({ lease }) =>
-      quarantined.some(
-        ({ family, entityIds }) =>
-          family === lease.family && entityIds.has(lease.entityId),
-      ),
+      quarantined.has(stateKey(lease.family, lease.generation, lease.entityId)),
     ).length;
     return {
       blocked,

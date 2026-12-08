@@ -4214,17 +4214,27 @@ export const cancelCorpusProjectionReservationsTx = async (
   return { cancelled: rows.length, leaseLost: leases.length - rows.length };
 };
 
+/**
+ * A failure kind the reservation classification records. A canonically
+ * invalid row is quarantined only through the one quarantine
+ * (`quarantineCanonicalInvalidCorpusProjectionStatesTx`), never classified.
+ */
+type CorpusProjectionReservationFailureKind = Exclude<
+  CorpusIndexProjectionFailureKind,
+  "canonical_invalid"
+>;
+
 export type CorpusProjectionReservationFailure =
   | {
       status: "retry_scheduled";
-      kind: CorpusIndexProjectionFailureKind;
+      kind: CorpusProjectionReservationFailureKind;
       retryDelayMs: number;
       maxAttempts: number;
       message: string;
     }
   | {
       status: "blocked";
-      kind: CorpusIndexProjectionFailureKind;
+      kind: CorpusProjectionReservationFailureKind;
       message: string;
     };
 

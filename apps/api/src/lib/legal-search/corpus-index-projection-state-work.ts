@@ -11,7 +11,10 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { corpusProjectionStateNamesStalledCopy } from "@/api/lib/db/aggregate-lock";
+import {
+  corpusProjectionStateNamesStalledCopy,
+  lockCorpusProjectionNamedCopiesForShare,
+} from "@/api/lib/db/aggregate-lock";
 import {
   defineScopedTransitions,
   transitionScopedBatch,
@@ -99,7 +102,8 @@ const CORPUS_PROJECTION_STATE_WORK_MOVES = defineScopedTransitions({
  * moved, in the same transaction); returns the states it moved. A state that
  * names a copy whose cleanup stalled is passed by: the database guard
  * refuses its every write (`corpusProjectionStateNamesStalledCopy`), and one
- * such state must not fail the statement that moves the others.
+ * such state must not fail the statement that moves the others. The named
+ * copies are share-locked before the read, so none stalls before the write.
  */
 export const moveCorpusProjectionStatesWorkTx = async (
   tx: Transaction,
@@ -130,6 +134,15 @@ export const moveCorpusProjectionStatesWorkTx = async (
   if (entityIds.length === 0 || generations.length === 0) {
     return [];
   }
+  const updatedAt = testNow ?? (await readPostgresClock(tx));
+  // The copies these states name, held after the states in the projection
+  // lock order: no cleanup can stall one between the read below and the
+  // transition, so a state the read passes by is the one the guard refuses.
+  await lockCorpusProjectionNamedCopiesForShare(tx, {
+    family,
+    generations,
+    entityIds,
+  });
   // The states the move takes, under the row locks the caller holds, so
   // each stays as read until the transition below writes it.
   const candidates = await tx
@@ -177,7 +190,6 @@ export const moveCorpusProjectionStatesWorkTx = async (
       indexId,
     ]),
   );
-  const updatedAt = testNow ?? (await readPostgresClock(tx));
   const identities = candidates.map(({ generation, entityId }) => ({
     family,
     generation,
@@ -273,18 +285,22 @@ const refusalKey = ({
  * the seed (`corpusProjectionQuarantineSeed`), which no derivation produces,
  * so the requeue that ends the quarantine always leaves work that derives
  * the row again; settlement leaves the leased tuple, whose message names the
- * derivation that refused it. Returns the entities it quarantined a state of.
+ * derivation that refused it. Returns each state it quarantined, by
+ * generation and entity.
  */
 export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
   tx: Transaction,
   {
     family,
     refusals,
+    testNow,
   }: {
     family: CorpusFamily;
     refusals: readonly CorpusProjectionStateRefusal[];
+    /** Deterministic database-test clock; production reads PostgreSQL. */
+    testNow?: Date | undefined;
   },
-): Promise<ReadonlySet<string>> => {
+): Promise<readonly { generation: string; entityId: string }[]> => {
   const reasons = new Map(
     refusals.map((refusal) => [refusalKey(refusal), refusal.invalid.code]),
   );
@@ -304,6 +320,7 @@ export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
         }),
       ),
     },
+    testNow,
     // Each quarantined state is logged below; the derived public corpus
     // projection holds no tenant data and the move has no actor.
     recordStateWorkAuditEvent: () => undefined,
@@ -320,5 +337,5 @@ export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
         ),
     });
   }
-  return new Set(moved.map(({ entityId }) => entityId));
+  return moved.map(({ generation, entityId }) => ({ generation, entityId }));
 };
