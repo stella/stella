@@ -1,13 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import {
   List,
-  ListEmpty,
   ListItem,
   ListItemActions,
   ListItemContent,
@@ -23,6 +21,8 @@ import {
   nativeToolDescriptionKey,
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
@@ -57,6 +57,8 @@ export const NativeToolsList = () => {
   const t = useTranslations();
   const nativeToolCopy = useNativeToolCopy();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
+  const query = toSearchQuery(search);
   const { activeOrganizationId } = useAuthenticatedUser();
   const view = queryView(useQuery(mcpConnectorsOptions(activeOrganizationId)));
   const canEdit = usePermissions({ organizationSettings: ["update"] });
@@ -64,7 +66,7 @@ export const NativeToolsList = () => {
     view.type === "items"
       ? view.items.nativeTools.filter((tool) => {
           const { description, displayName } = nativeToolCopy(tool);
-          return matchesConnectionQuery(search, [
+          return matchesConnectionQuery(query, [
             displayName,
             description,
             tool.description,
@@ -77,6 +79,7 @@ export const NativeToolsList = () => {
   return (
     <>
       <SearchField
+        ref={searchFieldRef}
         aria-label={t("common.search")}
         clearLabel={t("common.clearSearch")}
         onValueChange={setSearch}
@@ -98,19 +101,16 @@ export const NativeToolsList = () => {
             <NativeToolRow key={tool.slug} tool={tool} canEdit={canEdit} />
           ))}
           {visible.length === 0 && (
-            <ListEmpty>
-              <span>{t("common.noResults")}</span>
-              {search.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setSearch("")}
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              )}
-            </ListEmpty>
+            <CollectionEmpty
+              filters={null}
+              layout="list"
+              noRecords={t("common.noResults")}
+              search={{
+                query,
+                onClear: () => setSearch(""),
+                field: searchFieldRef,
+              }}
+            />
           )}
         </List>
       )}

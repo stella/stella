@@ -13,6 +13,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { compareByLocale } from "@stll/collation";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { IntelligenceLibraryView } from "@/features/knowledge/views/intelligence-library-view";
 import type { LibraryKindStatus } from "@/features/knowledge/views/intelligence-library-view";
@@ -153,9 +154,15 @@ export const MemberKnowledgeLanding = () => {
     rememberSections();
   }, [sectionsKey, rememberSections]);
 
-  const tab = routeApi.useSearch({
+  // A kind this member's library does not show (styles without the grant,
+  // say, from a shared link) opens on All rather than an empty tab.
+  const requestedTab = routeApi.useSearch({
     select: (search): LibraryTab => search.type ?? "all",
   });
+  const tab: LibraryTab =
+    requestedTab === "all" || kinds.includes(requestedTab)
+      ? requestedTab
+      : "all";
   // The order as this tab shows it, and the one the address keeps for every
   // tab, which a choice on this tab changes.
   const sort = routeApi.useSearch({
@@ -351,7 +358,7 @@ export const MemberKnowledgeLanding = () => {
   const view = buildLibraryView({
     compareText: compareByLocale(formattingLocale),
     kinds,
-    query,
+    query: toSearchQuery(query),
     reads: {
       skills: skills.read,
       templates: templates.read,
