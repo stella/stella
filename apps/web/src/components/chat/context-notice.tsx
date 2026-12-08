@@ -9,7 +9,9 @@ import {
 
 import type { ChatMessageMetadata } from "@/components/chat/chat-ui-tools-types";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
+import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 
 type AnswerContextNotice = NonNullable<ChatMessageMetadata["contextNotice"]>;
 
@@ -74,6 +76,9 @@ const CAPABILITY_UNAVAILABLE_KEYS = {
 /** One notice in the member's words; `null` for one with nothing to say. */
 const useNoticeText = () => {
   const t = useTranslations();
+  const format = useFormatter();
+  const day = (instant: string) =>
+    format.dateTime(new Date(instant), MEDIUM_DATE_FORMAT);
   return (notice: ChatLocalRunNotice): string | null => {
     switch (notice.kind) {
       case "retrying":
@@ -100,6 +105,11 @@ const useNoticeText = () => {
         return t("chat.localRun.notices.agentNotice");
       case "capability_unavailable":
         return t(CAPABILITY_UNAVAILABLE_KEYS[notice.capability]);
+      case "sign_in_ending":
+        return t("chat.localRun.notices.signInEnding", {
+          from: day(notice.from),
+          until: day(notice.until),
+        });
       default:
         notice satisfies never;
         return panic("Unknown local run notice");

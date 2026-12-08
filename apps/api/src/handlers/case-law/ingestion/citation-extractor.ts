@@ -56,16 +56,6 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import {
-  detectCitationCourtCountry,
-  detectCitationCourtHint,
-} from "@/api/handlers/case-law/citation-court-hint";
-import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
-import {
-  type CitationDecisionTypeHint,
-  detectCitationDecisionTypeHint,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
 import { detectCitationSheetNumber } from "@/api/handlers/case-law/citation-sheet-number";
 import { readCjeuCitationGroups } from "@/api/handlers/case-law/ingestion/cjeu-citation-groups";
 import { extractUsCitations } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
@@ -75,6 +65,16 @@ import type {
   UsCitationRejection,
   UsCitedDecision,
 } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import {
+  detectCitationCourtCountry,
+  detectCitationCourtHint,
+} from "@/api/lib/case-law/citation-court-hint";
+import { detectCitationDecisionDate } from "@/api/lib/case-law/citation-decision-date";
+import {
+  type CitationDecisionTypeHint,
+  detectCitationDecisionTypeHint,
+} from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   boundedCitationKey,
   fitsCitationStorageField,
@@ -753,20 +753,25 @@ export type CueGatedCitationPattern = {
     | null;
 };
 
-// A proceeding number may carry the decision's own reference after a hyphen
-// ("ÚOHS-S0123/2024/VZ-12345/2024/500/JNe"); it is part of the identity, and
-// any other continuation is refused rather than cut to the proceeding.
-const CZ_UOHS_PATTERN =
-  /(?<![\p{L}\d])(?<caseNumber>ÚOHS-(?:[SR]\d{1,6}\/\d{4}\/[A-Z]{2}(?:-\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?)?|\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?))(?![\p{L}\d/-])/gu;
+// An ÚOHS file number ("ÚOHS-S0123/2024/VZ", a chairman's "ÚOHS-R…") names
+// a proceeding; a reference number names one document: bare
+// ("ÚOHS-12345/2024/500/JNe") or printed after its file number
+// ("ÚOHS-S0123/2024/VZ-12345/2024/500/JNe"), where the whole is the
+// document's reference number. Neither pattern reads the other's shape, and
+// a file number followed by any other continuation is refused rather than
+// cut to the proceeding.
+const CZ_UOHS_FILE_NUMBER_PATTERN =
+  /(?<![\p{L}\d])(?<caseNumber>ÚOHS-[SR]\d{1,6}\/\d{4}\/[A-Z]{2})(?![\p{L}\d/-])/gu;
+const CZ_UOHS_REFERENCE_NUMBER_PATTERN =
+  /(?<![\p{L}\d])(?<caseNumber>ÚOHS-(?:[SR]\d{1,6}\/\d{4}\/[A-Z]{2}-)?\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?)(?![\p{L}\d/-])/gu;
 const CZ_UOOU_PATTERN =
   /(?<![\p{L}\d])(?<caseNumber>UOOU-(?:\d{1,6}\/\d{2}-\d{1,4}|\d{6,10}-\d{1,4}))(?![\p{L}\d-])/gu;
-// A file number ("ÚOHS-S0123/2024/VZ", a chairman's "ÚOHS-R…") states the
-// office, the proceeding, its year and section, so it names a proceeding
-// with no cue. A reference number ("ÚOHS-12345/2024/500", or a file number
-// carrying one) is printed on every document of a file, letters and
-// requests included, and keeps its cue. A decision's own file number in its
-// letterhead is a self-citation the pipeline drops (`isSelfCitation`).
-const CZ_UOHS_FILE_NUMBER_RE = /^ÚOHS-[SR]\d{1,6}\/\d{4}\/[A-Z]{2}$/u;
+// Letter-aware boundaries (`\b` is ASCII-only), refusing a hyphen: the
+// `ÚOHS-` prefix of a neighbouring number is not a cue. The office name
+// declines on its head noun only ("Úřad", "Úřadu", "Úřadem"); both words of
+// "rozhodnutí předsedy" vary ("rozhodnutím předsedkyně").
+const CZ_UOHS_CUE =
+  /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+hospodářské\s+soutěže|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu;
 
 /** Citation shapes that are too ambiguous without a nearby authority cue. */
 export const CUE_GATED_CITATION_PATTERNS = [
@@ -814,17 +819,29 @@ export const CUE_GATED_CITATION_PATTERNS = [
     refuses: null,
   },
   {
-    id: "cz-uohs",
-    pattern: CZ_UOHS_PATTERN,
-    // Letter-aware boundaries (`\b` is ASCII-only), refusing a hyphen: the
-    // `ÚOHS-` prefix of a neighbouring number is not a cue. The office name
-    // declines on its head noun only ("Úřad", "Úřadu", "Úřadem"); both words
-    // of "rozhodnutí předsedy" vary ("rozhodnutím předsedkyně").
-    cue: /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+hospodářské\s+soutěže|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu,
+    id: "cz-uohs-file-number",
+    pattern: CZ_UOHS_FILE_NUMBER_PATTERN,
+    cue: CZ_UOHS_CUE,
     windowBefore: 180,
     windowAfter: 80,
+    // A file number states the office, the proceeding, its year and section,
+    // so it names a proceeding with no cue. A decision's own file number in
+    // its letterhead is a self-citation the pipeline drops
+    // (`isSelfCitation`).
     identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-    standsAlone: (caseNumber) => CZ_UOHS_FILE_NUMBER_RE.test(caseNumber),
+    standsAlone: () => true,
+    refuses: null,
+  },
+  {
+    id: "cz-uohs-reference-number",
+    pattern: CZ_UOHS_REFERENCE_NUMBER_PATTERN,
+    cue: CZ_UOHS_CUE,
+    windowBefore: 180,
+    windowAfter: 80,
+    // A reference number is printed on every document the office issues,
+    // letters and requests included, so it keeps its cue.
+    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -835,7 +852,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     cue: /(?<![\p{L}\d])(?:ÚOOÚ|UOOU)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+osobních\s+údajů|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu,
     windowBefore: 180,
     windowAfter: 80,
-    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
     standsAlone: null,
     refuses: null,
   },
@@ -858,6 +875,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
 const CROSS_JURISDICTION_TYPED_PATTERNS = CUE_GATED_CITATION_PATTERNS.filter(
   ({ identifierType }) =>
     identifierType === DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER ||
+    identifierType === DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER ||
     identifierType === DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER,
 ).map(({ pattern }) => pattern);
 
@@ -1839,6 +1857,7 @@ export const normalizeDecisionIdentifier = (
 ): string => {
   switch (identifier.type) {
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
+    case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return bareCitationKey(identifier.value);
     case DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER:
@@ -1866,6 +1885,8 @@ export const normalizeDecisionIdentifierValue = (
 ): string => {
   switch (type) {
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
+      return normalizeDecisionIdentifier({ type, value });
+    case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
       return normalizeDecisionIdentifier({ type, value });
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return normalizeDecisionIdentifier({ type, value });

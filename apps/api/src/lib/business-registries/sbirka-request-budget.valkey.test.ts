@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS } from "@stll/time";
 
+import { publisherGateClient } from "@/api/lib/rate-limit/publisher-request-gate";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 import { createSbirkaRequestBudget } from "./sbirka-request-budget";
 
@@ -23,10 +24,9 @@ const withLedger = async (
     suffix: "deployment",
   });
   await client.connect();
-  const commands = {
-    send: async (command: string, args: string[]): Promise<unknown> =>
-      await client.send(command, args),
-  };
+  const commands = publisherGateClient(
+    async (command, args) => await client.send(command, args),
+  );
   const createWorker = () =>
     createSbirkaRequestBudget({
       now: () => 0,

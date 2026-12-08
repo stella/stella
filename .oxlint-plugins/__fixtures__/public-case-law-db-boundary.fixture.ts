@@ -18,9 +18,9 @@ import {
 // oxlint-disable-next-line public-case-law-db-boundary/public-case-law-db-boundary -- fixture: namespace imports make the schema boundary unresolved
 import * as caseLawSchema from "@/api/db/schema";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
-import { polarityWeightSql } from "@/api/handlers/case-law/citation-score";
+import { polarityWeightSql } from "@/api/lib/case-law/citation-score";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
-import { POLARITY } from "@/api/handlers/case-law/polarity/consts";
+import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 // expect-clean: public-case-law-db-boundary/public-case-law-db-boundary

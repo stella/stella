@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import type { ValkeySend } from "@stll/redis-config/commands";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { LinkIconTarget } from "@/api/handlers/chat/link-icons/origin";
@@ -7,13 +9,12 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 import type { CacheableLinkIconOutcome, LinkIconOutcome } from "./outcome";
 
 type RedisLike = {
   connect: () => Promise<unknown>;
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
   close: () => void;
 };
 type ConnectionAttempt = { client: RedisLike; ready: Promise<unknown> };

@@ -425,6 +425,7 @@
       "textPending": "Text rozhodnutia sa stále načítava",
       "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
       "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
+      "unnumberedParagraphReference": "Odsek bez čísla",
       "versionAtDecisionDateInferred": "Znenie k dátumu rozhodnutia (odvodené)",
       "versionBasisInferredCompact": "Dátum rozhodnutia · odvodené",
       "versionBasisInferredExplanation": "Znenie je odvodené z dátumu rozhodnutia. Rozhodnutie neuvádza, ktoré znenie sa použije."
@@ -1426,6 +1427,7 @@
     "documentLanguage": "Jazyk dokumentu ({language})",
     "expand": "Rozbaliť odpoveď",
     "explain": "Vysvetliť",
+    "explainTurn": "Vysvetli vybranú pasáž.",
     "followUp": "Položiť doplňujúcu otázku",
     "followUpRequired": "Napíšte doplňujúcu otázku, ktorú chcete odoslať.",
     "invalidCitations": "{count, plural, one {# citáciu sa nepodarilo overiť.} few {# citácie sa nepodarilo overiť.} other {# citácií sa nepodarilo overiť.} many {# citácie sa nepodarilo overiť.}}",

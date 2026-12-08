@@ -425,6 +425,7 @@
       "textPending": "Sprendimo tekstas dar gaunamas",
       "textReadFailed": "Nepavyko įkelti sprendimo teksto",
       "textUnavailable": "Šiam sprendimui teksto nėra",
+      "unnumberedParagraphReference": "Nenumeruota pastraipa",
       "versionAtDecisionDateInferred": "Sprendimo dieną galiojusi redakcija (numanoma)",
       "versionBasisInferredCompact": "Sprendimo data · numanoma",
       "versionBasisInferredExplanation": "Redakcija nustatyta pagal sprendimo datą. Sprendime nenurodyta, kuri redakcija taikoma."
@@ -1426,6 +1427,7 @@
     "documentLanguage": "Dokumento kalba ({language})",
     "expand": "Išskleisti atsakymą",
     "explain": "Paaiškinti",
+    "explainTurn": "Paaiškink pažymėtą ištrauką.",
     "followUp": "Užduoti papildomą klausimą",
     "followUpRequired": "Įrašykite papildomą klausimą, kurį norite išsiųsti.",
     "invalidCitations": "{count, plural, one {Nepavyko patikrinti # nuorodos.} few {Nepavyko patikrinti # nuorodų.} many {Nepavyko patikrinti # nuorodos.} other {Nepavyko patikrinti # nuorodų.}}",

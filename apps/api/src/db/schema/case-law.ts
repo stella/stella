@@ -57,10 +57,6 @@ import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
 } from "@/api/db/case-law-sitemap-indexes";
-import { CITATION_AUTHORITY_SWEEP_SCOPES } from "@/api/handlers/case-law/citation-authority-sweep-scope";
-import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
-import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
-import { citationIdentifierMatchKeyPendingSql } from "@/api/handlers/case-law/citation-identifier-match-key";
 import { CITATION_KINDS } from "@/api/handlers/case-law/citation-kind-values";
 import {
   CITATION_AMBIGUITY_SHAPES,
@@ -68,6 +64,17 @@ import {
   CITATION_CENSUS_RULE_BUCKETS,
   CITATION_CENSUS_RUN_STATUSES,
 } from "@/api/handlers/case-law/citation-resolution-census-consts";
+import { CITATION_SHEET_NUMBER_MAX_LENGTH } from "@/api/handlers/case-law/citation-sheet-number";
+import type { CitationKey } from "@/api/handlers/case-law/citations/decision-references";
+import type { SliceWalkReason } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
+import type { SafeId } from "@/api/lib/branded-types";
+import { caseNumberMatchKeySql } from "@/api/lib/case-law/case-number-match-key";
+import { CITATION_AUTHORITY_SWEEP_SCOPES } from "@/api/lib/case-law/citation-authority-sweep-scope";
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
+import { citationEvidenceWindowsValidSql } from "@/api/lib/case-law/citation-evidence";
+import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import { citationIdentifierMatchKeyPendingSql } from "@/api/lib/case-law/citation-identifier-match-key";
 import {
   CITATION_RESOLUTION_RULES,
   CITATION_RESOLUTION_SCOPES,
@@ -79,31 +86,7 @@ import {
   effectiveCitationIdentifierValueSql,
   settledCitationSql,
   unsettledCitationSql,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { CITATION_SHEET_NUMBER_MAX_LENGTH } from "@/api/handlers/case-law/citation-sheet-number";
-import type { CitationKey } from "@/api/handlers/case-law/citations/decision-references";
-import type { SliceWalkReason } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
-import {
-  AI_CITATION_REVIEW_ORIGINS,
-  CITATION_REVIEW_ORIGIN,
-  CITATION_REVIEW_ORIGINS,
-  POLARITIES,
-  POLARITY,
-  POLARITY_RULE_KIND,
-  POLARITY_RULE_KINDS,
-  REVIEWABLE_POLARITIES,
-  RULE_SOURCE,
-  RULE_SOURCES,
-} from "@/api/handlers/case-law/polarity/consts";
-import type {
-  Polarity,
-  ReviewablePolarity,
-  RuleSource,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { SafeId } from "@/api/lib/branded-types";
-import { caseNumberMatchKeySql } from "@/api/lib/case-law/case-number-match-key";
-import { citationEvidenceWindowsValidSql } from "@/api/lib/case-law/citation-evidence";
-import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+} from "@/api/lib/case-law/citation-resolution-status";
 import {
   CITATION_DIRECTIONS,
   CITATION_POLARITY_SOURCES,
@@ -136,6 +119,23 @@ import {
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { fallbackDecisionIdentityIndexes } from "@/api/lib/case-law/fallback-decision-identity-index";
 import { INGESTION_FAILURE_IDENTITY_KINDS } from "@/api/lib/case-law/ingestion-failure-identity";
+import {
+  AI_CITATION_REVIEW_ORIGINS,
+  CITATION_REVIEW_ORIGIN,
+  CITATION_REVIEW_ORIGINS,
+  POLARITIES,
+  POLARITY,
+  POLARITY_RULE_KIND,
+  POLARITY_RULE_KINDS,
+  REVIEWABLE_POLARITIES,
+  RULE_SOURCE,
+  RULE_SOURCES,
+} from "@/api/lib/case-law/polarity/consts";
+import type {
+  Polarity,
+  ReviewablePolarity,
+  RuleSource,
+} from "@/api/lib/case-law/polarity/consts";
 import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-search-index";
 import {
   publishedCaseLawDecisionFor,
@@ -316,7 +316,10 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",
-  /** The run gave the refresh no cycle budget, so no count was tried. */
+  /**
+   * Written only by the ingestion-cycle refresh, which is gone; kept while
+   * stored rows may carry it. Nothing writes it now.
+   */
   HELD_NO_BUDGET: "held_no_budget",
   /** Claimed, but the count did not finish; the claim's backoff stands. */
   COUNT_FAILED: "count_failed",

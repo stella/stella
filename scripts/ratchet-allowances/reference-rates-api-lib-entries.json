@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 2,
+  "reason": "lib/reference-rates owns the official interest-rate series statutes refer to (publishers, parsing, storage) and lib/calculators owns the statutory calculators that read them; later calculators (court fees, attorney tariff) join lib/calculators rather than the flat bucket."
+}

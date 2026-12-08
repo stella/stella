@@ -49,11 +49,16 @@ export const PUSH_DEVICES_PER_USER_MAX = 10;
  */
 export const PUSH_DEVICE_TOKEN_PATTERN = /^(?:[0-9a-f]{2}){32,100}$/u;
 
+/** The same token as a client sends it: hex digits in either case. */
+const PUSH_DEVICE_TOKEN_WIRE_PATTERN = /^(?:[0-9A-Fa-f]{2}){32,100}$/u;
+
 export const pushDeviceTokenSchema = v.pipe(
   v.string(),
-  v.trim(),
+  v.regex(
+    PUSH_DEVICE_TOKEN_WIRE_PATTERN,
+    "Expected an APNs device token in hex.",
+  ),
   v.toLowerCase(),
-  v.regex(PUSH_DEVICE_TOKEN_PATTERN, "Expected an APNs device token in hex."),
 );
 
 const PUSH_DEVICE_LOCALE_MAX_LENGTH = 35;

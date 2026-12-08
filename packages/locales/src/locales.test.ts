@@ -111,6 +111,25 @@ describe("displayLanguageName", () => {
     expect(displayLanguageName("cs", { prefer: "english" })).toBe("Czech");
   });
 
+  test("can name a language in the interface's language, region kept", () => {
+    const inEnglish = { prefer: "localized", displayLocale: "en" } as const;
+    expect(displayLanguageName("cs", inEnglish)).toBe("Czech");
+    expect(displayLanguageName("pt-BR", inEnglish)).toBe(
+      "Brazilian Portuguese",
+    );
+  });
+
+  test("a standalone localized name starts with a capital in every locale", () => {
+    for (const displayLocale of ["cs", "sk", "pl", "fr", "es", "en"]) {
+      const name = displayLanguageName("en", {
+        prefer: "localized",
+        displayLocale,
+        standalone: true,
+      });
+      expect(name.at(0)).toBe(name.at(0)?.toLocaleUpperCase(displayLocale));
+    }
+  });
+
   test("falls back gracefully for unknown tags", () => {
     // Intl.DisplayNames echoes well-formed-but-unknown tags back; only a
     // structurally malformed tag (Intl throws) hits the upper-case fallback.

@@ -425,6 +425,7 @@
       "textPending": "Der Entscheidungstext wird noch abgerufen",
       "textReadFailed": "Der Entscheidungstext konnte nicht geladen werden",
       "textUnavailable": "Für diese Entscheidung liegt kein Text vor",
+      "unnumberedParagraphReference": "Absatz ohne Nummer",
       "versionAtDecisionDateInferred": "Fassung zum Entscheidungsdatum (abgeleitet)",
       "versionBasisInferredCompact": "Entscheidungsdatum · abgeleitet",
       "versionBasisInferredExplanation": "Die Fassung wird aus dem Entscheidungsdatum abgeleitet. Die Entscheidung gibt nicht an, welche Fassung gilt."
@@ -1426,6 +1427,7 @@
     "documentLanguage": "Dokumentsprache ({language})",
     "expand": "Antwort aufklappen",
     "explain": "Erklären",
+    "explainTurn": "Erkläre die markierte Textstelle.",
     "followUp": "Rückfrage stellen",
     "followUpRequired": "Geben Sie eine Rückfrage ein, um sie zu senden.",
     "invalidCitations": "{count, plural, one {# Fundstelle konnte nicht überprüft werden.} other {# Fundstellen konnten nicht überprüft werden.}}",

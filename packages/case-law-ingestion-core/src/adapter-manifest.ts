@@ -1,3 +1,4 @@
+// parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
 // parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -211,6 +212,29 @@ export const STATED_ECLI_IDENTITY = {
 export type StatedEcliIdentity =
   (typeof STATED_ECLI_IDENTITY)[keyof typeof STATED_ECLI_IDENTITY];
 
+/**
+ * What makes two of a source's rows language versions of one decision.
+ *
+ * `ecli-or-docket` groups by the ECLI, or else by the source's docket: the
+ * same judgment published in two languages shares both. That fails where
+ * the primary reference is not a docket, may change, or names more than one
+ * decision: a decision first listed under its docket and later under its
+ * reporter citation would move group, and decisions sharing a reference
+ * (every decision of one proceeding's file number) would merge. There the
+ * publisher's own document identity is the group (`source-document`), and
+ * the source's rows must carry one. Where the source states a work's ECLI
+ * but leaves it blank for some items, each unidentified item stays in its
+ * own group (`ecli-or-source-document`).
+ */
+export const DECISION_LANGUAGE_IDENTITY = {
+  ECLI_OR_DOCKET: "ecli-or-docket",
+  ECLI_OR_SOURCE_DOCUMENT: "ecli-or-source-document",
+  SOURCE_DOCUMENT: "source-document",
+} as const;
+
+export type DecisionLanguageIdentity =
+  (typeof DECISION_LANGUAGE_IDENTITY)[keyof typeof DECISION_LANGUAGE_IDENTITY];
+
 type AdapterManifest<TKey extends string> = {
   readonly key: TKey;
   /** Automatic runner scheduling requires explicit deployment activation. */
@@ -250,6 +274,11 @@ type AdapterManifest<TKey extends string> = {
   readonly ecliCourtCodes: Readonly<Record<string, string>>;
   /** See {@link STATED_ECLI_IDENTITY}. */
   readonly statedEcliIdentity: StatedEcliIdentity;
+  /**
+   * Required, so a new adapter states what makes two of its rows language
+   * versions of one decision. See {@link DECISION_LANGUAGE_IDENTITY}.
+   */
+  readonly languageIdentity: DecisionLanguageIdentity;
   readonly placeholderPatterns: readonly SourcePlaceholderPattern[];
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
@@ -368,6 +397,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -396,6 +426,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -415,6 +446,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: [
       { type: "exact", text: "-" },
       { type: "exact", text: "–" },
@@ -439,6 +471,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: [
       { type: "exact", text: "Abstrakt není k dispozici." },
       { type: "exact", text: "Právní věta není k dispozici." },
@@ -463,6 +496,7 @@ export const ADAPTER_MANIFESTS = {
     // The portal can reissue a decision under a new document id and
     // withdraw the old one; the ECLI it states stays with the decision.
     statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -482,6 +516,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.SVK,
     ecliCourtCodes: SK_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -501,6 +536,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     // SAOS copies the courts' thesis into its summary, markers and all.
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
@@ -522,6 +558,7 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -547,6 +584,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -569,6 +607,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -593,6 +632,7 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     // The pinned dataset revision's own date (`PL_NSA_SNAPSHOT` reads it
     // from here); no run can add a decision the revision does not hold.
@@ -615,6 +655,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -635,6 +676,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -654,6 +696,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -673,6 +716,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -692,6 +736,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -711,6 +756,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -730,6 +776,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -749,6 +796,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -768,6 +816,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -787,6 +836,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -806,6 +856,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -825,6 +876,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -844,6 +896,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.AUT,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -863,6 +916,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.GBR,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -883,6 +937,7 @@ export const ADAPTER_MANIFESTS = {
     // Hungary issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     // The collection prints no "not available" stand-in: a decision without a
     // résumé states `Rezume: null`.
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
@@ -916,6 +971,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.POL,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -938,6 +994,7 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -961,6 +1018,7 @@ export const ADAPTER_MANIFESTS = {
     // Poland issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -991,6 +1049,8 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.CZE,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A file number names every decision taken in one proceeding.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1013,6 +1073,7 @@ export const ADAPTER_MANIFESTS = {
     // entries differs from the court database's (a four-digit docket year,
     // `NSČR`), so it does not name the decision across sources.
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     // The collection is read in bounded cycles an operator starts.
@@ -1038,6 +1099,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: CZ_ECLI_COURTS,
     // The register's documents state no ECLI.
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1069,6 +1131,8 @@ export const ADAPTER_MANIFESTS = {
     // Brazil issues no ECLI, so there is no court code to resolve one against.
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A decision's reference may be corrected to its reporter citation.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1092,6 +1156,8 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.BRA,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A decision's reference may be corrected to its reporter citation.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1111,6 +1177,7 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.EU,
     ecliCourtCodes: EU_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1131,6 +1198,9 @@ export const ADAPTER_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.COE,
     ecliCourtCodes: ECHR_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // An application number names many judgments; an item without its ECLI
+    // stays its own group.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1154,6 +1224,8 @@ export const IMPORT_SOURCE_MANIFESTS = {
     ...ADAPTER_JURISDICTIONS.USA,
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    // A docket is later listed under its reporter citation.
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     // An operator loads each release.
     schedule: ADAPTER_SCHEDULE.ON_REQUEST,

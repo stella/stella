@@ -425,6 +425,7 @@
       "textPending": "The decision text is still being retrieved",
       "textReadFailed": "The decision text could not be loaded",
       "textUnavailable": "No text is available for this decision",
+      "unnumberedParagraphReference": "Paragraph without a number",
       "versionAtDecisionDateInferred": "Version at decision date (inferred)",
       "versionBasisInferredCompact": "Decision date · inferred",
       "versionBasisInferredExplanation": "The version is inferred from the decision date. The decision does not state which wording applies."
@@ -1426,6 +1427,7 @@
     "documentLanguage": "Document language ({language})",
     "expand": "Expand answer",
     "explain": "Explain",
+    "explainTurn": "Explain the selected passage.",
     "followUp": "Ask a follow-up",
     "followUpRequired": "Type a follow-up question to send it.",
     "invalidCitations": "{count, plural, one {# citation could not be verified.} other {# citations could not be verified.}}",

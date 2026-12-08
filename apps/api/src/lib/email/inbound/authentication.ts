@@ -13,6 +13,11 @@ import {
 } from "@/api/lib/email/inbound/limits";
 import { withTimeout } from "@/api/lib/with-timeout";
 
+// Each DKIM signature costs one key lookup, so the DNS query budget is the one
+// bound on how many signatures a message gets verified; mailauth's own default
+// would otherwise cap them below it.
+const DKIM_SIGNATURES_VERIFIED = INBOUND_MAIL_LIMITS.dnsQueries;
+
 export type MailEnvelope = {
   mailFrom: string;
   recipients: string[];
@@ -443,6 +448,7 @@ export const createLocalMailVerifier =
           trustReceived: false,
           disableArc: true,
           disableBimi: true,
+          maxSignatures: DKIM_SIGNATURES_VERIFIED,
           resolver,
         }),
     });
@@ -502,7 +508,10 @@ export const createOriginalSignatureVerifier =
     const verified = await runMailVerification({
       createResolver,
       verify: async (resolver) =>
-        await dkimVerify(Buffer.from(raw), { resolver }),
+        await dkimVerify(Buffer.from(raw), {
+          maxSignatures: DKIM_SIGNATURES_VERIFIED,
+          resolver,
+        }),
     });
     if (verified.isErr()) {
       // Original signatures are optional provenance, not delivery admission.

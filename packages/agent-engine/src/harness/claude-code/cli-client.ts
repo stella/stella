@@ -66,12 +66,13 @@ type StartClaudeCliOptions = {
 
 /**
  * Startup requests, which wait on the startup deadline: initialize covers
- * the CLI's first launch (an antivirus scan, a busy computer); registering
- * stella's MCP server waits on the CLI's own connect, itself up to 30
- * seconds a server.
+ * the CLI's first launch (an antivirus scan, a busy computer), and the
+ * settings check right after it the same start; registering stella's MCP
+ * server waits on the CLI's own connect, itself up to 30 seconds a server.
  */
 const STARTUP_REQUESTS: ReadonlySet<ClaudeHostControlRequest> = new Set([
   "initialize",
+  "get_settings",
   "mcp_set_servers",
 ]);
 

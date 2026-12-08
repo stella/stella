@@ -23,6 +23,7 @@ import {
 GlobalRegistrator.register();
 const { render, cleanup, fireEvent } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ReaderAnswerCard } = await import("./reader-answer-card");
 const messages = (await import("@/i18n/langs/en.json")).default;
 afterEach(cleanup);
@@ -77,34 +78,37 @@ const ReopenHarness = () => {
   );
   return (
     <IntlProvider locale="en" messages={messages}>
-      <AnswerActivationProvider
-        activate={(id) => {
-          openReaderAnswerFromMark({
-            id,
-            answers: [answer],
-            onOpen: () => setRevision((value) => value + 1),
-          });
-        }}
-      >
-        {anchors.at(0)?.render(answer.anchor.spans[0].quote, {
-          isRangeStart: true,
-        })}
-      </AnswerActivationProvider>
-      <ReaderAnswerCard
-        answer={answer}
-        generationMode="enabled"
-        active
-        openRevision={revision}
-        busy={false}
-        citationTarget={() => ({ type: "unresolved" })}
-        language="en"
-        onOpen={() => undefined}
-        onFollowUp={() => undefined}
-        onRegenerate={() => undefined}
-        onDelete={() => undefined}
-        onVisibility={() => undefined}
-        onCitation={() => undefined}
-      />
+      <FormattingProvider locale="en" timeZone="UTC">
+        <AnswerActivationProvider
+          activate={(id) => {
+            openReaderAnswerFromMark({
+              id,
+              answers: [answer],
+              onOpen: () => setRevision((value) => value + 1),
+            });
+          }}
+        >
+          {anchors.at(0)?.render(answer.anchor.spans[0].quote, {
+            isRangeStart: true,
+          })}
+        </AnswerActivationProvider>
+        <ReaderAnswerCard
+          answer={answer}
+          generationMode="enabled"
+          active
+          openRevision={revision}
+          busy={false}
+          citationTarget={() => ({ type: "unresolved" })}
+          language="en"
+          paragraphNumbers={new Map()}
+          onOpen={() => undefined}
+          onFollowUp={() => undefined}
+          onRegenerate={() => undefined}
+          onDelete={() => undefined}
+          onVisibility={() => undefined}
+          onCitation={() => undefined}
+        />
+      </FormattingProvider>
     </IntlProvider>
   );
 };

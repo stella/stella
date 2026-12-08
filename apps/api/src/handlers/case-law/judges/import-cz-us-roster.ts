@@ -14,6 +14,9 @@
  * implementations pull their connections in on first use: importing this
  * module opens nothing.
  */
+// The court-site slot below binds the gate when this module loads, so the
+// installer must load first.
+import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result, TaggedError } from "better-result";
 import { and, eq } from "drizzle-orm";
 

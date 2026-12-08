@@ -1,10 +1,6 @@
 import { expect, test } from "bun:test";
 
 import {
-  POLARITY_RULE_KIND,
-  REPORTED_PARTY_SUBMISSION_GROUP,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   compileRules,
   selectCitationPolarity,
 } from "@/api/handlers/case-law/polarity/rule-engine";
@@ -15,6 +11,10 @@ import {
   WORDS_BETWEEN,
 } from "@/api/handlers/case-law/polarity/seed-rules";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  POLARITY_RULE_KIND,
+  REPORTED_PARTY_SUBMISSION_GROUP,
+} from "@/api/lib/case-law/polarity/consts";
 
 const rulesFor = (language: string) =>
   compileRules(
