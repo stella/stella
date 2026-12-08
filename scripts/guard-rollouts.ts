@@ -27,6 +27,14 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const FIXTURE_ROOT = path.join(ROOT, ".oxlint-plugins", "__fixtures__");
 const lineCache = new Map<string, ReadonlySet<number>>();
 let mergeBase: string | undefined;
+const comparisonBaseRef = (): string => {
+  const override = process.env["RATCHET_BASE_REF"];
+  if (override !== undefined && override !== "") {
+    return override;
+  }
+  const canonical = canonicalBaseRef(ROOT);
+  return canonical.type === "ok" ? canonical.ref : panic(canonical.detail);
+};
 const changedLinesFor = (file: string): ReadonlySet<number> => {
   const cached = lineCache.get(file);
   if (cached !== undefined) {
@@ -34,11 +42,7 @@ const changedLinesFor = (file: string): ReadonlySet<number> => {
   }
   mergeBase ??= execFileSync(
     "git",
-    [
-      "merge-base",
-      process.env["RATCHET_BASE_REF"] || canonicalBaseRef(ROOT),
-      "HEAD",
-    ],
+    ["merge-base", comparisonBaseRef(), "HEAD"],
     {
       cwd: ROOT,
       encoding: "utf-8",

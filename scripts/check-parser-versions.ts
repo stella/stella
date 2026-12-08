@@ -2089,11 +2089,14 @@ export const comparisonBase = ({
       return runGit(["rev-parse", "--verify", `${head}^1^{commit}`]);
     }
   }
-  return runGit([
-    "merge-base",
-    base === "" ? canonicalBaseRef(REPOSITORY_ROOT) : base,
-    head,
-  ]);
+  if (base !== "") {
+    return runGit(["merge-base", base, head]);
+  }
+  const canonical = canonicalBaseRef(REPOSITORY_ROOT);
+  if (canonical.type === "failed") {
+    return canonical;
+  }
+  return runGit(["merge-base", canonical.ref, head]);
 };
 
 type ParserVersionComparison = {

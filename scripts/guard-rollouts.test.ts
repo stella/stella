@@ -376,15 +376,19 @@ const baseWithRemotes = (remotes: Record<string, string>) => {
 };
 
 test("the comparison base is main on the canonical remote, whatever its name", () => {
-  expect(baseWithRemotes({ origin: CANONICAL_REMOTE })).toBe("origin/main");
+  expect(baseWithRemotes({ origin: CANONICAL_REMOTE })).toEqual({
+    type: "ok",
+    ref: "origin/main",
+  });
   expect(
     baseWithRemotes({ origin: FORK_REMOTE, upstream: CANONICAL_REMOTE }),
-  ).toBe("upstream/main");
+  ).toEqual({ type: "ok", ref: "upstream/main" });
   // A fork's main is never a silent stand-in: the helper says how to add
   // the remote instead.
-  expect(() => baseWithRemotes({ origin: FORK_REMOTE })).toThrow(
-    /git remote add upstream/u,
-  );
+  expect(baseWithRemotes({ origin: FORK_REMOTE })).toEqual({
+    type: "failed",
+    detail: expect.stringMatching(/git remote add upstream/u),
+  });
 });
 
 test.each([
