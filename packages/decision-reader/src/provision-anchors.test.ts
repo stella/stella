@@ -963,7 +963,7 @@ describe("every stored provision is accounted for exactly once", () => {
     ]);
   });
 
-  test("rows stored at one printed list share its anchor", () => {
+  test("a printed range anchors its ends and merges what lies inside", () => {
     const sentence =
       "Úřad ověřil, že žádná z výjimek dle § 219 odst. 1 písm. a) až e) zákona není naplněna.";
     const letters = ["a", "b", "c", "d", "e"];
@@ -974,10 +974,83 @@ describe("every stored provision is accounted for exactly once", () => {
       ),
     );
     expect(failures).toEqual([]);
-    expect(rendered).toEqual({ a: "text:§ 219 odst. 1 písm. a)" });
-    expect(merged).toEqual(
-      ["b", "c", "d", "e"].map((id) => ({ id, into: "a" })),
+    expect(rendered).toEqual({
+      a: "text:§ 219 odst. 1 písm. a)",
+      e: "text:e)",
+    });
+    expect(merged).toEqual(["b", "c", "d"].map((id) => ({ id, into: "a" })));
+    // Sections and subsections range the same way.
+    const sections =
+      "Výkon prechádza vo veciach podľa § 23 a § 26 až 29 Civilného sporového poriadku.";
+    const sectionRange = placeAll(
+      [paragraph("text", sections)],
+      [23, 26, 27, 28, 29].map((section) =>
+        row(String(section), sections, "§ 23", reference(section)),
+      ),
     );
+    expect(sectionRange.failures).toEqual([]);
+    expect(sectionRange.rendered).toEqual({
+      "23": "text:§ 23",
+      "26": "text:§ 26",
+      "29": "text:29",
+    });
+    expect(sectionRange.merged).toEqual([
+      { id: "27", into: "26" },
+      { id: "28", into: "26" },
+    ]);
+    const subsections =
+      "Postupoval podľa § 29 ods. 1, 2, 4 až 6 zákona o konkurze.";
+    const subsectionRange = placeAll(
+      [paragraph("text", subsections)],
+      ["1", "2", "4", "5", "6"].map((subsection) =>
+        row(subsection, subsections, "§ 29", reference(29, subsection)),
+      ),
+    );
+    expect(subsectionRange.failures).toEqual([]);
+    expect(subsectionRange.rendered).toEqual({
+      "1": "text:§ 29 ods. 1",
+      "2": "text:2",
+      "4": "text:4",
+      "6": "text:6",
+    });
+    expect(subsectionRange.merged).toEqual([{ id: "5", into: "4" }]);
+  });
+
+  test("a list item printed without its sign anchors on its own words", () => {
+    for (const [sentence, head, item, ref] of [
+      ["Podle § 45 a 46 zákona.", reference(45), "46", reference(46)],
+      [
+        "Porušil § 49 odst. 4 a 5 zákona.",
+        reference(49, "4"),
+        "5",
+        reference(49, "5"),
+      ],
+      [
+        "Odměna podle § 11 odst. 1 písm. g) a k) a. t.",
+        lettered(11, "1", "g"),
+        "k)",
+        lettered(11, "1", "k"),
+      ],
+      [
+        "Porušil § 64b a 68 odst. 2 zákona.",
+        { ...reference(64), sectionSuffix: "b" },
+        "68 odst. 2",
+        reference(68, "2"),
+      ],
+      [
+        "Podle § 207 ods. 1, ods. 3 písm. b) Trestného zákona.",
+        reference(207, "1"),
+        "ods. 3 písm. b)",
+        lettered(207, "3", "b"),
+      ],
+    ] as const) {
+      const { rendered, failures } = placeAll(
+        [paragraph("text", sentence)],
+        [row("head", sentence, "§", head), row("item", sentence, "§", ref)],
+      );
+      expect(failures).toEqual([]);
+      expect(rendered["item"]).toBe(`text:${item}`);
+    }
   });
 
   test("a label closed by its period may touch what follows", () => {
@@ -1002,23 +1075,191 @@ describe("every stored provision is accounted for exactly once", () => {
     }
   });
 
-  test("an unprinted row merges only into an anchor of its section at its own span", () => {
+  test("a row the list does not print stays a failure, never merged", () => {
     const sentence =
       "Obviněný spáchal přečin podle § 207 ods. 1, ods. 3 písm. b) Trestného zákona.";
     const { rendered, merged, failures } = placeAll(
       [paragraph("text", sentence)],
       [
-        row("first", sentence, "§ 207", { ...reference(207, "1") }),
-        row("distributed", sentence, "§ 207", lettered(207, "3", "b")),
+        row("first", sentence, "§ 207", reference(207, "1")),
+        row("listed", sentence, "§ 207", lettered(207, "3", "b")),
+        // The letter of the last item read onto the first.
+        row("distributed", sentence, "§ 207", lettered(207, "1", "b")),
         row("elsewhere", sentence, "Trestného", lettered(207, "2", "c")),
         row("other-section", sentence, "§ 207", lettered(999, "4", "z")),
       ],
     );
-    expect(rendered).toEqual({ first: "text:§ 207 ods. 1" });
-    expect(merged).toEqual([{ id: "distributed", into: "first" }]);
-    expect(failures).toEqual([
+    expect(rendered).toEqual({
+      first: "text:§ 207 ods. 1",
+      listed: "text:ods. 3 písm. b)",
+    });
+    expect(merged).toEqual([]);
+    expect(
+      failures.toSorted((left, right) => left.id.localeCompare(right.id)),
+    ).toEqual([
+      { id: "distributed", reason: "reference-unlocatable" },
       { id: "elsewhere", reason: "reference-unlocatable" },
       { id: "other-section", reason: "reference-unlocatable" },
     ]);
+    // "§ 142 odst. 1 a 145 o. s. ř." names § 145; a row reading it as
+    // subsection 145 of § 142 neither links nor merges.
+    const costs = "O nákladech rozhodl soud podle § 142 odst. 1 a 145 o. s. ř.";
+    const misread = placeAll(
+      [paragraph("text", costs)],
+      [
+        row("head", costs, "§ 142", reference(142, "1")),
+        row("misread", costs, "§ 142", reference(142, "145")),
+      ],
+    );
+    expect(misread.rendered).toEqual({ head: "text:§ 142 odst. 1" });
+    expect(misread.merged).toEqual([]);
+    expect(misread.failures).toEqual([
+      { id: "misread", reason: "reference-unlocatable" },
+    ]);
+  });
+
+  test("a reference printed more often than stored takes the printing its offset names", () => {
+    // Rows before and after place first; the stored offset of the middle
+    // row then names one of its two printings.
+    const before = "Podle § 1 zákona.";
+    const sentence =
+      "Úkon dle § 11 odst. 1 písm. a) a. t., žaloba dle § 11 odst. 1 písm. d) a. t. a dále vyjádření k námitkám žalovaných k věci samé i k nákladům podle § 11 odst. 1 písm. d) a. t.";
+    const after = "Dále § 2 zákona.";
+    const document = [
+      paragraph("before", before),
+      paragraph("text", sentence),
+      paragraph("after", after),
+    ];
+    const at = (text: string) => before.length + 1 + sentence.indexOf(text);
+    const second = sentence.lastIndexOf("§ 11 odst. 1 písm. d)");
+    const rows = (spanStart: number) => [
+      row("one", before, "§ 1", reference(1)),
+      {
+        ...row("d", sentence, "§ 11", lettered(11, "1", "d")),
+        spanStart,
+      },
+      {
+        ...row("a", sentence, "§ 11", lettered(11, "1", "a")),
+        spanStart: at("§ 11 odst. 1 písm. a)"),
+      },
+      {
+        ...row("two", after, "§ 2", reference(2)),
+        spanStart: before.length + sentence.length + 2 + after.indexOf("§ 2"),
+      },
+    ];
+    const first = placeAll(document, rows(at("§ 11 odst. 1 písm. d)")));
+    expect(first.failures).toEqual([]);
+    expect(
+      first.anchorsByPieceId["text"]?.find(({ source }) => source.id === "d")
+        ?.start,
+    ).toBe(sentence.indexOf("§ 11 odst. 1 písm. d)"));
+    const last = placeAll(document, rows(before.length + 1 + second));
+    expect(
+      last.anchorsByPieceId["text"]?.find(({ source }) => source.id === "d")
+        ?.start,
+    ).toBe(second);
+    // An offset between the printings names neither.
+    const between = placeAll(
+      document,
+      rows(
+        before.length +
+          1 +
+          Math.round((sentence.indexOf("§ 11 odst. 1 písm. d)") + second) / 2),
+      ),
+    );
+    expect(between.failures).toEqual([
+      { id: "d", reason: "ambiguous-placement" },
+    ]);
+  });
+
+  test("a word that starts like a label is not a deeper subdivision", () => {
+    for (const word of [
+      "Podle § 56 odstoupil žalobce od smlouvy, jak uvádí § 56 jiného zákona.",
+      "Podle § 56 odstavil 2 vozidla, jak uvádí § 56 jiného zákona.",
+      "Viz § 56 písma), dále § 56 jiného zákona.",
+    ]) {
+      const wordRun = placeAll(
+        [paragraph("text", word)],
+        [row("one", word, "§ 56", reference(56))],
+      );
+      expect(
+        wordRun.anchorsByPieceId["text"]?.map(({ start }) => start) ?? [],
+      ).not.toContain(word.lastIndexOf("§ 56"));
+    }
+  });
+
+  test("a range that opens at a letter and closes at a subsection merges nothing", () => {
+    const mixed = "Podle § 1 odst. 1 písm. a) – odst. 4 zákona.";
+    const mixedRun = placeAll(
+      [paragraph("text", mixed)],
+      [
+        row("letter", mixed, "§ 1", lettered(1, "1", "a")),
+        row("two", mixed, "§ 1", reference(1, "2")),
+      ],
+    );
+    expect(mixedRun.merged).toEqual([]);
+    expect(mixedRun.rendered["two"]).toBeUndefined();
+  });
+
+  test("a section sign in a list of articles names another unit", () => {
+    const articles = "Podle čl. 6 a § 7 zákona.";
+    const article = (section: number): Source["reference"] => ({
+      ...reference(section),
+      unit: "article",
+    });
+    const articleRun = placeAll(
+      [paragraph("text", articles)],
+      [
+        row("six", articles, "čl. 6", article(6)),
+        row("seven", articles, "čl. 6", article(7)),
+      ],
+    );
+    expect(articleRun.rendered["seven"]).toBeUndefined();
+  });
+
+  test("with fewer printings than rows, offset takes none for another act's row", () => {
+    const acts = "Podle § 1 zákona, § 45 zákona A a 45 zákona B, a § 2 zákona.";
+    const stored = [
+      row("one", acts, "§ 1", reference(1)),
+      row("act-a", acts, "§ 45", reference(45)),
+      row("act-b", acts, "45 zákona B", reference(45)),
+      row("two", acts, "§ 2", reference(2)),
+    ];
+    // Act A's target is unavailable: it counts, but is not rendered.
+    const contexts = provisionOccurrenceContexts(stored);
+    const actsRun = placeAll(
+      [paragraph("text", acts)],
+      stored
+        .filter(({ id }) => id !== "act-a")
+        .map((source) => ({ ...source, occurrence: contexts.get(source.id) })),
+    );
+    expect(actsRun.rendered["act-b"]).toBeUndefined();
+    expect(actsRun.failures).toEqual([
+      { id: "act-b", reason: "ambiguous-placement" },
+    ]);
+  });
+
+  test("a printing that goes on to a deeper subdivision is another provision", () => {
+    const sentence =
+      "Kvalifikace podle § 56 odst. 1 a 2 zákona splňuje dodavatel, který předložil dle § 56 odst. 1 písm. e) zákona vzorek.";
+    const { rendered, failures } = placeAll(
+      [paragraph("text", sentence)],
+      [
+        row("one", sentence, "§ 56", reference(56, "1")),
+        row("two", sentence, "§ 56", reference(56, "2")),
+      ],
+    );
+    expect(failures).toEqual([]);
+    expect(rendered).toEqual({ one: "text:§ 56 odst. 1", two: "text:2" });
+    expect(
+      Object.values(
+        placeAll(
+          [paragraph("text", sentence)],
+          [row("one", sentence, "§ 56", reference(56, "1"))],
+        ).anchorsByPieceId,
+      )
+        .flat()
+        .map(({ start }) => start),
+    ).toEqual([sentence.indexOf("§ 56")]);
   });
 });
