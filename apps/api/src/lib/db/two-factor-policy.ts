@@ -125,9 +125,15 @@ const readRequirement = async (
       .limit(1)
   ).at(0)?.requirement;
 
-/** The policy and how the members stand against it. */
-export const readOrganizationTwoFactorSettings = async (
-  db: TwoFactorPolicyDb,
+/**
+ * The settings read the policy, the counts and the list in one snapshot, so
+ * a member who sets up between them is never counted one way and listed the
+ * other. Read only, so it holds no lock.
+ */
+const SETTINGS_SNAPSHOT = sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+
+const readSettingsSnapshot = async (
+  db: Pick<TwoFactorPolicyDb, "select">,
   organizationId: SafeId<"organization">,
 ): Promise<OrganizationTwoFactorSettings> => {
   const requirement =
@@ -173,6 +179,16 @@ export const readOrganizationTwoFactorSettings = async (
       membersNotSetUp.type === "complete" ? membersNotSetUp.rows : null,
   };
 };
+
+/** The policy and how the members stand against it. */
+export const readOrganizationTwoFactorSettings = async (
+  db: TwoFactorPolicyDb,
+  organizationId: SafeId<"organization">,
+): Promise<OrganizationTwoFactorSettings> =>
+  await withAggregateTransaction(db, async (tx) => {
+    await tx.execute(SETTINGS_SNAPSHOT);
+    return await readSettingsSnapshot(tx, organizationId);
+  });
 
 type UpdateRequirementParams = {
   organizationId: SafeId<"organization">;
