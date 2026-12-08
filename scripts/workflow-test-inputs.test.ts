@@ -365,6 +365,17 @@ describe("checks require the artifacts they read", () => {
         ]),
       ),
     ).toEqual([]);
+    expect(
+      violations(
+        job([
+          {
+            name: "Download unnamed",
+            run: 'bash scripts/download-run-artifact.sh --path "$RUNNER_TEMP"',
+          },
+          { name: "Tests", if: "!cancelled()", run: "bun test" },
+        ]),
+      ),
+    ).toEqual(["Tests <- Download unnamed"]);
   });
 
   test("every plan artifact is one a workflow downloads", () => {

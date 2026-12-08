@@ -138,9 +138,14 @@ const downloadedArtifacts = (command: string): string[] =>
     );
   });
 
-const downloadsInput = (command: string): boolean =>
-  ARTIFACT_DOWNLOAD_SCRIPT.test(command) &&
-  !downloadedArtifacts(command).every((name) => PLAN_ARTIFACTS.has(name));
+/** A download is an input unless every artifact it names is a plan. */
+const downloadsInput = (command: string): boolean => {
+  if (!ARTIFACT_DOWNLOAD_SCRIPT.test(command)) {
+    return false;
+  }
+  const names = downloadedArtifacts(command);
+  return names.length === 0 || !names.every((name) => PLAN_ARTIFACTS.has(name));
+};
 
 const stepLabel = (step: Step, index: number): string => {
   const name = step["name"];
