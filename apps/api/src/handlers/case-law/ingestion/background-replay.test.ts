@@ -62,6 +62,7 @@ const fixture = (
       "would-apply": 0,
       rederived: 0,
       "would-rederive": 0,
+      "not-written": 0,
       rejected: 0,
       "missing-payload": 0,
       retryable: 0,

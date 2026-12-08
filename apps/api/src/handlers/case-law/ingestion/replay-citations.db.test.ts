@@ -280,10 +280,13 @@ const replay = async (
     adapter,
     apply,
     citationLossPolicy,
+    afterWalk,
   }: {
     adapter: SourceAdapter;
     apply: boolean;
     citationLossPolicy?: ReplayCitationLossPolicy;
+    /** Runs once the walk has read the row, before it is re-parsed. */
+    afterWalk?: () => Promise<void>;
   },
 ): Promise<ReplayRun> => {
   const rows: ReplayRowReport[] = [];
@@ -292,8 +295,10 @@ const replay = async (
     scopedDb,
     sourceId,
     scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
-    readStoredRaw: async () =>
-      await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+    readStoredRaw: async () => {
+      await afterWalk?.();
+      return new TextEncoder().encode(STORED_PAYLOAD);
+    },
     sourceLease: apply ? sourceLease : null,
     fieldPreview: !apply,
     bound: { type: "at-most", limit: 10 },
@@ -330,6 +335,7 @@ const storedDecision = async (id: SafeId<"caseLawDecision">) => {
       parserVersion: caseLawDecisions.parserVersion,
       citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
       reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+      redactedAt: caseLawDecisions.redactedAt,
       updatedAt: caseLawDecisions.updatedAt,
     })
     .from(caseLawDecisions)
@@ -741,7 +747,41 @@ test("a row whose write restates no derivation is proved without its stamp", asy
   );
 });
 
-test("a stale row taken down between the walk and its write is not reported rederived", async () => {
+/** Takes the row down through the real redaction. */
+const takeDown = async (id: SafeId<"caseLawDecision">) => {
+  const redacted = await redactCaseLawDecision({ decisionId: id, scopedDb });
+  expect(redacted.isOk()).toBe(true);
+};
+
+/**
+ * A row taken down after the walk read it completes without a write, and
+ * reads `not-written` whatever the write would have claimed: it is counted
+ * as no rewrite, applied or derived again.
+ */
+const expectNotWritten = ({ report, row }: ReplayRun) => {
+  expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.NOT_WRITTEN);
+  expect(report.outcomes[REPLAY_ROW_OUTCOME.NOT_WRITTEN]).toBe(1);
+  expect(report.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(0);
+  expect(report.outcomes[REPLAY_ROW_OUTCOME.REDERIVED]).toBe(0);
+  expect(report.writeOutcomes.rewritten).toBe(0);
+};
+
+test("a row taken down before its re-parse is compared reads not written, not applied", async () => {
+  const fixture = await storeDecision();
+  const run = await replay(fixture, {
+    adapter: parserReading(BOTH_REFERENCES, 5),
+    apply: true,
+    afterWalk: async () => {
+      await takeDown(fixture.id);
+    },
+  });
+  expectNotWritten(run);
+  const stored = await storedDecision(fixture.id);
+  expect(stored?.redactedAt).not.toBeNull();
+  expect(stored?.parserVersion).not.toBe(5);
+});
+
+test("a stale row taken down as its write starts reads not written, not rederived", async () => {
   const fixture = await storeDecision(CZECH_DECISION);
   const parser = czechAppealParser(5);
   expect(
@@ -763,11 +803,7 @@ test("a stale row taken down between the walk and its write is not reported rede
         beforeDatabaseMark: async () => {
           marks += 1;
           if (marks === 1) {
-            const redacted = await redactCaseLawDecision({
-              decisionId: fixture.id,
-              scopedDb,
-            });
-            expect(redacted.isOk()).toBe(true);
+            await takeDown(fixture.id);
           }
           await fixture.sourceLease.beforeDatabaseMark();
         },
@@ -775,9 +811,7 @@ test("a stale row taken down between the walk and its write is not reported rede
     },
     { adapter: parser, apply: true },
   );
-  expect(takenDown.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
-  expect(takenDown.report.outcomes[REPLAY_ROW_OUTCOME.REDERIVED]).toBe(0);
-  expect(takenDown.report.writeOutcomes.rewritten).toBe(0);
+  expectNotWritten(takenDown);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );

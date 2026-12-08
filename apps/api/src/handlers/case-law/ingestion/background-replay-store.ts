@@ -2367,6 +2367,37 @@ const COMPLETION_REPORT_OUTCOME = {
   ReplayRowReport["outcome"]
 >;
 
+/**
+ * Which apply outcome a batch completes on. A row its write did not write
+ * completes as the decision's own state says: blocked once taken down,
+ * retried otherwise, since its receipt reads the stored row again.
+ */
+const completesBackgroundApply = (
+  outcome: ReplayRowReport["outcome"],
+): boolean => {
+  switch (outcome) {
+    case REPLAY_ROW_OUTCOME.APPLIED:
+    case REPLAY_ROW_OUTCOME.REDERIVED:
+    case REPLAY_ROW_OUTCOME.UNCHANGED:
+    case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
+    case REPLAY_ROW_OUTCOME.REJECTED:
+    case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
+      return true;
+    case REPLAY_ROW_OUTCOME.WOULD_APPLY:
+    case REPLAY_ROW_OUTCOME.WOULD_REDERIVE:
+    case REPLAY_ROW_OUTCOME.WOULD_WITHDRAW:
+    case REPLAY_ROW_OUTCOME.RETRYABLE:
+    case REPLAY_ROW_OUTCOME.FAILED:
+    case REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS:
+    case REPLAY_ROW_OUTCOME.WITHDRAWN:
+    case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
+      return false;
+    default:
+      outcome satisfies never;
+      return panic("Unhandled background replay outcome");
+  }
+};
+
 const completeBatch = async (
   context: ReplayStoreContext,
   {
@@ -2399,13 +2430,7 @@ const completeBatch = async (
     });
     return failure;
   }
-  if (
-    report.outcome !== REPLAY_ROW_OUTCOME.APPLIED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.REDERIVED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.UNCHANGED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.REJECTED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.MISSING_PAYLOAD
-  ) {
+  if (!completesBackgroundApply(report.outcome)) {
     panic("Background replay cannot complete a non-terminal apply outcome");
   }
   await beforeComplete?.();

@@ -188,6 +188,12 @@ export const REPLAY_ROW_OUTCOME = {
    * derivation.
    */
   WOULD_REDERIVE: "would-rederive",
+  /**
+   * The write completed without writing the row: it was taken down, or
+   * another writer settled it, after the walk read it. Nothing was applied
+   * or derived again; the row keeps what that change left.
+   */
+  NOT_WRITTEN: "not-written",
   /** The adapter could not rebuild a result from this payload. */
   REJECTED: "rejected",
   /** The row names a stored payload that object storage does not hold. */

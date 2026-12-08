@@ -102,7 +102,10 @@ import {
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_STATUS,
+  type ProcessDecisionKept,
+  type ProcessResult,
   processResultForCorpusOutcome,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
@@ -1338,6 +1341,8 @@ export const replayRowResult = (
         return panic("Rejected replay row has no classified reason");
       }
       return { ...base, outcome: "rejected", reason: report.rejection };
+    // Unwritten, the row's own state is the receipt's to read again.
+    case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
     case REPLAY_ROW_OUTCOME.FAILED:
@@ -1523,6 +1528,7 @@ const writeOutcomeOf = (
     case REPLAY_ROW_OUTCOME.WOULD_WITHDRAW:
     case REPLAY_ROW_OUTCOME.REJECTED:
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
+    case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
     case REPLAY_ROW_OUTCOME.FAILED:
@@ -1550,6 +1556,7 @@ const emptyOutcomeCounts = (): Record<ReplayRowOutcome, number> => ({
   [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: 0,
   [REPLAY_ROW_OUTCOME.REJECTED]: 0,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: 0,
+  [REPLAY_ROW_OUTCOME.NOT_WRITTEN]: 0,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: 0,
   [REPLAY_ROW_OUTCOME.FAILED]: 0,
   [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: 0,
@@ -1601,6 +1608,7 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: "ok",
   [REPLAY_ROW_OUTCOME.REJECTED]: "problem",
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: "problem",
+  [REPLAY_ROW_OUTCOME.NOT_WRITTEN]: "problem",
   [REPLAY_ROW_OUTCOME.RETRYABLE]: "problem",
   [REPLAY_ROW_OUTCOME.FAILED]: "problem",
   [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: "problem",
@@ -1624,6 +1632,7 @@ const PREVIEW_ADMITS_WRITE = {
   [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: true,
   [REPLAY_ROW_OUTCOME.REJECTED]: false,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: false,
+  [REPLAY_ROW_OUTCOME.NOT_WRITTEN]: false,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: false,
   [REPLAY_ROW_OUTCOME.FAILED]: false,
   [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: false,
@@ -3001,50 +3010,113 @@ const replayRow = async ({
   if (written.isErr()) {
     return written;
   }
-  const processed = written.value;
-  if (processed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-    return Result.ok({
-      ...base,
-      outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
-      detail: processed.reason,
-    });
-  }
-  return Result.ok({
-    ...base,
-    outcome: writtenRowOutcome({
-      changed,
-      citations: citationVerdict.report.citations,
-      rederives: unchanged?.rederives === true,
-      wrote: processed.inserted,
-    }),
-    ...citationVerdict.report,
-  });
+  return Result.ok(
+    rowAfterWrite(
+      {
+        ...base,
+        outcome: claimedWriteOutcome({
+          changed,
+          citations: citationVerdict.report.citations,
+          rederives: unchanged?.rederives === true,
+        }),
+        ...citationVerdict.report,
+      },
+      written.value,
+    ),
+  );
 };
 
 /**
- * A write that changed only the row's references still changed the row; one
- * that derived its citations or reviews again, with its fields equal, is no
- * `unchanged` row either. Whether it derived them again is the write's own
- * disposition: the pipeline completes without writing a row taken down or
- * settled by another writer since the walk read it (`wrote` false).
+ * What a row's write claims, should it write the row: a write that changed
+ * only the row's references still changed the row; one that derived its
+ * citations or reviews again, with its fields equal, is no `unchanged` row
+ * either. Only {@link rowAfterWrite} reads it, against the write's own
+ * disposition.
  */
-const writtenRowOutcome = ({
+const claimedWriteOutcome = ({
   changed,
   citations,
   rederives,
-  wrote,
 }: {
   changed: boolean;
   citations: ReplayRowReport["citations"];
   rederives: boolean;
-  wrote: boolean;
-}): ReplayRowOutcome => {
+}) => {
   if (changed || citationsRewritten(citations)) {
     return REPLAY_ROW_OUTCOME.APPLIED;
   }
-  return rederives && wrote
+  return rederives
     ? REPLAY_ROW_OUTCOME.REDERIVED
     : REPLAY_ROW_OUTCOME.UNCHANGED;
+};
+
+type ClaimedWriteReport = ReplayRowReport & {
+  outcome: ReturnType<typeof claimedWriteOutcome>;
+};
+
+const claimsWrite = (report: ReplayRowReport): report is ClaimedWriteReport =>
+  report.outcome === REPLAY_ROW_OUTCOME.APPLIED ||
+  report.outcome === REPLAY_ROW_OUTCOME.REDERIVED ||
+  report.outcome === REPLAY_ROW_OUTCOME.UNCHANGED;
+
+/**
+ * What a claimed outcome reads as once the write kept no row. A write that
+ * moved only the row's observation wrote what an `applied` or `unchanged`
+ * row claims, but not the derivations a `rederived` one does; a write that
+ * kept nothing (the row taken down, or settled by another writer, since
+ * the walk read it) wrote none of them.
+ */
+const outcomeWithoutRow = (
+  claimed: ReturnType<typeof claimedWriteOutcome>,
+  kept: ProcessDecisionKept,
+): ReplayRowOutcome => {
+  switch (kept) {
+    case PROCESS_DECISION_KEPT.OBSERVATION:
+      return claimed === REPLAY_ROW_OUTCOME.REDERIVED
+        ? REPLAY_ROW_OUTCOME.NOT_WRITTEN
+        : claimed;
+    case PROCESS_DECISION_KEPT.NOTHING:
+      return REPLAY_ROW_OUTCOME.NOT_WRITTEN;
+    default:
+      kept satisfies never;
+      return panic("Unhandled kept decision write");
+  }
+};
+
+/**
+ * The one place a replay row reads as written: its claimed outcome stands
+ * only on the write's own disposition, given once the write returns and
+ * again once the page pack settled its payloads. A retryable write reads
+ * `retryable`, and its citations are counted when it is read again.
+ */
+const rowAfterWrite = (
+  claimed: ClaimedWriteReport,
+  disposition: ProcessResult,
+): ReplayRowReport => {
+  switch (disposition.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return disposition.inserted
+        ? claimed
+        : {
+            ...claimed,
+            outcome: outcomeWithoutRow(claimed.outcome, disposition.kept),
+          };
+    case PROCESS_DECISION_STATUS.RETRYABLE: {
+      const {
+        citations: _citations,
+        citationLossAccepted: _accepted,
+        ...kept
+      } = claimed;
+      return {
+        ...kept,
+        outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
+        detail: disposition.reason,
+      };
+    }
+    default:
+      disposition satisfies never;
+      return panic("Unhandled replay write disposition");
+  }
 };
 
 /**
@@ -3474,30 +3546,20 @@ const settleQueuedReplayRow = ({
   report: ReplayRowReport;
   flushed: Result<CorpusPackBatchOutcomes, unknown>;
 }): ReplayRowReport => {
-  if (report.outcome === REPLAY_ROW_OUTCOME.RETRYABLE) {
+  // A row its write already settled otherwise (retryable, or kept nothing)
+  // claims no write for the pack to confirm.
+  if (!claimsWrite(report)) {
     return report;
   }
-  const settled = processResultForCorpusOutcome(
-    Result.isError(flushed)
-      ? { type: "failed", error: flushed.error }
-      : flushed.value.get(row.id),
-    { decisionId: row.id, caseNumber: row.caseNumber, country: row.country },
+  return rowAfterWrite(
+    report,
+    processResultForCorpusOutcome(
+      Result.isError(flushed)
+        ? { type: "failed", error: flushed.error }
+        : flushed.value.get(row.id),
+      { decisionId: row.id, caseNumber: row.caseNumber, country: row.country },
+    ),
   );
-  if (settled.status !== PROCESS_DECISION_STATUS.RETRYABLE) {
-    return report;
-  }
-  // The row is read again on resume: its citations are counted then, as
-  // they are for a write that was retryable at once.
-  const {
-    citations: _citations,
-    citationLossAccepted: _accepted,
-    ...kept
-  } = report;
-  return {
-    ...kept,
-    outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
-    detail: settled.reason,
-  };
 };
 
 /**
