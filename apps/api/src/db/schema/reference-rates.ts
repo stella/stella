@@ -1,6 +1,15 @@
-import { REFERENCE_RATE_REFRESH_FAILURE_CODES } from "@/api/lib/reference-rates/series";
-
 import { globalCaseLawPolicies, p, sql, timestamptz } from "./common";
+
+/** Why the last refresh of a series stored nothing. */
+export const REFERENCE_RATE_REFRESH_FAILURE_CODES = [
+  "fetch-failed",
+  "parse-failed",
+  "history-diverged",
+  "unexpected-error",
+] as const;
+
+export type ReferenceRateRefreshFailureCode =
+  (typeof REFERENCE_RATE_REFRESH_FAILURE_CODES)[number];
 
 /**
  * One official interest-rate series a statute refers to (the ČNB two-week repo

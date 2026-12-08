@@ -4,28 +4,28 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## reference_rate_series · `referenceRateSeries` · reference-rates.ts:11 · rls
+## reference_rate_series · `referenceRateSeries` · reference-rates.ts:20 · rls
 
 One official interest-rate series a statute refers to (the ČNB two-week repo rate, the ECB main refinancing rate).
 
 ```text
-reference_rate_series.id                 text         pk,not null       reference-rates.ts:15  The series id from `REFERENCE_RATE_SERIES`, such as `cz-cnb-repo`.
-reference_rate_series.source_url         text         not null          reference-rates.ts:17  The publisher document the history is read from.
-reference_rate_series.last_checked_at    timestamptz  null              reference-rates.ts:18
-reference_rate_series.last_success_at    timestamptz  null              reference-rates.ts:20  When the publisher last returned a history this store accepted.
-reference_rate_series.last_failure_at    timestamptz  null              reference-rates.ts:21
-reference_rate_series.last_failure_code  text         null              reference-rates.ts:22
-reference_rate_series.created_at         timestamptz  default,not null  reference-rates.ts:25
-reference_rate_series.updated_at         timestamptz  default,not null  reference-rates.ts:26
+reference_rate_series.id                 text         pk,not null       reference-rates.ts:24  The series id from `REFERENCE_RATE_SERIES`, such as `cz-cnb-repo`.
+reference_rate_series.source_url         text         not null          reference-rates.ts:26  The publisher document the history is read from.
+reference_rate_series.last_checked_at    timestamptz  null              reference-rates.ts:27
+reference_rate_series.last_success_at    timestamptz  null              reference-rates.ts:29  When the publisher last returned a history this store accepted.
+reference_rate_series.last_failure_at    timestamptz  null              reference-rates.ts:30
+reference_rate_series.last_failure_code  text         null              reference-rates.ts:31
+reference_rate_series.created_at         timestamptz  default,not null  reference-rates.ts:34
+reference_rate_series.updated_at         timestamptz  default,not null  reference-rates.ts:35
 ```
 
-## reference_rate_changes · `referenceRateChanges` · reference-rates.ts:48 · rls
+## reference_rate_changes · `referenceRateChanges` · reference-rates.ts:57 · rls
 
 One change of an official rate as its publisher lists it: the rate in percent per year that applies from `effectiveFrom` until the next change.
 
 ```text
-reference_rate_changes.series_id       text         fk,not null  reference-rates.ts:51
-reference_rate_changes.effective_from  date         not null     reference-rates.ts:56  The first day the rate applies, as the publisher dates it.
-reference_rate_changes.rate_percent    numeric      not null     reference-rates.ts:58  Percent per year, exactly as published.
-reference_rate_changes.fetched_at      timestamptz  not null     reference-rates.ts:62  When this change was first read from the publisher.
+reference_rate_changes.series_id       text         fk,not null  reference-rates.ts:60
+reference_rate_changes.effective_from  date         not null     reference-rates.ts:65  The first day the rate applies, as the publisher dates it.
+reference_rate_changes.rate_percent    numeric      not null     reference-rates.ts:67  Percent per year, exactly as published.
+reference_rate_changes.fetched_at      timestamptz  not null     reference-rates.ts:71  When this change was first read from the publisher.
 ```

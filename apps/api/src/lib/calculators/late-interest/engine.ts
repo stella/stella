@@ -16,6 +16,7 @@ import type {
   ProvisionSpec,
 } from "@/api/lib/calculators/late-interest/rules";
 import { LATE_INTEREST_REGIMES } from "@/api/lib/calculators/late-interest/rules";
+import { trimTrailingZeros } from "@/api/lib/reference-rates/parse";
 import {
   REFERENCE_RATE_SERIES,
   type ReferenceRateSeriesId,
@@ -192,9 +193,9 @@ const percentScaled = (text: string): bigint => {
 const formatPercent = (scaled: bigint): string => {
   const sign = scaled < 0n ? "-" : "";
   const magnitude = scaled < 0n ? -scaled : scaled;
-  const fraction = String(magnitude % PERCENT_SCALE)
-    .padStart(4, "0")
-    .replace(/0+$/u, "");
+  const fraction = trimTrailingZeros(
+    String(magnitude % PERCENT_SCALE).padStart(4, "0"),
+  );
   const whole = String(magnitude / PERCENT_SCALE);
   return `${sign}${fraction === "" ? whole : `${whole}.${fraction}`}`;
 };

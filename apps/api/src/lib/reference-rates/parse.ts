@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 
 import { Temporal } from "@stll/time";
 
+import { REFERENCE_RATE_MAX_CHANGES } from "@/api/lib/reference-rates/series";
 import type { ReferenceRateSeriesDefinition } from "@/api/lib/reference-rates/series";
 
 /** One published rate change: the rate applies from this day until the next. */
@@ -23,20 +24,32 @@ const fail = (message: string) =>
 
 const PERCENT = /^(?<sign>-?)(?<whole>\d{1,2})(?:[.,](?<fraction>\d{1,4}))?$/u;
 
+/** Drops a decimal fraction's trailing zeros, in one pass. */
+export const trimTrailingZeros = (digits: string): string => {
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === "0") {
+    end -= 1;
+  }
+  return digits.slice(0, end);
+};
+
 /**
  * The canonical form of a published percentage: a dot, no trailing fraction
  * zeros, no negative zero. Returns null for anything that is not a plain
  * percentage below 100 with at most four decimals.
  */
 export const canonicalPercent = (text: string): string | null => {
-  const match = PERCENT.exec(text.trim());
-  if (match === null || match.groups === undefined) {
+  const groups = PERCENT.exec(text.trim())?.groups;
+  if (groups === undefined) {
     return null;
   }
-  const whole = String(Number(match.groups["whole"]));
-  const fraction = (match.groups["fraction"] ?? "").replace(/0+$/u, "");
+  const digits = groups["whole"] ?? "";
+  // At most two digits: a leading zero before another digit is dropped.
+  const whole =
+    digits.length === 2 && digits.startsWith("0") ? digits.slice(1) : digits;
+  const fraction = trimTrailingZeros(groups["fraction"] ?? "");
   const magnitude = fraction === "" ? whole : `${whole}.${fraction}`;
-  return magnitude === "0" || match.groups["sign"] === ""
+  return magnitude === "0" || groups["sign"] === ""
     ? magnitude
     : `-${magnitude}`;
 };
@@ -51,6 +64,11 @@ const checkHistory = (
   changes: readonly ParsedRateChange[],
   definition: Pick<ReferenceRateSeriesDefinition, "minimumChanges">,
 ): Result<readonly ParsedRateChange[], ReferenceRateParseError> => {
+  if (changes.length > REFERENCE_RATE_MAX_CHANGES) {
+    return fail(
+      `The history lists ${String(changes.length)} changes; at most ${String(REFERENCE_RATE_MAX_CHANGES)} are expected`,
+    );
+  }
   if (changes.length < definition.minimumChanges) {
     return fail(
       `The history lists ${String(changes.length)} changes; at least ${String(definition.minimumChanges)} are expected`,
@@ -120,7 +138,10 @@ export const parseEcbSeriesCsv = (
     .split(/\r?\n/u)
     .filter((line) => line.trim() !== "");
   const [header, ...rows] = lines;
-  const columns = header?.split(",") ?? [];
+  if (header === undefined) {
+    return fail("The ECB series is empty");
+  }
+  const columns = header.split(",");
   const dateColumn = columns.indexOf("TIME_PERIOD");
   const valueColumn = columns.indexOf("OBS_VALUE");
   if (dateColumn === -1 || valueColumn === -1) {

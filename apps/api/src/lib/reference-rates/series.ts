@@ -9,15 +9,12 @@ export const REFERENCE_RATE_SERIES_IDS = ["cz-cnb-repo", "ecb-mro"] as const;
 
 export type ReferenceRateSeriesId = (typeof REFERENCE_RATE_SERIES_IDS)[number];
 
-export const REFERENCE_RATE_REFRESH_FAILURE_CODES = [
-  "fetch-failed",
-  "parse-failed",
-  "history-diverged",
-  "unexpected-error",
-] as const;
-
-export type ReferenceRateRefreshFailureCode =
-  (typeof REFERENCE_RATE_REFRESH_FAILURE_CODES)[number];
+/**
+ * The most changes one history may list. Both histories hold under 200 since
+ * the series began and grow by a few a year; a longer answer is refused, so a
+ * stored history always reads back whole within this bound.
+ */
+export const REFERENCE_RATE_MAX_CHANGES = 2000;
 
 export type ReferenceRateSeriesDefinition = {
   /** Who sets and publishes the rate. */

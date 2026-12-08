@@ -5,7 +5,11 @@ import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
-import { referenceRateChanges, referenceRateSeries } from "@/api/db/schema";
+import {
+  referenceRateChanges,
+  type ReferenceRateRefreshFailureCode,
+  referenceRateSeries,
+} from "@/api/db/schema";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
@@ -16,8 +20,8 @@ import {
 } from "@/api/lib/reference-rates/parse";
 import type { ParsedRateChange } from "@/api/lib/reference-rates/parse";
 import {
+  REFERENCE_RATE_MAX_CHANGES,
   REFERENCE_RATE_SERIES,
-  type ReferenceRateRefreshFailureCode,
   type ReferenceRateSeriesId,
 } from "@/api/lib/reference-rates/series";
 
@@ -48,12 +52,16 @@ export const officialReferenceRateTransport =
         "user-agent": INGESTION_USER_AGENT,
       },
     });
-    return Result.isError(fetched)
-      ? Result.err(fetched.error)
-      : Result.ok({
-          status: fetched.value.status,
-          text: new TextDecoder().decode(fetched.value.body),
-        });
+    if (Result.isError(fetched)) {
+      return Result.err(fetched.error);
+    }
+    const { status, body } = fetched.value;
+    // Both publishers serve ASCII digits in UTF-8; other bytes are refused,
+    // never read as replacement characters.
+    return Result.try(() => ({
+      status,
+      text: new TextDecoder("utf-8", { fatal: true }).decode(body),
+    }));
   };
 
 const PARSERS = {
@@ -283,10 +291,9 @@ export const readReferenceRateHistory = async (
     })
     .from(referenceRateChanges)
     .where(eq(referenceRateChanges.seriesId, seriesId))
-    // SAFETY: one series' history, about 150 changes since 1995, growing by a
-    // few a year; the calculation needs every one of them.
-    // oxlint-disable-next-line require-query-limit/require-query-limit -- a calculation reads the whole history; see SAFETY above
-    .orderBy(asc(referenceRateChanges.effectiveFrom));
+    .orderBy(asc(referenceRateChanges.effectiveFrom))
+    // Every stored change came from a parsed history, which never exceeds it.
+    .limit(REFERENCE_RATE_MAX_CHANGES);
   const lastSuccessAt = series.lastSuccessAt;
   return {
     seriesId,
