@@ -1173,15 +1173,19 @@ describe("every stored provision is accounted for exactly once", () => {
   });
 
   test("a word that starts like a label is not a deeper subdivision", () => {
-    const word =
-      "Podle § 56 odstoupil žalobce od smlouvy, jak uvádí § 56 jiného zákona.";
-    const wordRun = placeAll(
-      [paragraph("text", word)],
-      [row("one", word, "§ 56", reference(56))],
-    );
-    expect(
-      wordRun.anchorsByPieceId["text"]?.map(({ start }) => start) ?? [],
-    ).not.toContain(word.lastIndexOf("§ 56"));
+    for (const word of [
+      "Podle § 56 odstoupil žalobce od smlouvy, jak uvádí § 56 jiného zákona.",
+      "Podle § 56 odstavil 2 vozidla, jak uvádí § 56 jiného zákona.",
+      "Viz § 56 písma), dále § 56 jiného zákona.",
+    ]) {
+      const wordRun = placeAll(
+        [paragraph("text", word)],
+        [row("one", word, "§ 56", reference(56))],
+      );
+      expect(
+        wordRun.anchorsByPieceId["text"]?.map(({ start }) => start) ?? [],
+      ).not.toContain(word.lastIndexOf("§ 56"));
+    }
   });
 
   test("a range that opens at a letter and closes at a subsection merges nothing", () => {

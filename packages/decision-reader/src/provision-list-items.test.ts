@@ -98,6 +98,16 @@ test("a bare number that cannot be the next subsection ends the list", () => {
 test("text that is not a list item ends the list", () => {
   expect(itemsAfter("§ 45 zákona a 46 dalších", "§ 45", ref(45))).toEqual([]);
   expect(itemsAfter("§ 45 a dále", "§ 45", ref(45))).toEqual([]);
+  // Words that start like a label are no label.
+  expect(
+    itemsAfter("§ 49 odst. 4, odstavil 5 vozů", "odst. 4", ref(49, "4")),
+  ).toEqual([]);
+  expect(
+    itemsAfter("§ 11 písm. g), písma) dále", "písm. g)", ref(11, null, "g")),
+  ).toEqual([]);
+  expect(
+    itemsAfter("§ 52 ods. 1, odseku 3 zákona", "ods. 1", ref(52, "1")),
+  ).toEqual([{ text: "odseku 3", range: false, ...ref(52, "3") }]);
   expect(itemsAfter("§ 45 a 46a zákona", "§ 45", ref(45))).toEqual([
     { text: "46a", range: false, ...ref(46, null, null, "a") },
   ]);

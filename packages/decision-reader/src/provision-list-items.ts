@@ -20,13 +20,26 @@ type ParsedItem = { reference: ListReference; end: number; signed: boolean };
 const MAX_ITEMS = 32;
 /** The largest number a bare list item may continue subsections with. */
 const MAX_BARE_SUBSECTION = 30;
+/**
+ * Subsection and letter labels, Czech and Slovak. An abbreviation is closed
+ * by its period or a space and a word form ends with the word, so
+ * "odstoupil", "odstavil" or "písma)" are no label.
+ */
+export const SUBSECTION_LABEL_SOURCE = String.raw`(?:(?:odst|ods)(?:\.|(?=\s))|(?:odstav(?:ec|ce|ci|cem|cích|ců|cům)|odsek(?:u|om|y|ov|och|mi)?)(?!\p{L}))`;
+export const LETTER_LABEL_SOURCE = String.raw`(?:(?:písm|pism)(?:\.|(?=\s))|(?:písmen|pismen)(?:o|a|e|u|em|ech|i|om|ách|ami)?(?!\p{L}))`;
+
 const SEPARATOR =
   /\s*(?<comma>[,;])?\s*(?:(?<word>a|i|nebo|či|alebo|resp\.|až)\s+|(?<dash>[–-])\s*)?/uy;
 const SECTION =
   /(?<sign>§\s*)?(?<number>\d{1,4})(?<suffix>[a-z]{1,2})?(?![\p{L}\p{N}])/uy;
-const SUBSECTION =
-  /\s*(?:odst\.?|ods\.?|odstav\p{Ll}*|odsek\p{Ll}*)\s*(?<subsection>\d{1,3}[a-z]?)(?![\p{L}\p{N}])/uy;
-const LETTER = /\s*(?:písm\.?|pism\.?|písmeno|pismeno)\s*(?<letter>[a-z])\)/uy;
+const SUBSECTION = new RegExp(
+  String.raw`\s*${SUBSECTION_LABEL_SOURCE}\s*(?<subsection>\d{1,3}[a-z]?)(?![\p{L}\p{N}])`,
+  "uy",
+);
+const LETTER = new RegExp(
+  String.raw`\s*${LETTER_LABEL_SOURCE}\s*(?<letter>[a-z])\)`,
+  "uy",
+);
 const BARE_LETTER = /(?<letter>[a-z])\)/uy;
 
 const level = ({

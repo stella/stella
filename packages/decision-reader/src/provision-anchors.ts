@@ -20,8 +20,10 @@ import {
 import { escapeRegExp } from "@stll/text-normalize";
 
 import {
+  LETTER_LABEL_SOURCE,
   listContinuationItems,
   type ListReference,
+  SUBSECTION_LABEL_SOURCE,
 } from "./provision-list-items";
 
 /** A printing that continues below the row's own depth names a deeper provision. */
@@ -29,16 +31,14 @@ const deeperSubdivision = ({
   subsection,
   letter,
 }: Pick<ProvisionReference, "subsection" | "letter">): RegExp => {
-  const subsectionLabel = String.raw`odst\.?|ods\.?|odstav\p{Ll}*|odsek\p{Ll}*`;
-  const letterLabel = String.raw`písm\.?|pism\.?|písmeno|pismeno`;
   if (letter !== null) {
     // Nothing is printed below a letter.
     return /(?!)/u;
   }
-  // A label counts only with its number or letter ("odst. 2", "písm. e)"),
-  // so words such as "odstoupil" or "písmem" do not.
-  const subsectionPart = String.raw`(?:${subsectionLabel})\s*\d`;
-  const letterPart = String.raw`(?:${letterLabel})\s*[a-z]\)`;
+  // A label counts only as a label word with its number or letter
+  // ("odst. 2", "písm. e)").
+  const subsectionPart = String.raw`${SUBSECTION_LABEL_SOURCE}\s*\d`;
+  const letterPart = String.raw`${LETTER_LABEL_SOURCE}\s*[a-z]\)`;
   const parts =
     subsection === null ? `${subsectionPart}|${letterPart}` : letterPart;
   return new RegExp(String.raw`^\s*(?:${parts})`, "u");
