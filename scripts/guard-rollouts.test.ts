@@ -365,9 +365,12 @@ const FORK_REMOTE = "https://github.com/someone/stella.git";
 const baseWithRemotes = (remotes: Record<string, string>) => {
   const root = mkdtempSync(path.join(tmpdir(), "canonical-base-"));
   try {
-    execFileSync("git", ["init", "--quiet"], { cwd: root });
+    execFileSync("git", ["init", "--quiet"], { cwd: root, maxBuffer: 2 ** 30 });
     for (const [name, url] of Object.entries(remotes)) {
-      execFileSync("git", ["remote", "add", name, url], { cwd: root });
+      execFileSync("git", ["remote", "add", name, url], {
+        cwd: root,
+        maxBuffer: 2 ** 30,
+      });
     }
     return canonicalBaseRef(root);
   } finally {

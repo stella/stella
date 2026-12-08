@@ -22,6 +22,7 @@ export const canonicalBaseRef = (repoRoot: string): CanonicalBaseRef => {
     {
       cwd: repoRoot,
       encoding: "utf-8",
+      maxBuffer: 2 ** 30,
     },
   );
   if (result.status !== 0) {
