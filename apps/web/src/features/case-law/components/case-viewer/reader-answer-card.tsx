@@ -74,7 +74,7 @@ type ReaderAnswerCitationWordsFormat = {
  * out (the court's code unless the prose names the court, the case number,
  * the paragraph); a citation the card draws nothing for keeps only its words.
  */
-export const readerAnswerCitationWords = (
+const readerAnswerCitationWords = (
   target: ReaderAnswerCitationTarget,
   prose: ReaderAnswerCitationProse,
   { paragraphMark, formatNumber }: ReaderAnswerCitationWordsFormat,
