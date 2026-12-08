@@ -663,6 +663,55 @@ describe("a step the run asks the member to approve", () => {
       await close();
     }
   });
+
+  test("draws the same on a page rebuilt from the stored answer as on the page that streamed it", async () => {
+    const { close, runtime, server } = await openAsking(
+      approvalRequest,
+      "command_execution",
+    );
+    try {
+      server.send(
+        restated({ ...approvalRequest, status: "resolved", decision: "deny" }),
+        {
+          type: "TOOL_CALL_RESULT",
+          toolCallId: CALL_ID,
+          messageId: ANSWER_ID,
+          content: JSON.stringify({ status: "declined" }),
+        },
+        { type: "RUN_FINISHED", runId: RUN_ID, threadId: THREAD_ID },
+      );
+      server.end();
+      await awaitSnapshot(runtime, (snapshot) => !snapshot.isLoading);
+      const streamed = runtime.getSnapshot().messages;
+      // The thread as the server stores it once the turn is over: the
+      // decision rides the answer's metadata, never the call itself.
+      const stored = streamed.map((message) => ({
+        ...message,
+        parts: message.parts.map((part) => {
+          if (part.type !== "tool-call" || !("approval" in part)) {
+            return part;
+          }
+          const { approval: _approval, ...call } = part;
+          return call;
+        }),
+      }));
+      expect(stored).not.toEqual(streamed);
+
+      // A finished turn's page rebuilds from the stored thread.
+      const rebuilt = createChatRuntime({
+        activeTurnId: null,
+        context: undefined,
+        initialMessages: stored,
+        key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
+        onError: () => undefined,
+        onFinish: () => undefined,
+        reloadThread: () => undefined,
+      });
+      expect(rebuilt.getSnapshot().messages).toEqual(streamed);
+    } finally {
+      await close();
+    }
+  });
 });
 
 describe("a question the run asks beside its turn", () => {

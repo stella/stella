@@ -92,6 +92,7 @@ import {
 } from "@/features/chat/browser-control/browser-extension-bridge";
 import { browserTurnId } from "@/features/chat/browser-control/browser-turn";
 import {
+  type ShownChatMessage,
   toPersistedChatMessages,
   withCurrentChatMessages,
 } from "@/features/chat/chat-persisted-messages";
@@ -215,7 +216,8 @@ type ChatRuntimeSnapshot = {
    */
   localRunQuestion: LocalRunQuestionPause | null;
   reconnecting: boolean;
-  messages: PersistedChatMessage[];
+  /** The transcript as the page draws it, stored or streamed alike. */
+  messages: ShownChatMessage[];
   sessionGenerating: boolean;
   status: ChatClientState;
   stop: ChatStopState;
@@ -709,7 +711,15 @@ export const createChatRuntime = ({
   const sendTiming = createChatSendTiming(getAnalytics);
   const listeners = new Set<() => void>();
   let subscriberCount = 0;
-  let replayFloor = activeTurnId === null ? undefined : initialMessages;
+  // A stored transcript draws as the stream drew it: a rebuild from the
+  // thread a finished turn stored keeps each run of steps where it was.
+  const shownInitialMessages = toPersistedChatMessages(initialMessages);
+  /**
+   * The transcript the page holds for TanStack, as the client or the server
+   * wrote it; `snapshot.messages` is what the page draws of it.
+   */
+  let heldMessages: PersistedChatMessage[] = initialMessages;
+  let replayFloor = activeTurnId === null ? undefined : shownInitialMessages;
   let activeToolResultOperation: ActiveToolResultOperation | undefined;
   let toolResultQueue = Promise.resolve();
   let snapshot: ChatRuntimeSnapshot = {
@@ -719,7 +729,7 @@ export const createChatRuntime = ({
       initialMessages.at(-1)?.metadata,
     ),
     reconnecting: activeTurnId !== null,
-    messages: initialMessages,
+    messages: shownInitialMessages,
     sessionGenerating: false,
     status: "ready",
     stop: { status: "idle" },
@@ -1266,7 +1276,7 @@ export const createChatRuntime = ({
         state.resume;
       mountReadFoundRun =
         resume !== undefined && (resume.pendingInterrupts?.length ?? 0) === 0;
-      return withCurrentChatMessages(state, () => snapshot.messages);
+      return withCurrentChatMessages(state, () => heldMessages);
     },
   } satisfies typeof persistence;
 
@@ -1282,13 +1292,13 @@ export const createChatRuntime = ({
       return;
     }
     mountRead = "settled";
-    const heldMessages = mountReadHeldMessages;
+    const heldBack = mountReadHeldMessages;
     mountReadHeldMessages = false;
     if (client.getIsLoading()) {
       return;
     }
-    if (heldMessages) {
-      client.setMessagesManually(snapshot.messages);
+    if (heldBack) {
+      client.setMessagesManually(heldMessages);
     }
     if (mountReadFoundRun) {
       setSnapshot({ reconnecting: false, turnAbandoned: true });
@@ -1443,6 +1453,7 @@ export const createChatRuntime = ({
       const localRunQuestion = pendingLocalRunQuestionOf(
         shown.at(-1)?.metadata,
       );
+      heldMessages = shown;
       snapshot = {
         ...snapshot,
         messages: shown,
@@ -1473,7 +1484,8 @@ export const createChatRuntime = ({
     } else {
       client.setMessagesManually(messages);
     }
-    setSnapshot({ messages });
+    heldMessages = messages;
+    setSnapshot({ messages: toPersistedChatMessages(messages) });
   };
 
   /**

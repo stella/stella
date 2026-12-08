@@ -122,22 +122,35 @@ const isDroppedPart = (part: ClientPart): boolean => {
   return dropped;
 };
 
+declare const shownChatMessageBrand: unique symbol;
+
+/**
+ * A message as the page draws it. Only `toPersistedChatMessages` makes one,
+ * so a transcript the page shows, streamed, stored or reloaded, has been
+ * through the same projection: a stored answer draws the cards its stream
+ * drew instead of reading them from its parts alone.
+ */
+export type ShownChatMessage = PersistedChatMessage & {
+  readonly [shownChatMessageBrand]: true;
+};
+
 const persistedByClientMessage = new WeakMap<
   UIMessage<ChatClientTools>,
-  PersistedChatMessage
+  ShownChatMessage
 >();
 
 export const toPersistedChatMessages = (
   messages: readonly UIMessage<ChatClientTools>[],
-): PersistedChatMessage[] =>
+): ShownChatMessage[] =>
   messages.map((message) => {
     const known = persistedByClientMessage.get(message);
     if (known !== undefined) {
       return known;
     }
+    // The brand's one producer: every message passed the projection above.
     const persisted = withLocalRunFileParts(
       withoutDroppedParts(withLocalRunApprovals(message), isDroppedPart),
-    );
+    ) as ShownChatMessage;
     persistedByClientMessage.set(message, persisted);
     return persisted;
   });
