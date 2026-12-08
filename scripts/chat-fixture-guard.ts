@@ -26,7 +26,7 @@ import { compareCodeUnit } from "@stll/collation";
 import {
   type Expression,
   type Node,
-  type ObjectProperty as Property,
+  type ObjectLiteralProperty as Property,
   parseSource,
   type SpreadElement,
   walk,

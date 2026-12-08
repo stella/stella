@@ -3131,7 +3131,8 @@ const GENERATOR_DECLARATIONS = [
     write: ["bun", "--cwd=apps/api", "run", "gen:chat-transcripts"],
     check: null,
     unchecked:
-      "Integration tests exercise recordings without a dedicated CI output check",
+      "The API suite replays each committed recording; a pull request asks for a rewrite through the regeneration dispatch",
+    // Requestable only: scripts/pr-regeneration.ts runs it for one pull request.
     autofix: false,
     after: [],
   },
