@@ -1,6 +1,5 @@
 import path from "node:path";
 
-import { compareCheckouts } from "./parser-output-diff";
 import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
@@ -2000,6 +1999,9 @@ const proveUnchangedOutput = async ({
       return [`cannot check out ${ref}: ${fetched.detail}`];
     }
   }
+  // The guard runs before dependencies are installed; only the proof, which
+  // runs after installation, loads the fixture diff and its packages.
+  const { compareCheckouts } = await import("./parser-output-diff");
   const results = await compareCheckouts({
     root: REPOSITORY_ROOT,
     base,
