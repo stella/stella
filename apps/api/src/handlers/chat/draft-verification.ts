@@ -85,7 +85,7 @@ const draftCallOf = (part: ChatPart): DraftCall | null => {
     part.output === undefined ||
     // A call that ended without its result holds no draft.
     isEndedApprovedCallOutput(part.output) ||
-    part.output.success !== true ||
+    !part.output.success ||
     !("destination" in part.output) ||
     part.output.destination !== "draft" ||
     !isRecord(part.input) ||

@@ -570,7 +570,7 @@ const ToolCallCardComponent = ({
   // An approved call that ended without its result returned nothing: its
   // output holds words for the model, which the page never shows raw; it
   // shows its own text for the ending (`toolFailureLabelKey`).
-  const output = toolReturnOf(part.output);
+  const output = toolReturnOf<unknown>(part.output);
   const hasOutput = output !== undefined;
   // A step a coding agent took on the member's computer names what it was
   // about: its command, file names, search or plan.
@@ -1003,7 +1003,7 @@ const ToolCallTechnicalDetails = ({
 }) => {
   const t = useTranslations();
   const toolInput = getToolInput(part);
-  const output = toolReturnOf(part.output);
+  const output = toolReturnOf<unknown>(part.output);
   const hasOutput = output !== undefined;
   const codeToolLogs =
     isCodeToolName(part.name) && hasOutput ? getCodeToolLogs(part) : [];
