@@ -100,6 +100,9 @@ const PURE_AUTOFIX = {
   // Validates the committed holiday snapshot against its recorded SHA-256 and
   // renders a typed table; the Python exporter is a separate manual refresh.
   holidays: "scripts/generate-holidays.ts",
+  // Keys the committed statute-title projections and lists the shared ones;
+  // `--refresh-inputs` re-projects a corpus export and is run by hand.
+  "shared-subject-titles": "scripts/generate-shared-subject-titles.ts",
   // Reads sorted in-tree manifests, icons and skill files; GitHub entries
   // remain references and never trigger network access.
   catalogue: "generate",
