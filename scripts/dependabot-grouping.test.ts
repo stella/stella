@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -550,6 +551,71 @@ describe("Dependabot dependency groups", () => {
         `/${file.split("/").slice(0, -1).join("/")}`,
       );
     }
+  });
+
+  // "/" covers only .github/workflows; a composite action outside the watched
+  // directories keeps its action pins forever, and a stale stella/.github pin
+  // there splits the one commit the stella-shared group moves.
+  test("watches every composite action that pins an action", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const actionUpdates = dependabot["updates"]
+      .filter(isRecord)
+      .filter((update) => update["package-ecosystem"] === "github-actions");
+    expect(actionUpdates).toHaveLength(1);
+    expect(actionUpdates[0]).not.toHaveProperty("directory");
+    const watched = readStringArray(
+      actionUpdates[0]?.["directories"],
+      "github-actions directories",
+    ).map((directory) => new Bun.Glob(directory));
+    const covered = (directory: string) =>
+      watched.some((glob) => glob.match(directory));
+    expect(covered("/")).toBe(true);
+
+    const tracked = Bun.spawnSync(
+      ["git", "ls-files", "-z", "--", ".github/actions"],
+      { cwd: repositoryRoot },
+    );
+    expect(tracked.exitCode).toBe(0);
+    const pinning = tracked.stdout
+      .toString()
+      .split("\0")
+      .filter((file) => /(^|\/)action\.ya?ml$/u.test(file))
+      .filter((file) => {
+        const action: unknown = Bun.YAML.parse(
+          readFileSync(`${repositoryRoot}${file}`, "utf-8"),
+        );
+        const steps =
+          isRecord(action) && isRecord(action["runs"])
+            ? action["runs"]["steps"]
+            : undefined;
+        return (
+          Array.isArray(steps) &&
+          steps.some(
+            (step) =>
+              isRecord(step) &&
+              typeof step["uses"] === "string" &&
+              !step["uses"].startsWith("./") &&
+              !step["uses"].startsWith("docker://"),
+          )
+        );
+      })
+      .map((file) => `/${file.split("/").slice(0, -1).join("/")}`);
+    // The pins the review named, so an empty scan cannot pass.
+    expect(pinning).toEqual(
+      expect.arrayContaining([
+        "/.github/actions/marketing-capture",
+        "/.github/actions/build-web-image",
+        "/.github/actions/ci-install",
+      ]),
+    );
+    expect(pinning.filter((directory) => !covered(directory))).toEqual([]);
   });
 
   test("leaves prod-mirrored image majors to the infrastructure change", async () => {
