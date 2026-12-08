@@ -40,33 +40,37 @@ test("an idle page waits for server completion and releases its subscription on 
       { preconnect: globalThis.fetch.preconnect },
     ),
   );
-  const client = await createWebChatClient({
-    inFlight: () => requests,
-    subscribeInFlight: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    threadId: "idle-notification-thread",
-  });
-  let settled = false;
-  const waiting = client.settle().then(() => {
-    settled = true;
-    return settled;
-  });
+  // The stub goes back whatever happens, opening the page included.
   try {
-    await nextMacrotask();
-    expect(settled).toBe(false);
-    requests = 0;
-    for (const listener of listeners) {
-      listener();
+    const client = await createWebChatClient({
+      inFlight: () => requests,
+      subscribeInFlight: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      threadId: "idle-notification-thread",
+    });
+    let settled = false;
+    const waiting = client.settle().then(() => {
+      settled = true;
+      return settled;
+    });
+    try {
+      await nextMacrotask();
+      expect(settled).toBe(false);
+      requests = 0;
+      for (const listener of listeners) {
+        listener();
+      }
+      await waiting;
+      expect(settled).toBe(true);
+      expect(client.messages()).toEqual([]);
+    } finally {
+      client.dispose();
     }
-    await waiting;
-    expect(settled).toBe(true);
-    expect(client.messages()).toEqual([]);
   } finally {
-    client.dispose();
     fetchInstallation.restore();
   }
   expect(listeners.size).toBe(0);
