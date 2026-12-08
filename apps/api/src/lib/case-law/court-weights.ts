@@ -620,7 +620,7 @@ export type CourtRankColumns = CourtNameColumns & {
 };
 
 /** The columns a tier reads: no instance (`COURT_TIER_INSTANCE`). */
-export type CourtTierColumns = Omit<CourtRankColumns, "instanceColumn">;
+type CourtTierColumns = Omit<CourtRankColumns, "instanceColumn">;
 
 type DirectoryCourtRankSqlOptions = {
   columns: Pick<CourtRankColumns, "countryColumn" | "courtIdColumn">;
