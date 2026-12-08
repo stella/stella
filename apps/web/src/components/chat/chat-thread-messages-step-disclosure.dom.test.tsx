@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   CHAT_TOOL_EXECUTOR,
@@ -82,11 +83,23 @@ const declinedRemoval = {
 } as const satisfies ChatLocalRunRequest;
 
 /**
+ * A message as the API returns one. Its type names stella's own tools; a
+ * coding agent's steps reach the chat as JSON and pass the same check.
+ */
+const storedMessageSchema = v.custom<PersistedChatMessage>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    "parts" in value &&
+    Array.isArray(value.parts),
+);
+
+/**
  * A finished turn on the member's computer as the thread stores it: the
  * declined command, the message the member sent over it, the answer. The
  * decision rides the answer's metadata, not the call.
  */
-const STORED_ANSWER: PersistedChatMessage = {
+const STORED_ANSWER = v.parse(storedMessageSchema, {
   id: "answer-steered",
   role: "assistant",
   metadata: {
@@ -129,7 +142,7 @@ const STORED_ANSWER: PersistedChatMessage = {
     },
     { type: "text", content: "Left the draft and checked the annex." },
   ],
-};
+});
 
 /** The same answer as the page draws it: the declined call is a card. */
 const [DRAWN_ANSWER = panic("The answer draws")] = toPersistedChatMessages([

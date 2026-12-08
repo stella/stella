@@ -408,7 +408,7 @@ describe("the runtime a surface shows now", () => {
     expect(acquireFor(queryClient, older)).toBe(shown);
     expect(acquireFor(queryClient, older)).toBe(shown);
     expect(currentChatRuntime(shown)).toBe(shown);
-    expect(shown.getSnapshot().messages).toEqual(saved);
+    expect<PersistedChatMessage[]>(shown.getSnapshot().messages).toEqual(saved);
 
     // A read that set out after the write rebuilds it as stored.
     const later = buildThreadData({
@@ -419,7 +419,9 @@ describe("the runtime a surface shows now", () => {
     const rebuilt = acquireFor(queryClient, later);
     expect(rebuilt).not.toBe(shown);
     expect(currentChatRuntime(shown)).toBe(rebuilt);
-    expect(rebuilt.getSnapshot().messages).toEqual(saved);
+    expect<PersistedChatMessage[]>(rebuilt.getSnapshot().messages).toEqual(
+      saved,
+    );
   });
 
   const editedAnswer = {
@@ -439,7 +441,9 @@ describe("the runtime a surface shows now", () => {
     showReadChatMessages(shown, [editedAnswer], nextChatThreadTick());
 
     expect(acquireFor(queryClient, older)).toBe(shown);
-    expect(shown.getSnapshot().messages).toEqual([editedAnswer]);
+    expect<PersistedChatMessage[]>(shown.getSnapshot().messages).toEqual([
+      editedAnswer,
+    ]);
 
     const later = buildThreadData({
       lastActivityAt: "2026-07-08T10:00:06.000Z",

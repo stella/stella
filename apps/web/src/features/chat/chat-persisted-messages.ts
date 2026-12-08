@@ -1,4 +1,5 @@
 import type { ChatPersistedState, UIMessage } from "@tanstack/ai-client";
+import { panic } from "better-result";
 
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
 import { chatLocalRunFilePartsOf } from "@stll/api-contract/chat-run-target";
@@ -134,6 +135,13 @@ export type ShownChatMessage = PersistedChatMessage & {
   readonly [shownChatMessageBrand]: true;
 };
 
+/** Every message the projection below returned, and nothing else. */
+const projectedMessages = new WeakSet<PersistedChatMessage>();
+
+const isShownChatMessage = (
+  message: PersistedChatMessage,
+): message is ShownChatMessage => projectedMessages.has(message);
+
 const persistedByClientMessage = new WeakMap<
   UIMessage<ChatClientTools>,
   ShownChatMessage
@@ -150,7 +158,11 @@ export const toPersistedChatMessages = (
     // The brand's one producer: every message passed the projection above.
     const persisted = withLocalRunFileParts(
       withoutDroppedParts(withLocalRunApprovals(message), isDroppedPart),
-    ) as ShownChatMessage;
+    );
+    projectedMessages.add(persisted);
+    if (!isShownChatMessage(persisted)) {
+      return panic("A projected message is always recorded as shown");
+    }
     persistedByClientMessage.set(message, persisted);
     return persisted;
   });
