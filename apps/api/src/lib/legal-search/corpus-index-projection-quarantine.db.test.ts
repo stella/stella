@@ -100,7 +100,6 @@ import { readCaseLawMaterialIdentifiersTx } from "@/api/lib/legal-search/corpus-
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
-  quarantineCanonicalInvalidCorpusProjectionStatesTx,
   readQuarantinedCorpusProjectionStatesTx,
   requeueQuarantinedCorpusProjectionStates,
   synchronizeLockedCaseLawProjectionBatchTx,
@@ -110,6 +109,7 @@ import {
   settleRejectedCorpusProjectionMaterials,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
   CORPUS_PROJECTION_LEASE_MAX_MS,
   reserveCorpusProjectionIntentsTx,
@@ -1018,10 +1018,13 @@ describe("a row that cannot become projection input", () => {
       async (tx) =>
         await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
           family: "case_law",
-          generations: [GENERATION],
-          invalid: new Map([
-            [INVALID, { code: "derivation_panic", reason: detail }],
-          ]),
+          refusals: [
+            {
+              generation: GENERATION,
+              entityId: INVALID,
+              invalid: { code: "derivation_panic", reason: detail },
+            },
+          ],
         }),
     );
     const message =
@@ -1499,6 +1502,105 @@ describe("a quarantine moves the refused generation's state alone", () => {
         ?.trimStart()
         .startsWith("--dry-run"),
     ).toBe(true);
+  });
+});
+
+/** The production guard on a state's desired change is in this database. */
+const expectWorkGuardInstalled = async () => {
+  const { rows } = await client.query<{ enabled: string }>(
+    `SELECT t.tgenabled AS enabled
+       FROM pg_trigger t
+       JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE c.relname = 'corpus_index_projection_states'
+        AND t.tgname = 'corpus_index_projection_states_work_guard'`,
+  );
+  expect(rows).toEqual([{ enabled: "O" }]);
+};
+
+describe("a canonical writer quarantines a decision that already has an upsert state", () => {
+  test("a source batch quarantines it beside its mates, and the requeue leaves it work", async () => {
+    await expectWorkGuardInstalled();
+    const mate = decisionId(1);
+    // Derived before its identifiers passed the cap: an eligible upsert.
+    expect(await desiredOf(INVALID)).toMatchObject({
+      desiredAction: "upsert",
+      appliedRevision: null,
+    });
+    expect((await desiredOf(INVALID)).desiredFingerprint).not.toBe(
+      SEED_FINGERPRINT,
+    );
+    await setContentHash(mate, "7".repeat(64));
+    const mateBefore = await desiredOf(mate);
+
+    expect(await synchronizeBatch([mate, INVALID])).toEqual({
+      quarantined: 1,
+      held: 0,
+    });
+
+    await expectQuarantinedOnSeed();
+    expect((await desiredOf(mate)).desiredFingerprint).not.toBe(
+      mateBefore.desiredFingerprint,
+    );
+    expect((await stateOf(mate)).workStatus).toBe("eligible");
+    expect(await requeueUnderNextRevision()).toBe(1);
+    await expectRequeued(INVALID);
+  });
+
+  test("a source batch quarantines a served one, whose copy stays served until the requeue derives it again", async () => {
+    await expectWorkGuardInstalled();
+    const served = await serve(INVALID);
+    await storeIdentifiers(INVALID, DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
+    await setContentHash(INVALID, "7".repeat(64));
+
+    expect(await synchronizeBatch([INVALID])).toEqual({
+      quarantined: 1,
+      held: 0,
+    });
+
+    await expectQuarantinedOnSeed();
+    expect(await desiredOf(INVALID)).toMatchObject({
+      appliedAction: "upsert",
+      appliedRevision: served,
+    });
+    expect(await revisionStatusOf(served)).toBe("applied");
+    expect(await requeueUnderNextRevision()).toBe(1);
+    await expectRequeued(INVALID);
+  });
+
+  test("each single-subject writer quarantines it the same way", async () => {
+    await expectWorkGuardInstalled();
+    const subject = { family: "case_law", entityId: INVALID } as const;
+    const writers = [
+      async () => {
+        await synchronize(INVALID);
+      },
+      async () => {
+        await runInTransaction(
+          async (tx) =>
+            await advanceCorpusProjectionDesiredStateTx(tx, subject),
+        );
+      },
+    ];
+    for (const write of writers) {
+      // db-await-in-loop: two writers, each over a derived upsert state
+      await storeIdentifiers(INVALID, DECISION_IDENTIFIER_STORED_MAX_COUNT);
+      await synchronize(INVALID);
+      expect(await stateOf(INVALID)).toMatchObject({
+        workStatus: "eligible",
+        lastFailureKind: null,
+      });
+      expect((await desiredOf(INVALID)).desiredFingerprint).not.toBe(
+        SEED_FINGERPRINT,
+      );
+      await storeIdentifiers(INVALID, DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
+      await setContentHash(INVALID, "7".repeat(64));
+
+      await write();
+
+      await expectQuarantinedOnSeed();
+    }
+    expect(await requeueUnderNextRevision()).toBe(1);
+    await expectRequeued(INVALID);
   });
 });
 

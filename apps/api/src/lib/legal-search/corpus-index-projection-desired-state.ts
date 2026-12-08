@@ -64,7 +64,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
 import {
   type CorpusProjectionCanonicalInvalid,
-  corpusProjectionQuarantineMessage,
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
@@ -82,7 +81,6 @@ import {
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
-  logCorpusProjectionQuarantined,
   logCorpusProjectionQuarantineHeld,
   logCorpusProjectionStalledCleanupHeld,
   logCorpusProjectionStalledCopyErased,
@@ -102,6 +100,7 @@ import {
   corpusIndexProjectionRevisionCopyIsIntact,
   corpusIndexProjectionRevisionIsRestorable,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -939,7 +938,11 @@ const quarantineSeedHolds = (
   state.desiredFingerprint === seed.fingerprint &&
   state.desiredIndexId === seed.indexId;
 
-/** A quarantine seed's values: the seed, blocked under the refusal's record. */
+/**
+ * A quarantine seed's desired state, written as any desired state is: a
+ * changed desired state resets its work, as the database guard requires, and
+ * `quarantineRefusedGenerationsTx` blocks it after the write.
+ */
 const quarantineSeedValues = ({
   subject,
   epoch,
@@ -949,21 +952,12 @@ const quarantineSeedValues = ({
   epoch: bigint;
   refusal: GenerationRefusal;
 }) =>
-  ({
-    ...buildCorpusIndexProjectionDesiredStateValues({
-      subject,
-      generation: refusal.generation,
-      epoch,
-      descriptor: refusal.seed,
-    }),
-    workStatus: "blocked",
-    failureAttempts: 1,
-    lastFailureKind: "canonical_invalid",
-    lastFailureMessage: corpusProjectionQuarantineMessage({
-      reason: refusal.invalid.code,
-      detail: refusal.invalid.reason,
-    }).slice(0, 2048),
-  }) as const;
+  buildCorpusIndexProjectionDesiredStateValues({
+    subject,
+    generation: refusal.generation,
+    epoch,
+    descriptor: refusal.seed,
+  });
 
 type QuarantineSeedCandidate = {
   subject: CorpusIndexProjectionSubject;
@@ -1042,17 +1036,29 @@ const owedQuarantineSeedsTx = async (
   });
 };
 
-const logQuarantineSeeds = (
+/**
+ * Quarantine each seeded generation once its seed is written, through the one
+ * quarantine (`quarantineCanonicalInvalidCorpusProjectionStatesTx`), which
+ * blocks that generation's state alone and leaves its desired state as
+ * written. Every subject is of `family`, the writer's own. Returns the
+ * entities it quarantined a state of.
+ */
+const quarantineRefusedGenerationsTx = async (
+  tx: Transaction,
+  family: CorpusIndexProjectionSubject["family"],
   seeded: readonly Pick<QuarantineSeedCandidate, "subject" | "refusal">[],
-): void => {
-  for (const { subject, refusal } of seeded) {
-    logCorpusProjectionQuarantined({
-      generation: refusal.generation,
-      indexId: refusal.seed.indexId,
-      entityId: subject.entityId,
-      reason: refusal.invalid.code,
-    });
+): Promise<ReadonlySet<string>> => {
+  if (seeded.some(({ subject }) => subject.family !== family)) {
+    return panic(`Corpus projection quarantine left its family: ${family}`);
   }
+  return await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+    family,
+    refusals: seeded.map(({ subject, refusal }) => ({
+      generation: refusal.generation,
+      entityId: subject.entityId,
+      invalid: refusal.invalid,
+    })),
+  });
 };
 
 /**
@@ -1591,14 +1597,13 @@ const writeDesiredStates = async (
     excluded.desired_fingerprint,
     excluded.desired_index_id
   )`;
-  // A writer passes a value only for a row it derived, or a quarantine seed,
+  // A writer passes a value only for a row it derived, or a quarantine seed
+  // that it quarantines after this write (`quarantineRefusedGenerationsTx`),
   // so a state quarantined because its row could not be derived is no longer
   // refused, whether or not the descriptor moved: its work restarts with this
-  // write.
+  // write. A changed desired state always resets its work, as the database
+  // guard requires.
   const workUnchanged = sql`(${desiredStateUnchanged} AND NOT (${corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus)} AND ${corpusIndexProjectionStates.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid'))`;
-  // A quarantine seed (`quarantineSeedValues`) carries its own blocked work
-  // and record, which the write keeps.
-  const quarantining = sql`(excluded.last_failure_kind IS NOT DISTINCT FROM 'canonical_invalid')`;
   // An erasure over a copy whose cleanup stalled stops naming it in the same
   // row write (`holdStalledCleanupStatesTx`): the guard refuses any write that
   // keeps naming it, and admits un-naming a copy that has left `applied`.
@@ -1623,15 +1628,15 @@ const writeDesiredStates = async (
           desiredAt: sql<Date>`CASE WHEN ${desiredStateUnchanged} OR (excluded.desired_action = 'upsert' AND ${namedCopyTrailsTwoChanges}) THEN ${corpusIndexProjectionStates.desiredAt} ELSE statement_timestamp() END`,
           desiredFingerprint: sql`excluded.desired_fingerprint`,
           desiredIndexId: sql`excluded.desired_index_id`,
-          workStatus: sql`CASE WHEN ${quarantining} THEN 'blocked' WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.workStatus} ELSE 'eligible' END`,
-          retryNotBefore: sql`CASE WHEN ${quarantining} THEN NULL WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.retryNotBefore} ELSE NULL END`,
-          failureAttempts: sql`CASE WHEN ${quarantining} THEN ${corpusIndexProjectionStates.failureAttempts} + 1 WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.failureAttempts} ELSE 0 END`,
+          workStatus: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.workStatus} ELSE 'eligible' END`,
+          retryNotBefore: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.retryNotBefore} ELSE NULL END`,
+          failureAttempts: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.failureAttempts} ELSE 0 END`,
           appendMode: sql<
             "batchable" | "single"
-          >`CASE WHEN ${quarantining} OR ${workUnchanged} THEN ${corpusIndexProjectionStates.appendMode} ELSE 'batchable' END`,
-          appendRequestCap: sql<number>`CASE WHEN ${quarantining} OR ${workUnchanged} THEN ${corpusIndexProjectionStates.appendRequestCap} ELSE ${CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL}::integer END`,
-          lastFailureKind: sql`CASE WHEN ${quarantining} THEN excluded.last_failure_kind WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureKind} ELSE NULL END`,
-          lastFailureMessage: sql`CASE WHEN ${quarantining} THEN excluded.last_failure_message WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureMessage} ELSE NULL END`,
+          >`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.appendMode} ELSE 'batchable' END`,
+          appendRequestCap: sql<number>`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.appendRequestCap} ELSE ${CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL}::integer END`,
+          lastFailureKind: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureKind} ELSE NULL END`,
+          lastFailureMessage: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureMessage} ELSE NULL END`,
           appliedAction: appliedUnlessUnnamed(
             corpusIndexProjectionStates.appliedAction,
           ),
@@ -2154,7 +2159,11 @@ export const advanceCorpusProjectionDesiredStateTx = async (
     ],
     "canonical",
   );
-  logQuarantineSeeds(seeds.map((refusal) => ({ subject, refusal })));
+  await quarantineRefusedGenerationsTx(
+    tx,
+    subject.family,
+    seeds.map((refusal) => ({ subject, refusal })),
+  );
   return { epoch, generationCount: projections.length };
 };
 
@@ -2347,8 +2356,9 @@ export const reconcileCorpusProjectionDesiredStateTx = async (
 /**
  * Reconcile in the transaction that changed the canonical row: the desired
  * state follows the change at once, an undone erasure included. A generation
- * owed an upsert the row cannot become is quarantined on its seed in the same
- * write (`owedQuarantineSeedsTx`).
+ * owed an upsert the row cannot become is written its seed
+ * (`owedQuarantineSeedsTx`) and quarantined on it after the write
+ * (`quarantineRefusedGenerationsTx`).
  */
 const synchronizeCorpusProjectionDesiredStateTx = async (
   tx: Transaction,
@@ -2366,7 +2376,11 @@ const synchronizeCorpusProjectionDesiredStateTx = async (
     );
   }
   const written = await writeDesiredStates(tx, values, "canonical");
-  logQuarantineSeeds(seeds.map((refusal) => ({ subject, refusal })));
+  await quarantineRefusedGenerationsTx(
+    tx,
+    subject.family,
+    seeds.map((refusal) => ({ subject, refusal })),
+  );
   return written;
 };
 
@@ -2690,8 +2704,9 @@ export type CaseLawProjectionBatchDerivation = {
  * Reconcile a bounded source batch with set-based reads and writes. A
  * decision owed an upsert its row cannot become in some generation gets
  * every erasure and upsert it owes the others, and that generation alone is
- * quarantined on its seed in the same write (`owedQuarantineSeedsTx`); the
- * rest of the batch is written as if it were not there.
+ * written its seed (`owedQuarantineSeedsTx`) and quarantined on it after the
+ * write (`quarantineRefusedGenerationsTx`); the rest of the batch is written
+ * as if it were not there.
  */
 export const deriveLockedCaseLawProjectionBatchTx = async (
   tx: Transaction,
@@ -2826,11 +2841,12 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
     epochs: advanced,
   });
   const { held } = await writeDesiredStates(tx, values, "canonical");
-  logQuarantineSeeds(seeded);
-  return {
-    quarantined: new Set(seeded.map(({ subject }) => subject.entityId)).size,
-    held,
-  };
+  const quarantined = await quarantineRefusedGenerationsTx(
+    tx,
+    "case_law",
+    seeded,
+  );
+  return { quarantined: quarantined.size, held };
 };
 
 /** A transaction holds at most this many canonical projection locks. */

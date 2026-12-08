@@ -1506,6 +1506,40 @@ export const installPgliteCorpusProjectionRevisionFence = async (
   }
 };
 
+const CORPUS_PROJECTION_WORK_SCHEDULE_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20260826003700_corpus_projection_work_schedule",
+  "migration.sql",
+);
+
+/**
+ * Install the guard that refuses a projection state whose desired state
+ * changes while its work is not reset, omitted by declarative schema push.
+ */
+export const installPgliteCorpusProjectionWorkGuard = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CORPUS_PROJECTION_WORK_SCHEDULE_MIGRATION_PATH,
+  ).filter((statement) => {
+    const executable = executableSql(statement);
+    return (
+      executable.startsWith(
+        'CREATE FUNCTION "guard_corpus_index_projection_work_state"',
+      ) ||
+      executable.startsWith(
+        'CREATE TRIGGER "corpus_index_projection_states_work_guard"',
+      )
+    );
+  });
+  if (statements.length !== 2) {
+    panic("The projection work schedule migration no longer holds its guard");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const SERVICE_OAUTH_CLIENTS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261009190500_service_oauth_clients",
