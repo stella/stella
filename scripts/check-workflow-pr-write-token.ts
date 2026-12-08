@@ -1406,10 +1406,10 @@ const sharedBumpFor = (job: JobAnalysis): string | undefined => {
     const applies =
       entry === job.key ||
       (entry.endsWith("*") && job.key.startsWith(entry.slice(0, -1)));
-    const shift =
-      applies && exemption.calls !== undefined
-        ? stellaSharedShift(exemption.calls, job.calls)
-        : undefined;
+    if (!applies || exemption.calls === undefined) {
+      continue;
+    }
+    const shift = stellaSharedShift(exemption.calls, job.calls);
     if (shift !== undefined) {
       return `${entry} approves ${exemption.calls}; ${stellaSharedBumpSteps(shift, ALLOWLIST_FILE)}`;
     }

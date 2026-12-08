@@ -183,7 +183,8 @@ describe("a per-SHA review after a stella-shared bump", () => {
     );
 
   test("names the compare range, the pin to move and the snapshot command", () => {
-    const sha = npmReleaseWorkflow().split("@").at(-1);
+    // The pin is a validated 40-character commit SHA at the end of the call.
+    const sha = npmReleaseWorkflow().slice(-40);
     expect(steps("scripts/example.ts")).toBe(
       `on a stella-shared bump, review https://github.com/stella/.github/compare/${sha}...${NEW}, then move the reviewed pin in scripts/example.ts to ${NEW}, and refresh the job classification snapshots with bun scripts/ci-job-classification/snapshots.ts --write --source stella/.github@${NEW}=<checkout>`,
     );
