@@ -2,10 +2,8 @@ import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, spyOn } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
-import {
-  CHAT_RESPONSE_HEADER,
-  CHAT_TURN_NOT_OWNED_ERROR_CODE,
-} from "@stll/api-contract";
+import { CHAT_TURN_NOT_OWNED_ERROR_CODE } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 

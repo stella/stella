@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_RESPONSE_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
+import { CHAT_TURN_INTENT } from "@stll/api-contract";
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import { isCodeToolName } from "@stll/api-contract/chat-code-step";
 import {
@@ -28,6 +28,7 @@ import {
   chatLocalRunParentCallId,
   isChatLocalRunToolName,
 } from "@stll/api-contract/chat-local-run-tool";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   chatLocalRunSteerEventSchema,

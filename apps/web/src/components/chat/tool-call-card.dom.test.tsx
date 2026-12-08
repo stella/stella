@@ -3,8 +3,8 @@ import type { ComponentProps } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
-import { endedApprovedCallOutput } from "@stll/api-contract/chat";
-import type { ApprovedCallStart } from "@stll/api-contract/chat";
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/ar.json" with { type: "json" };

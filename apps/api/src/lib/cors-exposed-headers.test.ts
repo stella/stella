@@ -2,12 +2,12 @@ import { afterAll, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { REQUEST_ID_HEADER } from "@stll/api-contract";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import {
   CHAT_RESPONSE_HEADER,
   CHAT_RESPONSE_HEADERS,
-  REQUEST_ID_HEADER,
-} from "@stll/api-contract";
-import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
+} from "@stll/api-contract/chat-response-headers";
 import {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,

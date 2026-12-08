@@ -8,7 +8,6 @@ import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   BROWSER_CONTROL_PROTOCOL_VERSION,
   CHAT_INPUT_REFUSAL_CODE,
-  CHAT_RESPONSE_HEADER,
   CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
@@ -21,6 +20,7 @@ import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,

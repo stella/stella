@@ -10,8 +10,11 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { approvedCallEndingOf, toolReturnOf } from "@stll/api-contract/chat";
-import type { ApprovedCallStart } from "@stll/api-contract/chat";
+import {
+  approvedCallEndingOf,
+  toolReturnOf,
+} from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import {
   codeStepResearch,
   type CodeToolResearch,

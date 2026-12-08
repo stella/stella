@@ -4,8 +4,8 @@ import { panic, Result, TaggedError } from "better-result";
 
 import type { AIProvider } from "@stll/ai-catalog";
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,

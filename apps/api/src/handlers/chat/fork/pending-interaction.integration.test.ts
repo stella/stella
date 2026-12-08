@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import { endedApprovedCallOutput } from "@stll/api-contract/chat";
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";

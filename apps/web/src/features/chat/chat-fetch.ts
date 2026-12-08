@@ -2,16 +2,16 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import {
-  CHAT_RESPONSE_HEADER,
-  INTERRUPTS_COMMITTED_EVENT,
-  parseCommittedInterruptsHeader,
-} from "@stll/api-contract";
-import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
   chatCommandOutcomeOf,
 } from "@stll/api-contract/chat-command";
+import {
+  CHAT_RESPONSE_HEADER,
+  INTERRUPTS_COMMITTED_EVENT,
+  parseCommittedInterruptsHeader,
+} from "@stll/api-contract/chat-response-headers";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
 import { fetchWithTimeout } from "@stll/fetch";

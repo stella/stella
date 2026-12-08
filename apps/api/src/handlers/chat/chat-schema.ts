@@ -16,7 +16,6 @@ import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_EDIT_APPLY_MODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
-  CHAT_RESUME_LIMITS,
   CHAT_RICH_PART_LIMITS,
   CHAT_RUN_MODE,
   CHAT_TURN_INTENT,
@@ -48,6 +47,7 @@ import {
   memberWaitsOf,
 } from "@stll/api-contract/chat-member-wait";
 import { chatUserMessageContentSchema } from "@stll/api-contract/chat-message-content";
+import { CHAT_RESUME_LIMITS } from "@stll/api-contract/chat-response-headers";
 import {
   type ChatRunTarget,
   chatRunTargetSchema,

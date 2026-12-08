@@ -103,6 +103,8 @@
     "./stella-mcp-app": "./src/stella-mcp-app.ts",
     "./browser-control-json-schema": "./src/browser-control-json-schema.ts",
     "./chat": "./src/chat.ts",
+    "./chat-approved-call": "./src/chat-approved-call.ts",
+    "./chat-response-headers": "./src/chat-response-headers.ts",
     "./chat-message-content": "./src/chat-message-content.ts",
     "./chat-reference-href": "./src/chat-reference-href.ts",
     "./chat-member-wait": "./src/chat-member-wait.ts",

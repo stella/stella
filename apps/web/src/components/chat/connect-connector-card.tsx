@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { toolReturnOf } from "@stll/api-contract/chat";
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import { CONNECT_CONNECTOR_NOT_CONNECTED_CODE } from "@stll/api-contract/chat-connector";
 import type {
   ConnectConnectorDecision,

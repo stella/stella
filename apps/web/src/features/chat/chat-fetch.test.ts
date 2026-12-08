@@ -1,12 +1,12 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
 } from "@stll/api-contract/chat-command";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 
 import { APIError } from "@/lib/errors/api";

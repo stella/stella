@@ -3,14 +3,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import {
-  CHAT_RESPONSE_HEADER,
-  CHAT_THREAD_PLACEHOLDER_TITLE,
-} from "@stll/api-contract";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,

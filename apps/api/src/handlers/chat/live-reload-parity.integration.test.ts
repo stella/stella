@@ -9,7 +9,7 @@ import { getOutputTokenLimit } from "@stll/ai-catalog";
 import {
   approvedCallEndingOf,
   endedApprovedCallOutput,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-approved-call";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";

@@ -3,7 +3,7 @@ import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { toolReturnOf } from "@stll/api-contract/chat";
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";

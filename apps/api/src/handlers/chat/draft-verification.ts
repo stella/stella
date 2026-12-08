@@ -3,10 +3,8 @@ import type { ModelMessage, ToolCallResultEvent } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import {
-  CREATE_DOCUMENT_TOOL_NAME,
-  isEndedApprovedCallOutput,
-} from "@stll/api-contract/chat";
+import { CREATE_DOCUMENT_TOOL_NAME } from "@stll/api-contract/chat";
+import { isEndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import {
   DRAFT_FINDING_FIXABILITY,
   type DRAFT_VERIFICATION_FAILURE_REASONS,

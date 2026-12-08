@@ -1,12 +1,12 @@
 import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
 
+import type { ChatMemberWait } from "@stll/api-contract/chat-member-wait";
 import {
   CHAT_RESPONSE_HEADER,
   formatCommittedInterruptsHeader,
   INTERRUPTS_COMMITTED_EVENT,
-} from "@stll/api-contract";
-import type { ChatMemberWait } from "@stll/api-contract/chat-member-wait";
+} from "@stll/api-contract/chat-response-headers";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";

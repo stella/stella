@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   SSE_HEARTBEAT_FRAME,
   SSE_HEARTBEAT_INTERVAL_MS,

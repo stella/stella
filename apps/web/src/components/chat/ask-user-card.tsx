@@ -11,7 +11,7 @@ import { Streamdown } from "streamdown";
 import type { Pluggable } from "unified";
 import { useTranslations } from "use-intl";
 
-import { toolReturnOf } from "@stll/api-contract/chat";
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import {
   ASK_USER_SELECTION,
   type AskUserAnswer,

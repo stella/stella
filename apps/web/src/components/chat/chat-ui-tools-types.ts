@@ -1,4 +1,4 @@
-import type { StoredToolCallOutput } from "@stll/api-contract/chat";
+import type { StoredToolCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { HarnessChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { UnscannedContentReason } from "@stll/api-contract/file-scan-warnings";
 import type { FolioAgentToolName } from "@stll/folio-agents";

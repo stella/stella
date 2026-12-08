@@ -5,8 +5,9 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_RESPONSE_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
+import { CHAT_TURN_INTENT } from "@stll/api-contract";
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatTurnBudget } from "@stll/chat-limits";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";

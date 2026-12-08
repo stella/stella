@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { endedApprovedCallOutput } from "@stll/api-contract/chat";
-import type { ApprovedCallStart } from "@stll/api-contract/chat";
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
 import fixtures from "@stll/api-contract/chat-local-run-steps.fixtures";
 import {

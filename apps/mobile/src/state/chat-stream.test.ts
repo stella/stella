@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -19,6 +18,7 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_TURN_STEERING,
   CHAT_TURN_STEERING_EVENT,

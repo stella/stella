@@ -1,7 +1,7 @@
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {

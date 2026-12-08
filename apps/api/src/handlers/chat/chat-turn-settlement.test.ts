@@ -3,11 +3,11 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
-  CHAT_APPROVED_CALL_ENDED_ERROR,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat";
-import type { ApprovedCallStart } from "@stll/api-contract/chat";
+import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 
 import {
   declineToolCall,

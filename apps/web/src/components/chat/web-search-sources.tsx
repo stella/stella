@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { toolReturnOf } from "@stll/api-contract/chat";
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,

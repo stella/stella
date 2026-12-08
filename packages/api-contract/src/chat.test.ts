@@ -1,16 +1,17 @@
 import type { ToolCallState } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
+import { CHAT_TOOL_DECLINED_ERROR, isDeclinedChatToolCall } from "./chat";
 import {
   APPROVED_CALL_STARTS,
   approvedCallEndingOf,
-  CHAT_RESUME_LIMITS,
-  CHAT_TOOL_DECLINED_ERROR,
   endedApprovedCallOutput,
+} from "./chat-approved-call";
+import {
+  CHAT_RESUME_LIMITS,
   formatCommittedInterruptsHeader,
-  isDeclinedChatToolCall,
   parseCommittedInterruptsHeader,
-} from "./chat";
+} from "./chat-response-headers";
 
 // Every state a call can be read in. Typed against the engine's state union,
 // so a state the engine adds must be listed here before this compiles.

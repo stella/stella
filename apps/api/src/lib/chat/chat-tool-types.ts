@@ -10,7 +10,7 @@ import type {
 } from "@tanstack/ai";
 import { panic } from "better-result";
 
-import type { StoredToolCallOutput } from "@stll/api-contract/chat";
+import type { StoredToolCallOutput } from "@stll/api-contract/chat-approved-call";
 
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 

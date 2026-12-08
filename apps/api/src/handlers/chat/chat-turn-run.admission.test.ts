@@ -8,8 +8,8 @@ import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import { chatMessages, chatTurns } from "@/api/db/schema";
 import type { ResponseHeaders } from "@/api/http/context";

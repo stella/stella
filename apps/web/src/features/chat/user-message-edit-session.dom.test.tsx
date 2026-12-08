@@ -13,10 +13,10 @@ import {
 
 import {
   CHAT_MESSAGE_EDIT_ERROR_CODE,
-  CHAT_RESPONSE_HEADER,
   CHAT_TURN_INTENT,
 } from "@stll/api-contract";
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";

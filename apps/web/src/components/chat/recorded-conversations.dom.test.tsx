@@ -13,7 +13,7 @@ import {
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { compareCodeUnit } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 

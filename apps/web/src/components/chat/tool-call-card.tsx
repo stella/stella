@@ -10,8 +10,8 @@ import {
   approvedCallEndingOf,
   isEndedApprovedCallOutput,
   toolReturnOf,
-} from "@stll/api-contract/chat";
-import type { ApprovedCallStart } from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import {
   getCodeToolSource,
   isCodeToolName,

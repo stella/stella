@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_RESPONSE_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
+import { CHAT_TURN_INTENT } from "@stll/api-contract";
 import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import { storedUserMessageDocument } from "@/components/chat-editor-markdown.logic";
 import type {

@@ -8,7 +8,7 @@ import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import {
   CHAT_APPROVED_CALL_ENDED_ERROR,
   endedApprovedCallOutput,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-approved-call";
 import {
   CHAT_STEP_LEDGER_KEY,
   type ChatStepLedger,
