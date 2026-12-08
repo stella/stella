@@ -545,6 +545,7 @@
       "packages/redis-config/**"
     ],
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
