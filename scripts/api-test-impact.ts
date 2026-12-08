@@ -351,59 +351,211 @@ const isScannedRequire = (node: Node, ancestors: readonly Node[]): boolean => {
   }
 };
 
+/** The specifier a call spells out as its first argument, if any. */
+const literalSpecifier = (call: Node): string | undefined => {
+  if (call.type !== "CallExpression") {
+    return undefined;
+  }
+  const argument = call.arguments.at(0);
+  if (argument?.type === "Literal" && typeof argument.value === "string") {
+    return argument.value;
+  }
+  return argument?.type === "TemplateLiteral" &&
+    argument.expressions.length === 0
+    ? (argument.quasis.at(0)?.value.cooked ?? undefined)
+    : undefined;
+};
+
+const isImportMetaUrl = (node: Node | undefined): boolean =>
+  node?.type === "MemberExpression" &&
+  node.object.type === "MetaProperty" &&
+  memberName(node) === "url";
+
 /**
- * Whether `createRequire(...)` at this identifier makes a loader scanImports
- * reads: one only asked to `.resolve` a name, or one bound to `require`,
- * whose calls it reads by that name. Its import names it only.
+ * What a loader scanImports does not read loads: the module a call of it
+ * spells out, resolved from the calling module like an import; or
+ * "computed" where the name is not spelled out, or where it resolves from
+ * elsewhere and is not a package name, which resolves alike from anywhere.
  */
-const isScannedRequireFactory = (
-  node: Node,
-  ancestors: readonly Node[],
-): boolean => {
-  const parent = ancestors.at(-1);
-  if (parent?.type === "ImportSpecifier") {
+type UnscannedLoad = { specifier: string } | "computed";
+
+/**
+ * Whether a value holds the runtime's own `require`: `import.meta`,
+ * `module`, `globalThis`, `process.mainModule` or `require.main`. Any other
+ * object's `require` is a method of its own.
+ */
+const holdsLoader = (object: Node): boolean => {
+  if (object.type === "MetaProperty") {
     return true;
   }
-  if (parent?.type !== "CallExpression" || parent.callee !== node) {
-    return false;
-  }
-  const use = ancestors.at(-2);
-  if (use?.type === "MemberExpression") {
-    return use.object === parent && memberName(use) === "resolve";
+  if (object.type === "Identifier") {
+    return object.name === "module" || object.name === "globalThis";
   }
   return (
-    use?.type === "VariableDeclarator" &&
-    use.init === parent &&
-    use.id.type === "Identifier" &&
-    use.id.name === "require"
+    object.type === "MemberExpression" &&
+    object.object.type === "Identifier" &&
+    ((object.object.name === "process" &&
+      memberName(object) === "mainModule") ||
+      (object.object.name === "require" && memberName(object) === "main"))
   );
 };
 
 /**
- * Whether a module loads a module scanImports cannot see: `import()` or
- * `require()` of a name it does not spell out, or a loader scanImports does
- * not read at all, such as `module.require`, `import.meta.require`, a
- * `createRequire` loader under another name, or `require` held or passed on
- * as a value.
+ * A call of `module.require`, `import.meta.require` or another loader's
+ * `.require`, which loads relative to the calling module.
  */
-const loadsUnscannedModules = (program: Node): boolean => {
-  let unscanned = false;
+const requireMemberLoad = (
+  node: Node,
+  ancestors: readonly Node[],
+): UnscannedLoad => {
+  const parent = ancestors.at(-1);
+  const specifier =
+    parent?.type === "CallExpression" && parent.callee === node
+      ? literalSpecifier(parent)
+      : undefined;
+  return specifier === undefined ? "computed" : { specifier };
+};
+
+/**
+ * What a call of a loader `createRequire(base)` makes loads: the module it
+ * spells out where that resolves alike from the calling module (a package
+ * name, or any name with `import.meta.url` as the base); anything else.
+ */
+const loaderCallLoad = (factory: Node, call: Node): UnscannedLoad => {
+  const specifier = literalSpecifier(call);
+  const base =
+    factory.type === "CallExpression" ? factory.arguments.at(0) : undefined;
+  return specifier !== undefined &&
+    (isImportMetaUrl(base) || !/^[./]/u.test(specifier))
+    ? { specifier }
+    : "computed";
+};
+
+/**
+ * What every read of a loader binding loads, by its name anywhere in the
+ * module (another binding of the name only adds reads): nothing for
+ * `.resolve`, which only names a file, the module a call spells out, and
+ * anything for any other use.
+ */
+const loaderBindingLoads = (
+  program: Node,
+  name: string,
+  factory: Node,
+  declaration: Node,
+): UnscannedLoad[] => {
+  const loads: UnscannedLoad[] = [];
   walk(program, (node, ancestors) => {
-    if (unscanned) {
+    const parent = ancestors.at(-1);
+    if (
+      node.type !== "Identifier" ||
+      node.name !== name ||
+      node === declaration ||
+      (parent?.type === "MemberExpression" &&
+        parent.property === node &&
+        !parent.computed) ||
+      (parent?.type === "Property" && parent.key === node && !parent.computed)
+    ) {
+      return "visit-children";
+    }
+    if (
+      parent?.type === "MemberExpression" &&
+      parent.object === node &&
+      memberName(parent) === "resolve"
+    ) {
+      return "visit-children";
+    }
+    loads.push(
+      parent?.type === "CallExpression" && parent.callee === node
+        ? loaderCallLoad(factory, parent)
+        : "computed",
+    );
+    return "visit-children";
+  });
+  return loads;
+};
+
+/**
+ * What `createRequire(...)` at this identifier loads: nothing when its
+ * import names it, when it only `.resolve`s a name, or when it is bound to
+ * `require`, whose calls scanImports reads by that name; what each read of
+ * a loader bound to another name loads; the module a direct call of the
+ * loader spells out; anything otherwise.
+ */
+const requireFactoryLoads = (
+  program: Node,
+  node: Node,
+  ancestors: readonly Node[],
+): UnscannedLoad[] => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "ImportSpecifier") {
+    return [];
+  }
+  if (parent?.type !== "CallExpression" || parent.callee !== node) {
+    return ["computed"];
+  }
+  const use = ancestors.at(-2);
+  if (
+    use?.type === "MemberExpression" &&
+    use.object === parent &&
+    memberName(use) === "resolve"
+  ) {
+    return [];
+  }
+  if (
+    use?.type === "VariableDeclarator" &&
+    use.init === parent &&
+    use.id.type === "Identifier"
+  ) {
+    return use.id.name === "require"
+      ? []
+      : loaderBindingLoads(program, use.id.name, parent, use.id);
+  }
+  return use?.type === "CallExpression" && use.callee === parent
+    ? [loaderCallLoad(parent, use)]
+    : ["computed"];
+};
+/**
+ * The modules a module loads that scanImports cannot see: whether it loads
+ * one it does not name (`import()` or `require()` of a computed name, or
+ * `require` held or passed on as a value), and the specifiers it spells out
+ * to a loader scanImports does not read (`module.require`,
+ * `import.meta.require`, a `createRequire` loader), which the graph follows
+ * like imports.
+ */
+const unscannedLoads = (
+  program: Node,
+): { computed: boolean; specifiers: string[] } => {
+  let computed = false;
+  const specifiers: string[] = [];
+  const add = (load: UnscannedLoad | undefined) => {
+    if (load === "computed") {
+      computed = true;
+    } else if (load !== undefined) {
+      specifiers.push(load.specifier);
+    }
+  };
+  walk(program, (node, ancestors) => {
+    if (computed) {
       return "skip-children";
     }
     if (node.type === "ImportExpression") {
-      unscanned = !isLiteralSpecifier(node.source);
+      computed = !isLiteralSpecifier(node.source);
     } else if (node.type === "MemberExpression") {
-      unscanned = memberName(node) === "require";
+      add(
+        memberName(node) === "require" && holdsLoader(node.object)
+          ? requireMemberLoad(node, ancestors)
+          : undefined,
+      );
     } else if (node.type === "Identifier" && node.name === "require") {
-      unscanned = !isScannedRequire(node, ancestors);
+      computed = !isScannedRequire(node, ancestors);
     } else if (node.type === "Identifier" && node.name === "createRequire") {
-      unscanned = !isScannedRequireFactory(node, ancestors);
+      for (const load of requireFactoryLoads(program, node, ancestors)) {
+        add(load);
+      }
     }
     return "visit-children";
   });
-  return unscanned;
+  return { computed, specifiers };
 };
 
 /**
@@ -423,18 +575,25 @@ export const analyzeModule = (file: string, source: string) => {
     transpiler = transpilers.ts;
   }
   const runnable = source.replace(/^#![^\n]*/u, "");
-  const imports = transpiler.scanImports(runnable);
+  const scannedImports = transpiler.scanImports(runnable);
   const mentionsReads = READER_PATTERN.test(runnable);
   const mentionsScans = SCANNER_PATTERN.test(runnable);
   const reachCandidate = mayHaveTextReach(runnable);
   const shouldTransform = mentionsReads || mentionsScans || reachCandidate;
   const code = shouldTransform ? transpiler.transformSync(runnable) : "";
-  const computedImports =
-    (LOADER_CALL_PATTERN.test(runnable) || mentionsReads || mentionsScans) &&
-    loadsUnscannedModules(parseSource(file, runnable).program);
+  const loads =
+    LOADER_CALL_PATTERN.test(runnable) || mentionsReads || mentionsScans
+      ? unscannedLoads(parseSource(file, runnable).program)
+      : { computed: false, specifiers: [] };
   return {
-    computedImports,
-    imports,
+    computedImports: loads.computed,
+    imports: [
+      ...scannedImports,
+      ...loads.specifiers.map((specifier) => ({
+        path: specifier,
+        kind: "require-call" as const,
+      })),
+    ],
     reads: mentionsReads && READER_PATTERN.test(code),
     reach: reachCandidate ? textReach(file, code) : new Set<string>(),
     scans: mentionsScans && SCANNER_PATTERN.test(code),
