@@ -1959,6 +1959,22 @@ const textFieldChanges = ({
   };
 };
 
+/** A write that carries no new evidence derives nothing again. */
+const UNTOUCHED_DERIVED_OUTPUTS = {
+  citations: { type: "untouched" },
+  restatesReviews: false,
+} as const satisfies Pick<ReplayRowReading, "citations" | "restatesReviews">;
+
+/** What the write derives beside the parse: its citations, and its reviews. */
+const plannedDerivedOutputs = (
+  options: Parameters<typeof plannedReplayCitations>[0] & {
+    projection: { sections: readonly DecisionSection[] };
+  },
+): Pick<ReplayRowReading, "citations" | "restatesReviews"> => ({
+  citations: plannedReplayCitations(options),
+  restatesReviews: writeRestatesReviews(options.input, options.projection),
+});
+
 /** Whether the write restates appeal reviews: its own plan names some. */
 const writeRestatesReviews = (
   composed: Pick<IngestionResult, "country" | "metadata">,
@@ -2083,8 +2099,7 @@ const readReplayRowChange = async ({
       },
       result: composed,
       payload: canonical.value,
-      citations: { type: "untouched" },
-      restatesReviews: false,
+      ...UNTOUCHED_DERIVED_OUTPUTS,
     });
   }
   // What the write stores, planned by the writer's own projection.
@@ -2100,13 +2115,12 @@ const readReplayRowChange = async ({
   const projection = projected.value;
   const result = projection.preparedResult;
   const keepsExistingDetail = shape.preservesExistingDetail;
-  const citations = plannedReplayCitations({
+  const derived = plannedDerivedOutputs({
     citingDecisionId: row.id,
     incomingCarriesDocument: shape.incomingCarriesDocument,
     input: composed,
     projection,
   });
-  const restatesReviews = writeRestatesReviews(composed, projection);
   const preserved = await readPreservedPayload({
     existing,
     incomingCarriesDocument: shape.incomingCarriesDocument,
@@ -2165,7 +2179,7 @@ const readReplayRowChange = async ({
     payloadChanged: false,
   };
   if (!explain && rowChangeApplies(change)) {
-    return Result.ok({ change, result, payload, citations, restatesReviews });
+    return Result.ok({ change, result, payload, ...derived });
   }
   const described = describeDecisionRow({
     write: {
@@ -2210,7 +2224,7 @@ const readReplayRowChange = async ({
   change.columns = differences.columns;
   change.metadataChanged = differences.metadata;
   if (!explain && rowChangeApplies(change)) {
-    return Result.ok({ change, result, payload, citations, restatesReviews });
+    return Result.ok({ change, result, payload, ...derived });
   }
   // The stored hash answers what reading the stored payload back would.
   change.payloadChanged =
@@ -2218,7 +2232,7 @@ const readReplayRowChange = async ({
     (row.contentHash === null
       ? !(await storedPayloadMatches({ payload, row, scopedDb }))
       : parsedOutputRequiresWrite(row.contentHash, corpusContentHash(payload)));
-  return Result.ok({ change, result, payload, citations, restatesReviews });
+  return Result.ok({ change, result, payload, ...derived });
 };
 
 /**

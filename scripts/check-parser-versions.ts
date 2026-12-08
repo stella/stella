@@ -423,8 +423,12 @@ type RecordVersionOwner = SourceOwner & {
   stampedIn: readonly string[];
 };
 
-/** A derived producer's closure, versioned by its declared constant. */
-type DerivedOutputOwner = RecordVersionOwner;
+/**
+ * A derived producer's closure, versioned by its declared constant. No
+ * registered source stamps it: the producer derives it from every source's
+ * output.
+ */
+type DerivedOutputOwner = Omit<RecordVersionOwner, "stampedIn">;
 
 /** A dependency patch that `patchedDependencies` applies. */
 type DependencyPatch = {
@@ -1745,6 +1749,31 @@ export const checkParserVersions = (
   options: CheckParserVersionsOptions,
 ): string[] => readParserVersionCheck(options).errors;
 
+/** Replay declarations naming a source the head does not register. */
+const unregisteredReplaySources = (
+  declarations: readonly ParserReplayDeclaration[],
+  owners: ReadonlyMap<string, SourceOwner>,
+): string[] =>
+  declarations
+    .filter((declaration) => !owners.has(declaration.source))
+    .map(
+      (declaration) =>
+        `Replay declaration names unregistered source ${declaration.source}`,
+    );
+
+/** Re-export-only modules the head deleted: their callers moved, not their output. */
+const deletedReexportModules = (
+  base: SourceTree,
+  head: SourceTree,
+): ReadonlySet<string> =>
+  new Set(
+    [...base]
+      .filter(
+        ([file, source]) => !head.has(file) && isReexportOnlyModule(source),
+      )
+      .map(([file]) => file),
+  );
+
 export const readParserVersionCheck = ({
   base,
   head,
@@ -1780,21 +1809,12 @@ export const readParserVersionCheck = ({
     head: sharedRuleTree(headTree, after.owners),
     hasNewUnchangedMarker,
   });
-  errors.push(...sharedRules.errors);
-  for (const declaration of replay.declarations) {
-    if (!after.owners.has(declaration.source)) {
-      errors.push(
-        `Replay declaration names unregistered source ${declaration.source}`,
-      );
-    }
-  }
+  errors.push(
+    ...sharedRules.errors,
+    ...unregisteredReplaySources(replay.declarations, after.owners),
+  );
   const movedSources = movedParserSources(baseTree, headTree);
-  const deletedReexports = new Set<string>();
-  for (const [file, source] of base) {
-    if (!head.has(file) && isReexportOnlyModule(source)) {
-      deletedReexports.add(file);
-    }
-  }
+  const deletedReexports = deletedReexportModules(base, head);
   const basePatches = baseTree.dependencyPatches();
   const headPatches = headTree.dependencyPatches();
   errors.push(...basePatches.errors, ...headPatches.errors);
