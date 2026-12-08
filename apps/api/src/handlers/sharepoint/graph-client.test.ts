@@ -117,8 +117,20 @@ describe("next-page cursor", () => {
     expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/u);
     expect(cursorText(cursor)).toBe("%24skiptoken=OPAQUE%3D123");
     expect(
-      Object.fromEntries(replayQuery(cursor, { $top: "50", $select: "id" })),
+      Object.fromEntries(
+        replayQuery(cursor, { $top: "50", $select: "id" }).unwrap(),
+      ),
     ).toEqual({ $skiptoken: "OPAQUE=123", $top: "50", $select: "id" });
+  });
+
+  test("a cursor whose bytes are not UTF-8 is refused as an invalid cursor", () => {
+    const notUtf8 = Buffer.from([0x24, 0xff, 0xfe]).toBase64({
+      alphabet: "base64url",
+      omitPadding: true,
+    });
+    const replayed = replayQuery(notUtf8, { $top: "50" });
+    expect(Result.isError(replayed)).toBe(true);
+    expect(replayed.isErr() ? replayed.error.status : null).toBe(400);
   });
 
   test("no next link is the last page", () => {
@@ -201,7 +213,7 @@ describe("replaying a cursor", () => {
     const params = replayQuery(cursor, {
       $top: "25",
       $select: "id,name",
-    });
+    }).unwrap();
     expect(Object.fromEntries(params)).toEqual({
       $skiptoken: "NEXT",
       $top: "25",
@@ -210,9 +222,9 @@ describe("replaying a cursor", () => {
   });
 
   test("without a cursor the first-page query is sent as is", () => {
-    expect(replayQuery(null, { search: "litigation" }).toString()).toBe(
-      "search=litigation",
-    );
+    expect(
+      replayQuery(null, { search: "litigation" }).unwrap().toString(),
+    ).toBe("search=litigation");
   });
 });
 

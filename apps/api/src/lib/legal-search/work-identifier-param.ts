@@ -8,7 +8,7 @@ import { LIMITS } from "@/api/lib/limits";
  * stored characters are 512 bytes; the byte bound keeps the parameter inside
  * a query string's limit whatever is sent.
  */
-export const WORK_IDENTIFIER_PARAM_MAX_BYTES = 512;
+const WORK_IDENTIFIER_PARAM_MAX_BYTES = 512;
 
 /** A work's identifier (`/eli/cz/sb/2012/89`) as a query parameter. */
 export const workIdentifierParam = v.pipe(
@@ -23,7 +23,7 @@ export const workIdentifierParam = v.pipe(
  * bytes. A docket, an ECLI or a written statute citation runs to a few dozen
  * bytes; anything longer is prose and belongs in a text search.
  */
-export const LEGAL_REFERENCE_PARAM_MAX_BYTES = 256;
+const LEGAL_REFERENCE_PARAM_MAX_BYTES = 256;
 
 /** One written case or statute reference, as a resolve query parameter. */
 export const legalReferenceParam = v.pipe(

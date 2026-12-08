@@ -115,9 +115,12 @@ const decodeCursor = (
 const encodeCursor = (item: { id: string; displayName: string }): string =>
   encodePaginationCursor([item.id, nameDigest(item.displayName)]);
 
-/** The boundary contact is gone or renamed, so the next page has no position. */
+/**
+ * The cursor marks no place in the list: its boundary contact was deleted or
+ * renamed, or it was not issued by this listing.
+ */
 const CONTACT_CURSOR_BOUNDARY_GONE =
-  "The contact this page continued from was deleted or renamed. Load the list again from the first page.";
+  "This cursor no longer marks a place in the contact list. Load the list again from the first page.";
 
 // The exact `.select({...})` passed to the query below. Hoisted so the
 // selection and the derived `ContactListItem` type can never drift apart:
@@ -214,34 +217,35 @@ export const listContactsPage = async ({
     }
     if (query.cursor) {
       const decoded = decodeCursor(query.cursor);
-      if (decoded) {
-        const boundaryId = decoded.id;
-        const [boundary] = await tx
-          .select({ displayName: contacts.displayName })
-          .from(contacts)
-          .where(
-            and(
-              eq(contacts.organizationId, organizationId),
-              eq(contacts.id, boundaryId),
-            ),
-          )
-          .limit(1);
-        if (
-          boundary === undefined ||
-          nameDigest(boundary.displayName) !== decoded.nameDigest
-        ) {
-          return { type: "boundary-gone" } as const;
-        }
-        const cursorCondition = or(
-          gt(contacts.displayName, boundary.displayName),
+      if (decoded === null) {
+        return { type: "boundary-gone" } as const;
+      }
+      const boundaryId = decoded.id;
+      const [boundary] = await tx
+        .select({ displayName: contacts.displayName })
+        .from(contacts)
+        .where(
           and(
-            eq(contacts.displayName, boundary.displayName),
-            gt(contacts.id, boundaryId),
+            eq(contacts.organizationId, organizationId),
+            eq(contacts.id, boundaryId),
           ),
-        );
-        if (cursorCondition) {
-          conditions.push(cursorCondition);
-        }
+        )
+        .limit(1);
+      if (
+        boundary === undefined ||
+        nameDigest(boundary.displayName) !== decoded.nameDigest
+      ) {
+        return { type: "boundary-gone" } as const;
+      }
+      const cursorCondition = or(
+        gt(contacts.displayName, boundary.displayName),
+        and(
+          eq(contacts.displayName, boundary.displayName),
+          gt(contacts.id, boundaryId),
+        ),
+      );
+      if (cursorCondition) {
+        conditions.push(cursorCondition);
       }
     }
 
@@ -261,7 +265,7 @@ export const listContactsPage = async ({
     } as const;
   });
   if (Result.isError(result)) {
-    return result;
+    return Result.err(result.error);
   }
   return result.value.type === "page"
     ? Result.ok(result.value.page)

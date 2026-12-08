@@ -10,6 +10,7 @@ import { listContactsPage } from "@/api/handlers/contacts/list-query";
 import { toSafeId } from "@/api/lib/branded-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { encodePaginationCursor } from "@/api/lib/pagination";
 import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -88,6 +89,18 @@ describe("contact list cursor", () => {
     expect(Result.isError(next)).toBe(true);
     const error = next.isErr() ? next.error : null;
     expect(HandlerError.is(error) ? error.status : null).toBe(409);
+  });
+
+  test("refuses a cursor this listing did not issue instead of restarting the list", async () => {
+    for (const cursor of [
+      "bm90LWEtY3Vyc29y",
+      encodePaginationCursor(["3f2504e0-4f89-41d3-9a0c-0305e82c3301"]),
+    ]) {
+      const next = await page(cursor);
+      expect(Result.isError(next)).toBe(true);
+      const error = next.isErr() ? next.error : null;
+      expect(HandlerError.is(error) ? error.status : null).toBe(409);
+    }
   });
 
   test("refuses to continue after the boundary was renamed instead of skipping or repeating rows", async () => {

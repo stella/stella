@@ -67,6 +67,11 @@ const auditLogCursor = createTimestampIdCursorCodec({
   brandId: brandPersistedAuditLogId,
 });
 
+const AUDIT_ACTION_FILTER_SCHEMA = v.picklist(Object.values(AUDIT_ACTION));
+const AUDIT_RESOURCE_KIND_SCHEMA = v.picklist(
+  Object.values(AUDIT_RESOURCE_TYPE),
+);
+
 export const readAuditLogsQuerySchema = v.object({
   workspaceId: v.exactOptional(
     resourceIdSchema("workspace", {
@@ -75,13 +80,13 @@ export const readAuditLogsQuerySchema = v.object({
   ),
   action: v.exactOptional(
     v.pipe(
-      v.picklist(Object.values(AUDIT_ACTION)),
+      AUDIT_ACTION_FILTER_SCHEMA,
       v.description("Only entries with this audit action"),
     ),
   ),
   resourceType: v.exactOptional(
     v.pipe(
-      v.picklist(Object.values(AUDIT_RESOURCE_TYPE)),
+      AUDIT_RESOURCE_KIND_SCHEMA,
       v.description("Only entries about this resource type"),
     ),
   ),
@@ -222,11 +227,7 @@ export const toAuditLogConditions = ({
   return conditions;
 };
 
-const VALID_ACTIONS = new Set<string>(Object.values(AUDIT_ACTION));
 const VALID_RESOURCE_TYPES = new Set<string>(
-  Object.values(AUDIT_RESOURCE_TYPE),
-);
-const AUDIT_RESOURCE_KIND_SCHEMA = v.picklist(
   Object.values(AUDIT_RESOURCE_TYPE),
 );
 
@@ -250,24 +251,59 @@ const classifyAuditResourceKind = (
  */
 export type AuditLogFilter = ReadAuditLogsQuery;
 
+/** A filter whose action and resource type are still free text. */
+export type AuditLogFilterInput = Omit<
+  AuditLogFilter,
+  "action" | "resourceType"
+> & { action?: string; resourceType?: string };
+
+type AuditLogFilterRead =
+  | { type: "valid"; filter: AuditLogFilter }
+  | { type: "invalid"; reason: string };
+
+/**
+ * Reads a filter whose action and resource type arrive as free text (the MCP
+ * tool's), refusing values the HTTP query schema would refuse, with the same
+ * up-front checks as {@link validateAuditLogFilter}.
+ */
+export const readAuditLogFilter = ({
+  action,
+  resourceType,
+  ...rest
+}: AuditLogFilterInput): AuditLogFilterRead => {
+  if (action !== undefined && !v.is(AUDIT_ACTION_FILTER_SCHEMA, action)) {
+    return { type: "invalid", reason: `Unknown action filter '${action}'` };
+  }
+  if (
+    resourceType !== undefined &&
+    !v.is(AUDIT_RESOURCE_KIND_SCHEMA, resourceType)
+  ) {
+    return {
+      type: "invalid",
+      reason: `Unknown resourceType filter '${resourceType}'`,
+    };
+  }
+  const filter: AuditLogFilter = {
+    ...rest,
+    ...(action === undefined ? {} : { action }),
+    ...(resourceType === undefined ? {} : { resourceType }),
+  };
+  const reason = validateAuditLogFilter(filter);
+  return reason === null
+    ? { type: "valid", filter }
+    : { type: "invalid", reason };
+};
+
 /**
  * Replicates every 400 the read path rejects on before any query runs
- * (unknown action / resource type, resourceId without resourceType, malformed
- * cursor). Returns the human-readable reason, or null when the filter is valid.
- * Both transports call it up front so a bad filter fails identically.
+ * (resourceId without resourceType, malformed cursor); the query schema holds
+ * action and resource type to their known values. Returns the human-readable
+ * reason, or null when the filter is valid. Both transports call it up front
+ * so a bad filter fails identically.
  */
 export const validateAuditLogFilter = (
   query: AuditLogFilter,
 ): string | null => {
-  if (query.action !== undefined && !VALID_ACTIONS.has(query.action)) {
-    return `Unknown action filter '${query.action}'`;
-  }
-  if (
-    query.resourceType !== undefined &&
-    !VALID_RESOURCE_TYPES.has(query.resourceType)
-  ) {
-    return `Unknown resourceType filter '${query.resourceType}'`;
-  }
   if (query.resourceId && !query.resourceType) {
     return "resourceType is required when resourceId is provided";
   }

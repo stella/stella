@@ -190,6 +190,14 @@ const upstreamError = (message: string, cause?: unknown): HandlerError<502> =>
  * the stored grant no longer works (revoked consent, disabled account), so it
  * asks for a reconnect rather than a retry.
  */
+const invalidCursorError = () =>
+  new HandlerError({
+    status: 400,
+    code: SHAREPOINT_REFUSAL_CODE.invalidCursor,
+    message: "Microsoft Graph rejected the pagination cursor",
+    hint: "Restart the listing without a cursor.",
+  });
+
 export const graphRefusal = ({
   status,
   retryAfter,
@@ -202,12 +210,7 @@ export const graphRefusal = ({
   switch (status) {
     case 400:
       return cursorSent
-        ? new HandlerError({
-            status: 400,
-            code: SHAREPOINT_REFUSAL_CODE.invalidCursor,
-            message: "Microsoft Graph rejected the pagination cursor",
-            hint: "Restart the listing without a cursor.",
-          })
+        ? invalidCursorError()
         : upstreamError("Microsoft Graph rejected the request (HTTP 400)");
     case 401:
       return reconnectRequiredError();
@@ -284,20 +287,31 @@ export const cursorFromNextLink = (
  * The query for one page. A cursor carries Graph's continuation token, but
  * the parameters this API chose for the first page (`$top`, `$select`, the
  * search) are set again over it, so a client cursor cannot raise the page
- * size past the validated limit or change what is selected.
+ * size past the validated limit or change what is selected. A cursor whose
+ * bytes are not UTF-8 was not issued here and is refused like one Graph
+ * rejects.
  */
 export const replayQuery = (
   cursor: string | null,
   query: Readonly<Record<string, string>>,
-): URLSearchParams => {
-  const params = new URLSearchParams(
-    cursor === null ? "" : Buffer.from(cursor, "base64url").toString("utf-8"),
-  );
+): Result<URLSearchParams, HandlerError<400>> => {
+  const continuation =
+    cursor === null
+      ? Result.ok("")
+      : Result.try(() =>
+          CURSOR_DECODER.decode(Buffer.from(cursor, "base64url")),
+        );
+  if (Result.isError(continuation)) {
+    return Result.err(invalidCursorError());
+  }
+  const params = new URLSearchParams(continuation.value);
   for (const [key, value] of Object.entries(query)) {
     params.set(key, value);
   }
-  return params;
+  return Result.ok(params);
 };
+
+const CURSOR_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type GraphJsonRequest = {
   accessToken: AccessToken;
@@ -379,10 +393,14 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
 }: GraphListRequest<TSchema>): Promise<
   Result<GraphListPage<v.InferOutput<TSchema>>, SharepointGraphError>
 > => {
+  const pageQuery = replayQuery(cursor, query);
+  if (Result.isError(pageQuery)) {
+    return pageQuery;
+  }
   const body = await getGraphJson({
     accessToken,
     path,
-    query: replayQuery(cursor, query),
+    query: pageQuery.value,
     cursorSent: cursor !== null,
   });
   if (Result.isError(body)) {
