@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_US",
   "key": "cz-us",
-  "parserVersion": 46,
+  "parserVersion": 47,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Recompute procedural review links from the stored opening and holding text; parsed document output is otherwise unchanged."
+    "reason": "Recompute procedural review links from the stored opening and holding text, and US reporter citations against the refreshed reporters-db spellings, which add upper-case and newly listed edition forms (`A3d`, `NE2D`, `P3D`); parsed document output is otherwise unchanged."
   }
 }
