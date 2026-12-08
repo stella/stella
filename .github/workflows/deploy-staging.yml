@@ -1191,8 +1191,9 @@ jobs:
           http_status="000"
           if ! http_status="$(curl --connect-timeout 5 --max-time 30 \
             --silent --show-error --output "$RUNNER_TEMP/staging-corpus-legislation-search.json" --write-out '%{http_code}' \
+            --header 'Content-Type: application/json' \
             ${curl_edge_args[@]+"${curl_edge_args[@]}"} \
-            --get --data-urlencode 'query=zákoník práce' --data-urlencode 'country=CZ' --data-urlencode 'limit=1' \
+            --data '{"query":"zákoník práce","country":"CZ","limit":1}' \
             "${E2E_API_URL}/v1/law/statutes/search")"; then
             http_status="000"
           fi
