@@ -79,15 +79,19 @@ test("the browser's read of the rest asks for the whole act", async () => {
   ).toBeNull();
 });
 
+/** A query's key without its data tag, so keys of different reads compare. */
+const keyOf = (options: { queryKey: readonly unknown[] }): readonly unknown[] =>
+  options.queryKey;
+
 test("a page read and its page entry share one cache entry", () => {
-  expect(publicStatuteOptions(DOCUMENT_ID).queryKey).toEqual(
-    statutePageOptions({ kind: "id", documentId: DOCUMENT_ID }).queryKey,
+  expect(keyOf(publicStatuteOptions(DOCUMENT_ID))).toEqual(
+    keyOf(statutePageOptions({ kind: "id", documentId: DOCUMENT_ID })),
   );
   const key = { country: "cze", slug: "act" };
-  expect(statuteBySlugOptions(key).queryKey).toEqual(
-    statutePageOptions({ kind: "slug", key }).queryKey,
+  expect(keyOf(statuteBySlugOptions(key))).toEqual(
+    keyOf(statutePageOptions({ kind: "slug", key })),
   );
-  expect(statuteOptions(DOCUMENT_ID).queryKey).not.toEqual(
-    publicStatuteOptions(DOCUMENT_ID).queryKey,
+  expect(keyOf(statuteOptions(DOCUMENT_ID))).not.toEqual(
+    keyOf(publicStatuteOptions(DOCUMENT_ID)),
   );
 });

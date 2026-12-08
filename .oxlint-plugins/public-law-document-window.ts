@@ -120,7 +120,10 @@ export default eslintCompatPlugin({
               context.report({ node: specifier, messageId: "wholeModule" });
               continue;
             }
-            if (specifier.importKind === "type") {
+            if (
+              specifier.importKind === "type" ||
+              specifier.exportKind === "type"
+            ) {
               continue;
             }
             const name =

@@ -255,6 +255,9 @@ test("a read takes the whole act unless it asks for the head", () => {
   expect(parse({})).toBe(DOCUMENT_WINDOW_KIND.whole);
   expect(parse({ window: "head" })).toBe(DOCUMENT_WINDOW_KIND.head);
   expect(
-    v.safeParse(readStatuteBySlugQuerySchema, { window: "all" }).success,
+    v.safeParse(readStatuteBySlugQuerySchema, {
+      country: "cze",
+      window: "all",
+    }).success,
   ).toBe(false);
 });

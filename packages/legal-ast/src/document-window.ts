@@ -154,24 +154,43 @@ export const windowDocumentAst = <TAst extends DocumentAst>(
   };
 };
 
-/**
- * Bound a plain text to a byte budget, cut at the last line break that fits
- * (a paragraph stays whole) or, in a text with none, at the last whole code
- * point that fits. Null when the whole text fits.
- */
-const cutFulltext = (text: string, budgetBytes: number): string | null => {
-  const bytes = encoder.encode(text);
-  if (bytes.byteLength <= budgetBytes) {
-    return null;
-  }
+/** What a text costs on the wire as a JSON string: its escapes, not its quotes. */
+export const serializedTextBytes = (text: string): number =>
+  serializedBytes(text) - 2;
+
+/** The prefix of `bytes` within `limit`, ended at its last line break. */
+const linePrefix = (bytes: Uint8Array, limit: number): string => {
   // A streaming decode holds back a code point the cut split, so the prefix
   // ends on a whole one.
-  const prefix = new TextDecoder().decode(
-    bytes.subarray(0, Math.max(0, budgetBytes)),
-    { stream: true },
-  );
+  const prefix = new TextDecoder().decode(bytes.subarray(0, limit), {
+    stream: true,
+  });
   const lastBreak = prefix.lastIndexOf("\n");
   return lastBreak > 0 ? prefix.slice(0, lastBreak) : prefix;
+};
+
+/**
+ * Bound a plain text to a byte budget, as it serializes (escapes counted),
+ * cut at the last line break that fits (a paragraph stays whole) or, in a
+ * text with none, at the last whole code point that fits. Null when the
+ * whole text fits.
+ */
+const cutFulltext = (text: string, budgetBytes: number): string | null => {
+  if (serializedTextBytes(text) <= budgetBytes) {
+    return null;
+  }
+  const bytes = encoder.encode(text);
+  // Escapes only lengthen a text, so a cut at the raw budget is the most
+  // that can fit; each pass takes off what it still overran by.
+  let limit = Math.max(0, budgetBytes);
+  for (;;) {
+    const prefix = linePrefix(bytes, limit);
+    const overrun = serializedTextBytes(prefix) - budgetBytes;
+    if (overrun <= 0 || limit === 0) {
+      return overrun <= 0 ? prefix : "";
+    }
+    limit = Math.max(0, limit - overrun);
+  }
 };
 
 export type DocumentText<TAst extends DocumentAst> = {

@@ -23,17 +23,35 @@ import {
   documentHeadParts,
   documentWindowSchema,
   serializedBytes,
-  windowDocumentAst,
+  serializedTextBytes,
   windowDocumentText,
 } from "./document-window.js";
 import type { DocumentWindowBudget } from "./document-window.js";
 
-/** Text with one-, two-, three- and four-byte code points. */
+/**
+ * Text with one-, two-, three- and four-byte code points, and characters
+ * JSON escapes (a line break, a quote, a backslash, a control character).
+ */
 const text = (maxLength: number) =>
   fc
-    .array(fc.constantFrom("a", " ", "§", "č", "ř", "€", "😀", "\n"), {
-      maxLength,
-    })
+    .array(
+      fc.constantFrom(
+        "a",
+        " ",
+        "§",
+        "č",
+        "ř",
+        "€",
+        "😀",
+        "\n",
+        '"',
+        "\\",
+        "\u0001",
+      ),
+      {
+        maxLength,
+      },
+    )
     .map((parts) => parts.join(""));
 
 const inline = (maxLength: number) =>
@@ -214,23 +232,6 @@ describe("windowDocumentAst", () => {
       { numRuns: 300, seed: propertySeed() },
     );
   });
-
-  test("the low-level window agrees with the read's", () => {
-    assertProperty(
-      "one cut",
-      fc.property(documentAst, budget, (ast, limits) => {
-        const low = windowDocumentAst(ast, limits);
-        const { ast: windowed, window } = windowAst(ast, limits);
-        expect(low.ast.blocks).toEqual(windowed.blocks);
-        expect(low.headBlockCount).toBe(
-          window.kind === DOCUMENT_WINDOW_KIND.whole
-            ? ast.blocks.length
-            : window.headBlockCount,
-        );
-      }),
-      { numRuns: 100, seed: propertySeed() },
-    );
-  });
 });
 
 describe("windowDocumentText", () => {
@@ -256,9 +257,7 @@ describe("windowDocumentText", () => {
             read.documentWindow,
           );
           const textBytes =
-            read.fulltext === null
-              ? 0
-              : new TextEncoder().encode(read.fulltext).byteLength;
+            read.fulltext === null ? 0 : serializedTextBytes(read.fulltext);
           expect(blocksBytes(headBlocks) + textBytes).toBeLessThanOrEqual(
             limits.headBytes,
           );

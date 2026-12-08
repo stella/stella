@@ -68,6 +68,7 @@ import {
   usePublicStatutePage,
   useStatuteDocument,
 } from "@/features/statutes/statute-document";
+import type { StatuteDocumentRest } from "@/features/statutes/statute-document";
 import { statuteLanding } from "@/features/statutes/statute-landing";
 import { prepareStatuteReader } from "@/features/statutes/statute-reader-blocks";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
@@ -202,8 +203,15 @@ const usePreparedStatuteDocument = (
     laterHeadings,
     statuteTitle,
   });
+  const complete = document === null || document.rest.type === "complete";
   return {
-    complete: document === null || document.rest.type === "complete",
+    // A head with nothing to show (its first block alone is over the
+    // budget) waits for the rest rather than calling the act empty.
+    bodyShown:
+      complete ||
+      preparedReader.blocks.length > 0 ||
+      Boolean(document?.statute.fulltext),
+    complete,
     document,
     outline: statuteOutlineFromHeadings([
       ...preparedReader.blocks,
@@ -213,6 +221,24 @@ const usePreparedStatuteDocument = (
     shownBlocks,
   };
 };
+
+type StatuteDocumentBodyProps = ComponentProps<typeof StatuteReaderBody> & {
+  /** False while a head with nothing to show waits for the rest. */
+  bodyShown: boolean;
+  rest: StatuteDocumentRest;
+};
+
+/** The act as read so far, then how the read of the rest is going. */
+const StatuteDocumentBody = ({
+  bodyShown,
+  rest,
+  ...reader
+}: StatuteDocumentBodyProps) => (
+  <>
+    {bodyShown && <StatuteReaderBody {...reader} />}
+    <StatuteDocumentRestStatus rest={rest} />
+  </>
+);
 
 type StatuteComparePaneProps = ComponentProps<typeof LazyStatuteCompareView> & {
   /** Whether the act on screen is whole rather than its head. */
@@ -309,8 +335,14 @@ export const PublicStatuteViewer = ({
     query: requestedJump ?? "",
     selectedIndex: 0,
   });
-  const { complete, document, outline, preparedReader, shownBlocks } =
-    usePreparedStatuteDocument(statute, header.title);
+  const {
+    bodyShown,
+    complete,
+    document,
+    outline,
+    preparedReader,
+    shownBlocks,
+  } = usePreparedStatuteDocument(statute, header.title);
   const shown = document?.statute ?? null;
   const blocks = preparedReader.blocks;
   const textScale = useReaderTextScale();
@@ -367,14 +399,15 @@ export const PublicStatuteViewer = ({
             <>
               <StatuteIneligibleVersionNotice version={shown} />
               <PendingStatuteChanges changes={shown.pendingChanges} />
-              <StatuteReaderBody
+              <StatuteDocumentBody
                 blocks={blocks}
+                bodyShown={bodyShown}
                 masthead={preparedReader.masthead}
+                rest={document.rest}
                 scrollContainerRef={readerRef}
                 statute={shown}
                 versionCount={versions.length}
               />
-              <StatuteDocumentRestStatus rest={document.rest} />
             </>
           )}
         </StatuteDocumentColumn>
@@ -544,7 +577,9 @@ const PublicStatuteRouteView = ({
 }: Pick<
   PublicStatuteViewerProps,
   "asOf" | "comparison" | "requestedJump" | "searchQuery"
-> & { data: PublicStatuteRouteData }) => {
+> & {
+  data: PublicStatuteRouteData;
+}) => {
   const key = `${statute?.id ?? work.id}:${search.searchQuery ?? ""}`;
   return document === null ? (
     <PublicStatuteViewer

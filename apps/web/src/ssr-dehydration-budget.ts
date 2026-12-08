@@ -29,6 +29,9 @@ const utf8Bytes = (text: string, limit: number): number => {
       bytes += 1;
     } else if (point < 0x8_00) {
       bytes += 2;
+    } else if (point >= 0xd8_00 && point <= 0xdf_ff) {
+      // A lone surrogate: JSON writes it as a `\uXXXX` escape.
+      bytes += 6;
     } else if (point < 0x1_00_00) {
       bytes += 3;
     } else {
@@ -85,11 +88,19 @@ export const boundedJsonBytes = (
           stack.push(item);
         }
       } else {
-        for (const [key, entry] of Object.entries(next)) {
-          bytes += utf8Bytes(key, limit - bytes) + 4;
-          stack.push(entry);
-        }
         bytes += 2;
+        // Key by key, so a wide object stops at the limit rather than
+        // listing every entry first.
+        for (const key in next) {
+          if (!Object.hasOwn(next, key)) {
+            continue;
+          }
+          bytes += utf8Bytes(key, limit - bytes) + 4;
+          if (bytes > limit) {
+            return null;
+          }
+          stack.push((next as Record<string, unknown>)[key]);
+        }
       }
     }
   }
