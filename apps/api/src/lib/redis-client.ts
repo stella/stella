@@ -4,8 +4,10 @@ import { RedisClient, type RedisOptions, sleep } from "bun";
 
 import { redisConnectionConfig } from "@stll/redis-config";
 import type { ValkeyChannel } from "@stll/redis-config/channels";
-import type { ValkeySend } from "@stll/redis-config/commands";
-import type { CoordinationKey } from "@stll/redis-config/keys";
+import type {
+  ValkeyClientMethod,
+  ValkeySend,
+} from "@stll/redis-config/commands";
 import {
   createStorePolicy,
   STORE_POLICY_MESSAGE,
@@ -243,36 +245,24 @@ type ClientLifecycle =
   | "send";
 
 /**
- * The pub/sub methods the client keeps from the class above; `get`, `set`
- * and `del` are typed again below. scripts/valkey-commands.ts maps each
- * direct method to the command it sends, so the Valkey ACL manifest grants
- * every command a holder of the client can send.
- */
-type PubSubCommand = "publish" | "subscribe" | "unsubscribe";
-
-/**
  * The client coordination code holds. Bun's command methods are left out but
- * for `get`, `set` and `del`, which take only a key built by
- * `@stll/redis-config/keys`, and pub/sub, which takes only registry channels
- * (see above). Every other command goes through `send`, which takes the
- * commands `@stll/redis-config/commands` lists, each with built keys and
- * registry channels in its key and channel positions, and a duplicate is the
- * same restricted client. BullMQ keeps the full client through
+ * for the pub/sub methods `@stll/redis-config/commands` lists as direct, which
+ * take only registry channels (see above); Bun's `eval` would take unbuilt
+ * keys. Every other command goes through `send`, which takes the commands
+ * `@stll/redis-config/commands` lists, each with built keys and registry
+ * channels in its key and channel positions, and a duplicate is the same
+ * restricted client. BullMQ keeps the full client through
  * `createBullMqConnection`, since it owns its own keys.
  */
 export type ValkeyClient = Omit<
   ConfiguredRedisClient,
-  | Exclude<keyof RedisClient, ClientLifecycle | PubSubCommand>
+  | Exclude<
+      keyof RedisClient,
+      ClientLifecycle | Exclude<ValkeyClientMethod, "eval">
+    >
   | "duplicate"
   | "send"
 > & {
-  get: (key: CoordinationKey) => Promise<string | null>;
-  set: (
-    key: CoordinationKey,
-    value: string,
-    ...options: string[]
-  ) => Promise<string | null>;
-  del: (...keys: CoordinationKey[]) => Promise<number>;
   send: ValkeySend;
   duplicate: () => Promise<ValkeyClient>;
 };

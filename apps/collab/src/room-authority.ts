@@ -7,6 +7,7 @@ import {
   serveCanonicalYjsRoom,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
+import type { ValkeyClientMethod } from "@stll/redis-config/commands";
 import {
   collabRoomAuthorityLeaseKey,
   type CoordinationKey,
@@ -74,16 +75,18 @@ const systemLeaseClock: LeaseClock = {
  * The one Redis command a lease takes: running a script on its key, built by
  * the key owner. Scripts must run in the order they are sent, as on one
  * connection: a room's release then never runs before a lease request it sent
- * earlier.
+ * earlier. The method is one `@stll/redis-config/commands` lists as direct,
+ * so the Valkey ACL manifest counts it wherever it is called.
  */
-type LeaseRedis = {
-  eval: (
+type LeaseRedis = Record<
+  Extract<ValkeyClientMethod, "eval">,
+  (
     script: string,
     numKeys: 1,
     key: CoordinationKey,
     ...args: (number | string)[]
-  ) => Promise<unknown>;
-};
+  ) => Promise<unknown>
+>;
 
 /** Who runs a room's authority: this process alone, or a Redis lease's holder. */
 type RoomAuthorityCoordination =

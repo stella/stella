@@ -11,6 +11,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import {
+  VALKEY_CLIENT_METHODS,
+  VALKEY_COMMANDS,
+} from "@stll/redis-config/commands";
 import type { ValkeyIdentity } from "@stll/redis-config/valkey-identity";
 
 import {
@@ -36,7 +40,7 @@ const HOCUSPOCUS_REDIS_DIR = packageDir(
 );
 const REDLOCK_DIR = packageDir("@sesamecare-oss/redlock", HOCUSPOCUS_REDIS_DIR);
 
-type CommandSpec = { subcommands?: Record<string, unknown> };
+type CommandSpec = { arity?: number; subcommands?: Record<string, unknown> };
 
 /** Every Valkey command, lowercased, as the ioredis command table lists it. */
 const COMMAND_TABLE: Record<string, CommandSpec> = JSON.parse(
@@ -87,7 +91,9 @@ export const DYNAMIC_LUA_COMMANDS: Record<string, readonly string[]> = {
 const usedDeclarations = new Set<string>();
 
 const LUA_CALL = /\bredis\s*\.\s*p?call\b/gu;
-const LUA_CALL_PRESENT = /\bredis\s*\.\s*p?call\b/u;
+// Text that may be Lua calling Valkey: `redis.` or `redis[`, or the `rcall`
+// alias scripts conventionally define.
+const LUA_SUSPECT = /\bredis\s*[.[]|\brcall\b/u;
 const LUA_ALIAS =
   /\blocal\s+([A-Za-z_]\w*)\s*=\s*redis\s*\.\s*p?call\b(?!\s*\()/gu;
 // The command argument, a quoted name or anything up to the next separator,
@@ -121,6 +127,16 @@ export const luaCommands = (
       ...definitions.map(([, alias]) => alias ?? ""),
     ]),
   ];
+  // A call through an alias this text does not define, or through an
+  // indexed `redis[...]`, names a command this scan cannot read.
+  if (/\bredis\s*\[/u.test(text)) {
+    panic(`${label}: Lua indexes redis; call redis.call with a literal`);
+  }
+  if (!aliases.includes("rcall") && /(?<![\w.])rcall\s*\(/u.test(text)) {
+    panic(
+      `${label}: Lua calls rcall without defining it as redis.call or redis.pcall`,
+    );
+  }
   const references = [
     ...text.matchAll(LUA_CALL),
     ...aliases.flatMap((alias) => [
@@ -163,70 +179,36 @@ export const luaCommands = (
 
 // --- Repository modules -------------------------------------------------
 
-/**
- * The command methods a module holding a client calls directly. The API's
- * `ValkeyClient` leaves out every other command method, so the rest go
- * through `send` with a literal command; collaboration's ioredis clients call
- * these too.
- */
-export const CLIENT_METHOD_COMMANDS: Readonly<Record<string, string>> = {
-  del: "DEL",
-  eval: "EVAL",
-  evalsha: "EVALSHA",
-  get: "GET",
-  publish: "PUBLISH",
-  quit: "QUIT",
-  set: "SET",
-  subscribe: "SUBSCRIBE",
-  unsubscribe: "UNSUBSCRIBE",
-};
+// Every command `send` takes. A command value can only be one of these
+// literals, so each one a module's code holds counts, wherever the call
+// tuple is built or forwarded.
+const SEND_COMMANDS: ReadonlySet<string> = new Set(VALKEY_COMMANDS);
 
 const SEND_METHODS = new Set(["send", "sendCommand"]);
 
-const FORWARDS = "forwards its callers' calls, whose commands are literals";
-const NOT_VALKEY = "sends on another transport";
+// The methods coordination clients keep, each sending its own command.
+const DIRECT_METHODS: Readonly<Record<string, string>> = VALKEY_CLIENT_METHODS;
 
 /**
- * Raw sends in a module that holds a client whose command is not a literal
- * at the call: the commands each can send, and why. Forwarders add none of
- * their own, since every caller names its command where it calls `send`.
- * Such a send missing here fails.
+ * Sends on a raw client whose command is not a literal at the call: the
+ * commands each can send, and why. A raw client takes any string, so such a
+ * send missing here fails. (Coordination clients take only the listed
+ * literals, which count where the code writes them.)
  */
 export const DYNAMIC_SENDS: Readonly<
   Record<string, { commands: readonly string[]; reason: string }>
 > = {
-  "apps/api/src/lib/auth/sign-in-code-delivery-store.ts": {
-    commands: [],
-    reason: FORWARDS,
-  },
   "apps/api/src/lib/document-processing-queue.ts": {
     commands: ["EVAL"],
     reason: "the repair cursor writer's sender takes only EVAL",
   },
-  "apps/api/src/lib/legal-search/public-read-continuation-store.ts": {
-    commands: [],
-    reason: FORWARDS,
-  },
-  "apps/api/src/lib/non-evicting-redis.ts": { commands: [], reason: FORWARDS },
   "apps/api/src/lib/push/push-delivery-worker.ts": {
     commands: [],
-    reason: `${NOT_VALKEY}: push alerts go to the push service`,
+    reason: "sends push alerts to the push service, not to Valkey",
   },
   "apps/api/src/lib/push/timer-activity-worker.ts": {
     commands: [],
-    reason: `${NOT_VALKEY}: push alerts go to the push service`,
-  },
-  "apps/api/src/lib/rate-limit/publisher-request-gate.ts": {
-    commands: [],
-    reason: FORWARDS,
-  },
-  "apps/api/src/lib/rate-limit/redis-context.ts": {
-    commands: [],
-    reason: FORWARDS,
-  },
-  "apps/api/src/lib/workflow/root-run-state-store.ts": {
-    commands: [],
-    reason: FORWARDS,
+    reason: "sends push alerts to the push service, not to Valkey",
   },
   "apps/collab/src/redis-client.ts": {
     commands: [],
@@ -235,13 +217,38 @@ export const DYNAMIC_SENDS: Readonly<
   },
   "apps/collab/src/server.ts": {
     commands: [],
-    reason: `${NOT_VALKEY}: a WebSocket peer`,
+    reason: "sends to a WebSocket peer, not to Valkey",
   },
 };
 
-// Import specifiers that hand a module a Valkey client or its types.
-const VALKEY_CLIENT_SPECIFIER =
-  /(?:^|\/)(?:redis-client|admission-redis|non-evicting-redis)$|^@stll\/redis-config\/commands$|^ioredis$|^@hocuspocus\/extension-redis$/u;
+/**
+ * The values that hand a module a raw client, on which any command method
+ * can be called: the client classes, and the factories that build one for a
+ * library that owns its own commands.
+ */
+const RAW_CLIENT_SOURCES: readonly {
+  specifier: RegExp;
+  names: ReadonlySet<string> | "any";
+  client: "bun" | "ioredis";
+}[] = [
+  { specifier: /^bun$/u, names: new Set(["RedisClient"]), client: "bun" },
+  {
+    specifier: /(?:^|\/)redis-client$/u,
+    names: new Set(["createBullMqConnection"]),
+    client: "bun",
+  },
+  { specifier: /^ioredis$/u, names: "any", client: "ioredis" },
+  {
+    specifier: /^@hocuspocus\/extension-redis$/u,
+    names: "any",
+    client: "ioredis",
+  },
+  {
+    specifier: /(?:^|\/)redis-client$/u,
+    names: new Set(["createCollabRedisClient"]),
+    client: "ioredis",
+  },
+];
 
 const stringValue = (node: Node | undefined): string | undefined =>
   node?.type === "Literal" && typeof node.value === "string"
@@ -276,6 +283,10 @@ const subcommandOf = (node: Node | undefined): string | undefined =>
     ? stringValue(node.elements.at(0) ?? undefined)
     : stringValue(node);
 
+/** Whether a call passes as many arguments as the command needs. */
+const takesArguments = (command: string, count: number): boolean =>
+  Math.abs(COMMAND_TABLE[command.toLowerCase()]?.arity ?? 1) - 1 <= count;
+
 // What a module imports from BullMQ that runs a queue, rather than only
 // building a client for one.
 const BULLMQ_CLIENT_ONLY = new Set([
@@ -285,7 +296,7 @@ const BULLMQ_CLIENT_ONLY = new Set([
 
 export type ModuleCommands = {
   commands: string[];
-  /** Whether the module imports a Valkey client value from Bun or ioredis. */
+  /** The raw client the module can reach, if any. */
   client: "bun" | "ioredis" | undefined;
   /** Whether it runs BullMQ queues or workers, or the Redis extension. */
   bullMq: boolean;
@@ -294,49 +305,78 @@ export type ModuleCommands = {
   undeclaredSends: number;
 };
 
-/** The commands one repository module sends, by its source. */
+type ModuleImports = Pick<ModuleCommands, "bullMq" | "client" | "hocuspocus">;
+
+const moduleImports = (
+  staticImports: ReturnType<typeof parseSource>["module"]["staticImports"],
+): ModuleImports => {
+  const facts: ModuleImports = {
+    bullMq: false,
+    client: undefined,
+    hocuspocus: false,
+  };
+  for (const { moduleRequest, entries } of staticImports) {
+    const specifier = moduleRequest.value;
+    const values = entries
+      .filter(({ isType }) => !isType)
+      .map(({ importName }) => importName.name ?? "default");
+    if (specifier === "@hocuspocus/extension-redis" && values.length > 0) {
+      facts.hocuspocus = true;
+    }
+    if (
+      specifier === "bullmq" &&
+      values.some((name) => !BULLMQ_CLIENT_ONLY.has(name))
+    ) {
+      facts.bullMq = true;
+    }
+    for (const source of RAW_CLIENT_SOURCES) {
+      if (
+        source.specifier.test(specifier) &&
+        values.some((name) => source.names === "any" || source.names.has(name))
+      ) {
+        facts.client = source.client;
+      }
+    }
+  }
+  return facts;
+};
+
+/**
+ * The commands one repository module sends, by its source: every listed
+ * command literal it holds, the direct client methods it calls, the Lua in
+ * its strings, and, where it reaches a raw client, any command method it
+ * calls and any literal it sends.
+ */
 export const moduleCommands = (
   file: string,
   source: string,
 ): ModuleCommands => {
-  const runnable = source.replace(/^#![^\n]*/u, "");
-  const parsed = parseSource(file, runnable);
-  let client: ModuleCommands["client"];
-  let holdsClient = false;
-  let bullMq = false;
-  let hocuspocus = false;
-  for (const { moduleRequest, entries } of parsed.module.staticImports) {
-    const specifier = moduleRequest.value;
-    if (VALKEY_CLIENT_SPECIFIER.test(specifier)) {
-      holdsClient = true;
-    }
-    const values = entries.filter(({ isType }) => !isType);
-    if (specifier === "@hocuspocus/extension-redis" && values.length > 0) {
-      hocuspocus = true;
-    }
-    if (
-      specifier === "bullmq" &&
-      values.some(
-        ({ importName }) => !BULLMQ_CLIENT_ONLY.has(importName.name ?? ""),
-      )
-    ) {
-      bullMq = true;
-    }
-    if (specifier === "ioredis" && values.length > 0) {
-      client = "ioredis";
-    }
-    if (
-      specifier === "bun" &&
-      entries.some(({ importName }) => importName.name === "RedisClient")
-    ) {
-      holdsClient = true;
-      if (values.some(({ importName }) => importName.name === "RedisClient")) {
-        client = "bun";
-      }
-    }
-  }
+  const parsed = parseSource(file, source.replace(/^#![^\n]*/u, ""));
+  const facts = moduleImports(parsed.module.staticImports);
+  const imported = new Set(
+    parsed.module.staticImports.flatMap(({ entries }) =>
+      entries.map(({ localName }) => localName.value),
+    ),
+  );
   const commands: string[] = [];
   let undeclaredSends = 0;
+  const rawSend = (node: Node & { type: "CallExpression" }) => {
+    const name = stringValue(node.arguments.at(0));
+    if (name !== undefined && isValkeyCommand(name)) {
+      commands.push(commandName(name, subcommandOf(node.arguments.at(1))));
+    } else if (name === undefined && facts.client !== undefined) {
+      if (Object.hasOwn(DYNAMIC_SENDS, file)) {
+        usedDeclarations.add(file);
+        commands.push(
+          ...(DYNAMIC_SENDS[file]?.commands ?? []).map((each) =>
+            commandName(each),
+          ),
+        );
+      } else {
+        undeclaredSends += 1;
+      }
+    }
+  };
   walk(parsed.program, (node) => {
     // Lua sits in string and template literals. An interpolation stays in
     // the text as a marker no command matches, so a command it supplies
@@ -345,8 +385,11 @@ export const moduleCommands = (
       node.type === "TemplateLiteral"
         ? node.quasis.map(({ value }) => value.raw).join("(interpolation)")
         : stringValue(node);
-    if (text !== undefined && LUA_CALL_PRESENT.test(text)) {
+    if (text !== undefined && LUA_SUSPECT.test(text)) {
       commands.push(...luaCommands(file, text));
+    }
+    if (text !== undefined && SEND_COMMANDS.has(text)) {
+      commands.push(text);
     }
     if (node.type === "NewExpression") {
       // ioredis `new Command("info", [...])`.
@@ -370,38 +413,28 @@ export const moduleCommands = (
       return;
     }
     if (SEND_METHODS.has(method)) {
-      const name = stringValue(node.arguments.at(0));
-      if (name !== undefined && isValkeyCommand(name)) {
-        commands.push(commandName(name, subcommandOf(node.arguments.at(1))));
-      } else if (
-        name === undefined &&
-        holdsClient &&
-        callee.type === "MemberExpression"
-      ) {
-        if (Object.hasOwn(DYNAMIC_SENDS, file)) {
-          usedDeclarations.add(file);
-          commands.push(
-            ...(DYNAMIC_SENDS[file]?.commands ?? []).map((each) =>
-              commandName(each),
-            ),
-          );
-        } else {
-          undeclaredSends += 1;
-        }
-      }
+      rawSend(node);
       return;
     }
     if (callee.type !== "MemberExpression" || !mayBeClient(callee.object)) {
       return;
     }
-    if (holdsClient && Object.hasOwn(CLIENT_METHOD_COMMANDS, method)) {
-      commands.push(CLIENT_METHOD_COMMANDS[method] ?? "");
-    } else if (client !== undefined && isValkeyCommand(method)) {
-      // A module that builds a raw client can call any of its methods.
+    const direct = DIRECT_METHODS[method];
+    if (Object.hasOwn(DIRECT_METHODS, method) && direct !== undefined) {
+      commands.push(direct);
+    } else if (
+      facts.client !== undefined &&
+      isValkeyCommand(method) &&
+      takesArguments(method, node.arguments.length) &&
+      // An imported module value, such as a logger or a schema library, is
+      // not the client the module builds.
+      !(callee.object.type === "Identifier" && imported.has(callee.object.name))
+    ) {
+      // A module that reaches a raw client can call any of its methods.
       commands.push(commandName(method, subcommandOf(node.arguments.at(0))));
     }
   });
-  return { commands, client, undeclaredSends, bullMq, hocuspocus };
+  return { commands, undeclaredSends, ...facts };
 };
 
 // --- Client libraries ---------------------------------------------------

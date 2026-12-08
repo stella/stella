@@ -51,49 +51,116 @@ test("Lua whose command is not a literal fails until it is declared", () => {
   );
 });
 
-test("a module's sends, client methods and Lua are read", () => {
-  const sample = moduleCommands(
-    "sample.ts",
-    [
-      'import { type ValkeyClient } from "@/api/lib/redis-client";',
-      'const SCRIPT = `local now = redis.call("TIME")`;',
-      "export const run = async (client: ValkeyClient, send: Send) => {",
-      '  await client.send("HSET", ["k", "f", "v"]);',
-      '  await send("ZADD", ["k", "1", "m"]);',
-      "  await client.get(key);",
-      '  await client.send("EVAL", [SCRIPT, "0"]);',
+test("Lua calling through an alias it does not define, or by index, fails", () => {
+  expect(() => luaCommands("sample", 'rcall("GET", KEYS[1])')).toThrow(
+    "sample: Lua calls rcall without defining it as redis.call or redis.pcall",
+  );
+  expect(() => luaCommands("sample", 'redis["call"]("GET", KEYS[1])')).toThrow(
+    "sample: Lua indexes redis; call redis.call with a literal",
+  );
+});
+
+// Known modules, each with the commands it sends written out by hand.
+const FIXTURES: readonly {
+  name: string;
+  source: readonly string[];
+  commands: readonly string[];
+}[] = [
+  {
+    name: "pub/sub through a coordination client's direct methods",
+    source: [
+      'import type { ValkeyClient } from "@/api/lib/redis-client";',
+      "export const ring = async (client: ValkeyClient) => {",
+      '  await client.publish(channel, "ring");',
+      "  await client.subscribe(channel, listener);",
       "};",
-    ].join("\n"),
-  );
-  expect(unique(sample.commands)).toEqual([
-    "EVAL",
-    "GET",
-    "HSET",
-    "TIME",
-    "ZADD",
-  ]);
-  expect(sample).toMatchObject({ client: undefined, undeclaredSends: 0 });
-});
+    ],
+    commands: ["PUBLISH", "SUBSCRIBE"],
+  },
+  {
+    name: "a send tuple built apart from the call that forwards it",
+    source: [
+      'import type { ValkeySendCall } from "@stll/redis-config/commands";',
+      'const call: ValkeySendCall = ["HSET", [key, "field", "1"]];',
+      "export const write = async (send: Forward) => await send(...call);",
+    ],
+    commands: ["HSET"],
+  },
+  {
+    name: "a script that calls through its own alias",
+    source: [
+      "const SCRIPT = `",
+      "local rcall = redis.call",
+      'rcall("ZADD", KEYS[1], ARGV[1], ARGV[2])',
+      "`;",
+      'export const add = async (client: Client) => await client.send("EVAL", [SCRIPT, "1", key]);',
+    ],
+    commands: ["EVAL", "ZADD"],
+  },
+  {
+    name: "a lease script run through collaboration's direct eval",
+    source: [
+      'const RENEW = `return redis.call("PEXPIRE", KEYS[1], ARGV[1])`;',
+      "export const renew = async (redis: LeaseRedis) =>",
+      "  await redis.eval(RENEW, 1, key, 1000);",
+    ],
+    commands: ["EVAL", "PEXPIRE"],
+  },
+  {
+    name: "a command method on collaboration's raw ioredis client",
+    source: [
+      'import Redis from "ioredis";',
+      "const client = new Redis(url);",
+      "await client.incr(key);",
+      "await client.hset(key, field, value);",
+    ],
+    commands: ["HSET", "INCR"],
+  },
+  {
+    name: "maps, headers and globals that share a command's name",
+    source: [
+      "const seen = new Map<string, string>();",
+      'seen.set("a", "b");',
+      'seen.get("a");',
+      'headers.set("content-type", "text/plain");',
+      'Reflect.set(target, "onclose", handler);',
+      "Object.keys(target);",
+    ],
+    commands: [],
+  },
+  {
+    name: "a raw client module's globals, imports and overrides",
+    source: [
+      'import { RedisClient } from "bun";',
+      'import { logger } from "@/api/lib/observability/logger";',
+      'logger.debug("connected", {});',
+      'Reflect.set(client, "onclose", handler);',
+      "class Wrapped extends RedisClient {",
+      "  override async publish(channel, message) {",
+      "    return await super.publish(channel, message);",
+      "  }",
+      "}",
+    ],
+    commands: [],
+  },
+];
 
-test("a module without a client counts no client methods", () => {
+test.each(FIXTURES)("$name", ({ source, commands }) => {
   expect(
-    moduleCommands(
-      "sample.ts",
-      "export const read = (map: Map<string, string>) => map.get(key);",
-    ).commands,
-  ).toEqual([]);
+    unique(moduleCommands("fixture.ts", source.join("\n")).commands),
+  ).toEqual([...commands]);
 });
 
-test("a send whose command is not a literal is counted until declared", () => {
+test("a raw client's send of a run-time command is counted until declared", () => {
   const sample = moduleCommands(
     "sample.ts",
     [
-      'import { type ValkeyClient } from "@/api/lib/redis-client";',
-      "export const run = (client: ValkeyClient, command: string) =>",
-      "  client.send(command, []);",
+      'import { RedisClient } from "bun";',
+      "const client = new RedisClient(url);",
+      "export const run = (command: string) => client.send(command, []);",
     ].join("\n"),
   );
-  expect(sample.undeclaredSends).toBe(1);
+  expect(sample).toMatchObject({ client: "bun", undeclaredSends: 1 });
 });
 
 test("Lua with an interpolated command fails", () => {
@@ -104,28 +171,6 @@ test("Lua with an interpolated command fails", () => {
       ["const SCRIPT = `redis.call($", "{command}, KEYS[1])`;"].join(""),
     ),
   ).toThrow("a Lua call's command is not a literal; declare it");
-});
-
-test("a module that builds a raw client counts each command method it calls", () => {
-  const sample = moduleCommands(
-    "sample.ts",
-    [
-      'import { RedisClient } from "bun";',
-      "const client = new RedisClient(url);",
-      "await client.hgetall(key);",
-      // Neither a global's method nor an override's call to the client it
-      // extends is a command of its own.
-      'Reflect.set(client, "onclose", handler);',
-      "class Wrapped extends RedisClient {",
-      "  override async publish(channel, message) {",
-      "    return await super.publish(channel, message);",
-      "  }",
-      "}",
-      'await client.send("INFO", ["memory"]);',
-    ].join("\n"),
-  );
-  expect(unique(sample.commands)).toEqual(["HGETALL", "INFO"]);
-  expect(sample.client).toBe("bun");
 });
 
 test("BullMQ's commands come from its adapter and every script", () => {
