@@ -311,6 +311,8 @@
       "savedQuestions": "Gespeicherte Fragen",
       "title": "Recherchetabellen"
     },
+    "restFailed": "Der Rest der Entscheidung konnte nicht geladen werden.",
+    "restLoading": "Der Rest der Entscheidung wird geladen…",
     "results": {
       "excerpt": {
         "label": "Auszug",

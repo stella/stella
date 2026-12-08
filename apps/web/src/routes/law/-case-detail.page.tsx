@@ -35,6 +35,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { registerMainDecisionReader } from "@/components/inspector/main-decision-reader";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
+import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
 import { DecisionAppealReviewsHeaderButton } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
@@ -42,6 +43,12 @@ import { buildDecisionFacts } from "@/features/case-law/components/case-viewer/d
 import { fragmentBlockAnchor } from "@/features/case-law/components/case-viewer/decision-paragraph-landing.logic";
 import { DecisionWorkspace } from "@/features/case-law/components/case-viewer/decision-workspace";
 import { decisionCaseListLink } from "@/features/case-law/decision-case-list-link";
+import {
+  pageSourceCaseFileCursor,
+  useDecisionDocument,
+  usePublicDecisionPage,
+} from "@/features/case-law/decision-document";
+import type { DecisionPageSource } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -78,41 +85,63 @@ const languageDecisionRouteApi = getRouteApi(
 
 /** A decision at its address without a language segment. */
 export function PublicDecisionPage() {
-  const decision = decisionRouteApi.useLoaderData();
+  const { decision, document } = decisionRouteApi.useLoaderData();
   const initialSearchQuery = decisionRouteApi.useSearch({
     select: (search) => search.q,
   });
 
   return (
-    <PublicDecisionViewer
+    <PublicDecisionDocument
       key={`${decision.id}:${initialSearchQuery ?? ""}`}
-      decision={decision}
       initialSearchQuery={initialSearchQuery}
       routeId={decisionRouteApi.id}
+      source={document}
     />
   );
 }
 
 /** A decision in one of the languages its court published it in. */
 export function PublicLanguageDecisionPage() {
-  const decision = languageDecisionRouteApi.useLoaderData();
+  const { decision, document } = languageDecisionRouteApi.useLoaderData();
   const initialSearchQuery = languageDecisionRouteApi.useSearch({
     select: (search) => search.q,
   });
 
   return (
-    <PublicDecisionViewer
+    <PublicDecisionDocument
       key={`${decision.id}:${initialSearchQuery ?? ""}`}
-      decision={decision}
       initialSearchQuery={initialSearchQuery}
       routeId={languageDecisionRouteApi.id}
+      source={document}
     />
   );
 }
 
+type PublicDecisionDocumentProps = Omit<
+  PublicDecisionViewerProps,
+  "decision" | "rest"
+> & {
+  /** The cache entry the route's loader filled. */
+  source: DecisionPageSource;
+};
+
+/** The decision the loader read, then the rest of it once it is read. */
+const PublicDecisionDocument = ({
+  source,
+  ...viewer
+}: PublicDecisionDocumentProps) => {
+  const { decision, rest } = useDecisionDocument(
+    usePublicDecisionPage(source),
+    pageSourceCaseFileCursor(source),
+  );
+  return <PublicDecisionViewer {...viewer} decision={decision} rest={rest} />;
+};
+
 type PublicDecisionViewerProps = {
   decision: PublicCaseLawDecision;
   initialSearchQuery?: string | undefined;
+  /** How the rest of the decision is coming in after its head. */
+  rest: DocumentRest;
   /** The decision route rendering the page, which owns its details tab. */
   routeId: InspectorOwnerRouteId;
 };
@@ -120,6 +149,7 @@ type PublicDecisionViewerProps = {
 export function PublicDecisionViewer({
   decision,
   initialSearchQuery,
+  rest,
   routeId,
 }: PublicDecisionViewerProps) {
   useRecordOpenedLawDocument({
@@ -148,17 +178,30 @@ export function PublicDecisionViewer({
   const routeBlockAnchor = fragmentBlockAnchor(routeAnchorId);
   // A decision without a document holds no anchors of its own.
   const shownAst = parseDocumentAst(decision.documentAst);
+  const shownAnchors = new Set(
+    shownAst === null ? [] : shownAst.blocks.map(({ anchorId }) => anchorId),
+  );
+  // While only the head of a long decision is on screen, a fragment it does
+  // not hold lands once the whole decision is, rather than reading as gone.
+  const landsNow = (fragment: string | undefined) => {
+    if (fragment === undefined || rest.type === "complete") {
+      return true;
+    }
+    const block = fragmentBlockAnchor(fragment);
+    return block !== undefined && shownAnchors.has(block);
+  };
+  const heldRouteAnchor = landsNow(routeAnchorId)
+    ? routeBlockAnchor
+    : undefined;
   const resolveRouteAnchor = useHeldDecisionAnchors({
     decisionId: decision.id,
-    anchors: routeBlockAnchor === undefined ? [] : [routeBlockAnchor],
-    currentAnchors: new Set(
-      shownAst === null ? [] : shownAst.blocks.map(({ anchorId }) => anchorId),
-    ),
+    anchors: heldRouteAnchor === undefined ? [] : [heldRouteAnchor],
+    currentAnchors: shownAnchors,
   });
   const routeAnchorResolution =
-    routeBlockAnchor === undefined
+    heldRouteAnchor === undefined
       ? undefined
-      : resolveRouteAnchor(routeBlockAnchor);
+      : resolveRouteAnchor(heldRouteAnchor);
   const movedRouteAnchor =
     routeAnchorResolution?.type === DECISION_ANCHOR_RESOLUTION.MOVED
       ? routeAnchorResolution.anchorId
@@ -192,10 +235,13 @@ export function PublicDecisionViewer({
     setPrevLandingRoute(landingRoute);
     setCitationLanding(null);
   }
-  const initialAnchorId =
+  const requestedAnchorId =
     citationLanding?.route === landingRoute
       ? citationLanding.anchorId
       : routeAnchorId;
+  const initialAnchorId = landsNow(requestedAnchorId)
+    ? requestedAnchorId
+    : undefined;
   const landingSessionId =
     citationLanding?.route === landingRoute
       ? citationLanding.sessionId
@@ -287,7 +333,9 @@ export function PublicDecisionViewer({
         language: decision.language,
         languageAlternates: decision.languageAlternates,
         slug: decision.slug,
-        ...(initialAnchorId === undefined ? {} : { anchorId: initialAnchorId }),
+        ...(requestedAnchorId === undefined
+          ? {}
+          : { anchorId: requestedAnchorId }),
         ...(find.findQuery === "" ? {} : { searchQuery: find.findQuery }),
       }),
     });
@@ -334,6 +382,7 @@ export function PublicDecisionViewer({
               decisionId={decisionId}
               initialAnchorId={initialAnchorId}
               landingSessionId={landingSessionId}
+              rest={rest}
               user={authStatus.user}
             />
           ) : (
@@ -342,6 +391,7 @@ export function PublicDecisionViewer({
               decisionId={decisionId}
               initialAnchorId={initialAnchorId}
               landingSessionId={landingSessionId}
+              rest={rest}
             />
           ))}
       </DecisionReaderContent>
@@ -354,6 +404,7 @@ type DecisionReaderProps = {
   decisionId: ReturnType<typeof extractId>;
   initialAnchorId?: string | undefined;
   landingSessionId?: string | undefined;
+  rest: DocumentRest;
 };
 
 /**
@@ -398,6 +449,7 @@ const GuestDecisionWorkspace = ({
   decisionId,
   initialAnchorId,
   landingSessionId,
+  rest,
 }: DecisionReaderProps) => {
   const ensureAccount = useRequireAccount();
 
@@ -412,6 +464,7 @@ const GuestDecisionWorkspace = ({
         onRequestAnalysis={() => {
           ensureAccount();
         }}
+        rest={rest}
       />
     </DecisionReaderColumn>
   );

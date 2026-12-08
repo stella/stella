@@ -14,6 +14,7 @@ import {
   searchPageEnd,
   type SearchSort,
 } from "@stll/api-contract/search";
+import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 
 import {
   DEFAULT_PUBLIC_LAW_PAGE_SIZE,
@@ -177,6 +178,23 @@ export const caseLawDecisionKeys = {
       slug: key.slug,
       caseFileCursor: key.caseFileCursor,
     } satisfies Record<keyof DecisionBySlugKey, unknown>,
+  ],
+  pageRead: (source: DecisionPageSource) => [
+    ...caseLawDecisionKeys.all,
+    "page-read",
+    source.kind === "id"
+      ? {
+          kind: source.kind,
+          decisionId: source.decisionId,
+          caseFileCursor: source.caseFileCursor,
+        }
+      : {
+          kind: source.kind,
+          country: source.key.country,
+          language: source.key.language,
+          slug: source.key.slug,
+          caseFileCursor: source.key.caseFileCursor,
+        },
   ],
 };
 
@@ -767,6 +785,62 @@ const holdsDecision = (data: unknown, decisionId: string): boolean =>
   data !== null &&
   "id" in data &&
   data.id === decisionId;
+
+/**
+ * Where a decision page's read sits: the id address reads by id, the
+ * canonical address by its slug.
+ */
+export type DecisionPageSource =
+  | { kind: "id"; decisionId: string; caseFileCursor?: string | undefined }
+  | { kind: "slug"; key: DecisionBySlugKey };
+
+const readDecisionPage = async (
+  source: DecisionPageSource,
+  signal: AbortSignal,
+) => {
+  if (source.kind === "id") {
+    const { caseFileCursor, decisionId } = source;
+    return unwrapPublicLawResponse(
+      await api.case
+        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+        .get({
+          query: {
+            window: DOCUMENT_WINDOW_KIND.head,
+            ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
+          },
+          fetch: { signal },
+        }),
+      "readPublicCaseLawDecision",
+    );
+  }
+  const { caseFileCursor, country, language, slug } = source.key;
+  return unwrapPublicLawResponse(
+    await api.case.decisions["by-slug"]({ slug }).get({
+      query: {
+        country,
+        window: DOCUMENT_WINDOW_KIND.head,
+        ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
+        ...(language === undefined ? {} : { language }),
+      },
+      fetch: { signal },
+    }),
+    "readPublicCaseLawDecisionBySlug",
+  );
+};
+
+/**
+ * A decision page's read: it carries the decision's head (`documentWindow`),
+ * so a server render holds a bounded document; `useDecisionDocument` reads
+ * the rest in the browser. The route's loader fills the entry and the page
+ * reads it back from the query cache, so the document reaches the browser
+ * once, in the dehydrated cache, never in the route's loader data.
+ */
+export const decisionPageOptions = (source: DecisionPageSource) =>
+  queryOptions({
+    queryKey: caseLawDecisionKeys.pageRead(source),
+    queryFn: async ({ signal }) => await readDecisionPage(source, signal),
+    staleTime: ROUTE_QUERY_STALE_TIME_MS,
+  });
 
 export const decisionBySlugOptions = ({
   caseFileCursor,

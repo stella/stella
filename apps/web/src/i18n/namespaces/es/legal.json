@@ -311,6 +311,8 @@
       "savedQuestions": "Preguntas guardadas",
       "title": "Tablas de investigación"
     },
+    "restFailed": "No se pudo cargar el resto de la resolución.",
+    "restLoading": "Cargando el resto de la resolución…",
     "results": {
       "excerpt": {
         "label": "Extracto",

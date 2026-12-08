@@ -311,6 +311,8 @@
       "savedQuestions": "Perguntas salvas",
       "title": "Tabelas de pesquisa"
     },
+    "restFailed": "Não foi possível carregar o restante da decisão.",
+    "restLoading": "Carregando o restante da decisão…",
     "results": {
       "excerpt": {
         "label": "Trecho",

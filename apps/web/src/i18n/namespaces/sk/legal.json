@@ -311,6 +311,8 @@
       "savedQuestions": "Uložené otázky",
       "title": "Rešeršné tabuľky"
     },
+    "restFailed": "Zvyšok rozhodnutia sa nepodarilo načítať.",
+    "restLoading": "Načítava sa zvyšok rozhodnutia…",
     "results": {
       "excerpt": {
         "label": "Úryvok",

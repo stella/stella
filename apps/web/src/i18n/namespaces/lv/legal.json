@@ -311,6 +311,8 @@
       "savedQuestions": "Saglabātie jautājumi",
       "title": "Pētījumu tabulas"
     },
+    "restFailed": "Neizdevās ielādēt nolēmuma atlikušo daļu.",
+    "restLoading": "Notiek nolēmuma atlikušās daļas ielāde…",
     "results": {
       "excerpt": {
         "label": "Izvilkums",

@@ -311,6 +311,8 @@
       "savedQuestions": "الأسئلة المحفوظة",
       "title": "جداول البحث"
     },
+    "restFailed": "تعذّر تحميل بقية القرار.",
+    "restLoading": "جارٍ تحميل بقية القرار…",
     "results": {
       "excerpt": {
         "label": "المقتطف",
