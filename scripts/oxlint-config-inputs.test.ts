@@ -111,7 +111,7 @@ const turboTasks = (): TurboTasks => {
 };
 
 // turbo.json cannot import the planner's list, so every task that runs Oxlint
-// repeats it. A task is one that runs Oxlint when it lists the config.
+// repeats it; lintTasks below selects those tasks.
 /**
  * Relative value imports of every module the lint config and its JS plugins
  * load, transitively. Type-only imports are erased before anything runs.

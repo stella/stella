@@ -25,9 +25,11 @@ export const canonicalBaseRef = (repoRoot: string): CanonicalBaseRef => {
     },
   );
   if (result.status !== 0) {
+    // A failed spawn leaves no stderr, only the error.
+    const reason = result.error?.message ?? result.stderr.trim();
     return {
       type: "failed",
-      detail: `No canonical comparison base in ${repoRoot} (the lint takes RATCHET_BASE_REF first): ${result.stderr.trim()}`,
+      detail: `No canonical comparison base in ${repoRoot}: ${reason}`,
     };
   }
   return { type: "ok", ref: result.stdout.trim() };

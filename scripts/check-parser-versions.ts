@@ -2094,7 +2094,10 @@ export const comparisonBase = ({
   }
   const canonical = canonicalBaseRef(REPOSITORY_ROOT);
   if (canonical.type === "failed") {
-    return canonical;
+    return {
+      type: "failed",
+      detail: `${canonical.detail} (or set BASE_SHA)`,
+    };
   }
   return runGit(["merge-base", canonical.ref, head]);
 };

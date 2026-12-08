@@ -33,7 +33,9 @@ const comparisonBaseRef = (): string => {
     return override;
   }
   const canonical = canonicalBaseRef(ROOT);
-  return canonical.type === "ok" ? canonical.ref : panic(canonical.detail);
+  return canonical.type === "ok"
+    ? canonical.ref
+    : panic(`${canonical.detail} (the lint takes RATCHET_BASE_REF first)`);
 };
 const changedLinesFor = (file: string): ReadonlySet<number> => {
   const cached = lineCache.get(file);
