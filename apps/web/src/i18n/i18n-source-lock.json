@@ -5806,6 +5806,8 @@
   "settings.organization.auditLogsSentenceRefused": "Refused {resource}.",
   "settings.organization.auditLogsSentenceReview": "Reviewed {resource}.",
   "settings.organization.auditLogsSentenceSessionCreated": "Created a session for {resource}.",
+  "settings.organization.auditLogsSentenceTwoFactorAccessRefused": "Blocked until two-factor authentication is set up.",
+  "settings.organization.auditLogsSentenceTwoFactorReset": "Reset a member's two-factor authentication.",
   "settings.organization.auditLogsSentenceUpdate": "Updated {resource}.",
   "settings.organization.auditLogsTime": "Time",
   "settings.organization.auditLogsUnavailableResource": "{kind} (not available)",
