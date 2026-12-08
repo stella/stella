@@ -51,7 +51,8 @@ test("citing filters update route search and the next API request, then clear bo
   const requests: URLSearchParams[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const body: unknown = await new Request(input, init).json();
+      const raw = input instanceof Request ? await input.text() : init?.body;
+      const body: unknown = typeof raw === "string" ? JSON.parse(raw) : {};
       const sent = new URLSearchParams(
         Object.entries(
           typeof body === "object" && body !== null ? body : {},
