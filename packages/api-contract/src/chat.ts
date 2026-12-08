@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -444,12 +444,11 @@ export const parseCommittedInterruptsHeader = (
   }
   const ids: string[] = [];
   for (const segment of segments) {
-    let id: string;
-    try {
-      id = decodeURIComponent(segment);
-    } catch {
+    const decoded = Result.try(() => decodeURIComponent(segment));
+    if (decoded.isErr()) {
       return [];
     }
+    const id = decoded.value;
     if (id === "" || id.length > CHAT_RESUME_LIMITS.interruptIdMaxLength) {
       return [];
     }
