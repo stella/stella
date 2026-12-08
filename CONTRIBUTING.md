@@ -13,8 +13,10 @@ and coordinate development.
    `packageManager` field of `package.json`, and Docker (the local stack
    runs its services in containers). `bun run verify` also needs
    [Node](https://nodejs.org) (the Oxlint rule tests run on it;
-   `.node-version` names a version), `zip` and `unzip`, and Git 2.45 or
-   newer, for its `--no-lazy-fetch` option: Ubuntu 24.04 ships 2.43.
+   `.node-version` names a version), `zip` and `unzip`. On a change to
+   case-law code, `bun run verify:fast` also checks parser versions, which
+   needs Git 2.45 or newer for its `--no-lazy-fetch` option: Ubuntu 24.04
+   ships 2.43.
 2. Fork the repository and clone your fork with its submodules:
    `git clone --recurse-submodules <your fork URL>` (in an existing clone,
    run `git submodule update --init`).
