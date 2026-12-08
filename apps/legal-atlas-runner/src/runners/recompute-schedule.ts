@@ -39,6 +39,11 @@ type RecomputeDelayOptions = {
    * gap, which widens while the database is degraded.
    */
   batchDelayMs: number;
+  /**
+   * The first failure's delay, doubled per consecutive failure. Fixed rather
+   * than the governor's gap, which narrows on a healthy database.
+   */
+  failureBaseMs: number;
   /** Poll gap once the corpus is current, and the ceiling on any backoff. */
   idleDelayMs: number;
 } & (
@@ -68,7 +73,8 @@ type RecomputeDelayOptions = {
 export const nextRecomputeDelayMs = (
   options: RecomputeDelayOptions,
 ): number => {
-  const { consecutiveFailures, batchDelayMs, idleDelayMs } = options;
+  const { consecutiveFailures, batchDelayMs, failureBaseMs, idleDelayMs } =
+    options;
   switch (options.outcome) {
     case RECOMPUTE_OUTCOME.HELD:
       return Math.max(0, options.holdDelayMs);
@@ -82,7 +88,7 @@ export const nextRecomputeDelayMs = (
       return idleDelayMs;
     case RECOMPUTE_OUTCOME.FAILED:
       return backoffDelay(Math.max(0, consecutiveFailures - 1), {
-        baseMs: batchDelayMs,
+        baseMs: failureBaseMs,
         maxMs: idleDelayMs,
       });
     default: {

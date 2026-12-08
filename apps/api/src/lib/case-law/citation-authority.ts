@@ -519,7 +519,7 @@ export type CitationAuthoritySweepTurn =
       sleepMs: number;
     }
   /** An admitted batch failed and rolled back with its position. */
-  | { type: "failed"; cause: unknown; sleepMs: number };
+  | { type: "failed"; cause: unknown };
 
 type CitationAuthoritySweepOptions = {
   /** Runs one batch in a transaction of its own. */
@@ -572,9 +572,9 @@ export const createCitationAuthoritySweep = ({
       outcome: lastOutcome,
     });
     state = decision.state;
-    lastDurationMs = null;
-    lastOutcome = "success";
     if (decision.action === "hold") {
+      // A hold sizes nothing, so the last batch's duration and outcome stay
+      // for the batch that runs once the hold ends.
       return {
         type: "held",
         verdict: decision.verdict,
@@ -583,9 +583,13 @@ export const createCitationAuthoritySweep = ({
         heldTooLong: isHeldTooLong(state, clock(), config),
       };
     }
-    const startedAt = clock();
+    lastDurationMs = null;
+    lastOutcome = "success";
+    let startedAt = clock();
     const ran = await Result.tryPromise(async () => {
       const courtWeightEntries = await loadCourtWeightEntries();
+      // The batch's own time, without the weights' cache miss.
+      startedAt = clock();
       return await runBatch(
         async (tx) =>
           await tryAdvanceCitationAuthoritySweep(tx, {
@@ -600,7 +604,7 @@ export const createCitationAuthoritySweep = ({
       if (isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
         lastOutcome = "statement_timeout";
       }
-      return { type: "failed", cause, sleepMs: decision.sleepMs };
+      return { type: "failed", cause };
     }
     // Only a batch that scanned measures the batch; a poll between passes or
     // a lost lock says nothing about its cost.

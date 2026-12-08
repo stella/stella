@@ -265,8 +265,9 @@ const CITATION_AUTHORITY_STARTUP_DELAY_MS = 5 * 60 * 1000;
 // time each batch takes.
 const CITATION_AUTHORITY_BATCH_SIZE =
   LEGAL_ATLAS_RUNNER_ENV.citationAuthorityBatchSize;
-// Where the failure backoff starts before the governor has spaced a batch.
-const CITATION_AUTHORITY_FIRST_GAP_MS = 2000;
+// The first failure's delay, doubled per consecutive failure up to the idle
+// poll. Fixed, since the governor's gap narrows on a healthy database.
+const CITATION_AUTHORITY_FAILURE_BASE_MS = 2000;
 // Poll gap once the corpus is current, and the ceiling any failure backoff
 // settles at. Short relative to the refresh interval, so the first decisions
 // to fall due are picked up promptly rather than at the next interval mark.
@@ -1215,9 +1216,8 @@ export const runCaseLawIngest = async (
     let consecutiveFailures = 0;
     let writtenSinceLog = 0;
     let scannedSinceLog = 0;
-    // The governor's gap after the last admitted batch; the first failure
-    // backs off from it.
-    let batchDelayMs = CITATION_AUTHORITY_FIRST_GAP_MS;
+    // The governor's gap after the last batch it admitted.
+    let batchDelayMs = CITATION_AUTHORITY_FAILURE_BASE_MS;
     while (true) {
       if (isDraining()) {
         return;
@@ -1248,8 +1248,10 @@ export const runCaseLawIngest = async (
           switch (turn.type) {
             case "held": {
               outcome = RECOMPUTE_OUTCOME.HELD;
-              holdDelayMs =
-                turn.holdUntil - Temporal.Now.instant().epochMilliseconds;
+              holdDelayMs = Math.max(
+                0,
+                turn.holdUntil - Temporal.Now.instant().epochMilliseconds,
+              );
               const line = `[citation-authority] Held by the load governor (${turn.verdict.kind}) for ${Math.round(holdDelayMs / 1000)} s`;
               if (turn.heldTooLong) {
                 logError(`${line}; held past the governor's limit`);
@@ -1259,7 +1261,6 @@ export const runCaseLawIngest = async (
               break;
             }
             case "failed":
-              batchDelayMs = turn.sleepMs;
               logCitationAuthorityFailure(turn.cause);
               break;
             case "ran": {
@@ -1301,12 +1302,14 @@ export const runCaseLawIngest = async (
                 holdDelayMs,
                 consecutiveFailures,
                 batchDelayMs,
+                failureBaseMs: CITATION_AUTHORITY_FAILURE_BASE_MS,
                 idleDelayMs: CITATION_AUTHORITY_IDLE_DELAY_MS,
               }
             : {
                 outcome,
                 consecutiveFailures,
                 batchDelayMs,
+                failureBaseMs: CITATION_AUTHORITY_FAILURE_BASE_MS,
                 idleDelayMs: CITATION_AUTHORITY_IDLE_DELAY_MS,
               },
         ),

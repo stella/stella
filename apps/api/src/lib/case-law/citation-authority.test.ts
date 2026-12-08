@@ -469,6 +469,7 @@ type GovernedSweepOptions = {
   initialSize?: number;
   verdicts?: readonly VerdictKind[];
   runBatch?: Parameters<typeof createCitationAuthoritySweep>[0]["runBatch"];
+  clock?: () => number;
 };
 
 const governedSweep = ({
@@ -476,6 +477,7 @@ const governedSweep = ({
   initialSize = 2,
   verdicts = ["normal"],
   runBatch = async (work) => await db.transaction(work),
+  clock = () => GOVERNOR_NOW,
 }: GovernedSweepOptions) =>
   createCitationAuthoritySweep({
     runBatch,
@@ -483,128 +485,172 @@ const governedSweep = ({
     config: TEST_GOVERNOR,
     initialSize,
     intervalMs,
-    clock: () => GOVERNOR_NOW,
+    clock,
   });
 
 const loadSeedEntries = async () => SEED_ENTRIES;
 
-test("the continuous sweep resumes its pass and rests between passes", async () => {
+/**
+ * Runs a sweep test from an empty position and puts the fixture back after
+ * it, failing or not: the daemon ranks at the database's clock, and the
+ * tests after this one read the fixture's instant.
+ */
+const withSweepFixture = async (body: () => Promise<void>): Promise<void> => {
   await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
-  const [{ n: total } = { n: 0 }] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(caseLawDecisions);
-  const step = async (intervalMs: number) => {
-    const turn = await governedSweep({ intervalMs })(loadSeedEntries);
-    if (turn.type !== "ran") {
-      throw new Error(`expected an admitted batch, got ${turn.type}`);
-    }
-    return turn.step;
-  };
-  const hour = 3_600_000;
-
-  // One pass, a batch per step, each step starting where the last one stopped.
-  let scanned = 0;
-  let steps = 0;
-  for (; steps < 50; steps += 1) {
-    const advanced = await step(hour);
-    if (advanced?.type !== "advanced") {
-      throw new Error(
-        `expected an advancing step, got ${String(advanced?.type)}`,
-      );
-    }
-    scanned += advanced.batch.scanned;
-    if (advanced.passComplete) {
-      break;
-    }
+  try {
+    await body();
+  } finally {
+    await sweep(1000);
   }
-  expect(scanned).toBe(total);
-  expect(steps).toBeGreaterThan(0);
+};
 
-  // Within the interval the sweep is current, and says so without writing.
-  const before = await tupleHeaders();
-  expect(await step(hour)).toEqual({ type: "current" });
-  expect(await tupleHeaders()).toEqual(before);
+test("the continuous sweep resumes its pass and rests between passes", async () => {
+  await withSweepFixture(async () => {
+    const [{ n: total } = { n: 0 }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(caseLawDecisions);
+    const step = async (intervalMs: number) => {
+      const turn = await governedSweep({ intervalMs })(loadSeedEntries);
+      if (turn.type !== "ran") {
+        throw new Error(`expected an admitted batch, got ${turn.type}`);
+      }
+      return turn.step;
+    };
+    const hour = 3_600_000;
 
-  // Once the interval has passed, a new pass starts from the beginning.
-  const next = await step(0);
-  expect(next?.type).toBe("advanced");
-  if (next?.type === "advanced") {
-    expect(next.batch.scanned).toBe(2);
-  }
+    // One pass, a batch per step, each step starting where the last one stopped.
+    let scanned = 0;
+    let steps = 0;
+    for (; steps < 50; steps += 1) {
+      const advanced = await step(hour);
+      if (advanced?.type !== "advanced") {
+        throw new Error(
+          `expected an advancing step, got ${String(advanced?.type)}`,
+        );
+      }
+      scanned += advanced.batch.scanned;
+      if (advanced.passComplete) {
+        break;
+      }
+    }
+    expect(scanned).toBe(total);
+    expect(steps).toBeGreaterThan(0);
 
-  // The daemon ranks at the database's clock; put the fixture's instant back.
-  await sweep(1000);
+    // Within the interval the sweep is current, and says so without writing.
+    const before = await tupleHeaders();
+    expect(await step(hour)).toEqual({ type: "current" });
+    expect(await tupleHeaders()).toEqual(before);
+
+    // Once the interval has passed, a new pass starts from the beginning.
+    const next = await step(0);
+    expect(next?.type).toBe("advanced");
+    if (next?.type === "advanced") {
+      expect(next.batch.scanned).toBe(2);
+    }
+  });
 });
 
 test("the load governor holds the sweep while the database is stopped or unreadable", async () => {
-  await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
-  let batches = 0;
-  const advance = governedSweep({
-    intervalMs: 0,
-    verdicts: ["stop", "unknown", "stop", "normal"],
-    runBatch: async (work) => {
-      batches += 1;
-      return await db.transaction(work);
-    },
+  await withSweepFixture(async () => {
+    let batches = 0;
+    const advance = governedSweep({
+      intervalMs: 0,
+      verdicts: ["stop", "unknown", "stop", "normal"],
+      runBatch: async (work) => {
+        batches += 1;
+        return await db.transaction(work);
+      },
+    });
+    const before = await tupleHeaders();
+
+    const holds = [
+      await advance(loadSeedEntries),
+      await advance(loadSeedEntries),
+      await advance(loadSeedEntries),
+    ];
+    expect(holds.map(({ type }) => type)).toEqual(["held", "held", "held"]);
+    expect(batches).toBe(0);
+    expect(await tupleHeaders()).toEqual(before);
+    // Each hold in a row waits longer than the last.
+    const holdUntil = holds.map((turn) =>
+      turn.type === "held" ? turn.holdUntil : Number.NaN,
+    );
+    expect(holdUntil[0]).toBeGreaterThan(GOVERNOR_NOW);
+    expect(holdUntil[1]).toBeGreaterThan(holdUntil[0] ?? Number.NaN);
+    expect(holdUntil[2]).toBeGreaterThan(holdUntil[1] ?? Number.NaN);
+
+    // The batch runs once the database has room again.
+    const resumed = await advance(loadSeedEntries);
+    expect(resumed.type).toBe("ran");
+    expect(batches).toBe(1);
   });
-  const before = await tupleHeaders();
-
-  const holds = [
-    await advance(loadSeedEntries),
-    await advance(loadSeedEntries),
-    await advance(loadSeedEntries),
-  ];
-  expect(holds.map(({ type }) => type)).toEqual(["held", "held", "held"]);
-  expect(batches).toBe(0);
-  expect(await tupleHeaders()).toEqual(before);
-  // Each hold in a row waits longer than the last.
-  const holdUntil = holds.map((turn) =>
-    turn.type === "held" ? turn.holdUntil : Number.NaN,
-  );
-  expect(holdUntil[0]).toBeGreaterThan(GOVERNOR_NOW);
-  expect(holdUntil[1]).toBeGreaterThan(holdUntil[0] ?? Number.NaN);
-  expect(holdUntil[2]).toBeGreaterThan(holdUntil[1] ?? Number.NaN);
-
-  // The batch runs once the database has room again.
-  const resumed = await advance(loadSeedEntries);
-  expect(resumed.type).toBe("ran");
-  expect(batches).toBe(1);
-
-  await sweep(1000);
 });
 
 test("a degraded database halves the sweep's batch and widens its gap", async () => {
-  await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
-  const advance = governedSweep({
-    intervalMs: 0,
-    initialSize: 8,
-    verdicts: ["normal", "degraded", "degraded", "normal"],
+  await withSweepFixture(async () => {
+    const advance = governedSweep({
+      intervalMs: 0,
+      initialSize: 8,
+      verdicts: ["normal", "degraded", "degraded", "normal"],
+    });
+    const turns = [];
+    for (let turn = 0; turn < 4; turn += 1) {
+      // db-await-in-loop: each turn reads the next verdict after the last batch
+      turns.push(await advance(loadSeedEntries));
+    }
+    expect(
+      turns.map((turn) =>
+        turn.type === "ran" ? [turn.size, turn.sleepMs] : turn.type,
+      ),
+    ).toEqual([
+      [8, TEST_GOVERNOR.minSleepMs],
+      [4, TEST_GOVERNOR.minSleepMs * 2],
+      [2, TEST_GOVERNOR.minSleepMs * 4],
+      [2, TEST_GOVERNOR.minSleepMs * 2],
+    ]);
+    // The admitted size bounds the rows the batch reads.
+    const overread = turns.filter(
+      (turn) =>
+        turn.type === "ran" &&
+        turn.step?.type === "advanced" &&
+        turn.step.batch.scanned > turn.size,
+    );
+    expect(overread).toEqual([]);
   });
-  const turns = [];
-  for (let turn = 0; turn < 4; turn += 1) {
-    // db-await-in-loop: each turn reads the next verdict after the last batch
-    turns.push(await advance(loadSeedEntries));
-  }
-  expect(
-    turns.map((turn) =>
-      turn.type === "ran" ? [turn.size, turn.sleepMs] : turn.type,
-    ),
-  ).toEqual([
-    [8, TEST_GOVERNOR.minSleepMs],
-    [4, TEST_GOVERNOR.minSleepMs * 2],
-    [2, TEST_GOVERNOR.minSleepMs * 4],
-    [2, TEST_GOVERNOR.minSleepMs * 2],
-  ]);
-
-  await sweep(1000);
 });
 
-test("a statement timeout shrinks the sweep's next batch and keeps its position", async () => {
-  await db.execute(sql`DELETE FROM case_law_citation_authority_sweep`);
+test("a batch slower than the governor's target shrinks the next one", async () => {
+  await withSweepFixture(async () => {
+    // Every reading of the clock is two target durations after the last, so
+    // each batch takes twice the target.
+    let now = GOVERNOR_NOW;
+    const advance = governedSweep({
+      intervalMs: 0,
+      initialSize: 8,
+      clock: () => {
+        now += 2 * TEST_GOVERNOR.targetDurationMs;
+        return now;
+      },
+    });
+    const sizes = [];
+    for (let turn = 0; turn < 3; turn += 1) {
+      // db-await-in-loop: each turn is sized by the batch before it
+      const ran = await advance(loadSeedEntries);
+      sizes.push(ran.type === "ran" ? ran.size : ran.type);
+    }
+    expect(sizes).toEqual([8, 4, 2]);
+  });
+});
+
+/** The size of the batch that runs after a statement timeout and `verdicts`. */
+const sizeAfterStatementTimeout = async (
+  verdicts: readonly VerdictKind[],
+): Promise<number | string> => {
   let canceled = false;
   const advance = governedSweep({
     intervalMs: 0,
     initialSize: 8,
+    verdicts: ["normal", ...verdicts],
     runBatch: async (work) =>
       await db.transaction(async (tx) => {
         if (!canceled) {
@@ -624,10 +670,26 @@ test("a statement timeout shrinks the sweep's next batch and keeps its position"
   );
   expect(positions.rows).toEqual([{ n: 0 }]);
 
-  const next = await advance(loadSeedEntries);
-  expect(next.type === "ran" ? next.size : next.type).toBe(6);
+  let next = await advance(loadSeedEntries);
+  while (next.type === "held") {
+    // db-await-in-loop: the hold ends on the next scripted verdict
+    next = await advance(loadSeedEntries);
+  }
+  return next.type === "ran" ? next.size : next.type;
+};
 
-  await sweep(1000);
+test("a statement timeout shrinks the sweep's next batch and keeps its position", async () => {
+  await withSweepFixture(async () => {
+    expect(await sizeAfterStatementTimeout(["normal"])).toBe(6);
+  });
+});
+
+test("a statement timeout still shrinks the batch that runs after a hold", async () => {
+  await withSweepFixture(async () => {
+    expect(await sizeAfterStatementTimeout(["stop", "unknown", "normal"])).toBe(
+      6,
+    );
+  });
 });
 
 test("the contribution weight is a seam the aggregate reads through", async () => {
