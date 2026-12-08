@@ -1895,20 +1895,6 @@ export const persistAcceptedMessageWithClaim = async ({
   return Result.ok(result.value.value);
 };
 
-/** The interrupts `answered` names, once they name the stored message
- *  `messageId`; none for a message that continues nothing. */
-const answeredInterruptIdsOf = (
-  answered: AnsweredInterrupts | null,
-  messageId: string,
-): readonly string[] => {
-  if (answered === null) {
-    return [];
-  }
-  return answered.messageId === messageId
-    ? answered.interruptIds
-    : panic("A continuation's answers name another message");
-};
-
 /**
  * Claim an interactive replay and mutate its existing assistant message on one
  * transaction. `withClaimedChatTurnExecution` never invokes the mutation for a
@@ -1983,7 +1969,7 @@ export const persistClaimedReplayMessage = async ({
   );
   return Result.ok({
     answers: new StoredContinuationAnswers(
-      answeredInterruptIdsOf(answeredInterrupts, claim.incomingMessageId),
+      answeredInterrupts?.interruptIds ?? [],
     ),
     execution: result.value.execution,
   });

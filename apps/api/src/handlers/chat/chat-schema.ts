@@ -641,7 +641,7 @@ type ValidateMessageInput = {
 
 /**
  * The interrupts a continuation answers: every one the stored message it
- * continues (`messageId`) awaited, as that message names them. Validation
+ * continues awaited, as that message names them. Validation
  * accepts a continuation only when its `resume` answers each of them exactly
  * once and no other, so the ids are the stored checkpoint's, not the
  * request's. A cancelled one belongs with the resolved: the turn accepts the
@@ -650,11 +650,9 @@ type ValidateMessageInput = {
  * validation makes one.
  */
 class AnsweredInterrupts {
-  readonly messageId: string;
   readonly interruptIds: readonly string[];
 
-  constructor(messageId: string, interruptIds: readonly string[]) {
-    this.messageId = messageId;
+  constructor(interruptIds: readonly string[]) {
     this.interruptIds = interruptIds;
   }
 }
@@ -1371,7 +1369,6 @@ const validateContinuationToolCallIntegrity = ({
       return invalidContinuationToolCall();
     }
     answeredInterrupts = new AnsweredInterrupts(
-      persistedMessage.id,
       awaitedInterrupts.map(({ interruptId }) => interruptId),
     );
   }
