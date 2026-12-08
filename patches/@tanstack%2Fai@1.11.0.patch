@@ -117,11 +117,12 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  				if (resolvedMessageId) {
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
-@@ -1692,7 +1708,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -1692,7 +1708,8 @@ var StreamProcessor = class StreamProcessor {
  		const currentIds = runId !== void 0 ? this.callMessageIds.get(runId) ?? this.unassignedCallMessageIds : this.unassignedCallMessageIds;
  		if (runId) this.activeRuns.delete(runId);
  		else this.activeRuns.clear();
 -		const messageId = runId !== void 0 && this.callMessageIds.has(runId) && currentIds.size === 0 ? void 0 : this.ensureAssistantMessage([...currentIds].at(-1) ?? generateMessageId(), false).messageId;
++		// The run is known when the error names it or when it is the only active run (`runId` above). A known run that holds no message gets no carrier message, whether or not it recorded one before; an error with no known run still gets one.
 +		const messageId = runId !== void 0 && currentIds.size === 0 ? void 0 : this.ensureAssistantMessage([...currentIds].at(-1) ?? generateMessageId(), false).messageId;
  		const ids = new Set(currentIds);
  		if (messageId !== void 0) ids.add(messageId);
