@@ -59,12 +59,22 @@ default models runs only with an explicit `--models` list. An eval that
 defines `rescore` also takes `--rescore path`: the harness reads a file
 `--json` wrote and has the eval score each recorded run again, with no model
 call, so a change to the scoring or to the code under test can be measured
-against runs already paid for. Only files the shared harness wrote are read:
-a `--json` file a template-authoring run wrote before it moved onto the
-harness is not accepted and the eval must be run again. The JSON holds one
+against runs already paid for. Only files the current harness wrote are
+read: a `--json` file from an earlier version of the harness is not accepted
+and the eval must be run again. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
-plus a per-model summary. Stdout carries only the report; progress and
+plus a per-model summary. The summary counts the runs, passes, failures and
+errors and sums the tokens, and it carries `latencyMs`, the sum over the
+model's runs, and `costUsd`, the estimated cost at the catalog rate with
+judge calls included. `costUsd` is null when the cost is unknown: the model
+or the judge model has no catalog rate, or a run that did not end in an error
+reported no tokens. An errored run that reported no tokens adds nothing to
+it. The file also holds `plannedRunsPerModel`, the selected scenarios times
+the repeats, so a reader can tell whether a model finished every run. A file
+`--rescore` wrote planned and paid for nothing, so both are null there. One
+schema in `lib/harness.ts` (`EVAL_FILE_SCHEMA`) describes the file for the
+writer and for every reader. Stdout carries only the report; progress and
 anything a library logs go to stderr. A run that could not be scored exits
 non-zero.
 

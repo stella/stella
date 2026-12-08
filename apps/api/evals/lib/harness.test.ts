@@ -1,8 +1,11 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { PassThrough, Writable } from "node:stream";
+import * as v from "valibot";
 
 import {
+  buildEvalFile,
+  EVAL_FILE_SCHEMA,
   EVAL_OUTCOME,
   EvalUsageError,
   parseEvalCliArgs,
@@ -640,6 +643,15 @@ describe("rescoreEval", () => {
     detail,
   });
 
+  const recordedFile = (runs: unknown[], evalId = "fixture") => ({
+    eval: evalId,
+    startedAt: "2026-12-08T10:00:00.000Z",
+    plannedRunsPerModel: null,
+    summary: [],
+    spend: null,
+    runs,
+  });
+
   const rescore = async (
     recorded: unknown,
     scenarioFilter: string | null = null,
@@ -654,10 +666,9 @@ describe("rescoreEval", () => {
 
   test("scores each recorded run again and keeps what the run measured", async () => {
     const records = (
-      await rescore({
-        eval: "fixture",
-        runs: [recordedRun("passes", 3), recordedRun("fails", 1)],
-      })
+      await rescore(
+        recordedFile([recordedRun("passes", 3), recordedRun("fails", 1)]),
+      )
     ).unwrap();
 
     expect(records).toEqual([
@@ -678,13 +689,12 @@ describe("rescoreEval", () => {
 
   test("carries over a run that left nothing to score, and records a crashed replay as an error", async () => {
     const records = (
-      await rescore({
-        eval: "fixture",
-        runs: [
+      await rescore(
+        recordedFile([
           { ...recordedRun("passes", null), outcome: "error" },
           recordedRun("throws", 3),
-        ],
-      })
+        ]),
+      )
     ).unwrap();
 
     expect(records).toMatchObject([
@@ -696,10 +706,7 @@ describe("rescoreEval", () => {
   test("the scenario filter narrows the recorded runs", async () => {
     const records = (
       await rescore(
-        {
-          eval: "fixture",
-          runs: [recordedRun("passes", 3), recordedRun("fails", 1)],
-        },
+        recordedFile([recordedRun("passes", 3), recordedRun("fails", 1)]),
         "f*",
       )
     ).unwrap();
@@ -708,10 +715,10 @@ describe("rescoreEval", () => {
   });
 
   test("the filter is applied before a recorded scenario the eval no longer has is rejected", async () => {
-    const recorded = {
-      eval: "fixture",
-      runs: [recordedRun("gone", 3), recordedRun("passes", 3)],
-    };
+    const recorded = recordedFile([
+      recordedRun("gone", 3),
+      recordedRun("passes", 3),
+    ]);
 
     const filtered = (await rescore(recorded, "passes")).unwrap();
     const unfiltered = await rescore(recorded);
@@ -728,7 +735,7 @@ describe("rescoreEval", () => {
 
   test("a filter that selects no recorded run is an error naming it", async () => {
     const result = await rescore(
-      { eval: "fixture", runs: [recordedRun("passes", 3)] },
+      recordedFile([recordedRun("passes", 3)]),
       "fails",
     );
 
@@ -737,7 +744,7 @@ describe("rescoreEval", () => {
 
   test("a failed replay keeps the recorded measurements and detail, and a saved file is replayed again", async () => {
     const [failed] = (
-      await rescore({ eval: "fixture", runs: [recordedRun("throws", 3)] })
+      await rescore(recordedFile([recordedRun("throws", 3)]))
     ).unwrap();
 
     expect(failed).toMatchObject({
@@ -750,21 +757,17 @@ describe("rescoreEval", () => {
     });
 
     const fixed = (
-      await rescore(
-        { eval: "fixture", runs: [structuredClone(failed)] },
-        null,
-        {
-          ...rescoring,
-          rescore: async ({ recorded }) =>
-            await Promise.resolve({
-              outcome: EVAL_OUTCOME.pass,
-              issues: [],
-              latencyMs: recorded.latencyMs,
-              usage: recorded.usage,
-              detail: { words: Number(recorded.detail) },
-            }),
-        },
-      )
+      await rescore(recordedFile([structuredClone(failed)]), null, {
+        ...rescoring,
+        rescore: async ({ recorded }) =>
+          await Promise.resolve({
+            outcome: EVAL_OUTCOME.pass,
+            issues: [],
+            latencyMs: recorded.latencyMs,
+            usage: recorded.usage,
+            detail: { words: Number(recorded.detail) },
+          }),
+      })
     ).unwrap();
 
     expect(fixed).toMatchObject([
@@ -776,25 +779,25 @@ describe("rescoreEval", () => {
   test.each([
     {
       name: "a file another eval wrote",
-      recorded: { eval: "other", runs: [] },
+      recorded: recordedFile([], "other"),
       target: rescoring,
       message: "--json wrote for fixture",
     },
     {
-      name: "a file written before the eval moved onto the harness",
-      recorded: { runs: [{ taskId: "passes" }] },
+      name: "a file an earlier version of the harness wrote",
+      recorded: { eval: "fixture", runs: [recordedRun("passes", 3)] },
       target: rescoring,
-      message: "written before the eval moved onto the shared harness",
+      message: "an earlier version of the harness wrote",
     },
     {
       name: "a run of a scenario the eval no longer has",
-      recorded: { eval: "fixture", runs: [recordedRun("gone", 3)] },
+      recorded: recordedFile([recordedRun("gone", 3)]),
       target: rescoring,
       message: 'unknown scenario "gone"',
     },
     {
       name: "an eval that defines no rescore",
-      recorded: { eval: "fixture", runs: [] },
+      recorded: recordedFile([]),
       target: definition,
       message: "does not take --rescore",
     },
@@ -849,7 +852,9 @@ describe("summarizeEvalRuns", () => {
   test("counts outcomes per model and leaves errors out of the pass rate", async () => {
     const records = (await run({ models: ["model-a", "unknown"] })).unwrap();
 
-    expect(summarizeEvalRuns(records)).toEqual([
+    expect(
+      summarizeEvalRuns(records, { priceFor, judgeModelId: null }),
+    ).toEqual([
       {
         modelId: "model-a",
         runs: 3,
@@ -859,6 +864,8 @@ describe("summarizeEvalRuns", () => {
         passRate: 0.5,
         inputTokens: 200,
         outputTokens: 20,
+        latencyMs: 14,
+        costUsd: 2,
       },
       {
         modelId: "unknown",
@@ -869,8 +876,126 @@ describe("summarizeEvalRuns", () => {
         passRate: null,
         inputTokens: 0,
         outputTokens: 0,
+        latencyMs: 0,
+        costUsd: 0,
       },
     ]);
+  });
+
+  test("an errored run that reported no tokens leaves the cost a number", async () => {
+    const records = (await run({ scenarioFilter: "throws" })).unwrap();
+
+    expect(records).toMatchObject([{ outcome: "error", usage: null }]);
+    expect(
+      summarizeEvalRuns(records, { priceFor, judgeModelId: null }),
+    ).toMatchObject([{ errors: 1, costUsd: 0 }]);
+  });
+
+  test("a finished run that reported no tokens makes the cost unknown", async () => {
+    const records = (await run())
+      .unwrap()
+      .map((record) =>
+        record.scenarioId === "fails" ? { ...record, usage: null } : record,
+      );
+
+    expect(
+      summarizeEvalRuns(records, { priceFor, judgeModelId: null }),
+    ).toMatchObject([{ costUsd: null }]);
+  });
+
+  test("a model with no known rate has an unknown cost, with or without a limit", async () => {
+    const records = (await run({ models: ["model-a", "unpriced"] })).unwrap();
+
+    expect(
+      summarizeEvalRuns(records, { priceFor, judgeModelId: null }),
+    ).toMatchObject([
+      { modelId: "model-a", costUsd: 2 },
+      { modelId: "unpriced", costUsd: null },
+    ]);
+  });
+
+  test("the cost under a limit is the spend the limit counted", async () => {
+    const { runs, spend } = (
+      await runWithSpend({ runs: 2, scenarioFilter: "passes", maxUsd: 10 })
+    ).unwrap();
+
+    expect(spend).toMatchObject({ spentUsd: 2, unpricedRuns: 0 });
+    expect(
+      summarizeEvalRuns(runs, { priceFor, judgeModelId: null }),
+    ).toMatchObject([{ costUsd: 2 }]);
+  });
+
+  test("the cost includes the judge's calls at the judge model's rate", async () => {
+    const { runs, judgeModelId } = (await runJudged()).unwrap();
+    // The tested model costs a dollar a run; the judge a cent a prompt token.
+    const judgedPriceFor: EvalRunPricer = (modelId) =>
+      modelId === "judge-default"
+        ? ({ promptTokens }) => promptTokens / 100
+        : () => 1;
+
+    // `asks` and `unreadable` each cost $1 for the model; the judge read 20
+    // and 10 prompt tokens. `throws` errored with no model tokens, so only
+    // the 10 judge tokens it spent first are counted.
+    const [summary] = summarizeEvalRuns(runs, {
+      priceFor: judgedPriceFor,
+      judgeModelId,
+    });
+
+    expect(summary?.costUsd).toBeCloseTo(2.4, 10);
+  });
+
+  test("a judge model with no known rate makes the cost unknown", async () => {
+    const { runs, judgeModelId } = (await runJudged("unpriced")).unwrap();
+
+    expect(summarizeEvalRuns(runs, { priceFor, judgeModelId })).toMatchObject([
+      { costUsd: null },
+    ]);
+  });
+});
+
+describe("the --json file", () => {
+  test("a file the writer builds reads back through the schema", async () => {
+    const { runs, plannedRunsPerModel, judgeModelId, spend } = (
+      await runJudged()
+    ).unwrap();
+    const file = buildEvalFile({
+      evalId: "judged",
+      startedAt: "2026-12-08T10:00:00.000Z",
+      judgeModelId,
+      plannedRunsPerModel,
+      summary: summarizeEvalRuns(runs, { priceFor, judgeModelId }),
+      spend,
+      runs,
+    });
+
+    const written = JSON.stringify(file, null, 2);
+    const parsed = v.parse(EVAL_FILE_SCHEMA, JSON.parse(written));
+
+    expect(parsed).toMatchObject({
+      eval: "judged",
+      judgeModel: "judge-default",
+      plannedRunsPerModel: 3,
+      summary: file.summary,
+      spend: null,
+    });
+    expect(parsed.runs.map(({ scenarioId }) => scenarioId)).toEqual([
+      "asks",
+      "unreadable",
+      "throws",
+    ]);
+  });
+
+  test("counts the planned runs of one model: the selected scenarios times the repeats", async () => {
+    const full = (await runWithSpend({ runs: 2 })).unwrap();
+    const narrowed = (
+      await runWithSpend({ runs: 2, scenarioFilter: "passes" })
+    ).unwrap();
+    const cutShort = (await runWithSpend({ runs: 2, maxUsd: 1 })).unwrap();
+
+    expect(full.plannedRunsPerModel).toBe(6);
+    expect(narrowed.plannedRunsPerModel).toBe(2);
+    expect(cutShort.plannedRunsPerModel).toBe(6);
+    expect(cutShort.runs).toHaveLength(1);
   });
 });
 
