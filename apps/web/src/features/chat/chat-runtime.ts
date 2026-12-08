@@ -1448,7 +1448,7 @@ export const createChatRuntime = ({
       const shown =
         replayFloor === undefined
           ? persisted
-          : keepShownRejoinMessages(replayFloor, persisted);
+          : keepShownRejoinMessages(replayFloor, persisted, initialMessages);
       // A local run's question waits beside its running turn; the answer's
       // own metadata says which, as the stream restates it.
       const localRunQuestion = pendingLocalRunQuestionOf(

@@ -712,6 +712,73 @@ describe("a step the run asks the member to approve", () => {
       await close();
     }
   });
+
+  test("a page reloaded while it waits shows what the run does after withdrawing the request", async () => {
+    const { close, runtime } = await openAsking(
+      approvalRequest,
+      "command_execution",
+    );
+    try {
+      // The answer as the thread stores it mid-turn: the pending request
+      // rides the metadata, never the call, which stays as the stream
+      // wrote it.
+      const stored = runtime.getSnapshot().messages.map((message) => ({
+        ...message,
+        parts: message.parts.map((part) => {
+          if (part.type !== "tool-call" || !("approval" in part)) {
+            return part;
+          }
+          const { approval: _approval, ...call } = part;
+          return { ...call, state: "input-complete" as const };
+        }),
+      }));
+      const rejoined = installRunningTurn();
+      rejoined.send(
+        ...openedCall(CALL_ID, "command_execution"),
+        restated({
+          ...approvalRequest,
+          status: "expired",
+          expiry: "withdrawn",
+        }),
+        {
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId: ANSWER_ID,
+          delta: "Left the draft as it was.",
+        },
+      );
+      const reloaded = openLoadedTurn(undefined, stored);
+      // The reloaded page draws the pending approval on the call.
+      expect(
+        reloaded
+          .getSnapshot()
+          .messages.at(-1)
+          ?.parts.some(
+            (part) =>
+              part.type === "tool-call" &&
+              part.approval?.id === APPROVAL_REQUEST_ID,
+          ),
+      ).toBe(true);
+      const unsubscribeReloaded = reloaded.subscribe(() => undefined);
+      try {
+        // Still mid-turn: the stored answer no longer holds the replay back.
+        await awaitSnapshot(reloaded, () =>
+          answerText(reloaded).includes("Left the draft as it was."),
+        );
+        expect(reloaded.getSnapshot().isLoading).toBe(true);
+      } finally {
+        rejoined.send({
+          type: "RUN_FINISHED",
+          runId: RUN_ID,
+          threadId: THREAD_ID,
+        });
+        rejoined.end();
+        await awaitSnapshot(reloaded, (snapshot) => !snapshot.isLoading);
+        unsubscribeReloaded();
+      }
+    } finally {
+      await close();
+    }
+  });
 });
 
 describe("a question the run asks beside its turn", () => {

@@ -3480,7 +3480,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
           isLatestAssistantMessage &&
           group.startIndex + group.items.length === renderEntries.length;
         const lastVisibleEntry = visibleEntries.at(-1);
-        const disclosureIds = runDisclosureIds(group);
+        const disclosureIds = runDisclosureIds(group, intentEntry);
         return (
           <AssistantProcessGroup
             intent={
@@ -3599,19 +3599,28 @@ type RunDisclosures = ReadonlyMap<string, boolean>;
 
 /** The ids a run's disclosure is read and kept under, its calls first. A
  *  run holds plain parts only (`isProcessRenderEntry`). A tool result is not
- *  one: it can sit in another run than its call. */
+ *  one: it can sit in another run than its call. The place is the run's
+ *  first step, not its narrated intent: a text becomes the intent only once
+ *  a call follows it, and the run it then joins keeps its place. */
 const runDisclosureIds = (
   group: Extract<
     ReturnType<typeof toAssistantPartRenderGroups>[number],
     { kind: "process" }
   >,
+  intent: AssistantPartRenderEntry | undefined,
 ): readonly string[] => [
   ...group.items.flatMap((entry) =>
     entry.type === "standard" && entry.part.type === "tool-call"
       ? [`call:${entry.part.id}`]
       : [],
   ),
-  `at:${String(group.startIndex)}`,
+  `at:${String(
+    group.startIndex +
+      Math.max(
+        0,
+        group.items.findIndex((entry) => entry !== intent),
+      ),
+  )}`,
 ];
 
 const chosenRunDisclosure = (

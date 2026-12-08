@@ -251,3 +251,30 @@ test("a run the member opened while it was reasoning stays open when its first c
   view.rerender(transcript(answerOf([REASONING, READ_ANNEX])));
   expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
 });
+
+test("a run opened after an opening text stays open when its first call makes that text the run's intent", async () => {
+  const intro = "I will read the annex.";
+  const view = render(
+    transcript(answerOf([{ type: "text", content: intro }, REASONING])),
+  );
+  // Before any call the text is the answer's own, outside the run.
+  expect(
+    view.getByText(intro).closest('[data-slot="chat-step-list"]'),
+  ).toBeNull();
+  await act(async () => {
+    fireEvent.click(stepsTrigger(view));
+  });
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+
+  view.rerender(
+    transcript(
+      answerOf([{ type: "text", content: intro }, REASONING, READ_ANNEX]),
+    ),
+  );
+  // The call makes the text the run's narrated intent: the run now starts
+  // at it.
+  expect(
+    view.getByText(intro).closest('[data-slot="chat-step-list"]'),
+  ).not.toBeNull();
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+});
