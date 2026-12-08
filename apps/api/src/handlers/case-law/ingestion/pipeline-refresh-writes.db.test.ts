@@ -17,7 +17,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { STATED_ECLI_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  DECISION_LANGUAGE_IDENTITY,
+  STATED_ECLI_IDENTITY,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -587,6 +590,7 @@ test("a stale equal fingerprint advances its version once without rewriting", as
             metadataUrlSchema: undefined,
             sourceFingerprintVersion: 1,
             statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+            languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
             heldDecisionAttachment: null,
             retention: sourceRetentionForAdapter("refresh-writes-fixture"),
           }),
@@ -635,6 +639,7 @@ test("a stale equal hash without stored raw follows the changed path", async () 
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+          languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
           heldDecisionAttachment: null,
           retention: sourceRetentionForAdapter("refresh-writes-fixture"),
         }),
@@ -676,6 +681,7 @@ test("a stale unequal fingerprint follows the changed path", async () => {
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+          languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
           heldDecisionAttachment: null,
           retention: sourceRetentionForAdapter("refresh-writes-fixture"),
         }),
@@ -717,6 +723,7 @@ test("an unavailable stale stored source follows the changed path", async () => 
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+          languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
           heldDecisionAttachment: null,
           retention: sourceRetentionForAdapter("refresh-writes-fixture"),
         }),
@@ -761,6 +768,7 @@ test("a forced refresh does not read a stale stored source", async () => {
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+          languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
           heldDecisionAttachment: null,
           retention: sourceRetentionForAdapter("refresh-writes-fixture"),
         }),
@@ -802,6 +810,7 @@ test("unchanged fixture bytes recompute a stale fingerprint without rewriting", 
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+          languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
           heldDecisionAttachment: null,
           retention: sourceRetentionForAdapter("refresh-writes-fixture"),
         }),
