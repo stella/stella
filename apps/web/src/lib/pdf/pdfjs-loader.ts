@@ -1,5 +1,7 @@
+import { Result } from "better-result";
 import type * as PDFJS from "pdfjs-dist";
 
+import type { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { loadGatedFeature } from "@/lib/browser-support/gated-feature-loader";
 import { PDF_REQUIRED_BROWSER_FEATURES } from "@/lib/browser-support/required-browser-features";
 
@@ -10,21 +12,25 @@ let pdfjsInstance: typeof PDFJS | null = null;
 
 /**
  * The one place the web app loads PDF.js (and, through workerSrc, its
- * worker). It rejects with BrowserFeatureUnsupportedError, before loading
- * anything, in a browser without PDF_REQUIRED_BROWSER_FEATURES.
+ * worker). It returns BrowserFeatureUnsupportedError as an error result,
+ * before loading anything, in a browser without PDF_REQUIRED_BROWSER_FEATURES.
  */
-export const loadPdfjs = async (): Promise<typeof PDFJS> => {
+export const loadPdfjs = async (): Promise<
+  Result<typeof PDFJS, BrowserFeatureUnsupportedError>
+> => {
   if (pdfjsInstance) {
-    return pdfjsInstance;
+    return Result.ok(pdfjsInstance);
   }
 
-  const pdfjs = await loadGatedFeature(
+  const loaded = await loadGatedFeature(
     PDF_REQUIRED_BROWSER_FEATURES,
     async () => import("pdfjs-dist"),
   );
-  pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
-  pdfjsInstance = pdfjs;
-  return pdfjs;
+  if (loaded.isOk()) {
+    loaded.value.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
+    pdfjsInstance = loaded.value;
+  }
+  return loaded;
 };
 
 export type {

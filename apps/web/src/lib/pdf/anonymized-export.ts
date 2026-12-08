@@ -2,7 +2,6 @@ import { Result } from "better-result";
 
 import { NEUTRAL_COLORS } from "@stll/brand";
 
-import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { ClientOperationError } from "@/lib/errors/client";
 import { hasUnsupportedAnonymizationContent } from "@/lib/pdf/anonymized-export-content.logic";
 import { UnsupportedAnonymizedExportError } from "@/lib/pdf/anonymized-export-errors";
@@ -47,10 +46,14 @@ export const rasterizeAnonymizedPdf = async ({
 }: RasterizeAnonymizedPdfOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const [{ PDF }, pdfjs] = await Promise.all([
+      const [{ PDF }, loaded] = await Promise.all([
         import("@libpdf/core"),
         loadPdfjs(),
       ]);
+      if (loaded.isErr()) {
+        return Result.err(loaded.error);
+      }
+      const pdfjs = loaded.value;
       const loadingTask = pdfjs.getDocument({ data: buffer.slice(0) });
       try {
         const pdfDocument = await loadingTask.promise;
@@ -219,11 +222,9 @@ export const rasterizeAnonymizedPdf = async ({
       }
     },
     catch: (cause) =>
-      BrowserFeatureUnsupportedError.is(cause)
-        ? cause
-        : new ClientOperationError({
-            action: "anonymized-export",
-            message: "The anonymized PDF could not be rendered",
-            cause,
-          }),
+      new ClientOperationError({
+        action: "anonymized-export",
+        message: "The anonymized PDF could not be rendered",
+        cause,
+      }),
   }).then((result) => (result.isErr() ? result : result.value));

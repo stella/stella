@@ -78,11 +78,11 @@ const loadPortfolioPages = async (
   // Accumulator owned by the caller: tasks are pushed before awaiting so a
   // mid-loop failure still lets loadPDF's catch destroy every started task.
   attachmentLoadingTasks: PDFDocumentLoadingTask[],
+  getDocument: typeof PDFJS.getDocument,
 ): Promise<{
   documentPages: Promise<{ id: string; proxy: PDFPageProxy }>[];
   attachmentLabels: Map<string, string>;
 }> => {
-  const { getDocument } = await loadPdfjs();
   const documentPages: Promise<{
     id: string;
     proxy: PDFPageProxy;
@@ -138,7 +138,11 @@ export const loadPDF = async ({
 
   const documentResult = await Result.tryPromise({
     try: async () => {
-      const { getDocument, PasswordResponses } = await loadPdfjs();
+      const pdfjs = await loadPdfjs();
+      if (pdfjs.isErr()) {
+        return Result.err(browserUnsupportedViewerError(pdfjs.error));
+      }
+      const { getDocument, PasswordResponses } = pdfjs.value;
       passwordResponses = PasswordResponses;
       const loadingTask = getDocument({
         data: buffer.slice(0),
@@ -147,13 +151,9 @@ export const loadPDF = async ({
       });
 
       const document = await loadingTask.promise;
-      return { loadingTask, document };
+      return Result.ok({ getDocument, loadingTask, document });
     },
     catch: (error) => {
-      const unsupported = browserUnsupportedViewerError(error);
-      if (unsupported !== undefined) {
-        return unsupported;
-      }
       const passwordException = parsePasswordException(
         error,
         passwordResponses,
@@ -179,7 +179,7 @@ export const loadPDF = async ({
     return Result.err(documentResult.error);
   }
 
-  const { loadingTask, document } = documentResult.value;
+  const { getDocument, loadingTask, document } = documentResult.value;
   const attachmentLoadingTasks: PDFDocumentLoadingTask[] = [];
 
   return Result.tryPromise({
@@ -203,6 +203,7 @@ export const loadPDF = async ({
           fileId,
           pdfAttachments,
           attachmentLoadingTasks,
+          getDocument,
         );
         documentPages = portfolio.documentPages;
         attachmentLabels = portfolio.attachmentLabels;
@@ -285,15 +286,11 @@ export const loadPDF = async ({
     },
     catch: async (error) => {
       await destroyPDFDocument({ loadingTask, attachmentLoadingTasks });
-      // loadPortfolioPages loads PDF.js again; it answers as the first load did.
-      return (
-        browserUnsupportedViewerError(error) ??
-        new PDFViewerError({
-          code: "LOAD_FAILED",
-          message: "Failed to load PDF",
-          cause: error,
-        })
-      );
+      return new PDFViewerError({
+        code: "LOAD_FAILED",
+        message: "Failed to load PDF",
+        cause: error,
+      });
     },
   }).then(Result.flatten);
 };

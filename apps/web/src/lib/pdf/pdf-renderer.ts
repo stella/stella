@@ -78,8 +78,12 @@ export const renderPage = async (
 
   return await Result.tryPromise({
     try: async (): Promise<Result<RenderedPage, PDFViewerError>> => {
+      const pdfjs = await loadPdfjs();
+      if (pdfjs.isErr()) {
+        return Result.err(browserUnsupportedViewerError(pdfjs.error));
+      }
       const { AbortException, RenderingCancelledException, TextLayer } =
-        await loadPdfjs();
+        pdfjs.value;
       cancellationClasses = { AbortException, RenderingCancelledException };
 
       signal.throwIfAborted();
@@ -132,12 +136,8 @@ export const renderPage = async (
         viewport,
       });
     },
-    catch: (err) => {
-      const unsupported = browserUnsupportedViewerError(err);
-      if (unsupported !== undefined) {
-        return unsupported;
-      }
-      return isPdfRenderCancellation(err, cancellationClasses)
+    catch: (err) =>
+      isPdfRenderCancellation(err, cancellationClasses)
         ? new PDFViewerError({
             code: "CANCELLED",
             message: "Rendering cancelled",
@@ -148,7 +148,6 @@ export const renderPage = async (
             message:
               err instanceof Error ? err.message : "Failed to render page",
             cause: err,
-          });
-    },
+          }),
   }).then(Result.flatten);
 };

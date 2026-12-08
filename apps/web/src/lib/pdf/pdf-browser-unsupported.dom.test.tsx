@@ -50,14 +50,10 @@ afterAll(async () => {
 });
 
 test("loadPdfjs names the missing APIs and does not load PDF.js", async () => {
-  const error = await loadPdfjs().then(
-    () => null,
-    (error_: unknown) => error_,
-  );
+  const loaded = await loadPdfjs();
+  const error = loaded.isErr() ? loaded.error : null;
   expect(BrowserFeatureUnsupportedError.is(error)).toBe(true);
-  expect(
-    BrowserFeatureUnsupportedError.is(error) ? error.missing : null,
-  ).toEqual(["Math.sumPrecise"]);
+  expect(error?.missing).toEqual(["Math.sumPrecise"]);
   expect(pdfjsLoads).toBe(0);
 });
 

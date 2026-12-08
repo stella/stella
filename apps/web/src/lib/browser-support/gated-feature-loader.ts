@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import {
   missingBrowserFeatures,
@@ -16,8 +16,8 @@ export class BrowserFeatureUnsupportedError extends TaggedError(
 
 /**
  * The one way to load code that needs APIs newer than the browser floor:
- * it checks `features` and rejects with BrowserFeatureUnsupportedError,
- * loading nothing, in a browser without one of them. Every module that loads
+ * it checks `features` and returns BrowserFeatureUnsupportedError as an
+ * error result, loading nothing, in a browser without one of them. Every module that loads
  * such code through `loader` is registered in GATED_FEATURE_LOADERS
  * (scripts/web-browser-api-check.ts), which fails a build whose above-floor
  * code is reachable any other way.
@@ -25,13 +25,15 @@ export class BrowserFeatureUnsupportedError extends TaggedError(
 export const loadGatedFeature = async <T>(
   features: readonly RequiredBrowserFeature[],
   loader: () => Promise<T>,
-): Promise<T> => {
+): Promise<Result<T, BrowserFeatureUnsupportedError>> => {
   const missing = missingBrowserFeatures(features);
   if (missing.length > 0) {
-    throw new BrowserFeatureUnsupportedError({
-      message: `This browser lacks ${missing.join(", ")}`,
-      missing,
-    });
+    return Result.err(
+      new BrowserFeatureUnsupportedError({
+        message: `This browser lacks ${missing.join(", ")}`,
+        missing,
+      }),
+    );
   }
-  return await loader();
+  return Result.ok(await loader());
 };

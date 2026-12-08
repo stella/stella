@@ -1,6 +1,6 @@
 import { TaggedError } from "better-result";
 
-import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
+import type { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 
 export type PDFViewerCode =
   /** The browser lacks a built-in PDF.js needs; it was not loaded. */
@@ -18,16 +18,14 @@ export class PDFViewerError extends TaggedError("PDFViewerError")<{
 }> {}
 
 /**
- * The viewer's in-place answer when `error` says the browser cannot run
- * PDF.js; every catch around loadPdfjs maps it here before anything else.
+ * The viewer's in-place answer when loadPdfjs says the browser cannot run
+ * PDF.js.
  */
 export const browserUnsupportedViewerError = (
-  error: unknown,
-): PDFViewerError | undefined =>
-  BrowserFeatureUnsupportedError.is(error)
-    ? new PDFViewerError({
-        code: "BROWSER_UNSUPPORTED",
-        message: error.message,
-        cause: error,
-      })
-    : undefined;
+  error: BrowserFeatureUnsupportedError,
+): PDFViewerError =>
+  new PDFViewerError({
+    code: "BROWSER_UNSUPPORTED",
+    message: error.message,
+    cause: error,
+  });
