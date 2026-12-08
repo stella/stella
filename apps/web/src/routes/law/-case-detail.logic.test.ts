@@ -204,6 +204,28 @@ describe("public case-law decision route readiness", () => {
     ).toMatchObject({ isNotFound: true });
   });
 
+  test("sends a segment no slug could take to the entry screen without a read", async () => {
+    const queryClient = new QueryClient();
+
+    expect(
+      await rejectionOf(
+        loadPublicCaseLawDecisionRoute({
+          hash: "",
+          params: {
+            country: "cze",
+            court: "synthetic-court",
+            slug: "III. ÚS 223/21",
+          },
+          queryClient,
+          search: {},
+        }),
+      ),
+    ).toMatchObject({
+      options: { to: "/law", search: { notFound: true }, replace: true },
+    });
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
   test("rejects a fetched decision outside the generated country list", async () => {
     const queryClient = new QueryClient();
     const options = decisionBySlugOptions({

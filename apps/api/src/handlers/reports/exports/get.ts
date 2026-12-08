@@ -174,25 +174,27 @@ const readReportExport = createSafeHandler(
               }),
           }),
         );
-        download = describeFileDelivery({
-          ...metadata,
-          fileName,
-          contentType: fileName.endsWith(".pdf")
-            ? PDF_MIME_TYPE
-            : DOCX_MIME_TYPE,
-          downloadUrl,
-          expiresAt,
-          owner: {
-            organizationId: scope.organizationId,
-            userId: user.id,
-            source: {
-              type: "stored",
-              workspaceId,
-              key: resultS3Key,
-              keyspace: "exports",
+        download = yield* Result.await(
+          describeFileDelivery({
+            ...metadata,
+            fileName,
+            contentType: fileName.endsWith(".pdf")
+              ? PDF_MIME_TYPE
+              : DOCX_MIME_TYPE,
+            downloadUrl,
+            expiresAt,
+            owner: {
+              organizationId: scope.organizationId,
+              userId: user.id,
+              source: {
+                type: "stored",
+                workspaceId,
+                key: resultS3Key,
+                keyspace: "exports",
+              },
             },
-          },
-        });
+          }),
+        );
       }
     }
 

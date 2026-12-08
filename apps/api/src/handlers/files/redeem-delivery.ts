@@ -9,8 +9,10 @@ import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { fileDeliveryUnavailable } from "@/api/lib/file-delivery/delivery";
 import {
   deliveryGrantParam,
+  type FileDeliveryGrant,
   readFileDeliveryGrant,
 } from "@/api/lib/file-delivery/grant";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
@@ -48,12 +50,19 @@ const unavailable = () =>
     status: 404,
     code: "not_found",
     message: "File delivery grant not found.",
+    hint: "The download link is unknown or expired; request the file again for a new link.",
   });
 
-type DeliveryGrant = NonNullable<ReturnType<typeof readFileDeliveryGrant>>;
-const verifyDeliveryGrant: VerifyCaller<DeliveryGrant> = ({ params }) => {
-  const grant = readFileDeliveryGrant(params["grant"] ?? "");
-  return grant === null ? Result.err(unavailable()) : Result.ok(grant);
+const verifyDeliveryGrant: VerifyCaller<FileDeliveryGrant> = async ({
+  params,
+}) => {
+  const grant = await readFileDeliveryGrant(params["grant"] ?? "");
+  if (Result.isError(grant)) {
+    return Result.err(fileDeliveryUnavailable(grant.error));
+  }
+  return grant.value === null
+    ? Result.err(unavailable())
+    : Result.ok(grant.value);
 };
 
 type RedeemDeliveryDependencies = {
