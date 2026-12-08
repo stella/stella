@@ -2065,11 +2065,14 @@ const versionBehind = (stored: number | null, current: number): boolean =>
  * derivation than a complete write of this observation makes, by the
  * writer's own rules (`writeRewritesCitations`, `writeRestatesReviews`).
  * Read from the versions the walk's page already holds: a row whose
- * versions are current plans nothing to tell.
+ * versions are current plans nothing to tell. `sections` are the ones the
+ * writer reads reviews from (`decisionSections`: the observation's own, or
+ * its fulltext segmented).
  */
 const derivationsBehind = ({
   row,
   observation,
+  sections,
   incomingCarriesDocument,
 }: {
   row: Pick<
@@ -2077,6 +2080,7 @@ const derivationsBehind = ({
     "citationExtractionVersion" | "reviewExtractionVersion"
   >;
   observation: IngestionResult;
+  sections: readonly DecisionSection[];
   incomingCarriesDocument: boolean;
 }): boolean =>
   (versionBehind(
@@ -2091,9 +2095,7 @@ const derivationsBehind = ({
     row.reviewExtractionVersion,
     CASE_LAW_REVIEW_EXTRACTION_VERSION,
   ) &&
-    writeRestatesReviews(observation, {
-      sections: observation.sections ?? [],
-    }));
+    writeRestatesReviews(observation, { sections }));
 
 /**
  * What the write derives beside the parse: its citations, and its reviews.
@@ -2159,6 +2161,7 @@ const readDocumentKeptChange = async ({
       derivationsBehind({
         row,
         observation: composed,
+        sections: canonical.value.sections ?? [],
         incomingCarriesDocument: shape.incomingCarriesDocument,
       }),
   });

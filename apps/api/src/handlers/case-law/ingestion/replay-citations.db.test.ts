@@ -892,17 +892,28 @@ test("a stale row taken down as its write starts reads not written, not rederive
   );
 });
 
-/** The same reading of the stored raw, with only a placeholder case number. */
-const placeholderReading = (complete: SourceAdapter): SourceAdapter => ({
+/**
+ * The same reading of the stored raw, with only a placeholder case number;
+ * `unsegmented` also drops its sections, leaving the fulltext to segment.
+ */
+const placeholderReading = (
+  complete: SourceAdapter,
+  { unsegmented = false }: { unsegmented?: boolean } = {},
+): SourceAdapter => ({
   ...complete,
   reparseStoredRaw: async (stored) => {
     const outcome = await complete.reparseStoredRaw?.(stored);
     if (outcome?.type !== "parsed") {
       throw new TypeError("Expected the stub to parse");
     }
+    const { sections, ...result } = outcome.result;
     return {
       ...outcome,
-      result: { ...outcome.result, caseNumberIsPlaceholder: true },
+      result: {
+        ...result,
+        ...(unsegmented ? {} : { sections }),
+        caseNumberIsPlaceholder: true,
+      },
     };
   },
 });
@@ -987,6 +998,29 @@ test("a stale row its write finds more detailed than the walk did is left standi
   for (const _pass of [1, 2]) {
     expectHeldUntilComplete(
       await replay(fixture, { adapter: placeholder, apply: true }),
+    );
+  }
+  expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
+    null,
+  );
+});
+
+test("a row whose reviews are behind is held when its reading states no sections, from its fulltext segmented", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const complete = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  // The writer reads reviews from the segmented fulltext too, so the hold
+  // reads the same sections.
+  const unsegmented = placeholderReading(complete, { unsegmented: true });
+  for (const apply of [false, true]) {
+    expectHeldUntilComplete(
+      await replay(fixture, { adapter: unsegmented, apply }),
     );
   }
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
