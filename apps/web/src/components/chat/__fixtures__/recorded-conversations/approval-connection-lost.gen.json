@@ -485,6 +485,7 @@
                     },
                     "name": "mcp__external__delete",
                     "output": {
+                      "ended": "may-have-started",
                       "error": "This approved action did not finish and its result was not saved. It may have taken effect; check before asking to run it again."
                     },
                     "state": "error",
@@ -735,6 +736,7 @@
                     },
                     "name": "mcp__external__delete",
                     "output": {
+                      "ended": "may-have-started",
                       "error": "This approved action did not finish and its result was not saved. It may have taken effect; check before asking to run it again."
                     },
                     "state": "error",
@@ -889,6 +891,7 @@
                     },
                     "name": "mcp__external__delete",
                     "output": {
+                      "ended": "may-have-started",
                       "error": "This approved action did not finish and its result was not saved. It may have taken effect; check before asking to run it again."
                     },
                     "state": "error",

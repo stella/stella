@@ -160,9 +160,9 @@
                   }
                 ],
                 "role": "user",
-                "createdAt": "2026-01-01T00:00:09.000Z",
                 "edited": false,
-                "revision": 0
+                "revision": 0,
+                "createdAt": "2026-01-01T00:00:09.000Z"
               }
             }
           },
@@ -401,9 +401,9 @@
                   }
                 ],
                 "role": "user",
-                "createdAt": "2026-01-01T00:00:19.000Z",
                 "edited": false,
                 "revision": 0,
+                "createdAt": "2026-01-01T00:00:19.000Z",
                 "content": ""
               }
             }
