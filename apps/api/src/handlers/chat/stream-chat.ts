@@ -367,6 +367,31 @@ const TIMING_READ_FAILURE = failureSink({
 const THIRD_PARTY_BOUNDARY_REFUSAL_MESSAGE =
   "Cannot send this attachment to the AI in anonymized mode because stella cannot extract and anonymize it safely.";
 const STELLA_ANON_RESTORATIONS_EVENT = "stella.anon-restorations";
+/**
+ * The event `@tanstack/ai-client` reads as "these resumed interrupts are
+ * durably answered". Without it, a client whose continuation fails reverts the
+ * answered approvals to unanswered, while the stored turn keeps the answers.
+ */
+export const INTERRUPTS_COMMITTED_EVENT = "interrupts:committed";
+
+/**
+ * Tells the page that the answers a continuation resumed with are kept. The
+ * turn was stored answered when it was accepted; once production starts, the
+ * run can no longer return to its awaiting checkpoint
+ * (`ChatTurnRun.restorableCheckpoint`), so every later end, a failed one
+ * included, reloads with these answers.
+ */
+export const interruptsCommittedChunk = (
+  resume: readonly RunAgentResumeItem[] | undefined,
+): PublicStreamChunk | null =>
+  resume === undefined || resume.length === 0
+    ? null
+    : {
+        type: EventType.CUSTOM,
+        name: INTERRUPTS_COMMITTED_EVENT,
+        value: { interruptIds: resume.map(({ interruptId }) => interruptId) },
+        timestamp: Temporal.Now.instant().epochMilliseconds,
+      };
 const ASSISTANT_RESPONSE_MESSAGE_ID_SENTINEL = "stella-assistant-response";
 
 /** See `ProcessServerChatStreamProps.answerSoFar`. */
@@ -1104,6 +1129,10 @@ export const streamChat = async ({
     // continuation can no longer return to its untouched checkpoint.
     if (!run.startContinuationProduction()) {
       return;
+    }
+    const committed = interruptsCommittedChunk(resume);
+    if (committed !== null) {
+      yield committed;
     }
     const checked = checksDrafts
       ? await settleDraftVerification({
