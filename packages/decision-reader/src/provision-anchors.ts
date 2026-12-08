@@ -167,7 +167,10 @@ type OccurrenceSource = Pick<
  * rendered ones agree in number, they pair in document order.
  */
 const sentencePrintings = (
-  provisions: readonly Pick<OccurrenceSource, "id" | "sentenceText" | "spanStart">[],
+  provisions: readonly Pick<
+    OccurrenceSource,
+    "id" | "sentenceText" | "spanStart"
+  >[],
 ): Map<string, { index: number; count: number }> => {
   const startsBySentence = new Map<string, number[]>();
   for (const { sentenceText, spanStart } of provisions) {
@@ -249,8 +252,7 @@ export const provisionOccurrenceContexts = (
             panic("Missing stored provision sentence patterns")),
         ],
         printing:
-          printings.get(source.id) ??
-          panic("Missing stored sentence printing"),
+          printings.get(source.id) ?? panic("Missing stored sentence printing"),
       });
     }
   }

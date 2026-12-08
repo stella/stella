@@ -785,7 +785,9 @@ test("article words do not match inside longer words", () => {
 });
 
 describe("every stored provision is accounted for exactly once", () => {
-  type Source = Parameters<typeof locateProvisionAnchors<null>>[0]["provisions"][number];
+  type Source = Parameters<
+    typeof locateProvisionAnchors<null>
+  >[0]["provisions"][number];
   const numbered = (id: string, number: number, text: string): Block => ({
     id,
     anchorId: id,
