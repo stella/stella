@@ -20,7 +20,6 @@ import {
   isPublicCaseLawPageCountry,
   publicCaseLawPageCountryFromParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import { redirectDocumentAst } from "@/features/case-law/decision-redirect-document";
 import type {
   PublicCaseLawDecision,
   PublicCaseLawDecisionHeader,
@@ -320,10 +319,13 @@ const canonicalDecisionHash = async ({
   if (hash.startsWith("par=")) {
     return hash;
   }
-  // Loaded on redirect only: the document parser stays out of the chunks
-  // every page preloads.
-  const { anchorAfterResolution } =
-    await import("@/features/case-law/decision-resolution.logic");
+  // Loaded on redirect only: the document parser and the whole read stay
+  // out of the chunks every page preloads.
+  const [{ anchorAfterResolution }, { redirectDocumentAst }] =
+    await Promise.all([
+      import("@/features/case-law/decision-resolution.logic"),
+      import("@/features/case-law/decision-redirect-document"),
+    ]);
   return (
     anchorAfterResolution({
       resolution: decision.resolution,
