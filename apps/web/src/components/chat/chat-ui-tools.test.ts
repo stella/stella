@@ -5,11 +5,9 @@ import {
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
-import {
-  CHAT_TOOL_EXECUTOR_METADATA_KEY,
-  createChatPastedTextPart,
-} from "@stll/api-contract/chat";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 
 import {

@@ -97,11 +97,13 @@ const createAnthropicOrgAIConfig = (): OrgAIConfig => ({
 
 const createMiddlewareContext = ({
   deferred = [],
+  emitted = [],
   iteration = 0,
   modelOptions,
   runId = "run_1",
 }: {
   deferred?: Promise<unknown>[];
+  emitted?: StreamChunk[];
   iteration?: number;
   modelOptions?: Record<string, unknown>;
   runId?: string;
@@ -120,6 +122,11 @@ const createMiddlewareContext = ({
   // The engine pushes CUSTOM chunks onto the stream through this; the
   // analytics callbacks under test only read the context.
   emitCustomEvent: () => undefined,
+  // As the engine does: the definition checks the content and builds the
+  // ACTIVITY_SNAPSHOT chunk, which joins the stream.
+  emitActivity: (definition, id, content) => {
+    emitted.push(definition.snapshot(id, content));
+  },
   context: undefined,
   defer: (promise) => {
     deferred.push(promise);

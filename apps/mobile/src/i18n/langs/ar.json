@@ -512,6 +512,9 @@
       "validate_skill_package": "التحقق من المهارة",
       "web_search": "البحث على الويب"
     },
+    "toolCall": {
+      "notStarted": "لم تُنفَّذ هذه الخطوة."
+    },
     "toolResearch": {
       "caseLaw": "جارٍ البحث في الاجتهاد القضائي",
       "legislation": "جارٍ قراءة التشريعات",

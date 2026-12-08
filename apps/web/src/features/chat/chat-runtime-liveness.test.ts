@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   SSE_HEARTBEAT_FRAME,
   SSE_HEARTBEAT_INTERVAL_MS,
@@ -162,7 +162,7 @@ const installServer = () => {
         body(lastEventId === null ? 0 : Number(lastEventId) + 1, init?.signal),
         {
           headers: {
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
             "Content-Type": "text/event-stream",
           },
         },

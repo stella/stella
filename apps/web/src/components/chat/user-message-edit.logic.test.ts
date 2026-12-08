@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 
 import { storedUserMessageDocument } from "@/components/chat-editor-markdown.logic";
 import {

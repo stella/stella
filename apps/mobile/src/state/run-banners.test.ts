@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat";
+import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
 import { assertProperty } from "@stll/property-testing";
 
 import type { ActiveChatRun } from "./chat-runs";

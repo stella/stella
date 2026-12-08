@@ -1,12 +1,17 @@
 import { Result, TaggedError } from "better-result";
+import * as v from "valibot";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
   chatCommandOutcomeOf,
 } from "@stll/api-contract/chat-command";
+import {
+  CHAT_RESPONSE_HEADER,
+  INTERRUPTS_COMMITTED_EVENT,
+  parseCommittedInterruptsHeader,
+} from "@stll/api-contract/chat-response-headers";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -180,11 +185,85 @@ const boundedChatStream = (
   );
 };
 
+const resumingRequestBodySchema = v.object({
+  resume: v.array(v.object({ interruptId: v.string() })),
+});
+
+/** The interrupts a chat request answers: none for a body that resumes
+ *  nothing, or one this page cannot read. */
+const resumedInterruptIdsOf = (
+  init: RequestInit | undefined,
+): ReadonlySet<string> => {
+  const body = init?.body;
+  if (typeof body !== "string") {
+    return new Set();
+  }
+  const json = Result.try((): unknown => JSON.parse(body));
+  if (Result.isError(json)) {
+    return new Set();
+  }
+  const parsed = v.safeParse(resumingRequestBodySchema, json.value);
+  return parsed.success
+    ? new Set(parsed.output.resume.map(({ interruptId }) => interruptId))
+    : new Set();
+};
+
+/**
+ * What the page reads from a refused chat request. A refused continuation
+ * whose answers the server kept (`CHAT_RESPONSE_HEADER.interruptsCommitted`: it
+ * failed after accepting them) answers as a stream that says so
+ * (`INTERRUPTS_COMMITTED_EVENT`) and then fails with `refusal`, as a
+ * continuation that fails once its stream is open does. The SDK then keeps
+ * those answers, as a reload shows them, where a plain rejection would put
+ * them back. Only answers `init`, the request, gave count: a header naming
+ * any other is not believed. Every other refusal rejects with `refusal`.
+ */
+const refusedChatResponse = (
+  response: Response,
+  refusal: APIError,
+  init: RequestInit | undefined,
+) => {
+  const interruptIds = parseCommittedInterruptsHeader(
+    response.headers.get(CHAT_RESPONSE_HEADER.interruptsCommitted),
+    resumedInterruptIdsOf(init),
+  );
+  if (interruptIds.length === 0) {
+    throw refusal;
+  }
+  const committed = new TextEncoder().encode(
+    `data: ${JSON.stringify({
+      type: "CUSTOM",
+      name: INTERRUPTS_COMMITTED_EVENT,
+      value: { interruptIds },
+    })}\n\n`,
+  );
+  let delivered = false;
+  const headers = new Headers(response.headers);
+  headers.set("Content-Type", "text/event-stream");
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (delivered) {
+          controller.error(refusal);
+          return;
+        }
+        delivered = true;
+        controller.enqueue(committed);
+      },
+    }),
+    { headers },
+  );
+};
+
 export const chatFetchClient = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchChatResponse(input, init);
     if (!response.ok) {
-      throw await chatResponseError(response);
+      return refusedChatResponse(
+        response,
+        await chatResponseError(response),
+        init,
+      );
     }
     return boundedChatStream(response, requestSignalOf(input, init));
   },
@@ -244,7 +323,7 @@ export const chatCommandFetchClient = Object.assign(
     const outcome = chatCommandOutcomeOf({
       code: refusal.code,
       status: response.status,
-      turnId: response.headers.get(CHAT_TURN_ID_HEADER),
+      turnId: response.headers.get(CHAT_RESPONSE_HEADER.turnId),
     });
     if (outcome.type === "replayed") {
       throw new ChatCommandReplayedError({
@@ -252,7 +331,7 @@ export const chatCommandFetchClient = Object.assign(
         turnId: toSafeId<"chatTurn">(outcome.turnId),
       });
     }
-    throw refusal;
+    return refusedChatResponse(response, refusal, commandInit);
   },
   { preconnect: () => undefined },
 ) satisfies typeof globalThis.fetch;

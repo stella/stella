@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type {
   ChatActiveRun,
   ChatTurnInteractionType,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { MatterRuns } from "@/features/chat/active-runs.logic";
