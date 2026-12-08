@@ -49,8 +49,20 @@ export const CITATION_PREFIX_SOURCE = `(?:${[
   PL_DOCKET_PREFIX_SOURCE,
 ].join("|")})`;
 
+/**
+ * The prefixes as the stripper reads them: an abbreviation dot may be typed
+ * twice or three times (`sygn.. I Ca 1/11`, `sp.. zn. 4 Tdo 1/20`), in every
+ * prefix alike. Matching in running text keeps the single dot, so a doubled
+ * dot never widens what the extractor captures.
+ */
+const STRIPPED_PREFIX_SOURCE = CITATION_PREFIX_SOURCE.replaceAll(
+  /\\\.(\?)?/gu,
+  (_dot: string, optional: string | undefined) =>
+    optional === undefined ? String.raw`\.{1,3}` : String.raw`\.{0,3}`,
+);
+
 const LEADING_CITATION_PREFIX = new RegExp(
-  String.raw`^${CITATION_PREFIX_SOURCE}(?<caseNumber>.+)`,
+  String.raw`^${STRIPPED_PREFIX_SOURCE}(?<caseNumber>.+)`,
   "isu",
 );
 

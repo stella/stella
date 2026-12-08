@@ -5,13 +5,6 @@ import {
   extractCitations,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 
-/**
- * The bare case number, also when the prefix doubles its abbreviation dot
- * (`sygn.. I Ca 1/11`).
- */
-const stripCitePrefix = (text: string): string =>
-  stripCitationPrefix(text.replace(/^(\s*sygn)\.{2,3}/iu, "$1."));
-
 /** Whether an extracted citation already accounts for a probe candidate. */
 export const citationCoverage = (
   extractedCitationTexts: readonly string[],
@@ -23,10 +16,10 @@ export const citationCoverage = (
     }
     // The extractor may store a case number without the prefix the candidate
     // carries, so both sides are compared bare.
-    const bareCandidate = stripCitePrefix(candidate);
+    const bareCandidate = stripCitationPrefix(candidate);
     return extractCitations([{ index: 0, text: candidate }]).some(
       (citation) =>
-        bareCandidate.startsWith(stripCitePrefix(citation.citationText)) &&
+        bareCandidate.startsWith(stripCitationPrefix(citation.citationText)) &&
         extractedKeys.has(bareCitationKey(citation.citationText)),
     );
   };
