@@ -491,6 +491,7 @@
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
+        "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "permissionAboveLimit": "Non autorisé par votre organisation",

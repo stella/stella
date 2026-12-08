@@ -1954,7 +1954,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     );
   });
 
-  test("the bundled policy launches the pinned release and refuses older ones", () => {
+  test("the bundled policy launches the pinned release, still runs the previous floor and refuses older ones", () => {
     const status = (harnessVersion: string) =>
       resolveHarnessCompatibility({
         manifest: bundledHarnessCompatibility(),
@@ -1963,6 +1963,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
         desktopVersion: "1.0.0",
       }).status;
     expect(status(FAKE_CLAUDE_VERSION)).toBe("supported");
+    expect(status("2.1.309")).toBe("graceful");
+    expect(status("2.1.308")).toBe("unsupported");
     expect(status("2.0.1")).toBe("unsupported");
   });
 

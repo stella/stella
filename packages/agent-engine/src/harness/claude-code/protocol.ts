@@ -126,8 +126,9 @@ export const isClaudeMessageType = (type: string): type is ClaudeMessageType =>
   CLAUDE_MESSAGE_TYPE_SET.has(type);
 
 /**
- * Every `system` message subtype the pinned CLI writes, and the later ones
- * stella reads ahead of a pin bump (`session_writes_lost`).
+ * Every `system` message subtype of the pinned CLI's published message
+ * union. Its internal subtypes belong to launch modes stella does not use,
+ * so one would read as unsupported.
  */
 const CLAUDE_SYSTEM_SUBTYPES = [
   "init",
@@ -345,6 +346,13 @@ export const ResultMessageSchema = v.object({
   permission_denials: v.optional(v.array(PermissionDenialSchema)),
   /** Model requests the work made; none for context kept without a turn. */
   num_turns: v.optional(v.number()),
+  /**
+   * When the claude.ai sign-in the CLI uses ends for good, ISO 8601: the end
+   * of the stored login's refresh chain, which renewing the access token does
+   * not move; the real end can be up to three days earlier. Absent for any
+   * other credential and from releases before 2.1.318.
+   */
+  credential_expires_at: v.optional(v.string()),
 });
 
 /**
