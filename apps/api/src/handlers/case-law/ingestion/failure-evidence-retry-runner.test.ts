@@ -68,7 +68,7 @@ const processed = Result.ok({
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: true,
   searchVectorFailed: false,
-});
+} as const);
 
 type RunnerDependencies = Parameters<typeof runRetainedFailureEvidence>[1];
 const dependencies = () =>

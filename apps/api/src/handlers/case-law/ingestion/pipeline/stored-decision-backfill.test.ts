@@ -23,7 +23,12 @@ const BACKFILL_OUTCOMES = [
   },
   {
     name: "a terminal superseded row",
-    outcome: { status: "complete", inserted: false, searchVectorFailed: false },
+    outcome: {
+      status: "complete",
+      inserted: false,
+      kept: "nothing",
+      searchVectorFailed: false,
+    },
     expected: { applied: 5, deferred: 7 },
   },
   {

@@ -37,6 +37,7 @@ import {
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   type ProcessResult,
@@ -195,6 +196,15 @@ export type AttachToHeldDecisionOptions = {
 const COMPLETE: ProcessResult = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: false,
+  kept: PROCESS_DECISION_KEPT.NOTHING,
+  searchVectorFailed: false,
+};
+
+/** Complete without a write: the record's proceeding was struck off. */
+const TAKEN_DOWN: ProcessResult = {
+  status: PROCESS_DECISION_STATUS.COMPLETE,
+  inserted: false,
+  kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
   searchVectorFailed: false,
 };
 
@@ -1508,7 +1518,7 @@ export const attachToHeldDecision = async (
     writeDb,
     async (tx): Promise<AttachmentPlan> =>
       (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
-        ? { type: "settled", step: settled(null) }
+        ? { type: "settled", step: settled(null, TAKEN_DOWN) }
         : await planAttachmentTx(tx, planOptions),
   );
   if (plan.type === "refused") {
@@ -1576,7 +1586,7 @@ export const attachToHeldDecision = async (
   if (Result.isError(raw)) {
     signal?.throwIfAborted();
     if (isIsirProceedingWithdrawal(raw.error)) {
-      return Result.ok(settled(null));
+      return Result.ok(settled(null, TAKEN_DOWN));
     }
     // Retryable: the record is not held yet, so the cursor holds it.
     observeFailure(raw.error, {
@@ -1616,7 +1626,7 @@ export const attachToHeldDecision = async (
   );
   switch (written.type) {
     case "proceeding-struck-off":
-      return Result.ok(settled(null));
+      return Result.ok(settled(null, TAKEN_DOWN));
     case "contention":
       return Result.ok(settled(null, RECONCILE_CONTENTION));
     case "too-many-identifiers":
