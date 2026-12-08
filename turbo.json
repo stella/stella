@@ -2226,8 +2226,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts",
-        "$TURBO_ROOT$/scripts/generated-artifacts.ts"
+        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts"
       ]
     },
     "@stll/catalogue#test": {

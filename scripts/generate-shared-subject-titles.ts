@@ -40,8 +40,8 @@ import {
   subjectTitleKey,
   subjectTitleOpenings,
   titleAfterLead,
-} from "../packages/legal-atlas/src/subject-titles";
-import type { SubjectTitleJurisdiction } from "../packages/legal-atlas/src/subject-titles";
+} from "../packages/legal-atlas/src/subject-title-key";
+import type { SubjectTitleJurisdiction } from "../packages/legal-atlas/src/subject-title-key";
 import {
   formattedLikeRepository,
   writeOrCheckArtifacts,
