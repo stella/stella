@@ -15,6 +15,7 @@ import {
 } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+  CHAT_INTERRUPTS_COMMITTED_HEADER,
   CHAT_TURN_ID_HEADER,
   CHAT_TURN_INTENT,
   RESOURCE_TYPE,
@@ -2619,6 +2620,107 @@ describe("chat runtime", () => {
       status: "complete",
     });
     runtime.leave();
+  });
+
+  test("keeps an answer the server kept when it refuses the continuation, and puts back one it did not", async () => {
+    const answerRefused = async (keptByServer: boolean) => {
+      const threadId = toChatThreadId(
+        `thread-refused-continuation-${String(keptByServer)}`,
+      );
+      const requests: unknown[] = [];
+      globalThis.fetch = createFetchMock(async (_input, init) => {
+        const runId = parseChatRequestRunId(init);
+        requests.push(parseJsonRequestBody(init));
+        if (requests.length === 1) {
+          return createSseResponse(
+            createPendingInterruptChunks({
+              interrupt: createApprovalInterrupt(runId),
+              runId,
+              threadId,
+              toolCall: {
+                id: "tool-save",
+                input: { name: "Employment terms" },
+                name: "save_playbook",
+              },
+            }),
+          );
+        }
+        // The continuation fails before its stream opens. Had accepting it
+        // stored the answer, the refusal names it as kept.
+        return Response.json(
+          { code: "internal_server_error", message: "Chat turn failed" },
+          {
+            headers: {
+              [CHAT_TURN_ID_HEADER]: "turn-refused-continuation",
+              ...(keptByServer
+                ? { [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval_tool-save" }
+                : {}),
+            },
+            status: 500,
+          },
+        );
+      });
+      const errors: Error[] = [];
+      const runtime = createChatRuntime({
+        activeTurnId: null,
+        context: undefined,
+        initialMessages: [],
+        key: { scope: "global", threadId },
+        onError: (error) => {
+          errors.push(error);
+        },
+        onFinish: () => {},
+        reloadThread: () => {},
+      });
+      await sendThreadChatMessage(
+        runtime,
+        createOutgoingMessage(
+          keptByServer
+            ? "22222222-2222-4222-8222-222222222207"
+            : "22222222-2222-4222-8222-222222222208",
+        ),
+      );
+      await runtime.resolveToolApproval({
+        approved: true,
+        id: "approval_tool-save",
+      });
+      const snapshot = runtime.getSnapshot();
+      runtime.leave();
+      return {
+        // The failed continuation leaves an empty answer after the card's.
+        approvalCard: snapshot.messages
+          .flatMap(({ parts }) => parts)
+          .find((part) => part.type === "tool-call"),
+        errors: errors.map((error) => capturedExceptionIdentity(error)),
+        requests: requests.length,
+        status: snapshot.status,
+      };
+    };
+
+    const kept = await answerRefused(true);
+    const putBack = await answerRefused(false);
+
+    // The kept answer stays on its card, as a reload shows it; the other is
+    // put back for the member to give again.
+    expect(kept.approvalCard).toMatchObject({
+      approval: { approved: true, id: "approval_tool-save" },
+      state: "approval-responded",
+    });
+    expect(putBack.approvalCard).toMatchObject({
+      approval: { id: "approval_tool-save" },
+      state: "approval-requested",
+    });
+    expect(putBack.approvalCard).not.toMatchObject({
+      approval: { approved: true },
+    });
+    // Either way the page shows the server's refusal once, as the same
+    // error, and asks nothing more of the server.
+    expect(kept.status).toBe("error");
+    expect(putBack.status).toBe("error");
+    expect(kept.errors).not.toEqual([]);
+    expect(kept.errors).toEqual(putBack.errors);
+    expect(kept.requests).toBe(2);
+    expect(putBack.requests).toBe(2);
   });
 
   const createClientToolInterrupt = (runId: string) => ({

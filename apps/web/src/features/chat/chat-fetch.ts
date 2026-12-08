@@ -1,6 +1,11 @@
 import { Result, TaggedError } from "better-result";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import {
+  CHAT_INTERRUPTS_COMMITTED_HEADER,
+  CHAT_TURN_ID_HEADER,
+  INTERRUPTS_COMMITTED_EVENT,
+  parseCommittedInterruptsHeader,
+} from "@stll/api-contract";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
@@ -180,11 +185,52 @@ const boundedChatStream = (
   );
 };
 
+/**
+ * What the page reads from a refused chat request. A refused continuation
+ * whose answers the server kept (`CHAT_INTERRUPTS_COMMITTED_HEADER`: it
+ * failed after accepting them) answers as a stream that says so
+ * (`INTERRUPTS_COMMITTED_EVENT`) and then fails with `refusal`, as a
+ * continuation that fails once its stream is open does. The SDK then keeps
+ * those answers, as a reload shows them, where a plain rejection would put
+ * them back. Every other refusal rejects with `refusal`.
+ */
+const refusedChatResponse = (response: Response, refusal: APIError) => {
+  const interruptIds = parseCommittedInterruptsHeader(
+    response.headers.get(CHAT_INTERRUPTS_COMMITTED_HEADER),
+  );
+  if (interruptIds.length === 0) {
+    throw refusal;
+  }
+  const committed = new TextEncoder().encode(
+    `data: ${JSON.stringify({
+      type: "CUSTOM",
+      name: INTERRUPTS_COMMITTED_EVENT,
+      value: { interruptIds },
+    })}\n\n`,
+  );
+  let delivered = false;
+  const headers = new Headers(response.headers);
+  headers.set("Content-Type", "text/event-stream");
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (delivered) {
+          controller.error(refusal);
+          return;
+        }
+        delivered = true;
+        controller.enqueue(committed);
+      },
+    }),
+    { headers },
+  );
+};
+
 export const chatFetchClient = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchChatResponse(input, init);
     if (!response.ok) {
-      throw await chatResponseError(response);
+      return refusedChatResponse(response, await chatResponseError(response));
     }
     return boundedChatStream(response, requestSignalOf(input, init));
   },
@@ -252,7 +298,7 @@ export const chatCommandFetchClient = Object.assign(
         turnId: toSafeId<"chatTurn">(outcome.turnId),
       });
     }
-    throw refusal;
+    return refusedChatResponse(response, refusal);
   },
   { preconnect: () => undefined },
 ) satisfies typeof globalThis.fetch;
