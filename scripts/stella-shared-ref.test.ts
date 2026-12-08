@@ -18,9 +18,9 @@ import {
   NPM_RELEASE_TARGET,
   npmReleaseWorkflow,
 } from "./generate-npm-release-jobs";
+import { stellaSharedCallPattern } from "./stella-shared-call-pattern";
 import {
   stellaSharedBumpSteps,
-  stellaSharedCallPattern,
   stellaSharedCommit,
   stellaSharedCommitIn,
   stellaSharedRef,
