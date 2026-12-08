@@ -288,7 +288,9 @@ export const snapshotCatalog = async (
   const constraints = await queryRows(
     client,
     `
-    SELECT n.nspname AS schema, c.relname AS "table", con.conname AS name,
+    SELECT n.nspname AS schema,
+           coalesce(c.relname, 'domain ' || format_type(con.contypid, NULL)) AS "table",
+           con.conname AS name,
            pg_get_constraintdef(con.oid, true) AS definition,
            con.convalidated AS valid
     FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
