@@ -149,6 +149,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-source-redistribution-mirror.ts",
     "Mirrors public legal corpus source policy onto decisions under the load governor.",
   ),
+  "caseLaw.drainCitationHostReopens": platform(
+    "case-law-citation-host-reopen-drain.ts",
+    "Decides the public legal corpus citations of hosts queued for another pass, under the load governor.",
+  ),
   "caseLaw.refreshSitemapShards": platform(
     "case-law-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",

@@ -26,6 +26,7 @@ import {
 } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   type ChatHistoryItem,
@@ -74,7 +75,7 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
         {
           ...groupedChatThreadsOptions({
             activeOrganizationId,
-            search,
+            search: toSearchQuery(search),
             userId,
           }),
           enabled: open,

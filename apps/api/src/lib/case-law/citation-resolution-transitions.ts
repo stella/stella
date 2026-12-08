@@ -3,12 +3,17 @@
  * resolver answers a pending row, and a change to what a decision is puts
  * the citations resolved to it back in the queue.
  */
+import { panic } from "better-result";
 import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
-import { caseLawCitations } from "@/api/db/schema";
+import { caseLawCitationHostReopens, caseLawCitations } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
+import { replayRawWrite } from "@/api/lib/case-law/replay-write";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   defineScopedTransitions,
   transitionScopedSample,
@@ -50,47 +55,45 @@ export const CITATION_ARRIVAL_SETTLE_CAP = 200;
 export type ReopenedCitations = {
   /** Every row reopened. */
   reopened: number;
-  /** At most the arrival cap of them, for the write to settle itself. */
+  /** Every reopened row, for the write to settle itself. */
   citationIds: readonly SafeId<"caseLawCitation">[];
+  /** Hosts whose remaining resolved citations the drain decides. */
+  queuedHosts: number;
 };
 
 /**
- * Re-queue every edge drawn to decisions whose identity just changed.
- *
- * A refresh rewriting the case number, the jurisdiction or the date changes
- * what a decision is, and each is a filter in the candidate join; an
- * identifier withdrawn from a decision removes a key a citation may have
- * matched it by. These edges must be re-decided. The link stays until the
- * resolver answers: clearing it empties the decision's incoming citations for
- * as long as the queue takes, and most rows resolve to the same decision.
- *
- * One statement through the cited-decision index, so the cost is these
- * decisions' incoming citations rather than the table. `recordReopened`
- * receives the count in the same transaction.
+ * Decides reopened citations in the caller's transaction: the resolver's
+ * `settleReopenedCitations`, passed in by callers outside the handlers.
  */
-export const reopenCitationsResolvedTo = async <
-  TTx extends CitationGraphTransaction,
->(
+export type SettleReopenedCitations = (
+  tx: CitationGraphTransaction,
+  reopened: readonly ReopenedCitations[],
+) => Promise<unknown>;
+
+/** The resolved citations of one host after a cursor, in id order. */
+const hostPageSql = (host: SQL, after: SQL, limit: number): SQL => sql`
+  SELECT c.id FROM ${caseLawCitations} c
+   WHERE c.cited_decision_id IS NOT NULL
+     AND c.cited_decision_id = ${host}
+     AND c.resolution_status = 'resolved'
+     AND c.id > ${after}
+   ORDER BY c.id
+   LIMIT ${limit}`;
+
+/** Sorts before every citation id: a host page from its first citation. */
+const BEFORE_FIRST_CITATION = "00000000-0000-0000-0000-000000000000";
+
+const reopenSelected = async <TTx extends CitationGraphTransaction>(
   tx: TTx,
-  decisionIds: readonly SafeId<"caseLawDecision">[],
+  selected: SQL,
+  sample: number,
   recordReopened: (tx: TTx, count: number) => void | Promise<void>,
-): Promise<ReopenedCitations> => {
-  if (decisionIds.length === 0) {
-    return { reopened: 0, citationIds: [] };
-  }
+): Promise<{ count: number; citationIds: SafeId<"caseLawCitation">[] }> => {
   const { count, sampled } = await transitionScopedSample({
     tx,
     spec: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
-    // One scalar parameter, so the statement text does not vary with the
-    // number of decisions and binds on the migrate connection too. The
-    // explicit IS NOT NULL lets the planner use the partial cited-decision
-    // index, which it cannot infer from an array it does not know is
-    // non-empty.
-    where: sql`${caseLawCitations.citedDecisionId} IS NOT NULL
-      AND ${caseLawCitations.citedDecisionId} = ANY(string_to_array(${[
-        ...new Set(decisionIds),
-      ].join(",")}, ',')::uuid[])`,
-    sample: CITATION_ARRIVAL_SETTLE_CAP,
+    where: sql`${caseLawCitations.id} IN (${selected})`,
+    sample,
     options: {
       from: ["resolved"],
       to: "pending",
@@ -99,8 +102,166 @@ export const reopenCitationsResolvedTo = async <
     recordTransitionAuditEvent: recordReopened,
   });
   return {
-    reopened: count,
+    count,
     citationIds: sampled.map((id) => brandPersistedCaseLawCitationId(id)),
+  };
+};
+
+/**
+ * Re-queue the edges drawn to decisions whose identity just changed.
+ *
+ * A refresh rewriting the case number, the jurisdiction or the date changes
+ * what a decision is, and each is a filter in the candidate join; an
+ * identifier withdrawn from a decision removes a key a citation may have
+ * matched it by. These edges must be re-decided. The link stays until the
+ * resolver answers: clearing it empties the decision's incoming citations for
+ * as long as the queue takes, and most rows resolve to the same decision.
+ *
+ * A write decides at most `CITATION_ARRIVAL_SETTLE_CAP` of them itself,
+ * however often its decisions are cited: hosts fill that budget in order,
+ * each from its first citation. Every host with resolved citations past it
+ * goes to `case_law_citation_host_reopens` with its cursor, readers stop
+ * seeing those citations, and the drain decides them in pages. The caller
+ * settles `citationIds` once it has stored what the candidate join reads.
+ */
+export const reopenCitationsResolvedTo = async <
+  TTx extends CitationGraphTransaction,
+>(
+  tx: TTx,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  {
+    reason,
+    recordReopened,
+  }: {
+    reason: CitationHostReopenReason;
+    recordReopened: (tx: TTx, count: number) => void | Promise<void>;
+  },
+): Promise<ReopenedCitations> => {
+  if (decisionIds.length === 0) {
+    return { reopened: 0, citationIds: [], queuedHosts: 0 };
+  }
+  // One scalar parameter, so the statement text does not vary with the
+  // number of decisions and binds on the migrate connection too.
+  const hosts = sql`unnest(string_to_array(${[...new Set(decisionIds)].join(
+    ",",
+  )}, ',')::uuid[]) WITH ORDINALITY AS host(id, position)`;
+  const budget = CITATION_ARRIVAL_SETTLE_CAP;
+  const { count, citationIds } = await reopenSelected(
+    tx,
+    sql`SELECT picked.id FROM (
+      SELECT page.id FROM ${hosts}
+      CROSS JOIN LATERAL (${hostPageSql(
+        sql`host.id`,
+        sql`${BEFORE_FIRST_CITATION}::uuid`,
+        budget,
+      )}) page
+      ORDER BY host.position, page.id
+      LIMIT ${budget}
+    ) picked`,
+    budget,
+    recordReopened,
+  );
+  // A reopened row keeps its link, so the newest reopened id of each host
+  // is where its page ended. A host already queued starts over from there:
+  // its earlier cursor may have passed citations this write moved.
+  const queued = await replayRawWrite({
+    table: caseLawCitationHostReopens,
+    values: {
+      reason: sql`excluded.reason`,
+      cursorCitationId: sql`excluded.cursor_citation_id`,
+      attempts: 0,
+      lastFailure: null,
+      nextAttemptAt: sql`now()`,
+    },
+    predicate: sql`true`,
+    ctes: [
+      {
+        name: "ended",
+        query: sql`
+          SELECT host.id AS host_id,
+                 coalesce((
+                   SELECT c.id FROM ${caseLawCitations} c
+                    WHERE c.id = ANY(string_to_array(${citationIds.join(",")}, ',')::uuid[])
+                      AND c.cited_decision_id = host.id
+                    ORDER BY c.id DESC
+                    LIMIT 1
+                 ), ${BEFORE_FIRST_CITATION}::uuid) AS cursor_id
+            FROM ${hosts}`,
+      },
+    ],
+    operation: {
+      kind: "upsert",
+      columns: [
+        caseLawCitationHostReopens.hostDecisionId,
+        caseLawCitationHostReopens.reason,
+        caseLawCitationHostReopens.cursorCitationId,
+      ],
+      source: sql`
+        SELECT ended.host_id, ${reason}, ended.cursor_id
+          FROM ended
+         WHERE EXISTS (${hostPageSql(sql`ended.host_id`, sql`ended.cursor_id`, 1)})`,
+      target: [caseLawCitationHostReopens.hostDecisionId],
+    },
+    result: { kind: "rows", columns: sql`host_decision_id` },
+  }).execute({
+    kind: "drizzle",
+    connection: {
+      execute: async (query) => await tx.execute(query.getSQL()),
+    },
+  });
+  return {
+    reopened: count,
+    citationIds,
+    queuedHosts: executedRows(queued).length,
+  };
+};
+
+/** One drain page of a queued host: where it ended and whether more remain. */
+export type HostReopenPage = {
+  reopened: number;
+  citationIds: readonly SafeId<"caseLawCitation">[];
+  /** The newest citation reopened, or the cursor when none was. */
+  cursor: SafeId<"caseLawCitation">;
+  /** Whether resolved citations remain past `cursor`. */
+  more: boolean;
+};
+
+/**
+ * Reopen the next `limit` resolved citations of a queued host after its
+ * cursor, for the drain to settle in the same transaction.
+ */
+export const reopenHostPage = async <TTx extends CitationGraphTransaction>(
+  tx: TTx,
+  {
+    host,
+    cursor,
+    limit,
+    recordReopened,
+  }: {
+    host: SafeId<"caseLawDecision">;
+    cursor: SafeId<"caseLawCitation">;
+    limit: number;
+    recordReopened: (tx: TTx, count: number) => void | Promise<void>;
+  },
+): Promise<HostReopenPage> => {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    return panic("A host reopen page takes at least one citation");
+  }
+  const { count, citationIds } = await reopenSelected(
+    tx,
+    hostPageSql(sql`${host}::uuid`, sql`${cursor}::uuid`, limit),
+    limit,
+    recordReopened,
+  );
+  const ended = citationIds.toSorted().at(-1) ?? cursor;
+  const remaining = await tx.execute(
+    hostPageSql(sql`${host}::uuid`, sql`${ended}::uuid`, 1),
+  );
+  return {
+    reopened: count,
+    citationIds,
+    cursor: ended,
+    more: executedRows(remaining).length > 0,
   };
 };
 

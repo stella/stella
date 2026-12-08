@@ -3,17 +3,17 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-/** The checks migration 20261208132315_local_run_network_policy adds NOT VALID. */
+/** The checks migration 20261208213341_local_run_network_policy adds NOT VALID. */
 export const LOCAL_RUN_NETWORK_POLICY_CONSTRAINTS = [
   {
     tableName: "organization_settings",
     constraintName: "organization_settings_local_run_network_mode_check",
-    introducedBy: "20261208132315_local_run_network_policy",
+    introducedBy: "20261208213341_local_run_network_policy",
   },
   {
     tableName: "organization_settings",
     constraintName: "organization_settings_local_run_network_domains_check",
-    introducedBy: "20261208132315_local_run_network_policy",
+    introducedBy: "20261208213341_local_run_network_policy",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;

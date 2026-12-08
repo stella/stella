@@ -1,6 +1,7 @@
 {
   "inputs": {
     "scripts/api-dockerfile-entrypoints.test.ts": ["**"],
+    "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
     "scripts/api-test-preloads.test.ts": ["**"],
@@ -22,6 +23,7 @@
     "scripts/bundle-worker-only-groups.test.ts": ["**"],
     "scripts/bundled-consumers.test.ts": ["**"],
     "scripts/canonical-base.test.sh": ["**"],
+    "scripts/capability-catalog-freshness.test.ts": ["**"],
     "scripts/capability-catalog-readers.test.ts": ["**"],
     "scripts/capability-shard-merge.test.ts": ["**"],
     "scripts/capability-shard-pack.test.ts": ["**"],
@@ -289,6 +291,7 @@
     "scripts/gdp-proof-lint.test.ts": ["**"],
     "scripts/generate-case-law-publication-migration.test.ts": ["**"],
     "scripts/generate-cloud-setup.test.ts": ["**"],
+    "scripts/generate-extension-popup-theme.test.ts": ["**"],
     "scripts/generate-mobile-folio-fonts.test.ts": ["**"],
     "scripts/generate-mobile-icons.test.ts": ["**"],
     "scripts/generate-mobile-ui-theme.test.ts": ["**"],
@@ -520,6 +523,7 @@
     "scripts/test-shards.test.ts": ["**"],
     "scripts/test-subject-reachability.test.ts": ["**"],
     "scripts/theme-switch-contrast.test.ts": ["**"],
+    "scripts/theme-text-contrast.test.ts": ["**"],
     "scripts/thin-queue.test.ts": ["**"],
     "scripts/toast-error-census.test.ts": ["**"],
     "scripts/transfer-read-guard.test.ts": ["**"],
@@ -543,6 +547,7 @@
       "packages/redis-config/**"
     ],
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
@@ -571,7 +576,8 @@
     "scripts/workflow-runner-labels.test.ts": ["**"],
     "scripts/workflow-skipped-needs.test.ts": ["**"],
     "scripts/workflow-step-references.test.ts": ["**"],
-    "scripts/workflow-steps.test.ts": ["**"]
+    "scripts/workflow-steps.test.ts": ["**"],
+    "scripts/write-cli-version-tag.test.ts": [".github/workflows/release.yml"]
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",
@@ -584,6 +590,7 @@
     "scripts/oxlint-rule-ids.test.ts": "Exercises plugin aliases and canonicalization with in-memory rule fixtures; does not invoke the filesystem-backed rule catalog.",
     "scripts/parser-output-derived-proof.test.ts": "Compares in-memory derived stream outputs through the real verdict path; reads no files.",
     "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure.",
+    "scripts/web-browser-api-check.test.ts": "Scans chunks held in memory or written to a temporary fixture; uses only its static import closure.",
     "scripts/workflow-test-inputs.test.ts": "Evaluates in-memory workflow fixtures and a composite action written to a temporary fixture; uses only its static import closure."
   }
 }

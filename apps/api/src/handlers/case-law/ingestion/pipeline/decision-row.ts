@@ -21,6 +21,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
@@ -89,7 +90,7 @@ const insertedRowValues = (
     observedAt,
     observationOrder,
     sourceFingerprintVersion,
-    shape: { storesUnpublishedWithoutDocument },
+    shape: { incomingCarriesDocument, storesUnpublishedWithoutDocument },
     plan: { docketColumns, languageGroupKey, payloadColumns, preparedMetadata },
     rawArtifact: { sourceRawS3Key, sourceRawContentType, partPresence },
   }: DecisionRowWrite,
@@ -120,6 +121,11 @@ const insertedRowValues = (
     ? markListingOnly(preparedMetadata)
     : preparedMetadata,
   parserVersion: result.parserVersion ?? 0,
+  // The derivation of the citation graph this insert writes, if it writes one.
+  citationExtractionVersion: citationExtractionVersionOf({
+    country: result.country,
+    incomingCarriesDocument,
+  }),
   sourceRaw: null,
   sourceRawS3Key,
   sourceRawContentType,

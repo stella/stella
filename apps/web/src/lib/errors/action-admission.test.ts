@@ -11,7 +11,7 @@ import { APIError, shouldRetryAPIRequest, toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 const expectedMessages = Object.values(messages.errors.actionAdmission).filter(
-  (message) => message !== messages.errors.actionAdmission.contact,
+  (message) => message !== messages.common.contactUs,
 );
 
 describe("action refusal presentation", () => {

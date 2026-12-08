@@ -74,42 +74,42 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2442,
+    line: 2484,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2466,
+    line: 2511,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2505,
+    line: 2550,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2569,
+    line: 2614,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2590,
+    line: 2635,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2699,
+    line: 2744,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2819,
+    line: 2864,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts",
-    line: 239,
+    line: 249,
     kind: "pending",
   },
   {
@@ -119,27 +119,27 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    line: 753,
+    line: 757,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    line: 1050,
+    line: 1054,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 794,
+    line: 806,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 458,
+    line: 464,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 524,
+    line: 530,
     kind: "pending",
   },
   {
@@ -172,27 +172,27 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 1767,
+    line: 1771,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2219,
+    line: 2223,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2271,
+    line: 2275,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2306,
+    line: 2310,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2356,
+    line: 2360,
     kind: "pending",
   },
   {

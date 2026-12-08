@@ -8,6 +8,13 @@ import {
 } from "@stll/api-contract/public-country-capability";
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  DOCUMENT_WINDOW_KIND,
+  type DocumentWindowKind,
+  SERVER_RENDER_DOCUMENT_WINDOW,
+  WHOLE_DOCUMENT_WINDOW,
+  windowDocumentText,
+} from "@stll/legal-ast/document-window";
 import { todayFor } from "@stll/time";
 
 import {
@@ -60,11 +67,16 @@ import {
  * authenticated route, the public reader and agent tools; the caller passes
  * the database handle its own boundary allows. `metadata` is an open JSONB
  * bag filled from whatever the publisher shipped, so it is never projected.
+ *
+ * `window` bounds the document a read carries: `head` is what a page
+ * rendered on a server reads (see `SERVER_RENDER_DOCUMENT_WINDOW`), and it
+ * leaves out `sections`, a second copy of the text the reader never shows.
  */
 export const readPublicLegislationHandler = async (
   documentId: SafeId<"legislationDocument">,
   legislationDb: LegislationReadDb,
   surface: PublicCountrySurface,
+  window: DocumentWindowKind = DOCUMENT_WINDOW_KIND.whole,
 ) => {
   const [document] = await legislationDb(
     async (tx) =>
@@ -175,11 +187,27 @@ export const readPublicLegislationHandler = async (
         step: "readLegislation.corpusText",
       });
 
+  if (window === DOCUMENT_WINDOW_KIND.whole) {
+    return projectStatuteReader({
+      ...rest,
+      pendingChanges,
+      documentAst,
+      fulltext,
+      documentWindow: WHOLE_DOCUMENT_WINDOW,
+    });
+  }
+  const windowed = windowDocumentText(
+    { documentAst: hasUsableAst(documentAst) ? documentAst : null, fulltext },
+    SERVER_RENDER_DOCUMENT_WINDOW,
+  );
   return projectStatuteReader({
     ...rest,
+    sections: null,
     pendingChanges,
-    documentAst,
-    fulltext,
+    // An unusable AST (empty or absent) carries no text to bound.
+    documentAst: windowed.documentAst ?? documentAst,
+    fulltext: windowed.fulltext,
+    documentWindow: windowed.documentWindow,
   });
 };
 

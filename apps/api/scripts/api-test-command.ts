@@ -38,8 +38,6 @@ export const buildApiTestCommand = ({
     `--timings=${timingPath}`,
     "--update-timings",
     "--preload",
-    path.join(import.meta.dirname, "..", API_TEST_PRELOADS.publisherGate),
-    "--preload",
     path.join(import.meta.dirname, "..", API_TEST_PRELOADS.fetchGlobalGuard),
     ...testArguments,
     ...testFiles,
