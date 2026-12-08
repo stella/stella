@@ -62,6 +62,16 @@ test("a failed statement inside the work keeps its SQLSTATE, and the transaction
   });
 });
 
+test("a handle outside a transaction is refused before the work runs", async () => {
+  let ran = false;
+  const thrown = await asIngestionRole(db, async () => {
+    ran = true;
+    return await Promise.resolve();
+  }).catch((error: unknown) => error);
+  expect(getPgErrorCode(thrown)).toBe(PG_ERROR.NO_ACTIVE_SQL_TRANSACTION);
+  expect(ran).toBe(false);
+});
+
 test("under a role already set, the work returns to that role", async () => {
   await db.transaction(async (raw) => {
     const tx = asTestRaw<Transaction>(raw);

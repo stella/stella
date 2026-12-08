@@ -1,8 +1,7 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 
 import { stellaIngestion } from "@/api/db/rls";
-import type { Transaction } from "@/api/db/types";
 import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -17,10 +16,11 @@ import { isRecord } from "@/api/lib/type-guards";
  * role, so the work takes it explicitly rather than the owner gaining a
  * policy on each table. The work runs in a savepoint: if it throws, the
  * savepoint's rollback restores the role, and the work's own error is
- * rethrown for the caller to classify.
+ * rethrown for the caller to classify. A handle outside a transaction is
+ * refused there, before any work runs.
  */
 export const asIngestionRole = async <T>(
-  tx: Transaction,
+  tx: { execute: (statement: SQL) => Promise<unknown> },
   work: () => Promise<T>,
 ): Promise<T> => {
   const outcome = await withExecutorSavepoint(tx, async () => {
