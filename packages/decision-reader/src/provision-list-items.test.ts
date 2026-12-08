@@ -15,9 +15,10 @@ const ref = (
 /** The items after `head`, printed as text with their references. */
 const itemsAfter = (text: string, head: string, reference: ListReference) =>
   listContinuationItems(text, text.indexOf(head) + head.length, reference).map(
-    ({ start, end, range, ...item }) => ({
+    ({ start, end, range, signed, ...item }) => ({
       text: text.slice(start, end),
       range,
+      ...(signed ? { signed } : {}),
       ...item,
     }),
   );
@@ -56,8 +57,8 @@ test("labelled items and signs start a new level", () => {
       ref(2, "4", null, "a"),
     ),
   ).toEqual([
-    { text: "§ 6", range: false, ...ref(6) },
-    { text: "§ 49 odst. 4", range: false, ...ref(49, "4") },
+    { text: "§ 6", range: false, signed: true, ...ref(6) },
+    { text: "§ 49 odst. 4", range: false, signed: true, ...ref(49, "4") },
     { text: "5", range: false, ...ref(49, "5") },
   ]);
 });
@@ -71,7 +72,7 @@ test("ranges mark their closing item", () => {
     { text: "6", range: true, ...ref(29, "6") },
   ]);
   expect(itemsAfter("§ 23 a § 26 až 29 CSP", "§ 23", ref(23))).toEqual([
-    { text: "§ 26", range: false, ...ref(26) },
+    { text: "§ 26", range: false, signed: true, ...ref(26) },
     { text: "29", range: true, ...ref(29) },
   ]);
 });
@@ -83,6 +84,10 @@ test("a bare number that cannot be the next subsection ends the list", () => {
   ).toEqual([]);
   expect(
     itemsAfter("§ 61 odst. 5 a 1 zákona", "odst. 5", ref(61, "5")),
+  ).toEqual([]);
+  // "2 odst. 3" prints its own subsection, so 2 is a section.
+  expect(
+    itemsAfter("Podle § 1 odst. 1 a 2 odst. 3 zákona.", "odst. 1", ref(1, "1")),
   ).toEqual([]);
   // After a letter a bare number names nothing certain.
   expect(

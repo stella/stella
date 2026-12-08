@@ -1172,6 +1172,69 @@ describe("every stored provision is accounted for exactly once", () => {
     ]);
   });
 
+  test("a word that starts like a label is not a deeper subdivision", () => {
+    const word =
+      "Podle § 56 odstoupil žalobce od smlouvy, jak uvádí § 56 jiného zákona.";
+    const wordRun = placeAll(
+      [paragraph("text", word)],
+      [row("one", word, "§ 56", reference(56))],
+    );
+    expect(
+      wordRun.anchorsByPieceId["text"]?.map(({ start }) => start) ?? [],
+    ).not.toContain(word.lastIndexOf("§ 56"));
+  });
+
+  test("a range that opens at a letter and closes at a subsection merges nothing", () => {
+    const mixed = "Podle § 1 odst. 1 písm. a) – odst. 4 zákona.";
+    const mixedRun = placeAll(
+      [paragraph("text", mixed)],
+      [
+        row("letter", mixed, "§ 1", lettered(1, "1", "a")),
+        row("two", mixed, "§ 1", reference(1, "2")),
+      ],
+    );
+    expect(mixedRun.merged).toEqual([]);
+    expect(mixedRun.rendered["two"]).toBeUndefined();
+  });
+
+  test("a section sign in a list of articles names another unit", () => {
+    const articles = "Podle čl. 6 a § 7 zákona.";
+    const article = (section: number): Source["reference"] => ({
+      ...reference(section),
+      unit: "article",
+    });
+    const articleRun = placeAll(
+      [paragraph("text", articles)],
+      [
+        row("six", articles, "čl. 6", article(6)),
+        row("seven", articles, "čl. 6", article(7)),
+      ],
+    );
+    expect(articleRun.rendered["seven"]).toBeUndefined();
+  });
+
+  test("with fewer printings than rows, offset takes none for another act's row", () => {
+    const acts = "Podle § 1 zákona, § 45 zákona A a 45 zákona B, a § 2 zákona.";
+    const stored = [
+      row("one", acts, "§ 1", reference(1)),
+      row("act-a", acts, "§ 45", reference(45)),
+      row("act-b", acts, "45 zákona B", reference(45)),
+      row("two", acts, "§ 2", reference(2)),
+    ];
+    // Act A's target is unavailable: it counts, but is not rendered.
+    const contexts = provisionOccurrenceContexts(stored);
+    const actsRun = placeAll(
+      [paragraph("text", acts)],
+      stored
+        .filter(({ id }) => id !== "act-a")
+        .map((source) => ({ ...source, occurrence: contexts.get(source.id) })),
+    );
+    expect(actsRun.rendered["act-b"]).toBeUndefined();
+    expect(actsRun.failures).toEqual([
+      { id: "act-b", reason: "ambiguous-placement" },
+    ]);
+  });
+
   test("a printing that goes on to a deeper subdivision is another provision", () => {
     const sentence =
       "Kvalifikace podle § 56 odst. 1 a 2 zákona splňuje dodavatel, který předložil dle § 56 odst. 1 písm. e) zákona vzorek.";

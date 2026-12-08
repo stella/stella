@@ -35,9 +35,13 @@ const deeperSubdivision = ({
     // Nothing is printed below a letter.
     return /(?!)/u;
   }
-  const labels =
-    subsection === null ? `${subsectionLabel}|${letterLabel}` : letterLabel;
-  return new RegExp(String.raw`^\s*(?:${labels})`, "u");
+  // A label counts only with its number or letter ("odst. 2", "písm. e)"),
+  // so words such as "odstoupil" or "písmem" do not.
+  const subsectionPart = String.raw`(?:${subsectionLabel})\s*\d`;
+  const letterPart = String.raw`(?:${letterLabel})\s*[a-z]\)`;
+  const parts =
+    subsection === null ? `${subsectionPart}|${letterPart}` : letterPart;
+  return new RegExp(String.raw`^\s*(?:${parts})`, "u");
 };
 
 type ProvisionOccurrenceContext = {
@@ -554,7 +558,12 @@ const insideRange = (
       row.letter < closing.letter
     );
   }
-  if (closing.letter !== null || row.letter !== null) {
+  // A range ends at the level it opens at.
+  if (
+    opening.letter !== null ||
+    closing.letter !== null ||
+    row.letter !== null
+  ) {
     return false;
   }
   if (opening.subsection !== null && closing.subsection !== null) {
@@ -625,11 +634,18 @@ const placeRemainingRows = <T>({
     }
     const pieceText =
       texts.find(({ pieceId }) => pieceId === owner.pieceId)?.text ?? "";
-    const items = listContinuationItems(
+    const parsed = listContinuationItems(
       pieceText,
       owner.span.end,
       owner.span.source.reference,
     );
+    // A list of articles ends where an item prints a section sign
+    // ("čl. 6 a § 7"): the sign names another unit.
+    const signedAt = parsed.findIndex(({ signed }) => signed);
+    const items =
+      owner.span.source.reference.unit === "section" || signedAt === -1
+        ? parsed
+        : parsed.slice(0, signedAt);
     const kept = anchorsByPieceId.get(owner.pieceId) ?? [];
     // The source placed at each item, or at the head, for range merges.
     const itemOwners: (ProvisionAnchorSource<T> | undefined)[] = [];
@@ -800,7 +816,13 @@ export const locateProvisionAnchors = <T>({
           continue;
         }
       }
-      if (occurrences.length !== occurrence.count) {
+      // Fewer printings than rows: one of them is unprinted here, and the
+      // printings left may belong to other rows, so none is taken.
+      if (occurrences.length < occurrence.count) {
+        unlocated.push({ source, reason: "ambiguous-placement" });
+        continue;
+      }
+      if (occurrences.length > occurrence.count) {
         deferred.push({
           source,
           candidates: occurrences.map((match) => ({

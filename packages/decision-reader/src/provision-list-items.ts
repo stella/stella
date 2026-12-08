@@ -11,7 +11,11 @@ export type ListItem = ListReference & {
   end: number;
   /** The item closes a range opened by the item before it ("§ 26 až 29"). */
   range: boolean;
+  /** The item prints its own section sign ("§ 6"). */
+  signed: boolean;
 };
+
+type ParsedItem = { reference: ListReference; end: number; signed: boolean };
 
 const MAX_ITEMS = 32;
 /** The largest number a bare list item may continue subsections with. */
@@ -67,50 +71,63 @@ const listItem = (
   text: string,
   at: number,
   previous: ListReference,
-): { reference: ListReference; end: number } | null => {
+): ParsedItem | null => {
   const section = sticky(SECTION, text, at);
   if (section?.groups !== undefined) {
     const number = Number(section.groups["number"]);
     const suffix = section.groups["suffix"] ?? null;
     const end = at + section[0].length;
-    if (section.groups["sign"] !== undefined || level(previous) === "section") {
-      return subdivisions(text, end, {
-        section: number,
-        sectionSuffix: suffix,
-        subsection: null,
-        letter: null,
-      });
+    const signed = section.groups["sign"] !== undefined;
+    if (signed || level(previous) === "section") {
+      return {
+        ...subdivisions(text, end, {
+          section: number,
+          sectionSuffix: suffix,
+          subsection: null,
+          letter: null,
+        }),
+        signed,
+      };
     }
     // A bare number after a subsection continues the subsections
     // ("§ 49 odst. 4 a 5") only when it reads as the next of them: larger,
-    // and within a subsection count. "§ 142 odst. 1 a 145 o. s. ř." names
-    // § 145, so the list ends there. After a letter a bare number names
-    // nothing certain.
+    // within a subsection count, and not followed by a subsection label of
+    // its own. "§ 142 odst. 1 a 145 o. s. ř." names § 145 and "§ 1 odst. 1
+    // a 2 odst. 3" names § 2 odst. 3, so the list ends there. After a
+    // letter a bare number names nothing certain.
     if (
       level(previous) === "subsection" &&
       suffix === null &&
       number > Number.parseInt(previous.subsection ?? "", 10) &&
-      number <= MAX_BARE_SUBSECTION
+      number <= MAX_BARE_SUBSECTION &&
+      sticky(SUBSECTION, text, end) === null
     ) {
-      return subdivisions(text, end, {
-        ...previous,
-        subsection: String(number),
-        letter: null,
-      });
+      return {
+        ...subdivisions(text, end, {
+          ...previous,
+          subsection: String(number),
+          letter: null,
+        }),
+        signed: false,
+      };
     }
     return null;
   }
   if (sticky(SUBSECTION, text, at) !== null) {
-    return subdivisions(text, at, { ...previous, letter: null });
+    return {
+      ...subdivisions(text, at, { ...previous, letter: null }),
+      signed: false,
+    };
   }
   if (sticky(LETTER, text, at) !== null) {
-    return subdivisions(text, at, previous);
+    return { ...subdivisions(text, at, previous), signed: false };
   }
   const bare = sticky(BARE_LETTER, text, at);
   if (bare?.groups?.["letter"] !== undefined && level(previous) === "letter") {
     return {
       reference: { ...previous, letter: bare.groups["letter"] },
       end: at + bare[0].length,
+      signed: false,
     };
   }
   return null;
@@ -154,6 +171,7 @@ export const listContinuationItems = (
       start,
       end: item.end,
       range: groups["word"] === "až" || groups["dash"] !== undefined,
+      signed: item.signed,
     });
     previous = item.reference;
     at = item.end;
