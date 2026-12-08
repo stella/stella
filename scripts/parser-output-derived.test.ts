@@ -26,12 +26,12 @@ const git = async (cwd: string, args: string[]) => {
 type SourceEdit = { file: string; from: string; to: string };
 
 /**
- * This checkout's head in a scratch worktree, with one writer source edited
- * in its working tree: what `compareCheckouts` compares against the head
- * commit, the base. An edit whose source text is gone fails rather than
- * comparing two identical trees.
+ * This checkout's head in a scratch worktree, with writer sources edited in
+ * its working tree: what `compareCheckouts` compares against the head commit,
+ * the base. An edit whose source text is gone fails rather than comparing two
+ * identical trees.
  */
-const compareEditedWriter = async ({ file, from, to }: SourceEdit) => {
+const compareEditedWriter = async (edits: readonly SourceEdit[]) => {
   const parent = await mkdtemp(path.join(tmpdir(), "derived-output-proof-"));
   const tree = path.join(parent, "tree");
   await git(REPOSITORY_ROOT, [
@@ -48,13 +48,15 @@ const compareEditedWriter = async ({ file, from, to }: SourceEdit) => {
       path.join(REPOSITORY_ROOT, "node_modules"),
       path.join(tree, "node_modules"),
     );
-    const source = path.join(tree, file);
-    const text = await Bun.file(source).text();
-    expect(text.split(from)).toHaveLength(2);
-    await Bun.write(
-      source,
-      text.replace(from, () => to),
-    );
+    for (const { file, from, to } of edits) {
+      const source = path.join(tree, file);
+      const text = await Bun.file(source).text();
+      expect(text.split(from)).toHaveLength(2);
+      await Bun.write(
+        source,
+        text.replace(from, () => to),
+      );
+    }
     return await compareCheckouts({
       root: tree,
       base: "HEAD",
@@ -73,56 +75,40 @@ const resultOf = (results: Results, stream: DerivedOutputStream) =>
 
 // timeout: the real fixture harness runs three times over every recorded fixture.
 test(
-  "a citation row field the writer derives differently fails only the citation stream's proof",
+  "a citation row field and a review plan field the writer derives differently each fail their stream's proof",
   async () => {
-    const results = await compareEditedWriter({
-      file: `${PIPELINE}/citations.ts`,
-      from: "sectionIndex: reference.sectionIndex,",
-      to: "sectionIndex: reference.sectionIndex + 1,",
-    });
+    // One comparison for both edits: each run parses every fixture.
+    const results = await compareEditedWriter([
+      {
+        file: `${PIPELINE}/citations.ts`,
+        from: "sectionIndex: reference.sectionIndex,",
+        to: "sectionIndex: reference.sectionIndex + 1,",
+      },
+      {
+        file: `${PIPELINE}/decision-reviews.ts`,
+        from: "reviewedDocketFamilyKey: reference.family.canonical,",
+        to: 'reviewedDocketFamilyKey: reference.family.canonical + "/edited",',
+      },
+    ]);
     const citations = resultOf(results, DERIVED_OUTPUT_STREAM.CITATIONS);
-    expect(citations).toMatchObject({ status: "different" });
-    if (citations?.status !== "different") {
+    const reviews = resultOf(results, DERIVED_OUTPUT_STREAM.REVIEWS);
+    expect(citations).toMatchObject({
+      status: "different",
+      field: expect.stringMatching(/^\$\.derived\.rows\[\d+\]\.sectionIndex$/u),
+    });
+    expect(reviews).toMatchObject({
+      status: "different",
+      field: expect.stringMatching(
+        /^\$\.derived\[\d+\]\.reviewedDocketFamilyKey$/u,
+      ),
+    });
+    if (citations?.status !== "different" || reviews?.status !== "different") {
       return;
     }
-    expect(citations.field).toMatch(
-      /^\$\.derived\.rows\[\d+\]\.sectionIndex$/u,
-    );
     expect(citations.head).toBe(Number(citations.base) + 1);
-    expect(resultOf(results, DERIVED_OUTPUT_STREAM.REVIEWS)).toEqual({
-      adapter: DERIVED_OUTPUT_STREAM.REVIEWS,
-      status: "identical",
-    });
+    expect(reviews.head).toBe(`${String(reviews.base)}/edited`);
     expect(proofFailures(results)).toEqual([
       `case-law-citations: fixture ${citations.fixture} derives different output at ${citations.field}; bump its version instead of the marker`,
-    ]);
-  },
-  COMPARISON_TIMEOUT_MS,
-);
-
-// timeout: the real fixture harness runs three times over every recorded fixture.
-test(
-  "a review plan field the writer derives differently fails only the review stream's proof",
-  async () => {
-    const results = await compareEditedWriter({
-      file: `${PIPELINE}/decision-reviews.ts`,
-      from: "reviewedDocketFamilyKey: reference.family.canonical,",
-      to: 'reviewedDocketFamilyKey: reference.family.canonical + "/edited",',
-    });
-    const reviews = resultOf(results, DERIVED_OUTPUT_STREAM.REVIEWS);
-    expect(reviews).toMatchObject({ status: "different" });
-    if (reviews?.status !== "different") {
-      return;
-    }
-    expect(reviews.field).toMatch(
-      /^\$\.derived\[\d+\]\.reviewedDocketFamilyKey$/u,
-    );
-    expect(reviews.head).toBe(`${String(reviews.base)}/edited`);
-    expect(resultOf(results, DERIVED_OUTPUT_STREAM.CITATIONS)).toEqual({
-      adapter: DERIVED_OUTPUT_STREAM.CITATIONS,
-      status: "identical",
-    });
-    expect(proofFailures(results)).toEqual([
       `case-law-reviews: fixture ${reviews.fixture} derives different output at ${reviews.field}; bump its version instead of the marker`,
     ]);
   },

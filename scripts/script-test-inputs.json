@@ -375,7 +375,15 @@
     "scripts/package-api-export-space.test.ts": ["**"],
     "scripts/package-api-report.test.ts": ["**"],
     "scripts/parse-memo.test.ts": ["**"],
-    "scripts/parser-output-derived.test.ts": ["**"],
+    "scripts/parser-output-derived.test.ts": [
+      "apps/api/src/**",
+      "bun.lock",
+      "packages/**",
+      "scripts/derived-output-streams.ts",
+      "scripts/parser-output-*.ts",
+      "scripts/prove-unchanged-parser-output.ts",
+      "tsconfig.scripts.json"
+    ],
     "scripts/parser-output-diff.test.ts": ["**"],
     "scripts/parser-registry.test.ts": ["**"],
     "scripts/plan-output-codec.test.ts": ["**"],
