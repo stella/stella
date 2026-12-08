@@ -126,6 +126,12 @@ describe.skipIf(!enabled)("the citation host gate (postgres)", () => {
               '00000000-0000-0000-0000-000000000000'::uuid)
           `);
             await as(tx, owner);
+            // An owner that inherits the ingestion role (as some databases
+            // grant it) would also read through the writers' policy, so it
+            // goes: the owner's policy alone has to carry the answers below.
+            await tx.execute(
+              sql`DROP POLICY case_law_ingestion_access ON case_law_citation_host_reopens`,
+            );
             for (const reader of CITATION_READERS) {
               expect(await answersFor(tx, reader, hosts, owner)).toEqual({
                 role: reader,

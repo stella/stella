@@ -75,8 +75,6 @@ describe.skipIf(!enabled)(
                 id: withheld,
                 adapterKey: "declarations-withheld",
                 name: `Declarations withheld ${withheld}`,
-                // Its policy change is mirrored; what it declared is still owed.
-                redistributionMirroredEpoch: 1,
                 descriptor: {
                   license: "restricted",
                   attribution: null,
@@ -91,6 +89,12 @@ describe.skipIf(!enabled)(
             VALUES (${host}::uuid, ${hostSource}::uuid, '34 Cdo 1/2021', 'CZE',
               'Nejvyšší soud', 'cs', DATE '2021-03-01')
           `);
+            // Its policy change is mirrored (a new row starts unmirrored);
+            // what it declared is still owed.
+            await tx
+              .update(caseLawSources)
+              .set({ redistributionMirroredEpoch: 1 })
+              .where(eq(caseLawSources.id, withheld));
             // Written as ingestion writes it.
             await tx.execute(
               sql`SELECT set_config('role', 'stella_ingestion', true)`,
