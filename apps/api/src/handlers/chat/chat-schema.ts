@@ -639,16 +639,34 @@ type ValidateMessageInput = {
   resume?: AgUiResume | undefined;
 };
 
+/**
+ * The interrupts a continuation answers: every one the stored message it
+ * continues (`messageId`) awaited, as that message names them. Validation
+ * accepts a continuation only when its `resume` answers each of them exactly
+ * once and no other, so the ids are the stored checkpoint's, not the
+ * request's. A cancelled one belongs with the resolved: the turn accepts the
+ * cancellation as its answer and its settlement stops the call it leaves
+ * awaiting, so neither a reload nor the page asks the member it again. Only
+ * validation makes one.
+ */
+class AnsweredInterrupts {
+  readonly messageId: string;
+  readonly interruptIds: readonly string[];
+
+  constructor(messageId: string, interruptIds: readonly string[]) {
+    this.messageId = messageId;
+    this.interruptIds = interruptIds;
+  }
+}
+
+export type { AnsweredInterrupts };
+
 type ValidateMessageResult = Result<
   {
     message: PersistableChatMessage;
-    /**
-     * The interrupts the continuation answers, as the stored message it
-     * continues awaited them: exactly the request's `resume` ids, which
-     * validation matched one for one. None for a message that continues
-     * nothing.
-     */
-    resumedInterruptIds: readonly string[];
+    /** The interrupts a continuation answers; none for a message that
+     *  continues nothing. */
+    answeredInterrupts: AnsweredInterrupts | null;
     storedFileRefs: StoredFileRef[];
   },
   HandlerError<400 | 403 | 404> | SafeDbError
@@ -809,7 +827,7 @@ export const validateMessage = async ({
       parts: partsResult.value.parts,
       ...(metadata === undefined ? {} : { metadata }),
     });
-    const { clientAuthoredCallIds, resumedInterruptIds } = partsResult.value;
+    const { answeredInterrupts, clientAuthoredCallIds } = partsResult.value;
     const toolValidationResult = validateToolCallParts({
       clientAuthoredCallIds,
       message: candidateMessage,
@@ -848,7 +866,7 @@ export const validateMessage = async ({
     if (storedFileRefs.length === 0) {
       return Result.ok({
         message: validatedMessage,
-        resumedInterruptIds,
+        answeredInterrupts,
         storedFileRefs,
       });
     }
@@ -882,7 +900,7 @@ export const validateMessage = async ({
 
     return Result.ok({
       message: validatedMessage,
-      resumedInterruptIds,
+      answeredInterrupts,
       storedFileRefs,
     });
   });
@@ -920,7 +938,7 @@ const resolveValidatedChatMetadata = ({
 type ValidatedIncomingChatParts = {
   clientAuthoredCallIds: ReadonlySet<string> | undefined;
   parts: ChatPart[];
-  resumedInterruptIds: readonly string[];
+  answeredInterrupts: AnsweredInterrupts | null;
 };
 
 const validateIncomingChatParts = ({
@@ -979,7 +997,7 @@ const validateIncomingChatParts = ({
     if (Result.isError(continuationResult)) {
       return Result.err(continuationResult.error);
     }
-    const { callsById, resumedInterruptIds } = continuationResult.value;
+    const { answeredInterrupts, callsById } = continuationResult.value;
     const clientAuthoredCallIds = new Set<string>();
     for (const [callId, validatedCall] of callsById) {
       if (validatedCall.type === "transitioned") {
@@ -993,13 +1011,13 @@ const validateIncomingChatParts = ({
         persistedParts,
         validatedCallsById: callsById,
       }),
-      resumedInterruptIds,
+      answeredInterrupts,
     });
   }
   return Result.ok({
     clientAuthoredCallIds: undefined,
     parts: validatedParts,
-    resumedInterruptIds: [],
+    answeredInterrupts: null,
   });
 };
 
@@ -1205,8 +1223,8 @@ const validateContinuationToolCallIntegrity = ({
   tools: ChatToolMap;
 }): Result<
   {
+    answeredInterrupts: AnsweredInterrupts | null;
     callsById: ReadonlyMap<string, ValidatedContinuationToolCall>;
-    resumedInterruptIds: readonly string[];
   },
   HandlerError<400>
 > => {
@@ -1277,7 +1295,7 @@ const validateContinuationToolCallIntegrity = ({
   ) {
     return invalidContinuationToolCall();
   }
-  let resumedInterruptIds: readonly string[] = [];
+  let answeredInterrupts: AnsweredInterrupts | null = null;
   if (resume !== undefined) {
     const nestedResult = validateNestedContinuationCalls({
       nestedAwaited,
@@ -1352,11 +1370,12 @@ const validateContinuationToolCallIntegrity = ({
     ) {
       return invalidContinuationToolCall();
     }
-    resumedInterruptIds = awaitedInterrupts.map(
-      ({ interruptId }) => interruptId,
+    answeredInterrupts = new AnsweredInterrupts(
+      persistedMessage.id,
+      awaitedInterrupts.map(({ interruptId }) => interruptId),
     );
   }
-  return Result.ok({ callsById: validatedCallsById, resumedInterruptIds });
+  return Result.ok({ answeredInterrupts, callsById: validatedCallsById });
 };
 
 const invalidContinuationToolCall = (): Result<never, HandlerError<400>> =>

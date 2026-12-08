@@ -92,6 +92,7 @@ import type {
 } from "@/api/handlers/chat/chat-prompt";
 import { resolveChatSandboxPlan } from "@/api/handlers/chat/chat-sandbox-plan";
 import type {
+  AnsweredInterrupts,
   ChatSendRequest,
   IncomingActiveDecision,
   IncomingActiveDraft,
@@ -1553,7 +1554,7 @@ type AcceptIncomingTurnOptions = {
   managedAIResidency: ManagedAIResidency;
   recordAuditEvent: AuditRecorder;
   /** The interrupts a continuation answers (`validateMessage`). */
-  resumedInterruptIds: readonly string[];
+  answeredInterrupts: AnsweredInterrupts | null;
   safeDb: SafeDb;
   thread: ChatThreadState;
   uploadedMessage: PersistableChatMessage;
@@ -1576,7 +1577,7 @@ const acceptIncomingTurn = async ({
   organizationId,
   managedAIResidency,
   recordAuditEvent,
-  resumedInterruptIds,
+  answeredInterrupts,
   safeDb,
   thread,
   uploadedMessage,
@@ -1834,7 +1835,7 @@ const acceptIncomingTurn = async ({
       const replayResult = await persistClaimedReplayMessage({
         ...persistenceProps,
         command,
-        resumedInterruptIds,
+        answeredInterrupts,
         claim: {
           acceptedTurnId: null,
           continuationInteraction:
@@ -2499,7 +2500,7 @@ const prepareValidatedIncomingMessage = async ({
       chatReasoningEffort,
       effectiveContextMatterIds,
       initialThreadTitle,
-      resumedInterruptIds: validatedMessage.resumedInterruptIds,
+      answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
       turnLane,
@@ -3110,7 +3111,7 @@ export const createSendMessage = (
           chatReasoningEffort,
           effectiveContextMatterIds,
           initialThreadTitle,
-          resumedInterruptIds,
+          answeredInterrupts,
           thirdPartyBoundary,
           thread,
           turnLane,
@@ -3220,7 +3221,7 @@ export const createSendMessage = (
           organizationId: session.activeOrganizationId,
           recordAuditEvent,
           safeDb,
-          resumedInterruptIds,
+          answeredInterrupts,
           thread,
           uploadedMessage,
           userId: user.id,
