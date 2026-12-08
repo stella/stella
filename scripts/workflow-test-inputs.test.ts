@@ -281,7 +281,7 @@ describe("checks require the artifacts they read", () => {
     expect(
       violations(
         checksJob({
-          restoreIf: `${INSTALLED} && steps.generated_sources_download.outcome == 'success'`,
+          restoreIf: `${INSTALLED} && (steps.generated_sources_download.outcome == 'success')`,
           checkIf: `${INSTALLED} && steps.generated_sources.outcome == 'success'`,
           poolIf:
             "!cancelled() && steps.install.outcome != 'failure' && (steps.install.outcome != 'success' || steps.generated_sources.outcome == 'success')",

@@ -219,7 +219,7 @@ const assertHandoff = (source: Workflow) => {
     );
     expect(restore?.if, id).toBe(
       continuing
-        ? `\${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources_download.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}`
+        ? `\${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && steps.generated_sources_download.outcome == 'success') }}`
         : undefined,
     );
     if (continuing) {

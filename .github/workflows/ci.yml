@@ -2255,7 +2255,7 @@ jobs:
           --path "$RUNNER_TEMP/generated-sources"
       - name: Restore generated sources
         id: generated_sources
-        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources_download.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && steps.generated_sources_download.outcome == 'success') }}
         run: bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
 
       - name: Prepare environment
@@ -2613,7 +2613,7 @@ jobs:
         env:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
-        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources_download.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && steps.generated_sources_download.outcome == 'success') }}
         run: bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
 
       - name: Compute affected flag
