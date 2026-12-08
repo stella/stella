@@ -888,8 +888,58 @@ const manifestCommands = (): Record<string, unknown> => {
 // Read once, before the tests, like the analysis above.
 const usedCommands = identityCommands(analysis.graph);
 
-test("each identity is granted exactly the commands its code sends", () => {
+// A freshness check: it compares the committed list with the same discovery
+// that writes it. What the discovery must find is pinned by the tests below,
+// whose expectations are written out by hand.
+test("each identity's committed commands match command discovery", () => {
   expect(manifestCommands()).toEqual(usedCommands);
+});
+
+test("collaboration gets its pub/sub, its room lease and no queue commands", () => {
+  const commands = new Set(usedCommands.collaboration);
+  expect(
+    Object.fromEntries(
+      [
+        // The Redis extension's publisher and subscriber, and the subscriber
+        // count it reads to find peers with a document open.
+        "PUBLISH",
+        "SUBSCRIBE",
+        "UNSUBSCRIBE",
+        "PUBSUB|NUMSUB",
+        // The room authority's lease scripts, run with EVAL, and Redlock's
+        // scripts, which ioredis runs with EVALSHA.
+        "EVAL",
+        "EVALSHA",
+        "GET",
+        "SET",
+        "PEXPIRE",
+        "DEL",
+        // BullMQ's worker loop and queue reads, which collaboration never
+        // loads.
+        "BZPOPMIN",
+        "RPOPLPUSH",
+        "XADD",
+        "ZADD",
+        "HGETALL",
+      ].map((command) => [command, commands.has(command)]),
+    ),
+  ).toEqual({
+    PUBLISH: true,
+    SUBSCRIBE: true,
+    UNSUBSCRIBE: true,
+    "PUBSUB|NUMSUB": true,
+    EVAL: true,
+    EVALSHA: true,
+    GET: true,
+    SET: true,
+    PEXPIRE: true,
+    DEL: true,
+    BZPOPMIN: false,
+    RPOPLPUSH: false,
+    XADD: false,
+    ZADD: false,
+    HGETALL: false,
+  });
 });
 
 test("the document worker gets BullMQ's worker loop and nothing it never runs", () => {
