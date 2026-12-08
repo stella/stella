@@ -440,6 +440,8 @@ const TABLE_CLASSIFICATIONS = {
   pushDevices: FORMAT_SCOPE_EXCLUSION,
   rateEntries: FORMAT_SCOPE_EXCLUSION,
   rateTables: FORMAT_SCOPE_EXCLUSION,
+  referenceRateChanges: RESEARCH_CORPUS_EXCLUSION,
+  referenceRateSeries: RESEARCH_CORPUS_EXCLUSION,
   registrationDailyBudget: FORMAT_SCOPE_EXCLUSION,
   reportExports: FORMAT_SCOPE_EXCLUSION,
   requestIdempotencyReceipts: REQUEST_RECEIPT_EXCLUSION,
