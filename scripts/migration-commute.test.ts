@@ -96,6 +96,28 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
     ["a dropped column with a keyword name", 'ALTER TABLE t DROP "default";'],
     ["a dropped identity", "ALTER TABLE t ALTER COLUMN c DROP IDENTITY;"],
     ["a written name spelled like SQL", "ALTER TABLE t RENAME TO count;"],
+    [
+      "a call behind an operator after a keyword-named column",
+      "SELECT view + setval('s', 100) FROM (SELECT 1 AS view) q;",
+    ],
+    ["a dropped view", "DROP VIEW v1;"],
+    ["a dropped role", "DROP ROLE r;"],
+    ["a column type change", "ALTER TABLE t ALTER COLUMN c TYPE bigint;"],
+    ["CASCADE after a quoted name", 'DROP SCHEMA "update" CASCADE;'],
+    ["a dropped column named expression", "ALTER TABLE t DROP expression;"],
+    ["SELECT INTO", "SELECT 1 AS id INTO UNLOGGED TABLE new_table;"],
+    [
+      "an unnamed index with a method over long names",
+      `CREATE INDEX ON ${"a".repeat(30)} USING btree (${"b".repeat(30)});`,
+    ],
+    [
+      "a serial column quoted as constraint on a long table",
+      `ALTER TABLE ${"a".repeat(55)} ADD COLUMN "constraint" serial;`,
+    ],
+    [
+      "an unnamed expression index on a long table",
+      `CREATE INDEX ON ${"a".repeat(55)} ((1));`,
+    ],
   ])("%s", (_kind, sql) => {
     expect(migrationReach(sql).known).toBe(false);
     expect(refusal(sql, "CREATE TABLE unrelated (id int);")).toStartWith(
@@ -211,9 +233,9 @@ describe("two known migrations commute only when neither writes what the other n
       'ALTER TABLE "user" ADD COLUMN "b" text;',
     ],
     [
-      "a grant on a view the other drops",
+      "a grant on a view the other renames",
       "GRANT SELECT ON t TO reader;",
-      "DROP VIEW t;",
+      "ALTER VIEW t RENAME TO t2;",
     ],
     [
       "a role membership the other revokes",
@@ -221,9 +243,14 @@ describe("two known migrations commute only when neither writes what the other n
       "REVOKE stella_reader FROM stella_app;",
     ],
     [
-      "a role the other drops",
+      "a role the other renames",
       "GRANT SELECT ON a TO reader;",
-      "DROP ROLE reader;",
+      "ALTER ROLE reader RENAME TO viewer;",
+    ],
+    [
+      "a policy on a table the other copies",
+      "CREATE POLICY p ON t FOR SELECT USING (true);",
+      "CREATE TABLE snap AS SELECT * FROM t;",
     ],
     [
       "a comment on a column the other renames",

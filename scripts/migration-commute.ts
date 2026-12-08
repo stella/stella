@@ -491,6 +491,9 @@ const NAME_LIMIT = 63;
 // The longest suffix of an implicit name (t_c_check) plus its two separators.
 const IMPLICIT_NAME_EXTRA = "_check".length + 1;
 
+// The `expr_` an expression index column adds to its implicit name.
+const EXPRESSION_NAME_WIDTH = "expr_".length;
+
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 
 // Words that give a column or table constraint an implicit name, or a
@@ -558,7 +561,7 @@ const itemWidth = (item: readonly Token[]) => {
     return NAME_LIMIT;
   }
   if (
-    head === "constraint" ||
+    (head === "constraint" && item[first]?.kind === "word") ||
     !item.some(({ value }) => IMPLICIT_NAMING.has(value))
   ) {
     return 0;
@@ -628,10 +631,18 @@ const implicitNameBound = (tokens: readonly Token[]) => {
       return 0;
     }
     const table = skip(on + 1);
-    const open = nameEnd(tokens, table);
+    const after = nameEnd(tokens, table);
+    // USING <method> may stand between the table and its column list.
+    const open = tokens.findIndex(
+      ({ value }, index) => index >= after && value === "(",
+    );
+    // An expression column is named `expr`, so every index counts it too.
     return (
-      byteLength(tokens[open - 1]?.value ?? "") +
-      namesWidth(tokens.slice(open + 1, groupEnd(tokens, open) - 1)) +
+      byteLength(tokens[after - 1]?.value ?? "") +
+      (open === -1
+        ? NAME_LIMIT
+        : namesWidth(tokens.slice(open + 1, groupEnd(tokens, open) - 1))) +
+      EXPRESSION_NAME_WIDTH +
       IMPLICIT_NAME_EXTRA
     );
   }
@@ -665,9 +676,10 @@ const ddlHeadRefusal = (
   if (!DDL_OBJECTS.has(kind)) {
     return `${verb.toUpperCase()} ${kind.toUpperCase()}`;
   }
-  if (verb === "drop" && kind === "table") {
-    // Its indexes, constraints, policies and triggers go by catalog.
-    return "DROP TABLE";
+  if (verb === "drop") {
+    // A dropped object's dependents (views over it, constraints on its
+    // index, objects a role owns) fail or go by catalog, not by name.
+    return `DROP ${kind.toUpperCase()}`;
   }
   // The object the statement writes is always a name, so a shared one is
   // always seen. CREATE INDEX may leave it out; its implicit name then starts
@@ -714,12 +726,23 @@ const isOpaqueCall = (
     return false;
   }
   // ON names a table only in CREATE INDEX ... ON t (...); after JOIN or in a
-  // policy it starts an expression.
-  const before = tokens[start - 1]?.value ?? "";
+  // policy it starts an expression. The keyword must be a bare word right
+  // before the name: operators are no tokens, so `view + f(` hides one.
+  const keyword = tokens[start - 1];
+  const first = tokens[start];
+  const adjacent =
+    keyword?.kind === "word" &&
+    first !== undefined &&
+    text.slice(keyword.index + keyword.value.length, first.index).trim() === "";
   const createsIndex =
     tokens[0]?.value === "create" &&
     tokens.slice(1, 3).some(({ value }) => value === "index");
-  return !(NAME_BEFORE_PAREN.has(before) && (before !== "on" || createsIndex));
+  const before = keyword?.value ?? "";
+  return !(
+    adjacent &&
+    NAME_BEFORE_PAREN.has(before) &&
+    (before !== "on" || createsIndex)
+  );
 };
 
 /**
@@ -803,43 +826,97 @@ const writesObjectAfter = (verb: string, keyword: string) =>
   (keyword === "on" &&
     (verb === "grant" || verb === "revoke" || verb === "comment"));
 
+type StructuralCheck = (
+  tokens: readonly Token[],
+  index: number,
+) => string | null;
+
+const altersTable = (tokens: readonly Token[]) =>
+  tokens[0]?.value === "alter" && tokens[1]?.value === "table";
+
+// DROP CONSTRAINT c, or ALTER [COLUMN] c DROP DEFAULT / EXPRESSION / NOT
+// NULL; a bare DROP <word> elsewhere drops a column named like a keyword.
+const droppedColumn: StructuralCheck = (tokens, index) => {
+  const next = tokens[index + 1];
+  const ofColumn =
+    tokens[index - 2]?.value === "alter" ||
+    (tokens[index - 2]?.value === "column" &&
+      tokens[index - 3]?.value === "alter");
+  const narrow =
+    next?.kind === "word" &&
+    NARROW_TABLE_DROPS.has(next.value) &&
+    (next.value === "constraint" || ofColumn);
+  return altersTable(tokens) && tokens[index]?.value === "drop" && !narrow
+    ? "ALTER TABLE ... DROP COLUMN"
+    : null;
+};
+
+// A new column type must fit every view, rule and index that reads it.
+const retypedColumn: StructuralCheck = (tokens, index) =>
+  altersTable(tokens) && tokens[index]?.value === "type"
+    ? "ALTER TABLE ... ALTER COLUMN ... TYPE"
+    : null;
+
+// SELECT ... INTO creates a table the reader does not name.
+const selectInto: StructuralCheck = (tokens, index) =>
+  tokens[index]?.value === "into" &&
+  (tokens[0]?.value === "select" || tokens[0]?.value === "with")
+    ? "SELECT ... INTO"
+    : null;
+
+// SET SCHEMA moves indexes, sequences and array types by catalog, and a
+// role or database setting changes every later session's defaults.
+const movedOrSet: StructuralCheck = (tokens, index) => {
+  const word = tokens[index]?.value ?? "";
+  if (word === "set" && tokens[index + 1]?.value === "schema") {
+    return "SET SCHEMA";
+  }
+  const kind = tokens[1]?.value ?? "";
+  return (word === "set" || word === "reset") &&
+    tokens[0]?.value === "alter" &&
+    /^(?:database|role|user)$/u.test(kind)
+    ? `ALTER ${kind.toUpperCase()} ... ${word.toUpperCase()}`
+    : null;
+};
+
+// A partition or an inheritance child changes a parent it only names.
+const partitionOrChild: StructuralCheck = (tokens, index) => {
+  const word = tokens[index]?.value ?? "";
+  const next = tokens[index + 1]?.value ?? "";
+  const partition =
+    word === "partition" &&
+    (next === "of" ||
+      /^(?:attach|detach)$/u.test(tokens[index - 1]?.value ?? ""));
+  return partition || /^(?:inherit|inherits)$/u.test(word)
+    ? `${word.toUpperCase()} ${next.toUpperCase()}`
+    : null;
+};
+
+const STRUCTURAL_CHECKS: readonly StructuralCheck[] = [
+  droppedColumn,
+  retypedColumn,
+  selectInto,
+  movedOrSet,
+  partitionOrChild,
+];
+
 /**
- * Why the word at `index` changes objects by catalog rather than by name: a
- * dropped column takes its indexes and constraints, and a partition or an
- * inheritance child changes a parent it only names.
+ * Why the word at `index` changes objects by catalog rather than by name.
  */
 const structuralRefusal = (
   tokens: readonly Token[],
   index: number,
 ): string | null => {
-  const word = tokens[index]?.value ?? "";
-  const previous = tokens[index - 1]?.value ?? "";
-  const next = tokens[index + 1]?.value ?? "";
-  const altersTable =
-    tokens[0]?.value === "alter" && tokens[1]?.value === "table";
-  const narrowDrop =
-    tokens[index + 1]?.kind === "word" && NARROW_TABLE_DROPS.has(next);
-  if (altersTable && word === "drop" && !narrowDrop) {
-    return "ALTER TABLE ... DROP COLUMN";
+  if (tokens[index]?.kind !== "word") {
+    return null;
   }
-  // SET SCHEMA moves indexes, sequences and array types by catalog.
-  if (word === "set" && next === "schema") {
-    return "SET SCHEMA";
+  for (const check of STRUCTURAL_CHECKS) {
+    const refusal = check(tokens, index);
+    if (refusal !== null) {
+      return refusal;
+    }
   }
-  // A role or database setting changes every later session's defaults.
-  if (
-    (word === "set" || word === "reset") &&
-    tokens[0]?.value === "alter" &&
-    /^(?:database|role|user)$/u.test(tokens[1]?.value ?? "")
-  ) {
-    return `ALTER ${(tokens[1]?.value ?? "").toUpperCase()} ... ${word.toUpperCase()}`;
-  }
-  const partition =
-    word === "partition" &&
-    (next === "of" || /^(?:attach|detach)$/u.test(previous));
-  return partition || /^(?:inherit|inherits)$/u.test(word)
-    ? `${word.toUpperCase()} ${next.toUpperCase()}`
-    : null;
+  return null;
 };
 
 /** Why the token at `index` makes its statement opaque, or null. */
@@ -859,7 +936,13 @@ const tokenRefusal = (
       ? `a call to ${token?.value ?? ""}()`
       : null;
   }
-  if (token.value === "cascade" && !/^(?:delete|update)$/u.test(previous)) {
+  // ON DELETE CASCADE and ON UPDATE CASCADE name a referential action; a
+  // quoted object named "update" before CASCADE is no such action.
+  const referentialAction =
+    tokens[index - 1]?.kind === "word" &&
+    /^(?:delete|update)$/u.test(previous) &&
+    tokens[index - 2]?.value === "on";
+  if (token.value === "cascade" && !referentialAction) {
     // DROP ... CASCADE and TRUNCATE ... CASCADE reach dependents by catalog,
     // not by name.
     return `${verb.toUpperCase()} ... CASCADE`;
@@ -906,7 +989,10 @@ const readKeywordObject = (
   ) {
     return null;
   }
-  const written = writesObjectAfter(verb, token.value);
+  // A policy changes which rows its table shows.
+  const written =
+    writesObjectAfter(verb, token.value) ||
+    (token.value === "on" && tokens[1]?.value === "policy");
   const read = readObjects(
     tokens,
     index + 1,
