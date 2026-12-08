@@ -16,6 +16,16 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { getMcpBaseUrl } from "@/api/mcp/constants";
 
+/** Where a ready export downloads: the session-checked download route. */
+export const personalDataExportDownloadUrl = (
+  apiBaseUrl: string,
+  exportId: string,
+): string =>
+  buildVersionedApiUrl(
+    apiBaseUrl,
+    `/me/data-exports/${encodeURIComponent(exportId)}/download`,
+  );
+
 const personalDataExportDownloadLink = createSafeSessionHandler(
   {
     effect: "unverified",
@@ -80,9 +90,9 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
           ...metadata,
           fileName: `personal-data-${status.id}.zip`,
           contentType: "application/zip",
-          downloadUrl: buildVersionedApiUrl(
+          downloadUrl: personalDataExportDownloadUrl(
             getMcpBaseUrl(),
-            `/me/data-exports/${encodeURIComponent(status.id)}/download`,
+            status.id,
           ),
           expiresAt: status.expiresAt.toISOString(),
         }),
