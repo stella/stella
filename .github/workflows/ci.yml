@@ -5635,7 +5635,7 @@ jobs:
 
       - name: Run Vite dependency canary
         timeout-minutes: 3
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/run-vite-dependency-canary.json
           E2E_EXPECT_DEV_ROUTES: "true"
@@ -5647,7 +5647,7 @@ jobs:
 
       - name: Test anonymized PDF export
         timeout-minutes: 2
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-anonymized-pdf-export.json
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:anonymized-export
@@ -5658,7 +5658,7 @@ jobs:
       # are uploaded separately with their traces and videos.
       - name: Run lockless collaboration browser suite
         timeout-minutes: 3
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.e2e-stack.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/run-lockless-collaboration-browser-suite.json
           E2E_EXPECT_DEV_ROUTES: "true"
