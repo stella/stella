@@ -56,6 +56,16 @@ const callsIn = (document: unknown): string[] => {
   ];
 };
 
+const parseYaml = (file: string, text: string, name: string): unknown => {
+  try {
+    return Bun.YAML.parse(text);
+  } catch (error) {
+    throw new StellaSharedRefError(
+      `${file} is not valid YAML, so its ${name} calls cannot be read: ${String(error)}`,
+    );
+  }
+};
+
 /**
  * `stella/.github/<target>@<sha>` from the calls in the given workflow and
  * action YAML. Fails unless every call names the same full commit SHA, and
@@ -68,15 +78,7 @@ export const stellaSharedRefIn = (
   const name = `${REPOSITORY}/${target}`;
   const refs = new Map<string, string[]>();
   for (const { file, text } of sources) {
-    let document: unknown;
-    try {
-      document = Bun.YAML.parse(text);
-    } catch (error) {
-      throw new StellaSharedRefError(
-        `${file} is not valid YAML, so its ${name} calls cannot be read: ${String(error)}`,
-      );
-    }
-    for (const call of callsIn(document)) {
+    for (const call of callsIn(parseYaml(file, text, name))) {
       if (call.startsWith(`${name}@`)) {
         const ref = call.slice(name.length + 1);
         refs.set(ref, [...(refs.get(ref) ?? []), file]);
@@ -99,25 +101,59 @@ export const stellaSharedRefIn = (
   return `${name}@${only}`;
 };
 
+/**
+ * The one commit every `stella/.github` call in the given YAML pins. The
+ * stella-shared group moves all of them together, so two commits mean a call
+ * was added at a stale pin and missed the last bump.
+ */
+export const stellaSharedCommitIn = (sources: readonly YamlSource[]) => {
+  const commits = new Map<string, Set<string>>();
+  for (const { file, text } of sources) {
+    for (const call of callsIn(parseYaml(file, text, REPOSITORY))) {
+      if (call.startsWith(`${REPOSITORY}/`)) {
+        const commit = call.slice(call.lastIndexOf("@") + 1);
+        commits.set(commit, (commits.get(commit) ?? new Set()).add(file));
+      }
+    }
+  }
+  const [only, ...others] = commits.keys();
+  if (only === undefined || others.length > 0 || !SHA.test(only)) {
+    throw new StellaSharedRefError(
+      `Every ${REPOSITORY} call must pin the same full commit SHA, found ${
+        commits.size === 0
+          ? "none"
+          : [...commits]
+              .map(([commit, files]) => `${commit} (${[...files].join(", ")})`)
+              .join("; ")
+      }`,
+    );
+  }
+  return only;
+};
+
 /** A call of `stella/.github/<target>` at any full commit SHA. */
 export const stellaSharedCallPattern = (target: string) =>
   new RegExp(`^${RegExp.escape(`${REPOSITORY}/${target}`)}@[0-9a-f]{40}$`, "u");
 
+const workflowSources = (root: string): YamlSource[] =>
+  [
+    ...new Bun.Glob(".github/{workflows,actions}/**/*.{yml,yaml}").scanSync({
+      cwd: root,
+    }),
+  ]
+    .toSorted()
+    .map((file) => ({
+      file,
+      text: readFileSync(path.join(root, file), "utf-8"),
+    }));
+
 /** The pinned reference the repository's workflows and actions call. */
 export const stellaSharedRef = (target: string, root = ROOT) =>
-  stellaSharedRefIn(
-    target,
-    [
-      ...new Bun.Glob(".github/{workflows,actions}/**/*.{yml,yaml}").scanSync({
-        cwd: root,
-      }),
-    ]
-      .toSorted()
-      .map((file) => ({
-        file,
-        text: readFileSync(path.join(root, file), "utf-8"),
-      })),
-  );
+  stellaSharedRefIn(target, workflowSources(root));
+
+/** The one `stella/.github` commit the repository's YAML calls. */
+export const stellaSharedCommit = (root = ROOT) =>
+  stellaSharedCommitIn(workflowSources(root));
 
 /**
  * The old and new commit when a reviewed `stella/.github` reference and a
