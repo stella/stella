@@ -57,10 +57,9 @@ export const readOwnedFileDelivery = async ({
 }: ReadOwnedFileDeliveryOptions) =>
   Result.gen(async function* () {
     const issuedAt = now();
-    const file = ownedDeliveryFileFromUrl(
-      url,
-      { organizationId, userId },
-      issuedAt,
+    // A store outage stays its own retryable failure, not a dead link.
+    const file = yield* Result.await(
+      ownedDeliveryFileFromUrl(url, { organizationId, userId }, issuedAt),
     );
     if (file === null) {
       return Result.err(unavailable());

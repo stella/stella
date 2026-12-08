@@ -14,8 +14,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   checkFileContentGrant,
-  FILE_CONTENT_GRANT_MAX_LENGTH,
   FILE_CONTENT_GRANT_TTL_MS,
+  fileContentGrantParam,
 } from "@/api/lib/files/file-content-grant";
 import {
   readFileContentHandler,
@@ -33,9 +33,7 @@ const config = {
       "Redeems a short-lived HMAC-bound grant that was audited when issued, reading under the grantee's current matter access and rechecking version liveness before reading storage.",
   },
   mcp: { type: "internal", reason: "upload_mechanics" },
-  params: v.object({
-    grant: v.pipe(v.string(), v.maxLength(FILE_CONTENT_GRANT_MAX_LENGTH)),
-  }),
+  params: v.object({ grant: fileContentGrantParam }),
 } satisfies TokenHandlerConfig;
 
 /** Opens the grantee's current matter access; the grant names the user. */

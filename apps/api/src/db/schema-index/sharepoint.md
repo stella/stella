@@ -4,38 +4,60 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## sharepoint_connections · `sharepointConnections` · sharepoint.ts:33 · rls
+## sharepoint_connections · `sharepointConnections` · sharepoint.ts:45 · rls
 
 Per user+org delegated Graph connection.
 
 ```text
-sharepoint_connections.id                       pUuid               pk,not null       sharepoint.ts:36
-sharepoint_connections.organization_id          safeOrganizationId  fk,not null       sharepoint.ts:37
-sharepoint_connections.user_id                  text                fk,not null       sharepoint.ts:40
-sharepoint_connections.access_token_encrypted   bytea               not null          sharepoint.ts:44
-sharepoint_connections.access_token_iv          bytea               not null          sharepoint.ts:45
-sharepoint_connections.refresh_token_encrypted  bytea               null              sharepoint.ts:46
-sharepoint_connections.refresh_token_iv         bytea               null              sharepoint.ts:47
-sharepoint_connections.token_type               varchar             null              sharepoint.ts:48
-sharepoint_connections.scope                    text                null              sharepoint.ts:50  Space-delimited scopes Microsoft actually granted.
-sharepoint_connections.account_label            text                null              sharepoint.ts:52  Display-only Microsoft account identifier (userPrincipalName).
-sharepoint_connections.expires_at               timestamptz         null              sharepoint.ts:53
-sharepoint_connections.status                   text                not null          sharepoint.ts:54
-sharepoint_connections.last_used_at             timestamptz         null              sharepoint.ts:58
-sharepoint_connections.created_at               timestamptz         default,not null  sharepoint.ts:59
-sharepoint_connections.updated_at               timestamptz         default,not null  sharepoint.ts:60
+sharepoint_connections.id                       pUuid               pk,not null       sharepoint.ts:48
+sharepoint_connections.organization_id          safeOrganizationId  fk,not null       sharepoint.ts:49
+sharepoint_connections.user_id                  text                fk,not null       sharepoint.ts:52
+sharepoint_connections.access_token_encrypted   bytea               not null          sharepoint.ts:56
+sharepoint_connections.access_token_iv          bytea               not null          sharepoint.ts:57
+sharepoint_connections.refresh_token_encrypted  bytea               null              sharepoint.ts:58
+sharepoint_connections.refresh_token_iv         bytea               null              sharepoint.ts:59
+sharepoint_connections.token_type               varchar             null              sharepoint.ts:60
+sharepoint_connections.scope                    text                null              sharepoint.ts:62  Space-delimited scopes Microsoft actually granted.
+sharepoint_connections.account_label            text                null              sharepoint.ts:64  Display-only Microsoft account identifier (userPrincipalName).
+sharepoint_connections.expires_at               timestamptz         null              sharepoint.ts:65
+sharepoint_connections.status                   text                not null          sharepoint.ts:66
+sharepoint_connections.last_used_at             timestamptz         null              sharepoint.ts:70
+sharepoint_connections.created_at               timestamptz         default,not null  sharepoint.ts:71
+sharepoint_connections.updated_at               timestamptz         default,not null  sharepoint.ts:72
 ```
 
-## sharepoint_oauth_state · `sharepointOAuthState` · sharepoint.ts:90 · rls
+## sharepoint_oauth_state · `sharepointOAuthState` · sharepoint.ts:102 · rls
 
 Short-lived per-request OAuth state consumed by the callback.
 
 ```text
-sharepoint_oauth_state.state            varchar             pk,not null       sharepoint.ts:93
-sharepoint_oauth_state.organization_id  safeOrganizationId  fk,not null       sharepoint.ts:94
-sharepoint_oauth_state.user_id          text                fk,not null       sharepoint.ts:97
-sharepoint_oauth_state.code_verifier    text                not null          sharepoint.ts:101
-sharepoint_oauth_state.redirect_uri     text                not null          sharepoint.ts:102
-sharepoint_oauth_state.requested_scope  text                null              sharepoint.ts:104  Exact server-authorized scopes for this consent attempt.
-sharepoint_oauth_state.created_at       timestamptz         default,not null  sharepoint.ts:105
+sharepoint_oauth_state.state            varchar             pk,not null       sharepoint.ts:105
+sharepoint_oauth_state.organization_id  safeOrganizationId  fk,not null       sharepoint.ts:106
+sharepoint_oauth_state.user_id          text                fk,not null       sharepoint.ts:109
+sharepoint_oauth_state.code_verifier    text                not null          sharepoint.ts:113
+sharepoint_oauth_state.redirect_uri     text                not null          sharepoint.ts:114
+sharepoint_oauth_state.requested_scope  text                null              sharepoint.ts:116  Exact server-authorized scopes for this consent attempt.
+sharepoint_oauth_state.created_at       timestamptz         default,not null  sharepoint.ts:117
+```
+
+## sharepoint_file_links · `sharepointFileLinks` · sharepoint.ts:134
+
+One matter document imported from one SharePoint drive item: which item it is, and the remote version the document last took from it.
+
+```text
+sharepoint_file_links.{...entityFeatureGateColumns()}           spread                                sharepoint.ts:137
+sharepoint_file_links.{...entityFeatureWorkspaceGateColumns()}  spread                                sharepoint.ts:138
+sharepoint_file_links.id                                        pUuid               pk,not null       sharepoint.ts:139
+sharepoint_file_links.organization_id                           safeOrganizationId  fk,not null       sharepoint.ts:140
+sharepoint_file_links.workspace_id                              safeWorkspaceId     fk,not null       sharepoint.ts:143
+sharepoint_file_links.entity_id                                 safeUuid            fk,not null       sharepoint.ts:144
+sharepoint_file_links.drive_id                                  text                not null          sharepoint.ts:146  Microsoft Graph id of the drive (document library or OneDrive).
+sharepoint_file_links.item_id                                   text                not null          sharepoint.ts:148  Microsoft Graph id of the file within its drive.
+sharepoint_file_links.web_url                                   text                not null          sharepoint.ts:150  Address of the file in SharePoint when it was last copied.
+sharepoint_file_links.remote_etag                               text                not null          sharepoint.ts:152  Graph ETag of the file when its bytes were last copied.
+sharepoint_file_links.remote_content_hash                       varchar             not null          sharepoint.ts:154  SHA-256 (lowercase hex) of the bytes last copied from SharePoint.
+sharepoint_file_links.synced_version_id                         safeUuid            fk,null           sharepoint.ts:161  The document version that holds those bytes.
+sharepoint_file_links.created_by                                text                fk,null           sharepoint.ts:166  Member whose import created the link.
+sharepoint_file_links.created_at                                timestamptz         default,not null  sharepoint.ts:169
+sharepoint_file_links.updated_at                                timestamptz         default,not null  sharepoint.ts:170
 ```

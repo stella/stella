@@ -1,6 +1,6 @@
 import { useMatch } from "@tanstack/react-router";
 
-import type { PublicStatute } from "@/features/statutes/queries/statutes";
+import type { PublicStatuteHeader } from "@/features/statutes/queries/statutes";
 
 /**
  * The consolidation the main view currently renders, when the active route is
@@ -8,7 +8,7 @@ import type { PublicStatute } from "@/features/statutes/queries/statutes";
  * statute route whose day no version was in force on: there is no text there
  * to be about.
  */
-export const useMainStatute = (): PublicStatute | undefined => {
+export const useMainStatute = (): PublicStatuteHeader | undefined => {
   const canonicalMatch = useMatch({
     from: "/law/$country/statutes/$slug/",
     shouldThrow: false,

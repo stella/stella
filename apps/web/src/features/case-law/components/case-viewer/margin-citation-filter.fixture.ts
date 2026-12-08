@@ -34,7 +34,8 @@ const provision = (section: number, sentenceText: string) =>
   ({
     id: `cite-${String(section)}`,
     sentenceText,
-    spanStart: 0,
+    // Stored at its own section term, as the extractor stores a citation.
+    spanStart: sentenceText.indexOf(`§ ${String(section)}`),
     reference: {
       section,
       sectionSuffix: null,

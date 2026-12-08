@@ -460,6 +460,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
+  sharepoint_file_links: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   sharepoint_oauth_state: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,

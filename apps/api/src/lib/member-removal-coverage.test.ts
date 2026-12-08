@@ -556,6 +556,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "saved_time_narratives.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "sharepoint_file_links.created_by":
+    "Retained attribution or request history; this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":

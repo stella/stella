@@ -588,6 +588,7 @@
     "duplicateWithContent": "Dubleeri koos sisuga",
     "duplicatingRow": "Rida dubleeritakse…",
     "duplicatingWorkspace": "Toimiku dubleerimine",
+    "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
       "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
       "title": "Laadige üles esimesed dokumendid"
@@ -919,6 +920,7 @@
     },
     "newFolder": "Uus kaust",
     "noDocuments": "Dokumente pole veel",
+    "noDocxOrPdfFiles": "Selles toimikus pole DOCX- ega PDF-faile",
     "noGrouping": "Ära rühmita",
     "noItems": "Elemente pole veel",
     "overview": {
@@ -1390,7 +1392,6 @@
       "newView": "{layoutType, select, other {Uus {layout}}}",
       "noFilterResults": "Ükski üksus ei vasta nendele filtritele",
       "noFilterResultsHint": "Nende eemaldamisel kuvataks üksused siin.",
-      "noFindResults": "Otsingule „{term}“ ei vasta miski",
       "noFindResultsHint": "Proovi lühemat otsingusõna või otsi rohkematest veergudest.",
       "removeAdvancedFilter": "Eemalda täpsem filter",
       "reportExport": {

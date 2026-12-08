@@ -4,6 +4,7 @@ import type { ChatThreadPinState } from "@stll/api-contract/chat";
 import type { DocxSuggestionSurface } from "@stll/api-contract/chat-docx-suggestions";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 
+import type { SearchQuery } from "@/components/collection-empty.logic";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import type { ChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import type {
@@ -105,7 +106,8 @@ export type GroupedChatThreadsKey = {
   activeOrganizationId: string;
   /** Only the reader's pinned, or only their unpinned, threads. */
   pinState?: ChatThreadPinState | undefined;
-  search?: string | undefined;
+  /** Trimmed where it was typed (`toSearchQuery`); blank is no search. */
+  search?: SearchQuery | undefined;
   userId: string;
   /** Only the threads that live in this matter. */
   workspaceId?: string | undefined;

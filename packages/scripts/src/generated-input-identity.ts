@@ -73,11 +73,23 @@ export const generatedInputTreeHash = ({
       if (entry.startsWith("160000 ")) {
         return entry.slice(0, separator);
       }
-      return lstatSync(absolute).isSymbolicLink()
+      const stats = lstatSync(absolute, { throwIfNoEntry: false });
+      if (stats === undefined) {
+        // Deleted in the working tree but still in the index: the deletion
+        // is part of the tree's state, not a reason to stop hashing it.
+        return null;
+      }
+      return stats.isSymbolicLink()
         ? readlinkSync(absolute)
         : readFileSync(absolute);
     })();
-    hash.update(JSON.stringify([entry.slice(0, 6), file, hashFile(bytes)]));
+    hash.update(
+      JSON.stringify(
+        bytes === null
+          ? ["deleted", file]
+          : [entry.slice(0, 6), file, hashFile(bytes)],
+      ),
+    );
   }
   return hash.digest("hex");
 };

@@ -342,6 +342,37 @@ test("typing replaces search terms and Escape removes every reader highlight", a
   expect([...highlights.keys()]).toEqual([]);
 });
 
+test("without the Highlight API find still counts and steps, painting nothing", async () => {
+  const descriptors = {
+    css: Object.getOwnPropertyDescriptor(readerCss, "highlights"),
+    highlight: Object.getOwnPropertyDescriptor(globalThis, "Highlight"),
+  };
+  Reflect.deleteProperty(readerCss, "highlights");
+  Reflect.deleteProperty(globalThis, "Highlight");
+  try {
+    const screen = renderReaders([
+      { initialQuery: "odpovědnost", name: "decision" },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByText(matchCounter(1, 2))).toBeTruthy(),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.nextMatch }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(matchCounter(2, 2))).toBeTruthy(),
+    );
+    expect(highlights.size).toBe(0);
+  } finally {
+    if (descriptors.css !== undefined) {
+      Object.defineProperty(readerCss, "highlights", descriptors.css);
+    }
+    if (descriptors.highlight !== undefined) {
+      Object.defineProperty(globalThis, "Highlight", descriptors.highlight);
+    }
+  }
+});
+
 test("a typed query commits once, already counted", async () => {
   let commits = 0;
   const screen = renderReaders(

@@ -481,11 +481,13 @@ describe("the library's reads", () => {
       },
     });
     const templates = root.querySelector('[data-kind="templates"]');
-    expect(templates?.querySelectorAll('[data-slot="list-item"]').length).toBe(
-      ENTRIES.templates.length,
-    );
+    // Every row it held, then one row with the error.
+    const templateRows = [
+      ...(templates?.querySelectorAll('[data-slot="list-item"]') ?? []),
+    ];
+    expect(templateRows.length).toBe(ENTRIES.templates.length + 1);
     expect(
-      templates?.querySelector('[data-testid="failed-templates"]'),
+      templateRows.at(-1)?.querySelector('[data-testid="failed-templates"]'),
     ).not.toBeNull();
     const clauses = root.querySelector('[data-kind="clauses"]');
     expect(

@@ -13,6 +13,7 @@ import {
   SCROLL_AREA_VIEWPORT_SELECTOR,
   TEXT_LAYER_ATTRIBUTE,
 } from "@/lib/pdf/consts";
+import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
 import { usePDFStore, usePDFStoreApi } from "@/lib/pdf/pdf-context";
 import type { PDFScrollTo, RenderPageResult } from "@/lib/pdf/pdf-context";
 import { PDFErrorBoundary } from "@/lib/pdf/pdf-error-boundary";
@@ -141,6 +142,9 @@ const PDFPageContent = ({ pageId, renderPromise }: PDFPageContentProps) => {
   if (Result.isError(result)) {
     if (result.error.code === "CANCELLED") {
       return null;
+    }
+    if (result.error.code === "BROWSER_UNSUPPORTED") {
+      return <PDFBrowserUnsupported />;
     }
     throw result.error;
   }

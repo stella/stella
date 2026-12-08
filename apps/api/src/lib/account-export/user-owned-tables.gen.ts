@@ -129,6 +129,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "security_email_log",
   "session",
   "sharepoint_connections",
+  "sharepoint_file_links",
   "sharepoint_oauth_state",
   "signal_events",
   "signals",

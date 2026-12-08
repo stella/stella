@@ -1,4 +1,5 @@
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
+// parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
 // parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -2801,7 +2802,7 @@ export const plKisAdapter = defineSourceAdapter({
   key: ADAPTER_KEYS.PL_KIS,
   language: LANGUAGE,
   minRequestIntervalMs: MIN_REQUEST_INTERVAL_MS,
-  // One listing request and up to two requests per row behind a one-second
+  // One listing request and up to two requests per row behind the EUREKA
   // gate, each retried through the service's unanswered requests.
   pageTimeoutMs: 10 * 60_000,
   maxCycleMs: 20 * 60_000,
