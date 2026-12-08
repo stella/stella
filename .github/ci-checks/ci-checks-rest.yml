@@ -289,7 +289,7 @@ checks:
   # --require. A failure of its own (a crash, its time budget) never blocks.
   # Whether this entry releases is read against the entry ahead of it (see
   # the CLI coupling guard); the history itself is read up to the target.
-  - name: Release queue history guard
+  - name: Release queue history guard per queue entry
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     continue-on-error: true
     env:
@@ -309,7 +309,7 @@ checks:
   # release pull request can still wait for the Version Packages one. A queue
   # entry is checked against the entry ahead of it, so a release landing
   # ahead in the queue is not read as this entry's own release.
-  - name: Release CLI coupling guard
+  - name: Release CLI coupling guard per queue entry
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     env:
       CI_CHECK_KIND: CONTEXTUAL

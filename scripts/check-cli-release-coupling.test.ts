@@ -416,7 +416,9 @@ describe("release workflows run the gate", () => {
     const guard = workflowJobSteps(
       Bun.YAML.parse(read(".github/workflows/ci.yml")),
       "ci-checks-rest",
-    ).find((step) => step["name"] === "Release CLI coupling guard");
+    ).find(
+      (step) => step["name"] === "Release CLI coupling guard per queue entry",
+    );
     const env: unknown = guard?.["env"];
     // The plan's entry base is the entry ahead in a merge group and empty
     // elsewhere; the target base is main's tip, which misses entries queued
