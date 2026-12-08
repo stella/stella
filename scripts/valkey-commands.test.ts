@@ -302,6 +302,200 @@ test("a raw client's method called by a computed name fails until declared", () 
   );
 });
 
+const RAW_IOREDIS = [
+  'import Redis from "ioredis";',
+  "const client = new Redis(url);",
+];
+
+test.each([
+  "client[method](key)",
+  "client[method]?.(key)",
+  "(client[method] as Call)(key)",
+  "client[method]!(key)",
+  "(client[method])(key)",
+  "client[method].call(client, key)",
+  "Reflect.apply(client[method], client, [key])",
+  "Reflect.get(client, method)(key)",
+  // Kept or passed on, to be called anywhere.
+  "client[method]",
+  "register(client[method])",
+])("a raw client's method read by a computed name as %s counts", (read) => {
+  expect(
+    moduleCommands(
+      "sample.ts",
+      [
+        ...RAW_IOREDIS,
+        `export const run = async (method: string) => await ${read};`,
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual([
+    read.startsWith("Reflect.get")
+      ? "sample.ts: Reflect.get(client,method)"
+      : "sample.ts: client[method]",
+  ]);
+});
+
+test("a computed read only counts where it is called, unless a raw client may be read", () => {
+  const read = [
+    "export const run = (queue: Queue, rows: Row[], method: string, index: number) => {",
+    "  const row = rows[index];",
+    // A number names no method.
+    "  const first = rows[0];",
+    "  register(queue[method]);",
+    "  return (queue[method] as () => void)();",
+    "};",
+  ];
+  // Without a raw client, only the call can reach a BullMQ method.
+  expect(moduleCommands("fixture.ts", read.join("\n")).computedCalls).toEqual([
+    "fixture.ts: queue[method]",
+  ]);
+  expect(
+    moduleCommands("fixture.ts", [...RAW_IOREDIS, ...read].join("\n"))
+      .computedCalls,
+  ).toEqual([
+    "fixture.ts: rows[index]",
+    "fixture.ts: queue[method]",
+    "fixture.ts: queue[method]",
+  ]);
+});
+
+test("a table or symbol exempts a computed call only where every declaration of its name is one", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        "const ops = [];",
+        "const key = Symbol('key');",
+        "export const run = (ops: Redis, m: string) => ops[m](k);",
+        "export const call = (client: Redis, key: string) => client[key]();",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual(["fixture.ts: ops[m]", "fixture.ts: client[key]"]);
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        "let HANDLERS = { a: () => 1 };",
+        "export const run = (kind: string) => HANDLERS[kind]();",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual(["fixture.ts: HANDLERS[kind]"]);
+});
+
+test.each([
+  { read: "client.incr(key)", commands: ["INCR"] },
+  { read: "client.incr!(key)", commands: ["INCR"] },
+  { read: "(client.incr as Incr)(key)", commands: ["INCR"] },
+  { read: "(0, client.incr)(key)", commands: ["INCR"] },
+  { read: "client.incr.call(client, key)", commands: ["INCR"] },
+  { read: "client.incr.apply(client, [key])", commands: ["INCR"] },
+  { read: "Reflect.apply(client.incr, client, [key])", commands: ["INCR"] },
+  { read: "client.incr.bind(client)", commands: ["INCR"] },
+  { read: "register(client.incr)", commands: ["INCR"] },
+  {
+    read: "(() => { const { incr } = client; return incr; })()",
+    commands: ["INCR"],
+  },
+  // The arguments a call spells out still name the subcommand.
+  {
+    read: 'client.client.call(client, "SETNAME", name)',
+    commands: ["CLIENT|SETNAME"],
+  },
+  // Inspected or replaced, never called.
+  { read: 'typeof client.incr === "function"', commands: [] },
+  { read: "client.incr.length", commands: [] },
+  {
+    read: "(client.incr = wrap(client.incr.bind(client)))",
+    commands: ["INCR"],
+  },
+])(
+  "a raw client's method read as $read counts its command",
+  ({ read, commands }) => {
+    expect(
+      unique(
+        moduleCommands(
+          "fixture.ts",
+          [...RAW_IOREDIS, `export const run = () => ${read};`].join("\n"),
+        ).commands,
+      ),
+    ).toEqual(commands);
+  },
+);
+
+test("a coordination client's method read without a call counts its command", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      "export const wire = (client: ValkeyClient) => { const { publish } = client; return client.eval!; };",
+    ).commands.toSorted(),
+  ).toEqual(["EVAL", "PUBLISH"]);
+});
+
+test.each([
+  { send: "client.send!(command, [])", key: "client.send" },
+  { send: "(client.send as Send)(command, [])", key: "client.send" },
+  { send: "client.send.call(client, command, [])", key: "client.send" },
+  { send: "client.send.apply(client, [command, []])", key: "client.send" },
+  { send: "register(client.send)", key: "client.send" },
+  { send: "(() => { const { send } = client; return send; })()", key: "send" },
+])(
+  "a raw client's send as $send is counted until declared",
+  ({ send, key }) => {
+    expect(
+      moduleCommands(
+        "sample.ts",
+        [
+          'import { RedisClient } from "bun";',
+          "const client = new RedisClient(url);",
+          `export const run = (command: string) => ${send};`,
+        ].join("\n"),
+      ).undeclaredSends,
+    ).toEqual([`sample.ts: ${key}`]);
+  },
+);
+
+test("a raw client's send through .call names its literal command", () => {
+  const sample = moduleCommands(
+    "sample.ts",
+    [
+      'import { RedisClient } from "bun";',
+      "const client = new RedisClient(url);",
+      'export const run = () => client.send.call(client, "GETDEL", [key]);',
+    ].join("\n"),
+  );
+  expect(unique(sample.commands)).toEqual(["GETDEL"]);
+  expect(sample.undeclaredSends).toEqual([]);
+});
+
+test("a declared run-time send covers only as many call sites as it declares", () => {
+  expect(
+    moduleCommands(
+      "apps/collab/src/server.ts",
+      [
+        'import { createCollabRedisClient } from "./redis-client";',
+        "peer.send(data);",
+        "peer.send(other);",
+      ].join("\n"),
+    ).undeclaredSends,
+  ).toEqual([
+    "apps/collab/src/server.ts: peer.send (2 call sites; DYNAMIC_SENDS declares 1)",
+  ]);
+});
+
+test("a callee's key compacts its code but keeps its strings verbatim", () => {
+  const key = (index: string) =>
+    moduleCommands(
+      "fixture.ts",
+      `export const run = (handlers: Handlers, key: string) => handlers[${index}]();`,
+    ).computedCalls;
+  expect(key(' key === "a  b" ? "x" : key ')).toEqual([
+    'fixture.ts: handlers[key==="a  b"?"x":key]',
+  ]);
+  expect(key('key==="a b"?"x":key')).toEqual([
+    'fixture.ts: handlers[key==="a b"?"x":key]',
+  ]);
+});
+
 test("a declaration a read outside the scan used still counts as unused", () => {
   // A read made on its own uses the declaration for that read only.
   expect(

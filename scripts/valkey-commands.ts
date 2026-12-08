@@ -200,51 +200,82 @@ const DIRECT_METHODS: Readonly<Record<string, string>> = VALKEY_CLIENT_METHODS;
 /**
  * Sends on a raw client whose command is not a literal at the call: the
  * commands each can send, and why, keyed by `<file>: <callee>` (see
- * calleeText). A raw client takes any string, so such a send missing here
- * fails, and so does another send in the same file through a different
- * callee. (Coordination clients take only the listed literals, which count
- * where the code writes them.)
+ * calleeText), with how many call sites in the file send through the
+ * callee. A raw client takes any string, so such a send missing here fails,
+ * and so does another send in the same file, through a different callee or
+ * through a declared one at a site the count does not cover. (Coordination
+ * clients take only the listed literals, which count where the code writes
+ * them.)
  */
 export const DYNAMIC_SENDS: Readonly<
-  Record<string, { commands: readonly string[]; reason: string }>
+  Record<string, { commands: readonly string[]; sites: number; reason: string }>
 > = {
   "apps/api/src/lib/document-processing-queue.ts: (await reconciliationRedis.ready()).send":
     {
       commands: ["EVAL"],
+      sites: 1,
       reason: "the repair cursor writer's sender takes only EVAL",
     },
+  "apps/api/src/lib/document-processing-queue.ts: sendCommand": {
+    commands: ["EVAL"],
+    sites: 1,
+    reason:
+      "the repair cursor writer takes its sender as an option, whose type takes only EVAL",
+  },
   "apps/api/src/lib/push/push-delivery-worker.ts: client.send": {
     commands: [],
+    sites: 1,
     reason: "sends a push alert through the APNs client",
   },
   "apps/api/src/lib/push/push-delivery-worker.ts: deps.send": {
     commands: [],
+    sites: 1,
     reason: "sends a push alert through the injected push sender",
   },
   "apps/api/src/lib/push/timer-activity-worker.ts: deps.send": {
     commands: [],
+    sites: 1,
     reason: "sends a push alert through the injected push sender",
   },
   "apps/collab/src/redis-client.ts: super.sendCommand": {
     commands: [],
+    sites: 3,
     reason:
       "forwards the commands ioredis builds for the client's own methods and for the Redis extension",
   },
   "apps/collab/src/server.ts: peer.send": {
     commands: [],
+    sites: 1,
     reason: "sends to a WebSocket peer, not to Valkey",
   },
 };
 
+/** Code with whitespace kept only where it separates two words. */
+const compactCode = (code: string): string =>
+  code.replace(/\s+/gu, " ").replace(/ ?([^\w$ ]) ?/gu, "$1");
+
 /**
- * A callee as the declarations key it: its source, with whitespace kept
- * only where it separates two words, so formatting cannot change the key.
+ * A callee as the declarations key it: its source, compacted outside its
+ * literals so formatting cannot change the key, and verbatim inside them,
+ * so two different strings never share one.
  */
-const calleeText = (code: string, callee: Node): string =>
-  code
-    .slice(callee.start, callee.end)
-    .replace(/\s+/gu, " ")
-    .replace(/ ?([^\w$ ]) ?/gu, "$1");
+const calleeText = (code: string, callee: Node): string => {
+  const literals: { start: number; end: number }[] = [];
+  walk(callee, (node) => {
+    if (node.type === "Literal" || node.type === "TemplateElement") {
+      literals.push({ start: node.start, end: node.end });
+      return "skip-children";
+    }
+    return "visit-children";
+  });
+  let text = "";
+  let from = callee.start;
+  for (const { start, end } of literals) {
+    text += `${compactCode(code.slice(from, start))}${code.slice(start, end)}`;
+    from = end;
+  }
+  return `${text}${compactCode(code.slice(from, callee.end))}`.trim();
+};
 
 /**
  * The values that hand a module a raw client, on which any command method
@@ -358,33 +389,29 @@ const patternNames = (pattern: Node | null | undefined): string[] => {
 };
 
 /**
- * The bindings a module declares only as `const name = new Map()` or
- * another built-in of NON_CLIENT_CLASSES, which no code can make a client:
- * every declaration of the name in the module is such a `const`, and the
- * module declares or imports nothing named like the class. A name declared
- * any other way anywhere in the module, a parameter or `let` included, may
- * hold a client and stays a possible receiver.
+ * Every name a module declares, with each declaration's value: the
+ * initializer of a `const name = ...`, or null for any other declaration, a
+ * parameter, `let`, destructuring, function, class, import or catch binding
+ * included, whose value the module does not spell out.
  */
-const nonClientBindings = (program: Node): ReadonlySet<string> => {
-  const builtIn = new Map<string, boolean>();
-  const declared = new Set<string>();
-  const mark = (name: string, isBuiltIn: boolean) => {
-    builtIn.set(name, isBuiltIn && builtIn.get(name) !== false);
-    declared.add(name);
+type Declarations = ReadonlyMap<string, readonly (Node | null)[]>;
+
+const declarationsOf = (program: Node): Declarations => {
+  const declarations = new Map<string, (Node | null)[]>();
+  const declare = (name: string, init: Node | null) => {
+    declarations.set(name, [...(declarations.get(name) ?? []), init]);
   };
   walk(program, (node, ancestors) => {
     const parent = ancestors.at(-1);
     if (node.type === "VariableDeclarator") {
-      const init = unwrapExpression(node.init);
-      const made =
+      const init =
         node.id.type === "Identifier" &&
         parent?.type === "VariableDeclaration" &&
-        parent.kind === "const" &&
-        init?.type === "NewExpression" &&
-        init.callee.type === "Identifier" &&
-        NON_CLIENT_CLASSES.has(init.callee.name);
+        parent.kind === "const"
+          ? (unwrapExpression(node.init) ?? null)
+          : null;
       for (const name of patternNames(node.id)) {
-        mark(name, made);
+        declare(name, init);
       }
     } else if (
       node.type === "FunctionDeclaration" ||
@@ -395,7 +422,7 @@ const nonClientBindings = (program: Node): ReadonlySet<string> => {
         ...patternNames(node.id),
         ...node.params.flatMap((param) => patternNames(param)),
       ]) {
-        mark(name, false);
+        declare(name, null);
       }
     } else if (
       node.type === "ClassDeclaration" ||
@@ -404,29 +431,55 @@ const nonClientBindings = (program: Node): ReadonlySet<string> => {
       node.type === "TSImportEqualsDeclaration"
     ) {
       for (const name of patternNames(node.id)) {
-        mark(name, false);
+        declare(name, null);
       }
     } else if (node.type === "CatchClause") {
       for (const name of patternNames(node.param)) {
-        mark(name, false);
+        declare(name, null);
       }
     } else if (
       node.type === "ImportSpecifier" ||
       node.type === "ImportDefaultSpecifier" ||
       node.type === "ImportNamespaceSpecifier"
     ) {
-      mark(node.local.name, false);
+      declare(node.local.name, null);
     }
   });
+  return declarations;
+};
+
+/**
+ * The names every declaration of which in the module is a `const` whose
+ * value `made` accepts. A name declared any other way anywhere in the
+ * module may hold anything.
+ */
+const constsMadeBy = (
+  declarations: Declarations,
+  made: (init: Node) => boolean,
+): ReadonlySet<string> =>
+  new Set(
+    [...declarations]
+      .filter(([, inits]) => inits.every((init) => init !== null && made(init)))
+      .map(([name]) => name),
+  );
+
+/**
+ * The bindings a module declares only as `const name = new Map()` or
+ * another built-in of NON_CLIENT_CLASSES, which no code can make a client,
+ * where the module declares or imports nothing named like the class.
+ */
+const nonClientBindings = (declarations: Declarations): ReadonlySet<string> =>
   // A class the module declares or imports under a built-in's name is not
   // the built-in.
-  if ([...NON_CLIENT_CLASSES].some((name) => declared.has(name))) {
-    return new Set();
-  }
-  return new Set(
-    [...builtIn].filter(([, isBuiltIn]) => isBuiltIn).map(([name]) => name),
-  );
-};
+  [...NON_CLIENT_CLASSES].some((name) => declarations.has(name))
+    ? new Set()
+    : constsMadeBy(
+        declarations,
+        (init) =>
+          init.type === "NewExpression" &&
+          init.callee.type === "Identifier" &&
+          NON_CLIENT_CLASSES.has(init.callee.name),
+      );
 
 /** A subcommand: the next literal argument, or an args array's first. */
 const subcommandOf = (node: Node | undefined): string | undefined =>
@@ -473,12 +526,20 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
     "an outbound action executor from its table",
   "apps/api/src/lib/templates/configure-field-input.ts: atDefault[property]":
     "a default-value check from its table",
+  "apps/api/src/lib/document-processing-queue.ts: runners[name]":
+    "a reconciliation phase runner from its table",
+  "apps/api/src/lib/redis-client.ts: Reflect.get(target,key,target)":
+    "the classified client's proxy hands each property its caller reads on to the client, whose calls count where the caller makes them",
+  "apps/api/src/lib/workflow-queue.ts: executionPlan[level]":
+    "a level's batches from the workflow execution plan",
   "apps/api/src/mcp/compat-tools.ts: LEGAL_FILE_READERS[doc.format.kind]":
     "a legal file reader from its table",
   "apps/api/src/mcp/document-file-upload.ts: CAPABILITY_TOOL_HANDLERS[MCP_CAPABILITY_EXECUTORS.write]":
     "a capability tool handler from its table",
   "apps/api/src/mcp/stella-tools.ts: readers[format.kind]":
     "a legal file reader from its table",
+  "apps/collab/src/server.ts: state[CANONICAL_YJS_AWARENESS_FIELD]":
+    "a peer's awareness state field",
   "packages/case-law-ingestion-core/src/shared-text-rule-identity.ts: conditions[rule]":
     "a shared text rule condition from its table",
   'packages/case-law-parsers/src/courtlistener/select.ts: COURTLISTENER_HTML_PARSERS[format==="plain_text"?"html":format]':
@@ -489,41 +550,161 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
 // What a table literal a module defines can hold: its own functions.
 const TABLE_TYPES = new Set(["ArrayExpression", "ObjectExpression"]);
 
+/**
+ * An expression that holds the value of the one inside it: parentheses, an
+ * optional chain, or a type assertion, which only the type checker reads.
+ */
+type Wrapper = Extract<
+  Node,
+  {
+    type:
+      | "ChainExpression"
+      | "ParenthesizedExpression"
+      | "TSAsExpression"
+      | "TSInstantiationExpression"
+      | "TSNonNullExpression"
+      | "TSSatisfiesExpression"
+      | "TSTypeAssertion";
+  }
+>;
+
+const WRAPPER_TYPES: ReadonlySet<string> = new Set<Wrapper["type"]>([
+  "ChainExpression",
+  "ParenthesizedExpression",
+  "TSAsExpression",
+  "TSInstantiationExpression",
+  "TSNonNullExpression",
+  "TSSatisfiesExpression",
+  "TSTypeAssertion",
+]);
+
+const isWrapper = (node: Node | null | undefined): node is Wrapper =>
+  node !== null && node !== undefined && WRAPPER_TYPES.has(node.type);
+
 const unwrapExpression = (node: Node | null | undefined): Node | undefined => {
   let current = node ?? undefined;
-  while (
-    current?.type === "TSAsExpression" ||
-    current?.type === "TSSatisfiesExpression" ||
-    current?.type === "TSNonNullExpression" ||
-    current?.type === "ParenthesizedExpression"
-  ) {
+  while (isWrapper(current)) {
     current = current.expression;
   }
   return current;
 };
 
-/** Whether a member expression is a call's callee, or `.call`/`.apply`/`.bind` of one. */
-const isCalledMember = (node: Node, ancestors: readonly Node[]): boolean => {
-  const parent = ancestors.at(-1);
-  if (parent?.type === "CallExpression" && parent.callee === node) {
-    return true;
+/**
+ * What code does with a value it reads, such as a method: calls it, with
+ * the arguments where the code spells them out; only inspects or replaces
+ * it; or keeps or passes it on, to be called anywhere.
+ */
+type ValueUse =
+  | { kind: "call"; args: readonly Node[] | undefined }
+  | { kind: "data" }
+  | { kind: "value" };
+
+const FUNCTION_METHODS: ReadonlySet<string> = new Set([
+  "apply",
+  "bind",
+  "call",
+]);
+
+/** The arguments `.apply(self, [a, b])` passes, where they are spelled out. */
+const appliedArguments = (
+  array: Node | undefined,
+): readonly Node[] | undefined => {
+  const value = unwrapExpression(array);
+  return value?.type === "ArrayExpression" &&
+    value.elements.every(
+      (element) => element !== null && element.type !== "SpreadElement",
+    )
+    ? value.elements.flatMap((element) => (element === null ? [] : [element]))
+    : undefined;
+};
+
+const isReflectCall = (node: Node, method: string): boolean =>
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  node.callee.object.type === "Identifier" &&
+  node.callee.object.name === "Reflect" &&
+  staticName(node.callee.computed, node.callee.property) === method;
+
+/**
+ * How the code uses the value `node` reads, given its ancestors (nearest
+ * last): through any wrapper, a call of it or of its `.call`, `.apply` or
+ * `.bind`, or `Reflect.apply` of it, is a call; a write, a property read,
+ * an operator or a test only inspects it; anything else keeps it.
+ */
+const valueUse = (node: Node, ancestors: readonly Node[]): ValueUse => {
+  let value = node;
+  let depth = ancestors.length - 1;
+  let parent = ancestors[depth];
+  while (isWrapper(parent) && parent.expression === value) {
+    value = parent;
+    depth -= 1;
+    parent = ancestors[depth];
   }
-  const grandparent = ancestors.at(-2);
-  return (
-    parent?.type === "MemberExpression" &&
-    parent.object === node &&
-    !parent.computed &&
-    parent.property.type === "Identifier" &&
-    ["apply", "bind", "call"].includes(parent.property.name) &&
-    grandparent?.type === "CallExpression" &&
-    grandparent.callee === parent
-  );
+  const outer = ancestors.slice(0, depth);
+  switch (parent?.type) {
+    case "CallExpression":
+      if (parent.callee === value) {
+        return { kind: "call", args: parent.arguments };
+      }
+      return isReflectCall(parent, "apply") && parent.arguments.at(0) === value
+        ? { kind: "call", args: appliedArguments(parent.arguments.at(2)) }
+        : { kind: "value" };
+    case "MemberExpression": {
+      if (parent.object !== value) {
+        return { kind: "data" };
+      }
+      const method = staticName(parent.computed, parent.property);
+      if (method === undefined || !FUNCTION_METHODS.has(method)) {
+        return { kind: "data" };
+      }
+      const use = valueUse(parent, outer);
+      if (use.kind !== "call" || method === "bind") {
+        return { kind: "call", args: undefined };
+      }
+      return {
+        kind: "call",
+        args:
+          method === "call"
+            ? use.args?.slice(1)
+            : appliedArguments(use.args?.at(1)),
+      };
+    }
+    case "LogicalExpression":
+      return valueUse(parent, outer);
+    case "ConditionalExpression":
+      return parent.test === value ? { kind: "data" } : valueUse(parent, outer);
+    case "SequenceExpression":
+      return parent.expressions.at(-1) === value
+        ? valueUse(parent, outer)
+        : { kind: "data" };
+    case "AssignmentExpression":
+      return parent.left === value ? { kind: "data" } : { kind: "value" };
+    case "BinaryExpression":
+    case "ExpressionStatement":
+    case "TemplateLiteral":
+    case "UnaryExpression":
+    case "UpdateExpression":
+      return { kind: "data" };
+    case "DoWhileStatement":
+    case "IfStatement":
+    case "WhileStatement":
+      return parent.test === value ? { kind: "data" } : { kind: "value" };
+    default:
+      return { kind: "value" };
+  }
 };
 
 const isSymbolKey = (node: Node): boolean =>
   node.type === "MemberExpression" &&
   node.object.type === "Identifier" &&
   node.object.name === "Symbol";
+
+/**
+ * Whether a computed key can name no method: a symbol, which BullMQ's and
+ * the clients' string-named methods never have, or a number.
+ */
+const namesNoMethod = (key: Node): boolean =>
+  isSymbolKey(key) || (key.type === "Literal" && typeof key.value === "number");
 
 /** A property read by a computed key: `object[key]`, or `{ [key]: x }`. */
 type ComputedRead = { node: Node; object: Node | undefined; key: Node };
@@ -535,22 +716,8 @@ const computedReadOf = (init: Node | undefined): ComputedRead | undefined => {
   return value?.type === "MemberExpression" &&
     value.computed &&
     literalString(value.property) === undefined &&
-    !isSymbolKey(value.property)
+    !namesNoMethod(value.property)
     ? { node: value, object: value.object, key: value.property }
-    : undefined;
-};
-
-/** The binding a call calls: `f()`, `f.call(...)`, `f.apply(...)`. */
-const calledBinding = (callee: Node): string | undefined => {
-  if (callee.type === "Identifier") {
-    return callee.name;
-  }
-  return callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.object.type === "Identifier" &&
-    callee.property.type === "Identifier" &&
-    ["apply", "bind", "call"].includes(callee.property.name)
-    ? callee.object.name
     : undefined;
 };
 
@@ -567,34 +734,65 @@ const isSymbolCall = (init: Node | undefined): boolean =>
     : isSymbolKey(init.callee));
 
 /**
+ * The value a destructuring pattern reads its properties from, where the
+ * code spells it out: `const { a } = value` or `({ a } = value)`. A pattern
+ * nested in another, or a parameter's, takes a value the code does not name.
+ */
+const patternSource = (
+  pattern: Node,
+  parent: Node | undefined,
+): Node | undefined => {
+  if (parent?.type === "VariableDeclarator" && parent.id === pattern) {
+    return unwrapExpression(parent.init);
+  }
+  return parent?.type === "AssignmentExpression" && parent.left === pattern
+    ? unwrapExpression(parent.right)
+    : undefined;
+};
+
+/** What a module's own code tells about the receivers it reads methods off. */
+type Receivers = {
+  /** Whether the module reaches a raw client, whose every method may send. */
+  rawClient: boolean;
+  /** Whether a value may hold a raw client. */
+  mayHold: (object: Node) => boolean;
+  declarations: Declarations;
+};
+
+/**
  * The method names a module calls, reads or destructures, and the
- * properties it reads by a computed key and then calls, at the read or
+ * properties it reads by a computed key and then calls, at the read (past
+ * any wrapper, or by `.call`, `.apply`, `.bind` or `Reflect.apply`) or
  * through a binding it reads or destructures it into, other than with a
  * symbol or from a table literal the module defines. A binding counts as
- * called when the module calls any binding of that name.
+ * called when the module calls any binding of that name. In a module that
+ * reaches a raw client, a computed read off a value that may hold one
+ * counts however the code uses it, since it may be called anywhere.
  */
 const methodReferences = (
   program: Node,
+  receivers: Receivers,
 ): { names: string[]; computed: Node[] } => {
   const names = new Set<string>();
-  const tables = new Set<string>();
+  // Tables and symbols only where every declaration of the name is one.
+  const tables = constsMadeBy(receivers.declarations, (init) =>
+    TABLE_TYPES.has(init.type),
+  );
   // Symbols the module creates; BullMQ's methods have string names.
-  const symbols = new Set<string>();
+  const symbols = constsMadeBy(receivers.declarations, isSymbolCall);
   const reads: ComputedRead[] = [];
   // Computed reads a binding keeps, by the binding's name.
   const bound = new Map<string, ComputedRead>();
   const calledNames = new Set<string>();
+  const mayHoldClient = (object: Node | undefined) =>
+    receivers.rawClient && (object === undefined || receivers.mayHold(object));
+  // A computed read counts where it is called, or kept off a possible client.
+  const counts = (use: ValueUse["kind"], object: Node | undefined) =>
+    use === "call" || (use === "value" && mayHoldClient(object));
   walk(program, (node, ancestors) => {
     const parent = ancestors.at(-1);
     if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
-      const init = unwrapExpression(node.init);
-      if (TABLE_TYPES.has(init?.type ?? "")) {
-        tables.add(node.id.name);
-      }
-      if (isSymbolCall(init)) {
-        symbols.add(node.id.name);
-      }
-      const read = computedReadOf(init);
+      const read = computedReadOf(unwrapExpression(node.init));
       if (read !== undefined) {
         bound.set(node.id.name, read);
       }
@@ -606,17 +804,36 @@ const methodReferences = (
         names.add(key);
       } else if (
         node.computed &&
-        binding !== undefined &&
         node.key.type !== "Literal" &&
         !isSymbolKey(node.key)
       ) {
-        bound.set(binding, { node, object: undefined, key: node.key });
+        const read = { node, object: undefined, key: node.key };
+        if (mayHoldClient(patternSource(parent, ancestors.at(-2)))) {
+          reads.push(read);
+        } else if (binding !== undefined) {
+          bound.set(binding, read);
+        }
       }
     }
-    if (node.type === "CallExpression") {
-      const name = calledBinding(node.callee);
-      if (name !== undefined) {
-        calledNames.add(name);
+    if (
+      node.type === "Identifier" &&
+      valueUse(node, ancestors).kind === "call"
+    ) {
+      calledNames.add(node.name);
+    }
+    // `Reflect.get(object, key)` reads `object[key]`.
+    if (node.type === "CallExpression" && isReflectCall(node, "get")) {
+      const [object, key] = node.arguments;
+      if (
+        object !== undefined &&
+        key !== undefined &&
+        object.type !== "SpreadElement" &&
+        key.type !== "SpreadElement" &&
+        literalString(key) === undefined &&
+        !namesNoMethod(key) &&
+        counts(valueUse(node, ancestors).kind, object)
+      ) {
+        reads.push({ node, object, key });
       }
     }
     if (node.type !== "MemberExpression") {
@@ -627,8 +844,8 @@ const methodReferences = (
       names.add(name);
     } else if (
       node.computed &&
-      isCalledMember(node, ancestors) &&
-      !isSymbolKey(node.property)
+      !namesNoMethod(node.property) &&
+      counts(valueUse(node, ancestors).kind, node.object)
     ) {
       reads.push({ node, object: node.object, key: node.property });
     }
@@ -721,7 +938,27 @@ export const moduleCommands = (
   const code = source.replace(/^#![^\n]*/u, "");
   const parsed = parseSource(file, code);
   const facts = moduleImports(parsed.module.staticImports);
-  const methods = methodReferences(parsed.program);
+  const imported = new Set(
+    parsed.module.staticImports.flatMap(({ entries }) =>
+      entries.map(({ localName }) => localName.value),
+    ),
+  );
+  const declarations = declarationsOf(parsed.program);
+  const nonClients = nonClientBindings(declarations);
+  // An imported module value, such as a logger or a schema library, is not
+  // the client the module builds, and neither is a binding only ever made as
+  // a Map, Headers or another such built-in.
+  const mayHold = (object: Node) =>
+    mayBeClient(object) &&
+    !(
+      object.type === "Identifier" &&
+      (imported.has(object.name) || nonClients.has(object.name))
+    );
+  const methods = methodReferences(parsed.program, {
+    rawClient: facts.client !== undefined,
+    mayHold,
+    declarations,
+  });
   const computedCalls = methods.computed
     .map((callee) => `${file}: ${calleeText(code, callee)}`)
     .filter((key) => {
@@ -731,20 +968,16 @@ export const moduleCommands = (
       }
       return true;
     });
-  const imported = new Set(
-    parsed.module.staticImports.flatMap(({ entries }) =>
-      entries.map(({ localName }) => localName.value),
-    ),
-  );
-  const nonClients = nonClientBindings(parsed.program);
   const commands: string[] = [];
   const undeclaredSends: string[] = [];
-  const rawSend = (node: Node & { type: "CallExpression" }) => {
-    const name = stringValue(node.arguments.at(0));
+  // Declared run-time sends, by key, with how many call sites use each.
+  const declaredSites = new Map<string, number>();
+  const rawSend = (args: readonly Node[] | undefined, site: Node) => {
+    const name = stringValue(args?.at(0));
     if (name !== undefined && isValkeyCommand(name)) {
-      commands.push(commandName(name, subcommandOf(node.arguments.at(1))));
+      commands.push(commandName(name, subcommandOf(args?.at(1))));
     } else if (name === undefined && facts.client !== undefined) {
-      const key = `${file}: ${calleeText(code, node.callee)}`;
+      const key = `${file}: ${calleeText(code, site)}`;
       const declared = Object.hasOwn(DYNAMIC_SENDS, key)
         ? DYNAMIC_SENDS[key]
         : undefined;
@@ -752,11 +985,49 @@ export const moduleCommands = (
         undeclaredSends.push(key);
       } else {
         used.add(key);
+        declaredSites.set(key, (declaredSites.get(key) ?? 0) + 1);
         commands.push(...declared.commands.map((each) => commandName(each)));
       }
     }
   };
-  walk(parsed.program, (node) => {
+  /**
+   * A method read off `object` (undefined where the code does not name the
+   * value), at `site`. A call sends with the arguments it spells out; a
+   * method kept or passed on may be called with any.
+   */
+  const methodRead = (
+    method: string,
+    object: Node | undefined,
+    site: Node,
+    use: ValueUse,
+  ) => {
+    if (use.kind === "data") {
+      return;
+    }
+    const args = use.kind === "call" ? use.args : undefined;
+    if (SEND_METHODS.has(method)) {
+      rawSend(args, site);
+      return;
+    }
+    if (object !== undefined && !mayBeClient(object)) {
+      return;
+    }
+    const direct = Object.hasOwn(DIRECT_METHODS, method)
+      ? DIRECT_METHODS[method]
+      : undefined;
+    if (direct !== undefined) {
+      commands.push(direct);
+    } else if (
+      facts.client !== undefined &&
+      isValkeyCommand(method) &&
+      (args === undefined || takesArguments(method, args.length)) &&
+      (object === undefined || mayHold(object))
+    ) {
+      // A module that reaches a raw client can call any of its methods.
+      commands.push(commandName(method, subcommandOf(args?.at(0))));
+    }
+  };
+  walk(parsed.program, (node, ancestors) => {
     // Lua sits in string and template literals. An interpolation stays in
     // the text as a marker no command matches, so a command it supplies
     // fails as dynamic.
@@ -770,6 +1041,7 @@ export const moduleCommands = (
     if (text !== undefined && SEND_COMMANDS.has(text)) {
       commands.push(text);
     }
+    const parent = ancestors.at(-1);
     if (node.type === "NewExpression") {
       // ioredis `new Command("info", [...])`.
       const name = stringValue(node.arguments.at(0));
@@ -781,42 +1053,36 @@ export const moduleCommands = (
       ) {
         commands.push(commandName(name, subcommandOf(node.arguments.at(1))));
       }
-      return;
-    }
-    if (node.type !== "CallExpression") {
-      return;
-    }
-    const { callee } = node;
-    const method = calledName(callee);
-    if (method === undefined) {
-      return;
-    }
-    if (SEND_METHODS.has(method)) {
-      rawSend(node);
-      return;
-    }
-    if (callee.type !== "MemberExpression" || !mayBeClient(callee.object)) {
-      return;
-    }
-    const direct = DIRECT_METHODS[method];
-    if (Object.hasOwn(DIRECT_METHODS, method) && direct !== undefined) {
-      commands.push(direct);
-    } else if (
-      facts.client !== undefined &&
-      isValkeyCommand(method) &&
-      takesArguments(method, node.arguments.length) &&
-      // An imported module value, such as a logger or a schema library, is
-      // not the client the module builds, and neither is a binding only ever
-      // made as a Map, Headers or another such built-in.
-      !(
-        callee.object.type === "Identifier" &&
-        (imported.has(callee.object.name) || nonClients.has(callee.object.name))
-      )
-    ) {
-      // A module that reaches a raw client can call any of its methods.
-      commands.push(commandName(method, subcommandOf(node.arguments.at(0))));
+    } else if (node.type === "Identifier" && SEND_METHODS.has(node.name)) {
+      // A send function the module holds, called by its own name.
+      const use = valueUse(node, ancestors);
+      if (use.kind === "call") {
+        rawSend(use.args, node);
+      }
+    } else if (node.type === "MemberExpression") {
+      const method = staticName(node.computed, node.property);
+      if (method !== undefined) {
+        methodRead(method, node.object, node, valueUse(node, ancestors));
+      }
+    } else if (node.type === "Property" && parent?.type === "ObjectPattern") {
+      // `const { incr } = client` reads the method to call it later.
+      const method = staticName(node.computed, node.key);
+      const object = patternSource(parent, ancestors.at(-2));
+      if (method !== undefined) {
+        methodRead(method, object, node.key, { kind: "value" });
+      }
     }
   });
+  for (const [key, sites] of declaredSites) {
+    const declared = Object.hasOwn(DYNAMIC_SENDS, key)
+      ? DYNAMIC_SENDS[key]?.sites
+      : undefined;
+    if (sites !== declared) {
+      undeclaredSends.push(
+        `${key} (${sites} call sites; DYNAMIC_SENDS declares ${declared ?? 0})`,
+      );
+    }
+  }
   return {
     commands,
     undeclaredSends,
@@ -1446,7 +1712,7 @@ const memberReach = (
   if (node.object.type === "ThisExpression" && fn.file !== BULLMQ_BUN_ADAPTER) {
     return "data-read";
   }
-  const key = `${fn.file}: ${(graph.sources.get(fn.file) ?? "").slice(node.start, node.end).replace(/\s+/gu, "")}`;
+  const key = `${fn.file}: ${calleeText(graph.sources.get(fn.file) ?? "", node)}`;
   if (Object.hasOwn(BULLMQ_DATA_READS, key)) {
     used.add(key);
     return "data-read";
