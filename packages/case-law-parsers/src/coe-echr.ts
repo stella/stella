@@ -1,3 +1,4 @@
+// parser-output-unchanged: the non-breaking hyphen is read from its shared owner; the emitted character is the same U+2011.
 import { Result, TaggedError } from "better-result";
 import { type Element, parseXmlDocument } from "slimdom";
 

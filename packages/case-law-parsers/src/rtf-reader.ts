@@ -1,3 +1,4 @@
+// parser-output-unchanged: the non-breaking hyphen is read from its shared owner; the emitted character is the same U+2011.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 /**
  * An RTF reader that answers in folio's document model.

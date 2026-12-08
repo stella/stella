@@ -1,3 +1,4 @@
+// parser-output-unchanged: the non-breaking and optional hyphens are read from their shared owner; the emitted characters are the same.
 import { panic } from "better-result";
 
 import { isOoxmlSymbolCharacter, type RunContent } from "@stll/docx-core/model";
