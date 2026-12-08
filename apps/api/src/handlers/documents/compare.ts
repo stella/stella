@@ -1139,18 +1139,19 @@ export const createDocumentCompareGenerator = (
       };
       if (Result.isOk(delivery) && "presignedUrl" in delivery.value) {
         const { presignedUrl, expiresAt, sha256, sizeBytes } = delivery.value;
-        if (sha256 !== undefined && sizeBytes !== undefined) {
-          download = {
-            status: "available",
-            ...describeFileDelivery({
-              fileName: saved.fileName,
-              contentType: DOCX_MIME_TYPE,
-              sizeBytes,
-              sha256,
-              downloadUrl: presignedUrl,
-              expiresAt,
-            }),
-          };
+        const described =
+          sha256 === undefined || sizeBytes === undefined
+            ? null
+            : await describeFileDelivery({
+                fileName: saved.fileName,
+                contentType: DOCX_MIME_TYPE,
+                sizeBytes,
+                sha256,
+                downloadUrl: presignedUrl,
+                expiresAt,
+              });
+        if (described !== null && Result.isOk(described)) {
+          download = { status: "available", ...described.value };
         }
       }
       results.push({

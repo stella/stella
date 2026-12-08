@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
+  caseLawCitationHostReopens,
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
@@ -253,8 +255,12 @@ test("citation reads reject malformed cursors", async () => {
   expect("items" in page).toBe(false);
 });
 
-test("reader citation URLs use canonical public identities and unresolved references have no URL", async () => {
-  const items: { citationText: string; url: string | null }[] = [];
+const collectRoutes = async () => {
+  const items: {
+    citationText: string;
+    citedDecisionId: SafeId<"caseLawDecision"> | null;
+    url: string | null;
+  }[] = [];
   let cursor: string | undefined;
   for (let request = 0; request < 3; request += 1) {
     const pageCursor = cursor;
@@ -275,6 +281,11 @@ test("reader citation URLs use canonical public identities and unresolved refere
       break;
     }
   }
+  return items;
+};
+
+test("reader citation URLs use canonical public identities and unresolved references have no URL", async () => {
+  const items = await collectRoutes();
   expect(
     items.filter(({ citationText }) => citationText.startsWith("restricted")),
   ).toEqual([]);
@@ -288,4 +299,32 @@ test("reader citation URLs use canonical public identities and unresolved refere
   expect(
     items.find(({ citationText }) => citationText === "unresolved")?.url,
   ).toBeNull();
+});
+
+test("a queued cited decision prints unlinked, and a restricted one stays hidden", async () => {
+  const settled = await collectRoutes();
+  const queuedHosts = [openRelatedId, closedRelatedId];
+  try {
+    await db.insert(caseLawCitationHostReopens).values(
+      queuedHosts.map((hostDecisionId) => ({
+        hostDecisionId,
+        reason: "identity-moved" as const,
+        cursorCitationId: createSafeId<"caseLawCitation">(),
+      })),
+    );
+    const queued = await collectRoutes();
+    expect(queued.map(({ citationText }) => citationText)).toEqual(
+      settled.map(({ citationText }) => citationText),
+    );
+    expect(
+      queued.filter(
+        ({ citedDecisionId, url }) => citedDecisionId !== null || url !== null,
+      ),
+    ).toEqual([]);
+  } finally {
+    await db
+      .delete(caseLawCitationHostReopens)
+      .where(inArray(caseLawCitationHostReopens.hostDecisionId, queuedHosts));
+  }
+  expect(await collectRoutes()).toEqual(settled);
 });

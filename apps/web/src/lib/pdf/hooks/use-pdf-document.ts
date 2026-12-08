@@ -46,8 +46,14 @@ const bufferIdentity = (buffer: ArrayBuffer): number => {
   return id;
 };
 
-const isPasswordError = ({ code }: PDFViewerError): boolean =>
-  code === "PASSWORD_REQUIRED" || code === "INCORRECT_PASSWORD";
+/**
+ * Answers the viewer shows in place (a password prompt, the browser update
+ * state) instead of failing; they are cached as data, not thrown.
+ */
+const isAnsweredInPlace = ({ code }: PDFViewerError): boolean =>
+  code === "PASSWORD_REQUIRED" ||
+  code === "INCORRECT_PASSWORD" ||
+  code === "BROWSER_UNSUPPORTED";
 
 const isPDFDocumentQueryKey = (
   queryKey: unknown,
@@ -160,10 +166,10 @@ export const usePDFDocument = ({ key, context }: PDFDocumentOptionsInput) => {
         password: context.password,
         pageSource: key.pageSource,
       });
-      // Only a password answer is cached as data (the viewer prompts for
-      // it). Any other failure rejects the query, so it holds an error that
-      // a boundary reset clears, never an infinitely fresh failed document.
-      if (Result.isError(result) && !isPasswordError(result.error)) {
+      // Only an answer the viewer shows in place is cached as data. Any
+      // other failure rejects the query, so it holds an error that a
+      // boundary reset clears, never an infinitely fresh failed document.
+      if (Result.isError(result) && !isAnsweredInPlace(result.error)) {
         return readQueryResult(Result.err(result.error));
       }
       return result;

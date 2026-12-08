@@ -39,6 +39,7 @@ import type {
 import type {
   caseLawDecisions,
   caseLawFailureEvidenceRetryRecords,
+  caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
   caseLawReconciliationItems,
   InvoiceStatus,
@@ -2950,6 +2951,34 @@ export const lockCaseLawSitemapRefreshCursor = async (tx: ExecuteTransaction) =>
     `),
   );
 
+/**
+ * The citation host reopen drain claims its next due queue row with this
+ * clause: a row another step holds is passed over, never waited on.
+ */
+export const caseLawCitationHostReopenClaimLock = () =>
+  sql`FOR UPDATE SKIP LOCKED`;
+
+/**
+ * Lock and read a claimed citation host reopen row's cursor in the page
+ * transaction; no row when the host was drained or dropped meanwhile.
+ */
+export const lockCaseLawCitationHostReopen = async ({
+  tx,
+  id,
+}: {
+  tx: ExecuteTransaction;
+  /** The queue row's bigint identity as text. */
+  id: string;
+}) =>
+  executedRows(
+    await tx.execute(sql`
+      SELECT cursor_citation_id::text AS cursor
+      FROM case_law_citation_host_reopens
+      WHERE id = ${id}::bigint
+      FOR UPDATE
+    `),
+  ).at(0);
+
 /** Lock decision rows in stable order before reading mutation preconditions. */
 export const lockCaseLawDecisionRows = async ({
   tx,
@@ -2971,6 +3000,55 @@ export const lockCaseLawDecisionRows = async ({
     FOR UPDATE
   `);
 };
+
+/**
+ * Read a source's redistribution policy under a share lock on its row, so a
+ * policy change waits for the write that read it to commit.
+ */
+export const shareCaseLawSourcePolicy = async ({
+  tx,
+  sourceId,
+}: {
+  tx: Pick<Transaction, "select">;
+  sourceId: SafeId<"caseLawSource">;
+}) =>
+  (
+    await tx
+      .select({ descriptor: caseLawSources.descriptor })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId))
+      .for("share")
+      .limit(1)
+  ).at(0);
+
+/**
+ * Lock and read a source's attachments that still declare identifiers on the
+ * given hosts, after the hosts' rows are locked.
+ */
+export const lockCaseLawHeldAttachmentDeclarations = async ({
+  tx,
+  attachments,
+  declaring,
+  limit,
+}: {
+  tx: Pick<Transaction, "select">;
+  /** The attachment table, passed in like the other case-law tables locked here. */
+  attachments: typeof caseLawHeldDecisionAttachments;
+  declaring: SQL;
+  /** The batch the caller selected, which bounds the locked rows. */
+  limit: number;
+}) =>
+  await tx
+    .select({
+      sourceDocumentId: attachments.sourceDocumentId,
+      hostDecisionId: attachments.hostDecisionId,
+      declaredIdentifiers: attachments.declaredIdentifiers,
+    })
+    .from(attachments)
+    .where(declaring)
+    .orderBy(attachments.sourceDocumentId)
+    .limit(limit)
+    .for("update");
 
 /** Lock the lifetime retry record before acquiring any observation tuple. */
 export const lockCaseLawFailureEvidenceRetryBudget = async ({

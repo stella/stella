@@ -14,6 +14,7 @@ import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
+import { toolCallIdParam } from "@/api/handlers/chat/tool-call-id-param";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
@@ -48,7 +49,7 @@ const config = {
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: v.object({
     threadId: resourceIdSchema("chatThread"),
-    toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    toolCallId: toolCallIdParam,
   }),
   // Validated inside the handler so a refusal never echoes the arguments.
   body: v.unknown(),

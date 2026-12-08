@@ -177,6 +177,10 @@ const EXCLUDED_AUTOFIX = {
     "API changes require explicit review and release intent",
   "ui-api-snapshot":
     "Public UI exports and closed prop unions require explicit review and DESIGN.md intent",
+  "web-browser-floor":
+    "The browser floor moves only through an explicit reviewed change",
+  "web-browser-api-probes":
+    "Derived from a production web build and checked by the supported browser API check",
 } as const;
 
 test("every committed generator has an explicit autofix purity decision", () => {

@@ -433,7 +433,11 @@ const readSlug = async (slug: string, asOf?: string) =>
   await readStatuteBySlugHandler({
     legislationDb,
     params: { slug },
-    query: { country: "CZE", ...(asOf === undefined ? {} : { asOf }) },
+    query: {
+      country: "CZE",
+      window: "whole",
+      ...(asOf === undefined ? {} : { asOf }),
+    },
   });
 
 const resolveOne = async (eli: string, asOf: string) => {
