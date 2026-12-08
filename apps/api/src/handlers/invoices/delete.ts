@@ -20,7 +20,7 @@ const invoiceParamsSchema = workspaceParams({
 
 // A never-issued draft is deleted with no body at all.
 const deleteInvoiceBodySchema = v.optional(
-  v.object({
+  v.strictObject({
     reason: v.optional(
       v.pipe(
         v.string(),

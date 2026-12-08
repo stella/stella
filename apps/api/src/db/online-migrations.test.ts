@@ -3220,6 +3220,10 @@ const createHarness = ({
           ) {
             return [];
           }
+          // ...and with every allocated number linked to its invoice.
+          if (query.includes("public.number_series_allocations a")) {
+            return [];
+          }
           // The decision-date repair's selection: nothing left to repair.
           if (query.includes("corrupt AS MATERIALIZED")) {
             if (timeoutRepairBatch) {

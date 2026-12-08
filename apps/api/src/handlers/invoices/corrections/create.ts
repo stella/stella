@@ -14,7 +14,7 @@ const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
 
-const correctInvoiceBodySchema = v.object({
+const correctInvoiceBodySchema = v.strictObject({
   creditNoteDate: v.pipe(
     apiDateSchema,
     v.description("Issue date of the credit note: the user's local today"),
@@ -47,6 +47,10 @@ const createInvoiceCorrection = createSafeHandler(
     },
     params: invoiceParamsSchema,
     body: correctInvoiceBodySchema,
+    aggregateMutation: {
+      type: "aggregate",
+      aggregates: ["workspace"],
+    },
   },
   async function* ({
     safeDb,

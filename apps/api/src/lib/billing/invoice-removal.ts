@@ -43,6 +43,7 @@ import {
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockInvoiceInStatus } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   releaseInvoiceExpenses,
   releaseInvoiceTimeEntries,
@@ -189,31 +190,38 @@ const correctableLines = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
   invoiceId: SafeId<"invoice">,
-) =>
-  await tx
-    .select({
-      id: invoiceLines.id,
-      description: invoiceLines.description,
-      recordedDescription: invoiceLines.recordedDescription,
-      quantity: invoiceLines.quantity,
-      unit: invoiceLines.unit,
-      unitPrice: invoiceLines.unitPrice,
-      netAmount: invoiceLines.netAmount,
-      vatRateBps: invoiceLines.vatRateBps,
-      vatTreatment: invoiceLines.vatTreatment,
-      exemptionReason: invoiceLines.exemptionReason,
-      billingPurpose: invoiceLines.billingPurpose,
-    })
-    .from(invoiceLines)
-    .where(
-      and(
-        eq(invoiceLines.organizationId, organizationId),
-        eq(invoiceLines.invoiceId, invoiceId),
-        isNull(invoiceLines.releasedAt),
-      ),
-    )
-    .orderBy(asc(invoiceLines.position), asc(invoiceLines.id))
-    .limit(LIMITS.invoiceLinesPerInvoice);
+) => {
+  // An invoice holds at most the line limit, so an overflow is a broken invariant.
+  const read = await readBounded(
+    tx
+      .select({
+        id: invoiceLines.id,
+        description: invoiceLines.description,
+        recordedDescription: invoiceLines.recordedDescription,
+        quantity: invoiceLines.quantity,
+        unit: invoiceLines.unit,
+        unitPrice: invoiceLines.unitPrice,
+        netAmount: invoiceLines.netAmount,
+        vatRateBps: invoiceLines.vatRateBps,
+        vatTreatment: invoiceLines.vatTreatment,
+        exemptionReason: invoiceLines.exemptionReason,
+        billingPurpose: invoiceLines.billingPurpose,
+      })
+      .from(invoiceLines)
+      .where(
+        and(
+          eq(invoiceLines.organizationId, organizationId),
+          eq(invoiceLines.invoiceId, invoiceId),
+          isNull(invoiceLines.releasedAt),
+        ),
+      )
+      .orderBy(asc(invoiceLines.position), asc(invoiceLines.id)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  return read.type === "overflow"
+    ? panic("An invoice holds more lines than the line limit")
+    : read.rows;
+};
 
 /** Why a VAT payer's delivered invoice cannot take the correction, if anything. */
 const correctionBlocker = async (
@@ -343,7 +351,7 @@ const removalRefusal = (removal: InvoiceRemoval): HandlerError | null => {
   }
 };
 
-export type InvoiceDeleteRequest = {
+type InvoiceDeleteRequest = {
   /** Why an issued invoice is deleted; required unless it was never issued. */
   reason?: string | undefined;
   /** The removal the caller confirmed; must match the current one. */

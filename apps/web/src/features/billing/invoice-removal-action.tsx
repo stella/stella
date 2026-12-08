@@ -130,7 +130,9 @@ type DeleteRequest =
   | { type: "draft" }
   | { type: "issued"; confirm: ConfirmedInvoiceRemovalType; reason: string };
 
-const deleteBody = (request: DeleteRequest) => {
+const deleteBody = (
+  request: DeleteRequest,
+): { confirm?: ConfirmedInvoiceRemovalType; reason?: string } => {
   switch (request.type) {
     case "draft":
       return {};

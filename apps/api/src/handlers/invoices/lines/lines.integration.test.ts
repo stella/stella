@@ -1201,6 +1201,11 @@ describe("invoice lines", () => {
         {
           name: "delete invoice",
           successKey: "deleted",
+          // An issued invoice is deleted only once its removal is confirmed.
+          issuedRefusal: {
+            code: "invoice_removal_changed",
+            message: 'Deleting this invoice needs confirm: "deletable-unsent"',
+          },
           run: async () =>
             await deleteInvoice.handler(
               contextFor(deleteInvoice.handler, {
@@ -1215,7 +1220,7 @@ describe("invoice lines", () => {
         if (history === "previously-issued") {
           expect(result, mutation.name).toMatchObject({
             code: 409,
-            response: {
+            response: mutation.issuedRefusal ?? {
               message:
                 "Issued invoice content cannot be edited; create a credit note instead",
             },
