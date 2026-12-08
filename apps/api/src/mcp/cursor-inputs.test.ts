@@ -28,12 +28,12 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
 import { MCP_MODES } from "@/api/mcp/constants";
-import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
 import {
   ALL_MCP_TOOL_DEFINITIONS,
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
+import { toExportedMcpTools } from "@/api/mcp/surface-export";
 
 /**
  * Cursor values observed from a client filling every declared property. Kept
@@ -320,16 +320,7 @@ describe("MCP cursor inputs read a made-up cursor as no cursor", () => {
       ALL_MCP_TOOL_DEFINITIONS.find(
         ({ name }) => name === "read_case_law_decision",
       ) ?? panic("read_case_law_decision is not registered");
-    const source =
-      "inputSchemaSource" in definition
-        ? definition.inputSchemaSource
-        : undefined;
-    const [listed] = toMcpTools([
-      {
-        ...definition,
-        inputSchema: withOpaqueCursorMarkers(source, definition.inputSchema),
-      },
-    ]);
+    const [listed] = toExportedMcpTools([definition], {});
     const properties = listed?.inputSchema.properties ?? {};
 
     expect(
