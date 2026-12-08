@@ -120,6 +120,38 @@ fn names() -> Names {
   }
 }
 
+/// The type CFNetwork names a proxy list entry with, one per
+/// `kCFProxyType*` constant it exports.
+enum ProxyType {
+  Direct,
+  Http,
+  Https,
+  /// CFNetwork names no SOCKS version.
+  Socks,
+  Ftp,
+  AutoConfigUrl,
+  AutoConfigScript,
+  /// A type this code does not know, as CFNetwork names it.
+  Other(String),
+}
+
+impl ProxyType {
+  fn of(kind: &CFString, names: &Names) -> Self {
+    [
+      (names.direct, Self::Direct),
+      (names.http, Self::Http),
+      (names.https, Self::Https),
+      (names.socks, Self::Socks),
+      (names.ftp, Self::Ftp),
+      (names.auto_config_url, Self::AutoConfigUrl),
+      (names.auto_config_script, Self::AutoConfigScript),
+    ]
+    .into_iter()
+    .find_map(|(name, proxy_type)| (kind == name).then_some(proxy_type))
+    .unwrap_or_else(|| Self::Other(kind.to_string()))
+  }
+}
+
 /// One entry of a CFNetwork proxy list.
 enum Entry {
   Hop(Hop),
@@ -306,27 +338,23 @@ fn entry_of(entry: &CFType, names: &Names) -> Entry {
       .and_then(|(host, port)| proxy_at(protocol, &host, port))
       .map_or(Entry::Malformed, |proxy| Entry::Hop(Hop::Proxy(proxy)))
   };
-  if kind == names.direct {
-    Entry::Hop(Hop::Direct)
-  } else if kind == names.http || kind == names.https {
+  match ProxyType::of(kind, names) {
+    ProxyType::Direct => Entry::Hop(Hop::Direct),
     // Both are plain HTTP proxies: `HTTPS` names the proxy for HTTPS
     // destinations, which it reaches with `CONNECT`.
-    server(ProxyProtocol::Http)
-  } else if kind == names.socks {
-    // CFNetwork speaks SOCKS 5 to a SOCKS proxy unless told otherwise.
-    server(ProxyProtocol::Socks5)
-  } else if kind == names.ftp {
-    Entry::Hop(Hop::Unsupported(UnsupportedProxy::Ftp))
-  } else if kind == names.auto_config_url {
-    field(names.script_url)
+    ProxyType::Http | ProxyType::Https => server(ProxyProtocol::Http),
+    // CFNetwork, whose settings these are, speaks SOCKS 5 to a SOCKS proxy.
+    ProxyType::Socks => server(ProxyProtocol::Socks5),
+    ProxyType::Ftp => Entry::Hop(Hop::Unsupported(UnsupportedProxy::Ftp)),
+    ProxyType::AutoConfigUrl => field(names.script_url)
       .and_then(|url| url.downcast::<CFURL>().ok())
-      .map_or(Entry::Malformed, Entry::ScriptUrl)
-  } else if kind == names.auto_config_script {
-    field(names.script)
+      .map_or(Entry::Malformed, Entry::ScriptUrl),
+    ProxyType::AutoConfigScript => field(names.script)
       .and_then(|script| script.downcast::<CFString>().ok())
-      .map_or(Entry::Malformed, Entry::Script)
-  } else {
-    Entry::Hop(Hop::Unsupported(UnsupportedProxy::Other(kind.to_string())))
+      .map_or(Entry::Malformed, Entry::Script),
+    ProxyType::Other(kind) => {
+      Entry::Hop(Hop::Unsupported(UnsupportedProxy::Other(kind)))
+    }
   }
 }
 

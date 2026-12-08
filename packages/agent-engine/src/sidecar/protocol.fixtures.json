@@ -1,6 +1,6 @@
 {
   "vocabulary": {
-    "protocol": 9,
+    "protocol": 11,
     "maxLineBytes": 8388608,
     "maxHeldRuns": 1000,
     "hostMessageTypes": [
@@ -31,6 +31,7 @@
       "run.finished",
       "folder.restored",
       "background.tasks",
+      "run.session_lost",
       "rejected"
     ],
     "rejections": [
@@ -259,6 +260,63 @@
           "network": "open",
           "fs": "workspace",
           "approvals": "ask"
+        },
+        "mcp": {
+          "serverName": "stella",
+          "url": "https://api.example.test/mcp",
+          "token": "run-token-1",
+          "expiresAt": "2026-10-28T12:00:00.000Z"
+        }
+      },
+      {
+        "type": "run.start",
+        "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e10",
+        "threadId": "thread-1",
+        "harness": "codex",
+        "executable": "C:\\data\\harness\\codex\\0.165.0\\codex.exe",
+        "configDir": "C:\\data\\harness-home\\codex",
+        "launch": {
+          "configOverrides": [
+            "model_provider=\"openai_chatgpt_plan\"",
+            "model_providers.openai_chatgpt_plan={name=\"ChatGPT plan\"}"
+          ],
+          "environment": {
+            "STELLA_CODEX_TOKEN_BROKER": "/tmp/stella-broker/s",
+            "STELLA_CODEX_TOKEN_PROFILE": "abababababababababababababababababababababababababababababababab"
+          },
+          "removedEnvironment": ["OPENAI_API_KEY", "OPENAI_BASE_URL"],
+          "clientName": "Stella",
+          "processGrant": true
+        },
+        "workspaceDir": "C:\\data\\runs\\0b6f5c8e",
+        "attachments": [],
+        "cacheDir": "C:\\data\\agent-package-cache",
+        "unreadablePaths": ["C:\\data\\agent-runs", "C:\\data"],
+        "stepOutputDir": "C:\\data\\runs\\0b6f5c8e.step-outputs",
+        "skillFolders": [
+          {
+            "name": "fixture-skill",
+            "path": "C:\\skills\\fixture-skill"
+          }
+        ],
+        "toolPath": ["C:\\data\\harness\\bun\\1.4.4\\package\\bin"],
+        "model": "gpt-test",
+        "reasoningEffort": "high",
+        "instructions": "Answer briefly.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Find the lease decision."
+          }
+        ],
+        "session": {
+          "type": "lost",
+          "reason": "session_not_saved"
+        },
+        "policy": {
+          "network": "open",
+          "fs": "workspace",
+          "approvals": "full_auto"
         },
         "mcp": {
           "serverName": "stella",
@@ -549,7 +607,8 @@
         "seq": 3,
         "outcome": "completed",
         "harnessSessionId": "thread-a",
-        "harnessBoundary": "019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b"
+        "harnessBoundary": "019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b",
+        "harnessSessionLost": null
       },
       {
         "type": "run.finished",
@@ -557,7 +616,17 @@
         "seq": 1,
         "outcome": "failed",
         "harnessSessionId": null,
-        "harnessBoundary": null
+        "harnessBoundary": null,
+        "harnessSessionLost": null
+      },
+      {
+        "type": "run.finished",
+        "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
+        "seq": 4,
+        "outcome": "completed",
+        "harnessSessionId": null,
+        "harnessBoundary": null,
+        "harnessSessionLost": "session_not_saved"
       },
       {
         "type": "folder.restored",
@@ -578,6 +647,11 @@
         "type": "background.tasks",
         "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
         "count": 0
+      },
+      {
+        "type": "run.session_lost",
+        "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
+        "reason": "session_not_saved"
       },
       {
         "type": "rejected",
@@ -754,6 +828,11 @@
         "name": "completion.start with an MCP binding",
         "line": "{\"type\": \"completion.start\", \"runId\": \"0192f3a0-6b1c-7d2e-8f30-000000000003\", \"harness\": \"claude-code\", \"executable\": \"/data/harness/claude-code/2.1.333/claude\", \"configDir\": \"/data/harness-home/claude-code\", \"launch\": {\"configOverrides\": [], \"environment\": {}, \"removedEnvironment\": [], \"clientName\": null, \"processGrant\": false}, \"model\": \"sonnet\", \"reasoningEffort\": \"low\", \"instructions\": \"Answer with the JSON the schema describes and nothing else.\", \"messages\": [{\"role\": \"user\", \"content\": \"Suggest a title for the warehouse lease renewal thread.\"}], \"outputSchema\": {\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}}, \"required\": [\"title\"], \"additionalProperties\": false}, \"mcp\": {\"serverName\": \"stella\", \"url\": \"https://api.example.test/mcp\", \"token\": \"t\", \"expiresAt\": \"2026-10-28T13:00:00.000Z\"}}",
         "reason": "invalid"
+      },
+      {
+        "name": "unknown session loss reason",
+        "line": "{\"type\": \"run.start\", \"runId\": \"0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f\", \"threadId\": \"thread-1\", \"harness\": \"codex\", \"executable\": \"C:\\\\data\\\\harness\\\\codex\\\\0.165.0\\\\codex.exe\", \"configDir\": \"C:\\\\data\\\\harness-home\\\\codex\", \"launch\": {\"configOverrides\": [\"model_provider=\\\"openai_chatgpt_plan\\\"\", \"model_providers.openai_chatgpt_plan={name=\\\"ChatGPT plan\\\"}\"], \"environment\": {\"STELLA_CODEX_TOKEN_BROKER\": \"/tmp/stella-broker/s\", \"STELLA_CODEX_TOKEN_PROFILE\": \"abababababababababababababababababababababababababababababababab\"}, \"removedEnvironment\": [\"OPENAI_API_KEY\", \"OPENAI_BASE_URL\"], \"clientName\": \"Stella\", \"processGrant\": true}, \"workspaceDir\": \"C:\\\\data\\\\runs\\\\0b6f5c8e\", \"attachments\": [], \"cacheDir\": \"C:\\\\data\\\\agent-package-cache\", \"unreadablePaths\": [\"C:\\\\data\\\\agent-runs\", \"C:\\\\data\"], \"stepOutputDir\": \"C:\\\\data\\\\runs\\\\0b6f5c8e.step-outputs\", \"skillFolders\": [{\"name\": \"fixture-skill\", \"path\": \"C:\\\\skills\\\\fixture-skill\"}], \"toolPath\": [\"C:\\\\data\\\\harness\\\\bun\\\\1.4.4\\\\package\\\\bin\"], \"model\": \"gpt-test\", \"reasoningEffort\": \"high\", \"instructions\": \"Answer briefly.\", \"messages\": [{\"role\": \"user\", \"content\": \"Find the lease decision.\"}], \"session\": {\"type\": \"lost\", \"reason\": \"disk_full\"}, \"policy\": {\"network\": \"open\", \"fs\": \"workspace\", \"approvals\": \"full_auto\"}, \"mcp\": {\"serverName\": \"stella\", \"url\": \"https://api.example.test/mcp\", \"token\": \"run-token-1\", \"expiresAt\": \"2026-10-28T12:00:00.000Z\"}}",
+        "reason": "invalid"
       }
     ],
     "sidecar": [
@@ -908,6 +987,21 @@
         "message": {
           "type": "background.tasks",
           "count": 1
+        }
+      },
+      {
+        "name": "lost session with a reason the contract does not name",
+        "message": {
+          "type": "run.session_lost",
+          "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
+          "reason": "transcript_corrupt"
+        }
+      },
+      {
+        "name": "lost session without its run",
+        "message": {
+          "type": "run.session_lost",
+          "reason": "session_not_saved"
         }
       }
     ]

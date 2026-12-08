@@ -11,6 +11,7 @@ import {
   decisionDocketGrammarForJurisdiction,
   parseDecisionDocket,
 } from "@stll/api-contract/decision-docket-grammar";
+import { exactDecisionMatches } from "@stll/api-contract/decision-query-intent";
 
 import {
   chooseCitedDecision,
@@ -87,6 +88,31 @@ describe("reading a decision reference out of prose", () => {
       "nález sp. zn. I. ÚS 1234/20",
     ]) {
       expect(czechValue(docketValues(citation))).toBe("I. ÚS 1234/20");
+    }
+  });
+
+  test("finds a Court of Justice case of the 1980s under either spelling it is stored under", () => {
+    // A commentary or an older judgment cites the case as the Court numbered
+    // it then; the corpus holds its versions under that number and under the
+    // `C-` it was later given. Either printing finds both, and no other case.
+    const stored = [
+      { caseNumber: "C-905/86", ecli: "ECLI:EU:C:1988:901" },
+      { caseNumber: "905/86", ecli: "ECLI:EU:C:1988:901" },
+      { caseNumber: "C-905/87", ecli: "ECLI:EU:C:1988:907" },
+    ];
+    for (const citation of [
+      "Novák a další, 905/86",
+      "905/86",
+      "věc 905/86",
+      "C-905/86",
+    ]) {
+      const found = readCitedDecision(citation)
+        .filter((read) => String(read.country) === "EU")
+        .flatMap(({ intent }) => exactDecisionMatches(intent, stored));
+      expect(
+        found.map(({ caseNumber }) => caseNumber),
+        citation,
+      ).toEqual(["C-905/86", "905/86"]);
     }
   });
 

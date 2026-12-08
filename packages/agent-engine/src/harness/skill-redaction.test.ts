@@ -36,6 +36,7 @@ const through = async (
     steer: async () => Result.ok(),
     interrupt: async () => undefined,
     release: async () => null,
+    sessionLost: () => null,
     dispose: async () => undefined,
   };
   const seen: HarnessEvent[] = [];
@@ -517,6 +518,7 @@ describe("what a turn reports about its skill folders", () => {
       steer: async () => Result.ok(),
       interrupt: async () => undefined,
       release: async () => null,
+      sessionLost: () => null,
       dispose: async () => undefined,
     };
     expect(redactingSkillPaths(turn, { folders: [], plugin: null })).toBe(turn);

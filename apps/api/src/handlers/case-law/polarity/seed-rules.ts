@@ -10,7 +10,7 @@ import {
   type ClassifiablePolarity,
   POLARITY_RULE_KIND,
   REPORTED_PARTY_SUBMISSION_GROUP,
-} from "./consts";
+} from "@/api/lib/case-law/polarity/consts";
 
 type SeedRuleBase = {
   pattern: string;

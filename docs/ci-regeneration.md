@@ -15,10 +15,16 @@ services and allowed output paths. Supported IDs:
 - `query-plan-contracts`: runs the complete owning query-plan test with
   `STELLA_UPDATE_PLAN_CONTRACTS=1`. It uses the existing PGlite fixture and updates
   both the contracts and workspace RLS plan fixture.
+- `chat-transcripts`: runs `bun --cwd=apps/api run gen:chat-transcripts`, which
+  records every recorded-conversation scenario again through the real send
+  pipeline on the PGlite fixture. It rewrites only
+  `apps/web/src/components/chat/__fixtures__/recorded-conversations/*.gen.json`
+  and deletes a recording whose scenario is gone. Use it when a TanStack AI or
+  provider SDK update changes the stream protocol.
 
 The workflow rejects changes outside the selected generator's outputs, verifies
 the head again before handoff, and uses the existing autofix App to sign and push
-the generated commit. This generator requires no external services.
+the generated commit. These generators require no external services.
 
 Repository-wide rule inputs are declared in
 `.github/global-rule-inputs.json`. Keep its sorted globs and change-scoped script

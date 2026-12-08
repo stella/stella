@@ -11,7 +11,6 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
 } from "@/api/db/schema";
-import { tryResolveCitationBatch } from "@/api/handlers/case-law/citation-resolution";
 import type {
   CaseLawIngestionBatchRecord,
   RejectedCaseLawIngestionRecord,
@@ -24,6 +23,7 @@ import {
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { tryResolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import { isRecord } from "@/api/lib/type-guards";

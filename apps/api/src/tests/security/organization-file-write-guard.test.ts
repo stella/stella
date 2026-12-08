@@ -111,6 +111,7 @@ const expectedWriteCounts = {
   "src/handlers/reports/report-export-queue.ts": 1,
   "src/handlers/style-sets/storage.ts": 2,
   "src/handlers/workspaces/duplicate.ts": 1,
+  "src/lib/billing/seller-logo/storage.ts": 1,
   "src/lib/document-processing-queue.ts": 1,
   "src/lib/entities/create-from-buffer.ts": 2,
   "src/lib/entity-versions/create-entity-version-from-buffer.ts": 2,

@@ -9,6 +9,14 @@ import { loadGateHealthConfig } from "@/api/env-online-index";
 
 const GATE_HOLD_CAUSE = "admission_held";
 
+/**
+ * How far a refresh that ends before its claim moves the source's slot. It
+ * lands behind every source already due, so one source that cannot be counted
+ * never keeps the others from their turn, and it is asked again within the
+ * hour.
+ */
+export const SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS = 30 * 60_000;
+
 type SourceHoldHeartbeatOptions = {
   heldSince: Date | null;
   now: number;
@@ -50,10 +58,12 @@ export const emitSourceStoredTotalHoldHeartbeats = async (
           heldSince: caseLawSources.storedTotalHeldSince,
         })
         .from(caseLawSources)
+        // A hold counts while its source is due, and while it waits out the
+        // backoff a hold moved its slot by.
         .where(
           or(
             isNull(caseLawSources.storedTotalNextRefreshAt),
-            sql`${caseLawSources.storedTotalNextRefreshAt} <= clock_timestamp()`,
+            sql`${caseLawSources.storedTotalNextRefreshAt} <= clock_timestamp() + ${SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS} * interval '1 millisecond'`,
           ),
         )
         .orderBy(asc(caseLawSources.storedTotalHeldSince))

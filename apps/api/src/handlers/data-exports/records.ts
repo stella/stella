@@ -64,6 +64,10 @@ export const SELLER_PROFILE_COLUMNS = {
   accountNumber: "export",
   defaultCurrency: "export",
   footerNotes: "export",
+  invoiceLayout: "export",
+  // The storage key is internal; the format says whether a logo is set.
+  logoS3Key: "omit",
+  logoFormat: "export",
   email: "export",
   isDefault: "export",
   archivedAt: "export",

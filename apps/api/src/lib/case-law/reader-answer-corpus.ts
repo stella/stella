@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import { visibleReaderAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-number";
 
 import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -23,9 +24,21 @@ export const READER_ANSWER_RELATED_LIMITS = {
 
 export class ReaderAnswerCorpusError extends TaggedError(
   "ReaderAnswerCorpusError",
-)<{ message: string; cause: unknown }> {}
+)<{
+  message: string;
+  cause: unknown;
+}> {}
 
-type ReaderAnswerParagraph = { paragraphId: string; text: string };
+type ReaderAnswerParagraph = {
+  /** The anchor a citation marker names; never words a reader sees. */
+  paragraphId: string;
+  /**
+   * The number the court printed on the paragraph, which the reader shows
+   * and a reader cites it by; absent where the court printed none.
+   */
+  number?: number;
+  text: string;
+};
 export type ReaderAnswerDecision = {
   decisionId: SafeId<"caseLawDecision">;
   language: string;
@@ -164,6 +177,7 @@ export const readReaderAnswerDecision = async (
       if (read?.status !== "read" || read.ast === null) {
         return null;
       }
+      const courtNumbers = courtParagraphNumbersByAnchor(read.ast.blocks);
       return {
         decisionId: read.decision.id,
         language: read.decision.language,
@@ -175,7 +189,14 @@ export const readReaderAnswerDecision = async (
         paragraphs: visibleReaderAnchorPiecesOf(
           read.ast,
           read.decision.caseNumberType,
-        ).map(({ anchorId, text }) => ({ paragraphId: anchorId, text })),
+        ).map(({ anchorId, text }) => {
+          // The anchor is the only name a paragraph had here, so answers
+          // called it "odst. n10"; the court's number is what readers see.
+          const number = courtNumbers.get(anchorId);
+          return number === undefined
+            ? { paragraphId: anchorId, text }
+            : { paragraphId: anchorId, number, text };
+        }),
       };
     },
     catch: (cause) =>
@@ -338,7 +359,7 @@ export const readReaderAnswerRelated = defineWindowedRead(
                 direction: candidate.direction,
                 court: read.court,
                 decisionDate: read.decisionDate,
-                paragraphId: paragraph.paragraphId,
+                ...paragraph,
                 text: paragraph.text.slice(
                   excerptStart,
                   excerptStart + READER_ANSWER_RELATED_LIMITS.excerptChars,

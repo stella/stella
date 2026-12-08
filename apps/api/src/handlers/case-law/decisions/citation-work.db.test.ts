@@ -20,7 +20,6 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { recomputeCitationAuthorityBatch } from "@/api/handlers/case-law/citation-authority";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import {
   listDecisionCitationsHandler,
@@ -34,6 +33,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
 import {
   listIncomingDecisionCitations,

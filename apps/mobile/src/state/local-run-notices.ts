@@ -10,7 +10,8 @@ import {
 /**
  * One line of what a run on the person's computer said about itself: the
  * `chat` catalog's message for it, with the retry's count where the harness
- * gave one, in the words the web uses.
+ * gave one and the instants a sign-in ends between, in the words the web
+ * uses. The instants are shown as days in the person's own locale.
  */
 export type LocalRunNoticeLine = {
   readonly id: string;
@@ -27,6 +28,10 @@ export type LocalRunNoticeLine = {
   | {
       readonly message: "localRun.notices.retryingAttempt";
       readonly values: { attempt: number; maxAttempts: number };
+    }
+  | {
+      readonly message: "localRun.notices.signInEnding";
+      readonly days: { from: string; until: string };
     }
 );
 
@@ -70,6 +75,12 @@ export const localRunNoticeLine = (
       return { id, message: "localRun.notices.agentNotice" };
     case "capability_unavailable":
       return { id, message: CAPABILITY_MESSAGES[notice.capability] };
+    case "sign_in_ending":
+      return {
+        id,
+        message: "localRun.notices.signInEnding",
+        days: { from: notice.from, until: notice.until },
+      };
     default:
       notice satisfies never;
       return panic("Unknown local run notice");

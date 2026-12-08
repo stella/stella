@@ -459,6 +459,7 @@
     "localRun": {
       "backgroundTasks": "{count, plural, one {Na pozadí běží # úloha} few {Na pozadí běží # úlohy} many {Na pozadí běží # úlohy} other {Na pozadí běží # úloh}}",
       "desktopSettingsSteps": "Ve stella desktop ve svém počítači otevřete Nastavení › Obecné › Předplatné AI.",
+      "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
       "errorFailed": "Agent ve vašem počítači tuto odpověď ukončil bez udání důvodu. Zkuste to znovu.",
       "errorFolderUnavailable": "Složka propojená s tímto chatem není ve vašem počítači dostupná. Zkontrolujte ji ve stella desktop a pak to odešlete znovu.",
       "errorLimitReached": "Programovací agent ve vašem počítači vyčerpal svůj limit využití. Zkuste to znovu, až se limit obnoví.",
@@ -468,6 +469,7 @@
       "errorNotReached": "Váš počítač tuto odpověď nepřevzal. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
       "errorRelinked": "stella desktop byl ve vašem počítači znovu propojen, takže se tato odpověď zastavila. Odešlete ji znovu.",
       "errorRestoring": "Váš počítač ještě vrací změny souborů. Odešlete to znovu za chvíli.",
+      "errorToolsUnavailable": "Programovací agent ve vašem počítači se nemohl připojit k nástrojům aplikace stella, takže tato odpověď neproběhla. Ověřte, že se váš počítač může připojit k aplikaci stella, a zkuste to znovu.",
       "errorUnavailable": "Váš počítač přestal tuto odpověď zpracovávat. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
       "filesNotShared": "Soubory, které se nepodařilo sdílet, zůstávají ve vašem počítači: {fileNames}",
       "folderApprovalDescription": "Povolte agentovi {harness} pracovat ve složce „{folder}“ ve vašem počítači. Může v ní číst, měnit a mazat soubory a přiložené soubory se do ní kopírují.",
@@ -491,6 +493,7 @@
         "recovered": "Model znovu odpověděl poté, co to programovací agent ve vašem počítači zkusil znovu.",
         "retrying": "Model neodpovídá. Programovací agent ve vašem počítači to zkouší znovu.",
         "retryingAttempt": "Model neodpovídá. Programovací agent ve vašem počítači to zkouší znovu ({attempt, number}. pokus z {maxAttempts, number}).",
+        "signInEnding": "Programovací agent ve vašem počítači bude mezi {from} a {until} vyžadovat nové přihlášení. Přihlaste se přes stella desktop ještě předtím.",
         "skillsUnavailable": "Vaše dovednosti se pro tuto zprávu nepodařilo načíst, agent proto pracoval bez nich."
       },
       "permissionAboveLimit": "Vaše organizace to nepovoluje",

@@ -461,9 +461,28 @@
       "invalidBic": "Ievadiet derīgu BIC.",
       "invalidCurrency": "Ievadiet trīs burtu valūtas kodu.",
       "invalidIban": "Ievadiet derīgu IBAN.",
+      "invoiceLayout": "Rēķina izkārtojums",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Centrēta galvene serifu fontā, sadaļu nosaukumi sānu kolonnā, pozīcijas kā rindkopas.",
+          "title": "Klasisks"
+        },
+        "clarity": {
+          "description": "Bezserifu fonts, augšā maksājamā summa blakus abām pusēm, maksājuma dati kājenē.",
+          "title": "Pārskatāms"
+        }
+      },
+      "invoiceLogo": "Rēķinu logotips",
       "legalName": "Juridiskais nosaukums",
+      "logoInvalidFile": "Izvēlieties SVG, PNG vai JPEG attēlu, kas nepārsniedz {limit, number} MB.",
+      "logoNone": "Nav logotipa. Rēķinos tā vietā norāda juridisko nosaukumu.",
+      "logoRemoved": "Logotips noņemts",
+      "logoRequirements": "SVG, PNG vai JPEG, līdz {limit, number} MB.",
+      "logoSaved": "Logotips saglabāts",
+      "logoSet": "Logotips iestatīts. Tas tiek drukāts šī profila rēķinu augšdaļā.",
       "registerEntry": "Ieraksts reģistrā",
       "registrationId": "Reģistrācijas numurs",
+      "replaceLogo": "Aizstāt logotipu",
       "replyEmail": "E-pasts atbildēm",
       "setDefault": "Iestatīt kā noklusējumu",
       "title": "Pārdevēja profili",

@@ -29,7 +29,7 @@ import {
   type Function as SyntaxFunction,
   type Node,
   type ObjectExpression,
-  type ObjectProperty as Property,
+  type ObjectLiteralProperty as Property,
   type ParsedSource,
   parseSource,
   walk,

@@ -37,18 +37,20 @@ test("saving a delivered file reports when deduplication prevents the requested 
       fileComparisonObjectKey({ organizationId, uploadId }),
       bytes,
     );
-    const delivery = await deliverFile({
-      bytes,
-      contentType: DOCX_MIME_TYPE,
-      fileName: "agreement.docx",
-      downloadUrl: "https://storage.example.test/file",
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      owner: {
-        organizationId,
-        userId,
-        source: { type: "temporary", uploadId },
-      },
-    });
+    const delivery = (
+      await deliverFile({
+        bytes,
+        contentType: DOCX_MIME_TYPE,
+        fileName: "agreement.docx",
+        downloadUrl: "https://storage.example.test/file",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        owner: {
+          organizationId,
+          userId,
+          source: { type: "temporary", uploadId },
+        },
+      })
+    ).unwrap();
     const createEntityFromBufferOnce = mock(
       async () =>
         await Promise.resolve(

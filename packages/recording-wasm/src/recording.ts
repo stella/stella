@@ -110,7 +110,16 @@ export const openRecording = ({
       }),
     );
   }
-  const bytes = new RecordingBytes(size);
+  // A size the reader's memory cannot hold traps here; it is the recording's
+  // refusal, not a fault of the thread reading it.
+  const allocated = Result.try({
+    try: () => new RecordingBytes(size),
+    catch: refusalOf,
+  });
+  if (Result.isError(allocated)) {
+    return Result.err(allocated.error);
+  }
+  const bytes = allocated.value;
   let offset = 0;
   for (const chunk of chunks) {
     if (!bytes.write(offset, chunk)) {

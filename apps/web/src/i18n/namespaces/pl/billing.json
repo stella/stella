@@ -461,9 +461,28 @@
       "invalidBic": "Wprowadź prawidłowy BIC.",
       "invalidCurrency": "Wprowadź trzyliterowy kod waluty.",
       "invalidIban": "Wprowadź prawidłowy IBAN.",
+      "invoiceLayout": "Układ faktury",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Wyśrodkowany nagłówek szeryfową czcionką, nazwy sekcji w bocznej kolumnie, pozycje zapisane jako akapity.",
+          "title": "Klasyczny"
+        },
+        "clarity": {
+          "description": "Czcionka bezszeryfowa, u góry kwota do zapłaty obok obu stron, dane do płatności w stopce.",
+          "title": "Przejrzysty"
+        }
+      },
+      "invoiceLogo": "Logo na fakturach",
       "legalName": "Nazwa prawna",
+      "logoInvalidFile": "Wybierz obraz SVG, PNG lub JPEG o rozmiarze do {limit, number} MB.",
+      "logoNone": "Brak logo. Na fakturach w jego miejscu widnieje nazwa prawna.",
+      "logoRemoved": "Usunięto logo",
+      "logoRequirements": "SVG, PNG lub JPEG, do {limit, number} MB.",
+      "logoSaved": "Zapisano logo",
+      "logoSet": "Logo ustawione. Jest drukowane u góry faktur z tego profilu.",
       "registerEntry": "Wpis do rejestru",
       "registrationId": "Numer rejestracyjny",
+      "replaceLogo": "Zastąp logo",
       "replyEmail": "E-mail do odpowiedzi",
       "setDefault": "Ustaw jako domyślny",
       "title": "Profile sprzedawcy",

@@ -1,8 +1,7 @@
 {
   "id": "tooltip-is-not-a-name",
   "rules": ["icon-button-requires-tooltip/tooltip-is-not-a-name"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-08T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

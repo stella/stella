@@ -3,11 +3,8 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { caseLawCourtDirectoryRanks } from "@/api/db/schema";
-import {
-  courtWeight,
-  courtWeightSql,
-} from "@/api/handlers/case-law/citation-score";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
+import { courtWeight, courtWeightSql } from "@/api/lib/case-law/citation-score";
 import { usCourtDirectoryRankRows } from "@/api/lib/case-law/court-ranks";
 import {
   courtTierSqlFromMap,

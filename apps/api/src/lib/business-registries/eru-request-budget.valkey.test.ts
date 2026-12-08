@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
+
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createRedisClient } from "@/api/lib/redis-client";
@@ -12,8 +14,16 @@ import {
 } from "./eru-request-budget";
 
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
-const QUOTA_KEY = "api-ratelimit:{eru-lookup}:requests";
-const SHARE_KEY = "api-ratelimit:{eru-lookup}:requests:org_valkey_test";
+const QUOTA_KEY = coordinationKey({
+  scope: "api-ratelimit",
+  slot: "eru-lookup",
+  suffix: "requests",
+});
+const SHARE_KEY = coordinationKey({
+  scope: "api-ratelimit",
+  slot: "eru-lookup",
+  suffix: "requests:org_valkey_test",
+});
 const organizationId = toSafeId<"organization">("org_valkey_test");
 
 if (!runValkeyTests || !process.env["REDIS_URL"]) {

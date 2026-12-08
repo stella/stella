@@ -13,7 +13,11 @@ import {
   statuteSectionDesignator,
   type StatuteSectionDesignatorParts,
 } from "@stll/legal-ast/statute-anchor-scheme";
-import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
+import {
+  foldToAscii,
+  normalizeUnicode,
+  regExpEscape,
+} from "@stll/text-normalize";
 
 import {
   PROVISION_CITATION_GRAMMARS,
@@ -164,7 +168,7 @@ const letterClosers = (profile: JurisdictionProfile): readonly string[] =>
 const marksSource = (marks: readonly string[]): string =>
   [...new Set(marks)]
     .toSorted((left, right) => right.length - left.length)
-    .map((mark) => RegExp.escape(mark))
+    .map((mark) => regExpEscape(mark))
     .join("|");
 
 /**
@@ -185,8 +189,7 @@ const wrapperAlternatives = (
         leftClose.length,
     )
     .map(
-      ([open, close]) =>
-        `${RegExp.escape(open)}${inner}${RegExp.escape(close)}`,
+      ([open, close]) => `${regExpEscape(open)}${inner}${regExpEscape(close)}`,
     )
     .join("|");
 
@@ -243,7 +246,7 @@ const foldKey = (text: string) => foldToAscii(text).toLowerCase();
 
 /** A term the profile spells with a trailing period also matches without it. */
 const termSource = (text: string) => {
-  const escaped = RegExp.escape(text);
+  const escaped = regExpEscape(text);
   return text.endsWith(".") ? `${escaped.slice(0, -2)}\\.?` : escaped;
 };
 
@@ -268,7 +271,7 @@ const connectorSource = (profile: JurisdictionProfile) =>
     ...CALLER_ALTERNATIVE_CONNECTORS,
   ]
     .toSorted((left, right) => right.length - left.length)
-    .map((word) => RegExp.escape(word))
+    .map((word) => regExpEscape(word))
     .join("|");
 
 /** Matches nowhere: what an empty list of spellings compiles to. */
@@ -549,7 +552,7 @@ const compile = (profile: ReadableProfile): CompiledResolver => ({
   collections: profile.collections.flatMap(({ canonical, spellings }) =>
     spellings.map((spelling) => ({
       pattern: new RegExp(
-        String.raw`^\s*(?:${RegExp.escape(spelling)})(?![\p{L}\p{N}])`,
+        String.raw`^\s*(?:${regExpEscape(spelling)})(?![\p{L}\p{N}])`,
         "iu",
       ),
       canonical,
@@ -607,7 +610,7 @@ const inWindow = (entry: ActTitleSpec, citedOn: string) =>
 /** Whole-word occurrence; folded matching ignores case and diacritics. */
 const occurs = (haystack: string, needle: string) => {
   const pattern = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])${RegExp.escape(needle)}(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\p{N}])${regExpEscape(needle)}(?![\p{L}\p{N}])`,
     "u",
   );
   return pattern.exec(haystack);

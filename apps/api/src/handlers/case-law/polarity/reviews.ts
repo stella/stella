@@ -8,8 +8,8 @@ import {
 } from "@/api/db/schema";
 import type { caseLawCitations } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { CITATION_REVIEW_ORIGIN } from "@/api/handlers/case-law/polarity/consts";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 
 type ReviewTextEligibility = {
   origin: SQLWrapper;

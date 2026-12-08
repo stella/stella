@@ -20,8 +20,8 @@ import { isUuid } from "@stll/uuid-codec";
 import {
   type CitationResolutionCursor,
   readjudicateAmbiguousCitations,
-} from "@/api/handlers/case-law/citation-resolution";
-import { CITATION_RESOLUTION_RULE } from "@/api/handlers/case-law/citation-resolution-status";
+} from "@/api/lib/case-law/citation-resolution";
+import { CITATION_RESOLUTION_RULE } from "@/api/lib/case-law/citation-resolution-status";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 
 // Hold the maintenance lane before the first statement: operator passes over

@@ -5,6 +5,7 @@ import {
   PUBLIC_CASE_LAW_COUNTRIES,
   type PublicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
+import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import {
   PUBLIC_LEGISLATION_COUNTRIES,
   type PublicLegislationCountry,
@@ -37,6 +38,7 @@ import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
+import { hitInReadingLanguage } from "@/api/mcp/case-law-reading-languages";
 import { encodeCompatId } from "@/api/mcp/compat-ids";
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
@@ -97,7 +99,8 @@ export type CompatCorpusCountries = {
 };
 
 /**
- * The corpus countries a query is asked of: every admitted country, ranked by
+ * The corpus countries a query is asked of, and the caller's reading
+ * languages (`caseLawReadingLanguages`): every admitted country, ranked by
  * the organization's practice jurisdictions (the only jurisdiction signal this
  * pair has).
  *
@@ -115,16 +118,24 @@ export type CompatCorpusCountries = {
  * one. The per-country quota floor stays one hit, which the cap assertion
  * below guarantees for every admitted country.
  */
-export const resolveCompatCorpusCountries = async (
+export const resolveCompatCorpusScope = async (
   context: McpRequestResources,
-): Promise<CompatCorpusCountries> => {
-  const practised = practisedCorpusCountries(
-    await loadPracticeJurisdictions(context),
-  );
+): Promise<{
+  countries: CompatCorpusCountries;
+  readingLanguages: readonly string[];
+}> => {
+  const jurisdictions = await loadPracticeJurisdictions(context);
+  const practised = practisedCorpusCountries(jurisdictions);
 
   return {
-    caseLaw: rankCorpusCountries(PUBLIC_CASE_LAW_COUNTRIES, practised),
-    legislation: rankCorpusCountries(PUBLIC_LEGISLATION_COUNTRIES, practised),
+    countries: {
+      caseLaw: rankCorpusCountries(PUBLIC_CASE_LAW_COUNTRIES, practised),
+      legislation: rankCorpusCountries(PUBLIC_LEGISLATION_COUNTRIES, practised),
+    },
+    // The same settings read orders the language versions hits stand as.
+    readingLanguages: caseLawReadingLanguages({
+      practiceJurisdictions: jurisdictions,
+    }),
   };
 };
 
@@ -196,11 +207,13 @@ const searchDecisions = async ({
   countries,
   cursors,
   query,
+  readingLanguages,
 }: {
   context: McpRequestResources;
   countries: readonly PublicCaseLawCountry[];
   cursors: CorpusSubCursors;
   query: string;
+  readingLanguages: readonly string[];
 }): Promise<CorpusPageOutcome> => {
   const outcome = await searchCaseLawCountries({
     query,
@@ -230,7 +243,8 @@ const searchDecisions = async ({
     paginationOutcome: outcome.paginationOutcome,
   };
   for (const { hits } of outcome.countries) {
-    for (const hit of hits) {
+    for (const matched of hits) {
+      const hit = hitInReadingLanguage(matched, readingLanguages);
       const links = legalCitationLinkFields({
         url: buildCaseLawDecisionAppUrl({
           caseNumber: hit.caseNumber,
@@ -401,11 +415,13 @@ const searchCompatCorpus = async ({
   countries,
   cursors,
   query,
+  readingLanguages,
 }: {
   context: McpRequestResources;
   countries: CompatCorpusCountries;
   cursors: CompatCorpusCursors;
   query: string;
+  readingLanguages: readonly string[];
 }): Promise<CompatCorpusSearchOutcome> => {
   const [decisions, statutes] = await Promise.all([
     searchDecisions({
@@ -413,6 +429,7 @@ const searchCompatCorpus = async ({
       countries: countries.caseLaw,
       cursors: cursors.decisions,
       query,
+      readingLanguages,
     }),
     searchStatutes({
       context,
@@ -458,6 +475,7 @@ const compatCorpusWorkArgs = v.strictObject({
     statutes: compatSubCursors,
   }),
   query: v.string(),
+  readingLanguages: v.array(v.string()),
 });
 
 type CompatCorpusPage = Omit<
@@ -493,6 +511,7 @@ type WaitForCompatCorpusOptions = {
   countries: CompatCorpusCountries;
   cursors: CompatCorpusCursors;
   query: string;
+  readingLanguages: readonly string[];
 };
 
 /** The corpus half of `search`, continued like the other public searches. */
@@ -501,6 +520,7 @@ export const waitForCompatCorpus = async ({
   countries,
   cursors,
   query,
+  readingLanguages,
 }: WaitForCompatCorpusOptions): Promise<
   CompatCorpusSearchOutcome | { type: "still_running" }
 > => {
@@ -516,6 +536,7 @@ export const waitForCompatCorpus = async ({
       },
       cursors,
       query,
+      readingLanguages: [...readingLanguages],
     },
     context,
     waitMs: COMPAT_CORPUS_WAIT_MS,

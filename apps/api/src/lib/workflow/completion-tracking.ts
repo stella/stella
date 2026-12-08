@@ -2,10 +2,11 @@
 // free of Redis client imports so its concurrency invariants are testable
 // in-process; it takes keys, never a connection.
 
+import type { ValkeySend } from "@stll/redis-config/commands";
 import {
   type CoordinationKey,
   coordinationSetArguments,
-} from "@/api/lib/redis-keys";
+} from "@stll/redis-config/keys";
 
 // Atomically verifies that a job still belongs to the active workflow, records
 // the entity once, and returns progress. Bundling the operations closes the
@@ -93,7 +94,7 @@ export const parseEntityCompletionReply = (
 };
 
 type EntityCompletionRedis = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 export type WorkflowCompletionKeys = {

@@ -33,7 +33,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
-import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
+import {
+  authProviderIdSchema,
+  resourceIdSchema,
+} from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
@@ -45,7 +48,7 @@ export const threadParams = v.object({
 // User ids are auth-provider ids, not UUIDs.
 export const participantParams = v.object({
   threadId: resourceIdSchema("chatThread"),
-  userId: userIdSchema,
+  userId: authProviderIdSchema,
 });
 
 export const participantRoleSchema = v.picklist(CHAT_THREAD_PARTICIPANT_ROLES);

@@ -57,7 +57,6 @@ type Deferred = ReturnType<typeof deferred<undefined>>;
 const redisCoordination = (redis: ReturnType<typeof createLeaseRedis>) => ({
   type: "redis" as const,
   redis,
-  keyPrefix: "collab",
   holder: "instance-a",
 });
 
