@@ -637,6 +637,7 @@
       "auditLogsSentenceIssued": "Wydano: {resource}.",
       "auditLogsSentenceLegalHoldPlaced": "Nałożono: {resource}.",
       "auditLogsSentenceLegalHoldReleased": "Zwolniono: {resource}.",
+      "auditLogsSentenceNetworkPolicyRefused": "Odrzucono uruchomienie agenta programistycznego zgodnie z ograniczeniem sieci: {resource}.",
       "auditLogsSentenceRedeemed": "Zrealizowano: {resource}.",
       "auditLogsSentenceRefused": "Odrzucono: {resource}.",
       "auditLogsSentenceReview": "Sprawdzono: {resource}.",

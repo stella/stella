@@ -13,7 +13,7 @@ import {
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { compareCodeUnit } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -270,7 +270,7 @@ const createRecordedServer = (
           "content-type": "application/json",
           ...(refusedTurnId === null
             ? {}
-            : { [CHAT_TURN_ID_HEADER]: refusedTurnId }),
+            : { [CHAT_RESPONSE_HEADER.turnId]: refusedTurnId }),
         },
         status: exchange.response.status,
       });
@@ -361,7 +361,7 @@ const createRecordedServer = (
         "content-type": "text/event-stream",
         ...(servedTurnId === null
           ? {}
-          : { [CHAT_TURN_ID_HEADER]: servedTurnId }),
+          : { [CHAT_RESPONSE_HEADER.turnId]: servedTurnId }),
       },
     });
   };

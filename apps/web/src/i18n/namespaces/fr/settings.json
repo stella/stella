@@ -637,6 +637,7 @@
       "auditLogsSentenceIssued": "{resource} émis.",
       "auditLogsSentenceLegalHoldPlaced": "{resource} appliquée.",
       "auditLogsSentenceLegalHoldReleased": "{resource} levée.",
+      "auditLogsSentenceNetworkPolicyRefused": "Exécution de l’agent de code refusée selon la limite réseau de {resource}.",
       "auditLogsSentenceRedeemed": "{resource} utilisé.",
       "auditLogsSentenceRefused": "{resource} refusé.",
       "auditLogsSentenceReview": "{resource} vérifié.",

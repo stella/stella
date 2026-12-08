@@ -1,3 +1,4 @@
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import {
   QueryClient,
   QueryObserver,
@@ -14,15 +15,16 @@ import {
 } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-  CHAT_TURN_ID_HEADER,
-  CHAT_TURN_INTENT,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
+import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
@@ -67,6 +69,10 @@ import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { APIError, chatRefusal } from "@/lib/errors/api";
 import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { workspaceActivityOptions } from "@/lib/workspaces/queries";
+
+/** The payloadless approval the API describes each approval its tools ask
+ *  for with, which the page binds as a server tool approval. */
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 
 const flushMicrotasks = async (turns = 4) => {
   for (let i = 0; i < turns; i += 1) {
@@ -1347,7 +1353,8 @@ describe("chat runtime", () => {
         {
           headers: {
             "Content-Type": "text/event-stream",
-            [CHAT_TURN_ID_HEADER]: "018f0000-0000-7000-8000-00000000000a",
+            [CHAT_RESPONSE_HEADER.turnId]:
+              "018f0000-0000-7000-8000-00000000000a",
           },
         },
       );
@@ -2355,8 +2362,10 @@ describe("chat runtime", () => {
                         query: "Winston Churchill quotes",
                       },
                       inputSchemaHash: "server-owned",
-                      approvalSchemaHash: "server-owned",
-                      responseSchemaHash: "server-owned",
+                      approvalSchemaHash:
+                        PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                      responseSchemaHash:
+                        PAYLOADLESS_APPROVAL.responseSchemaHash,
                     },
                   },
                 },
@@ -2380,8 +2389,10 @@ describe("chat runtime", () => {
                         query: "Clement Attlee quotes",
                       },
                       inputSchemaHash: "server-owned",
-                      approvalSchemaHash: "server-owned",
-                      responseSchemaHash: "server-owned",
+                      approvalSchemaHash:
+                        PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                      responseSchemaHash:
+                        PAYLOADLESS_APPROVAL.responseSchemaHash,
                     },
                   },
                 },
@@ -2528,8 +2539,8 @@ describe("chat runtime", () => {
         toolCallId,
         originalArgs: { name: "Employment terms" },
         inputSchemaHash: "server-owned",
-        approvalSchemaHash: "server-owned",
-        responseSchemaHash: "server-owned",
+        approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+        responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
       },
     },
   });
@@ -2611,6 +2622,196 @@ describe("chat runtime", () => {
       status: "complete",
     });
     runtime.leave();
+  });
+
+  test("keeps an answer the server kept when it refuses the continuation, and puts back one it did not", async () => {
+    const answerRefused = async (run: number, kept: string | undefined) => {
+      const threadId = toChatThreadId(
+        `thread-refused-continuation-${String(run)}`,
+      );
+      const requests: unknown[] = [];
+      globalThis.fetch = createFetchMock(async (_input, init) => {
+        const runId = parseChatRequestRunId(init);
+        requests.push(parseJsonRequestBody(init));
+        if (requests.length === 1) {
+          return createSseResponse(
+            createPendingInterruptChunks({
+              interrupt: createApprovalInterrupt(runId),
+              runId,
+              threadId,
+              toolCall: {
+                id: "tool-save",
+                input: { name: "Employment terms" },
+                name: "save_playbook",
+              },
+            }),
+          );
+        }
+        // The continuation fails before its stream opens. Had accepting it
+        // stored the answer, the refusal names it as kept.
+        return Response.json(
+          { code: "internal_server_error", message: "Chat turn failed" },
+          {
+            headers: {
+              [CHAT_RESPONSE_HEADER.turnId]: "turn-refused-continuation",
+              ...(kept === undefined
+                ? {}
+                : { [CHAT_RESPONSE_HEADER.interruptsCommitted]: kept }),
+            },
+            status: 500,
+          },
+        );
+      });
+      const errors: Error[] = [];
+      const runtime = createChatRuntime({
+        activeTurnId: null,
+        context: undefined,
+        initialMessages: [],
+        key: { scope: "global", threadId },
+        onError: (error) => {
+          errors.push(error);
+        },
+        onFinish: () => {},
+        reloadThread: () => {},
+      });
+      await sendThreadChatMessage(
+        runtime,
+        createOutgoingMessage(
+          `22222222-2222-4222-8222-22222222220${String(run)}`,
+        ),
+      );
+      await runtime.resolveToolApproval({
+        approved: true,
+        id: "approval_tool-save",
+      });
+      const snapshot = runtime.getSnapshot();
+      runtime.leave();
+      return {
+        approvalCard: snapshot.messages
+          .flatMap(({ parts }) => parts)
+          .find((part) => part.type === "tool-call"),
+        errors: errors.map((error) => capturedExceptionIdentity(error)),
+        // The roles the transcript shows, an answer with nothing in it
+        // marked as such.
+        roles: snapshot.messages.map(({ parts, role }) =>
+          role === "assistant" && parts.length === 0 ? "empty answer" : role,
+        ),
+        requests: requests.length,
+        status: snapshot.status,
+      };
+    };
+
+    const kept = await answerRefused(7, "approval_tool-save");
+    const putBack = await answerRefused(8, undefined);
+    // A header naming an answer this request did not give keeps nothing.
+    const misnamed = await answerRefused(9, "approval_tool-other");
+
+    // The kept answer stays on its card, as a reload shows it; the other is
+    // put back for the member to give again.
+    expect(kept.approvalCard).toMatchObject({
+      approval: { approved: true, id: "approval_tool-save" },
+      state: "approval-responded",
+    });
+    expect(putBack.approvalCard).toMatchObject({
+      approval: { id: "approval_tool-save" },
+      state: "approval-requested",
+    });
+    expect(putBack.approvalCard).not.toMatchObject({
+      approval: { approved: true },
+    });
+    expect(misnamed.approvalCard).toEqual(putBack.approvalCard);
+    // Either way the page shows the server's refusal once, as the same
+    // error, and asks nothing more of the server.
+    expect(kept.status).toBe("error");
+    expect(putBack.status).toBe("error");
+    expect(kept.errors).not.toEqual([]);
+    expect(kept.errors).toEqual(putBack.errors);
+    expect(kept.requests).toBe(2);
+    expect(putBack.requests).toBe(2);
+    // The refused continuation adds no answer of its own: the transcript is
+    // the question and the answer holding the card, as a reload shows it.
+    expect(kept.roles).toEqual(["user", "assistant"]);
+    expect(putBack.roles).toEqual(["user", "assistant"]);
+  });
+
+  test("keeps an answer whose continuation was accepted on a lost attempt, and follows the turn as stored", async () => {
+    const threadId = toChatThreadId("thread-replayed-continuation");
+    const posted: string[] = [];
+    globalThis.fetch = createFetchMock(async (_input, init) => {
+      const runId = parseChatRequestRunId(init);
+      posted.push(init?.method ?? "GET");
+      if (posted.length === 1) {
+        return createSseResponse(
+          createPendingInterruptChunks({
+            interrupt: createApprovalInterrupt(runId),
+            runId,
+            threadId,
+            toolCall: {
+              id: "tool-save",
+              input: { name: "Employment terms" },
+              name: "save_playbook",
+            },
+          }),
+        );
+      }
+      // The first attempt's answer is lost; the server took it, so the
+      // retry is a replay, which carries no header of kept answers.
+      if (posted.length === 2) {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json(
+        {
+          code: CHAT_COMMAND_ERROR_CODE.replayed,
+          message: "The command was accepted earlier; join its turn",
+        },
+        {
+          headers: {
+            [CHAT_RESPONSE_HEADER.turnId]: "turn-replayed-continuation",
+          },
+          status: 409,
+        },
+      );
+    });
+    const errors: Error[] = [];
+    let reloads = 0;
+    const runtime = createChatRuntime({
+      activeTurnId: null,
+      context: undefined,
+      initialMessages: [],
+      key: { scope: "global", threadId },
+      onError: (error) => {
+        errors.push(error);
+      },
+      onFinish: () => {},
+      reloadThread: () => {
+        reloads += 1;
+      },
+    });
+    await sendThreadChatMessage(
+      runtime,
+      createOutgoingMessage("22222222-2222-4222-8222-222222222210"),
+    );
+    await runtime.resolveToolApproval({
+      approved: true,
+      id: "approval_tool-save",
+    });
+    const snapshot = runtime.getSnapshot();
+    runtime.leave();
+
+    // The answer stays given, the page shows no failure, and it reads the
+    // thread as stored to follow the turn the first attempt started.
+    expect(
+      snapshot.messages
+        .flatMap(({ parts }) => parts)
+        .find((part) => part.type === "tool-call"),
+    ).toMatchObject({
+      approval: { approved: true, id: "approval_tool-save" },
+      state: "approval-responded",
+    });
+    expect(errors).toEqual([]);
+    expect(snapshot.error).toBeUndefined();
+    expect(reloads).toBeGreaterThan(0);
+    expect(posted).toEqual(["POST", "POST", "POST"]);
   });
 
   const createClientToolInterrupt = (runId: string) => ({
@@ -3504,8 +3705,8 @@ describe("acquireChatRuntime reconcile", () => {
                 toolCallId: "tool-A",
                 originalArgs: { query: "Winston Churchill quotes" },
                 inputSchemaHash: "server-owned",
-                approvalSchemaHash: "server-owned",
-                responseSchemaHash: "server-owned",
+                approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
               },
             },
           },

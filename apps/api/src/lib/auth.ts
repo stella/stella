@@ -3994,7 +3994,8 @@ export const resolveCredentialMemberAuthorization = async (
       organizationId: lookup.organizationId,
       userId: lookup.userId,
       surface: "credential_lookup",
-      credential: "credential",
+      // An app token names its grant whether or not a session granted it.
+      credential: lookup.appGrant === undefined ? "credential" : "app_token",
       request: null,
       server: null,
     });

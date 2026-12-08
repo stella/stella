@@ -330,6 +330,10 @@ const startOwner = async ({
           approvals: "ask",
           reasoningEffort: null,
         },
+        network: { mode: "open" },
+        auditNetworkRefusal: async () => {
+          await Promise.resolve();
+        },
       },
     ).stream({
       chatRunId: seeded.runId,
@@ -465,6 +469,10 @@ const uninterrupted = async (chunks: readonly StreamChunk[]) => {
         model: "local-model",
         approvals: "ask",
         reasoningEffort: null,
+      },
+      network: { mode: "open" },
+      auditNetworkRefusal: async () => {
+        await Promise.resolve();
       },
     }).stream({
       chatRunId: "chat-run-whole",

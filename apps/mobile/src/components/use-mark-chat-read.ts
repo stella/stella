@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Result } from "better-result";
 import { AppState } from "react-native";
 
-import { CHAT_THREAD_READ_STATE } from "@stll/api-contract/chat";
+import { CHAT_THREAD_READ_STATE } from "@stll/api-contract/chat-thread-state";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { writeFailure } from "@/components/write-failure";

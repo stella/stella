@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { setInterval } from "node:timers/promises";
 
-import { REQUEST_ID_HEADER } from "@stll/api-contract";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import { deferred } from "@stll/test-kit";
 
 import { apiPipeline } from "@/api/api-pipeline";

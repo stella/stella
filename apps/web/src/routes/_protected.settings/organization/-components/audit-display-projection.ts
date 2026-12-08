@@ -35,6 +35,8 @@ export const AUDIT_ACTION_PROJECTIONS = {
     "settings.organization.auditLogsSentenceTwoFactorAccessRefused",
   [AUDIT_ACTION.TWO_FACTOR_RESET]:
     "settings.organization.auditLogsSentenceTwoFactorReset",
+  [AUDIT_ACTION.LOCAL_RUN_NETWORK_POLICY_REFUSED]:
+    "settings.organization.auditLogsSentenceNetworkPolicyRefused",
 } as const satisfies Record<AuditAction, TranslationKey>;
 
 export const AUDIT_RESOURCE_PROJECTIONS = {

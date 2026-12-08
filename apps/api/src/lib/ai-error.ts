@@ -666,6 +666,7 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   local_runner_folder_not_approved: false,
   local_runner_tools_unavailable: false,
   local_runner_actions_unchecked: false,
+  local_runner_network_policy_unavailable: false,
   unknown: true,
 } as const satisfies Record<AIErrorKind, boolean>;
 
@@ -866,6 +867,7 @@ const aiKindHandlerError = (
     case "local_runner_folder_not_approved":
     case "local_runner_tools_unavailable":
     case "local_runner_actions_unchecked":
+    case "local_runner_network_policy_unavailable":
     case "unknown":
       return new HandlerError({ ...fallback, code, cause: error });
     default: {

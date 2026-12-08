@@ -4,6 +4,7 @@ import type { ChatSendMode } from "@stll/anonymize-chat";
 
 import type { BrowserExtensionStatus } from "./browser-control";
 import type { ChatRunTarget } from "./chat-run-target";
+import type { ChatRunMode, ChatTurnIntent } from "./chat-turn-request";
 import type { SafeId } from "./safe-id";
 
 export type ChatTurnTiming =
@@ -25,14 +26,6 @@ export type ChatPastedTextPart = {
   content: string;
   metadata: { type: typeof CHAT_TEXT_ATTACHMENT_TYPE.pastedText };
 };
-
-export const createChatPastedTextPart = (
-  content: string,
-): ChatPastedTextPart => ({
-  type: "text",
-  content,
-  metadata: { type: CHAT_TEXT_ATTACHMENT_TYPE.pastedText },
-});
 
 export const isChatPastedTextPart = (
   part: unknown,
@@ -59,39 +52,6 @@ export const isChatPastedTextPart = (
 
 export const ASK_USER_TOOL_NAME = "ask-user";
 export const CREATE_DOCUMENT_TOOL_NAME = "create-document";
-
-/**
- * The activity a stored message part of a type this release does not know
- * reads as. A newer release may store part types an older one has never seen;
- * the older one carries the stored part whole (`content.part`) so that saving
- * the message writes it back unchanged, never shows it to the model, and the
- * page shows a neutral row in its place.
- */
-export const UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE = "stella.unsupported-part";
-
-/** A stored part carried whole because this release cannot read it. */
-export type UnsupportedChatPart = {
-  type: "activity";
-  activityType: typeof UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE;
-  content: { part: unknown };
-};
-
-/** Whether `part` is a stored part this release carries without reading. */
-export const isUnsupportedChatPart = (
-  part: unknown,
-): part is UnsupportedChatPart => {
-  if (typeof part !== "object" || part === null) {
-    return false;
-  }
-  const content: unknown = Reflect.get(part, "content");
-  return (
-    Reflect.get(part, "type") === "activity" &&
-    Reflect.get(part, "activityType") === UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE &&
-    typeof content === "object" &&
-    content !== null &&
-    Object.hasOwn(content, "part")
-  );
-};
 
 /** Executor recorded from the tool definition, independent of input readiness. */
 export const CHAT_TOOL_EXECUTOR_METADATA_KEY = "stellaToolExecutor";
@@ -169,160 +129,9 @@ export const isBrowserResolvedChatToolCall = (part: unknown): boolean => {
   }
 };
 
-/**
- * The error a declined call stores, as the chat engine writes it when the
- * user denies an approval: on the call's `output.error` and on its
- * `tool-result`, whose `outcome` is `denied`. Every writer of a denial stores
- * this shape (see `isDeclinedChatToolCall`).
- */
-export const CHAT_TOOL_DECLINED_ERROR = "User declined tool execution";
-
-/** The parts of a tool call that decide whether it was declined. */
-type DecidedChatToolCall = {
-  type: string;
-  approval?: { approved?: boolean | undefined } | undefined;
-};
-
-/**
- * Whether the user declined a tool call's approval. The decision is
- * `approval.approved === false`, whatever state the call is in: a declined
- * call is stored settled as an `error` with the engine's denial
- * (`CHAT_TOOL_DECLINED_ERROR`), threads stored before that keep it
- * `approval-responded` with no result, and a client posts its answer as
- * `approval-responded`. All of them are the same decision, so every reader
- * asks this predicate rather than reading a state.
- */
-export const isDeclinedChatToolCall = (part: DecidedChatToolCall): boolean =>
-  part.type === "tool-call" && part.approval?.approved === false;
-
-/**
- * Title a thread is persisted with until its first message generates a real
- * one. Deliberately untranslated: it is a sentinel both sides compare
- * against, and the UI substitutes a localized label when it matches.
- */
-export const CHAT_THREAD_PLACEHOLDER_TITLE = "New chat";
-
-/** Whether a thread started independently or as a fork of another thread. */
-export const CHAT_THREAD_ORIGIN = {
-  fork: "fork",
-  original: "original",
-} as const;
-export type ChatThreadOrigin =
-  (typeof CHAT_THREAD_ORIGIN)[keyof typeof CHAT_THREAD_ORIGIN];
-
-/**
- * Where one of the caller's unfinished chat runs stands: the assistant is
- * `working` on it, or it `needs-you` to answer before it can go on.
- */
-export const CHAT_ACTIVE_RUN_STATE = {
-  needsYou: "needs-you",
-  working: "working",
-} as const;
-export type ChatActiveRunState =
-  (typeof CHAT_ACTIVE_RUN_STATE)[keyof typeof CHAT_ACTIVE_RUN_STATE];
-
-/**
- * What a turn that `needs-you` waits on: an answer to the assistant's
- * question, an approval, a step the app runs itself once the chat is open
- * again, or a question from a harness on the member's computer.
- */
-export const CHAT_TURN_INTERACTION_TYPES = [
-  "ask-user",
-  "approval",
-  "client-tool",
-  "harness-question",
-] as const;
-export type ChatTurnInteractionType =
-  (typeof CHAT_TURN_INTERACTION_TYPES)[number];
-
-/**
- * Whether the reader has seen a chat's latest answer: `unread` once an answer
- * settles after they last had the chat open, or after they marked it unread.
- */
-export const CHAT_THREAD_READ_STATE = {
-  read: "read",
-  unread: "unread",
-} as const;
-export type ChatThreadReadState =
-  (typeof CHAT_THREAD_READ_STATE)[keyof typeof CHAT_THREAD_READ_STATE];
-
-/** Whether the reader pinned a chat to the top of their list. */
-export const CHAT_THREAD_PIN_STATE = {
-  pinned: "pinned",
-  unpinned: "unpinned",
-} as const;
-export type ChatThreadPinState =
-  (typeof CHAT_THREAD_PIN_STATE)[keyof typeof CHAT_THREAD_PIN_STATE];
-
-/** One unfinished chat run of the caller, as the active-runs read lists it. */
-export type ChatActiveRun = {
-  threadId: string;
-  threadTitle: string;
-  workspaceId: string | null;
-  /** ISO instant the run entered its current state. */
-  since: string;
-} & (
-  | { state: typeof CHAT_ACTIVE_RUN_STATE.working }
-  | {
-      state: typeof CHAT_ACTIVE_RUN_STATE.needsYou;
-      interaction: ChatTurnInteractionType;
-    }
-);
-
 export const CHAT_TOOL_SCOPE = {
   suggestTemplateFields: "suggest-template-fields",
 } as const;
-
-/**
- * What a turn that rewrites stored history asks for: `regenerate` answers the
- * latest user message again; `edit` replaces one of the user's own messages
- * (named by `truncateAfterMessageId`) and drops every later turn.
- */
-export const CHAT_TURN_INTENT = {
-  edit: "edit",
-  regenerate: "regenerate",
-} as const;
-
-export type ChatTurnIntent =
-  (typeof CHAT_TURN_INTENT)[keyof typeof CHAT_TURN_INTENT];
-
-/**
- * Response header naming the server turn a chat request runs, so the page can
- * stop that turn (`POST /chat/threads/:threadId/turns/:turnId/cancel`).
- */
-export const CHAT_TURN_ID_HEADER = "x-stella-chat-turn-id";
-
-/** Response header carrying the per-request correlation id (receipt). */
-export const REQUEST_ID_HEADER = "x-request-id";
-
-export const CHAT_RUN_MODE = { agent: "agent" } as const;
-export type ChatRunMode = (typeof CHAT_RUN_MODE)[keyof typeof CHAT_RUN_MODE];
-
-export const CHAT_PROMPT_IMPROVEMENT_STRATEGY = {
-  decompose: "decompose",
-  specifyOutput: "specify-output",
-  structure: "structure",
-  verify: "verify",
-} as const;
-
-export type ChatPromptImprovementStrategy =
-  (typeof CHAT_PROMPT_IMPROVEMENT_STRATEGY)[keyof typeof CHAT_PROMPT_IMPROVEMENT_STRATEGY];
-
-export const CHAT_PROMPT_IMPROVEMENT_STRATEGIES = [
-  CHAT_PROMPT_IMPROVEMENT_STRATEGY.structure,
-  CHAT_PROMPT_IMPROVEMENT_STRATEGY.specifyOutput,
-  CHAT_PROMPT_IMPROVEMENT_STRATEGY.decompose,
-  CHAT_PROMPT_IMPROVEMENT_STRATEGY.verify,
-] as const;
-
-type MissingChatPromptImprovementStrategy = Exclude<
-  ChatPromptImprovementStrategy,
-  (typeof CHAT_PROMPT_IMPROVEMENT_STRATEGIES)[number]
->;
-
-true satisfies MissingChatPromptImprovementStrategy extends never
-  ? true
-  : never;
 
 type DocxEditSnapshot = {
   canApplyEdits?: boolean;

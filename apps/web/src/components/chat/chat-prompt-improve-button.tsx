@@ -7,7 +7,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
   CHAT_PROMPT_IMPROVEMENT_STRATEGY,
   type ChatPromptImprovementStrategy,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-prompt-improvement";
 import { AiActionIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { MenuItem, MenuPopup } from "@stll/ui/menu";

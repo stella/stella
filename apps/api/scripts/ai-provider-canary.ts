@@ -292,6 +292,7 @@ const PROVIDER_CALL_ERROR_RETRYABILITY = {
   local_runner_folder_not_approved: false,
   local_runner_tools_unavailable: false,
   local_runner_actions_unchecked: false,
+  local_runner_network_policy_unavailable: false,
   unknown: false,
 } as const satisfies Record<AIErrorKind, boolean>;
 

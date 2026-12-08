@@ -277,6 +277,25 @@ describe("ACP adapter over a stdio agent", () => {
     expect(readdirSync(configDir)).toEqual([]);
   });
 
+  test("a limited network is not offered and never starts the agent", async () => {
+    const harness = harnessFor("probe");
+    const probed = await harness.adapter.probe();
+    expect(Result.isOk(probed) && probed.value.capabilities).not.toContain(
+      "network_policy",
+    );
+    expect(Result.isOk(probed)).toBe(true);
+    const fresh = harnessFor("probe");
+    const started = await fresh.adapter.startTurn(
+      turnInput(fresh.workspaceDir, {
+        policy: { network: "closed", fs: "workspace", approvals: "ask" },
+      }),
+    );
+    expect(Result.isError(started) && started.error.reason).toBe(
+      "network_policy_unavailable",
+    );
+    expect(existsSync(fresh.logPath)).toBe(false);
+  });
+
   test("an installed version older than the agent's ACP server is reported, never started", async () => {
     const harness = harnessFor("probe", {
       minimumVersion: { version: "1.5.0", read: async () => "1.3.5" },

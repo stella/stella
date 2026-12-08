@@ -55,6 +55,8 @@ export const AI_FAILURE_ERROR_KEYS = {
     "chat.localRun.errorToolsUnavailable",
   [AI_FAILURE_CODES.local_runner_actions_unchecked]:
     "chat.localRun.errorActionsUnchecked",
+  [AI_FAILURE_CODES.local_runner_network_policy_unavailable]:
+    "chat.localRun.errorNetworkPolicyUnavailable",
   [AI_FAILURE_CODES.unknown]: "errors.apiCodes.aiUnknown",
   [AI_FAILURE_CODES.role_not_configured]: "capabilityActions.aiMissing",
   [AI_FAILURE_CODES.own_key_required]: "capabilityActions.aiMissing",

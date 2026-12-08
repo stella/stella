@@ -155,6 +155,7 @@ const eventsOf = async (
     detached: () => undefined,
     stellaServer: "stella",
     sandboxNetworkHosts: new Set<string>(),
+    network: "open",
     skillPluginDir,
     approvedPlanMode: null,
     background: {
