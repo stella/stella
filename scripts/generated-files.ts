@@ -1490,6 +1490,9 @@ const GENERATOR_DECLARATIONS = [
       "packages/*/package.json",
       "packages/*/src/**",
       "scripts/api-test-impact.ts",
+      // The import graph's module loads these with it.
+      "scripts/api-test-shard-plan.ts",
+      "scripts/plan-output-codec.ts",
       "scripts/offline-check-startup.ts",
       "scripts/valkey-acl-manifest.ts",
       "scripts/valkey-commands.ts",
