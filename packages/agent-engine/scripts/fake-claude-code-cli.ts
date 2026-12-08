@@ -1440,6 +1440,31 @@ export const FAKE_SCENARIOS = {
     ],
     laterLaunch: [...freshTurn(), result()],
   },
+  /**
+   * The first launch leaves a dev server running, so its process is kept;
+   * the server exits while the chat waits, and the CLI says, as it exits,
+   * that it could not save the session. A later launch runs a plain turn.
+   */
+  background_session_writes_lost: {
+    firstLaunch: [
+      ...freshTurn(),
+      ...devServer,
+      backgroundTasks([["task-serve", "local_bash"]]),
+      result(),
+      { sleep: 200 },
+      backgroundTasks([]),
+      { untilClosed: true },
+      {
+        emit: {
+          type: "system",
+          subtype: "session_writes_lost",
+          uuid: "00000000-0000-4000-8000-0000000000ab",
+          session_id: "s",
+        },
+      },
+    ],
+    laterLaunch: [...freshTurn(), result()],
+  },
   /** The `--plugin-dir` the turn passed did not load at all. */
   skill_plugin_not_loaded: [
     initialize(),

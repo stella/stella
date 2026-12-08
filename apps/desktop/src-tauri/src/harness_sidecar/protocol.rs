@@ -15,10 +15,10 @@ use serde_json::Value;
 use crate::runner_protocol::{
   Ack, ApprovalKind, ApprovalMode, Harness, HarnessCapability, JsonObject, McpBinding,
   ReasoningEffort, RunAnswer, RunApproval, RunAttachment, RunInput, RunOutcome,
-  RunPolicy, RunRef, RunSiteGrants, RunTokenRefresh, SessionLossReason,
+  RunPolicy, RunRef, RunSessionLost, RunSiteGrants, RunTokenRefresh, SessionLossReason,
 };
 
-pub(crate) const SIDECAR_PROTOCOL: u32 = 10;
+pub(crate) const SIDECAR_PROTOCOL: u32 = 11;
 /// Largest line either side writes or accepts, in UTF-8 bytes.
 pub(crate) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Runs one `hello` may resume or list.
@@ -528,6 +528,10 @@ pub(crate) enum SidecarMessage {
   FolderRestored(FolderRestored),
   #[serde(rename = "background.tasks")]
   BackgroundTasks(BackgroundTasks),
+  /// A kept process could not save its finished run's session, as it said
+  /// when it exited.
+  #[serde(rename = "run.session_lost")]
+  RunSessionLost(RunSessionLost),
   #[serde(rename = "rejected")]
   Rejected(Rejected),
 }
@@ -543,6 +547,7 @@ impl SidecarMessage {
     "run.finished",
     "folder.restored",
     "background.tasks",
+    "run.session_lost",
     "rejected",
   ];
 }

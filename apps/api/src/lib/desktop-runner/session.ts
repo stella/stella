@@ -44,6 +44,7 @@ import {
   readPendingCommands,
   recordBackgroundTasks,
   recordHarnessStatus,
+  recordLateSessionLoss,
   recordLinkedFolders,
   recordRunAccepted,
   recordRunRejected,
@@ -892,6 +893,35 @@ const storeBackgroundTasks = async (
   }
 };
 
+/** A finished run's session lost after its finish, as its desktop reports it. */
+const storeLateSessionLoss = async (
+  state: SessionState,
+  message: Extract<DesktopRunnerDesktopMessage, { type: "run.session_lost" }>,
+) => {
+  const recorded = await recordLateSessionLoss(state.context.db, {
+    binding: state.binding,
+    sessionId: state.sessionId,
+    runId: message.runId,
+    reason: message.reason,
+  });
+  switch (recorded) {
+    case "applied":
+      return;
+    case "not_current":
+      close(state, DESKTOP_RUNNER_CLOSE.superseded);
+      return;
+    // A run that names no session to lose, or one whose finish has not
+    // arrived yet: the desktop sends the report again after its next
+    // `welcome`.
+    case "unknown_run":
+    case "not_finished":
+      return;
+    default:
+      recorded satisfies never;
+      panic("Unhandled late session loss outcome");
+  }
+};
+
 const handleMessage = async (
   state: SessionState,
   message: DesktopRunnerDesktopMessage,
@@ -974,6 +1004,9 @@ const handleMessage = async (
       return;
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runBackground:
       await storeBackgroundTasks(state, message);
+      return;
+    case DESKTOP_RUNNER_DESKTOP_MESSAGE.runSessionLost:
+      await storeLateSessionLoss(state, message);
       return;
     default: {
       message satisfies never;
