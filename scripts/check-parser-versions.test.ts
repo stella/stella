@@ -23,12 +23,10 @@ import {
   valueImportGraph,
 } from "./check-parser-versions";
 import { DERIVED_OUTPUT_STREAM } from "./derived-output-streams";
-import { compareRuns, type ParserOutputs } from "./parser-output-diff";
 import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
 } from "./parser-registry";
-import { proofFailures } from "./prove-unchanged-parser-output";
 import { SHARED_TEXT_RULE_VERSIONS_PATH } from "./shared-text-rule-guard";
 
 const INGESTION = "apps/api/src/handlers/case-law/ingestion/";
@@ -2735,32 +2733,13 @@ test("a derived marker is a claim its own fixture stream proves", () => {
         "// parser-output-unchanged: [case-law-citations] the extractor is only reorganized\nexport const extract = () => 'reorganized';\n",
     }),
   });
-  // No source carries a derived output: the claim names the stream itself.
+  // No source carries a derived output: the claim names the stream itself,
+  // the key `parser-output-derived-proof.test.ts` proves a claim over.
   expect(check).toEqual({
     errors: [],
     unchangedClaims: [DERIVED_OUTPUT_STREAM.CITATIONS],
     unprovableClaims: [],
   });
-
-  const fixtureName = "cz-nss / recorded document";
-  const derived = (polarity: string): ParserOutputs => ({
-    [DERIVED_OUTPUT_STREAM.CITATIONS]: {
-      [fixtureName]: {
-        derived: { disposition: "legacy-graph", rows: [{ polarity }] },
-        warnings: [],
-      },
-    },
-  });
-  // The verdict `compareCheckouts` reaches over the claimed stream, and the
-  // proof step's reading of it.
-  const prove = (base: ParserOutputs, head: ParserOutputs) =>
-    proofFailures(
-      compareRuns({ base, head, later: head, adapters: check.unchangedClaims }),
-    );
-  expect(prove(derived("positive"), derived("positive"))).toEqual([]);
-  expect(prove(derived("positive"), derived("negative"))).toEqual([
-    `case-law-citations: fixture ${fixtureName} derives different output at $.derived.rows[0].polarity; bump its version instead of the marker`,
-  ]);
 });
 
 test("a declared derivation version without its producer fails closed", () => {
