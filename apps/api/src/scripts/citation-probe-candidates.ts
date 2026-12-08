@@ -105,6 +105,11 @@ const BENIGN: readonly RegExp[] = [
   // municipal authority's code opens the reference where a court docket
   // carries a chamber number, and the file is not a court decision.
   /^[čc]\.\s{0,3}j\.:?\s{0,3}(?:S-)?MHMP\s{1,3}\d{1,7}\/\d{4}(?:\/\p{L}{1,8})?(?![\p{L}\d/-])/u,
+  // Interior Ministry migration-department file number ("č. j. OAM
+  // 1-23/VL-2020", also spaced "OAM - 1234/CU - 20 - C12 - 2020"): the
+  // department code opens the reference where a court docket carries a
+  // chamber number, and the file is not a court decision.
+  /^[čc]\.\s{0,3}j\.:?\s{0,3}OAM(?:\s{1,3}|\s{0,3}[-–‑]\s{0,3})\d{1,6}\s{0,3}[-–‑/]/u,
   // Slovak enforcement-officer ("sp. zn. EX 1234/23") and arbitration-court
   // ("sp. zn. SR 01234/08") file numbers: the registry code opens the
   // reference with no chamber number, which every court docket carries, and
