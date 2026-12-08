@@ -109,7 +109,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts",
-    line: 267,
+    line: 249,
     kind: "pending",
   },
   {

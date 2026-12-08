@@ -6,16 +6,10 @@ import { abortTransaction } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  CITATION_KIND,
-  proceduralKeysFromMetadata,
-} from "@/api/handlers/case-law/citation-kind";
+import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import type { ProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
-import {
-  bareCitationKey,
-  isSelfCitation,
-} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { isSelfCitation } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   citationEvidenceColumns,
@@ -56,18 +50,6 @@ type PlanDecisionCitationsOptions = {
   scopedDb: ScopedDb;
   sections: { index: number; text: string }[];
 };
-
-/**
- * The publisher's own statement of the case's procedural history, where it
- * supplies one, as the keys citation classification consults before any
- * heuristic. The writer and a replay's reading derive them here alike.
- */
-export const decisionProceduralKeys = (
-  metadata: Record<string, unknown> | null | undefined,
-): ProceduralKeys =>
-  proceduralKeysFromMetadata(metadata, (caseNumber) =>
-    bareCitationKey(caseNumber),
-  );
 
 /** The extracted citations a decision stores: none of its own identifiers. */
 export const withoutSelfCitations = <Citation extends { citationText: string }>(

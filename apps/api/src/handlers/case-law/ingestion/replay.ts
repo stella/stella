@@ -1409,7 +1409,7 @@ export const UNVISITED_NAMED_REASON = {
 type UnvisitedNamedReason =
   (typeof UNVISITED_NAMED_REASON)[keyof typeof UNVISITED_NAMED_REASON];
 
-export type UnvisitedNamedDecision = {
+type UnvisitedNamedDecision = {
   id: SafeId<"caseLawDecision">;
   reason: UnvisitedNamedReason;
 };

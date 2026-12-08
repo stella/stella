@@ -144,8 +144,10 @@ const printReplayReport = ({
   if (report.haltReason !== null) {
     console.log(`halted:              ${report.haltReason}`);
   }
-  for (const { id, reason } of report.unvisitedNamed ?? []) {
-    console.log(`not visited:         ${id} (${reason})`);
+  if (report.unvisitedNamed !== undefined) {
+    for (const { id, reason } of report.unvisitedNamed) {
+      console.log(`not visited:         ${id} (${reason})`);
+    }
   }
   if (!apply) {
     console.log(
@@ -389,7 +391,8 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   process.exit(
     report.haltReason === null &&
       report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] === 0 &&
-      (report.unvisitedNamed ?? []).length === 0
+      (report.unvisitedNamed === undefined ||
+        report.unvisitedNamed.length === 0)
       ? 0
       : 1,
   );

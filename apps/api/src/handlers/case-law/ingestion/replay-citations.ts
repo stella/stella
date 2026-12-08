@@ -4,9 +4,9 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawProvisionCitations } from "@/api/db/schema";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import { writeRewritesCitations } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
-import { decisionProceduralKeys } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 

@@ -35,6 +35,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import {
   decisionIdentifiersFromMetadata,
   extractDecisionCitations,
@@ -50,7 +51,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-recall";
 import {
   annotationOnlyCitationPlan,
-  decisionProceduralKeys,
   planDecisionCitations,
   withoutSelfCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
