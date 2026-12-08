@@ -115,9 +115,33 @@ const regexCharacterBytes = (pattern: RegExp): number => {
     /^\^?(?:[A-Za-z0-9_~-]|\\d|\\w|\\\.|\\-|[+*?]|\{\d+(?:,\d*)?\}|\((?:\?:)?|\)|\|)*\$?$/u.test(
       outside,
     );
-  return classes.every(safeClass) && safeOutside
-    ? UNRESERVED_BYTES
-    : ANY_TEXT_ENCODED_BYTES;
+  if (classes.every(safeClass) && safeOutside) {
+    return UNRESERVED_BYTES;
+  }
+  return asciiOnly(source) ? ASCII_ENCODED_BYTES : ANY_TEXT_ENCODED_BYTES;
+};
+
+/** Escapes that match one ASCII character, or are structural. */
+const ASCII_ESCAPE = /\\(?:[dw]|x[0-7][0-9A-Fa-f]|[\^$\\.*+?()[\]{}|/-])/gu;
+
+/**
+ * Whether a pattern without `i` matches only ASCII: no negated class, no
+ * escape that admits other characters (`\s`, `\D`, `\p{…}`, `\u…`) and no
+ * `.` outside a class. Each ASCII character percent-encodes to at most three
+ * bytes.
+ */
+const asciiOnly = (source: string): boolean => {
+  if (source.includes("[^")) {
+    return false;
+  }
+  const rest = source.replaceAll(ASCII_ESCAPE, "");
+  if (rest.includes("\\")) {
+    return false;
+  }
+  if (rest.replaceAll(/\[[^\]]*\]/gu, "").includes(".")) {
+    return false;
+  }
+  return /^\p{ASCII}*$/u.test(rest);
 };
 
 /**

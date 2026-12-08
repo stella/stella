@@ -172,10 +172,22 @@ describe("edge request limits", () => {
     expect(
       bound(v.pipe(v.string(), v.maxLength(10), v.regex(/^[a-z]+$/u))),
     ).toEqual({ bounded: true, maxBytes: 10 });
-    // A range across punctuation (`A-z` spans `[\]^_\``) is not unreserved.
+    // A range across punctuation (`A-z` spans `[\]^_\``) is ASCII, not
+    // unreserved: each character may percent-encode to three bytes.
     expect(
       bound(v.pipe(v.string(), v.maxLength(10), v.regex(/^[A-z]+$/u))),
-    ).toEqual({ bounded: true, maxBytes: 90 });
+    ).toEqual({ bounded: true, maxBytes: 30 });
+    // A negated class, `\s` or `.` admits any character.
+    for (const pattern of [/^[^/]+$/u, /^[\s!-~]+$/u, /^a.+$/u]) {
+      expect(
+        bound(v.pipe(v.string(), v.maxLength(10), v.regex(pattern))),
+      ).toEqual({ bounded: true, maxBytes: 90 });
+    }
+    // A UTF-8 byte bound holds whatever the characters.
+    expect(bound(v.pipe(v.string(), v.maxBytes(10)))).toEqual({
+      bounded: true,
+      maxBytes: 30,
+    });
     // A regex length counts code points, which may be astral.
     expect(bound(v.pipe(v.string(), v.regex(/^.{2}$/u)))).toEqual({
       bounded: true,
