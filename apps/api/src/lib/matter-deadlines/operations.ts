@@ -23,6 +23,8 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { boundedAll } from "@/api/lib/db/bounded-all";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transitionBatch } from "@/api/lib/db/transitions";
 import { loadCurrentExtractedContents } from "@/api/lib/document-content-provenance";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
@@ -319,19 +321,6 @@ const inMatter = (
     eq(matterDeadlines.workspaceId, workspaceId),
   );
 
-/** Why a deadline that was not decided now could not be. */
-const undecidable = async (
-  tx: Transaction,
-  workspaceId: SafeId<"workspace">,
-  deadlineId: SafeId<"matterDeadline">,
-): Promise<never> => {
-  const [row] = await tx
-    .select()
-    .from(matterDeadlines)
-    .where(inMatter(workspaceId, deadlineId));
-  return abortTransaction(row === undefined ? notFound() : notProposed(row));
-};
-
 /** The proposal as read now, or the refusal to decide it. */
 const readProposal = async (
   tx: Transaction,
@@ -351,53 +340,61 @@ const readProposal = async (
   return row;
 };
 
-/** The row as it stood before its decision, for the audit trail. */
-const asProposed = (row: MatterDeadlineRow): MatterDeadlineRow => ({
-  ...row,
-  status: MATTER_DEADLINE_STATUS.PROPOSED,
-  decidedByUserId: null,
-  decidedAt: null,
-  taskEntityId: null,
-});
+type Decision = {
+  to:
+    | typeof MATTER_DEADLINE_STATUS.CONFIRMED
+    | typeof MATTER_DEADLINE_STATUS.DISMISSED;
+  decidedByUserId: SafeId<"user">;
+  decidedAt: Date;
+  taskEntityId: SafeId<"entity"> | null;
+};
 
 /**
- * Decide a proposal only if it is still one, and audit the decision: the
- * status in the update's own condition makes a concurrent decision lose
- * instead of overwriting.
+ * Decide a proposal only if it is still one, and audit the decision. The
+ * transition checks the status in its own update, so a decision that
+ * commits first makes this one lose instead of being overwritten.
  */
 const decideProposal = async (
   tx: Transaction,
   scope: {
     workspaceId: SafeId<"workspace">;
     recordAuditEvent: AuditRecorder;
-    deadlineId: SafeId<"matterDeadline">;
   },
-  decision: Pick<
-    typeof matterDeadlines.$inferInsert,
-    "status" | "decidedByUserId" | "decidedAt" | "taskEntityId"
-  >,
+  proposal: MatterDeadlineRow,
+  { to, ...decided }: Decision,
 ): Promise<MatterDeadlineRow> => {
-  const [row] = await tx
-    .update(matterDeadlines)
-    .set(decision)
-    .where(
-      and(
-        inMatter(scope.workspaceId, scope.deadlineId),
-        eq(matterDeadlines.status, MATTER_DEADLINE_STATUS.PROPOSED),
-      ),
-    )
-    .returning();
-  const decided =
-    row ?? (await undecidable(tx, scope.workspaceId, scope.deadlineId));
-  await scope.recordAuditEvent(
+  const after: MatterDeadlineRow = { ...proposal, ...decided, status: to };
+  const moved = await transitionBatch({
     tx,
-    deadlineAuditEvent(scope.workspaceId, {
-      action: AUDIT_ACTION.UPDATE,
-      before: asProposed(decided),
-      after: decided,
-    }),
-  );
-  return decided;
+    spec: TRANSITIONS.matterDeadlines,
+    ids: [proposal.id],
+    options: {
+      from: [MATTER_DEADLINE_STATUS.PROPOSED],
+      to,
+      set: decided,
+      guard: eq(matterDeadlines.workspaceId, scope.workspaceId),
+    },
+    recordTransitionAuditEvent: async (auditTx) => {
+      await scope.recordAuditEvent(
+        auditTx,
+        deadlineAuditEvent(scope.workspaceId, {
+          action: AUDIT_ACTION.UPDATE,
+          before: proposal,
+          after,
+        }),
+      );
+    },
+  });
+  if (moved.length === 0) {
+    const [current] = await tx
+      .select()
+      .from(matterDeadlines)
+      .where(inMatter(scope.workspaceId, proposal.id));
+    return abortTransaction(
+      current === undefined ? notFound() : notProposed(current),
+    );
+  }
+  return after;
 };
 
 const obligationDescription = (row: MatterDeadlineRow) =>
@@ -464,8 +461,8 @@ export const confirmMatterDeadline = async (
     }
     // A dismissal that commits first makes this lose, which rolls the task
     // back with it.
-    return await decideProposal(tx, scope, {
-      status: MATTER_DEADLINE_STATUS.CONFIRMED,
+    return await decideProposal(tx, scope, proposal, {
+      to: MATTER_DEADLINE_STATUS.CONFIRMED,
       decidedByUserId: scope.userId,
       decidedAt: new Date(),
       taskEntityId: task.value.entityId,
@@ -484,16 +481,19 @@ export const dismissMatterDeadline = async (
     deadlineId: SafeId<"matterDeadline">;
   },
 ): Promise<Result<MatterDeadline, HandlerError | SafeDbError>> => {
-  const written = await abortableTx(
-    scope.safeDb,
-    async (tx) =>
-      await decideProposal(tx, scope, {
-        status: MATTER_DEADLINE_STATUS.DISMISSED,
-        decidedByUserId: scope.userId,
-        decidedAt: new Date(),
-        taskEntityId: null,
-      }),
-  );
+  const written = await abortableTx(scope.safeDb, async (tx) => {
+    const proposal = await readProposal(
+      tx,
+      scope.workspaceId,
+      scope.deadlineId,
+    );
+    return await decideProposal(tx, scope, proposal, {
+      to: MATTER_DEADLINE_STATUS.DISMISSED,
+      decidedByUserId: scope.userId,
+      decidedAt: new Date(),
+      taskEntityId: null,
+    });
+  });
   return written.map(serializeMatterDeadline);
 };
 
