@@ -2209,6 +2209,33 @@ test("a test printing Bun's closing-list line marks no later failure a repeat", 
   ]);
 });
 
+test("a closing-list line printed inside a file's group keeps that file open", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/first.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/report.test.ts:",
+    "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+  ];
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/first.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+    {
+      scope: "@stll/api",
+      file: "src/report.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+  ]);
+});
+
 test("an unheaded failure never takes the file of a later same-named one", () => {
   // One Bun run: a failure printed before any file header, then a file whose
   // test shares its name.

@@ -323,6 +323,7 @@ const BUN_FILE_HEADER =
 // Bun's closing list of a run's failures, after its last file: each name
 // listed under it repeats a failure the run already printed.
 const BUN_FAILED_SUMMARY = /^[1-9]\d* tests? failed:$/u;
+const BUN_GROUP_OPEN = /^(?:::group::|##\[group\])/u;
 const BUN_FILE_END =
   /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
 
@@ -525,32 +526,49 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const runs = new Map<string, number>();
   // Scopes whose current run is printing Bun's closing failure list.
   const summarizing = new Set<string>();
+  // Scopes whose open file came from a GitHub group. Bun prints its closing
+  // list after the last group ends, so a matching line inside one is output.
+  const grouped = new Set<string>();
   const push = (failure: TestFailure) =>
     failures.push({
       failure,
       run: runs.get(failure.scope) ?? 0,
       repeat: summarizing.has(failure.scope),
     });
-  for (const [index, { text, scope }] of lines.entries()) {
+  /** Applies a line that opens or closes a file; false for any other. */
+  const readFileChange = (scope: string, text: string): boolean => {
     const change = bunFileChange(text);
-    if (change !== undefined) {
-      const trimmed = text.trim();
-      if (change === null) {
-        currentFile.delete(scope);
+    const trimmed = text.trim();
+    const summary = BUN_FAILED_SUMMARY.test(trimmed);
+    if (change === undefined || (summary && grouped.has(scope))) {
+      return false;
+    }
+    if (change === null) {
+      currentFile.delete(scope);
+      grouped.delete(scope);
+    } else {
+      currentFile.set(scope, change);
+      if (BUN_GROUP_OPEN.test(trimmed)) {
+        grouped.add(scope);
       } else {
-        currentFile.set(scope, change);
+        grouped.delete(scope);
       }
-      if (BUN_FAILED_SUMMARY.test(trimmed)) {
-        summarizing.add(scope);
-      } else {
-        // A file header, a group end or a run's start or end ends the list,
-        // so a matching line a test prints marks no later result a repeat.
-        summarizing.delete(scope);
-      }
-      if (isBunRunStart(trimmed)) {
-        runs.set(scope, (runs.get(scope) ?? 0) + 1);
-      }
-      pending.set(scope, []);
+    }
+    if (summary) {
+      summarizing.add(scope);
+    } else {
+      // A file header, a group end or a run's start or end ends the list,
+      // so a matching line a test prints marks no later result a repeat.
+      summarizing.delete(scope);
+    }
+    if (isBunRunStart(trimmed)) {
+      runs.set(scope, (runs.get(scope) ?? 0) + 1);
+    }
+    pending.set(scope, []);
+    return true;
+  };
+  for (const [index, { text, scope }] of lines.entries()) {
+    if (readFileChange(scope, text)) {
       continue;
     }
     const result = BUN_RESULT.exec(text);
