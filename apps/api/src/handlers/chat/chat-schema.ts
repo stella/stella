@@ -658,7 +658,7 @@ class AnsweredInterrupts {
 }
 
 /** What a message that continues nothing answers: no interrupt. */
-export const NO_ANSWERED_INTERRUPTS = new AnsweredInterrupts([]);
+const NO_ANSWERED_INTERRUPTS = new AnsweredInterrupts([]);
 
 export type { AnsweredInterrupts };
 
