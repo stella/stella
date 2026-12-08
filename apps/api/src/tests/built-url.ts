@@ -1,5 +1,3 @@
-import * as v from "valibot";
-
 import {
   EDGE_REQUEST_LIMITS,
   LONGEST_API_MOUNT_PREFIX,
@@ -32,7 +30,7 @@ const routeFor = (method: string, routePath: string) =>
  * API base the URL was built on, so its own path (a mount) is replaced by
  * the longest one a deployment uses.
  */
-export const checkBuiltUrl = ({
+export const checkBuiltUrl = async ({
   url,
   apiBaseUrl,
   method,
@@ -42,7 +40,7 @@ export const checkBuiltUrl = ({
   apiBaseUrl: string;
   method: string;
   routePath: string;
-}): BuiltUrlCheck => {
+}): Promise<BuiltUrlCheck> => {
   const built = new URL(url);
   const basePath = new URL(apiBaseUrl).pathname.replace(/\/$/u, "");
   const routeRelative = built.pathname.slice(basePath.length);
@@ -63,10 +61,14 @@ export const checkBuiltUrl = ({
   }
   const route = routeFor(method, routePath);
   const schema = route?.definition.config.params;
+  const parsed =
+    schema === undefined
+      ? undefined
+      : await schema["~standard"].validate(params);
   const paramsAccepted =
     matches &&
     route !== undefined &&
-    (schema === undefined || v.safeParse(schema, params).success);
+    (parsed === undefined || parsed.issues === undefined);
   return {
     edgePathBytes,
     fitsEdge: edgePathBytes <= EDGE_REQUEST_LIMITS.uriPathBytes,

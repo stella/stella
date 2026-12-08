@@ -229,7 +229,7 @@ describe("delivery link length", () => {
               ownedFile: file,
             })
           ).unwrap();
-          const check = checkBuiltUrl({
+          const check = await checkBuiltUrl({
             url: link.downloadUrl,
             apiBaseUrl: apiBaseUrl(),
             method: "GET",
@@ -248,9 +248,9 @@ describe("delivery link length", () => {
     expect(lengths.size).toBe(1);
   });
 
-  test("a delivery link under the longest mount stays far below the edge's path limit", () => {
+  test("a delivery link under the longest mount stays far below the edge's path limit", async () => {
     const token = "A".repeat(FILE_DELIVERY_GRANT_LENGTH);
-    const check = checkBuiltUrl({
+    const check = await checkBuiltUrl({
       url: fileDeliveryLink("https://app.example.test/api", token),
       apiBaseUrl: "https://app.example.test/api",
       method: "GET",

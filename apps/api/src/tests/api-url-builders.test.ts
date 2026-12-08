@@ -25,37 +25,45 @@ const apiBase = fc.constantFrom(
 );
 
 describe("API URL builders", () => {
-  test("a personal data export's download URL fits the edge and its route", () => {
-    assertProperty(
+  test("a personal data export's download URL fits the edge and its route", async () => {
+    await assertProperty(
       "a personal data export's download URL fits the edge and its route",
-      fc.property(apiBase, fc.uuid({ version: 7 }), (base, exportId) => {
-        expect(
-          checkBuiltUrl({
-            url: personalDataExportDownloadUrl(base, exportId),
-            apiBaseUrl: base,
-            method: "GET",
-            routePath: "/v1/me/data-exports/:exportId/download",
-          }),
-        ).toMatchObject({ fitsEdge: true, paramsAccepted: true });
-      }),
+      fc.asyncProperty(
+        apiBase,
+        fc.uuid({ version: 7 }),
+        async (base, exportId) => {
+          expect(
+            await checkBuiltUrl({
+              url: personalDataExportDownloadUrl(base, exportId),
+              apiBaseUrl: base,
+              method: "GET",
+              routePath: "/v1/me/data-exports/:exportId/download",
+            }),
+          ).toMatchObject({ fitsEdge: true, paramsAccepted: true });
+        },
+      ),
       { numRuns: 100, seed: propertySeed() },
     );
   });
 
-  test("a judge portrait's path fits the edge and its route", () => {
-    assertProperty(
+  test("a judge portrait's path fits the edge and its route", async () => {
+    await assertProperty(
       "a judge portrait's path fits the edge and its route",
-      fc.property(apiBase, fc.uuid({ version: 7 }), (base, judgeId) => {
-        const path = judgePortraitPath(toSafeId<"caseLawJudge">(judgeId));
-        expect(
-          checkBuiltUrl({
-            url: `${base.replace(/\/$/u, "")}${path}`,
-            apiBaseUrl: base,
-            method: "GET",
-            routePath: "/v1/case/judges/:judgeId/portrait",
-          }),
-        ).toMatchObject({ fitsEdge: true, paramsAccepted: true });
-      }),
+      fc.asyncProperty(
+        apiBase,
+        fc.uuid({ version: 7 }),
+        async (base, judgeId) => {
+          const path = judgePortraitPath(toSafeId<"caseLawJudge">(judgeId));
+          expect(
+            await checkBuiltUrl({
+              url: `${base.replace(/\/$/u, "")}${path}`,
+              apiBaseUrl: base,
+              method: "GET",
+              routePath: "/v1/case/judges/:judgeId/portrait",
+            }),
+          ).toMatchObject({ fitsEdge: true, paramsAccepted: true });
+        },
+      ),
       { numRuns: 100, seed: propertySeed() },
     );
   });
