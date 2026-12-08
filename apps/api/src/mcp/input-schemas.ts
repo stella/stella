@@ -385,7 +385,7 @@ export const cursorInput = ({
       v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(maxLength, STALE_CURSOR_MESSAGE),
       v.description(description),
-      opaqueCursorMarker(),
+      opaqueCursorMarker<string>(),
       v.transform((value: string) => (issuedBy(value) ? value : undefined)),
     ),
   );

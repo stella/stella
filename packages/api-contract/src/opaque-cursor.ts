@@ -17,8 +17,8 @@ const OPAQUE_CURSOR_MARKERS = new WeakSet<object>();
  * The pipe action that marks its string as an opaque, server-issued cursor.
  * The one shared cursor schema puts it in its pipe; nothing else should.
  */
-export const opaqueCursorMarker = () => {
-  const marker = v.metadata({});
+export const opaqueCursorMarker = <TInput extends string>() => {
+  const marker = v.metadata<TInput, Record<string, never>>({});
   OPAQUE_CURSOR_MARKERS.add(marker);
   return marker;
 };

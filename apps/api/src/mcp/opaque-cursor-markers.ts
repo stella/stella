@@ -78,9 +78,8 @@ const markedAt = (value: unknown, [key, ...rest]: SchemaPath): unknown => {
       : value;
   }
   if (Array.isArray(value)) {
-    const index = Number(key);
     return value.map((item: unknown, at) =>
-      at === index ? markedAt(item, rest) : item,
+      String(at) === key ? markedAt(item, rest) : item,
     );
   }
   return isRecord(value) && Object.hasOwn(value, key)
@@ -88,7 +87,13 @@ const markedAt = (value: unknown, [key, ...rest]: SchemaPath): unknown => {
     : value;
 };
 
-const markedAtEach = (value: unknown, paths: readonly SchemaPath[]) => {
+const markedAtEach = (
+  value: unknown,
+  paths: readonly SchemaPath[] | undefined,
+) => {
+  if (paths === undefined) {
+    return value;
+  }
   let marked = value;
   for (const path of paths) {
     marked = markedAt(marked, path);
@@ -108,16 +113,22 @@ export const withOpaqueCursorMarkers = (
 ): McpToolInputSchema => {
   const paths =
     typeof source === "object" && source !== null
-      ? (OPAQUE_CURSOR_PATHS.get(source) ?? [])
-      : [];
+      ? OPAQUE_CURSOR_PATHS.get(source)
+      : undefined;
   const { properties } = listed;
-  if (paths.length === 0 || properties === undefined) {
+  if (paths === undefined || paths.length === 0 || properties === undefined) {
     return listed;
   }
   const pathsByProperty = new Map<string, SchemaPath[]>();
   for (const [, name, ...rest] of paths) {
-    if (name !== undefined) {
-      pathsByProperty.set(name, [...(pathsByProperty.get(name) ?? []), rest]);
+    if (name === undefined) {
+      continue;
+    }
+    const known = pathsByProperty.get(name);
+    if (known === undefined) {
+      pathsByProperty.set(name, [rest]);
+    } else {
+      known.push(rest);
     }
   }
   return {
@@ -125,7 +136,7 @@ export const withOpaqueCursorMarkers = (
     properties: Object.fromEntries(
       Object.entries(properties).map(([name, property]) => [
         name,
-        markedAtEach(property, pathsByProperty.get(name) ?? []),
+        markedAtEach(property, pathsByProperty.get(name)),
       ]),
     ),
   };
