@@ -12,7 +12,12 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads, chatToolGrants, mcpConnectors } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatToolGrants,
+  chatTurns,
+  mcpConnectors,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
@@ -26,6 +31,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { unwrapStatus } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   APPROVAL_TOOL_NAME,
@@ -2293,6 +2299,70 @@ describe("a conversation's live view", () => {
         }).toEqual({ executed: real.ledger.effects, latest: "failed" });
 
         await new ReloadPage().run(model, real);
+      } finally {
+        await closeConversation(conversation);
+      }
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "keeps every answer of a batch when its continuation fails before the model runs",
+    async () => {
+      const conversation = await openConversation();
+      const { model, real } = conversation;
+      try {
+        await new SendUserMessage(
+          [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
+          "Draft the NDA",
+        ).run(model, real);
+        // The fixture must reach the fault: one step waits on two cards.
+        expect(real.ledger.pending).toHaveLength(2);
+
+        // The resumed request fails after accepting the turn stored the
+        // answers and before production: its stream refuses to open, and the
+        // run stores the turn as failed.
+        real.harness.refuseNextStream(real.threadId);
+        const batch = decideBatch(real.ledger, ["approve", "deny"]);
+        await answerBatch(real.client, real.threadId, batch);
+        await approveCardsOnScreen(real);
+        // The fixture must reach the fault: the route refused the
+        // continuation, nothing ran, and the stored turn failed.
+        expect(real.harness.executions).toEqual([]);
+        expect(
+          await testDb
+            .select({
+              failureCode: chatTurns.failureCode,
+              status: chatTurns.status,
+            })
+            .from(chatTurns)
+            .where(eq(chatTurns.threadId, real.threadId))
+            .orderBy(...NEWEST_CHAT_TURN_FIRST)
+            .limit(1),
+        ).toEqual([{ failureCode: "unsupported-input", status: "failed" }]);
+
+        // The server kept both answers, so the page keeps them on their
+        // cards, as a reload shows them, instead of asking again.
+        const answersOf = (messages: readonly UIMessage[]) =>
+          messages.flatMap(({ parts }) =>
+            parts.flatMap((part) =>
+              part.type === "tool-call"
+                ? [{ approved: part.approval?.approved, id: part.id }]
+                : [],
+            ),
+          );
+        const live = answersOf(real.client.messages());
+        real.client.dispose();
+        real.client = await real.harness.openWebClient(real.threadId);
+        expect(live).toEqual(answersOf(real.client.messages()));
+        expect(live).toEqual(
+          expect.arrayContaining(
+            batch.map(({ decision, id }) => ({
+              approved: decision !== "deny",
+              id,
+            })),
+          ),
+        );
       } finally {
         await closeConversation(conversation);
       }

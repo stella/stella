@@ -34,7 +34,10 @@ import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
-import { streamChat } from "@/api/handlers/chat/stream-chat";
+import {
+  ChatTurnFailureResponse,
+  streamChat,
+} from "@/api/handlers/chat/stream-chat";
 import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
 import { createStellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
@@ -242,6 +245,9 @@ const statusResponse = (
   set: ResponseHeaders = {},
 ): Response => {
   if (answer instanceof Response) {
+    // As the route answers it (`toResponse`): the headers the request set
+    // fill in what the response does not carry itself.
+    applyResponseHeaders(answer.headers, set, { overwrite: false });
     return answer;
   }
   const status: unknown =
@@ -386,6 +392,8 @@ export const createApprovalHarness = ({
   const turnSettlementFailures = new Map<string, unknown>();
   /** Per thread: the narrower budget its turns run under. */
   const turnBudgets = new Map<string, ChatTurnBudget>();
+  /** Threads whose next stream refuses to open (`refuseNextStream`). */
+  const refusingThreads = new Set<string>();
   /** Every run started on a thread, by its terminal promise. */
   const runSettlements = new Map<string, Promise<unknown>[]>();
   const notifyTurnSettlement = (threadId: string) => {
@@ -559,6 +567,18 @@ export const createApprovalHarness = ({
           notifyTurnSettlement(props.threadId);
         },
       );
+      if (refusingThreads.delete(props.threadId)) {
+        // As `streamChat` refuses a turn its model cannot take, before the
+        // stream opens.
+        return {
+          type: "refused",
+          response: new ChatTurnFailureResponse({
+            failureCode: "unsupported-input",
+            payload: { message: "This model cannot take this turn" },
+            status: 422,
+          }),
+        };
+      }
       const turnBudget = turnBudgets.get(props.threadId);
       return await streamChat({
         ...props,
@@ -1854,6 +1874,14 @@ export const createApprovalHarness = ({
      */
     crashDuringNextRequest: (threadId: SafeId<"chatThread">) => {
       crashingThreads.add(threadId);
+    },
+    /**
+     * Makes `threadId`'s next stream refuse before it opens, as `streamChat`
+     * refuses a turn its model cannot take: the request has accepted the
+     * turn, and its run stores the failure.
+     */
+    refuseNextStream: (threadId: SafeId<"chatThread">) => {
+      refusingThreads.add(threadId);
     },
     /** The execution `threadId`'s crashed request left running, if any. */
     crashedExecutionOf: (threadId: SafeId<"chatThread">) =>
