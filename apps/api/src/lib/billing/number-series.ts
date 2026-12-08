@@ -11,8 +11,10 @@ import {
   numberSeriesCounters,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 /**
@@ -252,16 +254,16 @@ export type ReleasedNumber =
 export const releaseInvoiceNumber = async (
   tx: Transaction,
   subject: NumberReleaseSubject,
+  recordAuditEvent: AuditRecorder,
 ): Promise<ReleasedNumber> => {
   const allocation = await readNumberAllocation(tx, subject);
   if (allocation === undefined) {
     return { type: "manual" };
   }
+  const { seriesId, periodKey, counter } = allocation;
   if (!allocation.owned) {
-    const { seriesId, periodKey } = allocation;
     return { type: "gap", seriesId, periodKey };
   }
-  // audit: skip - the invoice delete event records this release in its metadata
   await tx
     .delete(numberSeriesAllocations)
     .where(
@@ -272,41 +274,56 @@ export const releaseInvoiceNumber = async (
         eq(numberSeriesAllocations.invoiceId, subject.invoiceId),
       ),
     );
-  const { seriesId, periodKey, counter } = allocation;
-  if (!allocation.isLast || counter === undefined) {
-    return { type: "gap", seriesId, periodKey };
+  let released: ReleasedNumber = { type: "gap", seriesId, periodKey };
+  if (allocation.isLast && counter !== undefined) {
+    // Conditional on the value read: a finalize that moved the counter since
+    // holds or held the row, and this write then matches nothing and keeps
+    // the gap. One that waits on this write allocates the released number.
+    const counterRow = and(
+      eq(numberSeriesCounters.organizationId, subject.organizationId),
+      eq(numberSeriesCounters.seriesId, seriesId),
+      eq(numberSeriesCounters.periodKey, periodKey),
+      eq(numberSeriesCounters.lastValue, counter.lastValue),
+    );
+    const lastValue = counter.lastValue - 1;
+    // The counter holds only positive values; a period with nothing left
+    // allocated starts again from its first number.
+    const stepped =
+      lastValue === 0
+        ? await tx
+            .delete(numberSeriesCounters)
+            .where(counterRow)
+            .returning({ seriesId: numberSeriesCounters.seriesId })
+        : await tx
+            .update(numberSeriesCounters)
+            .set({ lastValue })
+            .where(counterRow)
+            .returning({ seriesId: numberSeriesCounters.seriesId });
+    if (stepped.length > 0) {
+      released = {
+        type: "next_reuses",
+        seriesId,
+        periodKey,
+        lastValue: { old: counter.lastValue, new: lastValue },
+      };
+    }
   }
-  // Conditional on the value read: a finalize that moved the counter since
-  // holds or held the row, and this write then matches nothing and keeps
-  // the gap. One that waits on this write allocates the released number.
-  const counterRow = and(
-    eq(numberSeriesCounters.organizationId, subject.organizationId),
-    eq(numberSeriesCounters.seriesId, seriesId),
-    eq(numberSeriesCounters.periodKey, periodKey),
-    eq(numberSeriesCounters.lastValue, counter.lastValue),
-  );
-  const lastValue = counter.lastValue - 1;
-  // The counter holds only positive values; a period with nothing left
-  // allocated starts again from its first number.
-  // audit: skip - the invoice delete event records this release in its metadata
-  const stepped =
-    lastValue === 0
-      ? await tx
-          .delete(numberSeriesCounters)
-          .where(counterRow)
-          .returning({ seriesId: numberSeriesCounters.seriesId })
-      : await tx
-          .update(numberSeriesCounters)
-          .set({ lastValue })
-          .where(counterRow)
-          .returning({ seriesId: numberSeriesCounters.seriesId });
-  if (stepped.length === 0) {
-    return { type: "gap", seriesId, periodKey };
-  }
-  return {
-    type: "next_reuses",
-    seriesId,
-    periodKey,
-    lastValue: { old: counter.lastValue, new: lastValue },
-  };
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.NUMBER_SERIES,
+    resourceId: seriesId,
+    workspaceId: null,
+    changes: {
+      allocatedNumber: { old: subject.invoiceNumber, new: null },
+      ...(released.type === "next_reuses"
+        ? { lastValue: released.lastValue }
+        : {}),
+    },
+    metadata: {
+      invoiceId: subject.invoiceId,
+      periodKey,
+      numberRelease: released.type,
+    },
+  });
+  return released;
 };

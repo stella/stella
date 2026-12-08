@@ -458,12 +458,16 @@ export const deleteInvoiceAsAllowed = async (
   const released =
     removal.type === "deletable-draft" || invoice.invoiceNumber === null
       ? null
-      : await releaseInvoiceNumber(tx, {
-          organizationId,
-          invoiceId,
-          documentType: invoice.documentType,
-          invoiceNumber: invoice.invoiceNumber,
-        });
+      : await releaseInvoiceNumber(
+          tx,
+          {
+            organizationId,
+            invoiceId,
+            documentType: invoice.documentType,
+            invoiceNumber: invoice.invoiceNumber,
+          },
+          recordAuditEvent,
+        );
   await tx
     .delete(invoices)
     .where(
@@ -676,7 +680,6 @@ export const correctInvoiceAsAllowed = async (
   if (!original) {
     return panic("The locked invoice disappeared before its correction");
   }
-  // audit: skip - the create event below records the replacement with its link
   const [replacement] = await tx
     .insert(invoices)
     .values({

@@ -122,6 +122,7 @@ if (!databaseUrl || !runPostgres) {
             legalName: "VAT payer",
             defaultCurrency: "EUR",
             vatPayer: true,
+            vatId: "CZ12345678",
           },
           {
             id: plainSeller,
@@ -427,6 +428,18 @@ if (!databaseUrl || !runPostgres) {
           },
         },
       });
+      const release = events.find(
+        (event) => event.resourceType === AUDIT_RESOURCE_TYPE.NUMBER_SERIES,
+      );
+      expect(release).toMatchObject({
+        action: AUDIT_ACTION.UPDATE,
+        resourceId: scenario.seriesId,
+        changes: {
+          allocatedNumber: { old: "INV-002", new: null },
+          lastValue: { old: 2, new: 1 },
+        },
+        metadata: { invoiceId: second, numberRelease: "next_reuses" },
+      });
 
       const next = await issue(scenario, scenario.vatSeller);
       expect(await numberOf(next)).toBe("INV-002");
@@ -702,7 +715,7 @@ if (!databaseUrl || !runPostgres) {
       const events: AuditEvent[] = [];
       const corrected = await correct(scenario, id, events);
       if (!("creditNoteId" in corrected)) {
-        return panic(`Expected a correction, got ${JSON.stringify(corrected)}`);
+        panic(`Expected a correction, got ${JSON.stringify(corrected)}`);
       }
       const rows = await db
         .select({

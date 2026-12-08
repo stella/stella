@@ -408,6 +408,21 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // Deleting an invoice returns its time entries and expenses to unbilled.
+  deleteInvoice: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "DELETE",
+        route: "/invoices/:workspaceId/:invoiceId",
+      },
+    ],
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
+  },
   // A delivered invoice corrected by a credit note and a linked replacement draft.
   correctInvoice: {
     writes: [

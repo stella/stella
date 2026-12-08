@@ -1,0 +1,5 @@
+{
+  "add-column": "invoices.corrects_invoice_id and number_series_allocations.invoice_id are nullable with no default, so adding them is a catalog-only change that rewrites no row; each ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits.",
+  "add-foreign-key": "Both foreign keys are added NOT VALID, so they scan no existing row; validation runs online after the commit. The SHARE ROW EXCLUSIVE locks on invoices and number_series_allocations wait at most the 1s lock_timeout and are held only until this short migration commits.",
+  "create-policy": "The two owner policies on number_series_allocations are catalog-only additions that rewrite no row; each ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
+}

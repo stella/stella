@@ -18,25 +18,28 @@ const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
 
-const deleteInvoiceBodySchema = v.object({
-  reason: v.optional(
-    v.pipe(
-      v.string(),
-      v.maxLength(INVOICE_REMOVAL_REASON_MAX_CHARS),
-      v.description(
-        "Why an issued invoice is withdrawn; required unless it was never issued, and kept in the audit log",
+// A never-issued draft is deleted with no body at all.
+const deleteInvoiceBodySchema = v.optional(
+  v.object({
+    reason: v.optional(
+      v.pipe(
+        v.string(),
+        v.maxLength(INVOICE_REMOVAL_REASON_MAX_CHARS),
+        v.description(
+          "Why an issued invoice is withdrawn; required unless it was never issued, and kept in the audit log",
+        ),
       ),
     ),
-  ),
-  confirm: v.optional(
-    v.pipe(
-      v.picklist(CONFIRMED_INVOICE_REMOVAL_TYPES),
-      v.description(
-        "The removal the user confirmed, from invoices.get removal.type; required unless the invoice was never issued",
+    confirm: v.optional(
+      v.pipe(
+        v.picklist(CONFIRMED_INVOICE_REMOVAL_TYPES),
+        v.description(
+          "The removal the user confirmed, from invoices.get removal.type; required unless the invoice was never issued",
+        ),
       ),
     ),
-  ),
-});
+  }),
+);
 
 const deleteInvoice = createSafeHandler(
   {
@@ -83,7 +86,7 @@ const deleteInvoice = createSafeHandler(
           organizationId: session.activeOrganizationId,
           workspaceId,
           invoiceId: params.invoiceId,
-          request: body,
+          request: body ?? {},
           now: new Date(),
           recordAuditEvent,
         }),

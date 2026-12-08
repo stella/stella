@@ -46,6 +46,11 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { ConfirmAction } from "@/features/billing/confirm-action";
+import {
+  CorrectedInvoiceLink,
+  InvoiceRemovalAction,
+} from "@/features/billing/invoice-removal-action";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -72,7 +77,6 @@ import {
 } from "@/lib/workspaces/queries/invoices";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
-import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
 import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
 import {
@@ -90,10 +94,6 @@ import {
   invoiceTakesPayments,
   isPartiallyPaid,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
-import {
-  CorrectedInvoiceLink,
-  InvoiceRemovalAction,
-} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-removal-action";
 import {
   InvoiceSendsSection,
   SendInvoiceForm,

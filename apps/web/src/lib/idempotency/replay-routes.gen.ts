@@ -12,6 +12,7 @@ export const REPLAY_CAPABLE_ROUTES = [
     path: "/v1/entities/:workspaceId/entity/:entityId/field/:fieldId/annotations",
   },
   { method: "POST", path: "/v1/entities/:workspaceId/folder-from-selection" },
+  { method: "POST", path: "/v1/invoices/:workspaceId/:invoiceId/corrections" },
   { method: "POST", path: "/v1/invoices/:workspaceId/:invoiceId/lines" },
   { method: "POST", path: "/v1/legislation/matter-links/:workspaceId" },
   { method: "POST", path: "/v1/legislation/matter-links/:workspaceId/batch" },

@@ -5,9 +5,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
 
+import { InvoiceRemovalAction } from "@/features/billing/invoice-removal-action";
 import { roleOptions } from "@/lib/auth-queries";
 import { createAppQueryClient } from "@/lib/react-query";
-import { InvoiceRemovalAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-removal-action";
 
 type RemovalFixture = ComponentProps<typeof InvoiceRemovalAction>;
 

@@ -26,6 +26,7 @@ import { Trash2Icon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
+import { ConfirmAction } from "@/features/billing/confirm-action";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -38,7 +39,6 @@ import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
-import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 
 const NUMBER_RELEASE_LABELS = {
   next_reuses: "billing.invoices.removal.numberReuses",
@@ -150,17 +150,26 @@ const useDeleteInvoice = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  return useMutation({
-    mutationFn: async (request: DeleteRequest) =>
+  const deleteInvoice = resourceMutation({
+    mutation: "deleteInvoice",
+    queryClient,
+    mutationFn: async (variables: {
+      workspaceId: string;
+      request: DeleteRequest;
+    }) =>
       await invokeCapability("invoices.delete", async (capability) =>
         unwrapApiResponse(
           await api
-            .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
-              invoiceId: toSafeId<"invoice">(invoice.id),
-            })
-            .delete(deleteBody(request), capability),
+            .invoices({
+              workspaceId: toSafeId<"workspace">(variables.workspaceId),
+            })({ invoiceId: toSafeId<"invoice">(invoice.id) })
+            .delete(deleteBody(variables.request), capability),
         ),
       ),
+  });
+  return useMutation({
+    mutationFn: async (request: DeleteRequest) =>
+      await deleteInvoice({ workspaceId, request }),
     onSuccess: async () => {
       // Deleting returns the invoice's time entries and expenses to unbilled.
       await Promise.all([

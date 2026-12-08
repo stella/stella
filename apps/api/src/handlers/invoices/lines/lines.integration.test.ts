@@ -51,6 +51,7 @@ import {
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { releaseInvoiceExpenses } from "@/api/lib/db/transitions";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { LIMITS } from "@/api/lib/limits";
 import { cents, type CentsAmount } from "@/api/lib/money";
@@ -1285,6 +1286,64 @@ describe("invoice lines", () => {
       status: INVOICE_STATUS.FINALIZED,
       updatedAt: expect.any(Date),
     });
+  });
+
+  test("releasing an invoice's expenses changes only the expenses still on it", async () => {
+    const invoiceId = await seedInvoice();
+    const onInvoice = await seedExpense({ amount: 1000, markup: 0 });
+    const elsewhere = await seedExpense({ amount: 500, markup: 0 });
+    await expectCreated(invoiceId, {
+      source: { type: "expense", expenseId: onInvoice },
+      vatRateBps: STANDARD_RATE,
+      vatTreatment: "domestic_vat",
+    });
+    const release = async () => {
+      const events: AuditEvent[] = [];
+      const released = await createScopedDb(
+        testDb,
+        [ids.wsA1],
+        ids.orgA,
+        ids.userA1,
+      )(
+        async (tx) =>
+          await releaseInvoiceExpenses(tx, {
+            invoiceId,
+            selection: { type: "invoice" },
+            now: new Date("2026-12-08T09:00:00Z"),
+            recordAuditEvent: async (_tx, recorded) => {
+              events.push(...(Array.isArray(recorded) ? recorded : [recorded]));
+            },
+          }),
+      );
+      return { released: released.map((row) => row.id), events };
+    };
+
+    const first = await release();
+    expect(first.released).toEqual([onInvoice]);
+    expect(first.events).toMatchObject([
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
+        resourceId: onInvoice,
+      },
+    ]);
+    // Replayed, the release finds no expense left on the invoice.
+    expect(await release()).toEqual({ released: [], events: [] });
+    const rows = await testDb
+      .select({
+        id: expenses.id,
+        status: expenses.status,
+        invoiceId: expenses.invoiceId,
+      })
+      .from(expenses)
+      .where(inArray(expenses.id, [onInvoice, elsewhere]));
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { id: onInvoice, status: BILLING_STATUS.APPROVED, invoiceId: null },
+        { id: elsewhere, status: BILLING_STATUS.APPROVED, invoiceId: null },
+      ]),
+    );
   });
 
   test("expense overrides preserve the source and can be reset", async () => {
