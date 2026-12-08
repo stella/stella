@@ -1868,12 +1868,11 @@ const readReplayRowChange = async ({
   if (Result.isError(observation)) {
     return observation;
   }
-  assertDecisionLanguageIdentity({
-    languageIdentity,
-    sourceDocumentId: observation.value.observed.sourceDocumentId,
-  });
   const { observed, persistedDecisionDate, storageIdentity } =
     observation.value;
+  // The source keys the row by its declared identity: here its document id.
+  const { sourceDocumentId } = observed;
+  assertDecisionLanguageIdentity({ languageIdentity, sourceDocumentId });
   // The row holds the document its supplements were composed into, which
   // is what the write would store again.
   const composed = await composeWithStoredSupplements({
