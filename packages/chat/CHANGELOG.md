@@ -1,5 +1,15 @@
 # @stll/chat
 
+## 0.6.35
+
+### Patch Changes
+
+- [#10388](https://github.com/stella/stella/pull/10388) [`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.86.0`.
+  Update `tailwind-merge` to `^3.7.3`.
+  Update `tldts` to `7.6.4`.
+- Updated dependencies [[`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7)]:
+  - @stll/ui@0.108.1
+
 ## 0.6.34
 
 ### Patch Changes
