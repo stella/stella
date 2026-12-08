@@ -8,6 +8,8 @@ type GeneratorDefinition = {
   services: readonly string[];
   prerequisites: readonly string[];
   outputs: readonly string[];
+  /** Whether the generator may remove a tracked output it no longer writes. */
+  allowDeletions: boolean;
 };
 
 export const PR_GENERATORS = {
@@ -28,6 +30,7 @@ export const PR_GENERATORS = {
       "scripts/migration-lock-baseline.ts",
       "scripts/migration-lock-allowances/**",
     ],
+    allowDeletions: false,
   },
   "query-plan-contracts": {
     command: [
@@ -46,10 +49,12 @@ export const PR_GENERATORS = {
       "apps/api/src/tests/query-plans/contracts.json",
       "apps/api/src/tests/query-plans/workspace-rls-plan.fixture.json",
     ],
+    allowDeletions: false,
   },
   // The recorded-conversation suites run on the embedded PGlite fixture, as
   // the API test shards that replay these recordings do, so the recordings
-  // need no external services. A recording whose scenario is gone is deleted.
+  // need no external services. The recorder deletes a recording whose
+  // scenario is gone, so this generator alone may remove an output.
   "chat-transcripts": {
     command: ["bun", "--cwd=apps/api", "run", "gen:chat-transcripts"],
     environment: {},
@@ -58,6 +63,7 @@ export const PR_GENERATORS = {
     outputs: [
       "apps/web/src/components/chat/__fixtures__/recorded-conversations/*.gen.json",
     ],
+    allowDeletions: true,
   },
 } as const satisfies Record<string, GeneratorDefinition>;
 
@@ -140,11 +146,23 @@ export const regenerationTarget = ({
   return { head: pull["head"]["sha"], branch: pull["head"]["ref"] };
 };
 
+// Every generator output is a path of visible ASCII segments; a traversal,
+// separator, control character or hidden name is refused before matching,
+// since an output glob such as `**` would admit it.
+const PLAIN_PATH =
+  /^(?:[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/u;
+
 export const assertOutputPaths = (
   generator: string,
   files: readonly string[],
 ) => {
   const selected = selectedGenerator(generator);
+  const irregular = files.filter((file) => !PLAIN_PATH.test(file));
+  if (irregular.length > 0) {
+    throw new PrRegenerationRefusalError(
+      `Generated paths must be plain repository paths: ${irregular.map((file) => JSON.stringify(file)).join(", ")}`,
+    );
+  }
   // The same matcher as the generated-file registry, which owns these globs.
   const globs = selected.outputs.map((output) => new Bun.Glob(output));
   const unexpected = files.filter(
@@ -242,6 +260,7 @@ export const assertGeneratedTree = ({
     ].filter(Boolean),
   );
   assertOutputPaths(generator, [...changed]);
+  const { allowDeletions } = selectedGenerator(generator);
   const physicalRoot = realpathSync(root);
   for (const file of changed) {
     const full = path.join(physicalRoot, file);
@@ -249,6 +268,11 @@ export const assertGeneratedTree = ({
     // Every listed path is tracked at the head or untracked on disk, so an
     // absent one is a deleted output; a dangling link still has an entry.
     if (entry === undefined) {
+      if (!allowDeletions) {
+        throw new PrRegenerationRefusalError(
+          `Generator may not delete its outputs: ${file}`,
+        );
+      }
       continue;
     }
     if (!entry.isFile() || realpathSync(full) !== full) {
