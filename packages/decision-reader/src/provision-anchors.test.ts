@@ -491,6 +491,7 @@ describe("locateProvisionAnchors", () => {
     ).toEqual({
       anchorsByPieceId: {},
       failures: [{ id: "a", reason: "sentence-unlocatable" }],
+      merged: [],
     });
   });
 });
@@ -584,7 +585,12 @@ test("missing subdivisions and competing acts cannot select another occurrence",
       provisions: [
         {
           ...source,
-          occurrence: { ordinal: 1, count: 2, competingPatterns: [] },
+          occurrence: {
+            ordinal: 1,
+            count: 2,
+            competingPatterns: [],
+            printing: { index: 0, count: 1 },
+          },
         },
       ],
     }).anchorsByPieceId["text"]?.at(0)?.start,
@@ -776,4 +782,177 @@ test("article words do not match inside longer words", () => {
       ],
     }).failures,
   ).toEqual([{ id: "article", reason: "reference-unlocatable" }]);
+});
+
+describe("every stored provision is accounted for exactly once", () => {
+  type Source = Parameters<typeof locateProvisionAnchors<null>>[0]["provisions"][number];
+  const numbered = (id: string, number: number, text: string): Block => ({
+    id,
+    anchorId: id,
+    type: "paragraph",
+    inlines: [{ type: "text", text }],
+    plainText: text,
+    number,
+  });
+  const lettered = (
+    section: number,
+    subsection: string | null,
+    letter: string,
+  ): Source["reference"] => ({ ...reference(section, subsection), letter });
+  const row = (
+    id: string,
+    sentenceText: string,
+    printed: string,
+    ref: Source["reference"],
+    printingStart = 0,
+  ): Source => ({
+    id,
+    reference: ref,
+    sentenceText,
+    spanStart: printingStart + sentenceText.indexOf(printed),
+    target: null,
+  });
+  /**
+   * Each row owns one rendered anchor, is merged into the anchor of a row
+   * stored at the same printed span, or is a reported failure; never two of
+   * these and never none.
+   */
+  const placeAll = (
+    document: readonly Block[],
+    provisions: readonly Source[],
+  ) => {
+    const result = locateProvisionAnchors({ blocks: document, provisions });
+    const anchored = Object.values(result.anchorsByPieceId)
+      .flat()
+      .map(({ source }) => source.id);
+    expect(new Set(anchored).size).toBe(anchored.length);
+    expect(
+      [
+        ...anchored,
+        ...result.merged.map(({ id }) => id),
+        ...result.failures.map(({ id }) => id),
+      ].toSorted(),
+    ).toEqual(provisions.map(({ id }) => id).toSorted());
+    for (const { into } of result.merged) {
+      expect(anchored).toContain(into);
+    }
+    const textOf = new Map(
+      document.map((block) => [block.id, block.plainText]),
+    );
+    const rendered = Object.fromEntries(
+      Object.entries(result.anchorsByPieceId).flatMap(([pieceId, spans]) =>
+        spans.map(({ source, start, end }) => [
+          source.id,
+          `${pieceId}:${textOf.get(pieceId)?.slice(start, end) ?? ""}`,
+        ]),
+      ),
+    );
+    return { ...result, rendered };
+  };
+
+  test("a paragraph number kept as structure still places its sentence", () => {
+    // The extracted text prints "14." at the line start; the document keeps
+    // the number on the paragraph and renders the line without it.
+    const heading = "K výroku II. příkazu – uložení pokuty";
+    const body =
+      "Úřad považuje ve smyslu ustanovení § 150 odst. 1 správního řádu v návaznosti na § 90 přestupkového zákona skutková zjištění za dostatečná.";
+    const stored = `${heading}\n14. ${body.replace(" přestupkového", "\npřestupkového")}`;
+    const { rendered, failures } = placeAll(
+      [paragraph("heading", heading), numbered("p14", 14, body)],
+      [
+        row("procedure", stored, "§ 150", reference(150, "1")),
+        row("offences", stored, "§ 90", reference(90)),
+      ],
+    );
+    expect(failures).toEqual([]);
+    expect(rendered).toEqual({
+      offences: "p14:§ 90",
+      procedure: "p14:§ 150 odst. 1",
+    });
+  });
+
+  test("a printed paragraph number selects its own paragraph", () => {
+    const text = "Dle § 60 odst. 1 zákona musí být dodavatel vyloučen.";
+    for (const document of [
+      [paragraph("first", `87. ${text}`), paragraph("second", `117. ${text}`)],
+      [numbered("first", 87, text), numbered("second", 117, text)],
+    ]) {
+      const { rendered, failures } = placeAll(document, [
+        row("later", `117. ${text}`, "§ 60", reference(60, "1"), 400),
+        row("earlier", `87. ${text}`, "§ 60", reference(60, "1")),
+      ]);
+      expect(failures).toEqual([]);
+      expect(rendered).toEqual({
+        earlier: "first:§ 60 odst. 1",
+        later: "second:§ 60 odst. 1",
+      });
+    }
+  });
+
+  test("a sentence printed twice pairs its rows in document order", () => {
+    const sentence =
+      "Podle § 66 odst. 1 písm. g) správního řádu správní orgán řízení zastaví.";
+    const between = "Mezitím se řízení vedlo dál. ".repeat(10);
+    const { rendered, failures } = placeAll(
+      [
+        paragraph("first", sentence),
+        paragraph("between", between),
+        paragraph("second", sentence),
+      ],
+      [
+        row("second", sentence, "§ 66", lettered(66, "1", "g"), 400),
+        row("first", sentence, "§ 66", lettered(66, "1", "g")),
+      ],
+    );
+    expect(failures).toEqual([]);
+    expect(rendered).toEqual({
+      first: "first:§ 66 odst. 1 písm. g)",
+      second: "second:§ 66 odst. 1 písm. g)",
+    });
+  });
+
+  test("rows stored at one printed list share its anchor", () => {
+    const sentence =
+      "Úřad ověřil, že žádná z výjimek dle § 219 odst. 1 písm. a) až e) zákona není naplněna.";
+    const letters = ["a", "b", "c", "d", "e"];
+    const { rendered, merged, failures } = placeAll(
+      [paragraph("text", sentence)],
+      letters.map((letter) =>
+        row(letter, sentence, "§ 219", lettered(219, "1", letter)),
+      ),
+    );
+    expect(failures).toEqual([]);
+    expect(rendered).toEqual({ a: "text:§ 219 odst. 1 písm. a)" });
+    expect(merged).toEqual(
+      ["b", "c", "d", "e"].map((id) => ({ id, into: "a" })),
+    );
+  });
+
+  test("a label closed by its period may touch what follows", () => {
+    const sentence = "Úřad uložil pokutu podle§120 odst.1 písm.a) zákona.";
+    const { rendered, failures } = placeAll(
+      [paragraph("text", sentence)],
+      [row("fine", sentence, "§120", lettered(120, "1", "a"))],
+    );
+    expect(failures).toEqual([]);
+    expect(rendered).toEqual({ fine: "text:§120 odst.1 písm.a)" });
+  });
+
+  test("an unprinted row merges only into an anchor at its own span", () => {
+    const sentence =
+      "Obviněný spáchal přečin podle § 207 ods. 1, ods. 3 písm. b) Trestného zákona.";
+    const { rendered, merged, failures } = placeAll(
+      [paragraph("text", sentence)],
+      [
+        row("first", sentence, "§ 207", { ...reference(207, "1") }),
+        row("distributed", sentence, "§ 207", lettered(207, "3", "b")),
+        row("elsewhere", sentence, "Trestného", lettered(207, "2", "c")),
+      ],
+    );
+    expect(rendered).toEqual({ first: "text:§ 207 ods. 1" });
+    expect(merged).toEqual([{ id: "distributed", into: "first" }]);
+    expect(failures).toEqual([
+      { id: "elsewhere", reason: "reference-unlocatable" },
+    ]);
+  });
 });

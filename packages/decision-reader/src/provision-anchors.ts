@@ -24,6 +24,8 @@ type ProvisionOccurrenceContext = {
   count: number;
   /** Patterns from all stored rows, including rows without available targets. */
   competingPatterns: readonly string[];
+  /** Which printing of a repeated sentence the row was read from, over all stored rows. */
+  printing: { index: number; count: number };
 };
 
 /**
@@ -58,21 +60,54 @@ export type ProvisionAnchorSpan<T = unknown> = {
  * reference; an eight-word prefix cannot distinguish repeated openings.
  */
 const sentencePattern = (sentenceText: string): RegExp | null => {
-  const tokens = sentenceText.trim().split(/\s+/u).filter(Boolean);
-  if (tokens.length === 0) {
-    return null;
-  }
   // A period may or may not be followed by a space in either text
   // ("1.Žalobce" against "1. Žalobce"), so it tolerates one.
-  const source = tokens
-    .map((token) => escapeRegExp(token).replaceAll("\\.", "\\.\\s*"))
+  const tokenSource = (token: string): string =>
+    escapeRegExp(token).replaceAll("\\.", "\\.\\s*");
+  const lines = sentenceText
+    .trim()
+    .split(/\n/u)
+    .map((line) => line.trim().split(/\s+/u).filter(Boolean))
+    .filter((tokens) => tokens.length > 0);
+  if (lines.length === 0) {
+    return null;
+  }
+  // The extracted text prints a court's paragraph number at the start of
+  // its line ("14. Úřad považuje"); a document that keeps the number as
+  // structure (`Paragraph.number`) renders the line without it. Either form
+  // places, so a line-leading ordinal is optional. Its group captures, in
+  // line order, whether the text printed it (see `sentenceOrdinals`).
+  const source = lines
+    .map(([first = "", ...rest]) => {
+      const ordinal = PARAGRAPH_ORDINAL.exec(first);
+      const head =
+        ordinal === null
+          ? tokenSource(first)
+          : `(?:(${ordinal[1] ?? ""})\\.\\s*)?${tokenSource(ordinal[2] ?? "")}`;
+      return [head, ...rest.map(tokenSource)].join("\\s*");
+    })
     .join("\\s*");
   return new RegExp(source, "u");
 };
 
+/** A paragraph ordinal opening a line, with or without a space after it. */
+const PARAGRAPH_ORDINAL = /^(\d{1,4})\.(.*)$/su;
+
+/** The paragraph ordinals that open lines of the stored sentence. */
+const sentenceOrdinals = (sentenceText: string): number[] =>
+  sentenceText.split(/\n/u).flatMap((line) => {
+    const first = line.trim().split(/\s+/u).at(0) ?? "";
+    const ordinal = PARAGRAPH_ORDINAL.exec(first)?.[1];
+    return ordinal === undefined ? [] : [Number(ordinal)];
+  });
+
 const REFERENCE_PATTERN_FLAGS = "giu";
+// A label must not run into a longer word ("odstavec"), but a label closed
+// by its period may touch what follows ("§120 odst.1 písm.a)").
 const labelSource = (labels: readonly { pattern: string }[]): string =>
-  labels.map(({ pattern }) => String.raw`(?:${pattern})(?!\p{L})`).join("|");
+  labels
+    .map(({ pattern }) => String.raw`(?:${pattern})(?:(?<=\.)|(?!\p{L}))`)
+    .join("|");
 
 const EU_ARTICLE_LABEL_SOURCE = labelSource(EU_PROVISION_ARTICLE_LABELS);
 const EU_PARAGRAPH_LABEL_SOURCE = labelSource(EU_PROVISION_PARAGRAPH_LABELS);
@@ -122,12 +157,61 @@ type OccurrenceSource = Pick<
   "id" | "reference" | "sentenceText" | "spanStart"
 >;
 
+/**
+ * The same sentence printed more than once (a provision quoted twice) is
+ * stored once per printing, each reference at its own document offset.
+ * References of one printing lie within one sentence length of each other;
+ * a larger gap starts the next printing. When the stored printings and the
+ * rendered ones agree in number, they pair in document order.
+ */
+const sentencePrintings = (
+  provisions: readonly Pick<OccurrenceSource, "id" | "sentenceText" | "spanStart">[],
+): Map<string, { index: number; count: number }> => {
+  const startsBySentence = new Map<string, number[]>();
+  for (const { sentenceText, spanStart } of provisions) {
+    const starts = startsBySentence.get(sentenceText);
+    if (starts === undefined) {
+      startsBySentence.set(sentenceText, [spanStart]);
+    } else {
+      starts.push(spanStart);
+    }
+  }
+  const printingByStart = new Map<string, { index: number; count: number }>();
+  for (const [sentenceText, starts] of startsBySentence) {
+    const sorted = [...new Set(starts)].toSorted((left, right) => left - right);
+    const indices: number[] = [];
+    let count = 0;
+    for (const [position, start] of sorted.entries()) {
+      const previous = sorted[position - 1];
+      if (previous === undefined || start - previous > sentenceText.length) {
+        count += 1;
+      }
+      indices.push(count - 1);
+    }
+    for (const [position, start] of sorted.entries()) {
+      printingByStart.set(JSON.stringify([sentenceText, start]), {
+        index: indices[position] ?? 0,
+        count,
+      });
+    }
+  }
+  return new Map(
+    provisions.map((source) => [
+      source.id,
+      printingByStart.get(
+        JSON.stringify([source.sentenceText, source.spanStart]),
+      ) ?? panic("Missing stored sentence printing"),
+    ]),
+  );
+};
+
 /** Count every stored occurrence before unavailable targets are filtered. */
 export const provisionOccurrenceContexts = (
   provisions: readonly OccurrenceSource[],
 ) => {
   const groups = new Map<string, OccurrenceSource[]>();
   const patternsBySentence = new Map<string, Set<string>>();
+  const printings = sentencePrintings(provisions);
   for (const source of [...provisions].toSorted(
     (left, right) => left.spanStart - right.spanStart,
   )) {
@@ -138,7 +222,12 @@ export const provisionOccurrenceContexts = (
     } else {
       patterns.add(pattern);
     }
-    const key = JSON.stringify([source.sentenceText, pattern]);
+    // Occurrences count within one printing of the sentence.
+    const key = JSON.stringify([
+      source.sentenceText,
+      pattern,
+      printings.get(source.id)?.index,
+    ]);
     const group = groups.get(key);
     if (group === undefined) {
       groups.set(key, [source]);
@@ -157,6 +246,9 @@ export const provisionOccurrenceContexts = (
           ...(patternsBySentence.get(source.sentenceText) ??
             panic("Missing stored provision sentence patterns")),
         ],
+        printing:
+          printings.get(source.id) ??
+          panic("Missing stored sentence printing"),
       });
     }
   }
@@ -166,6 +258,96 @@ export const provisionOccurrenceContexts = (
 type ProvisionAnchorPlacements<T> = {
   anchorsByPieceId: Record<string, ProvisionAnchorSpan<T>[]>;
   failures: ProvisionPlacementFailure[];
+  /**
+   * Rows stored at the same span of the same sentence are one printed
+   * occurrence ("§ 219 odst. 1 písm. a) až e)" is stored once per letter).
+   * The first row that places owns the anchor; each other row is listed
+   * here with the row whose anchor covers it, never silently dropped.
+   */
+  merged: { id: string; into: string }[];
+};
+
+const printedOccurrenceKey = ({
+  sentenceText,
+  spanStart,
+}: Pick<ProvisionAnchorSource, "sentenceText" | "spanStart">): string =>
+  JSON.stringify([sentenceText, spanStart]);
+
+/** Finds the one rendered printing of a stored sentence, or says why not. */
+const sentenceLocator = ({
+  blocks,
+  joined,
+  texts,
+}: {
+  blocks: readonly Block[];
+  joined: string;
+  texts: readonly { pieceId: string; start: number; end: number }[];
+}) => {
+  const numberByPiece = new Map(
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number !== undefined
+        ? [[block.id, block.number] as const]
+        : [],
+    ),
+  );
+  // A sentence printed in two numbered paragraphs ("87. Dle § 60 …" and
+  // "117. Dle § 60 …") keeps the occurrence that carries every ordinal the
+  // stored sentence printed, in its text or as its paragraphs' numbers.
+  const byOrdinals = (
+    matches: readonly RegExpExecArray[],
+    ordinals: readonly number[],
+  ): RegExpExecArray[] => {
+    const carrying = matches.filter((match) => {
+      const numbers = new Set(
+        texts.flatMap(({ pieceId, start, end }) => {
+          const number = numberByPiece.get(pieceId);
+          return number !== undefined &&
+            start < match.index + match[0].length &&
+            match.index < end
+            ? [number]
+            : [];
+        }),
+      );
+      return ordinals.every(
+        (ordinal, index) =>
+          match[index + 1] !== undefined || numbers.has(ordinal),
+      );
+    });
+    return carrying.length === 0 ? [...matches] : carrying;
+  };
+  return (
+    sentenceText: string,
+    printing: ProvisionOccurrenceContext["printing"],
+  ):
+    | { type: "located"; sentence: RegExpExecArray }
+    | {
+        type: "failed";
+        reason: "sentence-unlocatable" | "ambiguous-placement";
+      } => {
+    const pattern = sentencePattern(sentenceText);
+    if (pattern === null) {
+      return { type: "failed", reason: "sentence-unlocatable" };
+    }
+    const everyMatch = [...joined.matchAll(new RegExp(pattern.source, "gu"))];
+    const ordinals = sentenceOrdinals(sentenceText);
+    const sentences =
+      everyMatch.length > 1 && ordinals.length > 0
+        ? byOrdinals(everyMatch, ordinals)
+        : everyMatch;
+    if (sentences.length > 1 && printing.count !== sentences.length) {
+      return { type: "failed", reason: "ambiguous-placement" };
+    }
+    const sentence = sentences.at(sentences.length > 1 ? printing.index : 0);
+    return sentence === undefined
+      ? {
+          type: "failed",
+          reason:
+            sentences.length === 0
+              ? "sentence-unlocatable"
+              : "ambiguous-placement",
+        }
+      : { type: "located", sentence };
+  };
 };
 
 /** Exact sentence context may cross pieces; competing occurrences remain explicit. */
@@ -185,9 +367,13 @@ export const locateProvisionAnchors = <T>({
     offset += text.length + 1;
   }
   const joined = texts.map(({ text }) => text).join("\n");
+  const locateSentence = sentenceLocator({ blocks, joined, texts });
   const failures: ProvisionPlacementFailure[] = [];
   const hitsByPiece = new Map<string, ProvisionAnchorSpan<T>[]>();
   const contexts = provisionOccurrenceContexts(provisions);
+  // Rows whose own reference is not printed; a row stored at the same span
+  // may still cover them (see `merged`).
+  const unlocated: ProvisionAnchorSource<T>[] = [];
   for (const source of provisions) {
     let pieceId: string;
     let start: number;
@@ -209,26 +395,17 @@ export const locateProvisionAnchors = <T>({
       start = source.exactSpan.start;
       end = source.exactSpan.end;
     } else {
-      const pattern = sentencePattern(source.sentenceText);
-      if (pattern === null) {
-        failures.push({ id: source.id, reason: "sentence-unlocatable" });
-        continue;
-      }
-      const sentences = [...joined.matchAll(new RegExp(pattern.source, "gu"))];
-      const sentence = sentences.at(0);
-      if (sentence === undefined) {
-        failures.push({ id: source.id, reason: "sentence-unlocatable" });
-        continue;
-      }
-      if (sentences.length > 1) {
-        failures.push({ id: source.id, reason: "ambiguous-placement" });
-        continue;
-      }
-      const reference = referencePattern(source.reference);
       const occurrence =
         source.occurrence ??
         contexts.get(source.id) ??
         panic("Missing provision occurrence context");
+      const located = locateSentence(source.sentenceText, occurrence.printing);
+      if (located.type === "failed") {
+        failures.push({ id: source.id, reason: located.reason });
+        continue;
+      }
+      const { sentence } = located;
+      const reference = referencePattern(source.reference);
       const competingMatches = occurrence.competingPatterns.flatMap(
         (competingPattern) =>
           competingPattern === reference.source
@@ -254,7 +431,7 @@ export const locateProvisionAnchors = <T>({
           ),
       );
       if (occurrences.length === 0) {
-        failures.push({ id: source.id, reason: "reference-unlocatable" });
+        unlocated.push(source);
         continue;
       }
       if (occurrences.length !== occurrence.count) {
@@ -289,6 +466,7 @@ export const locateProvisionAnchors = <T>({
     }
   }
   const anchorsByPieceId = new Map<string, ProvisionAnchorSpan<T>[]>();
+  const anchorByOccurrence = new Map<string, string>();
   for (const [pieceId, spans] of hitsByPiece) {
     const kept = dropOverlappingSpans(spans);
     const keptSources = new Set(kept.map(({ source }) => source));
@@ -297,9 +475,28 @@ export const locateProvisionAnchors = <T>({
         failures.push({ id: source.id, reason: "span-overlap" });
       }
     }
+    for (const { source } of kept) {
+      const key = printedOccurrenceKey(source);
+      if (!anchorByOccurrence.has(key)) {
+        anchorByOccurrence.set(key, source.id);
+      }
+    }
     anchorsByPieceId.set(pieceId, kept);
   }
-  return { anchorsByPieceId: Object.fromEntries(anchorsByPieceId), failures };
+  const merged: { id: string; into: string }[] = [];
+  for (const source of unlocated) {
+    const into = anchorByOccurrence.get(printedOccurrenceKey(source));
+    if (into === undefined) {
+      failures.push({ id: source.id, reason: "reference-unlocatable" });
+    } else {
+      merged.push({ id: source.id, into });
+    }
+  }
+  return {
+    anchorsByPieceId: Object.fromEntries(anchorsByPieceId),
+    failures,
+    merged,
+  };
 };
 
 export type InstrumentProvisionAnchorSource = {
