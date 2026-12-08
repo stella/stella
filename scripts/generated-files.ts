@@ -220,6 +220,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/auth/feature-access/route.ts",
     "apps/api/src/lib/bbox/*",
     "apps/api/src/lib/business-registries/desktop/*",
+    "apps/api/src/lib/case-law/polarity/consts.ts",
     "apps/api/src/lib/db/operator-registrations/input.ts",
     "apps/api/src/lib/dictation/*",
     "apps/api/src/lib/file-delivery/*",

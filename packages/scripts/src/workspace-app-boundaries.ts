@@ -6,6 +6,8 @@ import { API } from "tsrs/async";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { gitRenameArguments, parseGitRenames } from "./git-renames";
+import type { FileRename } from "./git-renames";
 import { type Node, parseSource, walk } from "./syntax-tree";
 
 const APP_BOUNDARY_LEDGER_PATH = "scripts/app-boundary-exceptions.json";
@@ -78,9 +80,6 @@ type AppBoundaryCollection = {
    */
   modules: ReadonlyMap<string, string>;
 };
-
-/** A tracked file Git reports moved since the merge base. */
-type FileRename = { from: string; to: string };
 
 const MODULE_EXTENSION = /\.(?:[cm]?[jt]sx?|astro)$/u;
 
@@ -935,26 +934,6 @@ const baselineIssue = (message: string): BaselineReadResult => ({
   renames: [],
 });
 
-/** `git diff -z --name-status` output: a rename reads `R<score>`, old, new. */
-const parseRenames = (output: string): FileRename[] => {
-  const fields = output.split("\u0000").filter((field) => field !== "");
-  const renames: FileRename[] = [];
-  for (let index = 0; index < fields.length;) {
-    const status = fields[index] ?? "";
-    if (status.startsWith("R") || status.startsWith("C")) {
-      const from = fields[index + 1];
-      const to = fields[index + 2];
-      if (status.startsWith("R") && from !== undefined && to !== undefined) {
-        renames.push({ from, to });
-      }
-      index += 3;
-    } else {
-      index += 2;
-    }
-  }
-  return renames;
-};
-
 /** `rev-parse --verify --quiet` exits 1 without output for a ref that does not exist. */
 const isAbsentRef = (run: GitRun): boolean =>
   run.kind === "failed" && run.exitCode === 1 && run.stderr.trim() === "";
@@ -1061,19 +1040,13 @@ const readBaselineExceptions = (
   }
   // A module moved since the base keeps its exception under the specifier
   // that names its new path; Git's own rename detection says which moved.
-  const diff = git(rootDir, [
-    "diff",
-    "-z",
-    "--name-status",
-    "--find-renames",
-    mergeBase.stdout,
-  ]);
+  const diff = git(rootDir, gitRenameArguments(mergeBase.stdout));
   if (diff.kind !== "ok") {
     return baselineIssue("moved files since the merge base could not be read");
   }
   return {
     ...parseExceptions(baselineValue, APP_BOUNDARY_LEDGER_PATH),
-    renames: parseRenames(diff.stdout),
+    renames: parseGitRenames(diff.stdout),
   };
 };
 

@@ -581,6 +581,7 @@ describe("workspace app boundaries", () => {
     const moveModule = (rootDir: string, to: string) => {
       mkdirSync(path.dirname(path.join(rootDir, to)), { recursive: true });
       execFileSync("git", ["mv", "apps/api/src/handlers/moved.ts", to], {
+        maxBuffer: 2 ** 30,
         cwd: rootDir,
       });
     };
@@ -690,7 +691,11 @@ describe("workspace app boundaries", () => {
         if (arguments_[0] === "diff") {
           return { kind: "failed", exitCode: 128, stderr: "fatal: bad object" };
         }
-        const run = spawnSync("git", arguments_, { cwd, encoding: "utf-8" });
+        const run = spawnSync("git", arguments_, {
+          cwd,
+          encoding: "utf-8",
+          maxBuffer: 2 ** 30,
+        });
         return run.status === 0
           ? { kind: "ok", stdout: run.stdout.trim() }
           : { kind: "failed", exitCode: run.status, stderr: run.stderr };
