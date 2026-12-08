@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   CITATION_SCOPE_METADATA_KEY,
@@ -34,7 +35,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import { proceduralKeysFromMetadata } from "@/api/handlers/case-law/citation-kind";
+import {
+  type ProceduralKeys,
+  proceduralKeysFromMetadata,
+} from "@/api/handlers/case-law/citation-kind";
 import {
   bareCitationKey,
   decisionIdentifiersFromMetadata,
@@ -631,6 +635,8 @@ const planCorpusPayload = ({
 type PlanDecisionWriteOptions = {
   /** The source's registry key; names the source in the recall event. */
   adapterKey: string;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
@@ -768,13 +774,14 @@ const prepareDecisionResult = ({
  * would store through it.
  */
 export const planDecisionProjection = ({
+  languageIdentity,
   metadataUrlSchema,
   result,
   sourceId,
   onCitations,
 }: Pick<
   PlanDecisionWriteOptions,
-  "metadataUrlSchema" | "result" | "sourceId"
+  "languageIdentity" | "metadataUrlSchema" | "result" | "sourceId"
 > & {
   /** Told the citations the document makes, as soon as they are read. */
   onCitations?: (citations: DecisionCitationExtraction["citations"]) => void;
@@ -814,8 +821,8 @@ export const planDecisionProjection = ({
 
   const languageGroupKey = decisionLanguageGroupKey({
     caseNumber: result.caseNumber,
-    country: result.country,
     ecli: result.ecli,
+    languageIdentity,
     sourceDocumentId: result.sourceDocumentId,
     sourceId,
   });
@@ -883,6 +890,18 @@ export const plannedIdentifiers = (
 };
 
 /**
+ * The publisher's own statement of the case's procedural history, where it
+ * supplies one, as the keys citation classification consults before any
+ * heuristic. The writer and a replay's reading derive them here alike.
+ */
+export const decisionProceduralKeys = (
+  metadata: Record<string, unknown> | null | undefined,
+): ProceduralKeys =>
+  proceduralKeysFromMetadata(metadata, (caseNumber) =>
+    bareCitationKey(caseNumber),
+  );
+
+/**
  * Everything the row write needs, computed before its transaction opens:
  * the payload and where it is stored, the identifiers, and the references
  * read out of the document.
@@ -900,6 +919,7 @@ export const planDecisionWrite = async ({
   polarityRules,
   signal,
   s3Policy,
+  languageIdentity,
 }: PlanDecisionWriteOptions) => {
   // A metadata-first source keeps refreshing a decision it has no
   // document for: the list endpoint's fields change, the hash moves, and
@@ -943,6 +963,7 @@ export const planDecisionWrite = async ({
   }
 
   const projected = planDecisionProjection({
+    languageIdentity,
     metadataUrlSchema,
     result,
     sourceId,
@@ -970,12 +991,7 @@ export const planDecisionWrite = async ({
     sections,
   } = projected.value;
 
-  // The publisher's own statement of the case's procedural history, where
-  // it supplies one; classification consults it before any heuristic.
-  const proceduralKeys = proceduralKeysFromMetadata(
-    result.metadata,
-    (caseNumber) => bareCitationKey(caseNumber),
-  );
+  const proceduralKeys = decisionProceduralKeys(result.metadata);
 
   const payloadPlan = planDecisionPayload({
     result: preparedResult,

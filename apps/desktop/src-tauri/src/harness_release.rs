@@ -220,6 +220,17 @@ fn table() -> Table {
   serde_json::from_str(RELEASES).expect("the committed harness release table is valid")
 }
 
+/// The version the table pins for `harness`, whatever the platform: what
+/// the development stand-in says its stand-in CLIs are.
+#[cfg(all(feature = "dev-runner-stand-in", unix))]
+pub(crate) fn pinned_version(harness: ManagedHarness) -> String {
+  let Harnesses { codex, claude_code } = table().harnesses;
+  match harness {
+    ManagedHarness::Codex => codex.version,
+    ManagedHarness::ClaudeCode => claude_code.version,
+  }
+}
+
 /// The releases for the platform this build runs on. A release is absent on
 /// a platform its vendor publishes no build for.
 #[derive(Debug, Clone)]

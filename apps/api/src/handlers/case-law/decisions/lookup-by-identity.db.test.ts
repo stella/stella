@@ -911,7 +911,11 @@ test("identity response work stays fixed as unrelated corpus rows grow from 10 t
 const storedKindExamples = {
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]: {
     country: "CZE",
-    value: "ÚOHS-S0236/2016/KD-17418/2016/851/LŠt",
+    value: "ÚOHS-S0123/2024/VZ",
+  },
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]: {
+    country: "CZE",
+    value: "ÚOHS-S0123/2024/VZ-12345/2024/500/JNe",
   },
   [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: {
     country: "CZE",

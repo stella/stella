@@ -226,6 +226,12 @@ const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
         kind: "capability_unavailable",
         capability: notice.capability,
       };
+    case "sign_in_ending":
+      return {
+        kind: "sign_in_ending",
+        from: notice.from,
+        until: notice.until,
+      };
     default:
       notice satisfies never;
       return panic("Unhandled harness notice");

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { env } from "@/api/env";
@@ -15,7 +16,6 @@ import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { MCP_READ_MAX_ENTRIES } from "@/api/lib/rate-limit/mcp-read-fence-policy";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import type { McpReadClass } from "@/api/mcp/constants";
 
 export type McpReadFencePolicy = {

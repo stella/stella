@@ -359,6 +359,7 @@ const byRule = (counts: {
   uniqueKey?: number;
   typeHint?: number;
   oneFileMerits?: number;
+  orderExemptDocumentNumber?: number;
 }) =>
   countsByRule(
     (rule) =>
@@ -369,6 +370,8 @@ const byRule = (counts: {
         [CITATION_RESOLUTION_RULE.TYPE_HINT]: counts.typeHint,
         [CITATION_RESOLUTION_RULE.COURT_HINT]: counts.courtHint,
         [CITATION_RESOLUTION_RULE.ONE_FILE_MERITS]: counts.oneFileMerits,
+        [CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER]:
+          counts.orderExemptDocumentNumber,
       })[rule] ?? 0,
   );
 

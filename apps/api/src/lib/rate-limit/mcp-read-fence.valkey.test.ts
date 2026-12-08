@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
+import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
@@ -10,7 +12,6 @@ import {
   type McpReadFencePolicy,
 } from "@/api/lib/rate-limit/mcp-read-fence";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import type { McpReadClass } from "@/api/mcp/tool-types";
 
 const policy = {
@@ -102,7 +103,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       policy,
       enabled: true,
       redis: {
-        send: async (command, args) => {
+        send: async (...call) => {
+          const [, args] = call;
           if (first) {
             first = false;
             sent.resolve(args);
@@ -110,7 +112,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           }
           const charge = await sent.promise;
           await beforeCancel?.(charge);
-          const reply: unknown = await client.send(command, args);
+          const reply: unknown = await client.send(...call);
           return reply;
         },
       },
@@ -124,15 +126,19 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
     const count = Number(charge.at(1));
     return {
       charge,
-      counters: charge.slice(2, count + 1),
-      tombstone: charge.at(count + 1) ?? panic("Missing cancellation key"),
+      counters: charge
+        .slice(2, count + 1)
+        .map((name) => observedCoordinationKey(name)),
+      tombstone: observedCoordinationKey(
+        charge.at(count + 1) ?? panic("Missing cancellation key"),
+      ),
       deadlineIndex: count + 6,
     };
   };
 
   const expectEmptyCounters = async (
     client: ReturnType<typeof createRedisClient>,
-    counters: string[],
+    counters: CoordinationKey[],
   ) => {
     for (const counter of counters) {
       expect(await client.send("ZCARD", [counter])).toBe(0);
@@ -171,7 +177,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               Temporal.Now.instant().epochMilliseconds + 200,
             );
             expect(await client.send("EVAL", args)).toBe(1);
-            for (const counter of args.slice(2, count + 1)) {
+            for (const counter of args
+              .slice(2, count + 1)
+              .map((name) => observedCoordinationKey(name))) {
               expect(await client.send("ZCARD", [counter])).toBe(1);
             }
           },

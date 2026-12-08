@@ -24736,14 +24736,6 @@
         "job": "measure-3"
       }
     },
-    "src/lib/redis-keys.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-1"
-      }
-    },
     "src/lib/redis-options.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
