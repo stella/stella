@@ -113,6 +113,14 @@ test("a module that builds a raw client counts each command method it calls", ()
       'import { RedisClient } from "bun";',
       "const client = new RedisClient(url);",
       "await client.hgetall(key);",
+      // Neither a global's method nor an override's call to the client it
+      // extends is a command of its own.
+      'Reflect.set(client, "onclose", handler);',
+      "class Wrapped extends RedisClient {",
+      "  override async publish(channel, message) {",
+      "    return await super.publish(channel, message);",
+      "  }",
+      "}",
       'await client.send("INFO", ["memory"]);',
     ].join("\n"),
   );

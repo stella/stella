@@ -105,10 +105,18 @@ test("the plane worker is granted the publisher gate's keys and nothing else", (
     ].patterns.toSorted(compareCodeUnit),
     channels: [],
   });
-  // The gate's scripts read the server clock and pace with PSETEX.
-  expect(plane.commands).toEqual(
-    expect.arrayContaining(["EVAL", "GET", "PSETEX", "TIME"]),
-  );
+  // The connection handshake, the store's memory policy check, and the
+  // gate's scripts, which read the server clock and pace with PSETEX.
+  expect(plane.commands).toEqual([
+    "AUTH",
+    "EVAL",
+    "GET",
+    "HELLO",
+    "INFO",
+    "PSETEX",
+    "SELECT",
+    "TIME",
+  ]);
   for (const slot of ["ris-bka", "cz-ns", "a:b", "*"]) {
     for (const key of Object.values(publisherGateKeys(slot))) {
       expect({

@@ -240,7 +240,6 @@
       "TIME",
       "TYPE",
       "UNLINK",
-      "UNSUBSCRIBE",
       "XADD",
       "XDEL",
       "XLEN",
@@ -276,12 +275,8 @@
       "HELLO",
       "INFO",
       "PSETEX",
-      "PUBLISH",
       "SELECT",
-      "SET",
-      "SUBSCRIBE",
-      "TIME",
-      "UNSUBSCRIBE"
+      "TIME"
     ]
   }
 }

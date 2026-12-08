@@ -248,6 +248,28 @@ const stringValue = (node: Node | undefined): string | undefined =>
     ? node.value
     : undefined;
 
+/**
+ * Whether a method call's receiver can be a client. A `super` call is an
+ * override passing on its callers' call, which is counted where the caller
+ * makes it; a capitalized receiver is a global, namespace or class, such as
+ * `Reflect.set` or `Map.get`.
+ */
+const mayBeClient = (object: Node): boolean =>
+  object.type !== "Super" &&
+  !(object.type === "Identifier" && /^[A-Z]/u.test(object.name));
+
+/** The name a call calls: a function's, or a non-computed method's. */
+const calledName = (callee: Node): string | undefined => {
+  if (callee.type === "Identifier") {
+    return callee.name;
+  }
+  return callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property.type === "Identifier"
+    ? callee.property.name
+    : undefined;
+};
+
 /** A subcommand: the next literal argument, or an args array's first. */
 const subcommandOf = (node: Node | undefined): string | undefined =>
   node?.type === "ArrayExpression"
@@ -343,16 +365,7 @@ export const moduleCommands = (
       return;
     }
     const { callee } = node;
-    let method: string | undefined;
-    if (callee.type === "Identifier") {
-      method = callee.name;
-    } else if (
-      callee.type === "MemberExpression" &&
-      !callee.computed &&
-      callee.property.type === "Identifier"
-    ) {
-      method = callee.property.name;
-    }
+    const method = calledName(callee);
     if (method === undefined) {
       return;
     }
@@ -378,7 +391,7 @@ export const moduleCommands = (
       }
       return;
     }
-    if (callee.type !== "MemberExpression") {
+    if (callee.type !== "MemberExpression" || !mayBeClient(callee.object)) {
       return;
     }
     if (holdsClient && Object.hasOwn(CLIENT_METHOD_COMMANDS, method)) {
