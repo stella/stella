@@ -1510,7 +1510,10 @@ const GENERATOR_DECLARATIONS = [
       "--check",
     ],
     autofix: true,
-    after: [],
+    // The import graph follows API modules into the generated capability
+    // runtime and MCP app bundles, which a clean checkout lacks until their
+    // generators write them.
+    after: ["capability-runtime", "mcp-app-bundles"],
   },
   {
     id: "mobile-ui-theme",
