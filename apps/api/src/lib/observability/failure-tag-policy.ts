@@ -672,6 +672,7 @@ export const TAGGED_FAILURE_REASON = {
   sso_management_error: "tagged_failure",
   ScimManagementError: "tagged_failure",
   sso_provisioning_error: "tagged_failure",
+  two_factor_policy_error: "tagged_failure",
   robots_unavailable: "tagged_failure",
   // Czech Collection of Deeds outcomes. A page the parser cannot read stays a
   // defect so a changed register layout is seen.

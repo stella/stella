@@ -147,13 +147,11 @@ export const signInHumanWithSecondFactor = async (
   if (!challenged.ok) {
     panic(`sign-in failed: ${String(challenged.status)}`);
   }
-  const challenge = v.parse(
+  // A sign-in that did not ask for the second factor fails the parse.
+  v.parse(
     v.looseObject({ twoFactorRedirect: v.literal(true) }),
     await challenged.clone().json(),
   );
-  if (!challenge.twoFactorRedirect) {
-    panic("sign-in did not ask for the second factor");
-  }
   const challengeCookie = responseCookiePairs(challenged)
     .map(([name, value]) => `${name}=${value}`)
     .join("; ");
