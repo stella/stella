@@ -475,6 +475,23 @@ test("a command-named binding passed on or returned still counts", () => {
   ).toEqual(["MEMORY", "ROLE"]);
 });
 
+test("a declared data read is not a command; the same read elsewhere is", () => {
+  const source = [
+    ...RAW_IOREDIS,
+    "export const allowed = (requester: Requester) => {",
+    "  const role = requester?.role;",
+    "  return hasPermission(role);",
+    "};",
+  ].join("\n");
+  expect(
+    moduleCommands(
+      "apps/api/src/handlers/data-exports/data-export-worker.ts",
+      source,
+    ).commands,
+  ).toEqual([]);
+  expect(moduleCommands("fixture.ts", source).commands).toEqual(["ROLE"]);
+});
+
 test("a coordination client's method read without a call counts its command", () => {
   expect(
     moduleCommands(
@@ -563,6 +580,10 @@ test("a declaration a read outside the scan used still counts as unused", () => 
   // A scan whose modules send nothing uses none of the repository's sends.
   expect(() => identityCommands(ENTRYPOINTS_ONLY, sourcesOf({}))).toThrow(
     "apps/collab/src/server.ts: peer.send",
+  );
+  // So does a data read no module makes.
+  expect(() => identityCommands(ENTRYPOINTS_ONLY, sourcesOf({}))).toThrow(
+    "apps/api/src/handlers/data-exports/data-export-worker.ts: requester?.role",
   );
 });
 

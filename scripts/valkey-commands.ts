@@ -505,6 +505,21 @@ const BULLMQ_CLIENT_ONLY = new Set([
  * sends a command. Any other such call fails, since the method it may call
  * is unknown.
  */
+/**
+ * Reads of a property named like a command, kept in a module that reaches
+ * a raw client and used where the scan cannot tell the value from a method
+ * (passed on, say), that hold data, keyed by `<file>: <read>` (see
+ * calleeText). Any other such read counts as handing the method on.
+ */
+export const DATA_READS: Readonly<Record<string, { reason: string }>> = {
+  "apps/api/src/handlers/data-exports/data-export-worker.ts: requester?.role": {
+    reason: "the requester's member role, read from a membership row",
+  },
+  "apps/api/src/handlers/reports/report-export-queue.ts: current.role": {
+    reason: "the exporting member's role, read from a membership row",
+  },
+};
+
 export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
   "apps/api/scripts/seed-export-review.ts: copy.statements[fieldSuffix]":
     "a function in the export review copy",
@@ -1186,6 +1201,15 @@ export const moduleCommands = (
       }
     }
   };
+  /** Whether DATA_READS declares the read at `site` data. */
+  const isDataRead = (site: Node): boolean => {
+    const key = `${file}: ${calleeText(code, site)}`;
+    if (!Object.hasOwn(DATA_READS, key)) {
+      return false;
+    }
+    used.add(key);
+    return true;
+  };
   /**
    * A method read off `object` (undefined where the code does not name the
    * value), at `site`. A call sends with the arguments it spells out; a
@@ -1224,7 +1248,7 @@ export const moduleCommands = (
       (object === undefined || mayHold(object));
     if (
       (!send && direct === undefined && !raw) ||
-      (use.kind === "value" && !mayBeFunction())
+      (use.kind === "value" && (isDataRead(site) || !mayBeFunction()))
     ) {
       return;
     }
@@ -2425,6 +2449,7 @@ export const identityCommands = (
     ...Object.keys(DYNAMIC_LUA_COMMANDS),
     ...Object.keys(COMPUTED_CALLS),
     ...Object.keys(BULLMQ_DATA_READS),
+    ...Object.keys(DATA_READS),
   ].filter((key) => !used.has(key));
   if (stale.length > 0) {
     panic(
