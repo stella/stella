@@ -35,7 +35,10 @@ import {
   CorpusIndexProjectionSubjectInvalidError,
   ensureCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceByIdTx,
+  lockActiveCorpusProjectionSourceTx,
   reconcileCorpusProjectionDesiredStatesTx,
+  synchronizeLockedCorpusProjectionDesiredStateTx,
+  synchronizeRetiredCaseLawProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
@@ -393,4 +396,82 @@ test("a decision at the stored cap projects; every reader quarantines one past i
   });
   expect(await workOf(DECISION_ID)).toEqual(quarantined);
   expect(await workOf(MATE_ID)).toEqual({ workStatus: "eligible", kind: null });
+});
+
+test("a decision past the cap that owes an erasure is erased on every path, quarantined first or not", async () => {
+  const both = [DECISION_ID, MATE_ID] as const;
+  await storeCaseNumbers(DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
+  const setContentHash = async (contentHash: string | null) => {
+    await db
+      .update(caseLawDecisions)
+      .set({ contentHash })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+  };
+  /** Quarantined by its seed, then emptied, as a canonical write leaves it. */
+  const quarantinedThenEmptied = async () => {
+    await db.delete(corpusIndexProjectionStates).where(sql`true`);
+    await setContentHash("a".repeat(64));
+    await bootstrap();
+    expect(await workOf(DECISION_ID)).toEqual({
+      workStatus: "blocked",
+      kind: "canonical_invalid",
+    });
+    await setContentHash(null);
+  };
+  /** Owed the erasure, and returned to the queue as erase work. */
+  const expectErased = async () => {
+    expect(await stateOf(DECISION_ID)).toMatchObject({
+      desiredAction: "erase",
+      desiredFingerprint: null,
+      desiredIndexId: null,
+      lastFailureKind: null,
+      lastFailureMessage: null,
+    });
+    expect((await workOf(DECISION_ID)).workStatus).not.toBe("blocked");
+  };
+
+  // The bootstrap seeds an emptied decision as an erasure, not quarantined.
+  await setContentHash(null);
+  expect(await bootstrap()).toMatchObject({ seededCount: 2 });
+  await expectErased();
+
+  // The single-subject canonical writer.
+  await quarantinedThenEmptied();
+  await runInTransaction(async (tx) => {
+    const lock =
+      (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+      panic("No active case-law projection");
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+      lock,
+      subject,
+    });
+  });
+  await expectErased();
+
+  // A source batch, as the ranking-signal drain derives one.
+  await quarantinedThenEmptied();
+  expect(await synchronizeBatch(both)).toEqual({ quarantined: 0 });
+  await expectErased();
+
+  // A batch repair, as settlement re-derives one.
+  await quarantinedThenEmptied();
+  expect((await reconcileBatch(both)).get(DECISION_ID)).toMatchObject({
+    type: "reconciled",
+    outcome: { changed: true },
+  });
+  await expectErased();
+
+  // Retiring the decision, its content kept.
+  await quarantinedThenEmptied();
+  await setContentHash("a".repeat(64));
+  await runInTransaction(async (tx) => {
+    const lock =
+      (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+      panic("No active case-law projection");
+    await synchronizeRetiredCaseLawProjectionDesiredStateTx(tx, {
+      lock,
+      subject,
+    });
+  });
+  await expectErased();
 });

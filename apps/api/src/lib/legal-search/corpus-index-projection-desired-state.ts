@@ -36,6 +36,7 @@ import {
   lockCaseLawProjectionRepairSources,
   lockCorpusProjectionRepairStates,
   lockCorpusProjectionRevisionsAfterStates,
+  lockCorpusProjectionSubjectStates,
   lockLegislationProjectionRepairRows,
   lockLegislationProjectionRepairSources,
   withAggregateSavepoint,
@@ -63,12 +64,11 @@ import {
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
-import {
-  type CaseLawProjectionInput,
-  type CorpusIndexProjectionDescriptor,
-  type CorpusIndexProjectionInput,
-  deriveCorpusIndexProjectionDescriptor,
-  type LegislationV2ProjectionInput,
+import type {
+  CaseLawProjectionInput,
+  CorpusIndexProjectionDescriptor,
+  CorpusIndexProjectionInput,
+  LegislationV2ProjectionInput,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { corpusProjectionErasureIsRecorded } from "@/api/lib/legal-search/corpus-index-projection-erasure-evidence";
 import { CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE } from "@/api/lib/legal-search/corpus-index-projection-intent-transition-spec";
@@ -79,6 +79,11 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { lockCorpusIndexProjectionWriterTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
+import {
+  type CorpusProjectionRow,
+  corpusProjectionRow,
+  deriveCorpusProjectionRow,
+} from "@/api/lib/legal-search/corpus-index-projection-row";
 import { restoreQueuedNamedCopiesTx } from "@/api/lib/legal-search/corpus-index-projection-served-copy-restore";
 import {
   corpusIndexProjectionIsBlocked,
@@ -142,7 +147,23 @@ export class CorpusIndexProjectionSubjectInvalidError extends TaggedError(
 
 type LockedProjectionInput = {
   epoch: bigint;
-  input: CorpusIndexProjectionInput;
+  row: CorpusProjectionRow<CorpusIndexProjectionInput>;
+};
+
+/**
+ * A single-subject writer owes `subject` an upsert its canonical row cannot
+ * become: refuse it whole, with every erasure it owes already decided first
+ * and none of them owed here.
+ */
+const refuseInvalidSubject = (
+  subject: CorpusIndexProjectionSubject,
+  invalid: CorpusProjectionCanonicalInvalid,
+): never => {
+  throw new CorpusIndexProjectionSubjectInvalidError({
+    message: `Corpus projection subject cannot become projection input: ${invalid.reason}`,
+    subject,
+    invalid,
+  });
 };
 
 type LockedCaseLawProjectionSource = {
@@ -227,18 +248,18 @@ export const caseLawProjectionInputFromCanonical = ({
   vacatedFrom,
   sourceDescriptor,
 }: CaseLawProjectionCanonicalInput): CaseLawProjectionInput => ({
-  family: "case_law",
+  ...caseLawProjectionErasureGate({
+    contentHash,
+    redactedAt,
+    metadata,
+    vacatedFrom,
+    sourceDescriptor,
+  }),
   documentId,
   sourceId,
   jurisdiction,
   language,
   documentType,
-  contentHash,
-  redistributionEligible: isRedistributable(sourceDescriptor),
-  redacted: redactedAt !== null,
-  listingOnly:
-    partialObservationFromMetadata(metadata).detail ===
-    OBSERVATION_DETAIL.LISTING_ONLY,
   caseNumber,
   ...caseLawProjectionIdentifiers({
     jurisdiction,
@@ -253,8 +274,49 @@ export const caseLawProjectionInputFromCanonical = ({
   metadata,
   provisionKeys,
   rankingSignals,
-  vacatedFrom,
 });
+
+/**
+ * A case-law row's erasure fields (`CorpusIndexProjectionErasureGate`), read
+ * from the columns alone: the input builder spreads them, and a row whose
+ * input cannot be derived is still judged by them.
+ */
+const caseLawProjectionErasureGate = ({
+  contentHash,
+  redactedAt,
+  metadata,
+  vacatedFrom,
+  sourceDescriptor,
+}: Pick<
+  CaseLawProjectionCanonicalInput,
+  "contentHash" | "redactedAt" | "metadata" | "vacatedFrom" | "sourceDescriptor"
+>) =>
+  ({
+    family: "case_law",
+    contentHash,
+    redistributionEligible: isRedistributable(sourceDescriptor),
+    redacted: redactedAt !== null,
+    listingOnly:
+      partialObservationFromMetadata(metadata).detail ===
+      OBSERVATION_DETAIL.LISTING_ONLY,
+    vacatedFrom,
+  }) as const;
+
+/**
+ * A case-law canonical row as every derivation path judges it
+ * (`deriveCorpusProjectionRow`), with the anomaly its batch read found.
+ */
+export const caseLawProjectionRow = (
+  canonical: CaseLawProjectionCanonicalInput,
+  anomaly?: CorpusProjectionCanonicalInvalid,
+) =>
+  corpusProjectionRow<CaseLawProjectionInput>({
+    family: "case_law",
+    jurisdiction: canonical.jurisdiction,
+    anomaly,
+    gate: () => caseLawProjectionErasureGate(canonical),
+    input: () => caseLawProjectionInputFromCanonical(canonical),
+  });
 
 /**
  * The canonical columns a legislation projection is derived from. Every read
@@ -313,14 +375,16 @@ export const legislationProjectionInputFromCanonical = ({
   windowDispositionBasis,
   sourceDescriptor,
 }: LegislationProjectionCanonicalInput): LegislationV2ProjectionInput => ({
-  family: "legislation",
+  ...legislationProjectionErasureGate({
+    contentHash,
+    windowDisposition,
+    sourceDescriptor,
+  }),
   documentId,
   sourceId,
   jurisdiction,
   language,
   documentType,
-  contentHash,
-  redistributionEligible: isRedistributable(sourceDescriptor),
   title,
   status,
   effectiveDate,
@@ -328,9 +392,35 @@ export const legislationProjectionInputFromCanonical = ({
   versionValidTo,
   eli,
   expressionKind,
-  windowDisposition,
   windowDispositionBasis,
 });
+
+/** The legislation half of `caseLawProjectionErasureGate`. */
+const legislationProjectionErasureGate = ({
+  contentHash,
+  windowDisposition,
+  sourceDescriptor,
+}: Pick<
+  LegislationProjectionCanonicalInput,
+  "contentHash" | "windowDisposition" | "sourceDescriptor"
+>) =>
+  ({
+    family: "legislation",
+    contentHash,
+    redistributionEligible: isRedistributable(sourceDescriptor),
+    windowDisposition,
+  }) as const;
+
+/** The legislation half of `caseLawProjectionRow`. */
+export const legislationProjectionRow = (
+  canonical: LegislationProjectionCanonicalInput,
+) =>
+  corpusProjectionRow<LegislationV2ProjectionInput>({
+    family: "legislation",
+    jurisdiction: canonical.jurisdiction,
+    gate: () => legislationProjectionErasureGate(canonical),
+    input: () => legislationProjectionInputFromCanonical(canonical),
+  });
 
 const lockCaseLawProjectionSource = async (
   tx: Transaction,
@@ -514,14 +604,6 @@ const lockCaseLawProjectionInput = async (
     [subject.entityId],
     await lockCaseLawProjectionRepairIdentifiers(tx, [subject.entityId]),
   );
-  const anomaly = invalid.get(subject.entityId);
-  if (anomaly !== undefined) {
-    throw new CorpusIndexProjectionSubjectInvalidError({
-      message: `Case-law projection subject cannot become projection input: ${anomaly.reason}`,
-      subject,
-      invalid: anomaly,
-    });
-  }
   const identifiers =
     identifiersByDecision.get(subject.entityId) ??
     panic(`Identifiers were not loaded for ${subject.entityId}`);
@@ -539,19 +621,22 @@ const lockCaseLawProjectionInput = async (
   ).get(String(row.documentId));
   return {
     epoch: row.projectionEpoch,
-    input: caseLawProjectionInputFromCanonical({
-      ...row,
-      identifiers,
-      provisionKeys:
-        provisionKeys ??
-        panic(`Provision keys were not loaded for ${row.documentId}`),
-      // The row is locked, so it cannot have disappeared since.
-      rankingSignals:
-        rankingSignals ??
-        panic(`Ranking signals were not loaded for ${row.documentId}`),
-      vacatedFrom,
-      sourceDescriptor: source.sourceDescriptor,
-    }),
+    row: caseLawProjectionRow(
+      {
+        ...row,
+        identifiers,
+        provisionKeys:
+          provisionKeys ??
+          panic(`Provision keys were not loaded for ${row.documentId}`),
+        // The row is locked, so it cannot have disappeared since.
+        rankingSignals:
+          rankingSignals ??
+          panic(`Ranking signals were not loaded for ${row.documentId}`),
+        vacatedFrom,
+        sourceDescriptor: source.sourceDescriptor,
+      },
+      invalid.get(subject.entityId),
+    ),
   };
 };
 
@@ -583,7 +668,7 @@ const lockLegislationProjectionInput = async (
   }
   return {
     epoch: row.projectionEpoch,
-    input: legislationProjectionInputFromCanonical({
+    row: legislationProjectionRow({
       ...row,
       sourceDescriptor: source.sourceDescriptor,
     }),
@@ -751,11 +836,11 @@ const projectionsFor = async (
   tx: Transaction,
   subject: CorpusIndexProjectionSubject,
   manifests: readonly ProjectedCorpusIndexGeneration[],
-  input: Parameters<typeof deriveCorpusIndexProjectionDescriptor>[1],
-): Promise<GenerationProjection[]> => {
+  row: CorpusProjectionRow<CorpusIndexProjectionInput>,
+): Promise<RowProjections> => {
   const uncovered = manifests.filter(
     ({ manifest }) =>
-      !corpusIndexManifestCoversJurisdiction(manifest, input.jurisdiction),
+      !corpusIndexManifestCoversJurisdiction(manifest, row.jurisdiction),
   );
   const projected =
     uncovered.length === 0
@@ -779,25 +864,84 @@ const projectionsFor = async (
               .limit(uncovered.length)
           ).map(({ generation }) => generation),
         );
-  return projectionsFromSnapshot(manifests, input, projected);
+  return projectionsFromSnapshot(manifests, row, projected);
+};
+
+/**
+ * Every generation's descriptor for one locked subject, for a writer of that
+ * subject alone: it refuses a row owed an upsert it cannot become
+ * (`refuseInvalidSubject`). A row owed only erasures is never refused.
+ */
+const subjectProjectionsTx = async (
+  tx: Transaction,
+  subject: CorpusIndexProjectionSubject,
+  locked: LockedProjectionInput,
+): Promise<GenerationProjection[]> => {
+  const { projections, invalid } = await projectionsFor(
+    tx,
+    subject,
+    await projectionManifests(tx, subject.family),
+    locked.row,
+  );
+  return invalid === undefined
+    ? projections
+    : refuseInvalidSubject(subject, invalid);
+};
+
+/**
+ * What a row owes each generation: the descriptors it can write, and why it
+ * cannot write the rest. A generation owed an upsert the row cannot become is
+ * left out of `projections` and named in `invalid`; every erasure the row
+ * owes is in `projections` whatever its shape (`deriveCorpusProjectionRow`).
+ */
+type RowProjections = {
+  projections: GenerationProjection[];
+  invalid: CorpusProjectionCanonicalInvalid | undefined;
 };
 
 const projectionsFromSnapshot = (
   manifests: readonly ProjectedCorpusIndexGeneration[],
-  input: CorpusIndexProjectionInput,
+  row: CorpusProjectionRow<CorpusIndexProjectionInput>,
   projected: ReadonlySet<string>,
-): GenerationProjection[] =>
-  manifests.flatMap(({ generation, manifest, accepts }) => {
-    if (!corpusIndexManifestCoversJurisdiction(manifest, input.jurisdiction)) {
-      return projected.has(generation)
-        ? [{ generation, descriptor: { action: "erase" } as const }]
-        : [];
-    }
-    const descriptor = deriveCorpusIndexProjectionDescriptor(manifest, input);
-    return accepts === "erase-only" && descriptor.action !== "erase"
-      ? []
-      : [{ generation, descriptor }];
-  });
+): RowProjections => {
+  const erase = { action: "erase" } as const;
+  const owed = manifests.flatMap(
+    ({
+      generation,
+      manifest,
+      accepts,
+    }): (GenerationProjection | CorpusProjectionCanonicalInvalid)[] => {
+      if (!corpusIndexManifestCoversJurisdiction(manifest, row.jurisdiction)) {
+        return projected.has(generation)
+          ? [{ generation, descriptor: erase }]
+          : [];
+      }
+      const outcome = deriveCorpusProjectionRow(manifest, row);
+      // A retiring generation takes erasures only: it owes this row nothing
+      // else, so nothing else about the row is its concern.
+      if (accepts === "erase-only" && outcome.type !== "erase") {
+        return [];
+      }
+      switch (outcome.type) {
+        case "erase":
+          return [{ generation, descriptor: erase }];
+        case "upsert":
+          return [{ generation, descriptor: outcome.descriptor }];
+        case "invalid":
+          return [outcome.invalid];
+        default:
+          outcome satisfies never;
+          return panic(`Unhandled row outcome: ${String(outcome)}`);
+      }
+    },
+  );
+  return {
+    projections: owed.flatMap((entry) =>
+      "descriptor" in entry ? [entry] : [],
+    ),
+    invalid: owed.flatMap((entry) => ("code" in entry ? [entry] : [])).at(0),
+  };
+};
 
 export const readActiveCorpusProjectionManifest = async (
   tx: Transaction,
@@ -1179,6 +1323,10 @@ const writeDesiredStates = async (
     excluded.desired_fingerprint,
     excluded.desired_index_id
   )`;
+  // A writer passes a value only for a row it derived, so a state quarantined
+  // because its row could not be derived is no longer refused, whether or
+  // not the descriptor moved: its work restarts with this write.
+  const workUnchanged = sql`(${desiredStateUnchanged} AND NOT (${corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus)} AND ${corpusIndexProjectionStates.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid'))`;
   await tx
     .insert(corpusIndexProjectionStates)
     .values([...values])
@@ -1196,15 +1344,15 @@ const writeDesiredStates = async (
           desiredAt: sql<Date>`CASE WHEN ${desiredStateUnchanged} OR (excluded.desired_action = 'upsert' AND ${namedCopyTrailsTwoChanges}) THEN ${corpusIndexProjectionStates.desiredAt} ELSE statement_timestamp() END`,
           desiredFingerprint: sql`excluded.desired_fingerprint`,
           desiredIndexId: sql`excluded.desired_index_id`,
-          workStatus: sql`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.workStatus} ELSE 'eligible' END`,
-          retryNotBefore: sql`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.retryNotBefore} ELSE NULL END`,
-          failureAttempts: sql`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.failureAttempts} ELSE 0 END`,
+          workStatus: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.workStatus} ELSE 'eligible' END`,
+          retryNotBefore: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.retryNotBefore} ELSE NULL END`,
+          failureAttempts: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.failureAttempts} ELSE 0 END`,
           appendMode: sql<
             "batchable" | "single"
-          >`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.appendMode} ELSE 'batchable' END`,
-          appendRequestCap: sql<number>`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.appendRequestCap} ELSE ${CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL}::integer END`,
-          lastFailureKind: sql`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.lastFailureKind} ELSE NULL END`,
-          lastFailureMessage: sql`CASE WHEN ${desiredStateUnchanged} THEN ${corpusIndexProjectionStates.lastFailureMessage} ELSE NULL END`,
+          >`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.appendMode} ELSE 'batchable' END`,
+          appendRequestCap: sql<number>`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.appendRequestCap} ELSE ${CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL}::integer END`,
+          lastFailureKind: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureKind} ELSE NULL END`,
+          lastFailureMessage: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureMessage} ELSE NULL END`,
         },
         {
           modifiedAt: {
@@ -1629,7 +1777,22 @@ type DesiredStateSnapshot = {
   desiredEpoch: bigint;
   desiredFingerprint: string | null;
   desiredIndexId: string | null;
+  workStatus: (typeof corpusIndexProjectionStates.$inferSelect)["workStatus"];
+  lastFailureKind: (typeof corpusIndexProjectionStates.$inferSelect)["lastFailureKind"];
 };
+
+/**
+ * A state quarantined because its row could not become projection input. A
+ * writer that has just derived the row's descriptor proves that no longer
+ * holds, so it rewrites the state even when the descriptor is the one the
+ * state already desires, and the write returns it to the queue
+ * (`writeDesiredStates`).
+ */
+const isQuarantinedCanonicalInvalid = (
+  state: Pick<DesiredStateSnapshot, "workStatus" | "lastFailureKind">,
+): boolean =>
+  state.workStatus === "blocked" &&
+  state.lastFailureKind === "canonical_invalid";
 
 /**
  * Whether a generation's desired state already holds what the canonical row
@@ -1667,12 +1830,7 @@ export const advanceCorpusProjectionDesiredStateTx = async (
   subject: CorpusIndexProjectionSubject,
 ): Promise<{ epoch: bigint; generationCount: number }> => {
   const locked = await lockProjectionInput(tx, subject);
-  const projections = await projectionsFor(
-    tx,
-    subject,
-    await projectionManifests(tx, subject.family),
-    locked.input,
-  );
+  const projections = await subjectProjectionsTx(tx, subject, locked);
   if (projections.length === 0) {
     return { epoch: locked.epoch, generationCount: 0 };
   }
@@ -1732,7 +1890,8 @@ const reconcileProjectionPlan = ({
       return (
         existingDrifted ||
         state === undefined ||
-        !corpusProjectionDesiredStateHolds(state, epoch, descriptor)
+        !corpusProjectionDesiredStateHolds(state, epoch, descriptor) ||
+        isQuarantinedCanonicalInvalid(state)
       );
     })
     .map(({ generation, descriptor }) =>
@@ -1763,33 +1922,13 @@ const planSubjectReconciliationTx = async (
   subject: CorpusIndexProjectionSubject,
 ) => {
   const locked = await lockProjectionInput(tx, subject);
-  const projections = await projectionsFor(
-    tx,
-    subject,
-    await projectionManifests(tx, subject.family),
-    locked.input,
-  );
+  const projections = await subjectProjectionsTx(tx, subject, locked);
   if (projections.length === 0) {
     const values: DesiredStateValues = [];
     return { locked, generationCount: 0, epoch: locked.epoch, values };
   }
 
-  const existing = await tx
-    .select({
-      generation: corpusIndexProjectionStates.generation,
-      desiredAction: corpusIndexProjectionStates.desiredAction,
-      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
-      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
-      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
-    })
-    .from(corpusIndexProjectionStates)
-    .where(
-      and(
-        eq(corpusIndexProjectionStates.family, subject.family),
-        eq(corpusIndexProjectionStates.entityId, subject.entityId),
-      ),
-    )
-    .for("update");
+  const existing = await lockCorpusProjectionSubjectStates(tx, subject);
   const { epoch, values } = reconcileProjectionPlan({
     subject,
     currentEpoch: locked.epoch,
@@ -1939,10 +2078,12 @@ export const ensureCorpusProjectionDesiredStateTx = async (
     );
   }
   const manifest = requireRegisteredCorpusIndexManifest(generationRow);
-  const descriptor = deriveCorpusIndexProjectionDescriptor(
-    manifest,
-    locked.input,
-  );
+  const outcome = deriveCorpusProjectionRow(manifest, locked.row);
+  if (outcome.type === "invalid") {
+    return refuseInvalidSubject(subject, outcome.invalid);
+  }
+  const descriptor: CorpusIndexProjectionDescriptor =
+    outcome.type === "erase" ? { action: "erase" } : outcome.descriptor;
   const existing = await tx
     .select({
       desiredAction: corpusIndexProjectionStates.desiredAction,
@@ -2019,13 +2160,12 @@ export const eraseServedElsewhereDesiredStateTx = async (
     subject.family,
     generation,
   );
-  const descriptor = deriveCorpusIndexProjectionDescriptor(
-    manifest,
-    locked.input,
-  );
-  if (descriptor.action !== "erase") {
+  // Only an erasure is owed here, and it is decided before the row's shape
+  // is: a row that cannot become input still leaves this generation.
+  if (deriveCorpusProjectionRow(manifest, locked.row).type !== "erase") {
     return { changed: false };
   }
+  const descriptor = { action: "erase" } as const;
   const state = (
     await tx
       .select({
@@ -2081,8 +2221,8 @@ export type CaseLawProjectionBatchDerivation = {
 
 /**
  * Reconcile a bounded source batch with set-based reads and writes. A
- * decision whose row cannot become projection input is left out, its states
- * locked and returned for the caller to quarantine
+ * decision owed an upsert its row cannot become gets every erasure it owes
+ * and nothing else, and is returned for the caller to quarantine
  * (`synchronizeLockedCaseLawProjectionBatchTx`); the rest of the batch is
  * written as if it were not there.
  */
@@ -2118,7 +2258,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
   if (ids.length !== decisionIds.length) {
     return panic("Projection repair subject disappeared");
   }
-  const { identifiersByDecision: byDecision, invalid } =
+  const { identifiersByDecision: byDecision, invalid: anomalies } =
     groupCaseLawIdentifiersByDecision(
       ids,
       await lockCaseLawProjectionRepairIdentifiers(tx, ids),
@@ -2143,33 +2283,40 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
   });
   const values: (typeof corpusIndexProjectionStates.$inferInsert)[] = [];
   const advanced: { id: SafeId<"caseLawDecision">; epoch: bigint }[] = [];
-  for (const row of rows.filter(({ documentId }) => !invalid.has(documentId))) {
+  const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+  for (const row of rows) {
     const existing = states.filter(
       ({ entityId }) => entityId === row.documentId,
     );
-    const input = caseLawProjectionInputFromCanonical({
-      ...row,
-      identifiers:
-        byDecision.get(row.documentId) ??
-        panic("Projection repair identifiers missing"),
-      provisionKeys:
-        provisionKeys.get(row.documentId) ??
-        panic("Projection repair provision keys missing"),
-      rankingSignals:
-        rankingSignals.get(row.documentId) ??
-        panic("Projection repair ranking signals missing"),
-      vacatedFrom: vacated.get(row.jurisdiction) ?? null,
-      sourceDescriptor: source.descriptor,
-    });
-    const projections = projectionsFromSnapshot(
+    const owed = projectionsFromSnapshot(
       manifests,
-      input,
+      caseLawProjectionRow(
+        {
+          ...row,
+          identifiers:
+            byDecision.get(row.documentId) ??
+            panic("Projection repair identifiers missing"),
+          provisionKeys:
+            provisionKeys.get(row.documentId) ??
+            panic("Projection repair provision keys missing"),
+          rankingSignals:
+            rankingSignals.get(row.documentId) ??
+            panic("Projection repair ranking signals missing"),
+          vacatedFrom: vacated.get(row.jurisdiction) ?? null,
+          sourceDescriptor: source.descriptor,
+        },
+        anomalies.get(row.documentId),
+      ),
       new Set(
         existing
           .filter(({ desiredAction }) => desiredAction === "upsert")
           .map(({ generation }) => generation),
       ),
     );
+    if (owed.invalid !== undefined) {
+      invalid.set(row.documentId, owed.invalid);
+    }
+    const { projections } = owed;
     if (projections.length === 0) {
       continue;
     }
@@ -2204,8 +2351,9 @@ export const CORPUS_PROJECTION_REPAIR_BATCH_SIZE =
  * What one subject of a batch repair came to. A subject whose write would take
  * a named copy away from readers is `at_risk`: the batch writes nothing of it,
  * and its own repair (`reconcileCorpusProjectionDesiredStateTx`) restores or
- * holds it alone. One whose canonical row cannot become projection input is
- * `invalid`, and nothing of it moves.
+ * holds it alone. One owed an upsert its canonical row cannot become is
+ * `invalid`: the erasures it owes other generations are written, and nothing
+ * else of it moves.
  */
 export type CorpusProjectionBatchRepairOutcome =
   | { type: "reconciled"; outcome: ReconcileOutcome }
@@ -2217,19 +2365,9 @@ type LockedBatchInput = LockedProjectionInput & {
   subject: CorpusIndexProjectionSubject;
 };
 
-/**
- * A batch's locked inputs, and the subjects whose canonical rows cannot
- * become projection input, keyed by entity id: nothing of those is derived.
- */
-type LockedBatchInputs = {
-  locked: LockedBatchInput[];
-  invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
-};
+type LockedBatchInputs = LockedBatchInput[];
 
-const NO_LOCKED_BATCH_INPUTS: LockedBatchInputs = {
-  locked: [],
-  invalid: new Map(),
-};
+const NO_LOCKED_BATCH_INPUTS: LockedBatchInputs = [];
 
 /**
  * Lock a batch of case-law subjects as one subject is locked, each kind of
@@ -2282,31 +2420,32 @@ const lockCaseLawProjectionInputsTx = async (
     rows.map(({ jurisdiction }) => jurisdiction),
   );
   const rankingSignals = await readCaseLawRankingSignals(tx, ids);
-  const derivable = rows.filter(({ documentId }) => !invalid.has(documentId));
-  const locked = derivable.map((row) => ({
+  return rows.map((row) => ({
     subject: { family: "case_law" as const, entityId: row.documentId },
     epoch: row.projectionEpoch,
-    input: caseLawProjectionInputFromCanonical({
-      ...row,
-      identifiers:
-        identifiers.get(row.documentId) ??
-        panic(`Identifiers were not loaded for ${row.documentId}`),
-      provisionKeys:
-        provisionKeys.get(row.documentId) ??
-        panic(`Provision keys were not loaded for ${row.documentId}`),
-      rankingSignals:
-        rankingSignals.get(row.documentId) ??
-        panic(`Ranking signals were not loaded for ${row.documentId}`),
-      vacatedFrom: vacated.get(row.jurisdiction) ?? null,
-      // A source without a descriptor is a valid policy: only a source the
-      // batch did not lock is a fault.
-      sourceDescriptor: (
-        sourceOf.get(row.documentId) ??
-        panic(`Source was not locked for ${row.documentId}`)
-      ).sourceDescriptor,
-    }),
+    row: caseLawProjectionRow(
+      {
+        ...row,
+        identifiers:
+          identifiers.get(row.documentId) ??
+          panic(`Identifiers were not loaded for ${row.documentId}`),
+        provisionKeys:
+          provisionKeys.get(row.documentId) ??
+          panic(`Provision keys were not loaded for ${row.documentId}`),
+        rankingSignals:
+          rankingSignals.get(row.documentId) ??
+          panic(`Ranking signals were not loaded for ${row.documentId}`),
+        vacatedFrom: vacated.get(row.jurisdiction) ?? null,
+        // A source without a descriptor is a valid policy: only a source the
+        // batch did not lock is a fault.
+        sourceDescriptor: (
+          sourceOf.get(row.documentId) ??
+          panic(`Source was not locked for ${row.documentId}`)
+        ).sourceDescriptor,
+      },
+      invalid.get(row.documentId),
+    ),
   }));
-  return { locked, invalid };
 };
 
 /** The legislation half of `lockCaseLawProjectionInputsTx`. */
@@ -2346,28 +2485,25 @@ const lockLegislationProjectionInputsTx = async (
     )
     .orderBy(asc(legislationDocuments.id))
     .limit(locked.length);
-  return {
-    locked: rows.flatMap((row) => {
-      const source = sourceOf.get(row.documentId);
-      if (source?.sourceId !== row.sourceId) {
-        return [];
-      }
-      return [
-        {
-          subject: {
-            family: "legislation" as const,
-            entityId: row.documentId,
-          },
-          epoch: row.projectionEpoch,
-          input: legislationProjectionInputFromCanonical({
-            ...row,
-            sourceDescriptor: source.sourceDescriptor,
-          }),
+  return rows.flatMap((row) => {
+    const source = sourceOf.get(row.documentId);
+    if (source?.sourceId !== row.sourceId) {
+      return [];
+    }
+    return [
+      {
+        subject: {
+          family: "legislation" as const,
+          entityId: row.documentId,
         },
-      ];
-    }),
-    invalid: new Map(),
-  };
+        epoch: row.projectionEpoch,
+        row: legislationProjectionRow({
+          ...row,
+          sourceDescriptor: source.sourceDescriptor,
+        }),
+      },
+    ];
+  });
 };
 
 const lockProjectionInputsTx = async (
@@ -2450,10 +2586,7 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
   const outcomes = new Map<string, CorpusProjectionBatchRepairOutcome>(
     distinct.map(({ entityId }) => [entityId, { type: "missing" }]),
   );
-  const { locked, invalid } = await lockProjectionInputsTx(tx, distinct);
-  for (const [entityId, found] of invalid) {
-    outcomes.set(entityId, { type: "invalid", invalid: found });
-  }
+  const locked = await lockProjectionInputsTx(tx, distinct);
   if (locked.length === 0) {
     return outcomes;
   }
@@ -2466,13 +2599,13 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
           entityIds: locked.map(({ subject }) => subject.entityId),
           generations: manifests.map(({ generation }) => generation),
         });
-  const plans = locked.map(({ subject, epoch: currentEpoch, input }) => {
+  const plans = locked.map(({ subject, epoch: currentEpoch, row }) => {
     const existing = states.filter(
       ({ entityId }) => entityId === subject.entityId,
     );
-    const projections = projectionsFromSnapshot(
+    const { projections, invalid } = projectionsFromSnapshot(
       manifests,
-      input,
+      row,
       new Set(
         existing
           .filter(({ desiredAction }) => desiredAction === "upsert")
@@ -2481,7 +2614,14 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
     );
     if (projections.length === 0) {
       const values: DesiredStateValues = [];
-      return { subject, currentEpoch, epoch: currentEpoch, values, count: 0 };
+      return {
+        subject,
+        currentEpoch,
+        epoch: currentEpoch,
+        values,
+        count: 0,
+        invalid,
+      };
     }
     const { epoch, values } = reconcileProjectionPlan({
       subject,
@@ -2489,7 +2629,14 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
       existing,
       projections,
     });
-    return { subject, currentEpoch, epoch, values, count: projections.length };
+    return {
+      subject,
+      currentEpoch,
+      epoch,
+      values,
+      count: projections.length,
+      invalid,
+    };
   });
   const named = await readNamedCopiesTx(
     tx,
@@ -2527,6 +2674,12 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
   }
   for (const entityId of atRisk) {
     outcomes.set(entityId, { type: "at_risk" });
+  }
+  // Its erasures, if any, were written with the clean plans above.
+  for (const { subject, invalid } of clean) {
+    if (invalid !== undefined) {
+      outcomes.set(subject.entityId, { type: "invalid", invalid });
+    }
   }
   return outcomes;
 };

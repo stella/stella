@@ -125,6 +125,20 @@ export const corpusProjectionQuarantinePrefix = ({
 }: CorpusProjectionDerivation): string =>
   `derivation_revision=${String(requireCount("derivation revision", derivationRevision))} identifier_cap=${String(requireCount("identifier cap", identifierCap))} `;
 
+/**
+ * The starts of every record `derivation` writes, one per reason: a message
+ * starts with one of them exactly when it reads back
+ * (`parseCorpusProjectionQuarantineMessage`) as a record of `derivation`. A
+ * requeue takes every quarantined state whose message starts with none, so
+ * a record of another derivation and one that does not read back both go.
+ */
+export const corpusProjectionCurrentQuarantineStarts = (
+  derivation: CorpusProjectionDerivation,
+): string[] =>
+  CORPUS_PROJECTION_CANONICAL_INVALID_REASONS.map(
+    (reason) => `${corpusProjectionQuarantinePrefix(derivation)}${reason}: `,
+  );
+
 /** The failure message a quarantined state records. */
 export const corpusProjectionQuarantineMessage = ({
   reason,

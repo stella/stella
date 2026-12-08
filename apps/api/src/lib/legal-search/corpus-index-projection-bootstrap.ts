@@ -22,19 +22,19 @@ import {
   type CorpusProjectionCanonicalInvalid,
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
-import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   buildCorpusIndexProjectionDesiredStateValues,
   CANONICAL_PROJECTION_EPOCH_KEEPS_FRESHNESS,
-  caseLawProjectionInputFromCanonical,
+  caseLawProjectionRow,
   type CorpusIndexProjectionSubject,
   LEGISLATION_PROJECTION_CANONICAL_COLUMNS,
-  legislationProjectionInputFromCanonical,
+  legislationProjectionRow,
   lockActiveCorpusProjectionManifestForMutation,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
+import { corpusProjectionSeedDescriptor } from "@/api/lib/legal-search/corpus-index-projection-row";
 import { CORPUS_ROW_PROJECTABLE } from "@/api/lib/legal-search/corpus-projectability";
 import type { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import {
@@ -314,8 +314,15 @@ const selectProjectedAnywhere = async (
 };
 
 /** One page's rows to insert; a family builds them with or without a query. */
-type CorpusBootstrapDesiredState =
-  (typeof corpusIndexProjectionStates.$inferInsert)[];
+/**
+ * A page's seeds, and the rows among them that cannot become projection
+ * input (`corpusProjectionSeedDescriptor`): the page quarantines those once
+ * it has written them.
+ */
+type CorpusBootstrapDesiredState = {
+  values: (typeof corpusIndexProjectionStates.$inferInsert)[];
+  invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+};
 
 type CorpusBootstrapRow<TEntityId extends string> = {
   documentId: TEntityId;
@@ -486,7 +493,7 @@ const runCorpusBootstrapPage = async <
   );
   await claimProjectionEpochs(entityIds);
 
-  const values = await buildDesiredStateValues({
+  const { values, invalid } = await buildDesiredStateValues({
     rows,
     entityIds,
     manifest,
@@ -508,6 +515,13 @@ const runCorpusBootstrapPage = async <
       `Corpus projection bootstrap inserted ${inserted.length} of ${rows.length} ${family} states`,
     );
   }
+  // Seeded so the generation accounts for them; quarantined so nothing
+  // projects them until a writer can derive them.
+  await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+    family,
+    generations: [generation],
+    invalid,
+  });
   return {
     status: "advanced",
     claimedCount: rows.length,
@@ -564,8 +578,7 @@ const bootstrapCaseLaw = async ({
     eq(corpusIndexProjectionStates.generation, generation),
     eq(corpusIndexProjectionStates.entityId, caseLawDecisions.id),
   ];
-  const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
-  const page = await runCorpusBootstrapPage({
+  return await runCorpusBootstrapPage({
     tx,
     family: "case_law",
     generation,
@@ -636,17 +649,11 @@ const bootstrapCaseLaw = async ({
       manifest,
       descriptorOf,
     }) => {
-      // A decision past the stored cap is seeded from the identifiers the cap
-      // holds and quarantined once the page has written it: the generation
-      // accounts for it, nothing projects it, and a requeue re-derives it.
-      const grouped = groupCaseLawIdentifiersByDecision(
-        entityIds,
-        await lockCaseLawProjectionRepairIdentifiers(tx, entityIds),
-      );
-      const { identifiersByDecision } = grouped;
-      for (const [entityId, refusal] of grouped.invalid) {
-        invalid.set(entityId, refusal);
-      }
+      const { identifiersByDecision, invalid: anomalies } =
+        groupCaseLawIdentifiersByDecision(
+          entityIds,
+          await lockCaseLawProjectionRepairIdentifiers(tx, entityIds),
+        );
       const vacatedByJurisdiction = await readCaseLawJurisdictionVacatedTx(
         tx,
         rows.map(({ jurisdiction }) => jurisdiction),
@@ -662,18 +669,16 @@ const bootstrapCaseLaw = async ({
         tx,
         rows.map(({ documentId }) => documentId),
       );
-      return rows.map((row) =>
-        buildCorpusIndexProjectionDesiredStateValues({
-          subject: { family: "case_law", entityId: row.documentId },
-          generation,
-          epoch: row.projectionEpoch === 0n ? 1n : row.projectionEpoch,
-          // Through the canonical builder, not a second inline literal: the
-          // bootstrap walk and the per-row projection must derive the same
-          // input from the same row, and a hand-kept copy drifts field by
-          // field as the input grows.
-          descriptor: deriveCorpusIndexProjectionDescriptor(
-            manifest,
-            caseLawProjectionInputFromCanonical({
+      const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+      const values = rows.map((row) => {
+        // Through the canonical builder, not a second inline literal: the
+        // bootstrap walk and the per-row projection must derive the same
+        // input from the same row, and a hand-kept copy drifts field by
+        // field as the input grows.
+        const seed = corpusProjectionSeedDescriptor(
+          manifest,
+          caseLawProjectionRow(
+            {
               documentId: row.documentId,
               sourceId: row.sourceId,
               jurisdiction: row.jurisdiction,
@@ -705,20 +710,23 @@ const bootstrapCaseLaw = async ({
                   `Corpus projection bootstrap lost ranking signals for decision ${row.documentId}`,
                 ),
               sourceDescriptor: descriptorOf(row.sourceId),
-            }),
+            },
+            anomalies.get(row.documentId),
           ),
-        }),
-      );
+        );
+        if (seed.invalid !== undefined) {
+          invalid.set(row.documentId, seed.invalid);
+        }
+        return buildCorpusIndexProjectionDesiredStateValues({
+          subject: { family: "case_law", entityId: row.documentId },
+          generation,
+          epoch: row.projectionEpoch === 0n ? 1n : row.projectionEpoch,
+          descriptor: seed.descriptor,
+        });
+      });
+      return { values, invalid };
     },
   });
-  if (invalid.size > 0) {
-    await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
-      family: "case_law",
-      generations: [generation],
-      invalid,
-    });
-  }
-  return page;
 };
 
 const bootstrapLegislation = async ({
@@ -780,21 +788,28 @@ const bootstrapLegislation = async ({
         .for("update", { of: legislationDocuments, skipLocked: true }),
     claimProjectionEpochs: async (entityIds) =>
       await setZeroLegislationProjectionEpochs(tx, entityIds),
-    buildDesiredStateValues: ({ rows, manifest, descriptorOf }) =>
-      rows.map((row) =>
-        buildCorpusIndexProjectionDesiredStateValues({
+    buildDesiredStateValues: ({ rows, manifest, descriptorOf }) => {
+      const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+      const values = rows.map((row) => {
+        const seed = corpusProjectionSeedDescriptor(
+          manifest,
+          legislationProjectionRow({
+            ...row,
+            sourceDescriptor: descriptorOf(row.sourceId),
+          }),
+        );
+        if (seed.invalid !== undefined) {
+          invalid.set(row.documentId, seed.invalid);
+        }
+        return buildCorpusIndexProjectionDesiredStateValues({
           subject: { family: "legislation", entityId: row.documentId },
           generation,
           epoch: row.projectionEpoch === 0n ? 1n : row.projectionEpoch,
-          descriptor: deriveCorpusIndexProjectionDescriptor(
-            manifest,
-            legislationProjectionInputFromCanonical({
-              ...row,
-              sourceDescriptor: descriptorOf(row.sourceId),
-            }),
-          ),
-        }),
-      ),
+          descriptor: seed.descriptor,
+        });
+      });
+      return { values, invalid };
+    },
   });
 };
 

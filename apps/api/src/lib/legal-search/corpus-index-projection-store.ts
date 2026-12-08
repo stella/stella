@@ -2000,10 +2000,12 @@ export const moveCorpusProjectionStatesWorkTx = async (
           ? null
           : sqlCaseFragment({
               operand: sql`${states.entityId}`,
+              // Cut to the column as every failure write is; the record's
+              // derivation prefix leads it, so the cut keeps it whole.
               branches: Array.from(
                 quarantine,
                 ([entityId, message]) =>
-                  sql`WHEN ${entityId} THEN ${message}::text`,
+                  sql`WHEN ${entityId} THEN ${message.slice(0, 2048)}::text`,
               ),
               fallback: sql`${states.lastFailureMessage}`,
             }),

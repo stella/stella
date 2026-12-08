@@ -5,8 +5,9 @@
  * Each blocks that row's state as `canonical_invalid` with the derivation
  * revision and identifier cap that refused it, and lets the rows beside it
  * proceed; the next cycle passes it by. A derivation under another revision
- * or cap queues it again without an operator step. A failure of the reads
- * themselves still fails the cycle.
+ * or cap queues it again without an operator step, and so does a repair
+ * that finds the row derives again. A failure of the reads themselves still
+ * fails the cycle. Whatever its rows, a decision owed an erasure is erased.
  */
 import { panic, Result } from "better-result";
 import {
@@ -18,40 +19,75 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { asc, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawRankingSignalChanges,
+  caseLawSearchDocuments,
   caseLawSources,
   corpusIndexGenerations,
+  corpusIndexGroupEnrollments,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
+  corpusIndexRouteProofs,
+  publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import {
   type CaseLawRootHandle,
   readOnlyHandles,
 } from "@/api/lib/case-law/maintenance-lane";
+import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { servedCaseLawCorpusProjection } from "@/api/lib/legal-search/case-law-corpus-projection";
+import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
+import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import { enrolledCorpusIndexGroupContracts } from "@/api/lib/legal-search/corpus-index-group-contract";
+import {
+  attestCorpusIndexGroupEnrollmentTx,
+  bindCorpusIndexGroupEnrollmentTx,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 import {
   CORPUS_PROJECTION_DERIVATION_REVISION,
   CURRENT_CORPUS_PROJECTION_DERIVATION,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { countBlockedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
-import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  claimCorpusProjectionCleanupTx,
+  recordCorpusProjectionDeleteTx,
+} from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import {
+  ensureCorpusProjectionDesiredStateTx,
+  lockActiveCorpusProjectionSourceTx,
+  reconcileCorpusProjectionDesiredStatesTx,
+  synchronizeLockedCorpusProjectionDesiredStateTx,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { readCaseLawMaterialIdentifiersTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
+  quarantineCanonicalInvalidCorpusProjectionStatesTx,
   readQuarantinedCorpusProjectionStatesTx,
   requeueQuarantinedCorpusProjectionStates,
 } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
@@ -68,11 +104,18 @@ import {
 } from "@/api/scripts/corpus-generation";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
-const GENERATION = "case_law_v7";
+/** A generation whose projection carries the ranking signals. */
+const GENERATION = "case_law_v10";
+const MANIFEST = CORPUS_INDEX_MANIFESTS[GENERATION];
 const TARGET = { family: "case_law", generation: GENERATION } as const;
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "0198e331-e578-7000-8000-000000000901",
@@ -103,13 +146,49 @@ const identifiersOf = (decision: string, count: number) =>
     };
   });
 
+/**
+ * The engine the cycles write to: the documents it holds, by the revision
+ * that wrote them, each with its decision. A census counts them, and a
+ * cleanup's delete takes a revision's documents away.
+ */
+const engineDocuments = new Map<string, { entityId: string; count: number }>();
+
+const acceptDocuments = (ndjson: string): void => {
+  for (const line of ndjson.split("\n")) {
+    const { document_id, projection_revision } = JSON.parse(line);
+    if (
+      typeof document_id !== "string" ||
+      typeof projection_revision !== "string"
+    ) {
+      panic("An accepted document names no decision or revision");
+    }
+    engineDocuments.set(projection_revision, {
+      entityId: document_id,
+      count: (engineDocuments.get(projection_revision)?.count ?? 0) + 1,
+    });
+  }
+};
+
+/** The decisions the engine holds any document of. */
+const indexedEntityIds = (): string[] =>
+  [
+    ...new Set(
+      Array.from(engineDocuments.values(), ({ entityId }) => entityId),
+    ),
+  ].toSorted();
+
 const reset = async (): Promise<void> => {
-  await db.delete(corpusIndexProjectionIntents).where(sql`true`);
+  engineDocuments.clear();
+  await db.delete(caseLawSearchDocuments).where(sql`true`);
+  // States first: an applied state names its revision.
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
+  await db.delete(corpusIndexProjectionIntents).where(sql`true`);
   await db.delete(caseLawRankingSignalChanges).where(sql`true`);
   await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(caseLawSources).where(sql`true`);
+  await db.delete(corpusIndexRouteProofs).where(sql`true`);
+  await db.delete(corpusIndexGroupEnrollments).where(sql`true`);
   await db.delete(corpusIndexGenerations).where(sql`true`);
 
   await db.insert(caseLawSources).values({
@@ -133,11 +212,27 @@ const reset = async (): Promise<void> => {
   await db.insert(corpusIndexGenerations).values({
     ...TARGET,
     cluster: "q09",
-    manifestDigest: corpusIndexManifestDigest(
-      CORPUS_INDEX_MANIFESTS[GENERATION],
-    ),
+    manifestDigest: corpusIndexManifestDigest(MANIFEST),
     status: "building",
   });
+  // Each index under a contract of its own takes appends once attested.
+  for (const {
+    indexGroup,
+    effectiveDigest,
+  } of enrolledCorpusIndexGroupContracts(MANIFEST)) {
+    // db-await-in-loop: the generation's few enrolled groups, one at a time
+    await runInTransaction(async (tx) => {
+      await bindCorpusIndexGroupEnrollmentTx(tx, {
+        manifest: MANIFEST,
+        indexGroup,
+      });
+      await attestCorpusIndexGroupEnrollmentTx(tx, {
+        manifest: MANIFEST,
+        indexGroup,
+        effectiveDigest,
+      });
+    });
+  }
   for (const entityId of DECISIONS) {
     // db-await-in-loop: three fixture rows, one desired state each
     await runInTransaction(
@@ -157,13 +252,22 @@ const reset = async (): Promise<void> => {
   await db.delete(caseLawRankingSignalChanges).where(sql`true`);
 };
 
-const runCycle = async () =>
+/** One append cycle over the generation, or over `entityIds` alone. */
+const runCycle = async (entityIds?: SafeId<"caseLawDecision">[]) =>
   await executeCorpusProjectionAppendCycle({
     runInTransaction,
-    client: { ingestQueuedBatch: async () => committedIngest() },
+    client: {
+      ingestQueuedBatch: async ({ ndjson }) => {
+        acceptDocuments(ndjson);
+        return committedIngest();
+      },
+    },
     pacer: unpacedCorpusProjectionAppendPacer(),
     ...TARGET,
-    scope: CORPUS_PROJECTION_GENERATION_SCOPE,
+    scope:
+      entityIds === undefined
+        ? CORPUS_PROJECTION_GENERATION_SCOPE
+        : { type: "subjects", entityIds },
     limit: 8,
     fillWindowMs: 60_000,
     payloadReadConcurrency: 2,
@@ -176,6 +280,155 @@ const runCycle = async () =>
         storedAst: { type: "absent" } as const,
       }),
   });
+
+/** The proof drain, censusing the engine's documents; it applies a revision. */
+const prove = async () =>
+  await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: {
+      readIngestShardPositions: caughtUpShardPositions,
+      aggregate: async ({ query }: { indexId: string; query: string }) =>
+        Result.ok({
+          projection_revisions: {
+            buckets: Array.from(engineDocuments)
+              .filter(([revision]) => query.includes(`"${revision}"`))
+              .map(([key, { count }]) => ({ key, doc_count: count })),
+            doc_count_error_upper_bound: 0,
+            sum_other_doc_count: 0,
+          },
+        }),
+    } satisfies Pick<
+      CorpusIndexClient,
+      "aggregate" | "readIngestShardPositions"
+    >,
+    log: createCorpusProjectionPublicationLog(),
+    ...TARGET,
+    scope: CORPUS_PROJECTION_GENERATION_SCOPE,
+  });
+
+/** One cleanup turn of what is due: claim, delete in the engine, record. */
+const cleanUp = async (indexId: string) => {
+  const claim = await runInTransaction(
+    async (tx) =>
+      await claimCorpusProjectionCleanupTx(tx, {
+        ...TARGET,
+        indexId,
+        limit: 16,
+        leaseMs: 60_000,
+      }),
+  );
+  const leaseToken = claim.leases.at(0)?.leaseToken;
+  if (leaseToken === undefined) {
+    return claim;
+  }
+  const intentIds = claim.leases.map(({ intentId }) => intentId);
+  for (const intentId of intentIds) {
+    engineDocuments.delete(intentId);
+  }
+  await runInTransaction(
+    async (tx) =>
+      await recordCorpusProjectionDeleteTx(tx, {
+        intentIds,
+        indexId,
+        leaseToken,
+        deleteOpstamp: 1,
+        deleteTaskCreatedAt: Temporal.Now.instant(),
+      }),
+  );
+  return claim;
+};
+
+const desiredOf = async (entityId: string) =>
+  (
+    await db
+      .select({
+        desiredAction: corpusIndexProjectionStates.desiredAction,
+        desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+        desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+        desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+        appliedAction: corpusIndexProjectionStates.appliedAction,
+        appliedRevision: corpusIndexProjectionStates.appliedRevision,
+      })
+      .from(corpusIndexProjectionStates)
+      .where(eq(corpusIndexProjectionStates.entityId, entityId))
+  ).at(0) ?? panic(`No desired state for ${entityId}`);
+
+/** The entity's revisions, oldest first. */
+const revisionsOf = async (entityId: string) =>
+  await db
+    .select({
+      id: corpusIndexProjectionIntents.id,
+      status: corpusIndexProjectionIntents.status,
+      epoch: corpusIndexProjectionIntents.epoch,
+      fingerprint: corpusIndexProjectionIntents.fingerprint,
+    })
+    .from(corpusIndexProjectionIntents)
+    .where(eq(corpusIndexProjectionIntents.entityId, entityId))
+    .orderBy(asc(corpusIndexProjectionIntents.createdAt));
+
+/** Settlement of `leases`, each read as a canonical mismatch. */
+const settleMismatches = async (
+  leases: Awaited<ReturnType<typeof reserveCorpusProjectionIntentsTx>>,
+) =>
+  await settleRejectedCorpusProjectionMaterials({
+    runInTransaction,
+    rejected: leases.map((lease) => ({
+      lease,
+      status: "canonical_input_mismatch" as const,
+      reason: "projection reservation rejected: its canonical input differs",
+    })),
+    policy: { retryDelayMs: 5000, payloadRetryLimit: 3 },
+  });
+
+/** A canonical writer's step after it changed the decision's row. */
+const synchronize = async (entityId: SafeId<"caseLawDecision">) =>
+  await runInTransaction(async (tx) => {
+    const subject = { family: "case_law", entityId } as const;
+    const lock =
+      (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+      panic("No active case-law projection");
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+      lock,
+      subject,
+    });
+  });
+
+const bootstrap = async () =>
+  await runInTransaction(
+    async (tx) =>
+      await bootstrapCorpusProjectionDesiredStateBatchTx(tx, {
+        family: "case_law",
+        generation: GENERATION,
+        limit: 10,
+      }),
+  );
+
+/** The decision's identifiers replaced by `count` of them. */
+const storeIdentifiers = async (
+  entityId: SafeId<"caseLawDecision">,
+  count: number,
+): Promise<void> => {
+  await db
+    .delete(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, entityId));
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values(identifiersOf(entityId, count));
+};
+
+/** The revision the cycle appended at the entity's current desired state. */
+const expectProjected = async (entityId: string): Promise<void> => {
+  const desired = await desiredOf(entityId);
+  expect(desired.desiredAction).toBe("upsert");
+  expect(
+    (await revisionsOf(entityId)).filter(
+      ({ status, epoch, fingerprint }) =>
+        status === "append_committed" &&
+        epoch === desired.desiredEpoch &&
+        fingerprint === desired.desiredFingerprint,
+    ),
+  ).toHaveLength(1);
+};
 
 const statesOf = async () =>
   await db
@@ -464,12 +717,31 @@ describe("a row that cannot become projection input", () => {
   test("is quarantined by the ranking-signal drain while the decisions beside it reconcile and append", async () => {
     const warn = spyOn(logger, "warn");
     try {
-      // The decision over the cap and a healthy one both have moved ranking
-      // signals, so the cycle's drain derives both in one source batch.
+      // The decision over the cap and a healthy one are both cited anew, which
+      // moves their ranking signals, so the cycle's drain derives both in one
+      // source batch.
+      const mate = decisionId(1);
+      const before = await desiredOf(mate);
       await db
-        .insert(caseLawRankingSignalChanges)
-        .values([{ decisionId: decisionId(1) }, { decisionId: INVALID }]);
+        .update(caseLawDecisions)
+        .set({ citationAuthority: 3 })
+        .where(inArray(caseLawDecisions.id, [mate, INVALID]));
+      expect(
+        (
+          await db
+            .select({ decisionId: caseLawRankingSignalChanges.decisionId })
+            .from(caseLawRankingSignalChanges)
+        )
+          .map(({ decisionId: queued }) => queued)
+          .toSorted(),
+      ).toEqual([mate, INVALID]);
       const cycle = await runCycle();
+      // The drain wrote the mate's new desired state, and the cycle appended
+      // that state, not the one before the change.
+      const after = await desiredOf(mate);
+      expect(after.desiredFingerprint).not.toBe(before.desiredFingerprint);
+      expect(after.desiredEpoch).toBeGreaterThan(before.desiredEpoch);
+      await expectProjected(mate);
       // The drain quarantined the row, so the cycle never reserves it.
       expect(cycle).toMatchObject({
         status: "completed",
@@ -524,16 +796,7 @@ describe("a row that cannot become projection input", () => {
       ]);
       // Both read as canonical mismatches, so settlement re-derives both in
       // one repair batch.
-      const settled = await settleRejectedCorpusProjectionMaterials({
-        runInTransaction,
-        rejected: leases.map((lease) => ({
-          lease,
-          status: "canonical_input_mismatch" as const,
-          reason:
-            "projection reservation rejected: its canonical input differs",
-        })),
-        policy: { retryDelayMs: 5000, payloadRetryLimit: 3 },
-      });
+      const settled = await settleMismatches(leases);
       expect(settled).toMatchObject({
         quarantined: 1,
         blocked: 1,
@@ -563,6 +826,192 @@ describe("a row that cannot become projection input", () => {
     }
   });
 
+  test("is quarantined by settlement while a mate at risk is repaired alone, reconciles its drift and appends", async () => {
+    const mate = decisionId(1);
+    // The mate is served: appended and proved.
+    await runCycle([mate]);
+    expect(await prove()).toMatchObject({ applied: 1 });
+    const served = await desiredOf(mate);
+    const servedRevision = served.appliedRevision ?? panic("No served copy");
+    // Its content changes through the writer, and that change is leased
+    // beside the decision over the cap.
+    await db
+      .update(caseLawDecisions)
+      .set({ contentHash: "7".repeat(64) })
+      .where(eq(caseLawDecisions.id, mate));
+    await synchronize(mate);
+    const leases = await runInTransaction(
+      async (tx) =>
+        await reserveCorpusProjectionIntentsTx(tx, {
+          ...TARGET,
+          scope: { type: "subjects", entityIds: [mate, INVALID] },
+          limit: 8,
+          leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+        }),
+    );
+    expect(leases.map(({ entityId }) => entityId).toSorted()).toEqual([
+      mate,
+      INVALID,
+    ]);
+    const leased = await desiredOf(mate);
+    // As an earlier release's replacement preparation left it: the served
+    // copy queued for cleanup while its state still names it. A repair that
+    // moves the desired epoch two past the copy costs it its restore, so a
+    // batch holds it at risk and it is repaired alone.
+    const publishDelay = sql.raw(
+      `(${String(corpusIndexAppendPublishDelayMs(CORPUS_INDEX_MANIFESTS[GENERATION]))} * interval '1 millisecond')`,
+    );
+    await db.execute(sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'cleanup_pending', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = append_committed_at + ${publishDelay},
+          cleanup_not_before = GREATEST(
+            clock_timestamp(),
+            append_committed_at + ${publishDelay}
+          ),
+          last_error = NULL, updated_at = clock_timestamp()
+      WHERE id = ${servedRevision} AND status = 'applied'
+    `);
+    // Drift: the content changes again by no writer, so the lease no longer
+    // matches the row.
+    await db
+      .update(caseLawDecisions)
+      .set({ contentHash: "8".repeat(64) })
+      .where(eq(caseLawDecisions.id, mate));
+
+    const settled = await settleMismatches(leases);
+
+    expect(settled).toMatchObject({
+      quarantined: 1,
+      rederived: 1,
+      mismatchHeld: 0,
+    });
+    // Repaired alone: the copy restored to readers, the drift written.
+    expect(
+      (await revisionsOf(mate)).find(({ id }) => id === servedRevision)?.status,
+    ).toBe("applied");
+    const repaired = await desiredOf(mate);
+    expect(repaired.appliedRevision).toBe(servedRevision);
+    expect(repaired.desiredEpoch).toBeGreaterThan(leased.desiredEpoch);
+    expect(repaired.desiredFingerprint).not.toBe(leased.desiredFingerprint);
+    expect(
+      parseCorpusProjectionQuarantineMessage(
+        (await stateOf(INVALID)).lastFailureMessage ?? panic("No message"),
+      ),
+    ).toEqual(OVER_CAP_QUARANTINE);
+
+    // The next cycle appends the repaired state and passes the quarantined
+    // decision by.
+    expect(await runCycle([mate, INVALID])).toMatchObject({ quarantined: 0 });
+    await expectProjected(mate);
+    expect(await stateOf(INVALID)).toMatchObject({
+      workStatus: "blocked",
+      lastFailureKind: "canonical_invalid",
+    });
+  });
+
+  test("seeded by the bootstrap, stays quarantined while its mates append, and a repair queues it once it derives again", async () => {
+    await db.delete(corpusIndexProjectionStates).where(sql`true`);
+    expect(await bootstrap()).toMatchObject({
+      status: "advanced",
+      seededCount: 3,
+    });
+    const seeded = await desiredOf(INVALID);
+    expect(await stateOf(INVALID)).toMatchObject({
+      workStatus: "blocked",
+      lastFailureKind: "canonical_invalid",
+    });
+
+    expect(await runCycle()).toMatchObject({
+      reserved: 2,
+      accepted: 2,
+      quarantined: 0,
+    });
+    for (const mate of HEALTHY) {
+      // db-await-in-loop: two fixture decisions, read one at a time
+      await expectProjected(mate);
+    }
+    expect(await intentStatusesOf([INVALID])).toEqual([]);
+    expect(await stateOf(INVALID)).toMatchObject({
+      workStatus: "blocked",
+      lastFailureKind: "canonical_invalid",
+    });
+
+    // Its identifiers are repaired to exactly the cap: a repair derives it
+    // and returns it to the queue under its derived desired state.
+    await storeIdentifiers(INVALID, DECISION_IDENTIFIER_STORED_MAX_COUNT);
+    const repaired = await runInTransaction(
+      async (tx) =>
+        await reconcileCorpusProjectionDesiredStatesTx(tx, [
+          { family: "case_law", entityId: INVALID },
+        ]),
+    );
+    expect(repaired.get(INVALID)).toMatchObject({
+      type: "reconciled",
+      outcome: { changed: true },
+    });
+    expect((await desiredOf(INVALID)).desiredFingerprint).not.toBe(
+      seeded.desiredFingerprint,
+    );
+    expect(await stateOf(INVALID)).toEqual({
+      entityId: INVALID,
+      workStatus: "eligible",
+      retryNotBefore: null,
+      failureAttempts: 0,
+      lastFailureKind: null,
+      lastFailureMessage: null,
+    });
+    expect(await runCycle()).toMatchObject({ accepted: 1, quarantined: 0 });
+    await expectProjected(INVALID);
+  });
+
+  test("is queued again when its record names a reason the derivation does not know", async () => {
+    await runCycle();
+    await db
+      .update(corpusIndexProjectionStates)
+      .set({
+        lastFailureMessage: `derivation_revision=${String(CORPUS_PROJECTION_DERIVATION_REVISION)} identifier_cap=${String(DECISION_IDENTIFIER_STORED_MAX_COUNT)} retired_reason: refused`,
+      })
+      .where(eq(corpusIndexProjectionStates.entityId, INVALID));
+    expect(
+      await requeueQuarantinedCorpusProjectionStates({
+        runInTransaction,
+        ...TARGET,
+        derivation: CURRENT_CORPUS_PROJECTION_DERIVATION,
+      }),
+    ).toBe(1);
+    await expectRequeued(INVALID);
+  });
+
+  test("records a reason of any length within the message column, the record's prefix intact", async () => {
+    const detail = "x".repeat(4096);
+    await runInTransaction(
+      async (tx) =>
+        await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+          family: "case_law",
+          generations: [GENERATION],
+          invalid: new Map([
+            [INVALID, { code: "derivation_panic", reason: detail }],
+          ]),
+        }),
+    );
+    const message =
+      (await stateOf(INVALID)).lastFailureMessage ?? panic("No message");
+    expect(message).toHaveLength(2048);
+    expect(parseCorpusProjectionQuarantineMessage(message)).toMatchObject({
+      ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+      reason: "derivation_panic",
+    });
+    // A record the running derivation wrote: the requeue leaves it.
+    expect(
+      await requeueQuarantinedCorpusProjectionStates({
+        runInTransaction,
+        ...TARGET,
+        derivation: CURRENT_CORPUS_PROJECTION_DERIVATION,
+      }),
+    ).toBe(0);
+  });
+
   test("a failure of the reads themselves still fails the cycle", async () => {
     await db.execute(
       sql`ALTER TABLE case_law_decision_identifiers RENAME TO case_law_decision_identifiers_away`,
@@ -584,6 +1033,167 @@ describe("a row that cannot become projection input", () => {
     expect(
       (await statesOf()).map(({ lastFailureKind }) => lastFailureKind),
     ).toEqual([null, null, null]);
+  });
+});
+
+describe("a decision over the cap", () => {
+  let fakeS3: FakeS3;
+  beforeAll(() => {
+    fakeS3 = startFakeS3();
+  });
+  afterAll(() => {
+    fakeS3.stop();
+  });
+
+  const scopedDb = asTestRaw<ScopedDb>(
+    async (callback: (tx: typeof db) => Promise<unknown>) =>
+      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
+  );
+  const publicReadDb = asTestRaw<CaseLawPublicReadDb>(
+    async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
+      await withPublicLawReaderRole(
+        db,
+        async (roleTx) =>
+          await read(asTestRaw<CaseLawPublicReadTransaction>(roleTx)),
+      ),
+  );
+  const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
+    regconfig: "simple",
+    useUnaccent: false,
+  });
+
+  /** Which of `ids` each public read still finds. */
+  const publicReads = async (ids: readonly SafeId<"caseLawDecision">[]) => {
+    const lookup: string[] = [];
+    for (const id of ids) {
+      // db-await-in-loop: one read-role transaction at a time on PGlite
+      const found = await withRedistributableSubject(
+        publicReadDb,
+        "pages",
+        { kind: "id", id },
+        async (subject) => subject.id,
+      );
+      if (found !== null) {
+        lookup.push(found);
+      }
+    }
+    return {
+      // The decision page and every public lookup by id pass this gate.
+      lookup: lookup.toSorted(),
+      // pg-fts search answers from its documents.
+      pgFts: (
+        await db
+          .select({ id: caseLawSearchDocuments.decisionId })
+          .from(caseLawSearchDocuments)
+          .where(inArray(caseLawSearchDocuments.decisionId, [...ids]))
+      )
+        .map(({ id }) => id)
+        .toSorted(),
+      // Corpus-index search accepts a hit only on a served projection of a
+      // published decision.
+      corpusIndex: (
+        await db
+          .select({ id: publishedCaseLawDecisions.id })
+          .from(publishedCaseLawDecisions)
+          .where(
+            and(
+              inArray(publishedCaseLawDecisions.id, [...ids]),
+              servedCaseLawCorpusProjection(GENERATION),
+            ),
+          )
+      )
+        .map(({ id }) => id)
+        .toSorted(),
+      // What the engine holds of them.
+      engine: indexedEntityIds().filter((id) => ids.some((it) => it === id)),
+    };
+  };
+
+  test("is erased from the index and every public read, quarantined or never quarantined", async () => {
+    const served = decisionId(3);
+    const both = [INVALID, served].toSorted();
+    for (const id of DECISIONS) {
+      // db-await-in-loop: three fixture decisions indexed for pg-fts search
+      expect(
+        Result.isOk(await indexDecision(id, scopedDb, resolveConfig)),
+      ).toBe(true);
+    }
+    // The cycle appends what it can and quarantines the decision over the
+    // cap; the proof applies what was appended.
+    expect(await runCycle()).toMatchObject({ accepted: 2, quarantined: 1 });
+    expect(await prove()).toMatchObject({ applied: 2 });
+    const { desiredIndexId } = await desiredOf(served);
+    // The served decision's identifiers then grow past the cap. Nothing
+    // derives it, so it is never quarantined and its copy stays served.
+    await storeIdentifiers(served, DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
+    expect(await stateOf(served)).toMatchObject({ lastFailureKind: null });
+    expect(await publicReads(both)).toEqual({
+      lookup: both,
+      pgFts: both,
+      corpusIndex: [served],
+      engine: [served],
+    });
+
+    for (const decision of both) {
+      // db-await-in-loop: each redaction fences and erases one decision
+      const outcome = await redactCaseLawDecision({
+        decisionId: decision,
+        scopedDb,
+      });
+      expect(Result.isOk(outcome) && outcome.value.type).toBe("redacted");
+    }
+
+    // Both owe the erasure, whatever their identifiers; the quarantined one
+    // is returned to the queue as erase work.
+    for (const decision of both) {
+      // db-await-in-loop: two fixture decisions, read one at a time
+      expect(await desiredOf(decision)).toMatchObject({
+        desiredAction: "erase",
+        desiredFingerprint: null,
+        desiredIndexId: null,
+      });
+    }
+    expect(await stateOf(INVALID)).toMatchObject({
+      workStatus: "eligible",
+      lastFailureKind: null,
+      lastFailureMessage: null,
+    });
+    const erased = await runInTransaction(
+      async (tx) =>
+        await advanceCorpusProjectionErasuresTx(tx, { ...TARGET, limit: 8 }),
+    );
+    expect(erased.claimedCount).toBe(2);
+    // The engine published the copy as it committed it, so its cleanup
+    // fence is already behind.
+    await db.execute(sql`
+      UPDATE corpus_index_projection_intents
+      SET append_publish_barrier_at = append_committed_at,
+          cleanup_not_before = append_committed_at
+      WHERE status = 'cleanup_pending'
+    `);
+    expect(
+      (await cleanUp(desiredIndexId ?? panic("No index"))).leases,
+    ).toHaveLength(1);
+    // Nothing is left to append or to quarantine.
+    expect(await runCycle()).toMatchObject({ reserved: 0, quarantined: 0 });
+    for (const decision of both) {
+      // db-await-in-loop: two fixture decisions, read one at a time
+      expect((await desiredOf(decision)).appliedRevision).toBeNull();
+    }
+    expect(await publicReads(both)).toEqual({
+      lookup: [],
+      pgFts: [],
+      corpusIndex: [],
+      engine: [],
+    });
+    // A pg-fts rebuild does not bring them back.
+    for (const decision of both) {
+      // db-await-in-loop: two fixture decisions re-indexed one at a time
+      expect(
+        Result.isOk(await indexDecision(decision, scopedDb, resolveConfig)),
+      ).toBe(true);
+    }
+    expect((await publicReads(both)).pgFts).toEqual([]);
   });
 });
 

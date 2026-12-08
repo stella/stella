@@ -1,4 +1,4 @@
-import { Panic, panic, Result } from "better-result";
+import { panic } from "better-result";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import type { DecisionIdentifier } from "@stll/legal-ast/decision-identifier";
@@ -20,15 +20,23 @@ import {
   type CorpusProjectionCanonicalInvalid,
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
-import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import type {
+  CaseLawProjectionInput,
+  CorpusIndexProjectionInput,
+  LegislationV2ProjectionInput,
+} from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
-  caseLawProjectionInputFromCanonical,
+  caseLawProjectionRow,
   LEGISLATION_PROJECTION_CANONICAL_COLUMNS,
-  legislationProjectionInputFromCanonical,
+  legislationProjectionRow,
   readActiveCorpusProjectionManifest,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
+import {
+  type CorpusProjectionRowOutcome,
+  deriveCorpusProjectionRow,
+} from "@/api/lib/legal-search/corpus-index-projection-row";
 import {
   CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
   type CorpusProjectionIntentLease,
@@ -47,13 +55,13 @@ export type CorpusProjectionMaterial =
   | (CorpusProjectionMaterialBase & {
       family: "case_law";
       manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
-      input: ReturnType<typeof caseLawProjectionInputFromCanonical>;
+      input: CaseLawProjectionInput;
       astS3Key: string | null;
     })
   | (CorpusProjectionMaterialBase & {
       family: "legislation";
       manifest: Extract<CorpusIndexManifest, { family: "legislation" }>;
-      input: ReturnType<typeof legislationProjectionInputFromCanonical>;
+      input: LegislationV2ProjectionInput;
       astS3Key: string | null;
     });
 
@@ -150,11 +158,10 @@ const stateMatchesLease = (
   state.desiredFingerprint === lease.fingerprint &&
   state.desiredIndexId === lease.indexId;
 
-const descriptorMatchesLease = (
-  descriptor: ReturnType<typeof deriveCorpusIndexProjectionDescriptor>,
+const upsertMatchesLease = (
+  descriptor: { fingerprint: string; indexId: string },
   lease: CorpusProjectionIntentLease,
 ): boolean =>
-  descriptor.action === "upsert" &&
   descriptor.fingerprint === lease.fingerprint &&
   descriptor.indexId === lease.indexId;
 
@@ -174,36 +181,18 @@ type MaterialRow = {
   textS3Key: string | null;
 };
 
-type ProjectedMaterialRow = {
-  descriptor: ReturnType<typeof deriveCorpusIndexProjectionDescriptor>;
+/**
+ * How a family reads one of its rows: `outcome` is the row judged by the
+ * shared rule (`deriveCorpusProjectionRow`), and `material` builds the ready
+ * material of an upsert from its input.
+ */
+type ProjectedMaterialRow<TInput extends CorpusIndexProjectionInput> = {
+  outcome: CorpusProjectionRowOutcome<TInput>;
   material: (
     lease: CorpusProjectionIntentLease,
     textS3Key: string,
+    input: TInput,
   ) => CorpusProjectionMaterial;
-};
-
-/**
- * One row's derivation. A panic is an invariant the row breaks, so it is the
- * row's outcome; any other error is not the row's to answer and fails the
- * whole read, carried as the cause of a new panic.
- */
-const projectRow = <Row>(
-  project: (row: Row) => ProjectedMaterialRow,
-  row: Row,
-):
-  | { type: "projected"; value: ProjectedMaterialRow }
-  | { type: "panicked"; reason: string } => {
-  const projected = Result.try({
-    try: () => project(row),
-    catch: (error: unknown) => error,
-  });
-  if (projected.isOk()) {
-    return { type: "projected", value: projected.value };
-  }
-  if (Panic.is(projected.error)) {
-    return { type: "panicked", reason: projected.error.message };
-  }
-  return panic("Corpus projection derivation failed", projected.error);
 };
 
 // Every family sorts its leases the same way: a lease whose reservation moved
@@ -221,26 +210,26 @@ const projectRow = <Row>(
 // that content. The canonical row's epoch is not compared, since another
 // generation's change moves it without touching what this lease carries.
 //
-// A current lease whose row cannot become input is canonically invalid: the
-// read found an anomaly in its row (`invalid`), or `project` panicked on it.
-// Either rejects that lease alone, so one row never fails the batch; only a
-// failure of the reads themselves does.
-export const sortLeasesByReadiness = <Row extends MaterialRow>(
+// A current lease whose row cannot become input is canonically invalid
+// (`deriveCorpusProjectionRow`): that rejects the lease alone, so one row
+// never fails the batch. `project` itself resolves the batch's lookups for
+// the row, so a failure there, like a failure of the reads, fails the batch.
+export const sortLeasesByReadiness = <
+  Row extends MaterialRow,
+  TInput extends CorpusIndexProjectionInput,
+>(
   {
     leases,
     intents,
     states,
     rows,
-    invalid = new Map(),
   }: {
     leases: readonly CorpusProjectionIntentLease[];
     intents: ReadonlyMap<string, IntentSnapshot>;
     states: ReadonlyMap<string, StateSnapshot>;
     rows: readonly Row[];
-    /** Row anomalies the read found, by entity id. */
-    invalid?: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
   },
-  project: (row: Row) => ProjectedMaterialRow,
+  project: (row: Row) => ProjectedMaterialRow<TInput>,
 ): CorpusProjectionMaterialsResult => {
   const byEntityId = new Map<string, Row>(
     rows.map((row) => [row.documentId, row]),
@@ -279,19 +268,17 @@ export const sortLeasesByReadiness = <Row extends MaterialRow>(
         "projection reservation rejected: its canonical row disappeared",
       );
     }
-    const anomaly = invalid.get(lease.entityId);
-    if (anomaly !== undefined) {
-      return quarantined(anomaly);
+    const { outcome, material } = project(row);
+    if (outcome.type === "invalid") {
+      return quarantined(outcome.invalid);
     }
-    const projected = projectRow(project, row);
-    if (projected.type === "panicked") {
-      return quarantined({
-        code: "derivation_panic",
-        reason: projected.reason,
-      });
-    }
-    const { descriptor, material } = projected.value;
-    if (!descriptorMatchesLease(descriptor, lease)) {
+    // An erasure the row now owes is decided before its shape, so a lease of
+    // a row that must leave the index is a mismatch settlement re-derives,
+    // never a quarantine.
+    if (
+      outcome.type === "erase" ||
+      !upsertMatchesLease(outcome.descriptor, lease)
+    ) {
       return rejected(
         "canonical_input_mismatch",
         "projection reservation rejected: its canonical input differs",
@@ -300,7 +287,10 @@ export const sortLeasesByReadiness = <Row extends MaterialRow>(
     if (row.textS3Key === null) {
       return rejected("unreadable", "canonical text pointer is absent");
     }
-    return { type: "ready", material: material(lease, row.textS3Key) };
+    return {
+      type: "ready",
+      material: material(lease, row.textS3Key, outcome.input),
+    };
   };
   const judged = leases.map(judge);
   return {
@@ -428,34 +418,37 @@ const readCaseLawMaterials = async ({
     return rankingSignals === undefined ? [] : [{ ...row, rankingSignals }];
   });
   return sortLeasesByReadiness(
-    { leases, intents, states, rows: signalled, invalid },
-    (row) => {
-      const input = caseLawProjectionInputFromCanonical({
-        ...row,
-        identifiers:
-          identifiersByDecision.get(row.documentId) ??
-          panic(
-            `Corpus projection material lost identifiers: ${row.documentId}`,
-          ),
-        vacatedFrom: vacatedByJurisdiction.get(row.jurisdiction) ?? null,
-        provisionKeys:
-          provisionKeysByDecision.get(row.documentId) ??
-          panic(
-            `Corpus projection material lost provision keys: ${row.documentId}`,
-          ),
-      });
-      return {
-        descriptor: deriveCorpusIndexProjectionDescriptor(manifest, input),
-        material: (lease, textS3Key) => ({
-          family: "case_law",
-          lease,
-          manifest,
-          input,
-          textS3Key,
-          astS3Key: row.astS3Key,
-        }),
-      };
-    },
+    { leases, intents, states, rows: signalled },
+    (row) => ({
+      outcome: deriveCorpusProjectionRow(
+        manifest,
+        caseLawProjectionRow(
+          {
+            ...row,
+            identifiers:
+              identifiersByDecision.get(row.documentId) ??
+              panic(
+                `Corpus projection material lost identifiers: ${row.documentId}`,
+              ),
+            vacatedFrom: vacatedByJurisdiction.get(row.jurisdiction) ?? null,
+            provisionKeys:
+              provisionKeysByDecision.get(row.documentId) ??
+              panic(
+                `Corpus projection material lost provision keys: ${row.documentId}`,
+              ),
+          },
+          invalid.get(row.documentId),
+        ),
+      ),
+      material: (lease, textS3Key, input: CaseLawProjectionInput) => ({
+        family: "case_law",
+        lease,
+        manifest,
+        input,
+        textS3Key,
+        astS3Key: row.astS3Key,
+      }),
+    }),
   );
 };
 
@@ -491,20 +484,17 @@ const readLegislationMaterials = async ({
     )
     .where(inArray(legislationDocuments.id, entityIds))
     .limit(entityIds.length);
-  return sortLeasesByReadiness({ leases, intents, states, rows }, (row) => {
-    const input = legislationProjectionInputFromCanonical(row);
-    return {
-      descriptor: deriveCorpusIndexProjectionDescriptor(manifest, input),
-      material: (lease, textS3Key) => ({
-        family: "legislation",
-        lease,
-        manifest,
-        input,
-        textS3Key,
-        astS3Key: row.astS3Key,
-      }),
-    };
-  });
+  return sortLeasesByReadiness({ leases, intents, states, rows }, (row) => ({
+    outcome: deriveCorpusProjectionRow(manifest, legislationProjectionRow(row)),
+    material: (lease, textS3Key, input: LegislationV2ProjectionInput) => ({
+      family: "legislation",
+      lease,
+      manifest,
+      input,
+      textS3Key,
+      astS3Key: row.astS3Key,
+    }),
+  }));
 };
 
 /**

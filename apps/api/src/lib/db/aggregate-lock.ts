@@ -5551,24 +5551,26 @@ export const lockCorpusProjectionIntentsById = async (
 
 /**
  * Lock the quarantined states a requeue may return: blocked as
- * `canonical_invalid` under a failure message that does not start with
- * `currentPrefix` (the current derivation revision's), in entity order after
- * the generation's mutation fence, passing over a row another transaction
- * holds. Spelled so the blocked states' partial index answers the walk.
+ * `canonical_invalid` under a failure message that starts with none of
+ * `currentStarts` (the current derivation's records,
+ * `corpusProjectionCurrentQuarantineStarts`), a missing message included, in
+ * entity order after the generation's mutation fence, passing over a row
+ * another transaction holds. Spelled so the blocked states' partial index
+ * answers the walk.
  */
 export const lockRequeueableQuarantinedCorpusProjectionStates = async (
   tx: Transaction,
   {
     family,
     generation,
-    currentPrefix,
+    currentStarts,
     entityIds,
     indexId,
     limit,
   }: {
     family: CorpusFamily;
     generation: string;
-    currentPrefix: string;
+    currentStarts: readonly string[];
     /** Only these entities; null for the whole generation. */
     entityIds: readonly string[] | null;
     /** Only states desired on this index; null for every index. */
@@ -5585,7 +5587,16 @@ export const lockRequeueableQuarantinedCorpusProjectionStates = async (
         eq(corpusIndexProjectionStates.generation, generation),
         corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus),
         eq(corpusIndexProjectionStates.lastFailureKind, "canonical_invalid"),
-        sql`NOT starts_with(${corpusIndexProjectionStates.lastFailureMessage}, ${currentPrefix})`,
+        sql`NOT COALESCE(${sql.join(
+          [
+            sql`false`,
+            ...currentStarts.map(
+              (start) =>
+                sql`starts_with(${corpusIndexProjectionStates.lastFailureMessage}, ${start})`,
+            ),
+          ],
+          sql` OR `,
+        )}, false)`,
         entityIds === null
           ? undefined
           : inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
@@ -5597,6 +5608,34 @@ export const lockRequeueableQuarantinedCorpusProjectionStates = async (
     .orderBy(asc(corpusIndexProjectionStates.entityId))
     .limit(limit)
     .for("update", { skipLocked: true });
+
+/**
+ * Every generation's desired state of one canonical subject, its row already
+ * locked: what a single-subject reconciliation plans from, the quarantine
+ * that blocks its work included.
+ */
+export const lockCorpusProjectionSubjectStates = async (
+  tx: Transaction,
+  { family, entityId }: { family: CorpusFamily; entityId: string },
+) =>
+  await tx
+    .select({
+      generation: corpusIndexProjectionStates.generation,
+      desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+      workStatus: corpusIndexProjectionStates.workStatus,
+      lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.entityId, entityId),
+      ),
+    )
+    .for("update");
 
 /** Canonical rows precede desired-state rows in the projection lock order. */
 export const lockCorpusProjectionRepairStates = async (

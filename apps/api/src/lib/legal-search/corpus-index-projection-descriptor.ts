@@ -118,6 +118,43 @@ export type CorpusIndexProjectionDescriptor =
   | { action: "erase" }
   | { action: "upsert"; fingerprint: string; indexId: string };
 
+/**
+ * The fields that decide whether a generation erases a document. None of
+ * them depends on the rest of the row's shape, so an erasure is decided
+ * before any check of that shape, and a row that cannot become projection
+ * input can still leave every index.
+ */
+export type CorpusIndexProjectionErasureGate =
+  | Pick<
+      CaseLawProjectionInput,
+      | "family"
+      | "contentHash"
+      | "redistributionEligible"
+      | "redacted"
+      | "listingOnly"
+      | "vacatedFrom"
+    >
+  | Pick<
+      LegislationV2ProjectionInput,
+      "family" | "contentHash" | "redistributionEligible" | "windowDisposition"
+    >;
+
+/** Whether `manifest`'s generation holds no copy of the document. */
+export const corpusIndexProjectionErases = (
+  manifest: CorpusIndexManifest,
+  gate: CorpusIndexProjectionErasureGate,
+): boolean =>
+  gate.contentHash === null ||
+  EMPTY_CORPUS_CONTENT_HASHES.includes(gate.contentHash) ||
+  !gate.redistributionEligible ||
+  (gate.family === "case_law" &&
+    (gate.redacted ||
+      gate.listingOnly ||
+      gate.vacatedFrom === manifest.generation)) ||
+  // A withdrawn version is a tombstone the publisher no longer lists: it
+  // stays openable by id, and no search may find it.
+  (gate.family === "legislation" && gate.windowDisposition === "withdrawn");
+
 export const caseLawProjectionTitle = ({
   identifiers,
   caseNumber,
@@ -255,17 +292,7 @@ export const deriveCorpusIndexProjectionDescriptor = (
       `Corpus projection family mismatch: ${manifest.family}/${input.family}`,
     );
   }
-  if (
-    input.contentHash === null ||
-    EMPTY_CORPUS_CONTENT_HASHES.includes(input.contentHash) ||
-    !input.redistributionEligible ||
-    (input.family === "case_law" && (input.redacted || input.listingOnly)) ||
-    (input.family === "case_law" &&
-      input.vacatedFrom === manifest.generation) ||
-    // A withdrawn version is a tombstone the publisher no longer lists: it
-    // stays openable by id, and no search may find it.
-    (input.family === "legislation" && input.windowDisposition === "withdrawn")
-  ) {
+  if (corpusIndexProjectionErases(manifest, input)) {
     return { action: "erase" };
   }
 

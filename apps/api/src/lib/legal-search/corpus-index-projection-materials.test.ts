@@ -1,7 +1,8 @@
 /**
  * A material read judges every lease on its own: an anomaly in one row, or a
  * panic deriving it, rejects that row's lease as `canonical_invalid` and
- * leaves the others ready, while an error that is not the row's propagates.
+ * leaves the others ready. A row owed an erasure is never quarantined, and a
+ * lookup the batch lost, or an error that is not the row's, fails the read.
  */
 import { Panic, panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -10,11 +11,22 @@ import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-i
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
-import { groupCaseLawIdentifiersByDecision } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import {
+  type CorpusProjectionCanonicalInvalid,
+  groupCaseLawIdentifiersByDecision,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
-import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import {
+  type CorpusIndexProjectionErasureGate,
+  deriveCorpusIndexProjectionDescriptor,
+  type LegislationV2ProjectionInput,
+} from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { sortLeasesByReadiness } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import {
+  corpusProjectionRow,
+  deriveCorpusProjectionRow,
+} from "@/api/lib/legal-search/corpus-index-projection-row";
 import type { CorpusProjectionIntentLease } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 
@@ -49,20 +61,42 @@ const inputOf = (row: Row) =>
     ...EFFECTIVE_CONSOLIDATION,
   });
 
-const project = (row: Row) => {
-  const input = inputOf(row);
-  return {
-    descriptor: deriveCorpusIndexProjectionDescriptor(MANIFEST, input),
-    material: (lease: CorpusProjectionIntentLease, textS3Key: string) => ({
-      family: "legislation" as const,
-      lease,
-      manifest: MANIFEST,
-      input,
-      textS3Key,
-      astS3Key: null,
-    }),
-  };
+type RowOverrides = {
+  anomaly?: CorpusProjectionCanonicalInvalid;
+  gate?: () => CorpusIndexProjectionErasureGate;
+  input?: () => LegislationV2ProjectionInput;
 };
+
+/** How the read judges `row`: by the shared row rule, as the families do. */
+const project = (row: Row, overrides: RowOverrides = {}) => ({
+  outcome: deriveCorpusProjectionRow(
+    MANIFEST,
+    corpusProjectionRow<LegislationV2ProjectionInput>({
+      family: "legislation",
+      jurisdiction: "CZE",
+      anomaly: overrides.anomaly,
+      gate: overrides.gate ?? (() => inputOf(row)),
+      input: overrides.input ?? (() => inputOf(row)),
+    }),
+  ),
+  material: (
+    lease: CorpusProjectionIntentLease,
+    textS3Key: string,
+    input: LegislationV2ProjectionInput,
+  ) => ({
+    family: "legislation" as const,
+    lease,
+    manifest: MANIFEST,
+    input,
+    textS3Key,
+    astS3Key: null,
+  }),
+});
+
+const TOO_MANY = {
+  code: "identifier_count_exceeded",
+  reason: "too many",
+} as const;
 
 const rowOf = (index: number): Row => ({
   documentId: entityId(index),
@@ -73,7 +107,10 @@ const rowOf = (index: number): Row => ({
 /** A current lease of `row`, with the intent and desired state that name it. */
 const leaseOf = (index: number) => {
   const row = rowOf(index);
-  const descriptor = project(row).descriptor;
+  const descriptor = deriveCorpusIndexProjectionDescriptor(
+    MANIFEST,
+    inputOf(row),
+  );
   if (descriptor.action !== "upsert") {
     return panic("The fixture row is not projectable");
   }
@@ -133,14 +170,15 @@ const outcomeOf = (
       panic(`No outcome for ${entity}`));
 
 describe("sortLeasesByReadiness", () => {
-  test("a panic deriving one row rejects that row's lease alone", () => {
+  test("a panic deriving one row's input rejects that row's lease alone", () => {
     const batch = batchOf([1, 2, 3]);
     const result = sortLeasesByReadiness(batch, (row) =>
-      row.documentId === entityId(2)
-        ? panic(
-            `Corpus projection material lost identifiers: ${row.documentId}`,
-          )
-        : project(row),
+      project(
+        row,
+        row.documentId === entityId(2)
+          ? { input: () => panic(`Act title is malformed: ${row.documentId}`) }
+          : {},
+      ),
     );
     expect(result.ready.map(({ lease }) => lease.entityId)).toEqual([
       entityId(1),
@@ -151,21 +189,46 @@ describe("sortLeasesByReadiness", () => {
         lease: batch.leases[1] ?? panic("The fixture lost a lease"),
         status: "canonical_invalid",
         code: "derivation_panic",
-        reason: `Corpus projection material lost identifiers: ${entityId(2)}`,
+        reason: `Act title is malformed: ${entityId(2)}`,
       },
     ]);
+  });
+
+  test("a lookup the batch lost fails the read and quarantines nothing", () => {
+    const batch = batchOf([1, 2, 3]);
+    const sorted = Result.try({
+      try: () =>
+        sortLeasesByReadiness(batch, (row) =>
+          row.documentId === entityId(2)
+            ? panic(
+                `Corpus projection material lost identifiers: ${row.documentId}`,
+              )
+            : project(row),
+        ),
+      catch: (error: unknown) => error,
+    });
+    const error = sorted.isErr() ? sorted.error : undefined;
+    expect(Panic.is(error) ? error.message : "").toBe(
+      `Corpus projection material lost identifiers: ${entityId(2)}`,
+    );
   });
 
   test("an error that is not a panic is not the row's to answer", () => {
     const batch = batchOf([1, 2]);
     const sorted = Result.try({
       try: () =>
-        sortLeasesByReadiness(batch, (row) => {
-          if (row.documentId === entityId(2)) {
-            throw new TypeError("not a row invariant");
-          }
-          return project(row);
-        }),
+        sortLeasesByReadiness(batch, (row) =>
+          project(
+            row,
+            row.documentId === entityId(2)
+              ? {
+                  input: () => {
+                    throw new TypeError("not a row invariant");
+                  },
+                }
+              : {},
+          ),
+        ),
       catch: (error: unknown) => error,
     });
     const error = sorted.isErr() ? sorted.error : undefined;
@@ -179,24 +242,32 @@ describe("sortLeasesByReadiness", () => {
 
   test("a row anomaly rejects only its own current lease", () => {
     const batch = batchOf([1, 2, 3]);
-    const result = sortLeasesByReadiness(
-      {
-        ...batch,
-        invalid: new Map([
-          [
-            entityId(3),
-            { code: "identifier_count_exceeded" as const, reason: "too many" },
-          ],
-        ]),
-      },
-      project,
+    const result = sortLeasesByReadiness(batch, (row) =>
+      project(row, row.documentId === entityId(3) ? { anomaly: TOO_MANY } : {}),
     );
     expect(outcomeOf(result, entityId(1))).toBe("ready");
     expect(outcomeOf(result, entityId(2))).toBe("ready");
     expect(outcomeOf(result, entityId(3))).toMatchObject({
       status: "canonical_invalid",
-      code: "identifier_count_exceeded",
-      reason: "too many",
+      ...TOO_MANY,
+    });
+  });
+
+  test("an erasure is decided before the row's shape", () => {
+    const batch = batchOf([1, 2]);
+    const result = sortLeasesByReadiness(batch, (row) =>
+      row.documentId === entityId(2)
+        ? project(row, {
+            anomaly: TOO_MANY,
+            gate: () => ({ ...inputOf(row), contentHash: null }),
+            input: () => panic("An erased row's input is never derived"),
+          })
+        : project(row),
+    );
+    expect(outcomeOf(result, entityId(1))).toBe("ready");
+    // Owed an erasure, not a quarantine: settlement re-derives it.
+    expect(outcomeOf(result, entityId(2))).toMatchObject({
+      status: "canonical_input_mismatch",
     });
   });
 
@@ -221,12 +292,6 @@ describe("sortLeasesByReadiness", () => {
             id === stale.entityId
               ? { ...state, desiredEpoch: EPOCH + 1n }
               : state,
-          ]),
-        ),
-        invalid: new Map(
-          batch.leases.map(({ entityId: entity }) => [
-            entity,
-            { code: "identifier_count_exceeded" as const, reason: "too many" },
           ]),
         ),
       },

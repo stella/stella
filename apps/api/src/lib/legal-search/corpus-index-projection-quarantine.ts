@@ -9,10 +9,10 @@ import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-
 import {
   type CorpusProjectionCanonicalInvalid,
   type CorpusProjectionCanonicalInvalidReason,
+  corpusProjectionCurrentQuarantineStarts,
   type CorpusProjectionDerivation,
   type CorpusProjectionQuarantine,
   corpusProjectionQuarantineMessage,
-  corpusProjectionQuarantinePrefix,
   CURRENT_CORPUS_PROJECTION_DERIVATION,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
@@ -172,12 +172,11 @@ const requeueQuarantinedCorpusProjectionStatesTx = async <
       `Corpus projection quarantine requeue limit must be an integer from 1 to ${CORPUS_PROJECTION_QUARANTINE_REQUEUE_LIMIT}`,
     );
   }
-  const currentPrefix = corpusProjectionQuarantinePrefix(derivation);
   await lockCorpusIndexProjectionMutationsTx(tx, [{ family, generation }]);
   const due = await lockRequeueableQuarantinedCorpusProjectionStates(tx, {
     family,
     generation,
-    currentPrefix,
+    currentStarts: corpusProjectionCurrentQuarantineStarts(derivation),
     entityIds: entityIdsForCorpusProjectionWorkScope(scope),
     indexId: indexIdForCorpusProjectionWorkScope(
       scope,
