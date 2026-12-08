@@ -49,12 +49,6 @@ import {
 } from "@/api/handlers/playbooks/derive-ask";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import {
-  getServerAnalytics,
-  setAnalyticsForTesting,
-} from "@/api/lib/analytics/client";
-import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
-import type { ServerAnalytics } from "@/api/lib/analytics/server-analytics";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
@@ -93,6 +87,12 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
+import {
+  countGenerationUsage,
+  generationUsageNow,
+  generationUsageSince,
+} from "./lib/generation-usage";
+import type { GenerationUsage } from "./lib/generation-usage";
 import { EVAL_OUTCOME, EvalUsageError, runEvalCli } from "./lib/harness";
 import type { EvalRunResult } from "./lib/harness";
 import { resolveModelTargets } from "./lib/org-model-targets";
@@ -458,41 +458,6 @@ const toProperty = (position: Position, variant: Variant): AIBatchProperty => {
   };
 };
 
-type RequestUsage = {
-  requests: number;
-  inputTokens: number;
-  outputTokens: number;
-};
-
-const usageTotals: RequestUsage = {
-  requests: 0,
-  inputTokens: 0,
-  outputTokens: 0,
-};
-
-const readTokenCount = (value: unknown): number =>
-  typeof value === "number" ? value : 0;
-
-// Every model call reports its tokens through analytics, so the eval reads them
-// where production does.
-const countGenerationUsage: ServerAnalytics["capture"] = ({
-  event,
-  properties,
-}) => {
-  if (event !== SERVER_ANALYTICS_EVENTS.aiGeneration) {
-    return;
-  }
-  usageTotals.requests += 1;
-  usageTotals.inputTokens += readTokenCount(properties["$ai_input_tokens"]);
-  usageTotals.outputTokens += readTokenCount(properties["$ai_output_tokens"]);
-};
-
-const usageSince = (before: RequestUsage): RequestUsage => ({
-  requests: usageTotals.requests - before.requests,
-  inputTokens: usageTotals.inputTokens - before.inputTokens,
-  outputTokens: usageTotals.outputTokens - before.outputTokens,
-});
-
 type ExtractContractOptions = {
   contract: ContractKey;
   positions: readonly Position[];
@@ -505,7 +470,7 @@ type ExtractContractOptions = {
 type ExtractedContract = {
   contentBySourceId: ReadonlyMap<string, FieldContent>;
   passagesBySourceId: ReadonlyMap<string, string[]>;
-  usage: RequestUsage & { durationMs: number };
+  usage: GenerationUsage & { durationMs: number };
 };
 
 const extractContract = async ({
@@ -526,7 +491,7 @@ const extractContract = async ({
   };
   const filenames = buildJustificationFilenames([file]);
   const startedAt = performance.now();
-  const usageBefore = { ...usageTotals };
+  const usageBefore = generationUsageNow();
   const generated = await generateWorkflowData({
     files: [file],
     properties,
@@ -547,7 +512,7 @@ const extractContract = async ({
     return panic(`Extraction failed: ${generated.error.message}`);
   }
   const durationMs = performance.now() - startedAt;
-  const usage = { ...usageSince(usageBefore), durationMs };
+  const usage = { ...generationUsageSince(usageBefore), durationMs };
   const contentBySourceId = new Map<string, FieldContent>();
   const passagesBySourceId = new Map<string, string[]>();
   for (const property of properties) {
@@ -743,7 +708,7 @@ type RunOutcome = {
   scores: CaseScore[];
   ungraded: UngradedCase[];
   extraction: ExtractedContract["usage"];
-  allRequests: RequestUsage;
+  allRequests: GenerationUsage;
 };
 
 const runOnce = async ({
@@ -753,7 +718,7 @@ const runOnce = async ({
   variant,
   padding,
 }: RunOnceOptions): Promise<RunOutcome> => {
-  const runUsageBefore = { ...usageTotals };
+  const runUsageBefore = generationUsageNow();
   const derived = await deriveAutoAsks(
     { version: 3, items: cases.map(({ position }) => position) },
     {
@@ -844,7 +809,7 @@ const runOnce = async ({
         : [],
     ),
     extraction: extracted.usage,
-    allRequests: usageSince(runUsageBefore),
+    allRequests: generationUsageSince(runUsageBefore),
   };
 };
 
@@ -959,10 +924,7 @@ const casesPassed = (details: readonly RunDetail[]): string => {
   return `${String(passed.length)}/${String(cases.length)}`;
 };
 
-setAnalyticsForTesting({
-  ...getServerAnalytics(),
-  capture: countGenerationUsage,
-});
+countGenerationUsage();
 
 await runEvalCli({
   id: "playbook-clause",
