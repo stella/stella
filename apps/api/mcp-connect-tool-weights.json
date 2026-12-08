@@ -545,9 +545,9 @@
       "name": "save_contact",
       "nameChars": 12,
       "descriptionChars": 172,
-      "inputSchemaChars": 7996,
-      "totalChars": 8180,
-      "estimatedTokens": 3394
+      "inputSchemaChars": 7926,
+      "totalChars": 8110,
+      "estimatedTokens": 3364
     },
     {
       "name": "save_document",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157497,
-    "estimatedTokens": 62704
+    "characters": 157427,
+    "estimatedTokens": 62674
   }
 }

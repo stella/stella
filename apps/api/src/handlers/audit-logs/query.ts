@@ -13,6 +13,7 @@ import {
   type AuditResource,
 } from "@stll/api-contract/audit-log";
 import { numberFromString } from "@stll/api-contract/http-input";
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 
 import { member, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -100,8 +101,13 @@ export const readAuditLogsQuerySchema = v.object({
       ),
     ),
   ),
+  // In the URL the id is held to the auth provider's alphabet, every
+  // character of which is unreserved, so the filter is its length in bytes.
   userId: v.exactOptional(
-    withDescription(userIdSchema, "Only entries whose actor is this user"),
+    withDescription(
+      v.pipe(userIdSchema, v.regex(AUTH_PROVIDER_ID_PATTERN)),
+      "Only entries whose actor is this user",
+    ),
   ),
   performer: v.exactOptional(
     v.pipe(

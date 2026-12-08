@@ -329,8 +329,8 @@
       "default": {"title": 11, "description": 402, "inputSchema": 3241, "outputSchema": 353, "annotations": 112, "payloadUtf8Bytes": 4260}
     },
     "save_contact": {
-      "advanced": {"title": 12, "description": 172, "inputSchema": 7996, "outputSchema": 355, "annotations": 113, "payloadUtf8Bytes": 8790},
-      "default": {"title": 12, "description": 172, "inputSchema": 7996, "outputSchema": 355, "annotations": 113, "payloadUtf8Bytes": 8790}
+      "advanced": {"title": 12, "description": 172, "inputSchema": 7926, "outputSchema": 355, "annotations": 113, "payloadUtf8Bytes": 8720},
+      "default": {"title": 12, "description": 172, "inputSchema": 7926, "outputSchema": 355, "annotations": 113, "payloadUtf8Bytes": 8720}
     },
     "save_document": {
       "advanced": {"title": 13, "description": 627, "inputSchema": 1699, "outputSchema": 453, "annotations": 114, "payloadUtf8Bytes": 3049},

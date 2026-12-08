@@ -4799,8 +4799,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              "maxLength": 128
             },
             {
               "type": "null"
@@ -4813,8 +4812,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              "maxLength": 128
             },
             {
               "type": "null"
@@ -13479,8 +13477,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              "maxLength": 128
             },
             {
               "type": "null"
@@ -13493,8 +13490,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              "maxLength": 128
             },
             {
               "type": "null"

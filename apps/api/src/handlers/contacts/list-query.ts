@@ -5,7 +5,7 @@ import type { ContactType } from "@stll/api-contract";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { contacts, workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -16,6 +16,7 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
   isUuidPaginationCursorPart,
+  type Page,
 } from "@/api/lib/pagination";
 import type {
   UnbackedProjectionKeys,
@@ -198,7 +199,7 @@ export const listContactsPage = async ({
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   query: ListContactsQuery;
-}) => {
+}): Promise<Result<Page<ContactListItem>, HandlerError<409> | SafeDbError>> => {
   const result = await safeDb(async (tx) => {
     const limit = normalizeTenantPageLimit(
       Math.min(
