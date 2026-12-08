@@ -247,6 +247,11 @@ const config = {
         "returns the same clause data page by page; the single downloadable export file is not produced",
     },
   },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads the organization's clauses; writes only the export's audit record.",
+  },
   body: exportBodySchema,
 } satisfies HandlerConfig;
 

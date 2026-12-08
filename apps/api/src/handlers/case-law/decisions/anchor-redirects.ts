@@ -53,6 +53,11 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "public_indexing" },
   params: v.object({ decisionId: resourceIdSchema("caseLawDecision") }),
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads a decision's anchor redirects from the public corpus; writes nothing.",
+  },
   body: anchorsBodySchema,
 } satisfies PublicHandlerConfig;
 

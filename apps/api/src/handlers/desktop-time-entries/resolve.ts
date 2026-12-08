@@ -39,6 +39,10 @@ export const createDesktopMatterResolveEndpoint = (
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },
       cache: { kind: "none" },
+      aggregateMutation: {
+        type: "independent",
+        reason: "Reads the caller's matters by id; writes nothing.",
+      },
       body: desktopMatterResolveBodySchema,
       response: safePublicHandlerResponseSchemasWithStatusText(
         desktopMatterResolveResponseSchema,

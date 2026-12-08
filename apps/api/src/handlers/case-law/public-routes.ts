@@ -424,6 +424,11 @@ const listCitingDecisions = createSafeBoundedPublicHandler(
         citingDecisionsSuccessResponseSchema,
       ),
     ),
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Reads the public corpus's decisions citing one provision; writes nothing.",
+    },
     body: listCitingDecisionsBodySchema,
   },
   async function* ({ body }) {

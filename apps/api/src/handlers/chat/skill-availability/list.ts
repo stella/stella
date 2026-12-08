@@ -39,6 +39,10 @@ const config = {
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "assistant_chat" },
+  aggregateMutation: {
+    type: "independent",
+    reason: "Reads which chat skills the caller can use; writes nothing.",
+  },
   /**
    * The composer's chat, to decide over instead of the widest chat the
    * caller could open: the same inputs a send from it carries. Either none

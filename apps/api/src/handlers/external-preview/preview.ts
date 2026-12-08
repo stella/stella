@@ -58,6 +58,10 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "url_preview" },
   access: "read",
+  aggregateMutation: {
+    type: "independent",
+    reason: "Fetches a public page or file for a preview; writes nothing.",
+  },
   // A source URL runs to 2048 characters, more than a query string carries
   // through the edge, so it travels in the body.
   body: v.object({

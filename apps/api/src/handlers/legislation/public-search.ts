@@ -43,6 +43,10 @@ export const createPublicStatuteSearch = (search = searchLegislationHandler) =>
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },
       cache: { kind: "none" },
+      aggregateMutation: {
+        type: "independent",
+        reason: "Searches the public statute corpus; writes nothing.",
+      },
       body: publicStatuteSearchBodySchema,
       response: searchLegislationResponseSchema,
     },

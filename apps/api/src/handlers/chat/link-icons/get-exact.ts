@@ -29,6 +29,11 @@ const config = {
         "Decorative icons use a bundled fallback when bytes are unavailable.",
     },
   },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads a public icon through the shared cache; writes no tenant data.",
+  },
   // An icon URL runs to 2048 characters, more than a query string carries
   // through the edge, so it travels in the body.
   body: v.object({
