@@ -49,6 +49,59 @@ export type ValkeyCommandArgs = {
 export type ValkeyCommand = keyof ValkeyCommandArgs;
 
 /**
+ * Every listed command, at run time. A command value can only be one of
+ * these literals, so the Valkey ACL manifest reads each command a process
+ * sends from the literals its code holds.
+ */
+export const VALKEY_COMMANDS: readonly string[] = Object.keys({
+  PUBLISH: true,
+  SPUBLISH: true,
+  SUBSCRIBE: true,
+  SSUBSCRIBE: true,
+  UNSUBSCRIBE: true,
+  PSUBSCRIBE: true,
+  DEL: true,
+  EXISTS: true,
+  MGET: true,
+  EXPIRE: true,
+  GET: true,
+  SET: true,
+  HDEL: true,
+  HEXISTS: true,
+  HGET: true,
+  HLEN: true,
+  HSET: true,
+  PEXPIRE: true,
+  PTTL: true,
+  ZADD: true,
+  ZCARD: true,
+  ZRANGE: true,
+  ZREM: true,
+  ZSCORE: true,
+  EVAL: true,
+  EVALSHA: true,
+  INFO: true,
+  PING: true,
+  SCAN: true,
+  TIME: true,
+} satisfies Record<ValkeyCommand, true>);
+
+/**
+ * The client methods coordination code may call directly, with the command
+ * each sends: pub/sub over registry channels, and a script with built keys.
+ * Client types leave out every other command method, so any other command
+ * is a `send` of a listed literal.
+ */
+export const VALKEY_CLIENT_METHODS = {
+  eval: "EVAL",
+  publish: "PUBLISH",
+  subscribe: "SUBSCRIBE",
+  unsubscribe: "UNSUBSCRIBE",
+} as const satisfies Record<string, ValkeyCommand>;
+
+export type ValkeyClientMethod = keyof typeof VALKEY_CLIENT_METHODS;
+
+/**
  * One `send` call: a listed command with its own arguments. A union of
  * tuples rather than a generic, so a call checks each command against its
  * shape while an implementation still sees plain `ValkeyCommand` values (and

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { TRUNCATED_BATCH_OUTPUT } from "../packages/scripts/src/test-batch-output-markers";
 import {
   EVENT_LOOP_BLOCKED_MARKER as WATCHDOG_MARKER,
   eventLoopBlockedMessage,
@@ -2041,6 +2042,223 @@ test("a Bun file header inside a GitHub group names the plain file", () => {
       scope: "@stll/scripts",
       file: "src/dev-process-groups.test.ts",
       name: "stops one session",
+    },
+  ]);
+});
+
+// Two API batches as the runner replays them: the first closes its files, the
+// second's output was cut before its first file header, so its timeout is
+// printed under no header of its own.
+const CUT_BATCH_RUN = [
+  "@stll/api:test: Running 1 shared-process API test files (db batch 15/74)",
+  "@stll/api:test: bun test v1.4.5 (a7733435c)",
+  "@stll/api:test: ::group::src/quotes/check.db.test.ts:",
+  "@stll/api:test: (pass) quote check > matches [1.00ms]",
+  "@stll/api:test: ::endgroup::",
+  "@stll/api:test: Ran 1 test across 1 file. [8.80s]",
+  "@stll/api:test: Running 2 shared-process API test files (regular batch 10/39)",
+  "@stll/api:test: [API batch output truncated; see rolling raw logs]",
+  "@stll/api:test: {",
+  '@stll/api:test:   paramName: "continuation_token",',
+  "@stll/api:test: }",
+  '@stll/api:test: ::error title=error: Test "exposes every tool" timed out after 30000ms::',
+  "@stll/api:test: (fail) tool set > exposes every tool [30461.98ms]",
+  "@stll/api:test:   ^ this test timed out after 30000ms.",
+  "@stll/api:test: (pass) tool set > offers checks [26.10ms]",
+  "@stll/api:test: ::endgroup::",
+  "@stll/api:test: ::group::src/chat/verification-reads.test.ts:",
+  "@stll/api:test: (pass) verification reads > resolve [32.05ms]",
+  "@stll/api:test: ::endgroup::",
+  "@stll/api:test:  1 fail",
+  "@stll/api:test: Ran 3 tests across 2 files. [36.49s]",
+];
+
+test("a failure printed after another file's group closed is not credited to that file", () => {
+  const [failure] = testFailures(CUT_BATCH_RUN);
+  expect(failure?.name).toBe("tool set > exposes every tool");
+  expect(failure?.source).toBeUndefined();
+  expect(failure?.file).toBeUndefined();
+  expect(failedTests(CUT_BATCH_RUN)).toEqual([]);
+  const tail = renderTail(CUT_BATCH_RUN);
+  expect(tail).toContain(
+    "@stll/api (1 failure)\n  (unknown file)\n    (fail) tool set > exposes every tool",
+  );
+  expect(tail).not.toContain("check.db.test.ts");
+  expect(tail).not.toContain("::endgroup::");
+});
+
+test("a cut batch after one killed mid-file starts a run of its own", () => {
+  // The first batch was stopped inside its file, so Bun closed nothing; the
+  // next batch's cut output shares a test name with it.
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/uploads/first.test.ts:",
+    "@stll/api:test: (fail) uploads > never reports another matter [1.00ms]",
+    "@stll/api:test: regular batch 3/39 finished in 600.0s with exit code 124",
+    "@stll/api:test: Running 1 shared-process API test files (regular batch 4/39)",
+    `@stll/api:test: ${TRUNCATED_BATCH_OUTPUT}`,
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: Expected: 1",
+    "@stll/api:test: (fail) uploads > never reports another matter [2.00ms]",
+  ];
+  const failures = testFailures(log);
+  expect(failures.map(({ source, file }) => ({ source, file }))).toEqual([
+    { source: "src/uploads/first.test.ts", file: "src/uploads/first.test.ts" },
+    { source: undefined, file: undefined },
+  ]);
+  expect(failures[1]?.detail).toContain("Expected: 1");
+});
+
+test("a failure repeated after its file's group keeps that file", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/tools.test.ts:",
+    "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test:",
+    "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: warn: a lingering handle closed",
+    "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
+    "@stll/api:test:  1 fail",
+  ];
+  // The repeat's longer detail wins; the file comes from the grouped record.
+  expect(testFailures(log)).toEqual([
+    {
+      scope: "@stll/api",
+      name: "tool set > exposes every tool",
+      source: "src/tools.test.ts",
+      file: "src/tools.test.ts",
+      detail: ["warn: a lingering handle closed"],
+    },
+  ]);
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/tools.test.ts",
+      name: "tool set > exposes every tool",
+    },
+  ]);
+  const tail = renderTail(log);
+  expect(tail).toContain("@stll/api (1 failure)\n  src/tools.test.ts");
+  expect(tail).not.toContain("::endgroup::");
+});
+
+test("same-named failures of two files in one run stay two entries", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/first.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/second.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test:",
+    "@stll/api:test: 2 tests failed:",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test:  2 fail",
+  ];
+  // Neither closing repeat can name its file, so neither adds an entry.
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/first.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+    {
+      scope: "@stll/api",
+      file: "src/second.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+  ]);
+  const tail = renderTail(log);
+  expect(tail).toContain("@stll/api (2 failures)");
+  expect(tail).not.toContain("(unknown file)");
+});
+
+test("a test printing Bun's closing-list line marks no later failure a repeat", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/first.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/second.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/report.test.ts:",
+    "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: (pass) report > prints a summary [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/last.test.ts:",
+    "@stll/api:test: (pass) last > runs [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [3.00ms]",
+  ];
+  // The unheaded failure is no repeat, so it stays an entry of its own.
+  expect(
+    testFailures(log).map(({ source, file }) => ({ source, file })),
+  ).toEqual([
+    { source: "src/first.test.ts", file: "src/first.test.ts" },
+    { source: "src/second.test.ts", file: "src/second.test.ts" },
+    { source: undefined, file: undefined },
+  ]);
+});
+
+test("a closing-list line printed inside a file's group keeps that file open", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/first.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/report.test.ts:",
+    "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+  ];
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/first.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+    {
+      scope: "@stll/api",
+      file: "src/report.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+  ]);
+});
+
+test("an unheaded failure never takes the file of a later same-named one", () => {
+  // One Bun run: a failure printed before any file header, then a file whose
+  // test shares its name.
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: Expected: 1",
+    "@stll/api:test: (fail) tool set > exposes every tool [1.00ms]",
+    "@stll/api:test: ::group::src/tools.test.ts:",
+    "@stll/api:test: (fail) tool set > exposes every tool [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+  ];
+  const failures = testFailures(log);
+  expect(failures.map(({ source, file }) => ({ source, file }))).toEqual([
+    { source: undefined, file: undefined },
+    { source: "src/tools.test.ts", file: "src/tools.test.ts" },
+  ]);
+  expect(failures[0]?.detail).toContain("Expected: 1");
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/tools.test.ts",
+      name: "tool set > exposes every tool",
     },
   ]);
 });

@@ -137,6 +137,26 @@ test("failed matter refetches keep cached choices and a retry notice", async () 
   expect(view.queryByText(messages.inspector.matterPicker.empty)).toBeNull();
 });
 
+test("a search that misses under a failed refetch still names the query", async () => {
+  const pending = Promise.withResolvers<NeedsMatterMatter[]>();
+  const view = mountPicker(async () => pending.promise, [matter]);
+  await act(async () => pending.reject(new Error("matter refetch failed")));
+  await waitFor(() => expect(view.queryByRole("alert") === null).toBe(false));
+
+  await act(async () => {
+    fireEvent.change(view.getByRole("searchbox"), {
+      target: { value: "  xyz " },
+    });
+  });
+
+  const missLine = messages.search.noResults.replace("{query}", () => "xyz");
+  await waitFor(() => expect(view.queryByText(missLine) === null).toBe(false));
+  expect(view.queryByRole("button", { name: matter.name })).toBeNull();
+  expect(
+    view.getByRole("button", { name: messages.common.retry }),
+  ).toBeDefined();
+});
+
 test("a successful zero-matter read shows the empty matter message", async () => {
   const view = mountPicker(async () => []);
   await waitFor(() =>

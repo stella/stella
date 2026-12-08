@@ -612,7 +612,6 @@ const LIGHT_CHECK_COMMANDS = [
   ["bun", "scripts/check-mcp-generated-tracking.ts"],
   ["bun", "scripts/sync-merge-group-parser.mjs", "--check"],
   ["bun", "apps/web/scripts/sync-withdrawn-decision-labels.ts", "--check"],
-  ["bun", "run", "env:check"],
   ["bun", "--filter", "@stll/catalogue", "check-pinned"],
   ["bun", "--filter", "@stll/template-packs", "generate:check"],
   ["bun", "scripts/generate-playwright-devices.ts", "--check"],

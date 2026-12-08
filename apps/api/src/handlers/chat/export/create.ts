@@ -311,27 +311,29 @@ const createMessageExport = createSafeRootHandler(
     );
 
     return Result.ok(
-      await deliverFile({
-        bytes,
-        contentType: DOCX_MIME_TYPE,
-        downloadUrl,
-        owner: {
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-          source: {
-            type: "stored",
-            workspaceId: thread.workspaceId ?? null,
-            key,
-            keyspace: "exports",
+      yield* Result.await(
+        deliverFile({
+          bytes,
+          contentType: DOCX_MIME_TYPE,
+          downloadUrl,
+          owner: {
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+            source: {
+              type: "stored",
+              workspaceId: thread.workspaceId ?? null,
+              key,
+              keyspace: "exports",
+            },
           },
-        },
-        expiresAt: Temporal.Now.instant()
-          .add({ seconds: CHAT_EXPORT_URL_TTL_SECONDS })
-          .toString(),
-        fileName,
-        includeText,
-        textCursor,
-      }),
+          expiresAt: Temporal.Now.instant()
+            .add({ seconds: CHAT_EXPORT_URL_TTL_SECONDS })
+            .toString(),
+          fileName,
+          includeText,
+          textCursor,
+        }),
+      ),
     );
   },
 );

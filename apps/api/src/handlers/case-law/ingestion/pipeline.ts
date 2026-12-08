@@ -95,11 +95,6 @@ import {
   publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
-import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
-import {
-  recordSourceStoredTotalWithoutBudget,
-  refreshNextSourceStoredTotal,
-} from "@/api/handlers/case-law/ingestion/source-totals";
 import {
   heldAnswerStop,
   unusableAnswerStop,
@@ -127,10 +122,7 @@ import {
   remainingCycleMs,
   startCycleDeadline,
 } from "@/api/lib/legal-search/cycle-deadline";
-import type {
-  CycleDeadline,
-  StartCycleDeadlineOptions,
-} from "@/api/lib/legal-search/cycle-deadline";
+import type { StartCycleDeadlineOptions } from "@/api/lib/legal-search/cycle-deadline";
 import {
   RECONCILIATION_RETRY_DELAYS_MS,
   recordReconciliationCanaryProofTx,
@@ -165,13 +157,6 @@ type PipelineInput = {
    */
   checkPublisherProceedings: CheckPublisherProceedings | undefined;
   scopedDb: IngestionScopedDb;
-  countStoredTotalSource?: Parameters<
-    typeof refreshNextSourceStoredTotal
-  >[0]["countSource"];
-  acquireStoredTotalAdmission: (options: {
-    deadline: CycleDeadline;
-    phase?: "reserve" | "start";
-  }) => Promise<SourceStoredTotalAdmission>;
   /**
    * The cycle's time budget, and the signals that end it early. The loop
    * starts a page only while enough of the budget is left for the page to
@@ -514,8 +499,6 @@ const runScopedIngestionPipeline = async ({
   sourceLease,
   checkPublisherProceedings,
   scopedDb,
-  acquireStoredTotalAdmission,
-  countStoredTotalSource,
   onDocumentObservation,
   cycle,
   maxPages: maxPagesOverride,
@@ -1713,29 +1696,6 @@ const runScopedIngestionPipeline = async ({
     });
   }
   cursor = checkpoint.cursor;
-
-  // Outside the checkpoint transaction: a durable refresh claim bounds
-  // daily counts, including failed attempts, through separate admission. A
-  // run without a cycle budget has no time to give a count, and records so.
-  if (deadline === undefined) {
-    await recordSourceStoredTotalWithoutBudget({
-      scopedDb,
-      sourceId: source.id,
-    });
-  } else {
-    await refreshNextSourceStoredTotal({
-      scopedDb,
-      ...(countStoredTotalSource === undefined
-        ? {}
-        : { countSource: countStoredTotalSource }),
-      deadline,
-      acquireAdmission: async (phase) =>
-        await acquireStoredTotalAdmission({
-          deadline,
-          ...(phase === undefined ? {} : { phase }),
-        }),
-    });
-  }
 
   const counts = {
     inserted,

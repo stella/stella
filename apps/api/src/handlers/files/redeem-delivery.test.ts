@@ -20,18 +20,20 @@ test("a generated matter delivery checks current access before opening storage",
     "00000000-0000-4000-8000-000000000002",
   );
   const bytes = new TextEncoder().encode("scoped bytes");
-  const delivery = await deliverFile({
-    bytes,
-    fileName: "agreement.docx",
-    contentType: DOCX_MIME_TYPE,
-    downloadUrl: "https://storage.example.test/object",
-    expiresAt: "2099-01-01T00:00:00.000Z",
-    owner: {
-      organizationId,
-      userId,
-      source: { type: "temporary", uploadId, workspaceId },
-    },
-  });
+  const delivery = (
+    await deliverFile({
+      bytes,
+      fileName: "agreement.docx",
+      contentType: DOCX_MIME_TYPE,
+      downloadUrl: "https://storage.example.test/object",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      owner: {
+        organizationId,
+        userId,
+        source: { type: "temporary", uploadId, workspaceId },
+      },
+    })
+  ).unwrap();
   let allowed = true;
   const { scopedDb } = createScopedDbMock({
     query: {

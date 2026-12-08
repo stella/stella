@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -8,9 +9,15 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { sharepointConnections, sharepointOAuthState } from "@/api/db/schema";
+import {
+  entities,
+  sharepointConnections,
+  sharepointFileLinks,
+  sharepointOAuthState,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import {
   createTestIds,
   setupRlsTestData,
@@ -42,6 +49,39 @@ const stateOrgBUserB1 = `spstate-b-${connOrgBUserB1}`;
 
 const enc = () => Buffer.from("ciphertext");
 const iv = () => Buffer.alloc(12);
+
+const linkA1 = createSafeId<"sharepointFileLink">();
+const linkB1 = createSafeId<"sharepointFileLink">();
+/** A document of matter A1 no link names yet. */
+const unlinkedEntityA1 = createSafeId<"entity">();
+
+const linkValues = ({
+  organizationId,
+  workspaceId,
+  entityId,
+  itemId,
+}: {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  itemId: string;
+}) =>
+  ({
+    organizationId,
+    workspaceId,
+    entityId,
+    driveId: "b!matterDocuments",
+    itemId,
+    webUrl: `https://kanzlei-berger.sharepoint.com/sites/matters/${itemId}.docx`,
+    remoteEtag: '"{6B0F2C1D-3E4A-4B5C-8D9E-0F1A2B3C4D5E},1"',
+    remoteContentHash: "c".repeat(64),
+  }) satisfies typeof sharepointFileLinks.$inferInsert;
+
+/** The database error a write raised, or null when it went through. */
+const refusalOf = async (write: () => Promise<unknown>) => {
+  const outcome = await Result.tryPromise(write);
+  return Result.isError(outcome) ? outcome.error.cause : null;
+};
 
 beforeAll(async () => {
   testDb = await getTestDb();
@@ -84,6 +124,37 @@ beforeAll(async () => {
       userId: ids.userB1,
       codeVerifier: "verifier",
       redirectUri: "https://api.example.test/v1/sharepoint/oauth/callback",
+    },
+  ]);
+
+  await testDb.insert(entities).values({
+    id: unlinkedEntityA1,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "Unlinked memo",
+  });
+  await testDb.insert(sharepointFileLinks).values([
+    {
+      id: linkA1,
+      ...linkValues({
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        entityId: ids.entityA1,
+        itemId: "01LEASEAGREEMENT",
+      }),
+      syncedVersionId: ids.entityVersionA1,
+      createdBy: ids.userA1,
+    },
+    {
+      id: linkB1,
+      ...linkValues({
+        organizationId: ids.orgB,
+        workspaceId: ids.wsB1,
+        entityId: ids.entityB1,
+        itemId: "01LEASEAGREEMENT",
+      }),
+      syncedVersionId: ids.entityVersionB1,
+      createdBy: ids.userB1,
     },
   ]);
 });
@@ -234,5 +305,141 @@ describe("sharepoint_oauth_state RLS", () => {
       .from(sharepointOAuthState)
       .where(eq(sharepointOAuthState.state, stateOrgAUserA1));
     expect(survivor).toHaveLength(1);
+  });
+});
+
+// A link is matter data: it follows its matter and organization like the
+// document it names. userA1 is a member of matters in both organizations, so
+// the organization half of the check is what separates linkA1 from linkB1.
+describe("sharepoint_file_links RLS", () => {
+  test("a member of the matter reads its document's link and no other organization's", async () => {
+    const rows = await scopedQuery(
+      [ids.wsA1, ids.wsB1],
+      ids.orgA,
+      (tx) =>
+        tx.select({ id: sharepointFileLinks.id }).from(sharepointFileLinks),
+      ids.userA1,
+    );
+    expect(rows.map(({ id }) => id)).toEqual([linkA1]);
+  });
+
+  test("another organization cannot read, change or delete the link, even naming its matter", async () => {
+    const asOrgA = async <T>(
+      fn: Parameters<typeof scopedQuery<T>>[2],
+    ): Promise<T> => await scopedQuery([ids.wsB1], ids.orgA, fn, ids.userA1);
+    expect(
+      await asOrgA((tx) =>
+        tx
+          .select({ id: sharepointFileLinks.id })
+          .from(sharepointFileLinks)
+          .where(eq(sharepointFileLinks.id, linkB1)),
+      ),
+    ).toEqual([]);
+    expect(
+      await asOrgA((tx) =>
+        tx
+          .update(sharepointFileLinks)
+          .set({ remoteContentHash: "d".repeat(64) })
+          .where(eq(sharepointFileLinks.id, linkB1))
+          .returning({ id: sharepointFileLinks.id }),
+      ),
+    ).toEqual([]);
+    expect(
+      await asOrgA((tx) =>
+        tx
+          .delete(sharepointFileLinks)
+          .where(eq(sharepointFileLinks.id, linkB1))
+          .returning({ id: sharepointFileLinks.id }),
+      ),
+    ).toEqual([]);
+    expect(
+      await testDb
+        .select({ hash: sharepointFileLinks.remoteContentHash })
+        .from(sharepointFileLinks)
+        .where(eq(sharepointFileLinks.id, linkB1)),
+    ).toEqual([{ hash: "c".repeat(64) }]);
+  });
+
+  test("a member of another matter in the organization cannot read, change or delete the link", async () => {
+    const asMatterA2 = async <T>(
+      fn: Parameters<typeof scopedQuery<T>>[2],
+    ): Promise<T> => await scopedQuery([ids.wsA2], ids.orgA, fn, ids.userA2);
+    expect(
+      await asMatterA2((tx) =>
+        tx.select({ id: sharepointFileLinks.id }).from(sharepointFileLinks),
+      ),
+    ).toEqual([]);
+    expect(
+      await asMatterA2((tx) =>
+        tx
+          .update(sharepointFileLinks)
+          .set({ remoteContentHash: "d".repeat(64) })
+          .where(eq(sharepointFileLinks.id, linkA1))
+          .returning({ id: sharepointFileLinks.id }),
+      ),
+    ).toEqual([]);
+    expect(
+      await asMatterA2((tx) =>
+        tx
+          .delete(sharepointFileLinks)
+          .where(eq(sharepointFileLinks.id, linkA1))
+          .returning({ id: sharepointFileLinks.id }),
+      ),
+    ).toEqual([]);
+    expect(
+      await testDb
+        .select({ hash: sharepointFileLinks.remoteContentHash })
+        .from(sharepointFileLinks)
+        .where(eq(sharepointFileLinks.id, linkA1)),
+    ).toEqual([{ hash: "c".repeat(64) }]);
+  });
+
+  test("a link cannot be written into another matter or another organization", async () => {
+    const intoOtherMatter = await refusalOf(
+      async () =>
+        await scopedQuery(
+          [ids.wsA2],
+          ids.orgA,
+          async (tx) =>
+            await tx.insert(sharepointFileLinks).values(
+              linkValues({
+                organizationId: ids.orgA,
+                workspaceId: ids.wsA1,
+                entityId: unlinkedEntityA1,
+                itemId: "01CROSSMATTER",
+              }),
+            ),
+          ids.userA2,
+        ),
+    );
+    expect(isPgError(intoOtherMatter, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(
+      true,
+    );
+    const underOtherOrganization = await refusalOf(
+      async () =>
+        await scopedQuery(
+          [ids.wsA1],
+          ids.orgA,
+          async (tx) =>
+            await tx.insert(sharepointFileLinks).values(
+              linkValues({
+                organizationId: ids.orgB,
+                workspaceId: ids.wsA1,
+                entityId: unlinkedEntityA1,
+                itemId: "01CROSSTENANT",
+              }),
+            ),
+          ids.userA1,
+        ),
+    );
+    expect(
+      isPgError(underOtherOrganization, PG_ERROR.INSUFFICIENT_PRIVILEGE),
+    ).toBe(true);
+    expect(
+      await testDb
+        .select({ id: sharepointFileLinks.id })
+        .from(sharepointFileLinks)
+        .where(eq(sharepointFileLinks.entityId, unlinkedEntityA1)),
+    ).toEqual([]);
   });
 });

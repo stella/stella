@@ -59,6 +59,9 @@ export const COORDINATION_SCOPES = {
   "public-read-continuation": { expiry: "ttl", identities: ["api"] },
   "feedback-intake": { expiry: "ttl", identities: ["api"] },
   "sign-in-code-delivery": { expiry: "ttl", identities: ["api"] },
+  // A sealed file delivery grant, under the hash of its link's token; the
+  // TTL is the link's own expiry.
+  "file-delivery-grant": { expiry: "ttl", identities: ["api"] },
   // Pub/sub channels do not materialize values. The only stored key Hocuspocus
   // keeps under this scope is its Redlock key, whose lockTimeout supplies its
   // TTL.

@@ -64,7 +64,7 @@ export const DOCUMENT_UPLOAD_POLICY: DocumentUploadPolicy = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-type LocalFile = {
+export type LocalFile = {
   bytes: Uint8Array;
   mimeType: string;
   name: string;
@@ -112,7 +112,7 @@ export type UploadFailure =
       uploadId: string;
     };
 
-type CapabilityInvocation =
+export type CapabilityInvocation =
   | { status: "ok"; payload: unknown }
   | { status: "client-error"; error: McpClientError }
   | { status: "tool-error"; result: CallToolResult };
@@ -131,7 +131,7 @@ export type UploadDocumentDependencies = {
   readLocalFile: (filePath: string) => Promise<Result<LocalFile, string>>;
 };
 
-const readBoundedLocalFile = async (
+export const readBoundedLocalFile = async (
   filePath: string,
 ): Promise<Result<LocalFile, string>> => {
   const opened = await Result.tryPromise({
@@ -196,7 +196,7 @@ const readBoundedLocalFile = async (
   return read.value;
 };
 
-const putPresignedObject = async ({
+export const putPresignedObject = async ({
   bytes,
   headers,
   url,
@@ -241,6 +241,43 @@ const putPresignedObject = async ({
   return Result.ok(undefined);
 };
 
+type InvokeCapabilityToolOptions = {
+  serverUrl: string;
+  token: string;
+  access: keyof typeof MCP_CAPABILITY_EXECUTORS;
+  capability: string;
+  input: Record<string, unknown>;
+  confirm: true | undefined;
+};
+
+/** Runs one capability through its executor tool, as a typed outcome. */
+export const invokeCapabilityTool = async ({
+  serverUrl,
+  token,
+  access,
+  capability,
+  input,
+  confirm,
+}: InvokeCapabilityToolOptions): Promise<CapabilityInvocation> => {
+  const called = await callTool({
+    serverUrl,
+    token,
+    name: MCP_CAPABILITY_EXECUTORS[access],
+    args: {
+      capability,
+      input,
+      ...(confirm === true ? { confirm: true } : {}),
+    },
+  });
+  if (Result.isError(called)) {
+    return { status: "client-error", error: called.error };
+  }
+  if (called.value.isError === true) {
+    return { status: "tool-error", result: called.value };
+  }
+  return { status: "ok", payload: parsePayload(called.value) };
+};
+
 export const createUploadDocumentDependencies = ({
   serverUrl,
   token,
@@ -248,30 +285,20 @@ export const createUploadDocumentDependencies = ({
   serverUrl: string;
   token: string;
 }): UploadDocumentDependencies => ({
-  invoke: async (capability, input, confirm) => {
-    const called = await callTool({
+  invoke: async (capability, input, confirm) =>
+    await invokeCapabilityTool({
       serverUrl,
       token,
-      name: MCP_CAPABILITY_EXECUTORS[UPLOAD_CAPABILITY_ACCESS[capability]],
-      args: {
-        capability,
-        input,
-        ...(confirm === true ? { confirm: true } : {}),
-      },
-    });
-    if (Result.isError(called)) {
-      return { status: "client-error", error: called.error };
-    }
-    if (called.value.isError === true) {
-      return { status: "tool-error", result: called.value };
-    }
-    return { status: "ok", payload: parsePayload(called.value) };
-  },
+      access: UPLOAD_CAPABILITY_ACCESS[capability],
+      capability,
+      input,
+      confirm,
+    }),
   put: putPresignedObject,
   readLocalFile: readBoundedLocalFile,
 });
 
-const invocationFailure = (
+export const invocationFailure = (
   invocation: Exclude<CapabilityInvocation, { status: "ok" }>,
 ): Extract<UploadFailure, { type: "client" | "tool" }> => {
   if (invocation.status === "client-error") {
@@ -326,13 +353,15 @@ const resolveFilePropertyId = async ({
   });
 };
 
-type UploadReservation = {
+export type UploadReservation = {
   headers: Record<string, string>;
   uploadId: string;
   url: string;
 };
 
-const parseReservation = (payload: unknown): UploadReservation | null => {
+export const parseUploadReservation = (
+  payload: unknown,
+): UploadReservation | null => {
   if (
     !isRecord(payload) ||
     typeof payload["uploadId"] !== "string" ||
@@ -452,7 +481,7 @@ export const uploadDocument = async ({
   if (created.status !== "ok") {
     return Result.err(invocationFailure(created));
   }
-  const reservation = parseReservation(created.payload);
+  const reservation = parseUploadReservation(created.payload);
   if (reservation === null) {
     const uploadId =
       isRecord(created.payload) &&

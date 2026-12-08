@@ -66,11 +66,15 @@ import {
  *   for its next turn: on every change, 0 once they end or the next turn
  *   takes the process, and again to each new connection. Not numbered; the
  *   latest count per run is what holds.
+ * - `run.session_lost` says that the harness process a finished run's
+ *   completed turn kept could not save that run's session, which it said
+ *   only as it exited, after the run's `run.finished`. Not numbered; the
+ *   desktop keeps it for the runner, which holds the run's session lost.
  *
  * `protocol.fixtures.json` holds valid and rejected examples of every message;
  * the desktop's serde types round-trip the same file.
  */
-export const SIDECAR_PROTOCOL = 10;
+export const SIDECAR_PROTOCOL = 11;
 
 /** How a run's turn continues the chat's native session (`run.start`). */
 export const SIDECAR_RUN_SESSION = {
@@ -126,6 +130,7 @@ export const SIDECAR_MESSAGE = {
   runFinished: "run.finished",
   folderRestored: "folder.restored",
   backgroundTasks: "background.tasks",
+  runSessionLost: "run.session_lost",
   rejected: "rejected",
 } as const;
 
@@ -708,6 +713,16 @@ export const sidecarMessageSchema = v.variant("type", [
       v.minValue(0),
       v.maxValue(SIDECAR_MAX_BACKGROUND_TASKS),
     ),
+  }),
+  /**
+   * The harness process `runId`'s completed turn kept could not save the
+   * run's session, as it said only when it exited after the run finished: a
+   * later turn must not resume that session.
+   */
+  v.object({
+    type: v.literal(SIDECAR_MESSAGE.runSessionLost),
+    runId: runIdSchema,
+    reason: sessionLossReasonSchema,
   }),
   v.object({
     type: v.literal(SIDECAR_MESSAGE.rejected),

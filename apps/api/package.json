@@ -5,6 +5,7 @@
   "module": "src/server.ts",
   "imports": {
     "#quickjs-release-asyncify.wasm": "@jitl/quickjs-wasmfile-release-asyncify/wasm",
+    "#resvg.wasm": "@resvg/resvg-wasm/index_bg.wasm",
     "#text-shaper.wasm": "@stll/folio-core/text-shaping/wasm",
     "#typst-ts-web-compiler.wasm": {
       "types": "./src/lib/billing/invoice-pdf/typst/compiler-wasm-file.d.ts",
@@ -135,6 +136,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@openrouter/sdk": "1.5.162",
+    "@resvg/resvg-wasm": "2.6.2",
     "@silurus/ooxml": "catalog:",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@stll/agent-engine": "workspace:*",

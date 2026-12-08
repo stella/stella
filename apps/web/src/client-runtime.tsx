@@ -6,17 +6,9 @@ import { StartClient } from "@tanstack/react-start/client";
 import { RenderStormCanary } from "@/components/render-storm-canary";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { createRootCaughtErrorHandler } from "@/lib/analytics/root-caught-error";
+import { createRootRecoverableErrorHandler } from "@/lib/analytics/root-recoverable-error";
 import { bootStopped } from "@/lib/browser-support/browser-update";
 import { detached } from "@/lib/detached";
-
-/**
- * React's production message for a recovered render (a hydration mismatch,
- * for one) names no component; its component stack does.
- */
-const withComponentStack = (error: unknown, componentStack?: string) =>
-  componentStack && error instanceof Error
-    ? new Error(`${error.message}${componentStack}`, { cause: error })
-    : error;
 
 const hydrate = () => {
   // The boot gate already told the user why the app cannot run here; the
@@ -34,9 +26,10 @@ const hydrate = () => {
       </StrictMode>,
       {
         onCaughtError: createRootCaughtErrorHandler(getAnalytics),
-        onRecoverableError: (error, errorInfo) => {
-          reportError(withComponentStack(error, errorInfo.componentStack));
-        },
+        onRecoverableError: createRootRecoverableErrorHandler(
+          getAnalytics,
+          window,
+        ),
       },
     );
   });

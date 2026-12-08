@@ -8,6 +8,12 @@ import * as v from "valibot";
  */
 
 const DECIMAL = /^-?(?:\d+|\d*\.\d+)$/u;
+/**
+ * `String(n)` for any number `DECIMAL` admits is at most 25 characters
+ * (`-0.000001` and 17 significant digits); leading or trailing zeros past
+ * that carry nothing.
+ */
+const DECIMAL_MAX_LENGTH = 32;
 
 const WIRE_VALUE_KEY = "x-stella-wire-value";
 
@@ -48,6 +54,7 @@ export const numberFromString = <
 ) =>
   v.pipe(
     v.string(),
+    v.maxLength(DECIMAL_MAX_LENGTH, "Expected a number"),
     v.regex(DECIMAL, "Expected a number"),
     wireMarker<string>(schema),
     v.transform(Number),

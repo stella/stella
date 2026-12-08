@@ -28,6 +28,16 @@ export default {
         reason: "Loads an authorized document for contact extraction.",
       },
       {
+        path: "apps/api/src/handlers/seller-profiles/logo/update.ts",
+        reason:
+          "Loads a presigned issuer-logo upload from its staging key for the upload scan; a staging key is never a stored file key.",
+      },
+      {
+        path: "apps/api/src/lib/billing/seller-logo/storage.ts",
+        reason:
+          "Loads an issuer's stored logo, already scanned and checked when it was stored, for the invoice renderer to embed; the bytes reach no other parser.",
+      },
+      {
         path: "apps/api/src/lib/document-processing-queue.ts",
         reason: "Loads tenant-scoped source bytes for document processing.",
       },

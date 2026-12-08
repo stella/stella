@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import * as v from "valibot";
+
+import { FILE_PART_MAX_INDEX } from "@stll/api-contract/file-parts";
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 
 import { toSafeId } from "@/api/lib/branded-types";
 
@@ -7,6 +11,7 @@ import {
   checkFileContentGrant,
   createFileContentGrant,
   FILE_CONTENT_GRANT_TTL_MS,
+  fileContentGrantParam,
 } from "./file-content-grant";
 
 const NOW = 1_800_000_000_000;
@@ -77,6 +82,60 @@ describe("file content grants", () => {
       status: "valid",
       grant: { ...subject, part, expiresAt: NOW + FILE_CONTENT_GRANT_TTL_MS },
     });
+  });
+
+  test("issues and redeems a grant for the widest subject the ids admit", () => {
+    const widestAuthId = "a".repeat(128);
+    expect(AUTH_PROVIDER_ID_PATTERN.test(widestAuthId)).toBe(true);
+    expect(AUTH_PROVIDER_ID_PATTERN.test(`${widestAuthId}a`)).toBe(false);
+    const part = {
+      kind: "attachment",
+      index: FILE_PART_MAX_INDEX,
+      within: {
+        kind: "attachment",
+        index: FILE_PART_MAX_INDEX,
+        within: {
+          kind: "attachment",
+          index: FILE_PART_MAX_INDEX,
+          within: { kind: "attachment", index: FILE_PART_MAX_INDEX },
+        },
+      },
+    } as const;
+    const widest = {
+      ...subject,
+      organizationId: toSafeId<"organization">(widestAuthId),
+      purpose: "native-display" as const,
+      userId: toSafeId<"user">(widestAuthId),
+    };
+    const grant = createFileContentGrant({
+      ...widest,
+      part,
+      now: Number.MAX_SAFE_INTEGER - FILE_CONTENT_GRANT_TTL_MS,
+      key: KEY,
+    });
+
+    expect(v.is(fileContentGrantParam, grant)).toBe(true);
+    expect(
+      checkFileContentGrant({
+        grant,
+        now: Number.MAX_SAFE_INTEGER - FILE_CONTENT_GRANT_TTL_MS,
+        ...keys,
+      }),
+    ).toEqual({
+      status: "valid",
+      grant: { ...widest, part, expiresAt: Number.MAX_SAFE_INTEGER },
+    });
+  });
+
+  test("refuses to issue a grant its route would not admit", () => {
+    expect(() =>
+      createFileContentGrant({
+        ...subject,
+        userId: toSafeId<"user">("a".repeat(600)),
+        now: NOW,
+        key: KEY,
+      }),
+    ).toThrow("File content grant payload exceeds its maximum length");
   });
 
   test("refuses a signed grant whose part is not a part address", () => {

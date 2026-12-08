@@ -692,6 +692,10 @@ impl Runner {
     for message in self.journal.background_reports() {
       send(socket, &message).await?;
     }
+    // After the runs: a loss the API cannot apply before the run's finish.
+    for message in self.journal.session_loss_reports() {
+      send(socket, &message).await?;
+    }
     Ok(())
   }
 

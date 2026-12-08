@@ -725,8 +725,6 @@ const runOneCycle = async (
               sourceLease,
               ingestionDb,
             ),
-            acquireStoredTotalAdmission:
-              getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,
             cycle: {
               budgetMs: adapter?.maxCycleMs ?? MAX_CYCLE_MS,
@@ -1783,9 +1781,9 @@ export const runCaseLawIngest = async (
     });
   })();
 
-  // Stored counts: one refresh turn per pass on a deadline of its own, so a
-  // count does not wait for a cycle that happens to end with time to spare.
-  // The cycle-tail refresh stays; the global spacing keeps the two apart.
+  // Stored counts: one refresh turn per pass on a deadline of its own, the
+  // only path that counts, so a count never waits for a cycle that happens to
+  // end with time to spare.
   const storedTotalLoop = (async () => {
     while (true) {
       if (isDraining()) {

@@ -936,6 +936,76 @@ export const recordBackgroundTasks = async (
       : "not_current";
   });
 
+type LateSessionLossOptions = SessionOptions & {
+  runId: string;
+  reason: DesktopRunnerSessionLossReason;
+};
+
+/**
+ * A finished run's session is lost after all: the harness process its
+ * completed turn kept for background work said, as it exited after the
+ * run's finish, that it could not save the session. The run then names no
+ * session or boundary, as a finish that said so would leave it, so the
+ * chat's next turn on the computer starts from its messages. Applying it
+ * again changes nothing. `not_current` when the socket was replaced,
+ * `unknown_run` for a run that is not this computer's or ended without a
+ * finish (it names no session to lose), `not_finished` while the run's
+ * finish has not arrived: the desktop sends the report again after its next
+ * `welcome`.
+ */
+export const recordLateSessionLoss = async (
+  db: DesktopRunnerDb,
+  { binding, sessionId, runId, reason }: LateSessionLossOptions,
+): Promise<"applied" | "not_current" | "unknown_run" | "not_finished"> =>
+  await withAggregateTransaction(db, async (tx) => {
+    const [row] = await tx
+      .select({ sessionId: runner.sessionId })
+      .from(runner)
+      .where(and(runnerKey(binding), eq(runner.sessionId, sessionId)))
+      .limit(1);
+    if (row === undefined) {
+      return "not_current";
+    }
+    const [run] = await tx
+      .select({ state: runs.state })
+      .from(runs)
+      .where(and(boundTo(binding), eq(runs.runId, runId)))
+      .limit(1);
+    if (run === undefined) {
+      return "unknown_run";
+    }
+    switch (run.state) {
+      case "finished":
+        break;
+      case "assigned":
+      case "running":
+      case "waiting_for_computer":
+        return "not_finished";
+      case "rejected":
+      case "lost":
+        return "unknown_run";
+      default:
+        run.state satisfies never;
+        return panic("Unhandled desktop runner run state");
+    }
+    // audit: skip - runner socket bookkeeping; the run's caller audits the work
+    await tx
+      .update(runs)
+      .set({
+        harnessSessionId: null,
+        harnessBoundary: null,
+        harnessSessionLost: reason,
+      })
+      .where(
+        and(
+          boundTo(binding),
+          eq(runs.runId, runId),
+          isNull(runs.harnessSessionLost),
+        ),
+      );
+    return "applied";
+  });
+
 type RunTransitionOptions = {
   binding: RunnerBinding;
   runId: string;

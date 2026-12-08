@@ -28,7 +28,15 @@ const config = {
         "Decorative icons are optional; use the bundled globe when image bytes are unavailable.",
     },
   },
-  params: v.object({ hostname: v.pipe(v.string(), v.maxLength(253)) }),
+  params: v.object({
+    // A DNS name in its ASCII (IDNA) form: at most 253 characters of letters,
+    // digits, hyphens and dots (`_` as tldts admits it).
+    hostname: v.pipe(
+      v.string(),
+      v.maxLength(253),
+      v.regex(/^[A-Za-z0-9._-]+$/u),
+    ),
+  }),
 } satisfies HandlerConfig;
 
 const readOrigin = createLinkIconOrigin();
