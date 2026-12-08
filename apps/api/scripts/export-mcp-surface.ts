@@ -95,9 +95,6 @@ const projectTools = ({
   const featureByName = new Map(
     tools.map(({ name, feature }) => [name, feature]),
   );
-  const advertisedByName = new Map(
-    tools.map(({ name, inputSchema }) => [name, inputSchema]),
-  );
   const offered = tools
     .filter(({ name, featureId }) =>
       isMcpDescriptorFeatureEnabled({
@@ -107,20 +104,24 @@ const projectTools = ({
         featureId,
       }),
     )
-    .map((tool) => projectMcpFeatureInput(context, tool));
+    .map((tool) => projectMcpFeatureInput(context, tool))
+    // The compatibility check reads which inputs are opaque cursors; the
+    // listing leaves the marker out (see opaque-cursor-markers). Marked before
+    // the wire projection, a deprecated alias copies it with the rest.
+    .map((tool) => ({
+      ...tool,
+      inputSchema: withOpaqueCursorMarkers(
+        "inputSchemaSource" in tool ? tool.inputSchemaSource : undefined,
+        tool.inputSchema,
+      ),
+    }));
 
   return toMcpTools(offered, { mode, context }).map(
     ({ name, inputSchema, outputSchema }) => {
       const feature = featureByName.get(name);
-      const advertised = advertisedByName.get(name);
       return {
         name,
-        // The compatibility check reads which inputs are opaque cursors; the
-        // listing leaves the marker out (see opaque-cursor-markers).
-        inputSchema:
-          advertised === undefined
-            ? inputSchema
-            : withOpaqueCursorMarkers(advertised, inputSchema),
+        inputSchema,
         ...(outputSchema === undefined ? {} : { outputSchema }),
         ...(feature === undefined ? {} : { feature }),
       };

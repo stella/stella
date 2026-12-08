@@ -135,17 +135,30 @@ const alternatives = (schema: Schema, path: string): Branch[] => {
   return [];
 };
 
+/**
+ * A schema split into branches no longer marks one value as an opaque cursor:
+ * the marker states what the whole node is, so it never reaches a branch.
+ */
+const withoutOpaqueCursorMarker = (schema: Schema): Schema =>
+  Object.fromEntries(
+    Object.entries(schema).filter(([key]) => key !== OPAQUE_CURSOR_KEYWORD),
+  );
+
 const typeChoices = (schema: Schema, path: string): Branch[] => {
   const choices = types(schema);
   return choices.length > 1
-    ? choices.map((type) => ({ schema: { ...schema, type }, path }))
+    ? choices.map((type) => ({
+        schema: { ...withoutOpaqueCursorMarker(schema), type },
+        path,
+      }))
     : [{ schema, path }];
 };
 
 const unionSiblings = (schema: Schema): Schema =>
   Object.fromEntries(
     Object.entries(schema).filter(
-      ([key]) => key !== "anyOf" && key !== "oneOf",
+      ([key]) =>
+        key !== "anyOf" && key !== "oneOf" && key !== OPAQUE_CURSOR_KEYWORD,
     ),
   );
 

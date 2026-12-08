@@ -963,6 +963,7 @@ export const deriveValibotMcpInputSchema = ({
       ),
       inputNormalization,
     ),
+    inputSchema,
   );
 
 /**
@@ -1040,6 +1041,7 @@ export const defineMcpToolInput = <
       deriveMcpInputSchema(inputSchemaSource.advertisedSchema, undefined),
       undefined,
     ),
+    inputSchemaSource,
   ),
   inputSchemaSource,
 });

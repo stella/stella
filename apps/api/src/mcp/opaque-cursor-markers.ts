@@ -7,11 +7,13 @@ import type { McpToolInputSchema } from "@/api/mcp/constants";
 type SchemaPath = readonly string[];
 
 /**
- * The opaque cursors of each advertised input schema. The marker tells the
- * released surface check that a cursor's shorter bound refuses only cursors
- * issued before it; a model has no use for it and every listed character is
- * read at connect, so the advertised schema leaves it out and the surface
- * export puts it back.
+ * The opaque cursors of each tool input, keyed by the Valibot schema the
+ * tool parses with. The marker tells the released surface check that a
+ * cursor's shorter bound refuses only cursors issued before it; a model has
+ * no use for it and every listed character is read at connect, so the
+ * advertised schema leaves it out and the surface export puts it back. The
+ * key is the source rather than the advertised object, which mode scoping and
+ * feature projection copy while keeping the source.
  */
 const OPAQUE_CURSOR_PATHS = new WeakMap<object, readonly SchemaPath[]>();
 
@@ -45,10 +47,11 @@ const withoutMarkers = (
 
 /**
  * The advertised input schema without opaque-cursor markers, remembering
- * where each stood for {@link withOpaqueCursorMarkers}.
+ * where each stood in `source` for {@link withOpaqueCursorMarkers}.
  */
 export const advertisedWithoutOpaqueCursorMarkers = (
   schema: McpToolInputSchema,
+  source: object,
 ): McpToolInputSchema => {
   const { properties } = schema;
   if (properties === undefined) {
@@ -64,7 +67,7 @@ export const advertisedWithoutOpaqueCursorMarkers = (
       ]),
     ),
   };
-  OPAQUE_CURSOR_PATHS.set(advertised, found);
+  OPAQUE_CURSOR_PATHS.set(source, found);
   return advertised;
 };
 
@@ -94,15 +97,19 @@ const markedAtEach = (value: unknown, paths: readonly SchemaPath[]) => {
 };
 
 /**
- * `listed` (a tools/list projection of `advertised`) with the opaque-cursor
- * markers `advertised` was derived without. A path the projection no longer
- * holds (a feature-scoped property it removed) stays unmarked.
+ * `listed` (an advertised projection of the schema derived from `source`)
+ * with the opaque-cursor markers it was derived without. A path the
+ * projection no longer holds (a feature-scoped property it removed) stays
+ * unmarked. A tool without a Valibot source has none.
  */
 export const withOpaqueCursorMarkers = (
-  advertised: McpToolInputSchema,
+  source: unknown,
   listed: McpToolInputSchema,
 ): McpToolInputSchema => {
-  const paths = OPAQUE_CURSOR_PATHS.get(advertised) ?? [];
+  const paths =
+    typeof source === "object" && source !== null
+      ? (OPAQUE_CURSOR_PATHS.get(source) ?? [])
+      : [];
   const { properties } = listed;
   if (paths.length === 0 || properties === undefined) {
     return listed;
