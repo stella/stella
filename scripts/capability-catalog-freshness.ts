@@ -203,16 +203,15 @@ if (import.meta.main) {
         }),
       ),
     );
+    if (outcome.status === "failed") {
+      process.exit(outcome.exitCode);
+    }
     switch (outcome.status) {
       case "stamped": {
         break;
       }
       case "unversioned": {
         process.stderr.write(UNVERSIONED_NOTE);
-        break;
-      }
-      case "failed": {
-        process.exit(outcome.exitCode);
         break;
       }
       default: {
