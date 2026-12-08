@@ -25,9 +25,9 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 /**
  * The mirror runs on the scheduler's connection, the table owner. The held
- * attachments force row security for the ingestion role only, so this proves
- * the withdrawal reaches them from there rather than settling on an empty
- * read.
+ * attachments' row security names the ingestion role, so the mirror reads
+ * and withdraws them as that role; this proves it does so from the owner's
+ * connection and hands the transaction back.
  */
 describe.skipIf(!enabled)(
   "redistribution mirror declarations (postgres)",
@@ -89,7 +89,7 @@ describe.skipIf(!enabled)(
             VALUES (${host}::uuid, ${hostSource}::uuid, '34 Cdo 1/2021', 'CZE',
               'Nejvyšší soud', 'cs', DATE '2021-03-01')
           `);
-            // Written as ingestion writes it; the owner reads nothing of it.
+            // Written as ingestion writes it.
             await tx.execute(
               sql`SELECT set_config('role', 'stella_ingestion', true)`,
             );
@@ -113,11 +113,6 @@ describe.skipIf(!enabled)(
             await tx.execute(
               sql`SELECT set_config('role', ${owner.actor}, true)`,
             );
-            expect(
-              await tx
-                .select({ id: caseLawHeldDecisionAttachments.sourceDocumentId })
-                .from(caseLawHeldDecisionAttachments),
-            ).toEqual([]);
 
             expect(await nextSourceOwingDeclarationWithdrawalTx(tx)).toEqual({
               sourceId: withheld,

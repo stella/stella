@@ -23,6 +23,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -51,6 +52,10 @@ import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
+import {
+  readDecisionWork,
+  workCitationStream,
+} from "@/api/lib/case-law/decision-work";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -1821,12 +1826,22 @@ test("a host cited past the write's budget is hidden from readers until the drai
       .from(caseLawCitations)
       .where(eq(caseLawCitations.citingDecisionId, hostCiting))
       .groupBy(caseLawCitations.resolutionStatus);
+  // What a public reader is shown, through the citation read owner.
   const readerSees = async () =>
-    await withPublicLawReaderRole(db, async (tx) => {
+    await withPublicLawReaderRole(db, async (roleTx) => {
+      // SAFETY: the role transaction has the public-law handle's read surface.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
+      const tx = roleTx as unknown as CaseLawPublicReadTransaction;
+      const window = workCitationStream({
+        tx,
+        work: await readDecisionWork(tx, host),
+        direction: "incoming",
+        // The host is its work's only version: every incoming row.
+        limit: undefined,
+      });
       const rows = await tx
         .select({ count: sql<number>`count(*)::int` })
-        .from(caseLawCitations)
-        .where(eq(caseLawCitations.citedDecisionId, host));
+        .from(window);
       return rows.at(0)?.count ?? 0;
     });
   expect(await statuses()).toEqual([

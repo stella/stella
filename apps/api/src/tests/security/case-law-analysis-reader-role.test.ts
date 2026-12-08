@@ -428,7 +428,7 @@ describe("case-law analysis reader and the citation host queue", () => {
       .transaction(async (tx) => {
         await tx.insert(caseLawSources).values({
           id: sourceId,
-          adapterKey: `case-law-analysis-reader-queue-${sourceId}`,
+          adapterKey: `analysis-reader-queue-${sourceId}`,
           name: "Case-law analysis reader queue",
         });
         await tx.insert(caseLawDecisions).values(

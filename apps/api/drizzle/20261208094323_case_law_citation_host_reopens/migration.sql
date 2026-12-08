@@ -50,7 +50,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE
 -- readers read nothing of the queue but this answer for a public decision id.
 -- stella-migration-safety: reviewed security-definer - Answers only whether one decision id is queued; reads one unique-index row, writes nothing, and its search_path is fixed and ends with pg_temp.
 CREATE FUNCTION public.case_law_citation_host_queued(host uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.case_law_citation_host_reopens queued
      WHERE queued.host_decision_id = host

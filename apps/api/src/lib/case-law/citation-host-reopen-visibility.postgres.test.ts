@@ -94,7 +94,6 @@ describe.skipIf(!enabled)("the citation host gate (postgres)", () => {
               queued: createSafeId<"caseLawDecision">(),
               settled: createSafeId<"caseLawDecision">(),
             };
-            await as(tx, "stella_ingestion");
             await tx.insert(caseLawSources).values(
               caseLawSourceRow({
                 id: sourceId,
@@ -111,6 +110,8 @@ describe.skipIf(!enabled)("the citation host gate (postgres)", () => {
               (${hosts.settled}::uuid, ${sourceId}::uuid, '33 Cdo 2/2024', 'CZE',
                 'Nejvyšší soud', 'cs', DATE '2024-03-01')
           `);
+            // The queue is written as its writers write it.
+            await as(tx, "stella_ingestion");
             await tx.execute(sql`
             INSERT INTO case_law_citation_host_reopens
               (host_decision_id, reason, cursor_citation_id)
