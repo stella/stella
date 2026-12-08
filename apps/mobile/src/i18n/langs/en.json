@@ -751,7 +751,9 @@
     "outdated": "Your server answered in a form this version of the app does not understand. Update the app, or the server if you run it.",
     "refused": "Your server refused the request (error {status}).",
     "server": "Your server ran into a problem (error {status}). Try again in a moment.",
-    "session": "Your sign-in has expired. Sign in again."
+    "session": "Your sign-in has expired. Sign in again.",
+    "twoFactor": "This organization requires two-factor authentication. Set up an authenticator app in your account security, then try again.",
+    "twoFactorSetUp": "Set up two-factor authentication"
   },
   "mailbox": {
     "back": "Back to messages",

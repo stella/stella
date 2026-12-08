@@ -856,6 +856,11 @@
       "continueWithSso": "Jätka SSO-ga",
       "signInRequiredDescription": "See organisatsioon nõuab sisselogimist oma identiteedipakkuja kaudu. Teie seansid teistes organisatsioonides jäävad aktiivseks.",
       "signInRequiredTitle": "Nõutav on SSO sisselogimine"
+    },
+    "twoFactor": {
+      "setUp": "Seadista kaheastmeline autentimine",
+      "setupRequiredDescription": "See organisatsioon nõuab kaheastmelist autentimist. Jätkamiseks seadistage autentimisrakendus. Teie teisi organisatsioone see ei mõjuta.",
+      "setupRequiredTitle": "Nõutav on kaheastmeline autentimine"
     }
   },
   "success": {

@@ -1,13 +1,16 @@
 import { useState, useTransition } from "react";
 
+import * as WebBrowser from "expo-web-browser";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { EmptyCard } from "@/components/empty-state-screen";
 import { RetryButton } from "@/components/retry-button";
+import { accountSecurityPageUrl } from "@/connection/account-page";
 import { useSession } from "@/connection/session-provider";
 import { needsConsent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
@@ -22,6 +25,7 @@ type LoadFailure =
   | { readonly kind: "outdated" }
   | { readonly kind: "consent" }
   | { readonly kind: "session" }
+  | { readonly kind: "twoFactor" }
   | { readonly kind: "server"; readonly status: number }
   | {
       readonly kind: "refused";
@@ -57,6 +61,11 @@ const loadFailure = (error: ApiError): LoadFailure => {
   if (error.status >= 500) {
     return { kind: "server", status: error.status };
   }
+  // The organization requires two-factor and this account has not set it
+  // up; the web app's account security is where it is done.
+  if (error.code === TWO_FACTOR_SETUP_REQUIRED_CODE) {
+    return { kind: "twoFactor" };
+  }
   return { kind: "refused", status: error.status, detail: error.detail };
 };
 
@@ -80,7 +89,11 @@ export const LoadFailedCard = ({
   const t = useTranslations("loads");
   const writes = useTranslations("writes");
   const settings = useTranslations("settings");
-  const { signOut } = useSession();
+  const { signOut, state } = useSession();
+  const issuer =
+    state.status === "signed-in"
+      ? (state.source.session()?.issuer ?? null)
+      : null;
   const [leaving, startLeaving] = useTransition();
   const [signOutFailed, setSignOutFailed] = useState(false);
   const failure = loadFailure(error);
@@ -96,6 +109,16 @@ export const LoadFailedCard = ({
         <Text className="max-w-90 text-center" variant="caption">
           {failure.detail}
         </Text>
+      ) : null}
+      {failure.kind === "twoFactor" && issuer !== null ? (
+        <Button
+          onPress={() => {
+            void WebBrowser.openBrowserAsync(accountSecurityPageUrl(issuer));
+          }}
+          variant="outline"
+        >
+          {t("twoFactorSetUp")}
+        </Button>
       ) : null}
       {failure.kind === "consent" || failure.kind === "session" ? (
         <>

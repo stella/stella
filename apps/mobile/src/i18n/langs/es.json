@@ -751,7 +751,9 @@
     "outdated": "Su servidor respondió en un formato que esta versión de la app no entiende. Actualice la app, o el servidor si lo administra.",
     "refused": "Su servidor rechazó la solicitud (error {status}).",
     "server": "Su servidor tuvo un problema (error {status}). Inténtelo de nuevo en un momento.",
-    "session": "Su sesión ha caducado. Vuelva a iniciar sesión."
+    "session": "Su sesión ha caducado. Vuelva a iniciar sesión.",
+    "twoFactor": "Esta organización requiere autenticación en dos pasos. Configure una aplicación de autenticación en la seguridad de su cuenta y vuelva a intentarlo.",
+    "twoFactorSetUp": "Configurar la autenticación en dos pasos"
   },
   "mailbox": {
     "back": "Volver a los mensajes",

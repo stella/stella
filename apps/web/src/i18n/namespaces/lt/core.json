@@ -856,6 +856,11 @@
       "continueWithSso": "Tęsti per SSO",
       "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
       "signInRequiredTitle": "Reikalingas prisijungimas per SSO"
+    },
+    "twoFactor": {
+      "setUp": "Nustatyti dviejų veiksnių autentifikavimą",
+      "setupRequiredDescription": "Ši organizacija reikalauja dviejų veiksnių autentifikavimo. Norėdami tęsti, nustatykite autentifikavimo programėlę. Kitoms jūsų organizacijoms tai neturi įtakos.",
+      "setupRequiredTitle": "Reikalingas dviejų veiksnių autentifikavimas"
     }
   },
   "success": {

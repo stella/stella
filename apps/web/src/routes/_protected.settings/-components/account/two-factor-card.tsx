@@ -29,7 +29,10 @@ import { cn } from "@stll/ui/utils";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SecretInput } from "@/components/secret-input";
-import { linkedAccountsOptions } from "@/lib/account/queries";
+import {
+  linkedAccountsOptions,
+  twoFactorRequirementKeys,
+} from "@/lib/account/queries";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
@@ -444,9 +447,15 @@ const EnableTwoFactorDialog = ({
     },
     onSuccess: async () => {
       setStep("codes");
-      await queryClient.invalidateQueries({
-        queryKey: sessionOptions.queryKey,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: sessionOptions.queryKey,
+        }),
+        // An organization that required it admits the account from now on.
+        queryClient.invalidateQueries({
+          queryKey: twoFactorRequirementKeys.all(),
+        }),
+      ]);
       stellaToast.add({
         title: t("settings.account.twoFactor.enabledSuccess"),
         type: "success",

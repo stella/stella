@@ -751,7 +751,9 @@
     "outdated": "Server odpovedal vo formáte, ktorému táto verzia aplikácie nerozumie. Aktualizujte aplikáciu, prípadne server, ak ho spravujete.",
     "refused": "Server požiadavku odmietol (kód {status}).",
     "server": "Na serveri nastala chyba (kód {status}). Skúste to o chvíľu znova.",
-    "session": "Vaše prihlásenie vypršalo. Prihláste sa znova."
+    "session": "Vaše prihlásenie vypršalo. Prihláste sa znova.",
+    "twoFactor": "Táto organizácia vyžaduje dvojfaktorové overovanie. Nastavte si overovaciu aplikáciu v zabezpečení účtu a skúste to znova.",
+    "twoFactorSetUp": "Nastaviť dvojfaktorové overovanie"
   },
   "mailbox": {
     "back": "Späť na správy",

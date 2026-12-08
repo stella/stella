@@ -751,7 +751,9 @@
     "outdated": "Server vastas kujul, millest see rakenduse versioon aru ei saa. Uuendage rakendust või serverit, kui seda haldate.",
     "refused": "Server keeldus päringust (veakood {status}).",
     "server": "Serveris tekkis viga (veakood {status}). Proovige hetke pärast uuesti.",
-    "session": "Teie sisselogimine on aegunud. Logige uuesti sisse."
+    "session": "Teie sisselogimine on aegunud. Logige uuesti sisse.",
+    "twoFactor": "See organisatsioon nõuab kaheastmelist autentimist. Seadistage konto turvalisuse all autentimisrakendus ja proovige uuesti.",
+    "twoFactorSetUp": "Seadista kaheastmeline autentimine"
   },
   "mailbox": {
     "back": "Tagasi kirjade juurde",

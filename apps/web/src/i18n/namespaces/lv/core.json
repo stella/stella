@@ -856,6 +856,11 @@
       "continueWithSso": "Turpināt ar SSO",
       "signInRequiredDescription": "Šī organizācija pieprasa pieteikšanos ar tās identitātes nodrošinātāju. Jūsu sesijas citās organizācijās paliek aktīvas.",
       "signInRequiredTitle": "Nepieciešama SSO pieteikšanās"
+    },
+    "twoFactor": {
+      "setUp": "Iestatīt divu faktoru autentifikāciju",
+      "setupRequiredDescription": "Šī organizācija pieprasa divu faktoru autentifikāciju. Lai turpinātu, iestatiet autentifikācijas lietotni. Jūsu citas organizācijas tas neietekmē.",
+      "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija"
     }
   },
   "success": {

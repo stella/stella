@@ -856,6 +856,11 @@
       "continueWithSso": "Mit SSO fortfahren",
       "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
       "signInRequiredTitle": "SSO-Anmeldung erforderlich"
+    },
+    "twoFactor": {
+      "setUp": "Zwei-Faktor-Authentifizierung einrichten",
+      "setupRequiredDescription": "Diese Organisation verlangt Zwei-Faktor-Authentifizierung. Richten Sie eine Authenticator-App ein, um fortzufahren. Ihre anderen Organisationen sind nicht betroffen.",
+      "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich"
     }
   },
   "success": {

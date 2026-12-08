@@ -856,6 +856,11 @@
       "continueWithSso": "Continuer avec SSO",
       "signInRequiredDescription": "Cette organisation exige une connexion via son fournisseur d'identité. Vos sessions dans d'autres organisations restent actives.",
       "signInRequiredTitle": "Connexion SSO requise"
+    },
+    "twoFactor": {
+      "setUp": "Configurer l'authentification à deux facteurs",
+      "setupRequiredDescription": "Cette organisation exige l'authentification à deux facteurs. Configurez une application d'authentification pour continuer. Vos autres organisations ne sont pas concernées.",
+      "setupRequiredTitle": "Authentification à deux facteurs requise"
     }
   },
   "success": {
