@@ -26,6 +26,7 @@ import {
   type CorpusProjectionMaterial,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import { requeueQuarantinedCorpusProjectionStates } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
   cancelCorpusProjectionReservations,
   classifyCorpusProjectionReservationFailures,
@@ -164,6 +165,11 @@ export type CorpusProjectionAppendCycleResult = {
   retryScheduled: number;
   blocked: number;
   /**
+   * Reservations whose canonical row cannot become projection input,
+   * blocked as `canonical_invalid`; also counted in `blocked`.
+   */
+  quarantined: number;
+  /**
    * Revisions written with their decision's terms cut to a prefix because the
    * whole did not fit the opening passage. Expected to stay 0: no stored
    * decision comes near the ceiling, so any count is a decision to look at.
@@ -190,6 +196,7 @@ const emptyResult = (
   unread: 0,
   retryScheduled: 0,
   blocked: 0,
+  quarantined: 0,
   decisionTermsPartial: 0,
   storedAst: emptyStoredAstReadCounts(),
   requestCount: 0,
@@ -1439,6 +1446,15 @@ export const executeCorpusProjectionAppendCycle = async <
   if (family === "case_law") {
     await drainCaseLawRankingSignalChanges({ runInTransaction });
   }
+  // Quarantined rows a newer derivation might now accept return to the queue
+  // here, a bounded batch per cycle, so a fix retries them without an
+  // operator step.
+  await requeueQuarantinedCorpusProjectionStates({
+    runInTransaction,
+    family,
+    generation,
+    scope,
+  });
   const leases = await measured(
     async () =>
       await runInTransaction(
@@ -1542,6 +1558,7 @@ const appendReservedRevisions = async ({
   result.unread += rejected.unread;
   result.retryScheduled += rejected.retryScheduled;
   result.blocked += rejected.blocked;
+  result.quarantined += rejected.quarantined;
 
   return await processPreparedStream({
     runInTransaction,
