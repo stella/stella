@@ -140,14 +140,17 @@ describe.skipIf(!enabled)(
             // decision committed between this read and the page would be
             // read instead, and the visit assertion below fails, never
             // passes falsely.)
-            const below = v.parse(
-              v.object({ id: v.nullable(v.string()) }),
-              executedRows(
-                await tx.execute(
-                  sql`SELECT max(id)::text AS id FROM case_law_decisions WHERE id < ${host}::uuid`,
-                ),
-              ).at(0),
-            ).id;
+            const below =
+              v
+                .parse(
+                  v.array(v.object({ id: v.string() })),
+                  executedRows(
+                    await tx.execute(
+                      sql`SELECT id::text AS id FROM case_law_decisions WHERE id < ${host}::uuid ORDER BY id DESC LIMIT 1`,
+                    ),
+                  ),
+                )
+                .at(0)?.id ?? null;
             const checkpoint = {
               phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
               cursorId: below,
