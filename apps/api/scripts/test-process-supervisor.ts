@@ -24,6 +24,11 @@ const MAX_LOG_BYTES = 4 * 1024 * 1024;
 const TAIL_BYTES = 16 * 1024;
 const TIMEOUT_EXIT_CODE = 124;
 
+// The first line of a batch's replayed output when its head was cut. The CI
+// failure digest starts a new run there (scripts/ci-failure-digest.ts).
+export const TRUNCATED_BATCH_OUTPUT =
+  "[API batch output truncated; see rolling raw logs]";
+
 export const API_TEST_CHILD_TIMEOUT_MS_ENV = "API_TEST_CHILD_TIMEOUT_MS";
 export const API_TEST_RUNNER_DEADLINE_MS_ENV = "API_TEST_RUNNER_DEADLINE_MS";
 
@@ -436,7 +441,7 @@ export class TestProcessSupervisor {
         exitCode:
           this.failure === null ? childExitStatus(child) : TIMEOUT_EXIT_CODE,
         usage: child.resourceUsage(),
-        output: `${outputState.truncated ? "[API batch output truncated; see rolling raw logs]\n" : ""}${parts.join("").trimEnd()}`,
+        output: `${outputState.truncated ? `${TRUNCATED_BATCH_OUTPUT}\n` : ""}${parts.join("").trimEnd()}`,
       };
       return result;
     } catch (error) {

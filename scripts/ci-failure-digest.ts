@@ -317,20 +317,32 @@ const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
-// A file's group end or a Bun run's start or end closes its header: a runner
-// that cuts a batch's output can drop the next file's header, and its results
-// then belong to no printed file rather than to the one before.
+// The API runner's first line of a batch output it cut at the head
+// (TRUNCATED_BATCH_OUTPUT in apps/api/scripts/test-process-supervisor.ts; a
+// test binds the two). The cut can drop Bun's banner and first file header.
+export const TRUNCATED_BATCH_OUTPUT =
+  "[API batch output truncated; see rolling raw logs]";
 const BUN_FILE_END =
-  /^(?:::endgroup::|##\[endgroup\]|bun test v|Ran \d+ tests? across \d+ files?\.)/u;
+  /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
 
-/** The file a line opens, `null` when it closes one, else `undefined`. */
+/** A line that starts a Bun run's output: its banner or a cut batch. */
+const isBunRunStart = (trimmed: string): boolean =>
+  trimmed.startsWith("bun test v") || trimmed === TRUNCATED_BATCH_OUTPUT;
+
+/**
+ * The file a line opens, `null` when it closes one, else `undefined`. A
+ * file's group end or a Bun run's start or end closes its header, so results
+ * printed without their own header belong to no file, never the one before.
+ */
 const bunFileChange = (text: string): string | null | undefined => {
   const trimmed = text.trim();
   const header = BUN_FILE_HEADER.exec(trimmed);
   if (header?.[1] !== undefined) {
     return header[1];
   }
-  return BUN_FILE_END.test(trimmed) ? null : undefined;
+  return BUN_FILE_END.test(trimmed) || isBunRunStart(trimmed)
+    ? null
+    : undefined;
 };
 const ERROR_HEADLINE =
   /^\s*(?:error:|(?:\w*Error|AssertionError)(?:\s*\[\w+\])?:|Expected|Received|expect\()/u;
@@ -499,10 +511,19 @@ const cleanDetail = (lines: readonly string[]): string[] =>
 /** Failing bun and Playwright tests, in log order and deduplicated. */
 export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const lines = logLines(rawLines);
-  const failures: TestFailure[] = [];
+  // Keyed by scope, Bun run and name: a closing-summary repeat merges with
+  // its run's own record, never with a same-named test of another run.
+  const failures: { readonly key: string; readonly failure: TestFailure }[] =
+    [];
   // Turbo interleaves packages, so each scope keeps its own pending block.
   const pending = new Map<string, string[]>();
   const currentFile = new Map<string, string>();
+  const runs = new Map<string, number>();
+  const push = (failure: TestFailure) =>
+    failures.push({
+      key: `${failure.scope}\u0000${runs.get(failure.scope) ?? 0}\u0000${failure.name}`,
+      failure,
+    });
   for (const [index, { text, scope }] of lines.entries()) {
     const change = bunFileChange(text);
     if (change !== undefined) {
@@ -510,6 +531,9 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
         currentFile.delete(scope);
       } else {
         currentFile.set(scope, change);
+      }
+      if (isBunRunStart(text.trim())) {
+        runs.set(scope, (runs.get(scope) ?? 0) + 1);
       }
       pending.set(scope, []);
       continue;
@@ -521,7 +545,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
         const frame = firstFrame(block);
         const source = currentFile.get(scope);
         const file = frame?.path ?? source;
-        failures.push({
+        push({
           scope,
           name: result[2] ?? "",
           ...(source === undefined ? {} : { source }),
@@ -538,7 +562,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
         lines.slice(index + 1, index + 1 + MAX_TAIL_DETAIL).map((l) => l.text),
       );
       const frame = firstFrame(block);
-      failures.push({
+      push({
         scope,
         name: text.replace(/^#\s*/u, ""),
         ...(frame === undefined
@@ -556,7 +580,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
       const end = following.findIndex(
         (next) => playwrightEntry(next) !== undefined,
       );
-      failures.push({
+      push({
         scope,
         name: `[${playwright.project}] ${playwright.title}`,
         file: shortPath(playwright.path),
@@ -578,8 +602,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   }
   // A failure listed again in the run's closing summary has no detail there.
   const best = new Map<string, TestFailure>();
-  for (const failure of failures) {
-    const key = `${failure.scope}\u0000${failure.name}`;
+  for (const { key, failure } of failures) {
     best.set(key, betterFailure(best.get(key), failure));
   }
   return [...best.values()];

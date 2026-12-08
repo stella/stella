@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { TRUNCATED_BATCH_OUTPUT as SUPERVISOR_TRUNCATION } from "../apps/api/scripts/test-process-supervisor";
 import {
   EVENT_LOOP_BLOCKED_MARKER as WATCHDOG_MARKER,
   eventLoopBlockedMessage,
@@ -59,6 +60,7 @@ import {
   TAIL_SUMMARY_MAX_BYTES,
   tailSummaryMarkdown,
   testFailures,
+  TRUNCATED_BATCH_OUTPUT,
 } from "./ci-failure-digest";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -2084,6 +2086,29 @@ test("a failure printed after another file's group closed is not credited to tha
   );
   expect(tail).not.toContain("check.db.test.ts");
   expect(tail).not.toContain("::endgroup::");
+});
+
+test("a cut batch after one killed mid-file starts a run of its own", () => {
+  expect(TRUNCATED_BATCH_OUTPUT).toBe(SUPERVISOR_TRUNCATION);
+  // The first batch was stopped inside its file, so Bun closed nothing; the
+  // next batch's cut output shares a test name with it.
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/uploads/first.test.ts:",
+    "@stll/api:test: (fail) uploads > never reports another matter [1.00ms]",
+    "@stll/api:test: regular batch 3/39 finished in 600.0s with exit code 124",
+    "@stll/api:test: Running 1 shared-process API test files (regular batch 4/39)",
+    `@stll/api:test: ${TRUNCATED_BATCH_OUTPUT}`,
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: Expected: 1",
+    "@stll/api:test: (fail) uploads > never reports another matter [2.00ms]",
+  ];
+  const failures = testFailures(log);
+  expect(failures.map(({ source, file }) => ({ source, file }))).toEqual([
+    { source: "src/uploads/first.test.ts", file: "src/uploads/first.test.ts" },
+    { source: undefined, file: undefined },
+  ]);
+  expect(failures[1]?.detail).toContain("Expected: 1");
 });
 
 test("a failure repeated after its file's group keeps that file", () => {
