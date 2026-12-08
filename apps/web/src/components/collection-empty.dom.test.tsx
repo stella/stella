@@ -1,0 +1,230 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { deferred } from "@stll/test-kit";
+
+GlobalRegistrator.register();
+
+const { createRef, useRef, useState } = await import("react");
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { Menu, MenuItem, MenuPopup, MenuTrigger } =
+  await import("@stll/ui/menu");
+const { IntlProvider } = await import("use-intl");
+const { CollectionEmpty } = await import("./collection-empty");
+const { toSearchQuery } = await import("./collection-empty.logic");
+const { detached } = await import("@/lib/detached");
+const { EmptyScreen } = await import("./empty-screen");
+const messages = (await import("@/i18n/langs/en.json")).default;
+
+afterEach(cleanup);
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const MISS_QUERY = "zzz-nomatch-1130";
+const noMatchesLine = (query: string) =>
+  messages.search.noResults.replace("{query}", () => query);
+
+// The contacts page's first-use screen, as the page passes it.
+const firstUseScreen = (
+  <EmptyScreen
+    description={messages.contacts.emptyDescription}
+    primaryAction={{ label: messages.contacts.newContact, onClick: () => {} }}
+    title={messages.contacts.emptyTitle}
+  />
+);
+
+const renderPage = ({
+  query,
+  filtersActive = false,
+}: {
+  query: string;
+  filtersActive?: boolean;
+}) => {
+  const clearSearch = mock(() => {});
+  const clearFilters = mock(() => {});
+  const field = createRef<HTMLInputElement>();
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <input aria-label="Search" dir="ltr" ref={field} type="search" />
+      <CollectionEmpty
+        filters={{ active: filtersActive, onClear: clearFilters }}
+        layout="page"
+        noRecords={firstUseScreen}
+        search={{ query: toSearchQuery(query), onClear: clearSearch, field }}
+      />
+    </IntlProvider>,
+  );
+  return { view, clearSearch, clearFilters };
+};
+
+test("a search that matches nothing names the query and offers to clear it, never the first-use copy", () => {
+  const { view, clearSearch } = renderPage({ query: `  ${MISS_QUERY} ` });
+  expect(view.getByRole("status").textContent).toBe(noMatchesLine(MISS_QUERY));
+  expect(view.queryByText(messages.contacts.emptyTitle)).toBeNull();
+  expect(view.queryByText(messages.contacts.emptyDescription)).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", { name: messages.common.clearSearch }),
+  );
+  expect(clearSearch).toHaveBeenCalledTimes(1);
+  // The owner hands focus back to the field for the next query.
+  expect(document.activeElement === view.getByRole("searchbox")).toBe(true);
+});
+
+test("a search miss under active filters still answers the search first", () => {
+  const { view } = renderPage({ query: MISS_QUERY, filtersActive: true });
+  expect(view.getByRole("status").textContent).toBe(noMatchesLine(MISS_QUERY));
+  expect(
+    view.queryByRole("button", { name: messages.common.clearFilters }),
+  ).toBeNull();
+});
+
+test("filters that hide every record say so and offer to clear them", () => {
+  const { view, clearFilters } = renderPage({ query: "", filtersActive: true });
+  expect(view.getByRole("status").textContent).toBe(
+    messages.workspaces.views.noFilterResults,
+  );
+  expect(view.queryByText(messages.contacts.emptyTitle)).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", { name: messages.common.clearFilters }),
+  );
+  expect(clearFilters).toHaveBeenCalledTimes(1);
+});
+
+test("an empty collection with nothing narrowing it shows its first-use screen", () => {
+  const { view } = renderPage({ query: "   " });
+  expect(view.getByText(messages.contacts.emptyTitle)).toBeDefined();
+  expect(view.getByText(messages.contacts.emptyDescription)).toBeDefined();
+  expect(view.queryByText(noMatchesLine(""))).toBeNull();
+  expect(
+    view.queryByRole("button", { name: messages.common.clearSearch }),
+  ).toBeNull();
+});
+
+test("an empty list row says the same things inside a list", () => {
+  const clearSearch = mock(() => {});
+  const renderRow = (query: string) =>
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ul>
+          <CollectionEmpty
+            filters={null}
+            layout="list"
+            noRecords={messages.settings.organization.dictation.empty}
+            search={{
+              query: toSearchQuery(query),
+              onClear: clearSearch,
+              field: null,
+            }}
+          />
+        </ul>
+      </IntlProvider>,
+    );
+
+  const miss = renderRow(MISS_QUERY);
+  const missRow = miss.container.querySelector('[data-slot="list-empty"]');
+  expect(missRow?.tagName).toBe("LI");
+  expect(miss.getByRole("status").textContent).toBe(noMatchesLine(MISS_QUERY));
+  expect(
+    miss.queryByText(messages.settings.organization.dictation.empty),
+  ).toBeNull();
+  fireEvent.click(
+    miss.getByRole("button", { name: messages.common.clearSearch }),
+  );
+  expect(clearSearch).toHaveBeenCalledTimes(1);
+  cleanup();
+
+  const none = renderRow("");
+  const noneRow = none.container.querySelector('[data-slot="list-empty"]');
+  expect(noneRow?.textContent).toBe(
+    messages.settings.organization.dictation.empty,
+  );
+  expect(none.queryByRole("button")).toBeNull();
+});
+
+const nextFrame = async () => {
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      resolve();
+    });
+  });
+};
+
+// A row that shows whatever the search, ahead of the ones it narrows (as a
+// picker's "all" choice does), so the cleared list moves the rows under the
+// menu's highlight.
+const STANDING_ROW = "All rows";
+const MENU_ROWS = ["Row A", "Row B", "Row C"];
+
+// The cleared list commits only once the test releases it, as a deferred or
+// transitioned search does: after the click, past any timer or frame a clear
+// could wait out.
+const DeferredMenu = ({ listCleared }: { listCleared: Promise<void> }) => {
+  const field = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState(MISS_QUERY);
+  return (
+    <Menu open>
+      <MenuTrigger aria-label="Open" />
+      <MenuPopup
+        header={
+          <input aria-label="Search" dir="ltr" ref={field} type="search" />
+        }
+      >
+        <MenuItem>{STANDING_ROW}</MenuItem>
+        {query === "" ? (
+          MENU_ROWS.map((row) => <MenuItem key={row}>{row}</MenuItem>)
+        ) : (
+          <CollectionEmpty
+            filters={null}
+            layout="menu"
+            noRecords="No rows"
+            search={{
+              query: toSearchQuery(query),
+              onClear: () => {
+                detached(
+                  (async () => {
+                    await listCleared;
+                    setQuery("");
+                  })(),
+                  "collection-empty.deferred-clear",
+                );
+              },
+              field,
+            }}
+          />
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+};
+
+test("a menu's Clear search keeps focus in the field while the cleared list commits later", async () => {
+  const listCleared = deferred();
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <DeferredMenu listCleared={listCleared.promise} />
+    </IntlProvider>,
+  );
+  const clear = await waitFor(() =>
+    view.getByRole("menuitem", { name: messages.common.clearSearch }),
+  );
+  const field = view.getByRole("searchbox", { name: "Search" });
+  field.focus();
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  const standing = view.getByRole("menuitem", { name: STANDING_ROW });
+  await waitFor(() => expect(document.activeElement === standing).toBe(true));
+  fireEvent.keyDown(standing, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement === clear).toBe(true));
+  fireEvent.keyDown(clear, { key: "Enter" });
+  await nextFrame();
+  expect(document.activeElement === field).toBe(true);
+
+  listCleared.resolve();
+  await waitFor(() => expect(view.queryByText("Row A") === null).toBe(false));
+  // A row would take focus on the next frame.
+  await nextFrame();
+  expect(document.activeElement === field).toBe(true);
+  expect(view.queryByRole("menu") === null).toBe(false);
+});

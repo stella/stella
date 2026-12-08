@@ -10,7 +10,12 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  CORPUS_INDEX_PROJECTION_FAILURE_KINDS,
+  type CorpusIndexProjectionFailureKind,
+} from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   lockRegisteredCorpusProjectionManifestForMutation,
   readRegisteredCorpusProjectionManifestForCleanup,
@@ -24,6 +29,7 @@ import {
   corpusProjectionAppendIsPublished,
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { logger } from "@/api/lib/observability/logger";
 import { brandValidatedCorpusIndexProjectionIntentId } from "@/api/lib/safe-id-boundaries";
@@ -384,6 +390,114 @@ type CorpusProjectionCensusScope = Pick<
   CorpusProjectionCensusPageOptions,
   "family" | "generation"
 >;
+
+/**
+ * The generation's blocked states by failure kind, every kind named, so a
+ * kind nothing blocks reads as 0 rather than missing. Reads the blocked
+ * states' partial index, never the generation.
+ */
+export const countBlockedCorpusProjectionStatesTx = async (
+  tx: Transaction,
+  { family, generation }: CorpusProjectionCensusScope,
+): Promise<{ kind: CorpusIndexProjectionFailureKind; count: number }[]> => {
+  const states = corpusIndexProjectionStates;
+  // One row per failure kind, and one for a blocked state that names none,
+  // which the check below refuses.
+  const read = await readBounded(
+    tx
+      .select({
+        kind: states.lastFailureKind,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(states)
+      .where(
+        and(
+          eq(states.family, family),
+          eq(states.generation, generation),
+          corpusIndexProjectionIsBlocked(states.workStatus),
+        ),
+      )
+      .groupBy(states.lastFailureKind),
+    CORPUS_INDEX_PROJECTION_FAILURE_KINDS.length + 1,
+  );
+  if (read.type === "overflow") {
+    return panic(
+      `Blocked projection failure kinds outnumber the known kinds: ${family}/${generation}`,
+    );
+  }
+  const { rows } = read;
+  if (rows.some(({ kind }) => kind === null)) {
+    return panic(
+      `Blocked projection has no failure kind: ${family}/${generation}`,
+    );
+  }
+  const byKind = new Map(rows.map(({ kind, count }) => [kind, count]));
+  return CORPUS_INDEX_PROJECTION_FAILURE_KINDS.map((kind) => ({
+    kind,
+    count: byKind.get(kind) ?? 0,
+  }));
+};
+
+/** What a generation's stalled cleanups hold back. */
+export type StalledCleanupCorpusProjectionCensus = {
+  /**
+   * The states that name a copy whose cleanup stalled: every canonical upsert
+   * of them is held (`holdStalledCleanupStatesTx`) until an operator requeues
+   * the stall, so the count is the hold's size, whether or not a write was
+   * held yet. A held write leaves no mark of its own: the state keeps the
+   * desired tuple it had.
+   */
+  heldStates: number;
+  /**
+   * Every `cleanup_stalled` revision of the generation, named by a state or
+   * not. An erasure written over a stalled copy stops naming it, so the copy
+   * leaves `heldStates` while it still waits in the engine, and its erasure
+   * applies only once an operator requeues it. Any count above zero calls
+   * for `requeue-stalled-cleanup --apply`.
+   */
+  stalledCleanupIntents: number;
+};
+
+/**
+ * The generation's stalled cleanups and the states they hold, in one read.
+ * Walks the stalled revisions by status (the intents' work index leads with
+ * family, generation and status), never the generation's states: each
+ * revision names at most one state, by the unique applied revision.
+ */
+export const countStalledCleanupCorpusProjectionTx = async (
+  tx: Transaction,
+  { family, generation }: CorpusProjectionCensusScope,
+): Promise<StalledCleanupCorpusProjectionCensus> => {
+  const intents = corpusIndexProjectionIntents;
+  const states = corpusIndexProjectionStates;
+  const read = await readBounded(
+    tx
+      .select({
+        heldStates: sql<number>`count(${states.entityId})::int`,
+        stalledCleanupIntents: sql<number>`count(*)::int`,
+      })
+      .from(intents)
+      .leftJoin(states, eq(states.appliedRevision, intents.id))
+      .where(
+        and(
+          eq(intents.family, family),
+          eq(intents.generation, generation),
+          eq(intents.status, "cleanup_stalled"),
+        ),
+      ),
+    1,
+  );
+  if (read.type === "overflow") {
+    return panic(
+      `Stalled-cleanup census read more than one row: ${family}/${generation}`,
+    );
+  }
+  const row = read.rows.at(0);
+  return {
+    heldStates: row?.heldStates ?? 0,
+    stalledCleanupIntents: row?.stalledCleanupIntents ?? 0,
+  };
+};
 
 /**
  * Every index a full census of the generation covers: each index an applied

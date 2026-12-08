@@ -29,6 +29,7 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
+import { normalizeWordHyphensInDecision } from "@stll/legal-ast/word-hyphens";
 import type {
   DocumentStage,
   DocumentStageObserver,
@@ -549,6 +550,16 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     }
     const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
     const identifiers = raw.identifiers;
+    // Word's hyphen codes are text in every reader's output: a result that
+    // holds them crosses the boundary as it reads, keeping the evidence its
+    // codes left. Any other control still refuses the decision.
+    const decision = normalizeWordHyphensInDecision(raw);
+    if (decision !== raw) {
+      return toPlainTextIngestionResult<T>(
+        { ...decision, sharedTextRuleEvidence },
+        metadataUrlSchema,
+      );
+    }
     yield* validatePlainTextControls(raw.fulltext);
     if ("blocks" in raw.documentAst) {
       for (const block of raw.documentAst.blocks) {

@@ -35,15 +35,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import {
-  type ProceduralKeys,
-  proceduralKeysFromMetadata,
-} from "@/api/handlers/case-law/citation-kind";
-import {
-  bareCitationKey,
   decisionIdentifiersFromMetadata,
   extractDecisionCitations,
-  isSelfCitation,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type {
@@ -57,6 +52,7 @@ import {
 import {
   annotationOnlyCitationPlan,
   planDecisionCitations,
+  withoutSelfCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   caseLawCanonicalPayload,
@@ -814,8 +810,9 @@ export const planDecisionProjection = ({
     result,
     caseNumberType,
   );
-  const citations = extractedCitations.filter(
-    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
+  const citations = withoutSelfCitations(
+    extractedCitations,
+    decisionIdentifiers,
   );
   onCitations?.(citations);
 
@@ -890,16 +887,49 @@ export const plannedIdentifiers = (
 };
 
 /**
- * The publisher's own statement of the case's procedural history, where it
- * supplies one, as the keys citation classification consults before any
- * heuristic. The writer and a replay's reading derive them here alike.
+ * What a write derives from its projection besides the decision's own row:
+ * the references it stores as citation rows, and the appeal reviews it
+ * records. The one owner of both derivations: the writer plans with it, and
+ * the parser-output proof derives its fixtures with it.
  */
-export const decisionProceduralKeys = (
-  metadata: Record<string, unknown> | null | undefined,
-): ProceduralKeys =>
-  proceduralKeysFromMetadata(metadata, (caseNumber) =>
-    bareCitationKey(caseNumber),
-  );
+export const planDecisionDerivations = async ({
+  citations,
+  citingDecisionId,
+  polarityRules,
+  result,
+  scopedDb,
+  sections,
+}: Pick<PlanDecisionWriteOptions, "polarityRules" | "scopedDb"> & {
+  citations: DecisionCitationExtraction["citations"];
+  /** The row the citations are stored under. */
+  citingDecisionId: SafeId<"caseLawDecision">;
+  result: Pick<IngestionResult, "country" | "language" | "metadata">;
+  sections: ReturnType<typeof decisionSections>;
+}) => {
+  const plannedCitations = readsUsReporterCitations(result.country)
+    ? Result.ok(annotationOnlyCitationPlan())
+    : await planDecisionCitations({
+        citations,
+        citingDecisionId,
+        citingJurisdiction: result.country,
+        language: result.language,
+        polarityRules,
+        proceduralKeys: decisionProceduralKeys(result.metadata),
+        scopedDb,
+        sections,
+      });
+  if (plannedCitations.isErr()) {
+    return Result.err(plannedCitations.error);
+  }
+  return Result.ok({
+    citations: plannedCitations.value,
+    reviews: planDecisionReviews({
+      country: result.country,
+      sections,
+      metadata: result.metadata,
+    }),
+  });
+};
 
 /**
  * Everything the row write needs, computed before its transaction opens:
@@ -991,8 +1021,6 @@ export const planDecisionWrite = async ({
     sections,
   } = projected.value;
 
-  const proceduralKeys = decisionProceduralKeys(result.metadata);
-
   const payloadPlan = planDecisionPayload({
     result: preparedResult,
     existing,
@@ -1021,28 +1049,19 @@ export const planDecisionWrite = async ({
   // lock across that read. The citing row is either the one identity
   // resolution found or the one this attempt is about to insert under
   // the id it already reserved.
-  const plannedCitations = readsUsReporterCitations(result.country)
-    ? Result.ok(annotationOnlyCitationPlan())
-    : await planDecisionCitations({
-        citations,
-        citingDecisionId: existing?.id ?? decisionId,
-        citingJurisdiction: result.country,
-        language: result.language,
-        polarityRules,
-        proceduralKeys,
-        scopedDb,
-        sections,
-      });
-  if (plannedCitations.isErr()) {
-    return Result.err(plannedCitations.error);
+  const derived = await planDecisionDerivations({
+    citations,
+    citingDecisionId: existing?.id ?? decisionId,
+    polarityRules,
+    result,
+    scopedDb,
+    sections,
+  });
+  if (derived.isErr()) {
+    return Result.err(derived.error);
   }
   return Result.ok({
-    citations: plannedCitations.value,
-    reviews: planDecisionReviews({
-      country: result.country,
-      sections,
-      metadata: result.metadata,
-    }),
+    ...derived.value,
     caseNumberType,
     docketColumns,
     preparedMetadata,

@@ -18,7 +18,6 @@ import {
 } from "@stll/ui/icons";
 import {
   List,
-  ListEmpty,
   ListGroup,
   ListGroupAction,
   ListGroupCount,
@@ -53,6 +52,9 @@ import {
 } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import type { CollectionSearch } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionCreateContent,
@@ -319,6 +321,7 @@ const LibraryGroupSection = ({
   canCreate,
   group,
   onViewAll,
+  search,
   searching,
   status,
   tab,
@@ -327,6 +330,8 @@ const LibraryGroupSection = ({
   canCreate: boolean;
   group: LibraryGroup;
   onViewAll: (kind: LibraryKind) => void;
+  /** The page's search, which an empty group's row answers to. */
+  search: CollectionSearch;
   searching: boolean;
   status: LibraryKindStatus;
   tab: LibraryTab;
@@ -346,7 +351,7 @@ const LibraryGroupSection = ({
   const loadMore = !group.failed &&
     !group.complete &&
     (tab !== "all" || searching) && (
-      <ListEmpty>
+      <ListItem>
         <Button
           disabled={status.loadingMore}
           disabledReason={t("common.loading")}
@@ -356,7 +361,7 @@ const LibraryGroupSection = ({
         >
           {t("common.loadMore")}
         </Button>
-      </ListEmpty>
+      </ListItem>
     );
   const entryRows = group.shown.map((entry) => (
     <EntryRow entry={entry} key={entry.id} />
@@ -367,24 +372,33 @@ const LibraryGroupSection = ({
     rows = (
       <>
         {entryRows}
-        <ListEmpty>{status.failure}</ListEmpty>
+        <ListItem>{status.failure}</ListItem>
       </>
     );
   } else if (empty) {
+    // `buildLibraryView` drops a fully read kind a search does not match, so
+    // the owner shows this kind's first-use row; a miss would name the query.
     rows = (
-      <ListEmpty>
-        <span className="min-w-0 flex-1">{t(messages.empty)}</span>
-        {canCreate && (
-          <Button
-            render={<Link {...kindCreateLink(group.kind)} />}
-            size="xs"
-            variant="muted"
-          >
-            <PlusIcon />
-            {t(messages.emptyAction)}
-          </Button>
-        )}
-      </ListEmpty>
+      <CollectionEmpty
+        filters={null}
+        layout="list"
+        noRecords={
+          <>
+            <span className="min-w-0 flex-1">{t(messages.empty)}</span>
+            {canCreate && (
+              <Button
+                render={<Link {...kindCreateLink(group.kind)} />}
+                size="xs"
+                variant="muted"
+              >
+                <PlusIcon />
+                {t(messages.emptyAction)}
+              </Button>
+            )}
+          </>
+        }
+        search={search}
+      />
     );
   } else {
     rows = entryRows;
@@ -486,6 +500,12 @@ export const IntelligenceLibraryView = ({
 }: IntelligenceLibraryViewProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const searchFieldRef = useRef<HTMLInputElement>(null);
+  const search: CollectionSearch = {
+    query: toSearchQuery(query),
+    onClear: () => onQueryChange(""),
+    field: searchFieldRef,
+  };
   // The one list of types both switches read: the tabs from `sm`, the menu
   // below it.
   // A tab whose count is not known (a read that failed or is not all in)
@@ -564,6 +584,7 @@ export const IntelligenceLibraryView = ({
         }
         search={
           <SearchField
+            ref={searchFieldRef}
             aria-label={t("knowledge.library.searchPlaceholder")}
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
@@ -669,20 +690,14 @@ export const IntelligenceLibraryView = ({
 
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
         <IntelligenceLibraryBody>
-          {view.nothingMatches ? (
+          {view.groups.length === 0 ? (
             <List>
-              <ListEmpty>
-                <span className="min-w-0 flex-1">
-                  {t("knowledge.library.noMatches", { query: query.trim() })}
-                </span>
-                <Button
-                  onClick={() => onQueryChange("")}
-                  size="xs"
-                  variant="muted"
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              </ListEmpty>
+              <CollectionEmpty
+                filters={null}
+                layout="list"
+                noRecords={t("common.noResults")}
+                search={search}
+              />
             </List>
           ) : (
             view.groups.map((group) => (
@@ -691,6 +706,7 @@ export const IntelligenceLibraryView = ({
                 group={group}
                 key={group.kind}
                 onViewAll={onTabChange}
+                search={search}
                 searching={view.searching}
                 status={statuses[group.kind]}
                 tab={tab}

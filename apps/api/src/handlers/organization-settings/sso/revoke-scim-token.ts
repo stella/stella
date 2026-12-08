@@ -7,9 +7,10 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { revokeOrganizationScimToken } from "@/api/lib/auth/scim-management";
 
 import { mapScimManagementError } from "./sso-error-map";
+import { scimCredentialParam } from "./sso-params";
 
 const paramsSchema = v.object({
-  tokenId: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)),
+  tokenId: scimCredentialParam,
 });
 
 const config = {

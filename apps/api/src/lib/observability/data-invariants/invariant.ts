@@ -38,6 +38,7 @@ export const DATA_INVARIANT_ID = {
   caseLawRedistributionWithheldListed:
     "case_law.redistribution_withheld_listed",
   caseLawCalendarCounts: "case_law.calendar_counts",
+  caseLawCitationQueues: "case_law.citation_queues",
   queryExpansionDictionaries: "legal_search.expansion_dictionaries",
 } as const;
 

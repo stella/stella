@@ -13,12 +13,17 @@ import { paginationCursorSchema } from "@/api/lib/custom-schema";
 // encoded into.
 const GRAPH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._,!-]*$/u;
 const GRAPH_ID_MAX_LENGTH = 512;
+// Drive ids run to 66 characters (`b!` and 64 base64url) and item ids to 34
+// on business drives, shorter on personal ones. Both travel in one request
+// path, so each keeps to well over twice its longest known shape while the
+// pair still fits the edge's path limit.
+const GRAPH_DRIVE_ITEM_ID_MAX_LENGTH = 160;
 
-const graphIdSchema = (description: string) =>
+const graphIdSchema = (description: string, maxLength = GRAPH_ID_MAX_LENGTH) =>
   v.pipe(
     v.string(),
     v.minLength(1),
-    v.maxLength(GRAPH_ID_MAX_LENGTH),
+    v.maxLength(maxLength),
     v.regex(GRAPH_ID_PATTERN),
     v.description(description),
   );
@@ -29,14 +34,17 @@ export const sharepointSiteIdSchema = graphIdSchema(
 
 export const sharepointDriveIdSchema = graphIdSchema(
   "Drive (document library or OneDrive) id, as returned by a drive listing",
+  GRAPH_DRIVE_ITEM_ID_MAX_LENGTH,
 );
 
 export const sharepointFolderIdSchema = graphIdSchema(
   `Folder item id from a previous listing, or "${SHAREPOINT_ROOT_ITEM_ID}" for the top of the drive`,
+  GRAPH_DRIVE_ITEM_ID_MAX_LENGTH,
 );
 
 export const sharepointFileIdSchema = graphIdSchema(
   "File item id from a folder listing",
+  GRAPH_DRIVE_ITEM_ID_MAX_LENGTH,
 );
 
 /** A Graph next-page query string can run long; the bound is still finite. */

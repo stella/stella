@@ -250,11 +250,12 @@ const resolveFileDelivery = ({
   };
 };
 
+/** The URL that redeems a file content grant against an API base. */
+export const fileContentGrantUrlAt = (baseUrl: string, grant: string): string =>
+  buildVersionedApiUrl(baseUrl, `/file-content/${encodeURIComponent(grant)}`);
+
 const fileContentGrantUrl = (grant: string): string =>
-  buildVersionedApiUrl(
-    env.PUBLIC_URL ?? env.BETTER_AUTH_URL,
-    `/file-content/${encodeURIComponent(grant)}`,
-  );
+  fileContentGrantUrlAt(env.PUBLIC_URL ?? env.BETTER_AUTH_URL, grant);
 
 /**
  * Issue a grant for a matter file's bytes for `purpose`. The lookup, the audit

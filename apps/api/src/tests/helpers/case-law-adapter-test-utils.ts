@@ -17,7 +17,7 @@ import type {
  * fixture files from the live API:
  *
  * ```bash
- * bun test --test-name-pattern smoke adapters/xx.smoke.test.ts
+ * cd apps/api && bun run test:smoke src/handlers/case-law/ingestion/adapters/xx.smoke.test.ts
  * ```
  *
  * ## Using fixtures in unit tests

@@ -7,7 +7,9 @@ import { PUBLIC_LEGISLATION_PAGE_COUNTRIES } from "@stll/api-contract/legislatio
 import {
   isStatuteSlug,
   STATUTE_SLUG_MAX_LENGTH,
+  STATUTE_SLUG_PATTERN,
 } from "@stll/api-contract/statute-route";
+import { documentWindowQuerySchema } from "@stll/legal-ast/document-window";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { publisherWindowInconsistentBody } from "@/api/handlers/legislation/by-eli";
@@ -36,14 +38,15 @@ import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 export const readStatuteBySlugParamsSchema = v.object({
   slug: v.pipe(
     v.string(),
-    v.minLength(1),
     v.maxLength(STATUTE_SLUG_MAX_LENGTH),
+    v.regex(new RegExp(STATUTE_SLUG_PATTERN, "u")),
   ),
 });
 
 export const readStatuteBySlugQuerySchema = v.object({
   country: tPublicLawCountry,
   asOf: v.optional(apiDateSchema),
+  window: documentWindowQuerySchema,
 });
 
 type ReadStatuteBySlugQuery = v.InferOutput<
@@ -193,5 +196,6 @@ export const readStatuteBySlugHandler = async ({
     resolved.id,
     legislationDb,
     "pages",
+    query.window,
   );
 };

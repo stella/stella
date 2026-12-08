@@ -25,7 +25,8 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
 /** Pack-relative file path: no absolute roots, no parent traversal. */
 const RELATIVE_PATH_PATTERN = /^[\w.-]+(?:\/[\w.-]+)*$/u;
 
-const slugSchema = v.pipe(
+/** A pack id or template slug as the pack manifests declare it. */
+export const templatePackSlugSchema = v.pipe(
   v.string(),
   v.maxLength(64),
   v.regex(TEMPLATE_PACK_SLUG_PATTERN),
@@ -64,7 +65,7 @@ export const templatePackSourceSchema = v.strictObject({
 export type TemplatePackSource = v.InferOutput<typeof templatePackSourceSchema>;
 
 const templateEntrySchema = v.strictObject({
-  slug: slugSchema,
+  slug: templatePackSlugSchema,
   title: nonEmptyString,
   /** Path of the DOCX relative to the pack directory. */
   file: relativePathSchema,
@@ -78,7 +79,7 @@ const templateEntrySchema = v.strictObject({
 
 /** `pack.json` as committed in the content repository. */
 export const packManifestSchema = v.strictObject({
-  id: slugSchema,
+  id: templatePackSlugSchema,
   name: nonEmptyString,
   version: nonEmptyString,
   description: v.optional(v.string(), ""),
@@ -100,7 +101,7 @@ export type PackManifest = v.InferOutput<typeof packManifestSchema>;
 /** `index.json` at the content root: the complete generated catalogue shape. */
 export const packIndexSchema = v.array(
   v.strictObject({
-    id: slugSchema,
+    id: templatePackSlugSchema,
     name: nonEmptyString,
     version: nonEmptyString,
     license: nonEmptyString,
@@ -111,7 +112,7 @@ export const packIndexSchema = v.array(
     templateCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
     templates: v.array(
       v.strictObject({
-        slug: slugSchema,
+        slug: templatePackSlugSchema,
         title: nonEmptyString,
         file: relativePathSchema,
         license: nonEmptyString,

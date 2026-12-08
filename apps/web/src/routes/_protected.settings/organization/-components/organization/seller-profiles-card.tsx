@@ -33,6 +33,7 @@ import {
   SELLER_PROFILE_COLUMNS,
   SellerProfilesCardShell,
 } from "@/routes/_protected.settings/-organization.billing.pending";
+import { SellerLogoRow } from "@/routes/_protected.settings/organization/-components/organization/seller-logo-row";
 import { SellerProfileForm } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -83,6 +84,10 @@ const SellerProfilesCardBody = ({
     query.data === undefined
       ? []
       : query.data.pages.flatMap((page) => page.items);
+  // A dialog keeps the profile it opened with, while a logo write changes the
+  // listed one under it; a profile archived meanwhile keeps its opened copy.
+  const listed = (opened: SellerProfile) =>
+    profiles.find(({ id }) => id === opened.id) ?? opened;
   const close = () => {
     if (!mutation.isPending) {
       setDialog({ type: "closed" });
@@ -290,7 +295,21 @@ const SellerProfilesCardBody = ({
             ) : (
               <SellerProfileForm
                 key={dialog.type === "edit" ? dialog.profile.id : "new"}
-                {...(dialog.type === "edit" ? { profile: dialog.profile } : {})}
+                subject={
+                  dialog.type === "edit"
+                    ? {
+                        type: "saved",
+                        profile: dialog.profile,
+                        logo: (
+                          <SellerLogoRow
+                            organizationId={organizationId}
+                            profileId={dialog.profile.id}
+                            logoFormat={listed(dialog.profile).logoFormat}
+                          />
+                        ),
+                      }
+                    : { type: "new" }
+                }
                 pending={mutation.isPending}
                 onCancel={close}
                 onSubmit={save}

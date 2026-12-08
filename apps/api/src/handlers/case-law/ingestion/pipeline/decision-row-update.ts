@@ -19,6 +19,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   payloadChangedSql,
@@ -577,10 +578,21 @@ export const describeDecisionRow = ({
   // Which parser read the observation: provenance, not what the decision
   // says. Replay's input proof, not its comparison, answers for it. A
   // result that states no version leaves the row's in place.
-  const provenance =
-    preservesExistingDetail || result.parserVersion === undefined
+  // A write that rewrites the row's citation graph from its document
+  // (`finishRefreshedRowTx`) also records which derivation did; one that
+  // leaves the graph leaves its version.
+  const citationExtractionVersion = citationExtractionVersionOf({
+    country: result.country,
+    incomingCarriesDocument,
+  });
+  const provenance = {
+    ...(preservesExistingDetail || result.parserVersion === undefined
       ? {}
-      : { parserVersion: result.parserVersion };
+      : { parserVersion: result.parserVersion }),
+    ...(citationExtractionVersion === null
+      ? {}
+      : { citationExtractionVersion }),
+  };
   const metadata = preservesExistingDetail
     ? undefined
     : preserveStoredTextAfterParseFailure({
@@ -850,11 +862,10 @@ const reopenMovedIdentityTx = async (
   // against the identity this decision no longer has, and the announce
   // path deliberately excludes its own links, so nothing else would
   // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(
-    tx,
-    [existing.id],
-    recordCitationReopenRun,
-  );
+  const incoming = await reopenCitationsResolvedTo(tx, [existing.id], {
+    reason: "identity-moved",
+    recordReopened: recordCitationReopenRun,
+  });
   // And, when this source writes graph rows, the edges this decision
   // *makes*. Its jurisdiction and date are the resolver's policy and time
   // filters, so moving either changes what those citations may match.

@@ -895,3 +895,42 @@ describe("a line break typed inside a paragraph", () => {
     expect(texts.join(" ")).toContain("podle zákona.");
   });
 });
+
+describe("Word's hyphen codes", () => {
+  const NON_BREAKING = String.fromCodePoint(0x1e);
+  const OPTIONAL = String.fromCodePoint(0x1f);
+
+  test("read as a non-breaking hyphen and as nothing in structured text", () => {
+    const { fulltext, documentAst } = parseRegionalDecision(
+      baseInput({
+        header: [makePara("Obvodní soud pro Prahu 1")],
+        justification: [
+          makePara(
+            `Návrh se zamítá, a to i tehdy, není${NON_BREAKING}li dlužník roz${OPTIONAL}hodnut.`,
+          ),
+        ],
+      }),
+    );
+
+    expect(fulltext).toContain("není‑li dlužník rozhodnut.");
+    const texts = collectPlainTexts(documentAst.blocks).join("\n");
+    expect(texts).toContain("není‑li");
+    for (const code of [NON_BREAKING, OPTIONAL]) {
+      expect(`${fulltext}${texts}`).not.toContain(code);
+    }
+  });
+
+  test("read the same way in the section's flat text", () => {
+    const { fulltext } = parseRegionalDecision(
+      baseInput({
+        header: [makePara("Obvodní soud pro Prahu 1")],
+        justificationText: `Není${NON_BREAKING}li návrh roz${OPTIONAL}hodnut.`,
+      }),
+    );
+
+    expect(fulltext).toContain("Není‑li návrh rozhodnut.");
+    for (const code of [NON_BREAKING, OPTIONAL]) {
+      expect(fulltext).not.toContain(code);
+    }
+  });
+});

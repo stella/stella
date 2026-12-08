@@ -60,6 +60,7 @@ export { default as constraints_reader_answer_constraints } from "./online-migra
 export { default as constraints_sanctions_monitoring_constraints } from "./online-migration-entries/constraints-sanctions-monitoring-constraints";
 export { default as constraints_search_history_country_constraints } from "./online-migration-entries/constraints-search-history-country-constraints";
 export { default as constraints_seller_profile_invoice_layout_constraints } from "./online-migration-entries/constraints-seller-profile-invoice-layout-constraints";
+export { default as constraints_seller_profile_logo_constraints } from "./online-migration-entries/constraints-seller-profile-logo-constraints";
 export { default as constraints_session_sign_in_location_constraint } from "./online-migration-entries/constraints-session-sign-in-location-constraint";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
 export { default as constraints_usage_action_type_constraints } from "./online-migration-entries/constraints-usage-action-type-constraints";
@@ -103,6 +104,7 @@ export { default as indexes_case_law_decisions_source_arrivals_published_idx } f
 export { default as indexes_case_law_decisions_source_content_changed_idx } from "./online-migration-entries/indexes-case-law-decisions-source-content-changed-idx";
 export { default as indexes_case_law_decisions_source_withheld_idx } from "./online-migration-entries/indexes-case-law-decisions-source-withheld-idx";
 export { default as indexes_case_law_failure_evidence_retry_due_idx } from "./online-migration-entries/indexes-case-law-failure-evidence-retry-due-idx";
+export { default as indexes_case_law_held_decision_attachments_declaring_idx } from "./online-migration-entries/indexes-case-law-held-decision-attachments-declaring-idx";
 export { default as indexes_case_law_ingestion_events_source_attempt_idx } from "./online-migration-entries/indexes-case-law-ingestion-events-source-attempt-idx";
 export { default as indexes_case_law_ingestion_events_source_completed_idx } from "./online-migration-entries/indexes-case-law-ingestion-events-source-completed-idx";
 export { default as indexes_case_law_ingestion_failures_source_record_uidx } from "./online-migration-entries/indexes-case-law-ingestion-failures-source-record-uidx";
@@ -291,6 +293,7 @@ export { default as repairs_sanctions_monitoring_constraint_validations } from "
 export { default as repairs_search_history_country_constraint_validation } from "./online-migration-entries/repairs-search-history-country-constraint-validation";
 export { default as repairs_search_history_country_repair } from "./online-migration-entries/repairs-search-history-country-repair";
 export { default as repairs_seller_profile_invoice_layout_constraint_validation } from "./online-migration-entries/repairs-seller-profile-invoice-layout-constraint-validation";
+export { default as repairs_seller_profile_logo_constraint_validation } from "./online-migration-entries/repairs-seller-profile-logo-constraint-validation";
 export { default as repairs_session_sign_in_location_constraint_validation } from "./online-migration-entries/repairs-session-sign-in-location-constraint-validation";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";
 export { default as repairs_usage_action_type_constraint_validation } from "./online-migration-entries/repairs-usage-action-type-constraint-validation";

@@ -35,6 +35,9 @@ bun scripts/check-migration-locks.ts --base "$BASE_REF"
 # An online migration entry is finalized only once the promoted release
 # carries it unchanged.
 bun scripts/check-online-migration-lifecycle.ts
+# Only entries that shipped with a hand-picked revision keep one; the list
+# of them only shrinks.
+bun scripts/check-online-migration-legacy-revisions.ts --base "$BASE_REF"
 
 MIGRATION_SQL_FILES=()
 

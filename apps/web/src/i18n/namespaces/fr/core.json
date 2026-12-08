@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Rechargez la page. Si le problème se reproduit, ouvrez stella dans un autre navigateur à jour ou contactez-nous.",
+    "title": "Un problème est survenu lors du chargement de stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Après la mise à jour, rechargez cette page.",
+    "details": "Détails pour l’assistance",
+    "minimums": "Pris en charge : Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Manquant : {features}",
+    "otherBrowser": "Ou ouvrez stella dans un autre navigateur à jour.",
+    "pdfReason": "Il lui manque des fonctionnalités dont stella a besoin pour afficher les PDF.",
+    "pdfTitle": "Votre navigateur est trop ancien pour afficher les PDF dans stella",
+    "pdfTitleNamed": "Votre navigateur ({browser}) est trop ancien pour afficher les PDF dans stella",
+    "reason": "Il lui manque des fonctionnalités dont stella a besoin.",
+    "reload": "Recharger la page",
+    "title": "Votre navigateur est trop ancien pour stella",
+    "titleNamed": "Votre navigateur ({browser}) est trop ancien pour stella",
+    "updateBrowser": "Comment mettre à jour {browser}",
+    "updateIos": "Comment mettre à jour iOS ou iPadOS (Safari se met à jour avec)",
+    "updateMacos": "Comment mettre à jour macOS (Safari se met à jour avec)"
+  },
   "common": {
     "accept": "Accepter",
     "accepting": "Acceptation en cours…",
@@ -104,6 +125,7 @@
     "connecting": "Connexion en cours…",
     "connectionLost": "Connexion perdue",
     "connectionLostDescription": "La connexion au serveur a été perdue. Nouvelle tentative automatique.",
+    "contactUs": "Contactez-nous",
     "convertTo": "Convertir en",
     "copied": "Copié",
     "copy": "Copier",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "D’autres opérations sont en cours. Veuillez réessayer dans un instant.",
       "configurationIncomplete": "Cette action n’est pas entièrement configurée. Contactez votre administrateur.",
-      "contact": "Contactez-nous",
       "featureDisabled": "Cette fonctionnalité est temporairement désactivée.",
       "leaseLost": "La réservation de l’action a expiré. Veuillez réessayer.",
       "notEnabled": "Cette action n’est pas activée pour votre organisation.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Configurez une série de numérotation par défaut pour les factures dans Séries de numérotation, dans les paramètres de l’organisation, puis émettez la facture.",
       "invoiceOriginalMissing": "Un avoir doit faire référence à la facture émise qu’il corrige.",
       "invoiceSellerAddressMissing": "Le profil vendeur doit indiquer une adresse complète (rue, ville et pays).",
+      "invoiceSellerLogoUnreadable": "Le logo du profil de vendeur est illisible. Importez-le à nouveau ou supprimez-le dans le profil de vendeur.",
       "invoiceSellerNameMissing": "Le profil vendeur n’indique pas la dénomination légale.",
       "invoiceSellerProfileMissing": "Ajoutez un profil vendeur dans Profils de facturation, dans les paramètres de l’organisation, puis émettez la facture.",
       "invoiceSellerRegisterEntryMissing": "Le profil vendeur n’indique ni inscription au registre ni inscription au barreau.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Votre organisation a atteint la limite quotidienne de traitements. Réessayez après minuit (Europe/Prague).",
       "scimOperationFailed": "La modification SCIM n’a pas pu aboutir. Réessayez dans un instant.",
       "scimTokenLimitReached": "La limite de jetons est atteinte. Révoquez d’abord un jeton que vous n’utilisez plus.",
+      "sellerLogoEmptyDrawing": "Le logo SVG ne dessine rien. Importez un SVG qui contient le logo, ou un PNG ou un JPEG.",
+      "sellerLogoExternalReference": "Le logo SVG renvoie à des images situées hors du fichier. Intégrez les images liées dans le SVG ou importez un PNG ou un JPEG.",
+      "sellerLogoOversizedImage": "L’image du logo est trop grande. Réduisez-la et importez-la à nouveau.",
+      "sellerLogoUnreadableImage": "L’image du logo est illisible. Importez un fichier PNG ou JPEG valide.",
+      "sellerLogoUnreadableSvg": "Le logo SVG est illisible. Exportez-le à nouveau depuis votre logiciel de dessin ou importez un PNG ou un JPEG.",
+      "sellerLogoUnsupportedType": "Un logo doit être une image SVG, PNG ou JPEG. Importez un fichier dans l’un de ces formats.",
+      "sellerLogoUploadUnavailable": "L’import du logo a expiré ou n’est pas arrivé complet. Importez à nouveau le logo.",
       "sharepointAccessDenied": "Microsoft a refusé l’accès à ce site, cette bibliothèque ou ce fichier.",
       "sharepointFileTooLarge": "Ce fichier est trop volumineux pour être importé.",
       "sharepointInvalidCursor": "La liste a changé pendant votre navigation. Rouvrez le dossier.",
