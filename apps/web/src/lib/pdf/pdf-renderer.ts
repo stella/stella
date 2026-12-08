@@ -2,7 +2,10 @@ import { Result } from "better-result";
 
 import { EOC_CLASS_NAME } from "@/lib/pdf/consts";
 import type { RenderedPage } from "@/lib/pdf/pdf-context";
-import { PDFViewerError } from "@/lib/pdf/pdf-errors";
+import {
+  browserUnsupportedViewerError,
+  PDFViewerError,
+} from "@/lib/pdf/pdf-errors";
 import { isPdfRenderCancellation } from "@/lib/pdf/pdf-renderer.logic";
 import type { PdfCancellationClasses } from "@/lib/pdf/pdf-renderer.logic";
 import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
@@ -129,8 +132,12 @@ export const renderPage = async (
         viewport,
       });
     },
-    catch: (err) =>
-      isPdfRenderCancellation(err, cancellationClasses)
+    catch: (err) => {
+      const unsupported = browserUnsupportedViewerError(err);
+      if (unsupported !== undefined) {
+        return unsupported;
+      }
+      return isPdfRenderCancellation(err, cancellationClasses)
         ? new PDFViewerError({
             code: "CANCELLED",
             message: "Rendering cancelled",
@@ -141,6 +148,7 @@ export const renderPage = async (
             message:
               err instanceof Error ? err.message : "Failed to render page",
             cause: err,
-          }),
+          });
+    },
   }).then(Result.flatten);
 };

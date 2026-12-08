@@ -6,6 +6,7 @@ import { StartClient } from "@tanstack/react-start/client";
 import { RenderStormCanary } from "@/components/render-storm-canary";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { createRootCaughtErrorHandler } from "@/lib/analytics/root-caught-error";
+import { bootStopped } from "@/lib/browser-support/browser-update";
 import { detached } from "@/lib/detached";
 
 /**
@@ -18,6 +19,11 @@ const withComponentStack = (error: unknown, componentStack?: string) =>
     : error;
 
 const hydrate = () => {
+  // The boot gate already told the user why the app cannot run here; the
+  // document it rendered is not the server's, so there is nothing to hydrate.
+  if (bootStopped()) {
+    return;
+  }
   startTransition(() => {
     hydrateRoot(
       document,

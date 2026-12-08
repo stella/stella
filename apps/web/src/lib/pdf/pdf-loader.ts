@@ -7,7 +7,10 @@ import { parseAttachments } from "@/lib/pdf/parse-attachments";
 import type { PDFAttachment } from "@/lib/pdf/parse-attachments";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import type { PageInfo } from "@/lib/pdf/pdf-context";
-import { PDFViewerError } from "@/lib/pdf/pdf-errors";
+import {
+  browserUnsupportedViewerError,
+  PDFViewerError,
+} from "@/lib/pdf/pdf-errors";
 import type { PDFViewerCode } from "@/lib/pdf/pdf-errors";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
@@ -147,6 +150,10 @@ export const loadPDF = async ({
       return { loadingTask, document };
     },
     catch: (error) => {
+      const unsupported = browserUnsupportedViewerError(error);
+      if (unsupported !== undefined) {
+        return unsupported;
+      }
       const passwordException = parsePasswordException(
         error,
         passwordResponses,
@@ -278,11 +285,15 @@ export const loadPDF = async ({
     },
     catch: async (error) => {
       await destroyPDFDocument({ loadingTask, attachmentLoadingTasks });
-      return new PDFViewerError({
-        code: "LOAD_FAILED",
-        message: "Failed to load PDF",
-        cause: error,
-      });
+      // loadPortfolioPages loads PDF.js again; it answers as the first load did.
+      return (
+        browserUnsupportedViewerError(error) ??
+        new PDFViewerError({
+          code: "LOAD_FAILED",
+          message: "Failed to load PDF",
+          cause: error,
+        })
+      );
     },
   }).then(Result.flatten);
 };

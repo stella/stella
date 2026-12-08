@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Laden Sie die Seite neu. Wenn es wieder passiert, öffnen Sie stella in einem anderen aktuellen Browser oder kontaktieren Sie uns.",
+    "title": "Beim Laden von stella ist etwas schiefgegangen"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Laden Sie diese Seite nach dem Update neu.",
+    "details": "Details für den Support",
+    "minimums": "Unterstützt: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Fehlt: {features}",
+    "otherBrowser": "Oder öffnen Sie stella in einem anderen aktuellen Browser.",
+    "pdfReason": "Ihm fehlen Funktionen, die stella zum Anzeigen von PDFs braucht.",
+    "pdfTitle": "Ihr Browser ist zu alt, um PDFs in stella anzuzeigen",
+    "pdfTitleNamed": "Ihr Browser ({browser}) ist zu alt, um PDFs in stella anzuzeigen",
+    "reason": "Ihm fehlen Funktionen, die stella braucht.",
+    "reload": "Seite neu laden",
+    "title": "Ihr Browser ist zu alt für stella",
+    "titleNamed": "Ihr Browser ({browser}) ist zu alt für stella",
+    "updateBrowser": "So aktualisieren Sie {browser}",
+    "updateIos": "So aktualisieren Sie iOS oder iPadOS (Safari wird damit aktualisiert)",
+    "updateMacos": "So aktualisieren Sie macOS (Safari wird damit aktualisiert)"
+  },
   "common": {
     "accept": "Annehmen",
     "accepting": "Wird angenommen…",
@@ -104,6 +125,7 @@
     "connecting": "Verbindung wird hergestellt…",
     "connectionLost": "Verbindung verloren",
     "connectionLostDescription": "Die Verbindung zum Server wurde unterbrochen. Automatische Wiederholung.",
+    "contactUs": "Kontaktieren Sie uns",
     "convertTo": "Konvertieren zu",
     "copied": "Kopiert",
     "copy": "Kopieren",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Andere Vorgänge laufen noch. Bitte versuchen Sie es in Kürze erneut.",
       "configurationIncomplete": "Diese Aktion ist nicht vollständig eingerichtet. Wenden Sie sich an Ihre Administration.",
-      "contact": "Kontaktieren Sie uns",
       "featureDisabled": "Diese Funktion ist vorübergehend deaktiviert.",
       "leaseLost": "Die Reservierung für die Aktion ist abgelaufen. Bitte versuchen Sie es erneut.",
       "notEnabled": "Diese Aktion ist für Ihre Organisation nicht aktiviert.",

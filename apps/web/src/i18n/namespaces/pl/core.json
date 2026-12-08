@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Wczytaj stronę ponownie. Jeśli to się powtórzy, otwórz aplikację stella w innej aktualnej przeglądarce lub napisz do nas.",
+    "title": "Podczas wczytywania aplikacji stella coś poszło nie tak"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Po aktualizacji ponownie wczytaj tę stronę.",
+    "details": "Szczegóły dla pomocy technicznej",
+    "minimums": "Obsługiwane: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Brakuje: {features}",
+    "otherBrowser": "Możesz też otworzyć aplikację stella w innej aktualnej przeglądarce.",
+    "pdfReason": "Brakuje jej funkcji, których stella potrzebuje do wyświetlania plików PDF.",
+    "pdfTitle": "Twoja przeglądarka jest zbyt stara, by wyświetlać pliki PDF w aplikacji stella",
+    "pdfTitleNamed": "Twoja przeglądarka ({browser}) jest zbyt stara, by wyświetlać pliki PDF w aplikacji stella",
+    "reason": "Brakuje jej funkcji, których potrzebuje stella.",
+    "reload": "Wczytaj stronę ponownie",
+    "title": "Twoja przeglądarka jest zbyt stara dla aplikacji stella",
+    "titleNamed": "Twoja przeglądarka ({browser}) jest zbyt stara dla aplikacji stella",
+    "updateBrowser": "Jak zaktualizować {browser}",
+    "updateIos": "Jak zaktualizować iOS lub iPadOS (Safari aktualizuje się razem z nim)",
+    "updateMacos": "Jak zaktualizować macOS (Safari aktualizuje się razem z nim)"
+  },
   "common": {
     "accept": "Akceptuj",
     "accepting": "Akceptowanie…",
@@ -104,6 +125,7 @@
     "connecting": "Łączenie…",
     "connectionLost": "Utracono połączenie",
     "connectionLostDescription": "Utracono połączenie z serwerem. Automatyczne ponowne łączenie.",
+    "contactUs": "Skontaktuj się z nami",
     "convertTo": "Konwertuj na",
     "copied": "Skopiowano",
     "copy": "Kopiuj",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Trwają inne operacje. Spróbuj ponownie za chwilę.",
       "configurationIncomplete": "Ta czynność nie jest w pełni skonfigurowana. Skontaktuj się z administratorem.",
-      "contact": "Skontaktuj się z nami",
       "featureDisabled": "Ta funkcja jest tymczasowo wyłączona.",
       "leaseLost": "Rezerwacja czynności wygasła. Spróbuj ponownie.",
       "notEnabled": "Ta czynność nie jest włączona dla Twojej organizacji.",

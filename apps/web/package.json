@@ -19,7 +19,7 @@
     "build": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite build && bun build --target=bun --outfile=dist/runtime.js --external ./server/server.js src/runtime.ts && bun scripts/assert-start-runtime-build.ts",
     "build:analyze": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite build --mode analyze",
     "generate:route-tree": "bun scripts/generate-route-tree.ts",
-    "generate:messages": "bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-typegen.ts src/i18n/langs --compact",
+    "generate:messages": "bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-typegen.ts src/i18n/langs --compact && bun scripts/browser-gate.ts --write",
     "generate:web-sources": "bun run generate:route-tree && bun run generate:messages",
     "clean": "git clean -xdf .cache .turbo node_modules",
     "typegen": "bun run generate:messages && bun scripts/sync-withdrawn-decision-labels.ts",
@@ -191,6 +191,7 @@
   "devDependencies": {
     "@formatjs/icu-messageformat-parser": "3.5.23",
     "@happy-dom/global-registrator": "21.0.4",
+    "@mdn/browser-compat-data": "8.1.11",
     "@playwright/test": "^1.65.2",
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",

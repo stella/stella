@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { CONTACT_EMAIL } from "@/lib/consts";
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { createRobotsTxt } from "@/lib/public-law-sitemap";
 import { ssrCacheClassHeaders } from "@/route-response-policy";
 

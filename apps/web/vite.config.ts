@@ -30,10 +30,10 @@ import { chatRuntimeBuildGuard } from "./chat-runtime-build-guard.ts";
 import { devRouteBuildGuard } from "./dev-route-build-guard.ts";
 import { routeTreeOptions } from "./route-tree.config.ts";
 import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts";
-import { WEB_BUILD_TARGET } from "./scripts/browser-range.ts";
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
+import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
 
 export { REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE } from "@stll/scripts/src/react-compiler-options";
 
@@ -348,9 +348,12 @@ const implementation = nativeTemporal
 
 const Temporal = nativeTemporal || implementation.Temporal;
 const IntlExport = nativeTemporal ? globalThis.Intl : implementation.Intl;
-const toTemporalInstant = nativeTemporal
-  ? Date.prototype.toTemporalInstant
-  : implementation.toTemporalInstant;
+// A native Temporal without Date#toTemporalInstant yields undefined, as the
+// package does; the typeof check also shows the guard to the built-API check.
+const toTemporalInstant =
+  nativeTemporal && typeof Date.prototype.toTemporalInstant === "function"
+    ? Date.prototype.toTemporalInstant
+    : implementation?.toTemporalInstant;
 
 export { IntlExport as Intl, Temporal, toTemporalInstant };
 `,
@@ -573,8 +576,10 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     build: {
-      // The supported browsers (scripts/browser-range.ts). This lowers syntax
-      // only; scripts/web-browser-api-check.ts checks built-in APIs.
+      // The supported browsers, pinned in
+      // src/lib/browser-support/browser-floor.gen.json. This lowers syntax
+      // only; the repository's scripts/web-browser-api-check.ts checks
+      // built-in APIs.
       target: [...WEB_BUILD_TARGET],
       // Maps are emitted for the image build to publish to the error tracker
       // and are removed before the runtime stage; `hidden` keeps the served
