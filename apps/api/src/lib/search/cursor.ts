@@ -1,6 +1,6 @@
 /**
  * Score-based keyset cursor for full-text search pagination.
- * Encodes a (score, id) tuple as base64; used by both entity
+ * Encodes a (score, id) tuple as base64url; used by both entity
  * search and case law search.
  */
 export const decodeCursor = (
@@ -23,4 +23,7 @@ export const decodeCursor = (
 };
 
 export const encodeCursor = (score: number, id: string): string =>
-  Buffer.from(`${score}:${id}`).toBase64();
+  Buffer.from(`${score}:${id}`).toBase64({
+    alphabet: "base64url",
+    omitPadding: true,
+  });

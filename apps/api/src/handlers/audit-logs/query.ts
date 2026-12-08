@@ -56,6 +56,12 @@ import {
   resolveAuditResourceNames,
 } from "./resource-resolvers";
 
+/**
+ * A resource id is an id or a fixed resource name, ASCII well inside this; the
+ * bound is in UTF-8 bytes so the filter fits a URL whatever its characters.
+ */
+const AUDIT_RESOURCE_ID_FILTER_MAX_BYTES = 256;
+
 const auditLogCursor = createTimestampIdCursorCodec({
   column: auditLogs.createdAt,
   brandId: brandPersistedAuditLogId,
@@ -69,17 +75,13 @@ export const readAuditLogsQuerySchema = v.object({
   ),
   action: v.exactOptional(
     v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(256),
+      v.picklist(Object.values(AUDIT_ACTION)),
       v.description("Only entries with this audit action"),
     ),
   ),
   resourceType: v.exactOptional(
     v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(256),
+      v.picklist(Object.values(AUDIT_RESOURCE_TYPE)),
       v.description("Only entries about this resource type"),
     ),
   ),
@@ -87,7 +89,7 @@ export const readAuditLogsQuerySchema = v.object({
     v.pipe(
       v.string(),
       v.minLength(1),
-      v.maxLength(256),
+      v.maxBytes(AUDIT_RESOURCE_ID_FILTER_MAX_BYTES),
       v.description(
         "Only entries about this resource id; requires resourceType",
       ),

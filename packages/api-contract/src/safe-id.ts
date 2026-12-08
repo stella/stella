@@ -275,6 +275,7 @@ export const userIdSchema = v.pipe(
   v.string(),
   v.minLength(1),
   v.maxLength(128),
+  v.regex(AUTH_PROVIDER_ID_PATTERN),
 );
 
 export const safeIdSchema = v.pipe(

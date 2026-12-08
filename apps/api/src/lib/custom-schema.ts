@@ -156,11 +156,23 @@ type PaginationCursorOptions = {
   readonly description?: string;
 };
 
+/**
+ * The characters every cursor encoder on this surface writes: base64url
+ * without padding. Each is unreserved in a URL, so a cursor of `maxChars`
+ * characters is `maxChars` bytes of query string, never more.
+ */
+export const PAGINATION_CURSOR_PATTERN = /^[A-Za-z0-9_-]*$/u;
+
 export const paginationCursorSchema = ({
   maxChars = PAGINATION_CURSOR_MAX_CHARS,
   description = PAGINATION_CURSOR_DESCRIPTION,
 }: PaginationCursorOptions = {}) =>
-  v.pipe(v.string(), v.maxLength(maxChars), v.description(description));
+  v.pipe(
+    v.string(),
+    v.maxLength(maxChars),
+    v.regex(PAGINATION_CURSOR_PATTERN),
+    v.description(description),
+  );
 
 export const workspaceParams = <TEntries extends v.ObjectEntries>(
   extra: TEntries,
