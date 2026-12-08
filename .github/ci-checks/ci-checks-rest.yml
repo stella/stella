@@ -287,6 +287,8 @@ checks:
 
   # Advisory: the script warns and exits 0; the release gate runs it with
   # --require. A failure of its own (a crash, its time budget) never blocks.
+  # Whether this entry releases is read against the entry ahead of it (see
+  # the CLI coupling guard); the history itself is read up to the target.
   - name: Release queue history guard
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     continue-on-error: true
@@ -294,9 +296,10 @@ checks:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Reads base history and current GitHub release state."
       BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
+      ENTRY_BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
       GH_TOKEN: ${{ github.token }}
     run: |
-      if git diff --quiet "$BASE_SHA"...HEAD -- VERSION; then
+      if git diff --quiet "$ENTRY_BASE_SHA"...HEAD -- VERSION; then
         echo "VERSION unchanged; release queue history not required."
         exit 0
       fi
