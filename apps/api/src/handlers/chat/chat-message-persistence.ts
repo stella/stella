@@ -1518,7 +1518,7 @@ type PersistClaimedReplayMessageProps = PersistMessageProps & {
   command?: ChatCommand | undefined;
   persistencePlan: Extract<MessagePersistencePlan, { type: "update" }>;
   /** The interrupts the stored message answers (`validateMessage`). */
-  answeredInterrupts: AnsweredInterrupts | null;
+  answeredInterrupts: AnsweredInterrupts;
 };
 
 /**
@@ -1968,9 +1968,7 @@ export const persistClaimedReplayMessage = async ({
     "chat-message-persistence.index-thread",
   );
   return Result.ok({
-    answers: new StoredContinuationAnswers(
-      answeredInterrupts?.interruptIds ?? [],
-    ),
+    answers: new StoredContinuationAnswers(answeredInterrupts.interruptIds),
     execution: result.value.execution,
   });
 };

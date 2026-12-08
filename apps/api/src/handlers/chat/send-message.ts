@@ -1554,7 +1554,7 @@ type AcceptIncomingTurnOptions = {
   managedAIResidency: ManagedAIResidency;
   recordAuditEvent: AuditRecorder;
   /** The interrupts a continuation answers (`validateMessage`). */
-  answeredInterrupts: AnsweredInterrupts | null;
+  answeredInterrupts: AnsweredInterrupts;
   safeDb: SafeDb;
   thread: ChatThreadState;
   uploadedMessage: PersistableChatMessage;

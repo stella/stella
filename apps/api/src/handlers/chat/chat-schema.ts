@@ -657,14 +657,17 @@ class AnsweredInterrupts {
   }
 }
 
+/** What a message that continues nothing answers: no interrupt. */
+export const NO_ANSWERED_INTERRUPTS = new AnsweredInterrupts([]);
+
 export type { AnsweredInterrupts };
 
 type ValidateMessageResult = Result<
   {
     message: PersistableChatMessage;
-    /** The interrupts a continuation answers; none for a message that
-     *  continues nothing. */
-    answeredInterrupts: AnsweredInterrupts | null;
+    /** The interrupts a continuation answers; `NO_ANSWERED_INTERRUPTS`
+     *  for a message that continues nothing. */
+    answeredInterrupts: AnsweredInterrupts;
     storedFileRefs: StoredFileRef[];
   },
   HandlerError<400 | 403 | 404> | SafeDbError
@@ -936,7 +939,7 @@ const resolveValidatedChatMetadata = ({
 type ValidatedIncomingChatParts = {
   clientAuthoredCallIds: ReadonlySet<string> | undefined;
   parts: ChatPart[];
-  answeredInterrupts: AnsweredInterrupts | null;
+  answeredInterrupts: AnsweredInterrupts;
 };
 
 const validateIncomingChatParts = ({
@@ -1015,7 +1018,7 @@ const validateIncomingChatParts = ({
   return Result.ok({
     clientAuthoredCallIds: undefined,
     parts: validatedParts,
-    answeredInterrupts: null,
+    answeredInterrupts: NO_ANSWERED_INTERRUPTS,
   });
 };
 
@@ -1221,7 +1224,7 @@ const validateContinuationToolCallIntegrity = ({
   tools: ChatToolMap;
 }): Result<
   {
-    answeredInterrupts: AnsweredInterrupts | null;
+    answeredInterrupts: AnsweredInterrupts;
     callsById: ReadonlyMap<string, ValidatedContinuationToolCall>;
   },
   HandlerError<400>
@@ -1293,7 +1296,7 @@ const validateContinuationToolCallIntegrity = ({
   ) {
     return invalidContinuationToolCall();
   }
-  let answeredInterrupts: AnsweredInterrupts | null = null;
+  let answeredInterrupts = NO_ANSWERED_INTERRUPTS;
   if (resume !== undefined) {
     const nestedResult = validateNestedContinuationCalls({
       nestedAwaited,
