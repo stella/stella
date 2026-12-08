@@ -31,7 +31,21 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
     ],
     ["a call to a function it cannot see", "SELECT refresh_everything();"],
     ["a schema-qualified call", "SELECT public.backfill_rows(10);"],
-    ["DROP ... CASCADE", "DROP TABLE t CASCADE;"],
+    ["DROP ... CASCADE", "DROP VIEW v CASCADE;"],
+    ["DROP TABLE, which drops its indexes by catalog", "DROP TABLE t;"],
+    ["a dropped column", "ALTER TABLE t DROP COLUMN c;"],
+    ["a dropped column without COLUMN", "ALTER TABLE t DROP c;"],
+    ["a materialized view refresh", "REFRESH MATERIALIZED VIEW m;"],
+    ["a partition", "CREATE TABLE p1 PARTITION OF p FOR VALUES IN (1);"],
+    [
+      "an attached partition",
+      "ALTER TABLE p ATTACH PARTITION p2 FOR VALUES IN (2);",
+    ],
+    ["an inheritance child", "CREATE TABLE c (a int) INHERITS (p);"],
+    [
+      "a name at the identifier length limit",
+      `ALTER TABLE t RENAME CONSTRAINT ${"a".repeat(63)} TO b;`,
+    ],
     ["a row write to an existing table", "UPDATE t SET a = 1;"],
     ["a delete from an existing table", "DELETE FROM t WHERE a = 1;"],
     ["an insert into an existing table", "INSERT INTO t (a) VALUES (1);"],
@@ -110,7 +124,7 @@ describe("two known migrations commute only when neither writes what the other n
     [
       "a foreign key to a table the other alters",
       "CREATE TABLE a (u int REFERENCES u (id));",
-      "ALTER TABLE u DROP COLUMN id;",
+      "ALTER TABLE u RENAME COLUMN id TO key;",
     ],
     [
       "a view over a table the other alters",
@@ -125,7 +139,7 @@ describe("two known migrations commute only when neither writes what the other n
     [
       "an insert ... select from a table the other drops",
       "CREATE TABLE copy (id int);\nINSERT INTO copy (id) SELECT id FROM source;",
-      "DROP TABLE source;",
+      "ALTER TABLE source RENAME TO origin;",
     ],
     [
       "a sequence the other advances",
@@ -153,9 +167,14 @@ describe("two known migrations commute only when neither writes what the other n
       'ALTER TABLE "user" ADD COLUMN "b" text;',
     ],
     [
-      "a grant on a table the other drops",
+      "a grant on a view the other drops",
       "GRANT SELECT ON t TO reader;",
-      "DROP TABLE t;",
+      "DROP VIEW t;",
+    ],
+    [
+      "a role membership the other revokes",
+      "GRANT stella_reader TO stella_app;",
+      "REVOKE stella_reader FROM stella_app;",
     ],
     [
       "a role the other drops",

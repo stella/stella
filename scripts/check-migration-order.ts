@@ -23,7 +23,6 @@ import {
   findSortUnstableNames,
   validateRequires,
 } from "../apps/api/src/lib/db/migration-ledger";
-import { findMigrationOrderViolations } from "./migration-commute";
 import {
   MIGRATION_FILE,
   MIGRATION_RESTAMP_COMMAND,
@@ -375,6 +374,42 @@ export const formatAliasSummary = (
   ].join("\n");
 };
 
+/**
+ * Order violations of added migrations that sort before a base migration.
+ * The SQL reader loads only here: most branches stamp after every base one.
+ */
+const readOrderViolations = async ({
+  addedDirectories,
+  mergeBaseDirectories,
+  baseDirectories,
+  baseRef,
+}: {
+  addedDirectories: readonly string[];
+  mergeBaseDirectories: readonly string[];
+  baseDirectories: readonly string[];
+  baseRef: string;
+}) => {
+  const { findMigrationOrderViolations } = await import("./migration-commute");
+  const onlineEntries = readdirSync(
+    path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES),
+  ).map((file) =>
+    readFileSync(path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES, file), "utf-8"),
+  );
+  const sqlAt = (ref: string, directory: string) =>
+    new TextDecoder().decode(
+      readGitFile({ ref, file: `${directory}/migration.sql`, cwd: REPO_ROOT }),
+    );
+  return findMigrationOrderViolations({
+    addedDirectories,
+    mergeBaseDirectories,
+    baseDirectories,
+    readAddedSql: (directory) => sqlAt("HEAD", directory),
+    readBaseSql: (directory) => sqlAt(baseRef, directory),
+    introducesOnlineStep: (folder) =>
+      onlineEntries.some((entry) => entry.includes(`"${folder}"`)),
+  });
+};
+
 if (import.meta.main) {
   const baseRef = Bun.argv.at(2);
   if (baseRef === undefined) {
@@ -407,34 +442,22 @@ if (import.meta.main) {
     );
   }
 
-  const onlineEntries = readdirSync(
-    path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES),
-  ).map((file) =>
-    readFileSync(path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES, file), "utf-8"),
+  // A migration stamped after every base one is in order; only one that sorts
+  // before a base migration needs the SQL reader, which loads on demand.
+  const stampOf = (directory: string) =>
+    MIGRATION_TIMESTAMP.exec(directory)?.[1] ?? "";
+  const newestBaseStamp = baseDirectories.map(stampOf).toSorted().at(-1) ?? "";
+  const sortsEarly = changes.addedDirectories.some(
+    (directory) => stampOf(directory) <= newestBaseStamp,
   );
-  const orderViolations = findMigrationOrderViolations({
-    addedDirectories: changes.addedDirectories,
-    mergeBaseDirectories,
-    baseDirectories,
-    readAddedSql: (directory) =>
-      new TextDecoder().decode(
-        readGitFile({
-          ref: "HEAD",
-          file: `${directory}/migration.sql`,
-          cwd: REPO_ROOT,
-        }),
-      ),
-    readBaseSql: (directory) =>
-      new TextDecoder().decode(
-        readGitFile({
-          ref: baseRef,
-          file: `${directory}/migration.sql`,
-          cwd: REPO_ROOT,
-        }),
-      ),
-    introducesOnlineStep: (folder) =>
-      onlineEntries.some((entry) => entry.includes(`"${folder}"`)),
-  });
+  const orderViolations = sortsEarly
+    ? await readOrderViolations({
+        addedDirectories: changes.addedDirectories,
+        mergeBaseDirectories,
+        baseDirectories,
+        baseRef,
+      })
+    : [];
   if (orderViolations.length > 0) {
     panic(
       orderViolations

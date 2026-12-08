@@ -60,7 +60,7 @@ const KNOWN_VERBS = new Set([
   "grant",
   "insert",
   "lock",
-  "refresh",
+  // REFRESH MATERIALIZED VIEW reads tables it never names: not listed.
   "reindex",
   "revoke",
   "select",
@@ -464,7 +464,22 @@ const readObjects = (
 };
 
 // Verbs whose every named object is written.
-const WRITE_VERBS = new Set(["refresh", "reindex", "truncate"]);
+const WRITE_VERBS = new Set(["reindex", "truncate"]);
+
+// ALTER TABLE ... DROP <these> removes only the named part; any other DROP
+// (a column, with or without COLUMN) also drops the indexes and constraints
+// on it by catalog.
+const NARROW_TABLE_DROPS = new Set([
+  "constraint",
+  "default",
+  "expression",
+  "identity",
+  "not",
+]);
+
+// PostgreSQL truncates longer names, and an implicit name truncated at the
+// limit no longer starts with its table's name.
+const NAME_LIMIT = 63;
 
 type Touched = { reads: Set<string>; writes: Set<string> };
 
@@ -481,6 +496,10 @@ const ddlHeadRefusal = (
   const kind = tokens[at]?.value ?? "";
   if (!DDL_OBJECTS.has(kind)) {
     return `${verb.toUpperCase()} ${kind.toUpperCase()}`;
+  }
+  if (verb === "drop" && kind === "table") {
+    // Its indexes, constraints, policies and triggers go by catalog.
+    return "DROP TABLE";
   }
   // The object the statement writes is always a name, so a shared one is
   // always seen. CREATE INDEX may leave it out; its implicit name then starts
@@ -556,6 +575,31 @@ const writesObjectAfter = (verb: string, keyword: string) =>
   (keyword === "on" &&
     (verb === "grant" || verb === "revoke" || verb === "comment"));
 
+/**
+ * Why the word at `index` changes objects by catalog rather than by name: a
+ * dropped column takes its indexes and constraints, and a partition or an
+ * inheritance child changes a parent it only names.
+ */
+const structuralRefusal = (
+  tokens: readonly Token[],
+  index: number,
+): string | null => {
+  const word = tokens[index]?.value ?? "";
+  const previous = tokens[index - 1]?.value ?? "";
+  const next = tokens[index + 1]?.value ?? "";
+  const altersTable =
+    tokens[0]?.value === "alter" && tokens[1]?.value === "table";
+  if (altersTable && word === "drop" && !NARROW_TABLE_DROPS.has(next)) {
+    return "ALTER TABLE ... DROP COLUMN";
+  }
+  const partition =
+    word === "partition" &&
+    (next === "of" || /^(?:attach|detach)$/u.test(previous));
+  return partition || /^(?:inherit|inherits)$/u.test(word)
+    ? `${word.toUpperCase()} ${next.toUpperCase()}`
+    : null;
+};
+
 /** Why the token at `index` makes its statement opaque, or null. */
 const tokenRefusal = (
   { tokens, text }: { tokens: readonly Token[]; text: string },
@@ -587,6 +631,10 @@ const tokenRefusal = (
   }
   if (isOpaqueCall(tokens, text, index)) {
     return `a call to ${token.value}()`;
+  }
+  const structural = structuralRefusal(tokens, index);
+  if (structural !== null) {
+    return structural;
   }
   // ON DELETE, FOR UPDATE, DO UPDATE and INSTEAD OF INSERT write nothing.
   const writesRows =
@@ -653,6 +701,19 @@ const statementReach = (
   if (head !== null) {
     return head;
   }
+  if (
+    (verb === "grant" || verb === "revoke") &&
+    !tokens.some(({ value }) => value === "on")
+  ) {
+    // A role membership grant changes both roles.
+    readObjects(tokens, 1, touched.writes);
+    const grantee = tokens.findIndex(({ value }) =>
+      /^(?:to|from)$/u.test(value),
+    );
+    if (grantee !== -1) {
+      readObjects(tokens, grantee + 1, touched.writes);
+    }
+  }
   for (const index of tokens.keys()) {
     const refusal = tokenRefusal({ tokens, text }, index, touched, created);
     if (refusal !== null) {
@@ -688,6 +749,13 @@ export const migrationReach = (sql: string): MigrationReach => {
     );
     if (opaque !== null) {
       return { known: false, reason: `${opaque} at line ${statement.line}` };
+    }
+    const atLimit = tokens.find(({ value }) => value.length >= NAME_LIMIT);
+    if (atLimit !== undefined) {
+      return {
+        known: false,
+        reason: `the name ${atLimit.value} at the identifier length limit at line ${statement.line}`,
+      };
     }
     for (const token of tokens) {
       if (token.kind !== "punctuation") {
