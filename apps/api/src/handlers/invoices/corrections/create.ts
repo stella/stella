@@ -6,11 +6,11 @@ import { apiDateSchema } from "@stll/api-contract/api-date";
 import { resultTx } from "@/api/db/safe-db";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { invoiceCreationError } from "@/api/lib/billing/invoice-create-operation";
 import { correctInvoiceAsAllowed } from "@/api/lib/billing/invoice-removal";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 
-const invoiceParamsSchema = workspaceParams({
+const invoiceParamsSchema = v.strictObject({
+  workspaceId: resourceIdSchema("workspace"),
   invoiceId: resourceIdSchema("invoice"),
 });
 
@@ -76,7 +76,7 @@ const createInvoiceCorrection = createSafeHandler(
             now: new Date(),
             recordAuditEvent,
           }),
-      ).then((txResult) => txResult.mapError(invoiceCreationError)),
+      ),
     );
     return Result.ok(corrected);
   },

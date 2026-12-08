@@ -1350,7 +1350,11 @@ const hasWorkspaceParentBatch = (
   );
 };
 
-/** The invoice owner acquires all participating matters before its invoice row. */
+/**
+ * The invoice owner acquires all participating matters before its invoice row,
+ * whether it takes them itself or confirms the ones a running-time guard
+ * already holds: both end in withInvoiceMatterLocks before the row is read.
+ */
 const hasInvoiceMatterAcquisition = (
   call: CallExpression,
   access: SourceAccess,
@@ -1365,7 +1369,13 @@ const hasInvoiceMatterAcquisition = (
       exported: ["lockInvoiceInStatus"],
     }) ||
     options?.type !== "ObjectExpression" ||
-    !options.properties.every(isPropertyAssignment) ||
+    // A shorthand `workspaceId` names its binding as plainly as `workspaceId: x`.
+    !options.properties.every(
+      (property) =>
+        property.type === "Property" &&
+        !property.method &&
+        property.kind === "init",
+    ) ||
     options.properties.some((property) => property.computed)
   ) {
     return false;
@@ -1377,24 +1387,11 @@ const hasInvoiceMatterAcquisition = (
   const locks = options.properties.filter(
     (field) => staticPropertyKey(field) === "matterLocks",
   );
-  const lock = locks.at(0);
-  if (
-    workspaceIds.length !== 1 ||
-    workspaceId === undefined ||
-    !hasLockIds(workspaceId.value) ||
-    locks.length !== 1 ||
-    lock?.value.type !== "ObjectExpression" ||
-    lock.value.properties.length !== 1
-  ) {
-    return false;
-  }
-  const type = lock.value.properties.at(0);
   return (
-    type !== undefined &&
-    isPropertyAssignment(type) &&
-    staticPropertyKey(type) === "type" &&
-    isStringLiteral(type.value) &&
-    type.value.value === "acquire"
+    workspaceIds.length === 1 &&
+    workspaceId !== undefined &&
+    hasLockIds(workspaceId.value) &&
+    locks.length === 1
   );
 };
 

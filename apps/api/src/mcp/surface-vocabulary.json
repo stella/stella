@@ -254,7 +254,6 @@
       "flows.runs.review": 2,
       "flows.runs.start": 2,
       "flows.update": 9,
-      "invoices.corrections.create": 1,
       "invoices.create": 4,
       "invoices.delete": 1,
       "invoices.entries.add": 2,
