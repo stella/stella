@@ -420,6 +420,11 @@ describe("aggregate declaration sites", () => {
     },
     {
       module: "@/api/lib/db/aggregate-lock",
+      body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: workspaceId, status: status, matterLocks: undefined});",
+      imported: "lockInvoiceInStatus as acquire",
+    },
+    {
+      module: "@/api/lib/db/aggregate-lock",
       body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: null, status: status, matterLocks: {type: 'acquire'}});",
       imported: "lockInvoiceInStatus as acquire",
     },

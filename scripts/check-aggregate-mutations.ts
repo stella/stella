@@ -1387,11 +1387,14 @@ const hasInvoiceMatterAcquisition = (
   const locks = options.properties.filter(
     (field) => staticPropertyKey(field) === "matterLocks",
   );
+  const lock = locks.at(0);
   return (
     workspaceIds.length === 1 &&
     workspaceId !== undefined &&
     hasLockIds(workspaceId.value) &&
-    locks.length === 1
+    locks.length === 1 &&
+    lock !== undefined &&
+    hasLockIds(lock.value)
   );
 };
 
