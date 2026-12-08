@@ -95,12 +95,15 @@ const sentencePattern = (sentenceText: string): RegExp | null => {
 /** A paragraph ordinal opening a line, with or without a space after it. */
 const PARAGRAPH_ORDINAL = /^(\d{1,4})\.(.*)$/su;
 
-/** The paragraph ordinals that open lines of the stored sentence. */
-const sentenceOrdinals = (sentenceText: string): number[] =>
+/**
+ * The paragraph ordinals that open lines of the stored sentence, as their
+ * digits without leading zeros (compared with `String(Paragraph.number)`).
+ */
+const sentenceOrdinals = (sentenceText: string): string[] =>
   sentenceText.split(/\n/u).flatMap((line) => {
     const first = line.trim().split(/\s+/u).at(0) ?? "";
     const ordinal = PARAGRAPH_ORDINAL.exec(first)?.[1];
-    return ordinal === undefined ? [] : [Number(ordinal)];
+    return ordinal === undefined ? [] : [ordinal.replace(/^0+(?=\d)/u, "")];
   });
 
 const REFERENCE_PATTERN_FLAGS = "giu";
@@ -300,7 +303,7 @@ const sentenceLocator = ({
   const numberByPiece = new Map(
     blocks.flatMap((block) =>
       block.type === "paragraph" && block.number !== undefined
-        ? [[block.id, block.number] as const]
+        ? [[block.id, String(block.number)] as const]
         : [],
     ),
   );
@@ -310,7 +313,7 @@ const sentenceLocator = ({
   // cannot land on "87. Dle § 60 …", nor "1. ledna …" on "2. ledna …".
   const byOrdinals = (
     matches: readonly RegExpExecArray[],
-    ordinals: readonly number[],
+    ordinals: readonly string[],
   ): RegExpExecArray[] =>
     matches.filter((match) =>
       ordinals.every((ordinal, index) => {
