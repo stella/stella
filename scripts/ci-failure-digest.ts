@@ -317,10 +317,11 @@ const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
-// A file's group end or a new Bun run closes its header: a runner that cuts
-// a batch's output can drop the next file's header, and its results then
-// belong to no printed file rather than to the one before.
-const BUN_FILE_END = /^(?:::endgroup::|##\[endgroup\]|bun test v)/u;
+// A file's group end or a Bun run's start or end closes its header: a runner
+// that cuts a batch's output can drop the next file's header, and its results
+// then belong to no printed file rather than to the one before.
+const BUN_FILE_END =
+  /^(?:::endgroup::|##\[endgroup\]|bun test v|Ran \d+ tests? across \d+ files?\.)/u;
 
 /** The file a line opens, `null` when it closes one, else `undefined`. */
 const bunFileChange = (text: string): string | null | undefined => {
@@ -504,10 +505,12 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const currentFile = new Map<string, string>();
   for (const [index, { text, scope }] of lines.entries()) {
     const change = bunFileChange(text);
-    if (change === null) {
-      currentFile.delete(scope);
-    } else if (change !== undefined) {
-      currentFile.set(scope, change);
+    if (change !== undefined) {
+      if (change === null) {
+        currentFile.delete(scope);
+      } else {
+        currentFile.set(scope, change);
+      }
       pending.set(scope, []);
       continue;
     }
@@ -592,22 +595,21 @@ const betterFailure = (
   }
   const hasError = failure.detail.some((text) => ERROR_HEADLINE.test(text));
   const knownHasError = known.detail.some((text) => ERROR_HEADLINE.test(text));
-  const replaces =
+  const [kept, other] =
     (hasError && !knownHasError) ||
-    (hasError === knownHasError && known.detail.length < failure.detail.length);
-  if (!replaces) {
-    return known;
-  }
+    (hasError === knownHasError && known.detail.length < failure.detail.length)
+      ? [failure, known]
+      : [known, failure];
   // A repeat outside the file's group keeps the file its result named.
   return {
-    ...failure,
-    ...(failure.source === undefined && known.source !== undefined
-      ? { source: known.source }
+    ...kept,
+    ...(kept.source === undefined && other.source !== undefined
+      ? { source: other.source }
       : {}),
-    ...(failure.file === undefined && known.file !== undefined
+    ...(kept.file === undefined && other.file !== undefined
       ? {
-          file: known.file,
-          ...(known.line === undefined ? {} : { line: known.line }),
+          file: other.file,
+          ...(other.line === undefined ? {} : { line: other.line }),
         }
       : {}),
   };

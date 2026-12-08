@@ -2083,6 +2083,7 @@ test("a failure printed after another file's group closed is not credited to tha
     "@stll/api (1 failure)\n  (unknown file)\n    (fail) tool set > exposes every tool",
   );
   expect(tail).not.toContain("check.db.test.ts");
+  expect(tail).not.toContain("::endgroup::");
 });
 
 test("a failure repeated after its file's group keeps that file", () => {
@@ -2104,9 +2105,9 @@ test("a failure repeated after its file's group keeps that file", () => {
       name: "tool set > exposes every tool",
     },
   ]);
-  expect(renderTail(log)).toContain(
-    "@stll/api (1 failure)\n  src/tools.test.ts",
-  );
+  const tail = renderTail(log);
+  expect(tail).toContain("@stll/api (1 failure)\n  src/tools.test.ts");
+  expect(tail).not.toContain("::endgroup::");
 });
 
 test("the digest reads the event-loop watchdog's own kill line under its file", () => {
