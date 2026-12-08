@@ -204,27 +204,17 @@ export const CHAT_APPROVED_CALL_ENDED_ERROR = {
     "This approved action did not run: its turn ended before it started. Ask to run it again if it is still needed.",
 } as const satisfies Record<ApprovedCallStart, string>;
 
-/** The output of an approved call that ended as `start`: exactly how it
- *  stands and the words the model reads for it. */
-const endedOutputSchemaOf = <TStart extends ApprovedCallStart>(start: TStart) =>
-  v.strictObject({
-    ended: v.literal(start),
-    error: v.literal(CHAT_APPROVED_CALL_ENDED_ERROR[start]),
-  });
-
-const ENDED_OUTPUT_SCHEMAS = {
-  "may-have-started": endedOutputSchemaOf("may-have-started"),
-  "not-started": endedOutputSchemaOf("not-started"),
-} as const satisfies Record<ApprovedCallStart, unknown>;
-
 /**
  * The output an approved call stores when its turn ended without its result:
- * how it stands, and what the model reads. The one owner of its shape: the
- * builder, the reader and the type all come from it.
+ * how it stands, and the words the model reads for it. The one owner of its
+ * shape, which the type and the reader come from. The reader takes any
+ * words, so a call stored under earlier wording still reads as ended; the
+ * builder writes today's (`CHAT_APPROVED_CALL_ENDED_ERROR`).
  */
-export const endedApprovedCallOutputSchema = v.union(
-  Object.values(ENDED_OUTPUT_SCHEMAS),
-);
+export const endedApprovedCallOutputSchema = v.strictObject({
+  ended: v.picklist(APPROVED_CALL_STARTS),
+  error: v.string(),
+});
 
 /** The output an approved call stores when its turn ended without its
  *  result (`endedApprovedCallOutputSchema`). */
@@ -235,11 +225,10 @@ export type EndedApprovedCallOutput = v.InferOutput<
 /** The output an approved call stores when its turn ended as `ended`. */
 export const endedApprovedCallOutput = (
   ended: ApprovedCallStart,
-): EndedApprovedCallOutput =>
-  v.parse(endedApprovedCallOutputSchema, {
-    ended,
-    error: CHAT_APPROVED_CALL_ENDED_ERROR[ended],
-  });
+): EndedApprovedCallOutput => ({
+  ended,
+  error: CHAT_APPROVED_CALL_ENDED_ERROR[ended],
+});
 
 /**
  * What a stored tool call holds as its output: what its tool returned, or,

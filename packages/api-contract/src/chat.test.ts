@@ -2,8 +2,11 @@ import type { ToolCallState } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
 import {
+  APPROVED_CALL_STARTS,
+  approvedCallEndingOf,
   CHAT_RESUME_LIMITS,
   CHAT_TOOL_DECLINED_ERROR,
+  endedApprovedCallOutput,
   formatCommittedInterruptsHeader,
   isDeclinedChatToolCall,
   parseCommittedInterruptsHeader,
@@ -112,5 +115,37 @@ describe("the interrupts a refused continuation names as kept", () => {
     },
   ])("are none for a value that is $case", ({ value }) => {
     expect(parseCommittedInterruptsHeader(value, resumed)).toEqual([]);
+  });
+});
+
+describe("how an approved call ended", () => {
+  test("reads back from what the builder writes", () => {
+    for (const ended of APPROVED_CALL_STARTS) {
+      expect(approvedCallEndingOf(endedApprovedCallOutput(ended))).toBe(ended);
+    }
+  });
+
+  test("reads a call stored under other words for the model", () => {
+    expect(
+      approvedCallEndingOf({
+        ended: "not-started",
+        error: "Words an earlier release wrote.",
+      }),
+    ).toBe("not-started");
+  });
+
+  test("is no tool's own output", () => {
+    for (const output of [
+      undefined,
+      null,
+      "not-started",
+      { ended: "not-started" },
+      { ended: "finished", error: "Done." },
+      { ended: "not-started", error: 1 },
+      // A tool's output that happens to share the two keys has more.
+      { ended: "not-started", error: "No.", results: [] },
+    ]) {
+      expect(approvedCallEndingOf(output)).toBeUndefined();
+    }
   });
 });
