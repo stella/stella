@@ -869,6 +869,14 @@ describe("every stored provision is accounted for exactly once", () => {
       offences: "p14:§ 90",
       procedure: "p14:§ 150 odst. 1",
     });
+    // A one-line sentence after another block opens its own paragraph.
+    const own = "Podle § 269 odst. 2 zákona se zadavatel dopustí přestupku.";
+    expect(
+      placeAll(
+        [paragraph("before", "5. Předchozí bod."), numbered("p6", 6, own)],
+        [row("offence", `6. ${own}`, "§ 269", reference(269, "2"))],
+      ).rendered,
+    ).toEqual({ offence: "p6:§ 269 odst. 2" });
   });
 
   test("a printed paragraph number selects its own paragraph", () => {
@@ -887,11 +895,14 @@ describe("every stored provision is accounted for exactly once", () => {
         later: "second:§ 60 odst. 1",
       });
     }
-    // Without its own paragraph the row places nowhere, never on another.
+    // Without its own paragraph the row places nowhere, never on another:
+    // not on a neighbour of the numbered paragraph, nor mid-paragraph.
     for (const blocks117 of [
       [paragraph("second", `117. ${text}`)],
       [numbered("second", 117, text)],
       [paragraph("plain", text)],
+      [numbered("intro", 87, "Úvod."), numbered("second", 117, text)],
+      [numbered("first", 87, `Viz bod 117. ${text}`)],
     ]) {
       const { rendered, failures } = placeAll(blocks117, [
         row("earlier", `87. ${text}`, "§ 60", reference(60, "1")),
@@ -901,6 +912,18 @@ describe("every stored provision is accounted for exactly once", () => {
         { id: "earlier", reason: "sentence-unlocatable" },
       ]);
     }
+    // A stored line's number belongs to the paragraph that line opens.
+    const spanning = placeAll(
+      [numbered("intro", 87, "Úvod."), numbered("second", 117, text)],
+      [row("earlier", `Úvod.\n87. ${text}`, "§ 60", reference(60, "1"))],
+    );
+    expect(spanning.rendered).toEqual({});
+    expect(
+      placeAll(
+        [numbered("intro", 86, "Úvod."), numbered("first", 87, ` ${text}`)],
+        [row("earlier", `Úvod.\n87. ${text}`, "§ 60", reference(60, "1"))],
+      ).rendered,
+    ).toEqual({ earlier: "first:§ 60 odst. 1" });
   });
 
   test("a sentence printed twice pairs its rows in document order", () => {

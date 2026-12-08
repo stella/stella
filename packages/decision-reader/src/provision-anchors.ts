@@ -75,16 +75,18 @@ const sentencePattern = (sentenceText: string): RegExp | null => {
   // The extracted text prints a court's paragraph number at the start of
   // its line ("14. Úřad považuje"); a document that keeps the number as
   // structure (`Paragraph.number`) renders the line without it. Either form
-  // places, so a line-leading ordinal is optional. Its group captures, in
-  // line order, whether the text printed it (see `sentenceOrdinals`).
+  // places, so a line-leading ordinal is optional. Each ordinal line adds
+  // two groups, in line order: the number when the text printed it, and an
+  // empty group where the line's own text begins (see `sentenceOrdinals`).
   const source = lines
     .map(([first = "", ...rest]) => {
       const ordinal = PARAGRAPH_ORDINAL.exec(first);
-      const head =
-        ordinal === null
-          ? tokenSource(first)
-          : `(?:(${ordinal[1] ?? ""})\\.\\s*)?${tokenSource(ordinal[2] ?? "")}`;
-      return [head, ...rest.map(tokenSource)].join("\\s*");
+      if (ordinal === null) {
+        return [first, ...rest].map(tokenSource).join("\\s*");
+      }
+      // "14. Úřad" and "14.Úřad" both put the line's text after the number.
+      const words = [ordinal[2] ?? "", ...rest].filter(Boolean);
+      return `(?:(${ordinal[1] ?? ""})\\.)?\\s*()${words.map(tokenSource).join("\\s*")}`;
     })
     .join("\\s*");
   return new RegExp(source, "u");
@@ -291,7 +293,7 @@ const sentenceLocator = ({
 }: {
   blocks: readonly Block[];
   joined: string;
-  texts: readonly { pieceId: string; start: number; end: number }[];
+  texts: readonly { pieceId: string; text: string; start: number }[];
 }) => {
   const numberByPiece = new Map(
     blocks.flatMap((block) =>
@@ -308,22 +310,25 @@ const sentenceLocator = ({
     matches: readonly RegExpExecArray[],
     ordinals: readonly number[],
   ): RegExpExecArray[] =>
-    matches.filter((match) => {
-      const numbers = new Set(
-        texts.flatMap(({ pieceId, start, end }) => {
-          const number = numberByPiece.get(pieceId);
-          return number !== undefined &&
-            start < match.index + match[0].length &&
-            match.index < end
-            ? [number]
-            : [];
-        }),
-      );
-      return ordinals.every(
-        (ordinal, index) =>
-          match[index + 1] !== undefined || numbers.has(ordinal),
-      );
-    });
+    matches.filter((match) =>
+      ordinals.every((ordinal, index) => {
+        if (match[2 * index + 1] !== undefined) {
+          return true;
+        }
+        // Not printed: the line must open the paragraph numbered so.
+        const lineStart = match.indices?.[2 * index + 2]?.[0];
+        return (
+          lineStart !== undefined &&
+          texts.some(
+            ({ pieceId, start, text }) =>
+              numberByPiece.get(pieceId) === ordinal &&
+              start <= lineStart &&
+              lineStart < start + text.length &&
+              text.slice(0, lineStart - start).trim() === "",
+          )
+        );
+      }),
+    );
   return (
     sentenceText: string,
     printing: ProvisionOccurrenceContext["printing"],
@@ -338,7 +343,7 @@ const sentenceLocator = ({
       return { type: "failed", reason: "sentence-unlocatable" };
     }
     const sentences = byOrdinals(
-      [...joined.matchAll(new RegExp(pattern.source, "gu"))],
+      [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
       sentenceOrdinals(sentenceText),
     );
     // Printings pair only when the stored and rendered counts agree; one
