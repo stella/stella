@@ -1,3 +1,4 @@
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import {
   QueryClient,
   QueryObserver,
@@ -66,6 +67,10 @@ import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { APIError, chatRefusal } from "@/lib/errors/api";
 import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { workspaceActivityOptions } from "@/lib/workspaces/queries";
+
+/** The payloadless approval the API describes each approval its tools ask
+ *  for with, which the page binds as a server tool approval. */
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 
 const flushMicrotasks = async (turns = 4) => {
   for (let i = 0; i < turns; i += 1) {
@@ -2354,8 +2359,10 @@ describe("chat runtime", () => {
                         query: "Winston Churchill quotes",
                       },
                       inputSchemaHash: "server-owned",
-                      approvalSchemaHash: "server-owned",
-                      responseSchemaHash: "server-owned",
+                      approvalSchemaHash:
+                        PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                      responseSchemaHash:
+                        PAYLOADLESS_APPROVAL.responseSchemaHash,
                     },
                   },
                 },
@@ -2379,8 +2386,10 @@ describe("chat runtime", () => {
                         query: "Clement Attlee quotes",
                       },
                       inputSchemaHash: "server-owned",
-                      approvalSchemaHash: "server-owned",
-                      responseSchemaHash: "server-owned",
+                      approvalSchemaHash:
+                        PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                      responseSchemaHash:
+                        PAYLOADLESS_APPROVAL.responseSchemaHash,
                     },
                   },
                 },
@@ -2527,8 +2536,8 @@ describe("chat runtime", () => {
         toolCallId,
         originalArgs: { name: "Employment terms" },
         inputSchemaHash: "server-owned",
-        approvalSchemaHash: "server-owned",
-        responseSchemaHash: "server-owned",
+        approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+        responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
       },
     },
   });
@@ -3503,8 +3512,8 @@ describe("acquireChatRuntime reconcile", () => {
                 toolCallId: "tool-A",
                 originalArgs: { query: "Winston Churchill quotes" },
                 inputSchemaHash: "server-owned",
-                approvalSchemaHash: "server-owned",
-                responseSchemaHash: "server-owned",
+                approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
               },
             },
           },
