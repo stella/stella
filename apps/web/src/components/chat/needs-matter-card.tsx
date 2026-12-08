@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -28,6 +28,8 @@ import type {
 } from "@/components/chat/chat-ui-tools-types";
 import { normalizeCreateDocumentInput } from "@/components/chat/create-document-draft.logic";
 import { DraftVerificationNote } from "@/components/chat/draft-verification-note";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
@@ -361,6 +363,7 @@ const MatterPickerSection = ({
 }: MatterPickerSectionProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const deferredSearch = useDeferredValue(search);
   const [selectedMatterId, setSelectedMatterId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -374,7 +377,7 @@ const MatterPickerSection = ({
   const filtered = filterMatterPickerItems({
     getClientLabel: (matter) => matter.client?.displayName ?? "",
     items: matters,
-    query: deferredSearch,
+    query: toSearchQuery(deferredSearch),
   });
 
   const handleContinue = async () => {
@@ -407,6 +410,7 @@ const MatterPickerSection = ({
         <p className="text-xs">{t("chat.createDocument.pickMatterPrompt")}</p>
 
         <SearchField
+          ref={searchFieldRef}
           clearLabel={t("common.clearSearch")}
           dir={contentDir(search)}
           disabled={isSubmitting || isDownloading}
@@ -445,12 +449,28 @@ const MatterPickerSection = ({
               return panic("Unhandled matter query state");
           }
           if (filtered.length === 0) {
+            // A failed refetch has said so above; an empty cache with no
+            // search is not an empty answer. A search still names its miss.
+            if (
+              view.refetchError !== undefined &&
+              toSearchQuery(deferredSearch) === ""
+            ) {
+              return null;
+            }
             return (
-              <p className="text-muted-foreground py-2 text-center text-xs">
-                {t("inspector.matterPicker.noResults", {
-                  query: search,
-                })}
-              </p>
+              <div className="py-2">
+                <CollectionEmpty
+                  filters={null}
+                  layout="inline"
+                  noRecords={t("inspector.matterPicker.empty")}
+                  search={{
+                    // The search `filtered` answers.
+                    query: toSearchQuery(deferredSearch),
+                    onClear: () => setSearch(""),
+                    field: searchFieldRef,
+                  }}
+                />
+              </div>
             );
           }
           return (
