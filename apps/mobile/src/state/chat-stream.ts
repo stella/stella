@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_TURN_INTENT } from "@stll/api-contract";
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import { isCodeToolName } from "@stll/api-contract/chat-code-step";
 import {
@@ -41,6 +40,7 @@ import {
   CHAT_TURN_STEERING_EVENT,
   chatTurnSteeringEventSchema,
 } from "@stll/api-contract/chat-send-intent";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
 

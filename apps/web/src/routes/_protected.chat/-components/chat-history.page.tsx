@@ -12,14 +12,14 @@ import { useDebouncedCallback } from "use-debounce";
 import { useNow, useTimeZone, useTranslations } from "use-intl";
 
 import {
-  CHAT_THREAD_PIN_STATE,
-  CHAT_THREAD_READ_STATE,
-} from "@stll/api-contract/chat";
-import {
   canLeaveThread,
   readerAccessOf,
   splitSharedWithMe,
 } from "@stll/api-contract/chat-thread-seat";
+import {
+  CHAT_THREAD_PIN_STATE,
+  CHAT_THREAD_READ_STATE,
+} from "@stll/api-contract/chat-thread-state";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Temporal } from "@stll/time";
 import {

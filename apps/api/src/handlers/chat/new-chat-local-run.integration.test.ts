@@ -3,7 +3,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -15,6 +14,7 @@ import {
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,

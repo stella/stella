@@ -1,12 +1,15 @@
 import type { ToolCallState } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_TOOL_DECLINED_ERROR, isDeclinedChatToolCall } from "./chat";
 import {
   APPROVED_CALL_STARTS,
   approvedCallEndingOf,
   endedApprovedCallOutput,
 } from "./chat-approved-call";
+import {
+  CHAT_TOOL_DECLINED_ERROR,
+  isDeclinedChatToolCall,
+} from "./chat-declined-call";
 import {
   CHAT_RESUME_LIMITS,
   formatCommittedInterruptsHeader,

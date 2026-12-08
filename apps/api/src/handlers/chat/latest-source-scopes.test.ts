@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
 import type {

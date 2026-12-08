@@ -19,7 +19,7 @@ import {
   type BrowserStepAskReason,
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   localRunProposedPlan,
   localRunToolView,

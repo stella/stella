@@ -1,11 +1,11 @@
 import { panic, Result, TaggedError } from "better-result";
 
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
 import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type {
   ApprovedCallStart,
   EndedApprovedCallOutput,
 } from "@stll/api-contract/chat-approved-call";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,

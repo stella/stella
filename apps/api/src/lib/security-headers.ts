@@ -1,9 +1,9 @@
 import {
   CLAUSE_WARNINGS_HEADER,
-  REQUEST_ID_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
 } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADERS } from "@stll/api-contract/chat-response-headers";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 
 import type { CachePolicy } from "@/api/http/cache";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";

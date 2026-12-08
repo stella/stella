@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { createChatPastedTextPart, isChatPastedTextPart } from "./chat";
+import { isChatPastedTextPart } from "./chat";
+import { createChatPastedTextPart } from "./chat-pasted-text";
 
 describe("pasted text attachment contract", () => {
   test("retains the exact plain text through JSON serialization", () => {

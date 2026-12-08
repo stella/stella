@@ -5,8 +5,8 @@ import fc from "fast-check";
 import {
   CHAT_ACTIVE_RUN_STATE,
   CHAT_TURN_INTERACTION_TYPES,
-} from "@stll/api-contract/chat";
-import type { ChatActiveRun } from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
+import type { ChatActiveRun } from "@stll/api-contract/chat-thread-state";
 import { assertProperty } from "@stll/property-testing";
 
 import {

@@ -148,15 +148,7 @@ export type {
   BusinessRegistryLookupDetail,
   BusinessRegistrySearchCapabilities,
 } from "./business-registries";
-export {
-  CHAT_RUN_MODE,
-  CHAT_THREAD_ORIGIN,
-  CHAT_THREAD_PLACEHOLDER_TITLE,
-  CHAT_TOOL_SCOPE,
-  CHAT_TURN_INTENT,
-  REQUEST_ID_HEADER,
-} from "./chat";
-export type { ChatTurnIntent } from "./chat";
+export { CHAT_TOOL_SCOPE } from "./chat";
 export {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
@@ -179,9 +171,7 @@ export type {
 export type {
   ChatContinuation,
   ChatInterruptResolution,
-  ChatRunMode,
   ChatSendRequest,
-  ChatThreadOrigin,
 } from "./chat";
 export {
   CHAT_EDIT_APPLY_MODE,

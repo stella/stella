@@ -2,12 +2,10 @@ import { convertMessagesToModelMessages } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import {
-  CHAT_TOOL_EXECUTOR_METADATA_KEY,
-  isDeclinedChatToolCall,
-} from "@stll/api-contract/chat";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat-approved-call";
 import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 
 import {
   declineToolCall,

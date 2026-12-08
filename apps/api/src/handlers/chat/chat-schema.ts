@@ -17,10 +17,7 @@ import {
   CHAT_EDIT_APPLY_MODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   CHAT_RICH_PART_LIMITS,
-  CHAT_RUN_MODE,
-  CHAT_TURN_INTENT,
   type ChatEditApplyMode,
-  type ChatRunMode,
   DEFAULT_CHAT_EDIT_APPLY_MODE,
   DEFAULT_DOCX_EDIT_REPRESENTATION,
   DOCX_EDIT_REPRESENTATION,
@@ -33,7 +30,6 @@ import {
 import {
   isBrowserResolvedChatToolCall,
   isChatPastedTextPart,
-  isDeclinedChatToolCall,
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
@@ -42,6 +38,7 @@ import {
   askUserInputSchema,
   askUserOutputSchema,
 } from "@stll/api-contract/chat-ask-user";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -52,6 +49,11 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_MODE,
+  CHAT_TURN_INTENT,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { StoredFileRef } from "@/api/handlers/chat/attachment-validation";

@@ -41,16 +41,14 @@ import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   type BrowserControlResult,
 } from "@stll/api-contract/browser-control";
-import {
-  CHAT_TOOL_EXECUTOR_METADATA_KEY,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   chatLocalRunReroutedModel,
 } from "@stll/api-contract/chat-run-target";
+import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import {
   VISUAL_PREVIEW_TOOL_NAME,
   type VisualPreviewOutput,

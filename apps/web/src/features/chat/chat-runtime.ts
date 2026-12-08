@@ -15,10 +15,9 @@ import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-  CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
-import type { ChatSendRequest, ChatTurnIntent } from "@stll/api-contract";
+import type { ChatSendRequest } from "@stll/api-contract";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
   isSameLocalRunQuestionPause,
@@ -51,6 +50,8 @@ import {
   chatTurnSteeringEventSchema,
 } from "@stll/api-contract/chat-send-intent";
 import { createChatTurnTimingObserver } from "@stll/api-contract/chat-turn-duration";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,

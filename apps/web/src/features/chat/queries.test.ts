@@ -15,7 +15,6 @@ import {
 } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-  CHAT_TURN_INTENT,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import {
@@ -25,6 +24,7 @@ import {
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 

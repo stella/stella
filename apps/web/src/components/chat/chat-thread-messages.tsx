@@ -15,10 +15,7 @@ import { useTranslations } from "use-intl";
 
 import { isThirdPartyBoundaryRefusalError } from "@stll/anonymize-chat";
 import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
-import {
-  isChatPastedTextPart,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
+import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import { unansweredLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
@@ -51,6 +48,7 @@ import {
 } from "@stll/api-contract/chat-tool-activity";
 import type { ProcessSummaryPiece } from "@stll/api-contract/chat-tool-activity";
 import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
+import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { Temporal } from "@stll/time";

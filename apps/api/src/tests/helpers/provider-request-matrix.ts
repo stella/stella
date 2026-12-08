@@ -9,8 +9,8 @@ import {
 } from "@stll/ai-catalog";
 import type { ReasoningEffort, TanStackAIProvider } from "@stll/ai-catalog";
 import { CHAT_SEND_MODE, CHAT_SEND_MODES } from "@stll/anonymize-chat";
-import { CHAT_RUN_MODE } from "@stll/api-contract";
-import type { ChatRunMode } from "@stll/api-contract";
+import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
+import type { ChatRunMode } from "@stll/api-contract/chat-turn-request";
 
 import { modelAcceptsDocumentAttachment } from "@/api/handlers/chat/attachment-modality";
 import { TEXT_CSV_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";

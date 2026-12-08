@@ -8,7 +8,6 @@ import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   BROWSER_CONTROL_PROTOCOL_VERSION,
   CHAT_INPUT_REFUSAL_CODE,
-  CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import {
@@ -30,6 +29,7 @@ import {
   CHAT_MESSAGE_REWRITE_KIND,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
