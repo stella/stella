@@ -53,7 +53,11 @@ import {
   type PublisherRequestSlot,
 } from "./publisher-request-gate-hook";
 
-export { NALUS_DAILY_REQUEST_LIMIT, PUBLISHER_GATES } from "./publisher-gates";
+export {
+  NALUS_DAILY_REQUEST_LIMIT,
+  PUBLISHER_GATES,
+  publisherGatePaceLimit,
+} from "./publisher-gates";
 export type { PublisherGateId } from "./publisher-gates";
 
 const MILLISECONDS_PER_SECOND = 1000;

@@ -69,7 +69,6 @@ import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { getIngestionDiagnosticsSink } from "./ingestion-diagnostics-sink";
 import { getIngestionUserAgent } from "./ingestion-user-agent-hook";
 import { withPublisherReadIo } from "./public-read-io-hook";
-import { publisherGatePaceLimit } from "./publisher-gates";
 import { PublisherPageError } from "./publisher-page";
 import {
   ADAPTER_PUBLISHER_GATES,
@@ -77,6 +76,7 @@ import {
   observePublisherGate,
   PUBLISHER_GATES,
   type PublisherGateId,
+  publisherGatePaceLimit,
   publisherRunControls,
   reservePublisherGateSlot,
 } from "./publisher-policy";
@@ -276,8 +276,24 @@ const paceDirectionOf = (
 };
 
 /**
- * Send one request and feed its outcome to the gate's pacing before the caller
- * sees it, so the next reservation already paces by it.
+ * Send one request through the publisher read IO, honouring the dispatch
+ * fence. It returns the IO promise itself, so a fixed-interval gate's send
+ * takes no more steps than the call it replaces.
+ */
+const sendPublisherRequest = (
+  target: string | URL,
+  requestOptions: FetchWithTimeoutInit,
+  dispatchFence: PublisherFetchInit["dispatchFence"] | undefined,
+): Promise<Response> =>
+  withPublisherReadIo(async (io) => {
+    dispatchFence?.signal.throwIfAborted();
+    return await io.fetchStream(target, requestOptions);
+  });
+
+/**
+ * Send one request on a gate with an adaptive pace and feed its outcome to the
+ * gate's pacing before the caller sees it, so the next reservation already
+ * paces by it.
  */
 const sendPacedPublisherRequest = async (
   gateId: PublisherGateId,
@@ -295,10 +311,7 @@ const sendPacedPublisherRequest = async (
 ): Promise<Response> => {
   const sent = await Result.tryPromise({
     try: async () =>
-      await withPublisherReadIo(async (io) => {
-        dispatchFence?.signal.throwIfAborted();
-        return await io.fetchStream(target, requestOptions);
-      }),
+      await sendPublisherRequest(target, requestOptions, dispatchFence),
     catch: (cause) => cause,
   });
   const evidence = publisherPaceEvidenceOf(
@@ -307,11 +320,9 @@ const sendPacedPublisherRequest = async (
     isRateLimitRedirect,
   );
   // A retry's failure belongs to the request whose first attempt already
-  // counted, so one failing request steps the gate at most once. A gate
-  // without an adaptive pace records nothing, so its send path stays as it was.
+  // counted, so one failing request steps the gate at most once.
   if (
     evidence !== undefined &&
-    publisherGatePaceLimit(gateId) !== undefined &&
     (evidence.outcome === "answer" || (attempt ?? 0) === 0)
   ) {
     await recordPublisherPace(gateId, evidence, requestOptions.signal);
@@ -321,6 +332,21 @@ const sendPacedPublisherRequest = async (
   }
   return sent.value;
 };
+
+/**
+ * A gate with an adaptive pace sends through its pacing; a fixed-interval gate
+ * sends exactly as it did before pacing existed. Returning the chosen promise
+ * itself keeps the fixed path free of extra steps.
+ */
+const sendGatedPublisherRequest = (
+  gateId: PublisherGateId,
+  target: string | URL,
+  requestOptions: FetchWithTimeoutInit,
+  options: Parameters<typeof sendPacedPublisherRequest>[3],
+): Promise<Response> =>
+  publisherGatePaceLimit(gateId) === undefined
+    ? sendPublisherRequest(target, requestOptions, options.dispatchFence)
+    : sendPacedPublisherRequest(gateId, target, requestOptions, options);
 
 /**
  * A store failure while recording is not the request's failure, so the
@@ -428,10 +454,9 @@ const fetchPublisherRequest = async (
     target: string | URL,
     requestOptions: FetchWithTimeoutInit,
   ) => {
-    // Each send, a redirect hop included, is observed, and its outcome paces
-    // the gate's next reservation.
+    // Each send, a redirect hop included, is observed.
     const sendRequest = async () =>
-      await sendPacedPublisherRequest(gateId, target, requestOptions, {
+      await sendGatedPublisherRequest(gateId, target, requestOptions, {
         dispatchFence,
         isRateLimitRedirect: _isRateLimitRedirect,
         attempt,
