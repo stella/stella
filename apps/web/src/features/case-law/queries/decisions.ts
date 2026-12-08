@@ -180,23 +180,14 @@ export const caseLawDecisionKeys = {
       caseFileCursor: key.caseFileCursor,
     } satisfies Record<keyof DecisionBySlugKey, unknown>,
   ],
-  pageRead: (source: DecisionPageSource) => [
-    ...caseLawDecisionKeys.all,
-    "page-read",
+  /** A page's read of a decision: its head, beside the whole read's key. */
+  pageRead: (source: DecisionPageSource) =>
     source.kind === "id"
-      ? {
-          kind: source.kind,
-          decisionId: source.decisionId,
-          caseFileCursor: source.caseFileCursor,
-        }
-      : {
-          kind: source.kind,
-          country: source.key.country,
-          language: source.key.language,
-          slug: source.key.slug,
-          caseFileCursor: source.key.caseFileCursor,
-        },
-  ],
+      ? [
+          ...caseLawDecisionKeys.byId(source.decisionId, source.caseFileCursor),
+          DOCUMENT_WINDOW_KIND.head,
+        ]
+      : [...caseLawDecisionKeys.bySlug(source.key), DOCUMENT_WINDOW_KIND.head],
 };
 
 /**
