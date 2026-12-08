@@ -97,14 +97,21 @@ const BOTH_REFERENCES =
 const ONE_REFERENCE = "The court follows C-283/81.";
 
 /** A parser at `parserVersion` that reads `text` out of every payload. */
-const parserReading = (text: string, parserVersion: number): SourceAdapter => ({
+const parserReading = (
+  text: string,
+  parserVersion: number,
+  {
+    country = "EU",
+    courtId,
+  }: { country?: SourceAdapter["country"]; courtId?: string } = {},
+): SourceAdapter => ({
   key: ADAPTER_KEYS.EU_ECJ,
   documentStage: "inline",
   observeDocumentStage: async ({ fetchPage }) => await fetchPage(),
   sourceFields: { status: "declared", fields: {}, listSourceFields: () => [] },
   sourceSurfaces: { surfaces: {} },
   name: "replay citation stub",
-  country: "EU",
+  country,
   language: "en",
   minRequestIntervalMs: 0,
   fetchPage: async () => {
@@ -133,7 +140,8 @@ const parserReading = (text: string, parserVersion: number): SourceAdapter => ({
     result: plainTextIngestionResult({
       caseNumber: stored.caseNumber,
       court: stored.court,
-      country: "EU",
+      ...(courtId === undefined ? {} : { courtId }),
+      country,
       language: stored.language,
       ...splitStoredDecisionTextMetadata(stored.metadata),
       rawHash: `hash-of-parser-${parserVersion}`,
@@ -151,7 +159,14 @@ const CZECH_REVIEW_HEADER =
 const CZECH_RULING = "Kasační stížnost se zamítá.";
 
 /** A Czech parser at `parserVersion` whose reading names one appeal review. */
-const czechAppealParser = (parserVersion: number): SourceAdapter => ({
+/**
+ * A Czech parser at `parserVersion`. Without the header naming the reviewed
+ * judgment, the write plans no appeal review at all.
+ */
+const czechAppealParser = (
+  parserVersion: number,
+  { header = true }: { header?: boolean } = {},
+): SourceAdapter => ({
   ...parserReading(CZECH_RULING, parserVersion),
   key: ADAPTER_KEYS.CZ_NSS,
   name: "replay review stub",
@@ -167,11 +182,27 @@ const czechAppealParser = (parserVersion: number): SourceAdapter => ({
       ...splitStoredDecisionTextMetadata(stored.metadata),
       rawHash: `hash-of-parser-${parserVersion}`,
       parserVersion,
-      fulltext: `${CZECH_REVIEW_HEADER}\n\n${CZECH_RULING}`,
+      fulltext: header
+        ? `${CZECH_REVIEW_HEADER}\n\n${CZECH_RULING}`
+        : CZECH_RULING,
       documentAst: EMPTY_AST,
       sections: [
-        { index: 0, type: "header", title: null, text: CZECH_REVIEW_HEADER },
-        { index: 1, type: "ruling", title: null, text: CZECH_RULING },
+        ...(header
+          ? [
+              {
+                index: 0,
+                type: "header",
+                title: null,
+                text: CZECH_REVIEW_HEADER,
+              } as const,
+            ]
+          : []),
+        {
+          index: header ? 1 : 0,
+          type: "ruling",
+          title: null,
+          text: CZECH_RULING,
+        },
       ],
     }),
   }),
@@ -199,8 +230,22 @@ const CZECH_DECISION = {
   metadata: {},
 };
 
+const US_DECISION = {
+  caseNumber: "No. 23-100",
+  court: "Supreme Court of the United States",
+  courtId: "scotus",
+  country: "USA",
+  language: "en",
+  metadata: {},
+};
+
+const US_REFERENCE = "The court follows 410 U.S. 113 on this point.";
+
 const storeDecision = async (
-  decision: typeof EU_DECISION | typeof CZECH_DECISION = EU_DECISION,
+  decision:
+    | typeof EU_DECISION
+    | typeof CZECH_DECISION
+    | typeof US_DECISION = EU_DECISION,
 ): Promise<Fixture> => {
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
@@ -617,6 +662,83 @@ test("a row proved under an older review derivation is written again, and a curr
   const settled = await replay(fixture, { adapter: parser, apply: true });
   expect(settled.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
   expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([]);
+});
+
+test("a derivation version below the current one is stale, as none is", async () => {
+  const eu = await storeDecision();
+  const euParser = parserReading(BOTH_REFERENCES, 5);
+  await replay(eu, { adapter: euParser, apply: true });
+  await db
+    .update(caseLawDecisions)
+    .set({
+      citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION - 1,
+    })
+    .where(eq(caseLawDecisions.id, eu.id));
+  expect(
+    (await replay(eu, { adapter: euParser, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect((await storedDecision(eu.id))?.citationExtractionVersion).toBe(
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  );
+
+  const czech = await storeDecision(CZECH_DECISION);
+  const czechParser = czechAppealParser(5);
+  await replay(czech, { adapter: czechParser, apply: true });
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION - 1 })
+    .where(eq(caseLawDecisions.id, czech.id));
+  expect(
+    (await replay(czech, { adapter: czechParser, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect((await storedDecision(czech.id))?.reviewExtractionVersion).toBe(
+    CASE_LAW_REVIEW_EXTRACTION_VERSION,
+  );
+});
+
+test("a row whose write restates no derivation is proved without its stamp", async () => {
+  // Each run below that reads `unchanged` would read `rederived` if the
+  // proof asked for the version the write does not record; once its input
+  // proof is recorded, the row is read and not written.
+  const provedWithout = async (
+    fixture: Fixture,
+    adapter: SourceAdapter,
+    version: "citationExtractionVersion" | "reviewExtractionVersion",
+  ) => {
+    expect((await replay(fixture, { adapter, apply: true })).row.outcome).toBe(
+      REPLAY_ROW_OUTCOME.APPLIED,
+    );
+    expect((await storedDecision(fixture.id))?.[version]).toBeNull();
+    expect((await replay(fixture, { adapter, apply: true })).row.outcome).toBe(
+      REPLAY_ROW_OUTCOME.UNCHANGED,
+    );
+    const proved = await storedDecision(fixture.id);
+    expect((await replay(fixture, { adapter, apply: true })).row.outcome).toBe(
+      REPLAY_ROW_OUTCOME.UNCHANGED,
+    );
+    expect((await storedDecision(fixture.id))?.updatedAt).toEqual(
+      proved?.updatedAt,
+    );
+    expect((await storedDecision(fixture.id))?.[version]).toBeNull();
+  };
+
+  // A Czech judgment that names no reviewed judgment: its write plans no
+  // appeal review and records no review version.
+  await provedWithout(
+    await storeDecision(CZECH_DECISION),
+    czechAppealParser(5, { header: false }),
+    "reviewExtractionVersion",
+  );
+  // A US decision: its reporter citations are annotations, never a citation
+  // graph the write rewrites, so it records no citation version.
+  await provedWithout(
+    await storeDecision(US_DECISION),
+    parserReading(US_REFERENCE, 5, {
+      country: "USA",
+      courtId: US_DECISION.courtId,
+    }),
+    "citationExtractionVersion",
+  );
 });
 
 test("a stale row taken down between the walk and its write is not reported rederived", async () => {
