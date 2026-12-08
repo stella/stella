@@ -54,6 +54,11 @@ type ProvisionOccurrenceContext = {
   competingPatterns: readonly string[];
   /** Which printing of a repeated sentence the row was read from, over all stored rows. */
   printing: { index: number; count: number };
+  /**
+   * Another stored row has the same offset (a list stored at its head), so
+   * where this row renders says nothing about where its offset points.
+   */
+  sharedOffset: boolean;
 };
 
 /**
@@ -114,7 +119,8 @@ const sentencePattern = (sentenceText: string): RegExp | null => {
       }
       // "14. Úřad" and "14.Úřad" both put the line's text after the number.
       const words = [ordinal[2] ?? "", ...rest].filter(Boolean);
-      return `(?:(${ordinal[1] ?? ""})\\.)?\\s*()${words.map(tokenSource).join("\\s*")}`;
+      // The printed number is whole: "14." must not end "214.".
+      return `(?:(?<!\\p{N})(${ordinal[1] ?? ""})\\.)?\\s*()${words.map(tokenSource).join("\\s*")}`;
     })
     .join("\\s*");
   return new RegExp(source, "u");
@@ -271,6 +277,10 @@ export const provisionOccurrenceContexts = (
       group.push(source);
     }
   }
+  const rowsAtOffset = new Map<number, number>();
+  for (const { spanStart } of provisions) {
+    rowsAtOffset.set(spanStart, (rowsAtOffset.get(spanStart) ?? 0) + 1);
+  }
   const contexts = new Map<string, ProvisionOccurrenceContext>();
   for (const group of groups.values()) {
     const offsets = [...new Set(group.map(({ spanStart }) => spanStart))];
@@ -284,6 +294,7 @@ export const provisionOccurrenceContexts = (
         ],
         printing:
           printings.get(source.id) ?? panic("Missing stored sentence printing"),
+        sharedOffset: (rowsAtOffset.get(source.spanStart) ?? 0) > 1,
       });
     }
   }
@@ -481,20 +492,31 @@ const placeByOffset = <T>({
   hitsByPiece,
   texts,
   unlocated,
+  calibrates,
 }: {
   deferred: readonly DeferredRow<T>[];
   hitsByPiece: Map<string, ProvisionAnchorSpan<T>[]>;
   texts: readonly PieceText[];
   unlocated: UnlocatedRow<T>[];
+  /** Whether a placed row's rendered position tracks its own offset. */
+  calibrates: (source: ProvisionAnchorSource<T>) => boolean;
 }) => {
   const startOf = new Map(texts.map(({ pieceId, start }) => [pieceId, start]));
   const placed = [...hitsByPiece].flatMap(([pieceId, spans]) =>
-    spans.map(({ source, start }) => ({
-      stored: source.spanStart,
-      rendered: (startOf.get(pieceId) ?? 0) + start,
-    })),
+    spans
+      .filter(({ source }) => calibrates(source))
+      .map(({ source, start }) => ({
+        stored: source.spanStart,
+        rendered: (startOf.get(pieceId) ?? 0) + start,
+      })),
   );
   for (const { source, candidates } of deferred) {
+    // A row stored at a list head's offset is not printed there; the list
+    // pass (`placeRemainingRows`) reads it from the list instead.
+    if (!calibrates(source)) {
+      unlocated.push({ source, reason: "ambiguous-placement" });
+      continue;
+    }
     const prediction = offsetPredictions(placed, source.spanStart);
     // A candidate is as far as the farther prediction puts it.
     const [best, next] = candidates
@@ -541,6 +563,8 @@ const placeByOffset = <T>({
  * ("písm. a) až e)"), subsections of one section ("ods. 1 až 4"), or
  * sections ("§ 26 až 29").
  */
+const SINGLE_LETTER = /^[a-z]$/u;
+
 const insideRange = (
   opening: ListReference,
   closing: ListReference,
@@ -552,10 +576,15 @@ const insideRange = (
     row.section === opening.section &&
     row.sectionSuffix === opening.sectionSuffix;
   if (opening.letter !== null && closing.letter !== null) {
+    // Only single letters order by the alphabet; "ch" follows "h" in Czech
+    // statutes, so a letter of any other form is never inside a range.
     return (
       sameSection &&
       opening.subsection === closing.subsection &&
       row.subsection === opening.subsection &&
+      [opening.letter, closing.letter, row.letter].every(
+        (letter) => letter !== null && SINGLE_LETTER.test(letter),
+      ) &&
       row.letter !== null &&
       opening.letter < row.letter &&
       row.letter < closing.letter
@@ -850,7 +879,14 @@ export const locateProvisionAnchors = <T>({
     }
     addHit(hitsByPiece, pieceId, { end, source, start });
   }
-  placeByOffset({ deferred, hitsByPiece, texts, unlocated });
+  placeByOffset({
+    deferred,
+    hitsByPiece,
+    texts,
+    unlocated,
+    calibrates: (source) =>
+      (source.occurrence ?? contexts.get(source.id))?.sharedOffset === false,
+  });
   const anchorsByPieceId = new Map<string, ProvisionAnchorSpan<T>[]>();
   const anchorByOccurrence = new Map<string, PlacedAnchor<T>>();
   for (const [pieceId, spans] of hitsByPiece) {

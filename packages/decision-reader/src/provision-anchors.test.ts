@@ -590,6 +590,7 @@ test("missing subdivisions and competing acts cannot select another occurrence",
             count: 2,
             competingPatterns: [],
             printing: { index: 0, count: 1 },
+            sharedOffset: false,
           },
         },
       ],
@@ -1170,6 +1171,59 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(between.failures).toEqual([
       { id: "d", reason: "ambiguous-placement" },
     ]);
+  });
+
+  test("a stored paragraph number does not match the end of a longer one", () => {
+    const stored = "14. Dle § 60 odst. 1 zákona musí být dodavatel vyloučen.";
+    const { rendered, failures } = placeAll(
+      [paragraph("p214", `2${stored}`)],
+      [row("r14", stored, "§ 60", reference(60, "1"))],
+    );
+    expect(rendered).toEqual({});
+    expect(failures).toEqual([{ id: "r14", reason: "sentence-unlocatable" }]);
+  });
+
+  test("a row stored at a list head's offset does not calibrate offsets", () => {
+    const sections = Array.from({ length: 19 }, (_, index) => index + 10);
+    const list = `Podle ${sections.map((section) => `§ ${String(section)}`).join(", ")} a § 29 zákona.`;
+    const repeated =
+      "Úkon dle § 11 odst. 1 písm. d) a. t., dále vyjádření žalobce k námitkám žalovaných k věci samé, k nákladům a k důkazům podle § 11 odst. 1 písm. d) a. t.";
+    const head = list.indexOf("§ 10");
+    const stored = [
+      ...[...sections, 29].map((section) => ({
+        ...row(`s${String(section)}`, list, "§ 10", reference(section)),
+        spanStart: head,
+      })),
+      {
+        ...row("d", repeated, "§ 11", lettered(11, "1", "d")),
+        spanStart: list.length + 1 + repeated.indexOf("§ 11"),
+      },
+    ];
+    // Only § 29 and the repeated row have available targets.
+    const contexts = provisionOccurrenceContexts(stored);
+    const { anchorsByPieceId, failures } = placeAll(
+      [paragraph("list", list), paragraph("repeated", repeated)],
+      stored
+        .filter(({ id }) => id === "s29" || id === "d")
+        .map((source) => ({ ...source, occurrence: contexts.get(source.id) })),
+    );
+    expect(
+      anchorsByPieceId["repeated"]?.map(({ start }) => start) ?? [],
+    ).not.toContain(repeated.lastIndexOf("§ 11"));
+    expect(failures).toEqual([{ id: "d", reason: "ambiguous-placement" }]);
+  });
+
+  test("a letter that is not a single letter is never inside a range", () => {
+    const sentence =
+      "Úřad ověřil, že žádná z výjimek dle § 219 odst. 1 písm. a) až e) zákona není naplněna.";
+    const { merged, failures } = placeAll(
+      [paragraph("text", sentence)],
+      ["a", "e", "ch"].map((letter) =>
+        row(letter, sentence, "§ 219", lettered(219, "1", letter)),
+      ),
+    );
+    expect(merged).toEqual([]);
+    expect(failures).toEqual([{ id: "ch", reason: "reference-unlocatable" }]);
   });
 
   test("a word that starts like a label is not a deeper subdivision", () => {
