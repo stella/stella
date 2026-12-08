@@ -788,6 +788,8 @@ describe("notice publication outcomes", () => {
       sourceRawS3Key: "stored/raw",
       sourceRawContentType: result.sourceRawContentType ?? null,
       sourceUrl: result.sourceUrl ?? null,
+      citationExtractionVersion: null,
+      reviewExtractionVersion: null,
       hasStoredDocument: true,
     }) satisfies ExistingDecision;
 

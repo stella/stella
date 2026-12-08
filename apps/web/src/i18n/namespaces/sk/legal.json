@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Najstaršie dostupné znenie",
     "publisherWindowInconsistent": "K tomuto dňu nemožno určiť účinné znenie: údaje vydavateľa si odporujú.",
     "resolvedAlias": "Rozpoznané ako {label}",
+    "restFailed": "Zvyšok predpisu sa nepodarilo načítať.",
+    "restLoading": "Načítava sa zvyšok predpisu…",
     "searchLabel": "Hľadať v právnych predpisoch",
     "searchPlaceholder": "Číslo, skratka alebo názov, napr. 40/1964 Zb.",
     "showCitedPartOnly": "Zobraziť len citovanú časť",

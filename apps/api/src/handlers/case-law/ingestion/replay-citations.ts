@@ -1,12 +1,12 @@
 import { countDistinct, eq, sql } from "drizzle-orm";
 
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawProvisionCitations } from "@/api/db/schema";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
-import { decisionProceduralKeys } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { writeRewritesCitations } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 
@@ -121,7 +121,9 @@ export const plannedReplayCitations = ({
     "citations" | "sections"
   >;
 }): ReplayPlannedCitations => {
-  if (!incomingCarriesDocument || readsUsReporterCitations(input.country)) {
+  if (
+    !writeRewritesCitations({ country: input.country, incomingCarriesDocument })
+  ) {
     return { type: "untouched" };
   }
   const { references } = deriveDecisionReferences({

@@ -129,8 +129,10 @@ test("the census resolves a package script's own sibling scripts", () => {
   expect(census).toContain(
     "capability-catalog: undeclared import packages/cli/scripts/codegen.ts",
   );
+  // `generate:capabilities` changes to the root and runs the freshness
+  // script, which resolves only from there.
   expect(census).toContain(
-    "capability-catalog: undeclared import apps/api/scripts/export-capability-catalog.ts",
+    "capability-catalog: undeclared import scripts/capability-catalog-freshness.ts",
   );
 });
 

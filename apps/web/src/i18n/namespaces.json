@@ -11,6 +11,8 @@
   "avt": "inspector",
   "bilingualTranslate": "templates",
   "billing": "billing",
+  "bootFailed": "core",
+  "browserUpdate": "core",
   "capabilityActions": "chat",
   "caseLaw": "legal",
   "catalogue": "legal",

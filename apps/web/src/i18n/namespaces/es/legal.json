@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Versión más antigua disponible",
     "publisherWindowInconsistent": "No se puede determinar la versión vigente en esta fecha: los datos del editor son incoherentes.",
     "resolvedAlias": "Reconocido como {label}",
+    "restFailed": "No se pudo cargar el resto de la norma.",
+    "restLoading": "Cargando el resto de la norma…",
     "searchLabel": "Buscar en la legislación",
     "searchPlaceholder": "Número, nombre o título, p. ej. 89/2012 Sb.",
     "showCitedPartOnly": "Mostrar solo la parte citada",
