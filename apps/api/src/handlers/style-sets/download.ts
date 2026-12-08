@@ -119,25 +119,27 @@ export default createSafeRootHandler(
         }),
       );
     }
-    const download = describeFileDelivery({
-      ...metadata,
-      fileName: result.fileName,
-      contentType: DOCX_MIME_TYPE,
-      downloadUrl: result.signedUrl,
-      owner: {
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
-        source: {
-          type: "stored",
-          workspaceId: null,
-          key: result.s3Key,
-          keyspace: "tenant",
+    const download = yield* Result.await(
+      describeFileDelivery({
+        ...metadata,
+        fileName: result.fileName,
+        contentType: DOCX_MIME_TYPE,
+        downloadUrl: result.signedUrl,
+        owner: {
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          source: {
+            type: "stored",
+            workspaceId: null,
+            key: result.s3Key,
+            keyspace: "tenant",
+          },
         },
-      },
-      expiresAt: Temporal.Now.instant()
-        .add({ seconds: STYLE_SET_DOWNLOAD_TTL_SECONDS })
-        .toString(),
-    });
+        expiresAt: Temporal.Now.instant()
+          .add({ seconds: STYLE_SET_DOWNLOAD_TTL_SECONDS })
+          .toString(),
+      }),
+    );
     return Result.ok({
       ...download,
       ...fileDeliveryOutputAliases.presignedUrl.project(download),

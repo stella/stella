@@ -3762,11 +3762,16 @@ describe("public invoice document descriptions", () => {
     const publicOptions = invoiceDocumentRenderOptions(
       linked.document,
       linked.ledger,
+      null,
     );
-    const authenticatedOptions = invoiceDocumentRenderOptions(authenticated, {
-      paidAmount: paidAmountOf(authenticated.invoice.payments),
-      creditedAmount: authenticated.invoice.creditedAmount,
-    });
+    const authenticatedOptions = invoiceDocumentRenderOptions(
+      authenticated,
+      {
+        paidAmount: paidAmountOf(authenticated.invoice.payments),
+        creditedAmount: authenticated.invoice.creditedAmount,
+      },
+      null,
+    );
     // The link prints in the issuer's layout, as the authenticated PDF does.
     expect(publicOptions.layout).toBe("chambers");
     expect(authenticatedOptions.layout).toBe("chambers");

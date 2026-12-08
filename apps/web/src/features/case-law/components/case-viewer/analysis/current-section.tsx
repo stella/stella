@@ -164,7 +164,7 @@ export const CurrentSection = ({
               </span>
               <ChevronUpIcon
                 aria-hidden="true"
-                className="text-foreground-disabled size-3.5 shrink-0"
+                className="text-muted-foreground size-3.5 shrink-0"
               />
             </span>
           </Button>

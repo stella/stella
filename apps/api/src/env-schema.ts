@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import {
   NODE_ENV,
@@ -43,7 +44,6 @@ import {
 } from "@/api/lib/observability/data-invariants/config-schema";
 import { rateLimitBudgetEnvSchema } from "@/api/lib/rate-limit/budget-config-schema";
 import { MCP_READ_MAX_ENTRIES } from "@/api/lib/rate-limit/mcp-read-fence-policy";
-import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 import {
   isSecureGotenbergUrl,
   isTlsOrLoopbackUrl,

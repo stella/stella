@@ -1157,7 +1157,6 @@ test("the HUDOC crawl reports the publisher hold with its persisted deadline", a
   try {
     const outcome = await runIngestionPipeline({
       checkPublisherProceedings: undefined,
-      acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1194,7 +1193,6 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
 
     const result = await runIngestionPipeline({
       checkPublisherProceedings: undefined,
-      acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1250,7 +1248,6 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
 
     const result = await runIngestionPipeline({
       checkPublisherProceedings: undefined,
-      acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
       scopedDb,

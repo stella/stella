@@ -45,7 +45,7 @@ export const StepProgress = ({
             "text-2xs wrap-anywhere",
             index <= currentStep
               ? "text-muted-foreground"
-              : "text-foreground-disabled",
+              : "text-foreground-muted",
           )}
         >
           {step.label}
