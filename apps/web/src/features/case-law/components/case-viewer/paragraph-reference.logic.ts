@@ -3,10 +3,13 @@ import type { Block } from "@stll/legal-ast/document-ast";
 
 type FormatNumber = (value: number) => string;
 
-/** A cited block as a reader cites it: by its number, with its own text. */
+/**
+ * A cited block as a reader cites it: by the number the court printed on it,
+ * which the reader shows beside it, or null for a block without one.
+ */
 type CitedParagraph = {
   anchorId: string;
-  number: string;
+  number: string | null;
   text: string;
 };
 
@@ -18,14 +21,20 @@ export type ResolvedParagraphReference = AnalysisAnchorRange & {
   startIndex: number;
 };
 
+/**
+ * What a reference shows for a block the court did not number: the paragraph
+ * mark alone. A count of blocks ("¶8") would be a number the reader shows
+ * nowhere; the chip previews the block and leads to it, which names it.
+ */
+export const UNNUMBERED_PARAGRAPH_MARK = "¶";
+
 const paragraphNumber = (
   block: Block,
-  index: number,
   formatNumber: FormatNumber,
-): string =>
+): string | null =>
   block.type === "paragraph" && block.number !== undefined
     ? formatNumber(block.number)
-    : `¶${formatNumber(index + 1)}`;
+    : null;
 
 /**
  * Where a cited range sits among the blocks: its first and last block index,
@@ -72,15 +81,15 @@ export const resolveParagraphReference = ({
   }
   const { startAnchorId, endAnchorId } = range;
   const { startBlock, startIndex, endBlock, endIndex } = indices;
-  const paragraphs = blocks
-    .slice(startIndex, endIndex + 1)
-    .map((block, offset) => ({
-      anchorId: block.anchorId,
-      number: paragraphNumber(block, startIndex + offset, formatNumber),
-      text: block.plainText,
-    }));
-  const startNumber = paragraphNumber(startBlock, startIndex, formatNumber);
-  const endNumber = paragraphNumber(endBlock, endIndex, formatNumber);
+  const paragraphs = blocks.slice(startIndex, endIndex + 1).map((block) => ({
+    anchorId: block.anchorId,
+    number: paragraphNumber(block, formatNumber),
+    text: block.plainText,
+  }));
+  const startNumber =
+    paragraphNumber(startBlock, formatNumber) ?? UNNUMBERED_PARAGRAPH_MARK;
+  const endNumber =
+    paragraphNumber(endBlock, formatNumber) ?? UNNUMBERED_PARAGRAPH_MARK;
   return {
     startAnchorId,
     endAnchorId,

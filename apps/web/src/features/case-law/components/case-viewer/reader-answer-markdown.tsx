@@ -72,16 +72,29 @@ export const citingTextEndsWithCase = (
 };
 
 // The site property carries the words the citation draws, which
-// `rehypeCitationLeadIn` reads as part of the sentence.
-const citationElement = (index: number, citingText = ""): Element => ({
+// `rehypeCitationLeadIn` reads as part of the sentence. The punctuation that
+// closes on the citation is the site's own text, still in the sentence for
+// the lead-in pass, and drawn bound to the chip (`ReaderAnswerCitationClosing`).
+const citationElement = (
+  index: number,
+  citingText = "",
+  closing = "",
+): Element => ({
   type: "element",
   tagName: "span",
   properties: {
     dataReaderCitation: index,
     [CITATION_SITE_PROPERTY]: citingText,
   },
-  children: [],
+  children: closing === "" ? [] : [{ type: "text", value: closing }],
 });
+
+/**
+ * Punctuation that closes on what comes before it: a full stop, a comma, a
+ * closing bracket or quote. A chip is an atomic box, after which a browser
+ * may break the line even before a full stop, so the chip takes it along.
+ */
+const LEADING_CLOSING_PUNCTUATION = /^(?:[\p{Pe}\p{Pf}]|[.,;:!?…])+/u;
 
 /** The prose around one citation, as the answer wrote it. */
 export type ReaderAnswerCitationProse = {
@@ -120,9 +133,12 @@ const rehypeReaderAnswerCitations =
         if (prose !== "") {
           result.push({ type: "text", value: prose });
         }
-        result.push(citationElement(index, citingText));
+        const end = match.index + match[0].length;
+        const closing =
+          LEADING_CLOSING_PUNCTUATION.exec(value.slice(end))?.[0] ?? "";
+        result.push(citationElement(index, citingText, closing));
         used.add(index);
-        cursor = match.index + match[0].length;
+        cursor = end + closing.length;
       }
       if (cursor < value.length) {
         result.push({ type: "text", value: value.slice(cursor) });
@@ -236,10 +252,15 @@ const PENDING_READER_MARKDOWN_OPTIONS = {
 
 type ReaderAnswerMarkdownOptions = {
   citations: readonly ReaderAnswerCitation[];
-  /** Draws a citation and, before it, the `prose.citingText` it took over. */
+  /**
+   * Draws a citation and, before it, the `prose.citingText` it took over;
+   * after it, `closing`, the punctuation that closes on it, kept on the
+   * chip's line (`ReaderAnswerCitationClosing`).
+   */
   renderCitation: (
     citation: ReaderAnswerCitation,
     prose: ReaderAnswerCitationProse,
+    closing: ReactNode,
   ) => ReactNode;
 };
 
@@ -266,12 +287,18 @@ export const readerAnswerMarkdownOptions = ({
           <span {...props}>{children}</span>
         ) : (
           <>
-            {renderCitation(citation, {
-              leadIn: propertyText(node?.properties[CITATION_LEAD_IN_PROPERTY]),
-              citingText: propertyText(
-                node?.properties[CITATION_SITE_PROPERTY],
-              ),
-            })}
+            {renderCitation(
+              citation,
+              {
+                leadIn: propertyText(
+                  node?.properties[CITATION_LEAD_IN_PROPERTY],
+                ),
+                citingText: propertyText(
+                  node?.properties[CITATION_SITE_PROPERTY],
+                ),
+              },
+              children,
+            )}
           </>
         );
       },
@@ -468,7 +495,7 @@ export const ReaderAnswerMarkdown = ({
           .filter((citation) => !content.includes(citationMarker(citation)))
           .map((citation) => (
             <span key={citationMarker(citation)}>
-              {renderCitation(citation, NO_CITATION_PROSE)}
+              {renderCitation(citation, NO_CITATION_PROSE, null)}
             </span>
           ))}
       </div>

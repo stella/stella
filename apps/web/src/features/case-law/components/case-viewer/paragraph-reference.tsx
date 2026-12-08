@@ -11,7 +11,10 @@ import {
 } from "@stll/ui/preview-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
-import { paragraphPreview } from "./paragraph-reference.logic";
+import {
+  paragraphPreview,
+  UNNUMBERED_PARAGRAPH_MARK,
+} from "./paragraph-reference.logic";
 import type { ResolvedParagraphReference } from "./paragraph-reference.logic";
 
 /** Long enough that reading past a chip does not open its card. */
@@ -52,9 +55,13 @@ export const ParagraphReference = ({
         delay={PREVIEW_OPEN_DELAY_MS}
         render={
           <Button
-            aria-label={t("caseLaw.viewer.paragraphReference", {
-              number: reference.label.slice(1, -1).replace("]-[", "–"),
-            })}
+            aria-label={
+              paragraphs.length === 1 && paragraphs[0]?.number === null
+                ? t("caseLaw.viewer.unnumberedParagraphReference")
+                : t("caseLaw.viewer.paragraphReference", {
+                    number: reference.label.slice(1, -1).replace("]-[", "–"),
+                  })
+            }
             onClick={jump}
             size="inline"
             variant="muted"
@@ -77,7 +84,7 @@ export const ParagraphReference = ({
               {preview.paragraphs.map(({ anchorId, number, text }, index) => (
                 <div className="flex items-baseline gap-2" key={anchorId}>
                   <bdi className="reader-chrome text-muted-foreground shrink-0 text-xs tabular-nums">
-                    {number}
+                    {number ?? UNNUMBERED_PARAGRAPH_MARK}
                   </bdi>
                   <BidiText
                     as="span"
