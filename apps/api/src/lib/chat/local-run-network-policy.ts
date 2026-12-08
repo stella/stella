@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import {
   LOCAL_RUN_DEFAULT_NETWORK_MODE,
+  localRunNetworkHostsOf,
   type LocalRunNetworkMode,
   type LocalRunNetworkPolicy,
 } from "@stll/api-contract/local-run-network";
@@ -22,7 +23,7 @@ type StoredNetworkPolicy = {
 
 /**
  * A settings row's network policy; no limit for an organization without one.
- * The database keeps hosts with an allowlist and only with it.
+ * The database keeps hosts with an allowlist or ask mode and only with them.
  */
 export const localRunNetworkPolicyOf = (
   row: StoredNetworkPolicy | null | undefined,
@@ -31,9 +32,17 @@ export const localRunNetworkPolicyOf = (
     return { mode: LOCAL_RUN_DEFAULT_NETWORK_MODE };
   }
   const mode = row.localRunNetworkMode;
-  return mode === "allowlist"
-    ? { mode, domains: row.localRunNetworkDomains }
-    : { mode };
+  switch (mode) {
+    case "allowlist":
+    case "ask":
+      return { mode, domains: row.localRunNetworkDomains };
+    case "open":
+    case "closed":
+      return { mode };
+    default:
+      mode satisfies never;
+      return panic("Unknown local run network mode");
+  }
 };
 
 const storedColumns = {
@@ -60,12 +69,15 @@ export const readLocalRunNetworkPolicy = async (
     )
   ).map((rows) => localRunNetworkPolicyOf(rows.at(0)));
 
-const samePolicy = (a: LocalRunNetworkPolicy, b: LocalRunNetworkPolicy) =>
-  a.mode === b.mode &&
-  (a.mode !== "allowlist" ||
-    (b.mode === "allowlist" &&
-      a.domains.length === b.domains.length &&
-      a.domains.every((domain, index) => b.domains[index] === domain)));
+const samePolicy = (a: LocalRunNetworkPolicy, b: LocalRunNetworkPolicy) => {
+  const aHosts = localRunNetworkHostsOf(a);
+  const bHosts = localRunNetworkHostsOf(b);
+  return (
+    a.mode === b.mode &&
+    aHosts.length === bHosts.length &&
+    aHosts.every((domain, index) => bHosts[index] === domain)
+  );
+};
 
 type UpdateLocalRunNetworkPolicyOptions = {
   organizationId: SafeId<"organization">;
@@ -111,7 +123,7 @@ export const updateLocalRunNetworkPolicy = async (
     return { type: "updated", policy } as const;
   }
   const previousDomains = stored.localRunNetworkDomains;
-  const domains = policy.mode === "allowlist" ? [...policy.domains] : [];
+  const domains = [...localRunNetworkHostsOf(policy)];
   const written = await tx
     .update(organizationSettings)
     .set({

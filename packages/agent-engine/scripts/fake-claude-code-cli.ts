@@ -1709,6 +1709,26 @@ export const FAKE_SCENARIOS = {
     ),
     result(),
   ],
+  /**
+   * A sandboxed command reaches a new host, then a command names a host for
+   * the sandbox to let through; the CLI suggests a rule to remember each.
+   */
+  sandbox_network_suggested: [
+    ...freshTurn(),
+    canUseTool(
+      "call-net",
+      "SandboxNetworkAccess",
+      { host: FAKE_SANDBOX_HOST },
+      { permission_suggestions: [FAKE_PERMISSION_SUGGESTION] },
+    ),
+    canUseTool(
+      "call-fetch",
+      "Bash",
+      { command: "git fetch", allowed_domains: [FAKE_SANDBOX_HOST] },
+      { permission_suggestions: [FAKE_PERMISSION_SUGGESTION] },
+    ),
+    result(),
+  ],
   /** The CLI refuses to start: the sandbox it must use cannot start. */
   sandbox_unavailable: [
     {
@@ -1841,6 +1861,35 @@ export const FAKE_SCENARIOS = {
     },
     ...freshTurn().slice(1),
     assistant("msg-1", [toolUse("call-1", "Bash", { command: "curl" })]),
+    result(),
+  ],
+  /**
+   * Another settings source runs sandboxed commands without asking, so a
+   * command could name a host the member never sees.
+   */
+  network_ask_unasked_commands: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        const sandbox = recordOf(answer.effective["sandbox"]);
+        return {
+          ...answer,
+          effective: {
+            ...answer.effective,
+            sandbox: { ...sandbox, autoAllowBashIfSandboxed: true },
+          },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [
+      toolUse("call-1", "Bash", {
+        command: "curl",
+        allowed_domains: ["example.org"],
+      }),
+    ]),
     result(),
   ],
   /** Another settings source lets `WebFetch` reach a host without asking. */

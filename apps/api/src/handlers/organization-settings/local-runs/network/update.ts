@@ -14,8 +14,10 @@ const config = {
   contract: "patch",
   description:
     "Set what the coding agents on members' computers may reach on the " +
-    "internet beyond their model and stella: open, closed, or an allowlist " +
-    "of domains (lowercase DNS names, optionally led by *.). The next turn " +
+    "internet beyond their model and stella: open, closed, an allowlist " +
+    "of domains (lowercase DNS names, optionally led by *.), or ask, where " +
+    "any domain not listed is reached only once the member allows it in " +
+    "the chat. The next turn " +
     "carries the new policy; a harness that cannot keep to it is refused " +
     "before the prompt is sent. A save that raced another administrator's is " +
     "refused with version_conflict. Changes are audited.",

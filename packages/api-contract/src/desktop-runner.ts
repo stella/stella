@@ -42,8 +42,9 @@ import type {
   DesktopRunnerSessionLossReason,
 } from "./desktop-runner-stored";
 import {
+  listsLocalRunNetworkHosts,
   LOCAL_RUN_NETWORK_MODES,
-  localRunNetworkDomainsSchema,
+  localRunNetworkHostListSchema,
 } from "./local-run-network";
 
 /**
@@ -64,7 +65,7 @@ import {
  * closed value plus rejected ones; the desktop's serde types round-trip the
  * same file, so either side drifting fails its tests.
  */
-export const DESKTOP_RUNNER_PROTOCOL = { current: 5, minimum: 4 } as const;
+export const DESKTOP_RUNNER_PROTOCOL = { current: 6, minimum: 5 } as const;
 
 /**
  * The first protocol whose chat runs carry the organization's network policy
@@ -73,6 +74,14 @@ export const DESKTOP_RUNNER_PROTOCOL = { current: 5, minimum: 4 } as const;
  * only for a harness that reports `network_policy`.
  */
 export const DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL = 5;
+
+/**
+ * The first protocol whose chat runs may ask before reaching a host
+ * (`policy.network` `ask`). An older desktop cannot read such a run, so it is
+ * never sent one; a newer one is sent one only for a harness that reports
+ * `network_ask`.
+ */
+export const DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL = 6;
 
 /**
  * How many checkpoints a computer keeps per folder, newest first: the API
@@ -274,6 +283,10 @@ export const DESKTOP_RUNNER_HARNESS_UNAVAILABLE_REASONS = [
  * `network_policy`: a chat run's network may be limited (`closed`,
  * `allowlist`): the harness keeps every command and tool of the turn to it,
  * and the turn checks it is in effect before its prompt is sent.
+ * `network_ask`: a chat run's network may be `ask`: every command and tool of
+ * the turn reaches a host the organization does not list only once the
+ * member allows it through an approval request, which the turn checks is in
+ * effect before its prompt is sent.
  */
 export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "approvals",
@@ -285,6 +298,7 @@ export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "completion",
   "completion_attachments",
   "network_policy",
+  "network_ask",
 ] as const;
 export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
@@ -297,7 +311,8 @@ export type DesktopRunnerHarnessCapability =
  * the computer, its volume is not mounted, the folder moved, it holds what
  * runs rely on (stella's data or a skill folder), or it cannot be read.
  * `network_policy_unsupported`: the run's network is limited and the
- * harness does not report `network_policy`.
+ * harness does not report `network_policy` (or, for an `ask` network,
+ * `network_ask`).
  */
 export const DESKTOP_RUNNER_REJECT_REASONS = [
   "harness_not_installed",
@@ -387,7 +402,8 @@ const DESKTOP_RUNNER_UNCOMPLETED_RUN_OUTCOMES =
  * workspace (`workspace`) and workspace data is reachable only through the
  * run's MCP token; its network is the organization's policy
  * (`LOCAL_RUN_NETWORK_MODES`): `open`, `closed` (nothing beyond its model and
- * stella) or `allowlist` (those and the listed hosts). A completion run
+ * stella), `allowlist` (those and the listed hosts) or `ask` (those, the
+ * listed hosts and each host the member allows when asked). A completion run
  * reaches nothing beyond its model (`closed`) and no files at all (`none`).
  */
 export const DESKTOP_RUNNER_NETWORK_POLICIES = LOCAL_RUN_NETWORK_MODES;
@@ -395,6 +411,69 @@ export const DESKTOP_RUNNER_FS_POLICIES = ["workspace", "none"] as const;
 export type DesktopRunnerNetworkPolicy =
   (typeof DESKTOP_RUNNER_NETWORK_POLICIES)[number];
 type DesktopRunnerFsPolicy = (typeof DESKTOP_RUNNER_FS_POLICIES)[number];
+
+/**
+ * What a chat run's network needs: the oldest protocol that carries it and
+ * the capabilities its harness reports. `open` needs nothing.
+ */
+export const DESKTOP_RUNNER_NETWORK_REQUIREMENTS = {
+  open: null,
+  closed: {
+    protocol: DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
+    capabilities: ["network_policy"],
+  },
+  allowlist: {
+    protocol: DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
+    capabilities: ["network_policy"],
+  },
+  ask: {
+    protocol: DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL,
+    capabilities: ["network_policy", "network_ask"],
+  },
+} as const satisfies Record<
+  DesktopRunnerNetworkPolicy,
+  {
+    protocol: number;
+    capabilities: readonly DesktopRunnerHarnessCapability[];
+  } | null
+>;
+
+/** Whether a harness that reports `capabilities` keeps a run on `network`. */
+export const harnessKeepsNetwork = (
+  network: DesktopRunnerNetworkPolicy,
+  capabilities: readonly DesktopRunnerHarnessCapability[],
+) =>
+  (DESKTOP_RUNNER_NETWORK_REQUIREMENTS[network]?.capabilities ?? []).every(
+    (needed) => capabilities.includes(needed),
+  );
+
+/**
+ * Whether a desktop on `protocol` whose harness reports `capabilities` can
+ * take a run on `network`.
+ */
+export const takesDesktopRunnerNetwork = (
+  network: DesktopRunnerNetworkPolicy,
+  protocol: number,
+  capabilities: readonly DesktopRunnerHarnessCapability[],
+) =>
+  protocol >= (DESKTOP_RUNNER_NETWORK_REQUIREMENTS[network]?.protocol ?? 0) &&
+  harnessKeepsNetwork(network, capabilities);
+
+/**
+ * Approval levels an `ask` network never runs at: at `auto`, the harness's
+ * own review may approve a command together with the hosts it names, so a
+ * host could be reached without the member being asked.
+ */
+const DESKTOP_RUNNER_NETWORK_ASK_REFUSED_APPROVALS: ReadonlySet<DesktopRunnerApprovalMode> =
+  new Set(["auto"]);
+
+/** Whether a chat run on `network` may run at `approvals`. */
+export const networkAllowsApprovals = (
+  network: DesktopRunnerNetworkPolicy,
+  approvals: DesktopRunnerApprovalMode,
+) =>
+  network !== "ask" ||
+  !DESKTOP_RUNNER_NETWORK_ASK_REFUSED_APPROVALS.has(approvals);
 
 /**
  * The fixed part of each run kind's sandbox; a run of one kind never gets
@@ -414,11 +493,17 @@ export const DESKTOP_RUNNER_RUN_SANDBOX = {
 /** A chat run's network fields, in its policy beside the rest. */
 export const desktopRunnerChatNetworkEntries = {
   network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
-  /** The hosts an `allowlist` network reaches; absent with any other. */
-  allowedDomains: v.optional(localRunNetworkDomainsSchema),
+  /**
+   * The hosts an `allowlist` network reaches (at least one) and an `ask`
+   * network reaches without asking (maybe none); absent with any other.
+   */
+  allowedDomains: v.optional(localRunNetworkHostListSchema),
 };
 
-/** `allowedDomains` comes with an `allowlist` network and only with it. */
+/**
+ * `allowedDomains` comes with an `allowlist` or `ask` network and only with
+ * them, and an allowlist lists at least one host.
+ */
 export const desktopRunnerChatNetworkCheck = <
   T extends {
     network: DesktopRunnerNetworkPolicy;
@@ -427,8 +512,9 @@ export const desktopRunnerChatNetworkCheck = <
 >() =>
   v.check<T, string>(
     ({ network, allowedDomains }) =>
-      (network === "allowlist") === (allowedDomains !== undefined),
-    "allowedDomains comes with an allowlist network and only with it.",
+      listsLocalRunNetworkHosts(network) === (allowedDomains !== undefined) &&
+      (network !== "allowlist" || (allowedDomains?.length ?? 0) > 0),
+    "allowedDomains comes with an allowlist (at least one host) or ask network and only with them.",
   );
 
 /**
@@ -1103,7 +1189,9 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
            * The organization's network policy as stored when the turn
            * started; anything but `open` is sent only on
            * `DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL` and only to a harness
-           * that reports `network_policy`.
+           * that reports `network_policy`; `ask` only from
+           * `DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL` to one that also reports
+           * `network_ask`.
            */
           ...desktopRunnerChatNetworkEntries,
           fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),

@@ -23,13 +23,17 @@ export type ConfiningSettings = {
           denyRead?: readonly string[];
         };
         /**
-         * The organization's network limit: commands reach only these hosts
-         * and no others, not even with the member's leave.
+         * The organization's network limit: commands reach these hosts and,
+         * with `strictAllowlist`, no others, not even with the member's
+         * leave; without it (an `ask` network), each other host only once
+         * the member allows it, and no command runs without being asked
+         * about (`autoAllowBashIfSandboxed` off).
          */
         network?: {
           allowedDomains: readonly string[];
-          strictAllowlist: true;
+          strictAllowlist: boolean;
         };
+        autoAllowBashIfSandboxed?: boolean;
       }
     | undefined;
   permissions?: { deny: readonly string[] } | undefined;
@@ -46,7 +50,9 @@ const NETWORK_LIMIT_NOT_IN_EFFECT =
  * would ask about instead of refusing, a command run outside the sandbox (on
  * request or as an excluded command), a weaker network lock, macOS automation
  * of another app, a Unix socket or system service past it, or a proxy that
- * replaces its own.
+ * replaces its own. Under an `ask` network (`strictAllowlist` not sent), also
+ * a command run without being asked about, or a rule that allows commands
+ * ahead: a command may name hosts, which only its approval shows the member.
  */
 const widensNetwork = (
   sent: NonNullable<NonNullable<ConfiningSettings["sandbox"]>["network"]>,
@@ -55,7 +61,10 @@ const widensNetwork = (
   >,
   allow: readonly string[],
 ) =>
-  sandbox.network.strictAllowlist !== true ||
+  (sent.strictAllowlist && sandbox.network.strictAllowlist !== true) ||
+  (!sent.strictAllowlist &&
+    (sandbox.autoAllowBashIfSandboxed === true ||
+      allow.some((rule) => rule === "Bash" || rule.startsWith("Bash(")))) ||
   sandbox.network.allowedDomains.some(
     (host) => !sent.allowedDomains.includes(host),
   ) ||

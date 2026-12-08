@@ -52,6 +52,7 @@ const NETWORK_ACCESS: Readonly<Record<HarnessRunPolicy["network"], boolean>> = {
   open: true,
   closed: false,
   allowlist: false,
+  ask: false,
 };
 /**
  * The approval modes Codex runs in, named one by one so a new mode is never

@@ -91,12 +91,11 @@ import {
   type DesktopRunnerHarnessReport,
   desktopRunnerInputEventSchema,
   desktopRunnerOutputEventSchema,
+  harnessKeepsNetwork,
+  networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
-import {
-  limitsLocalRunNetwork,
-  type LocalRunNetworkPolicy,
-} from "@stll/api-contract/local-run-network";
+import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 import type {
   StellaMcpAppCall,
   StellaMcpAppPart,
@@ -2574,12 +2573,13 @@ async function* startLocalRun({
     return;
   }
   const { destination } = routed;
-  // The run's insert checks this again with the computer's protocol; here it
-  // decides the reason before the session is read.
-  if (
-    limitsLocalRunNetwork(network) &&
-    !destination.capabilities.includes("network_policy")
-  ) {
+  // The run's insert checks these again with the computer's protocol; here
+  // they decide the reason before the session is read.
+  if (!networkAllowsApprovals(network.mode, destination.approvals)) {
+    yield* refuse(AI_FAILURE_CODES.local_runner_approvals_unavailable);
+    return;
+  }
+  if (!harnessKeepsNetwork(network.mode, destination.capabilities)) {
     yield* refuse(AI_FAILURE_CODES.local_runner_network_policy_unavailable);
     return;
   }
@@ -2745,14 +2745,27 @@ export type LocalRunPlan =
  */
 async function* auditingNetworkRefusal(
   chunks: AsyncGenerator<PublicStreamChunk>,
+  refusedFor: { network: LocalRunNetworkPolicy; target: LocalRunTarget },
   audit: () => Promise<void>,
 ): AsyncGenerator<PublicStreamChunk> {
+  // An `ask` network refuses some permission levels, whose turns end as
+  // permissions the computer cannot run with.
+  const refusedCodes: ReadonlySet<string> = new Set([
+    AI_FAILURE_CODES.local_runner_network_policy_unavailable,
+    ...(networkAllowsApprovals(
+      refusedFor.network.mode,
+      refusedFor.target.approvals,
+    )
+      ? []
+      : [AI_FAILURE_CODES.local_runner_approvals_unavailable]),
+  ]);
   let audited = false;
   for await (const chunk of chunks) {
     if (
       !audited &&
       chunk.type === EventType.RUN_ERROR &&
-      chunk.code === AI_FAILURE_CODES.local_runner_network_policy_unavailable
+      chunk.code !== undefined &&
+      refusedCodes.has(chunk.code)
     ) {
       audited = true;
       await audit();
@@ -2785,6 +2798,7 @@ const localChatRun = (
                 target: plan.target,
                 input,
               }),
+              { network: plan.network, target: plan.target },
               plan.auditNetworkRefusal,
             )
           : panic("A new local turn was handed approvals to resume");

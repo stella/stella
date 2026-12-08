@@ -232,4 +232,55 @@ describe("network limit in effect", () => {
       "so the turn did not start",
     );
   });
+
+  describe("under an ask network", () => {
+    /** An ask turn's settings: the proxy asks about every other host. */
+    const ASKING = withNetwork({ strictAllowlist: false });
+    const asking = (effective: Record<string, unknown>) =>
+      settingsNotInEffect(ASKING, answer(effective), "darwin");
+
+    test("the proxy asking, or refusing outright, holds", () => {
+      expect(asking(ASKING)).toBeNull();
+      expect(asking(withNetwork({ strictAllowlist: undefined }))).toBeNull();
+      expect(asking(LIMITED)).toBeNull();
+    });
+
+    test("a command that could run unasked, naming its own hosts, does not hold", () => {
+      const widened = [
+        {
+          ...ASKING,
+          sandbox: { ...ASKING.sandbox, autoAllowBashIfSandboxed: true },
+        },
+        {
+          ...ASKING,
+          permissions: {
+            ...ASKING.permissions,
+            allow: [...ASKING.permissions.allow, "Bash"],
+          },
+        },
+        {
+          ...ASKING,
+          permissions: {
+            ...ASKING.permissions,
+            allow: [...ASKING.permissions.allow, "Bash(git fetch:*)"],
+          },
+        },
+        {
+          ...ASKING,
+          sandbox: {
+            ...ASKING.sandbox,
+            network: {
+              ...ASKING.sandbox.network,
+              allowedDomains: ["registry.npmjs.org", "example.org"],
+            },
+          },
+        },
+      ];
+      for (const effective of widened) {
+        expect(asking(effective)).toContain(
+          "limit on what it may reach on the internet",
+        );
+      }
+    });
+  });
 });

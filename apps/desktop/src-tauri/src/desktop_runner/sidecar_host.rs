@@ -60,10 +60,11 @@ use crate::harness_sidecar::{
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness, HarnessCapability,
-  HarnessReport, HarnessUnavailableReason, JsonObject, LinkedFolderReport,
-  MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason, RunAnswer, RunApproval,
-  RunInput, RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
+  ApprovalMode, CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness,
+  HarnessCapability, HarnessReport, HarnessUnavailableReason, JsonObject,
+  LinkedFolderReport, MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason,
+  RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
+  RunTokenRefresh, UnavailableHarness,
 };
 
 const LOG_TARGET: &str = "desktop_runner::host";
@@ -455,12 +456,19 @@ fn refusal(report: Option<&HarnessReport>, start: &RunStart) -> Option<RejectRea
       }) {
         // A model offered without the asked effort is not the model asked for.
         Some(RejectReason::ModelUnavailable)
-      } else if !ready.approval_modes.contains(&start.policy.approvals) {
+      } else if !ready.approval_modes.contains(&start.policy.approvals)
+        || (start.policy.network == NetworkPolicy::Ask
+          && start.policy.approvals == ApprovalMode::Auto)
+      {
+        // At auto, the harness's own review may approve the hosts a command
+        // names, so an ask network never runs there.
         Some(RejectReason::PolicyUnsupported)
-      } else if start.policy.network != NetworkPolicy::Open
-        && !ready
-          .capabilities
-          .contains(&HarnessCapability::NetworkPolicy)
+      } else if !start
+        .policy
+        .network
+        .required_capabilities()
+        .iter()
+        .all(|needed| ready.capabilities.contains(needed))
       {
         // A limited network is never handed to a harness that cannot keep it.
         Some(RejectReason::NetworkPolicyUnsupported)

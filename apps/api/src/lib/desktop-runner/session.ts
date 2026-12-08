@@ -5,7 +5,8 @@ import {
   DESKTOP_RUNNER_CLOSE,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_FRAME_REJECTION,
-  DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
+  DESKTOP_RUNNER_NETWORK_POLICIES,
+  DESKTOP_RUNNER_NETWORK_REQUIREMENTS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerClose,
@@ -232,19 +233,34 @@ const isCompletionStart = (command: PendingCommand) =>
   command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
   v.is(completionStartPayloadSchema, command.payload);
 
-/** A stored chat `run.start` whose network the organization does not limit. */
-const openNetworkStartPayloadSchema = v.looseObject({
-  policy: v.looseObject({ network: v.literal("open") }),
+/** A stored chat `run.start`'s network. */
+const chatStartNetworkPayloadSchema = v.looseObject({
+  policy: v.looseObject({
+    network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
+  }),
 });
 
 /**
- * Whether a stored command is a chat start under a network limit. A start
- * that does not read as open counts as limited.
+ * The oldest protocol a stored command may be sent on: a chat start's
+ * network's (`DESKTOP_RUNNER_NETWORK_REQUIREMENTS`). A start whose network
+ * does not read is never sent.
  */
-const limitsNetwork = (command: PendingCommand) =>
-  command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
-  !isCompletionStart(command) &&
-  !v.is(openNetworkStartPayloadSchema, command.payload);
+const protocolNeeded = (command: PendingCommand) => {
+  if (
+    command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
+    isCompletionStart(command)
+  ) {
+    return 0;
+  }
+  const parsed = v.safeParse(chatStartNetworkPayloadSchema, command.payload);
+  if (!parsed.success) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return (
+    DESKTOP_RUNNER_NETWORK_REQUIREMENTS[parsed.output.policy.network]
+      ?.protocol ?? 0
+  );
+};
 
 /** A stored completion's files, each with the key its link is signed for. */
 const completionAttachmentsSchema = v.looseObject({
@@ -585,12 +601,10 @@ const deliverPage = async (
     const resend =
       command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
       !held.has(command.runId);
-    // A desktop that came back on a protocol before network limits is never
-    // sent a limited run, which it would run open; the run ends once it is
-    // not accepted in time.
-    const known =
-      !limitsNetwork(command) ||
-      protocol >= DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL;
+    // A desktop that came back on a protocol older than the run's network is
+    // never sent the run, which it could not read or would run without the
+    // limit; the run ends once it is not accepted in time.
+    const known = protocol >= protocolNeeded(command);
     composed.push({
       command,
       message: resend && known ? await outgoing(state, command) : null,

@@ -196,12 +196,24 @@ const MAX_LATE_LOSSES = 64;
 
 /**
  * The turn's network as the harness takes it. The wire schema keeps hosts
- * with an allowlist and only with it.
+ * with an allowlist or ask network and only with them.
  */
-const runNetworkOf = (policy: SidecarRunStart["policy"]): HarnessRunNetwork =>
-  policy.network === "allowlist"
-    ? { network: "allowlist", allowedDomains: policy.allowedDomains ?? [] }
-    : { network: policy.network };
+const runNetworkOf = (policy: SidecarRunStart["policy"]): HarnessRunNetwork => {
+  switch (policy.network) {
+    case "allowlist":
+    case "ask":
+      return {
+        network: policy.network,
+        allowedDomains: policy.allowedDomains ?? [],
+      };
+    case "open":
+    case "closed":
+      return { network: policy.network };
+    default:
+      policy.network satisfies never;
+      return panic("Unknown run network");
+  }
+};
 
 /**
  * What a harness process was started with that a later turn cannot change:

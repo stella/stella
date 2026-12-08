@@ -27,28 +27,39 @@ import type { HarnessTranscriptMessage } from "./transcript-handoff";
  * `approvals` sets how much it asks inside those bounds.
  *
  * `network` is the organization's limit on what else the turn reaches:
- * `open` (no limit), `closed` (nothing beyond its model and stella) or
- * `allowlist` (those and `allowedDomains`). A limited turn runs only in a
- * harness that keeps every command and tool to it, checked in effect before
- * the prompt is sent; any other refuses with `network_policy_unavailable`.
+ * `open` (no limit), `closed` (nothing beyond its model and stella),
+ * `allowlist` (those and `allowedDomains`) or `ask` (those, `allowedDomains`
+ * and each other host the member allows through an approval request). A
+ * limited turn runs only in a harness that keeps every command and tool to
+ * it, checked in effect before the prompt is sent; any other refuses with
+ * `network_policy_unavailable`.
  */
 export type HarnessRunPolicy = HarnessRunNetwork & {
   fs: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["fs"];
   approvals: DesktopRunnerApprovalMode;
 };
 
-/** The turn's network; only an allowlist names hosts. */
+/** The turn's network; an allowlist and an ask network name hosts. */
 export type HarnessRunNetwork =
-  | { network: Exclude<DesktopRunnerNetworkPolicy, "allowlist"> }
-  | { network: "allowlist"; allowedDomains: readonly string[] };
+  | { network: Exclude<DesktopRunnerNetworkPolicy, "allowlist" | "ask"> }
+  | { network: "allowlist" | "ask"; allowedDomains: readonly string[] };
 
 /** Whether the turn's network is limited by the organization. */
 export const limitsNetwork = (policy: HarnessRunPolicy) =>
   policy.network !== "open";
 
-/** The hosts a limited turn may reach beyond its model and stella. */
+/** Whether the member is asked before the turn reaches an unlisted host. */
+export const asksForNetwork = (policy: HarnessRunPolicy) =>
+  policy.network === "ask";
+
+/**
+ * The hosts a limited turn reaches beyond its model and stella without
+ * asking.
+ */
 export const allowedDomainsOf = (policy: HarnessRunPolicy) =>
-  policy.network === "allowlist" ? policy.allowedDomains : [];
+  policy.network === "allowlist" || policy.network === "ask"
+    ? policy.allowedDomains
+    : [];
 
 export type HarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];

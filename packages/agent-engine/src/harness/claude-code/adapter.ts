@@ -12,12 +12,14 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   type DesktopRunnerApprovalMode,
   knownReasoningEfforts,
+  networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 
 import type { ProtocolLog } from "../../protocol-log";
 import {
   allowedDomainsOf,
+  asksForNetwork,
   type HarnessAdapter,
   type HarnessAuth,
   type HarnessCapability,
@@ -85,7 +87,7 @@ import {
   type SkillPlugin,
   skillPluginPermissions,
 } from "./skill-plugin";
-import { ClaudeCodeTurnSession } from "./turn";
+import { ClaudeCodeTurnSession, type ClaudeTurnNetwork } from "./turn";
 
 /**
  * Claude Code over its stream-json stdio mode, one CLI process per turn,
@@ -156,6 +158,9 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // that reach the network from the CLI itself are off; only on a release
   // and platform where that holds (`keepsNetworkPolicy`).
   network_policy: true,
+  // The proxy asks about each host it was not given, and the turn puts the
+  // request to the member; same releases and platforms as `network_policy`.
+  network_ask: true,
 };
 
 /** Claude reads images and PDFs as model input. */
@@ -202,6 +207,22 @@ const userContent = (
   { type: "text", text },
 ];
 
+/** How the organization's network reaches the turn's permission requests. */
+const turnNetworkOf = (
+  policy: HarnessTurnInput["policy"],
+): ClaudeTurnNetwork => {
+  if (asksForNetwork(policy)) {
+    return "ask";
+  }
+  return limitsNetwork(policy) ? "limited" : "open";
+};
+
+/** The capabilities only a release and platform that keep a limit report. */
+const NETWORK_CAPABILITIES: ReadonlySet<HarnessCapability> = new Set([
+  "network_policy",
+  "network_ask",
+]);
+
 /**
  * What the probed release can do here: everything in the table, except a
  * network limit where the release or the platform cannot keep a turn to it.
@@ -213,7 +234,8 @@ const capabilities = (
   Object.entries(CLAUDE_CODE_CAPABILITIES).flatMap(([capability, supported]) =>
     supported &&
     isCapability(capability) &&
-    (capability !== "network_policy" || keepsNetworkPolicy(platform, version))
+    (!NETWORK_CAPABILITIES.has(capability) ||
+      keepsNetworkPolicy(platform, version))
       ? [capability]
       : [],
   );
@@ -373,6 +395,15 @@ const turnSettings = (
  * the CLI itself are denied by rule. Below full auto, commands are still
  * asked about as the level says. The CLI reports all of it in effect before
  * the prompt is sent (`openSession`).
+ *
+ * An `ask` network differs in two ways. The proxy asks about each host it
+ * was not given instead of refusing it (`strictAllowlist` off), and the turn
+ * puts each such request to the member. And no command runs without the
+ * member's approval, even in full auto (`autoAllowBashIfSandboxed` off): a
+ * command may name hosts for the sandbox to let through, which only the
+ * approval of the command itself, carrying them, puts before the member.
+ * `auto` is refused before the CLI starts: its own review approves a
+ * command together with the hosts it names.
  */
 const networkLimitedSettings = (
   options: ClaudeCodeHarnessAdapterOptions,
@@ -382,14 +413,15 @@ const networkLimitedSettings = (
   const { sandbox } = sandboxSettings(options, input, skills);
   const skillRules =
     skills === null ? null : skillPluginPermissions(skills, options.platform);
+  const asks = asksForNetwork(input.policy);
   return {
     sandbox: {
       ...sandbox,
-      autoAllowBashIfSandboxed: input.policy.approvals === "full_auto",
+      autoAllowBashIfSandboxed: !asks && input.policy.approvals === "full_auto",
       allowUnsandboxedCommands: false,
       network: {
         allowedDomains: [...allowedDomainsOf(input.policy)],
-        strictAllowlist: true as const,
+        strictAllowlist: !asks,
       },
     },
     permissions: {
@@ -992,7 +1024,7 @@ const turnSession = (
         ? input.networkHosts
         : [],
     ),
-    networkLimited: limitsNetwork(input.policy),
+    network: turnNetworkOf(input.policy),
     skillPluginDir: skills?.dir ?? null,
     approvedPlanMode:
       input.policy.approvals === "plan" ? APPROVED_PLAN_MODE : null,
@@ -1579,6 +1611,17 @@ const startTurn = async (
   if (limitsNetwork(input.policy) && !SANDBOX_PLATFORMS.has(options.platform)) {
     return Result.err(networkPolicyRefusal("Claude Code"));
   }
+  // At auto the CLI's own review approves a command with the hosts it names,
+  // so an ask network never runs there.
+  if (!networkAllowsApprovals(input.policy.network, input.policy.approvals)) {
+    return Result.err(
+      new HarnessStartError({
+        reason: "network_policy_unavailable",
+        message:
+          "Your organization asks before the coding agent reaches a new host, which Claude Code's auto mode does not do. Choose another option under Permissions.",
+      }),
+    );
+  }
   const skills = await openSkillPlugin({
     configDir: options.claudeConfigDir,
     folders: input.skillFolders,
@@ -1654,7 +1697,7 @@ const startCompletion = async (
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,
     sandboxNetworkHosts: new Set(),
-    networkLimited: false,
+    network: "open",
     skillPluginDir: null,
     approvedPlanMode: null,
     background: cli.turnBackground(),

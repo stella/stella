@@ -31,7 +31,6 @@ import {
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_HARNESS_STATE,
   DESKTOP_RUNNER_MAX_BACKGROUND_TASKS,
-  DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerApprovalMode,
   type DesktopRunnerDesktopMessage,
@@ -45,6 +44,8 @@ import {
   type DesktopRunnerReasoningEffort,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerSessionLossReason,
+  networkAllowsApprovals,
+  takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
 
 import {
@@ -2077,16 +2078,18 @@ const runKindRefusal = (
   ) {
     return { type: "harness_unavailable", report };
   }
-  if (run.kind === "chat" && !report.approvalModes.includes(run.approvals)) {
+  if (
+    run.kind === "chat" &&
+    (!report.approvalModes.includes(run.approvals) ||
+      !networkAllowsApprovals(run.network, run.approvals))
+  ) {
     return { type: "approvals_unavailable" };
   }
   // An older computer would drop the limit it cannot read, so a limited run
   // goes only where both the protocol and the harness keep it.
   if (
     run.kind === "chat" &&
-    run.network !== "open" &&
-    (protocol < DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL ||
-      !report.capabilities.includes("network_policy"))
+    !takesDesktopRunnerNetwork(run.network, protocol, report.capabilities)
   ) {
     return { type: "network_policy_unavailable" };
   }

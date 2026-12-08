@@ -794,9 +794,13 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
     let mut allowlist = run_start(&run_id(), "gpt-test");
     allowlist["policy"]["network"] = json!("allowlist");
     allowlist["policy"]["allowedDomains"] = json!(["registry.npmjs.org"]);
+    let mut ask = run_start(&run_id(), "gpt-test");
+    ask["policy"]["network"] = json!("ask");
+    ask["policy"]["allowedDomains"] = json!([]);
     let cases = [
       (closed, "network_policy_unsupported"),
       (allowlist, "network_policy_unsupported"),
+      (ask, "network_policy_unsupported"),
       (run_start(&run_id(), "gpt-unknown"), "model_unavailable"),
       (unoffered_effort, "model_unavailable"),
       (older, "harness_version_unavailable"),

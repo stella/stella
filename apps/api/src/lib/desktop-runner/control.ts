@@ -27,7 +27,11 @@ import {
   desktopRunnerServerMessageSchema,
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
-import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
+import {
+  listsLocalRunNetworkHosts,
+  localRunNetworkHostsOf,
+  type LocalRunNetworkPolicy,
+} from "@stll/api-contract/local-run-network";
 
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -483,8 +487,8 @@ const startRun = async (
     attachments: input.attachments.map(({ path, s3Key }) => ({ path, s3Key })),
     policy: {
       network: input.network.mode,
-      ...(input.network.mode === "allowlist"
-        ? { allowedDomains: input.network.domains }
+      ...(listsLocalRunNetworkHosts(input.network.mode)
+        ? { allowedDomains: localRunNetworkHostsOf(input.network) }
         : {}),
       fs: DESKTOP_RUNNER_RUN_SANDBOX.chat.fs,
       approvals: input.approvals,

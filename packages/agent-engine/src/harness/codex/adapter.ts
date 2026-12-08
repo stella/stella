@@ -150,6 +150,8 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // connected apps reach the network outside it, and neither is reported
   // before the prompt; an allowlist has no reported setting at all.
   network_policy: false,
+  // Nor can it put a host to the member before reaching it.
+  network_ask: false,
 };
 
 /**

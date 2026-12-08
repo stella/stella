@@ -54,7 +54,7 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
-  DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
+  DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL,
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
@@ -8864,32 +8864,36 @@ describe("chat runs under the organization's network limit", () => {
     "approvals",
     "interrupt",
     "network_policy",
+    "network_ask",
   ] as const satisfies readonly DesktopRunnerHarnessCapability[];
   const limited = (desktopId: string) => ({
     ...startInput(desktopId),
     network: { mode: "closed" } as const satisfies LocalRunNetworkPolicy,
   });
+  const asking = (desktopId: string) => ({
+    ...startInput(desktopId),
+    network: {
+      mode: "ask",
+      domains: ["registry.npmjs.org"],
+    } as const satisfies LocalRunNetworkPolicy,
+  });
 
-  test("a computer on the protocol before network limits is neither routed a limited run nor sent one it was given", async () => {
+  test("a computer on the protocol before ask networks is neither routed an ask run nor sent one it was given", async () => {
     const olderId = Bun.randomUUIDv7();
     const older = await openDesktop(instance, olderId);
-    await older.hello(
-      [],
-      DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL - 1,
-      KEEPS_LIMIT,
-    );
-    expect((await control.startRun(limited(olderId))).unwrap()).toEqual({
+    await older.hello([], DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL - 1, KEEPS_LIMIT);
+    expect((await control.startRun(asking(olderId))).unwrap()).toEqual({
       type: "network_policy_unavailable",
     });
 
-    // Routed one while its row says it speaks the network policy protocol,
-    // the socket that said hello on the one before holds the start back, and
-    // the run ends once it is not accepted in time.
+    // Routed one while its row says it speaks the ask protocol, the socket
+    // that said hello on the one before holds the start back, and the run
+    // ends once it is not accepted in time.
     await db
       .update(desktopRunners)
-      .set({ protocol: DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL })
+      .set({ protocol: DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL })
       .where(eq(desktopRunners.desktopId, olderId));
-    const assigned = (await control.startRun(limited(olderId))).unwrap();
+    const assigned = (await control.startRun(asking(olderId))).unwrap();
     const runId =
       assigned.type === "assigned"
         ? assigned.runId
@@ -8908,6 +8912,22 @@ describe("chat runs under the organization's network limit", () => {
     expect((await control.startRun(limited(desktopId))).unwrap()).toEqual({
       type: "network_policy_unavailable",
     });
+    await retireRunner(desktopId);
+  });
+
+  test("a harness that keeps a limit but cannot ask is routed a closed run and never an ask run", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId, [
+      "approvals",
+      "interrupt",
+      "network_policy",
+    ]);
+    expect((await control.startRun(asking(desktopId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+    expect((await control.startRun(limited(desktopId))).unwrap().type).toBe(
+      "assigned",
+    );
     await retireRunner(desktopId);
   });
 });

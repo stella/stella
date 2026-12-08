@@ -67,7 +67,7 @@ const config = {
     "caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar " +
     "decides the organization's day, localRunMaxApprovalMode, the most a " +
     "chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' " +
-    "computers may reach on the internet (open, closed, or an allowlist of domains), and desktopAIActions, whether AI actions run on " +
+    "computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on " +
     "the acting member's connected computer when it can take them (preferred) or never on members' computers, " +
     "chats run there included (off). " +
     "declaredFeatureIds identifies policies in force; " +

@@ -1,8 +1,8 @@
 {
   "vocabulary": {
     "protocol": {
-      "current": 5,
-      "minimum": 4
+      "current": 6,
+      "minimum": 5
     },
     "maxFrameBytes": 4194304,
     "runLimits": {
@@ -108,7 +108,8 @@
       "fork",
       "completion",
       "completion_attachments",
-      "network_policy"
+      "network_policy",
+      "network_ask"
     ],
     "harnessUnavailableReasons": [
       "harness_failed",
@@ -145,7 +146,7 @@
       "limit_reached",
       "needs_login"
     ],
-    "networkPolicies": ["open", "closed", "allowlist"],
+    "networkPolicies": ["open", "closed", "allowlist", "ask"],
     "fsPolicies": ["workspace", "none"],
     "runKinds": ["chat", "completion"],
     "approvalModes": ["plan", "ask", "auto", "full_auto"],
@@ -224,7 +225,7 @@
             "state": "offline"
           }
         ],
-        "protocol": 4,
+        "protocol": 5,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -241,7 +242,8 @@
               "fork",
               "completion",
               "completion_attachments",
-              "network_policy"
+              "network_policy",
+              "network_ask"
             ],
             "approvalModes": ["ask", "auto", "full_auto"],
             "models": [
@@ -284,7 +286,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 4,
+        "protocol": 5,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.61-beta.1",
         "harnesses": [
@@ -312,7 +314,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 4,
+        "protocol": 5,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [],
@@ -647,7 +649,7 @@
     "server": [
       {
         "type": "welcome",
-        "protocol": 4,
+        "protocol": 5,
         "resume": [
           {
             "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
@@ -661,7 +663,7 @@
       },
       {
         "type": "welcome",
-        "protocol": 4,
+        "protocol": 5,
         "resume": []
       },
       {
@@ -760,6 +762,34 @@
           "allowedDomains": ["registry.npmjs.org", "*.justice.cz"],
           "fs": "workspace",
           "approvals": "plan"
+        },
+        "mcp": {
+          "serverName": "stella",
+          "url": "https://api.example.test/mcp",
+          "token": "run-token-1",
+          "expiresAt": "2026-10-28T09:15:00.000Z"
+        }
+      },
+      {
+        "type": "run.start",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+        "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+        "linkedFolderId": null,
+        "attachments": [],
+        "harness": "claude-code",
+        "harnessVersion": "2.1.335",
+        "model": "model-large",
+        "reasoningEffort": null,
+        "harnessSessionId": null,
+        "harnessForkBoundary": null,
+        "harnessSessionLost": null,
+        "instructions": "Use the stella MCP server for workspace actions.",
+        "messages": [{ "role": "user", "content": "Continue." }],
+        "policy": {
+          "network": "ask",
+          "allowedDomains": [],
+          "fs": "workspace",
+          "approvals": "full_auto"
         },
         "mcp": {
           "serverName": "stella",
@@ -1009,7 +1039,7 @@
       "direction": "desktop",
       "input": {
         "type": "hello",
-        "protocol": 4,
+        "protocol": 5,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -1049,7 +1079,7 @@
       "parsed": {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 4,
+        "protocol": 5,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -1376,7 +1406,7 @@
         "reason": "invalid",
         "message": {
           "type": "hello",
-          "protocol": 4,
+          "protocol": 5,
           "appVersion": "0.9.60",
           "sidecarVersion": "0.9.61-beta.1",
           "harnesses": [
@@ -2206,6 +2236,63 @@
           "policy": {
             "network": "allowlist",
             "allowedDomains": ["registry.npmjs.org:443"],
+            "fs": "workspace",
+            "approvals": "ask"
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "chat run with an allowlist network and an empty host list",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000002",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [],
+          "harness": "claude-code",
+          "harnessVersion": "2.1.335",
+          "model": "model-large",
+          "reasoningEffort": null,
+          "harnessSessionId": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [{ "role": "user", "content": "Continue." }],
+          "policy": {
+            "network": "allowlist",
+            "allowedDomains": [],
+            "fs": "workspace",
+            "approvals": "ask"
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "chat run with an ask network and no host list",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000002",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [],
+          "harness": "claude-code",
+          "harnessVersion": "2.1.335",
+          "model": "model-large",
+          "reasoningEffort": null,
+          "harnessSessionId": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [{ "role": "user", "content": "Continue." }],
+          "policy": {
+            "network": "ask",
             "fs": "workspace",
             "approvals": "ask"
           },

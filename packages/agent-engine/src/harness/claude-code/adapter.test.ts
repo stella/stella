@@ -1846,6 +1846,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         "completion_attachments",
         // The fake CLI is a release that keeps a network limit, on macOS.
         "network_policy",
+        "network_ask",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.
@@ -2756,6 +2757,9 @@ describe("Claude Code network policy", () => {
       expect(Result.isOk(probed) && probed.value.capabilities).not.toContain(
         "network_policy",
       );
+      expect(Result.isOk(probed) && probed.value.capabilities).not.toContain(
+        "network_ask",
+      );
       const harness = harnessFor("tool_calls", { platform });
       const started = await harness.adapter.startTurn(
         turnInput(harness.workspaceDir, {
@@ -2771,6 +2775,113 @@ describe("Claude Code network policy", () => {
     expect(Result.isOk(probed) && probed.value.capabilities).toContain(
       "network_policy",
     );
+  });
+
+  describe("under an ask network", () => {
+    const askAt = (approvals: "plan" | "ask" | "auto" | "full_auto") =>
+      ({
+        network: "ask",
+        allowedDomains: ALLOWED,
+        fs: "workspace",
+        approvals,
+      }) as const;
+
+    test.each(["plan", "ask", "full_auto"] as const)(
+      "at %s the proxy asks about every other host, no command runs unasked, and it is checked in effect before the prompt",
+      async (approvals) => {
+        const { events, startups, received } = await run("tool_calls", {
+          overrides: {
+            policy: askAt(approvals),
+            networkHosts: [FAKE_SANDBOX_HOST],
+          },
+        });
+        expect(terminal(events)?.type).toBe("turn.completed");
+        const args = startups()[0]?.args ?? [];
+        expect(claudeArgValue(args, "--tools")?.split(",") ?? []).not.toContain(
+          "WebFetch",
+        );
+        expect(settingsOf(args)).toMatchObject({
+          sandbox: {
+            enabled: true,
+            failIfUnavailable: true,
+            autoAllowBashIfSandboxed: false,
+            allowUnsandboxedCommands: false,
+            network: { allowedDomains: ALLOWED, strictAllowlist: false },
+          },
+          permissions: {
+            deny: expect.arrayContaining(["WebFetch", "WebSearch"]),
+          },
+        });
+        expect(sentOf(received()).slice(0, 4)).toEqual([
+          "initialize",
+          "get_settings",
+          "mcp_set_servers",
+          "user",
+        ]);
+      },
+    );
+
+    test("a host request, even for a host a skill declares, and a command naming hosts each go to the member once, with no rule to remember", async () => {
+      const { events, answers } = await run("sandbox_network_suggested", {
+        overrides: {
+          policy: askAt("full_auto"),
+          networkHosts: [FAKE_SANDBOX_HOST],
+        },
+        onEvent: async (event, turn) => {
+          if (event.type === "approval.requested") {
+            await turn.respond({
+              type: "approval",
+              requestId: event.request.requestId,
+              decision: "approve",
+            });
+          }
+        },
+      });
+      const asked = events.flatMap((event) =>
+        event.type === "approval.requested" ? [event.request] : [],
+      );
+      expect(asked).toHaveLength(2);
+      for (const request of asked) {
+        expect(request.options.map(({ decision }) => decision)).toEqual([
+          "approve",
+          "deny",
+        ]);
+      }
+      expect(asked[1]?.reason).toContain(FAKE_SANDBOX_HOST);
+      expect(answers()).toHaveLength(2);
+      for (const answer of answers()) {
+        expect(answer).toMatchObject({
+          response: expect.objectContaining({ behavior: "allow" }),
+        });
+        expect(JSON.stringify(answer)).not.toContain("updatedPermissions");
+      }
+    });
+
+    test("at auto the turn is refused typed before the CLI starts", async () => {
+      const harness = harnessFor("tool_calls");
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { policy: askAt("auto") }),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "network_policy_unavailable",
+      );
+      expect(existsSync(harness.logPath)).toBe(false);
+    });
+
+    test("a release that runs commands unasked is refused typed, with one process and no prompt", async () => {
+      const harness = harnessFor("network_ask_unasked_commands");
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { policy: askAt("ask") }),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "network_policy_unavailable",
+      );
+      expect(harness.received().some(({ type }) => type === "user")).toBe(
+        false,
+      );
+      expect(harness.controlRequests("mcp_set_servers")).toEqual([]);
+      expect(harness.startups()).toHaveLength(1);
+    });
   });
 });
 
