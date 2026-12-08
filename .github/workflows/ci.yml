@@ -7087,6 +7087,7 @@ jobs:
             scripts/gh-retry.sh
             scripts/retry.sh
             scripts/ci-failure-digest.ts
+            packages/scripts/src/test-batch-output-markers.ts
             scripts/fetch-failed-job-logs.sh
             /package.json
           sparse-checkout-cone-mode: false

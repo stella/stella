@@ -25,7 +25,8 @@
  *     none (still running, or the gate passed), one built from the jobs API
  *     and the failed jobs' logs through `gh`.
  *
- * Needs no dependency install: node builtins only.
+ * Needs no dependency install: node builtins and one import-free leaf, which
+ * every sparse checkout of this script lists beside it.
  */
 
 import {
@@ -38,6 +39,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { TRUNCATED_BATCH_OUTPUT } from "../packages/scripts/src/test-batch-output-markers";
 
 // The digest is read instead of the job logs, so a record carries enough of
 // the cause to act on; an annotation shows only its first lines.
@@ -317,15 +320,14 @@ const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
-// The API runner's first line of a batch output it cut at the head
-// (TRUNCATED_BATCH_OUTPUT in apps/api/scripts/test-process-supervisor.ts; a
-// test binds the two). The cut can drop Bun's banner and first file header.
-export const TRUNCATED_BATCH_OUTPUT =
-  "[API batch output truncated; see rolling raw logs]";
 const BUN_FILE_END =
   /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
 
-/** A line that starts a Bun run's output: its banner or a cut batch. */
+/**
+ * A line that starts a Bun run's output: its banner, or the API runner's
+ * marker for a batch output cut at the head, which can drop the banner and
+ * the first file header.
+ */
 const isBunRunStart = (trimmed: string): boolean =>
   trimmed.startsWith("bun test v") || trimmed === TRUNCATED_BATCH_OUTPUT;
 

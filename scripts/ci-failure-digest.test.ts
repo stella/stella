@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { TRUNCATED_BATCH_OUTPUT as SUPERVISOR_TRUNCATION } from "../apps/api/scripts/test-process-supervisor";
+import { TRUNCATED_BATCH_OUTPUT } from "../packages/scripts/src/test-batch-output-markers";
 import {
   EVENT_LOOP_BLOCKED_MARKER as WATCHDOG_MARKER,
   eventLoopBlockedMessage,
@@ -60,7 +60,6 @@ import {
   TAIL_SUMMARY_MAX_BYTES,
   tailSummaryMarkdown,
   testFailures,
-  TRUNCATED_BATCH_OUTPUT,
 } from "./ci-failure-digest";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -2089,7 +2088,6 @@ test("a failure printed after another file's group closed is not credited to tha
 });
 
 test("a cut batch after one killed mid-file starts a run of its own", () => {
-  expect(TRUNCATED_BATCH_OUTPUT).toBe(SUPERVISOR_TRUNCATION);
   // The first batch was stopped inside its file, so Bun closed nothing; the
   // next batch's cut output shares a test name with it.
   const log = [

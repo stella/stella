@@ -10,6 +10,7 @@ import {
   watchTestProcessMemory,
 } from "@stll/scripts/src/process-memory";
 import { spawnTestProcess } from "@stll/scripts/src/process-spawn";
+import { TRUNCATED_BATCH_OUTPUT } from "@stll/scripts/src/test-batch-output-markers";
 import type { WindowsProcessOwnership } from "@stll/scripts/src/windows-process-ownership";
 
 // A measured CI solo batch (254 chat turn tests) took 250.9s. Ten minutes
@@ -23,11 +24,6 @@ const CHILD_STOP_GRACE_MS = 10_000;
 const MAX_LOG_BYTES = 4 * 1024 * 1024;
 const TAIL_BYTES = 16 * 1024;
 const TIMEOUT_EXIT_CODE = 124;
-
-// The first line of a batch's replayed output when its head was cut. The CI
-// failure digest starts a new run there (scripts/ci-failure-digest.ts).
-export const TRUNCATED_BATCH_OUTPUT =
-  "[API batch output truncated; see rolling raw logs]";
 
 export const API_TEST_CHILD_TIMEOUT_MS_ENV = "API_TEST_CHILD_TIMEOUT_MS";
 export const API_TEST_RUNNER_DEADLINE_MS_ENV = "API_TEST_RUNNER_DEADLINE_MS";
