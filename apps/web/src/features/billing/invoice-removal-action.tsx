@@ -17,6 +17,7 @@ import {
   Dialog,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPopup,
   DialogTitle,
@@ -274,6 +275,13 @@ const DeleteIssuedInvoiceForm = ({
 
   return (
     <>
+      <DialogFormState
+        dirty={reason.length > 0 || acknowledged}
+        onDiscard={() => {
+          setReason("");
+          setAcknowledged(false);
+        }}
+      />
       <DialogHeader>
         <DialogTitle>
           {sent

@@ -863,7 +863,7 @@ if (!databaseUrl || !runPostgres) {
 
     test("concurrent finalizes and deletes of the last number never reuse a live number", async () => {
       await assertProperty(
-        "invoice number release keeps live numbers unique under concurrent finalizes",
+        "concurrent finalizes and deletes of the last number never reuse a live number",
         fc.asyncProperty(
           fc.array(fc.constantFrom("finalize", "delete-last", "delete-any"), {
             minLength: 3,
