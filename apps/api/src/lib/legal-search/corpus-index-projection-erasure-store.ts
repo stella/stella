@@ -10,7 +10,10 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { CORPUS_INDEX_APPEND_PRODUCING_INTENT_STATUSES } from "@/api/lib/legal-search/corpus-index-projection-contract";
-import { lockRegisteredCorpusProjectionManifestForMutation } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  lockRegisteredCorpusProjectionManifestForMutation,
+  retireReplacedQueryOnlyCopiesTx,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   corpusProjectionAcceptedAppendCleanupFence,
   corpusProjectionAppendPublishBarrier,
@@ -43,6 +46,11 @@ export type AdvanceCorpusProjectionErasuresResult = {
   cancelledRevisions: ProjectionIntentId[];
   scheduledRevisions: ProjectionIntentId[];
   appliedEntityIds: string[];
+  /**
+   * Entities whose replaced copy this turn retired, so the replacement is
+   * appended once its delete lands (`retireReplacedQueryOnlyCopiesTx`).
+   */
+  retiredEntityIds: string[];
 };
 
 const validateLimit = (limit: number): number => {
@@ -108,6 +116,12 @@ export const corpusProjectionErasureClaimQuery = (
  * Fence every pre-erasure append, then mark erasure applied only after each
  * exact revision is terminal. Engine I/O happens in the separate cleanup
  * phase; this transaction only advances durable state.
+ *
+ * The same turn erases the copies a `query_only` generation's replacements
+ * wait behind (`retireReplacedQueryOnlyCopiesTx`), up to `limit` more states
+ * and before this turn's cleanup, so their deletes go out in it. The two
+ * claims never meet: one takes states that desire an erasure, the other
+ * states that desire an upsert.
  */
 export const advanceCorpusProjectionErasuresTx = async <
   Family extends CorpusFamily,
@@ -128,6 +142,11 @@ export const advanceCorpusProjectionErasuresTx = async <
     family,
     generation,
   );
+  const retiredEntityIds = await retireReplacedQueryOnlyCopiesTx(tx, {
+    manifest,
+    limit,
+    scopedEntityIds,
+  });
   const states = await corpusProjectionErasureClaimQuery(tx, {
     family,
     generation,
@@ -140,6 +159,7 @@ export const advanceCorpusProjectionErasuresTx = async <
       cancelledRevisions: [],
       scheduledRevisions: [],
       appliedEntityIds: [],
+      retiredEntityIds,
     };
   }
   const entityIds = states.map(({ entityId }) => entityId);
@@ -367,6 +387,7 @@ export const advanceCorpusProjectionErasuresTx = async <
       ({ id }) => id,
     ),
     appliedEntityIds: applied.map(({ entityId }) => entityId),
+    retiredEntityIds,
   };
 };
 

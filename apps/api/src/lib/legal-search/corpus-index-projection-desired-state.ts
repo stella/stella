@@ -32,6 +32,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
+  corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionStateNamesStalledCopy,
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
@@ -56,6 +57,7 @@ import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-
 import {
   type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
+  corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -1338,6 +1340,8 @@ const readUndoneErasuresTx = async (
 const SERVED_COPY_RETIREMENT_REASONS = {
   undoneErasure: "projection revision retired by an undone erasure",
   legacyUnproven: "projection revision retired as not provably current",
+  queryOnlyReplacement:
+    "projection revision retired so its replacement can be appended",
 } as const;
 
 /**
@@ -1350,8 +1354,11 @@ const SERVED_COPY_RETIREMENT_REASONS = {
  * (`corpusProjectionRetiredRevisionRunnableAt`).
  *
  * Private to this module on purpose: a copy leaves readers only through a
- * canonical change written here (an undone erasure) or through the one-off
- * legacy pass (`retireLegacyErasedServedCopiesTx`). Repairs never reach it.
+ * canonical change written here (an undone erasure), through the one-off
+ * legacy pass (`retireLegacyErasedServedCopiesTx`), or, where hits do not
+ * carry their revision, once a canonical change moved the desired upsert to
+ * a newer epoch than the copy (`retireReplacedQueryOnlyCopiesTx`). Repairs
+ * never reach it.
  */
 const retireServedCopiesTx = async (
   tx: Transaction,
@@ -1468,6 +1475,61 @@ export const retireLegacyErasedServedCopiesTx = async (
     retired,
     SERVED_COPY_RETIREMENT_REASONS.legacyUnproven,
   );
+};
+
+type RetireReplacedQueryOnlyCopiesOptions = {
+  manifest: CorpusIndexManifest;
+  limit: number;
+  scopedEntityIds: readonly string[] | null;
+};
+
+/**
+ * Erase, then append, where hits do not carry their revision. Readers of such
+ * a generation cannot tell two copies of an entity apart, so a replacement is
+ * never appended beside the copy a state names (`CORPUS_INDEX_INTENT_APPEND_GATE`),
+ * and a copy left named holds its replacement for good. Once the desired
+ * upsert has moved to a newer epoch than the named `applied` copy, this
+ * retires that copy through the one retirement: it goes to cleanup behind
+ * its accepted-append fence, the state stops naming it, and the state is
+ * queued for the instant the copy can have settled. The settlement wakes it
+ * as soon as the delete lands, and the replacement is appended then. The
+ * entity is found by no reader in between, for at most
+ * `corpusProjectionReplacementGapBoundMs`; readers of a replaced copy already
+ * refuse it while desired and applied differ.
+ *
+ * A blocked state keeps its copy, a quarantined one among them: nothing would
+ * deliver its replacement until it is unparked. A generation whose hits carry
+ * their revision appends the replacement beside the named copy, so this
+ * retires nothing there. At most `limit` states per call, under the grant of
+ * the erasure turn that runs it (`advanceCorpusProjectionErasuresTx`); a
+ * backlog drains a turn's worth at a time, oldest queue position first.
+ */
+export const retireReplacedQueryOnlyCopiesTx = async (
+  tx: Transaction,
+  { manifest, limit, scopedEntityIds }: RetireReplacedQueryOnlyCopiesOptions,
+): Promise<string[]> => {
+  const retrieval = corpusIndexRevisionRetrieval(manifest);
+  switch (retrieval.type) {
+    case "stored":
+      return [];
+    case "query_only":
+      break;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+  const claimed = await corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+    family: manifest.family,
+    generation: manifest.generation,
+    limit,
+    scopedEntityIds,
+  });
+  await retireServedCopiesTx(
+    tx,
+    claimed,
+    SERVED_COPY_RETIREMENT_REASONS.queryOnlyReplacement,
+  );
+  return claimed.map(({ entityId }) => entityId);
 };
 
 /**

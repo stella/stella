@@ -5387,6 +5387,66 @@ export const lockCorpusProjectionServingStatesForCleanup = async (
     .limit(entityIds.length)
     .for("update", { skipLocked: true });
 
+type CorpusProjectionQueryOnlyReplacementOptions = {
+  family: CorpusFamily;
+  generation: string;
+  limit: number;
+  scopedEntityIds: readonly string[] | null;
+};
+
+/**
+ * The states whose `applied` named copy a replacement waits behind, oldest
+ * queue position first, skipping any another transaction holds: each desires
+ * an upsert at a newer epoch than the copy it names, and its work is not
+ * blocked. The predicate restates
+ * `corpus_index_projection_states_replacement_route_idx`'s, so the walk reads
+ * that index. For the erasure turn's retirement of such copies
+ * (`retireReplacedQueryOnlyCopiesTx`), which locks the copies after these.
+ */
+export const corpusProjectionQueryOnlyReplacementClaimQuery = (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    limit,
+    scopedEntityIds,
+  }: CorpusProjectionQueryOnlyReplacementOptions,
+) =>
+  tx
+    .select({
+      family: corpusIndexProjectionStates.family,
+      generation: corpusIndexProjectionStates.generation,
+      entityId: corpusIndexProjectionStates.entityId,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        scopedEntityIds === null
+          ? undefined
+          : inArray(corpusIndexProjectionStates.entityId, [...scopedEntityIds]),
+        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        isNotNull(corpusIndexProjectionStates.appliedRevision),
+        isNotNull(corpusIndexProjectionStates.appliedIndexId),
+        sql`${corpusIndexProjectionStates.desiredEpoch} > ${corpusIndexProjectionStates.appliedEpoch}`,
+        sql`NOT ${corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus)}`,
+        sql`EXISTS (
+          SELECT 1
+          FROM ${corpusIndexProjectionIntents} named
+          WHERE named.id = ${corpusIndexProjectionStates.appliedRevision}
+            AND named.status = 'applied'
+        )`,
+      ),
+    )
+    .orderBy(
+      asc(corpusIndexProjectionStates.updatedAt),
+      asc(corpusIndexProjectionStates.entityId),
+    )
+    .limit(limit)
+    .for("update", { of: corpusIndexProjectionStates, skipLocked: true });
+
 /**
  * One generation's states by entity, in entity order, waiting for any another
  * transaction holds. For an operator pass that reads its page unlocked and

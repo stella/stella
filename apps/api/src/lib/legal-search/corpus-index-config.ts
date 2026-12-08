@@ -178,6 +178,48 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
   },
 } as const satisfies CorpusIndexIndexingSettings;
 
+/**
+ * What the engine may take, past a split's maturation, to apply one
+ * revision's delete: its delete pipeline picking the task up and rewriting
+ * the mature splits the revision sits in. An allowance, not an engine
+ * guarantee; the engine contract suite measures it
+ * (`corpus-index-replacement-gap.contract.test.ts`).
+ */
+export const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
+
+/**
+ * Projection loop turns a replacement's gap spends beside the engine's own
+ * time: the turn that retires the copy and issues its delete, the turn whose
+ * settlement pass first finds it applied, a second pass that confirms it on
+ * a stable split listing and appends the replacement, and the turn that
+ * proves the replacement past its publish barrier.
+ */
+export const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
+
+/**
+ * The longest an entity goes unreadable when a desired upsert replaces its
+ * copy in a generation whose hits do not carry their revision: erase, then
+ * append. From the copy's delete request to the replacement being readable it
+ * is the split maturation (a delete waits for a split younger than it), the
+ * engine's delete allowance, the replacement's publish delay, and the loop
+ * turns in between. A split the merge policy keeps merging restarts its
+ * maturity, so such a split can hold a delete past this bound; the settlement
+ * then waits for the engine rather than guess.
+ */
+export const corpusIndexReplacementGapBoundMs = ({
+  maturationMs,
+  publishDelayMs,
+  loopTurnMs,
+}: {
+  maturationMs: number;
+  publishDelayMs: number;
+  loopTurnMs: number;
+}): number =>
+  maturationMs +
+  CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS +
+  publishDelayMs +
+  CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS * loopTurnMs;
+
 type CorpusIndexDocMappingMode = "lenient" | "strict" | "dynamic";
 
 export type CorpusIndexConfig = {

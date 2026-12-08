@@ -3,7 +3,10 @@ import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionIntents } from "@/api/db/schema";
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
-import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
+import {
+  corpusIndexMaturationPeriodMs,
+  corpusIndexReplacementGapBoundMs,
+} from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
@@ -362,6 +365,23 @@ export const corpusProjectionRetiredRevisionRunnableAt = (
       return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
   }
 };
+
+/**
+ * A generation's replacement gap bound (`corpusIndexReplacementGapBoundMs`)
+ * for a projection loop turning every `loopTurnMs`.
+ */
+export const corpusProjectionReplacementGapBoundMs = (
+  manifest: CorpusIndexManifest,
+  loopTurnMs: number,
+): number =>
+  corpusIndexReplacementGapBoundMs({
+    maturationMs: corpusIndexMaturationPeriodMs(
+      manifest.engine.indexConfig.indexing_settings.merge_policy
+        .maturation_period,
+    ),
+    publishDelayMs: corpusIndexAppendPublishDelayMs(manifest),
+    loopTurnMs,
+  });
 
 /**
  * The same fence for the statement that records an acceptance, which cannot
