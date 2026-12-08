@@ -11,11 +11,15 @@ const workflowJobs = (source: string) =>
 
 /**
  * The history depth an actions/checkout step requests. The action reads the
- * input as a string, an empty one meaning its default of 1, and floors
+ * input as a trimmed string, an empty one meaning its default of 1, and floors
  * `Number()` of it, so a quoted "0" fetches full history like a bare 0.
  */
 const checkoutFetchDepth = (value: unknown): number => {
-  if (value === undefined || value === null || value === "") {
+  if (
+    value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
     return 1;
   }
   return typeof value === "number" || typeof value === "string"
@@ -24,14 +28,32 @@ const checkoutFetchDepth = (value: unknown): number => {
 };
 
 /**
- * An API unit suite run over every test file: `bun --filter @stll/api test`
- * with no positional pattern (bare, or followed by `--` runner flags), or
- * the CI shard planner. A positional pattern selects files, not the suite.
+ * `bun --filter @stll/api test`, however the filter is spelled, with what
+ * follows it on the line.
  */
-const runsApiSuite = (command: string): boolean =>
-  /\bbun --filter @stll\/api test(?: --|[ \t]*(?:$|[;&|)]))|\bscripts\/test-shards\.ts --filters\b/mu.test(
-    command,
-  );
+const API_TEST_RUN =
+  /\bbun\s+(?:run\s+)?(?:--filter[\s=]+["']?[^\s"']+["']?\s+)*?--filter[\s=]+["']?@stll\/api["']?(?:\s+--filter[\s=]+["']?[^\s"']+["']?)*\s+test(?![\w:-])(?<rest>[^\n]*)/gu;
+
+// What may follow the script without naming files: a flag, a shell
+// operator, a redirect, a comment or a closing quote.
+const NOT_A_PATTERN = /^(?:-|[;&|<>#)"'`]|\d*>)/u;
+
+/**
+ * An API unit suite run over every test file: `bun --filter @stll/api test`
+ * whose next token is not a positional pattern (nothing, a flag, `--` runner
+ * flags, or a shell operator), or the CI shard planner. A positional
+ * pattern selects files, not the suite. Line continuations are joined first.
+ */
+const runsApiSuite = (command: string): boolean => {
+  const joined = command.replace(/\\\r?\n[ \t]*/gu, " ");
+  if (/\bscripts\/test-shards\.ts --filters\b/u.test(joined)) {
+    return true;
+  }
+  return [...joined.matchAll(API_TEST_RUN)].some((match) => {
+    const next = (match.groups?.["rest"] ?? "").trim().split(/\s+/u)[0] ?? "";
+    return next === "" || NOT_A_PATTERN.test(next);
+  });
+};
 
 /**
  * Jobs that run the whole API unit suite, and whether every checkout in them
@@ -151,6 +173,42 @@ test("the full-history check finds a shallow API suite job", () => {
     steps:
       - uses: actions/checkout@v7
       - run: bun --filter @stll/api test:e2e:browser
+  continued:
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          bun --filter @stll/api test \\
+            --concurrency=2
+  piped:
+    steps:
+      - uses: actions/checkout@v7
+      - run: bun --filter @stll/api test 2>&1 | tee test.log
+  redirected:
+    steps:
+      - uses: actions/checkout@v7
+      - run: bun --filter @stll/api test > out.txt
+  commented:
+    steps:
+      - uses: actions/checkout@v7
+      - run: bun --filter @stll/api test # whole suite
+  wrapped:
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash -c "bun --filter @stll/api test"
+  name-filtered:
+    steps:
+      - uses: actions/checkout@v7
+      - run: bun --filter @stll/api test -t ratchet
+  spelled-filter:
+    steps:
+      - uses: actions/checkout@v7
+      - run: bun run --filter="@stll/api"  test
+  blank-depth:
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: " "
+      - run: bun --filter @stll/api test
 `;
   expect(apiSuiteJobCheckouts("x.yml", planted)).toEqual([
     { job: "x.yml#shallow", fullHistory: false },
@@ -160,5 +218,13 @@ test("the full-history check finds a shallow API suite job", () => {
     { job: "x.yml#empty-depth", fullHistory: false },
     { job: "x.yml#argument-free", fullHistory: false },
     { job: "x.yml#argument-free-chained", fullHistory: false },
+    { job: "x.yml#continued", fullHistory: false },
+    { job: "x.yml#piped", fullHistory: false },
+    { job: "x.yml#redirected", fullHistory: false },
+    { job: "x.yml#commented", fullHistory: false },
+    { job: "x.yml#wrapped", fullHistory: false },
+    { job: "x.yml#name-filtered", fullHistory: false },
+    { job: "x.yml#spelled-filter", fullHistory: false },
+    { job: "x.yml#blank-depth", fullHistory: false },
   ]);
 });
