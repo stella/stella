@@ -26,6 +26,7 @@ import {
   timeEntries,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { Transaction } from "@/api/db/types";
 import deleteExpense from "@/api/handlers/expenses/delete";
 import updateExpense from "@/api/handlers/expenses/update";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -1320,7 +1321,7 @@ describe("invoice lines", () => {
         ids.userA1,
       )(
         async (tx) =>
-          await releaseInvoiceExpenses(tx, {
+          await releaseInvoiceExpenses(asTestRaw<Transaction>(tx), {
             invoiceId,
             selection: { type: "invoice" },
             now: new Date("2026-12-08T09:00:00Z"),

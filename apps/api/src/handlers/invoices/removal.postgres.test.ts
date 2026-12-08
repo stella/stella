@@ -42,6 +42,10 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import {
+  ISSUABLE_BUYER_PARTICULARS,
+  ISSUABLE_SELLER_PARTICULARS,
+} from "@/api/tests/helpers/issuing-seller";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -120,14 +124,18 @@ if (!databaseUrl || !runPostgres) {
             id: vatSeller,
             organizationId: orgId,
             legalName: "VAT payer",
+            ...ISSUABLE_SELLER_PARTICULARS,
+            country: "DE",
             defaultCurrency: "EUR",
             vatPayer: true,
-            vatId: "CZ12345678",
+            vatId: "DE123456789",
           },
           {
             id: plainSeller,
             organizationId: orgId,
             legalName: "Not a VAT payer",
+            ...ISSUABLE_SELLER_PARTICULARS,
+            country: "DE",
             defaultCurrency: "EUR",
             vatPayer: false,
           },
@@ -194,8 +202,7 @@ if (!databaseUrl || !runPostgres) {
         taxableSupplyDate: "2026-11-30",
         dueDate: "2026-12-15",
         currency: "EUR",
-        buyerName: "Fixture Buyer s.r.o.",
-        buyerCity: "Brno",
+        ...ISSUABLE_BUYER_PARTICULARS,
       });
       await scoped(scenario)(async (tx) => {
         await tx.insert(invoiceLines).values({
@@ -547,7 +554,7 @@ if (!databaseUrl || !runPostgres) {
           description: "Discount",
           quantity: "1",
           unit: null,
-          unitPrice: cents(-2000),
+          unitPrice: cents(2000),
           vatRateBps: 2100,
           vatTreatment: "domestic_vat",
           netAmount: cents(-2000),
@@ -757,8 +764,8 @@ if (!databaseUrl || !runPostgres) {
         originalInvoiceId: null,
         correctsInvoiceId: id,
         sellerProfileId: scenario.vatSeller,
-        buyerName: "Fixture Buyer s.r.o.",
-        buyerCity: "Brno",
+        buyerName: ISSUABLE_BUYER_PARTICULARS.buyerName,
+        buyerCity: ISSUABLE_BUYER_PARTICULARS.buyerCity,
         invoiceDate: "2026-12-01",
         taxableSupplyDate: "2026-11-30",
         dueDate: "2026-12-15",
