@@ -105,7 +105,7 @@ export const HeadnoteBlock = ({
     <div className="relative mt-4 first:mt-0" data-slot="headnote-block">
       {/* The origin and label share the same document-label scale. */}
       <span
-        className="reader-chrome text-foreground-disabled absolute end-0 top-0 text-[calc(0.75rem*var(--reader-text-scale))] font-semibold tracking-wide uppercase"
+        className="reader-chrome text-muted-foreground absolute end-0 top-0 text-[calc(0.75rem*var(--reader-text-scale))] font-semibold tracking-wide uppercase"
         data-reader-chrome=""
         data-slot="headnote-origin"
       >
