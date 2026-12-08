@@ -517,6 +517,69 @@ describe("Docker source closure", () => {
     ]);
   });
 
+  test("a resolution is reused only where every inventory entry it read holds the same", () => {
+    // Same importing file and specifier in every stage; what differs is the
+    // checkout file behind an entry the resolution read.
+    const entry = put("reuse/entry.ts", 'import "@stll/reuse"; import "@/x";');
+    const exportsA = put(
+      "reuse/manifest-a.json",
+      JSON.stringify({ name: "@stll/reuse", exports: { ".": "./a.ts" } }),
+    );
+    const exportsB = put(
+      "reuse/manifest-b.json",
+      JSON.stringify({ name: "@stll/reuse", exports: { ".": "./b.ts" } }),
+    );
+    const pathsSrc = put(
+      "reuse/tsconfig-src.json",
+      JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+    );
+    const pathsLib = put(
+      "reuse/tsconfig-lib.json",
+      JSON.stringify({ compilerOptions: { paths: { "@/*": ["./lib/*"] } } }),
+    );
+    const source = put("reuse/source.ts", "export const value = 1;");
+    const stage = (manifest: string, tsconfig: string, extra: string[] = []) =>
+      new Map([
+        ["/app/entry.ts", entry],
+        ["/app/packages/reuse/package.json", manifest],
+        ["/app/packages/reuse/a.ts", source],
+        ["/app/tsconfig.json", tsconfig],
+        ["/app/src/x.ts", source],
+        ...extra.map((file): [string, string] => [file, source]),
+      ]);
+    const problems = (inventory: SourceTree) =>
+      sourceClosureProblems(root, inventory, ["/app/entry.ts"]);
+    const resolved = stage(exportsA, pathsSrc);
+    expect(problems(resolved)).toEqual([]);
+    // An unrelated entry does not change either resolution.
+    expect(problems(stage(exportsA, pathsSrc, ["/app/other.ts"]))).toEqual([]);
+    // A manifest whose exports name a file the stage lacks.
+    expect(problems(stage(exportsB, pathsSrc))).toEqual([
+      "reuse/entry.ts imports @stll/reuse, unavailable in Docker stage",
+    ]);
+    // A tsconfig whose alias names a directory the stage lacks.
+    expect(problems(stage(exportsA, pathsLib))).toEqual([
+      "reuse/entry.ts imports @/x, unavailable in Docker stage",
+    ]);
+    // The export target that appears in a later stage is found there.
+    expect(
+      problems(
+        stage(exportsB, pathsLib, [
+          "/app/packages/reuse/b.ts",
+          "/app/lib/x.ts",
+        ]),
+      ),
+    ).toEqual([]);
+    // A target that disappears is missing again, and the first stage still
+    // resolves after the others.
+    expect(
+      problems(
+        new Map([...resolved].filter(([file]) => file !== "/app/src/x.ts")),
+      ),
+    ).toEqual(["reuse/entry.ts imports @/x, unavailable in Docker stage"]);
+    expect(problems(resolved)).toEqual([]);
+  });
+
   test("conditional workspace exports reject unmodeled custom Bun conditions", () => {
     const files = [
       put(

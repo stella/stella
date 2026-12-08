@@ -344,13 +344,56 @@ export const unresolvedRuntimeImports = (
   source: string,
 ): readonly string[] => readRuntimeImports(file, source).unresolved;
 
+// The entries of a stage inventory one import resolution read, with what each
+// held (`undefined`: absent). A stage whose inventory holds the same at every
+// one of them resolves that import the same way; file contents are fixed for a
+// run (`text`).
+type TreeReads = ReadonlyMap<string, string | undefined>;
+
+// Reads a stage inventory, recording every entry read while `record` runs.
+// A cached value derived from earlier reads is replayed into the recording.
+type TreeReader = {
+  get: (file: string) => string | undefined;
+  record: <T>(read: () => T) => { value: T; reads: TreeReads };
+  replay: (reads: TreeReads) => void;
+};
+
+const treeReader = (tree: SourceTree): TreeReader => {
+  let recording: Map<string, string | undefined> | undefined;
+  const replay = (reads: TreeReads) => {
+    for (const [file, origin] of reads) {
+      recording?.set(file, origin);
+    }
+  };
+  return {
+    get: (file) => {
+      const origin = tree.get(file);
+      recording?.set(file, origin);
+      return origin;
+    },
+    record: (read) => {
+      const outer = recording;
+      const reads = new Map<string, string | undefined>();
+      recording = reads;
+      try {
+        return { value: read(), reads };
+      } finally {
+        recording = outer;
+        replay(reads);
+      }
+    },
+    replay,
+  };
+};
+
 const configurationPaths = (
   root: string,
-  tree: SourceTree,
+  reader: TreeReader,
   physical: (file: string) => string,
 ) => {
-  const pathCache = new Map<string, Record<string, string[]>>();
-  const configCache = new Map<string, Record<string, string[]>>();
+  type Cached = { value: Record<string, string[]>; reads: TreeReads };
+  const pathCache = new Map<string, Cached>();
+  const configCache = new Map<string, Cached>();
   const configPaths = (
     file: string,
     active = new Set<string>(),
@@ -358,13 +401,22 @@ const configurationPaths = (
     const key = physical(file);
     const cached = configCache.get(key);
     if (cached !== undefined) {
-      return cached;
+      reader.replay(cached.reads);
+      return cached.value;
     }
+    const found = reader.record(() => readConfig(key, active));
+    configCache.set(key, found);
+    return found.value;
+  };
+  const readConfig = (
+    key: string,
+    active: Set<string>,
+  ): Record<string, string[]> => {
     if (active.has(key)) {
       panic(`Recursive tsconfig: ${key}`);
     }
     active.add(key);
-    const origin = tree.get(key);
+    const origin = reader.get(key);
     if (origin === undefined) {
       // Bun runtime and bundling tolerate missing inherited configuration.
       active.delete(key);
@@ -410,26 +462,28 @@ const configurationPaths = (
             ]),
           );
     active.delete(key);
-    configCache.set(key, paths);
     return paths;
   };
   // The nearest tsconfig.json declares a file's path aliases.
-  const pathsFor = (file: string): Record<string, string[]> => {
-    const cached = pathCache.get(path.posix.dirname(file));
-    if (cached !== undefined) {
-      return cached;
-    }
-    let directory = path.posix.dirname(file);
-    let result: Record<string, string[]> = {};
-    while (directory !== "/") {
-      if (tree.has(`${directory}/tsconfig.json`)) {
-        result = configPaths(`${directory}/tsconfig.json`);
-        break;
+  const nearestPaths = (from: string): Record<string, string[]> => {
+    for (let directory = from; directory !== "/";) {
+      if (reader.get(`${directory}/tsconfig.json`) !== undefined) {
+        return configPaths(`${directory}/tsconfig.json`);
       }
       directory = path.posix.dirname(directory);
     }
-    pathCache.set(path.posix.dirname(file), result);
-    return result;
+    return {};
+  };
+  const pathsFor = (file: string): Record<string, string[]> => {
+    const from = path.posix.dirname(file);
+    const cached = pathCache.get(from);
+    if (cached !== undefined) {
+      reader.replay(cached.reads);
+      return cached.value;
+    }
+    const found = reader.record(() => nearestPaths(from));
+    pathCache.set(from, found);
+    return found.value;
   };
   return pathsFor;
 };
@@ -773,44 +827,47 @@ const fromNodeModules = (
 
 type SourceTreeModulesOptions = {
   root: string;
-  tree: SourceTree;
+  reader: TreeReader;
   physical: (file: string) => string;
   sourceAvailable: (file: string) => boolean;
 };
 const sourceTreeModules = ({
   root,
-  tree,
+  reader,
   physical,
   sourceAvailable,
 }: SourceTreeModulesOptions) => {
-  const manifestCache = new Map<string, ManifestFields | undefined>();
+  // Keyed by checkout file: the fields depend only on its contents.
+  const manifestCache = new Map<string, ManifestFields>();
   const manifest = (directory: string) => {
-    const file = physical(path.posix.join(directory, "package.json"));
-    if (manifestCache.has(file)) {
-      return manifestCache.get(file);
+    const origin = reader.get(
+      physical(path.posix.join(directory, "package.json")),
+    );
+    if (origin === undefined) {
+      return undefined;
     }
-    const origin = tree.get(file);
-    let fields: ManifestFields | undefined;
-    if (origin !== undefined) {
-      const parsed = Result.try(() =>
-        v.parse(
-          v.record(v.string(), v.unknown()),
-          JSON.parse(text(root, origin)),
-        ),
-      );
-      if (parsed.isErr()) {
-        panic(`Invalid package manifest: ${origin}`);
-      }
-      const { exports, main, name, types, typings } = parsed.value;
-      fields = {
-        name,
-        exports,
-        hasExports: Object.hasOwn(parsed.value, "exports"),
-        main,
-        types: typeof typings === "string" ? typings : types,
-      };
+    const cached = manifestCache.get(origin);
+    if (cached !== undefined) {
+      return cached;
     }
-    manifestCache.set(file, fields);
+    const parsed = Result.try(() =>
+      v.parse(
+        v.record(v.string(), v.unknown()),
+        JSON.parse(text(root, origin)),
+      ),
+    );
+    if (parsed.isErr()) {
+      panic(`Invalid package manifest: ${origin}`);
+    }
+    const { exports, main, name, types, typings } = parsed.value;
+    const fields: ManifestFields = {
+      name,
+      exports,
+      hasExports: Object.hasOwn(parsed.value, "exports"),
+      main,
+      types: typeof typings === "string" ? typings : types,
+    };
+    manifestCache.set(origin, fields);
     return fields;
   };
   const probes = RESOLUTION_PASSES.map((pass): ModuleProbe => ({
@@ -848,9 +905,32 @@ const sourceTreeModules = ({
   };
 };
 
-// Follow literal runtime imports (type-only imports vanish). Aliases and
-// workspace exports resolve against the stage inventory only.
-const sourceClosureChecker = (root: string, tree: SourceTree) => {
+// How one runtime import resolves in a stage: to a source file, to an
+// installed dependency outside the source closure, or to nothing.
+type ImportOutcome =
+  { type: "found"; file: string } | { type: "installed" } | { type: "missing" };
+
+// Every stage rebuilds its checker when its inventory changes, and the same
+// sources are reached again from each; an import resolves once per distinct
+// answer to the inventory entries it reads. Scoped by checkout and workspace
+// map, then keyed by importing file and specifier.
+type KnownOutcome = {
+  reads: readonly (readonly [string, string | undefined])[];
+  outcome: ImportOutcome;
+};
+const importOutcomes = new Map<string, Map<string, KnownOutcome[]>>();
+const importOutcomeScope = (scope: string) => {
+  let outcomes = importOutcomes.get(scope);
+  if (outcomes === undefined) {
+    outcomes = new Map();
+    importOutcomes.set(scope, outcomes);
+  }
+  return outcomes;
+};
+
+// Each workspace package name and its directory in the stage: from the
+// lockfile when the stage has one, else from the workspace manifests.
+const stageWorkspaces = (root: string, tree: SourceTree) => {
   const manifests = [...tree].filter(([file]) =>
     /^\/app\/(?:apps|packages)\/[^/]+\/package\.json$/u.test(file),
   );
@@ -894,6 +974,13 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       }
     }
   }
+  return workspaces;
+};
+
+// Follow literal runtime imports (type-only imports vanish). Aliases and
+// workspace exports resolve against the stage inventory only.
+const sourceClosureChecker = (root: string, tree: SourceTree) => {
+  const workspaces = stageWorkspaces(root, tree);
   const physical = (file: string) => {
     const prefix = "/app/node_modules/";
     if (!file.startsWith(prefix)) {
@@ -909,12 +996,18 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       ? file
       : workspace + suffix.slice(name?.length ?? 0);
   };
+  // Resolution reads the inventory only through `reader`, so each import's
+  // outcome is memoized with the entries it read (`importOutcomes`).
+  const reader = treeReader(tree);
+  const outcomes = importOutcomeScope(
+    `${root}\0${JSON.stringify([...workspaces])}`,
+  );
   const sourceAvailable = (file: string) =>
-    !/\.d\.[cm]?ts$/u.test(file) && tree.has(physical(file));
-  const pathsFor = configurationPaths(root, tree, physical);
+    !/\.d\.[cm]?ts$/u.test(file) && reader.get(physical(file)) !== undefined;
+  const pathsFor = configurationPaths(root, reader, physical);
   const resolveModule = sourceTreeModules({
     root,
-    tree,
+    reader,
     physical,
     sourceAvailable,
   });
@@ -925,7 +1018,7 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
     const manifest =
       directory === undefined
         ? undefined
-        : tree.get(`${directory}/package.json`);
+        : reader.get(`${directory}/package.json`);
     if (directory === undefined || manifest === undefined) {
       return undefined;
     }
@@ -943,6 +1036,102 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
     const file = path.posix.join(directory, target);
     return sourceAvailable(file) ? file : undefined;
   };
+  const resolveImport = (file: string, specifier: string): ImportOutcome => {
+    const clean = specifier.replace(
+      /\?(?:raw|url|worker|sharedworker)(?:&(?:raw|url|worker|sharedworker))*$/u,
+      "",
+    );
+    if (clean.startsWith(".")) {
+      const resolved = specifierCandidates(file, clean).find(sourceAvailable);
+      return resolved === undefined
+        ? { type: "missing" }
+        : { type: "found", file: resolved };
+    }
+    const paths = pathsFor(file);
+    const aliases = Object.entries(paths).filter(([pattern]) => {
+      const [prefix = "", suffix = ""] = pattern.split("*");
+      return pattern.includes("*")
+        ? clean.length >= prefix.length + suffix.length &&
+            clean.startsWith(prefix) &&
+            clean.endsWith(suffix)
+        : clean === pattern;
+    });
+    // TypeScript gives exact keys priority, then the longest wildcard prefix.
+    aliases.sort(
+      ([left], [right]) =>
+        Number(left.includes("*")) - Number(right.includes("*")) ||
+        right.indexOf("*") - left.indexOf("*"),
+    );
+    const aliasPaths = aliases.slice(0, 1).flatMap(([pattern, targets]) => {
+      const [prefix, suffix] = pattern.split("*");
+      const wildcard = pattern.includes("*");
+      const middle = wildcard
+        ? clean.slice(
+            (prefix ?? "").length,
+            suffix === "" || suffix === undefined ? undefined : -suffix.length,
+          )
+        : "";
+      return targets.map((target) =>
+        absolute(
+          "/app",
+          target.replace("*", () => middle),
+        ),
+      );
+    });
+    const aliasTargets = aliasPaths.flatMap((target) =>
+      specifierCandidates("/entry.ts", target),
+    );
+    // Match every declared alias before excluding installed dependencies:
+    // an omitted alias target must still fail the source closure.
+    const name = specifier.startsWith("@")
+      ? specifier.split("/").slice(0, 2).join("/")
+      : specifier.split("/")[0];
+    const local =
+      specifier.startsWith(".") ||
+      specifier.startsWith("/") ||
+      specifier.startsWith("@/") ||
+      workspaces.has(name ?? "") ||
+      aliases.length > 0;
+    if (!local) {
+      return { type: "installed" };
+    }
+    const aliased = aliasTargets.find(sourceAvailable);
+    const moduleFile =
+      aliased === undefined
+        ? resolveModule(clean, file, aliasPaths)
+        : undefined;
+    const resolved = aliased ?? moduleFile ?? workspaceAsset(clean, name ?? "");
+    return resolved === undefined
+      ? { type: "missing" }
+      : { type: "found", file: physical(resolved) };
+  };
+  // A stage inventory that holds the same at every entry an earlier
+  // resolution read resolves the import the same way.
+  const holds = ({ reads }: KnownOutcome) => {
+    for (const [entry, origin] of reads) {
+      if (tree.get(entry) !== origin) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const outcomeOf = (file: string, specifier: string): ImportOutcome => {
+    const key = `${file}\0${specifier}`;
+    let known = outcomes.get(key);
+    if (known === undefined) {
+      known = [];
+      outcomes.set(key, known);
+    }
+    const reused = known.find(holds);
+    if (reused !== undefined) {
+      return reused.outcome;
+    }
+    const { value, reads } = reader.record(() =>
+      resolveImport(file, specifier),
+    );
+    known.push({ reads: [...reads], outcome: value });
+    return value;
+  };
   const check = (
     entries: readonly string[],
     seen = new Set<string>(),
@@ -956,95 +1145,21 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       }
       seen.add(file);
       const origin = tree.get(file);
-      if (!tree.has(file)) {
+      if (origin === undefined) {
         problems.push(`Entry is unavailable: ${file}`);
         continue;
       }
-      if (origin === undefined || !modulePattern.test(file)) {
+      if (!modulePattern.test(file)) {
         continue;
       }
-      const imports = runtimeImports(file, text(root, origin));
-      for (const specifier of imports) {
-        const clean = specifier.replace(
-          /\?(?:raw|url|worker|sharedworker)(?:&(?:raw|url|worker|sharedworker))*$/u,
-          "",
-        );
-        if (clean.startsWith(".")) {
-          const resolved = specifierCandidates(file, clean).find(
-            sourceAvailable,
-          );
-          if (resolved === undefined) {
-            problems.push(
-              `${origin} imports ${specifier}, unavailable in Docker stage`,
-            );
-          } else {
-            pending.push(resolved);
-          }
-          continue;
-        }
-        const paths = pathsFor(file);
-        const aliases = Object.entries(paths).filter(([pattern]) => {
-          const [prefix = "", suffix = ""] = pattern.split("*");
-          return pattern.includes("*")
-            ? clean.length >= prefix.length + suffix.length &&
-                clean.startsWith(prefix) &&
-                clean.endsWith(suffix)
-            : clean === pattern;
-        });
-        // TypeScript gives exact keys priority, then the longest wildcard prefix.
-        aliases.sort(
-          ([left], [right]) =>
-            Number(left.includes("*")) - Number(right.includes("*")) ||
-            right.indexOf("*") - left.indexOf("*"),
-        );
-        const aliasPaths = aliases.slice(0, 1).flatMap(([pattern, targets]) => {
-          const [prefix, suffix] = pattern.split("*");
-          const wildcard = pattern.includes("*");
-          const middle = wildcard
-            ? clean.slice(
-                (prefix ?? "").length,
-                suffix === "" || suffix === undefined
-                  ? undefined
-                  : -suffix.length,
-              )
-            : "";
-          return targets.map((target) =>
-            absolute(
-              "/app",
-              target.replace("*", () => middle),
-            ),
-          );
-        });
-        const aliasTargets = aliasPaths.flatMap((target) =>
-          specifierCandidates("/entry.ts", target),
-        );
-        // Match every declared alias before excluding installed dependencies:
-        // an omitted alias target must still fail the source closure.
-        const name = specifier.startsWith("@")
-          ? specifier.split("/").slice(0, 2).join("/")
-          : specifier.split("/")[0];
-        const local =
-          specifier.startsWith(".") ||
-          specifier.startsWith("/") ||
-          specifier.startsWith("@/") ||
-          workspaces.has(name ?? "") ||
-          aliases.length > 0;
-        if (!local) {
-          continue;
-        }
-        const aliased = aliasTargets.find(sourceAvailable);
-        const moduleFile =
-          aliased === undefined
-            ? resolveModule(clean, file, aliasPaths)
-            : undefined;
-        const resolved =
-          aliased ?? moduleFile ?? workspaceAsset(clean, name ?? "");
-        if (resolved === undefined) {
+      for (const specifier of runtimeImports(file, text(root, origin))) {
+        const outcome = outcomeOf(file, specifier);
+        if (outcome.type === "missing") {
           problems.push(
             `${origin} imports ${specifier}, unavailable in Docker stage`,
           );
-        } else {
-          pending.push(physical(resolved));
+        } else if (outcome.type === "found") {
+          pending.push(outcome.file);
         }
       }
     }
