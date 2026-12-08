@@ -29,6 +29,23 @@ export const toSafeDbMock =
     return result;
   };
 
+/**
+ * A transaction double with what a real transaction offers code that nests
+ * its work in a savepoint (an aggregate savepoint, a use recorded beside the
+ * operation that made it): `transaction` opens a savepoint, which here is the
+ * double itself, and `rollback` marks it a native transaction rather than a
+ * reusable database. Members the double already has are kept.
+ */
+export const withSavepoints = <Tx extends object>(tx: Tx): Tx => {
+  const double: Tx = {
+    rollback: () => panic("The double rolls back by rejecting its callback"),
+    transaction: async <Value>(run: (savepoint: Tx) => Promise<Value>) =>
+      await run(double),
+    ...tx,
+  };
+  return double;
+};
+
 type DocumentProcessingRunFindFirst =
   Transaction["query"]["documentProcessingRuns"]["findFirst"];
 

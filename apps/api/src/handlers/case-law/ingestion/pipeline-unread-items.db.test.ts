@@ -153,9 +153,17 @@ import {
   EU_ECJ_BINDING,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
+  controlledSourceRowFields,
+  fixtureProceedingCheck,
+} from "@/api/tests/helpers/controlled-source-row";
+import {
   CZ_ISIR_FIXTURE_CURSOR,
   czIsirFixtureDocuments,
 } from "@/api/tests/helpers/cz-isir-fixture";
+import {
+  disableSortedPlansOtherThanIndexes,
+  expectSourceLedCanaryPlan,
+} from "@/api/tests/helpers/document-canary-plan";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -376,6 +384,7 @@ const crawlSource = async (
     adapterKey,
     name: "unread items fixture",
     syncCursor: cursor,
+    ...controlledSourceRowFields(adapterKey),
   });
   return sourceId;
 };
@@ -469,7 +478,9 @@ const runSourceCycle = async (
     panic("expected the source lease to be free");
   try {
     return await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: fixtureProceedingCheck(
+        sourceLease.source.adapterKey,
+      ),
       source: sourceLease.source,
       sourceLease,
       scopedDb,
@@ -4274,18 +4285,12 @@ describe("a listed item whose read stays unavailable", () => {
       { documentId: hold.documentId, marker: hold.marker },
     ]) {
       const plan = await scopedDb(async (tx) => {
-        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        await tx.execute(sql`SET LOCAL enable_sort = off`);
+        await disableSortedPlansOtherThanIndexes(tx);
         return await tx.execute(
           sql`EXPLAIN (COSTS OFF) ${selectDocumentCanary(tx, { sourceId, state })}`,
         );
       });
-      const lines = JSON.stringify(plan);
-      expect(lines).toContain(
-        "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
-      );
-      expect(lines).not.toContain("Seq Scan");
-      expect(lines).not.toContain("Sort");
+      expectSourceLedCanaryPlan(plan);
     }
     seen.length = 0;
     const exhausted = await runSourceCycle(sourceId);
@@ -5833,7 +5838,7 @@ describe("a listed item whose read stays unavailable", () => {
     const slot = { acquired: 0, released: 0 };
 
     await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source: sourceLease.source,
       sourceLease,
       scopedDb,

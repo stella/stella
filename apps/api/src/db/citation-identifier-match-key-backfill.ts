@@ -26,7 +26,7 @@ import {
   CITATION_IDENTIFIER_MATCH_KEY_MIGRATION,
   citationIdentifierMatchKeyPendingSql,
   citationIdentifierMatchKeySql,
-} from "@/api/handlers/case-law/citation-identifier-match-key";
+} from "@/api/lib/case-law/citation-identifier-match-key";
 import { citationMatchKeyRepairPickSql } from "@/api/lib/db/aggregate-lock";
 import { isRecord } from "@/api/lib/type-guards";
 

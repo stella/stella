@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import path from "node:path";
-import type { Temporal } from "temporal-polyfill/full";
+import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
@@ -40,7 +40,11 @@ import {
   settlesWithin,
 } from "../turn-lifecycle";
 import type { ClaudeCliClient, ClaudeCliHandlers } from "./cli-client";
-import { blockingReset, classifyResultFailure } from "./errors";
+import {
+  blockingReset,
+  classifyResultFailure,
+  signInEndingNotice,
+} from "./errors";
 import {
   approvalKindForTool,
   ASK_USER_QUESTION_TOOL,
@@ -62,7 +66,6 @@ import {
   CLAUDE_AUTONOMOUS_ORIGINS,
   CLAUDE_CONTROL_REQUESTS,
   CLAUDE_DROPPED_COMMAND_STATES,
-  CLAUDE_SETTINGS_NOT_IN_EFFECT,
   CLAUDE_STEER_PRIORITY,
   CLAUDE_STOPPED_TOOL_KINDS,
   type ClaudeControlRequestSubtype,
@@ -71,7 +74,6 @@ import {
   type ClaudeToolUse,
   CommandLifecycleSchema,
   ContentBlockSchema,
-  InformationalMessageSchema,
   InitMessageSchema,
   inlinePluginName,
   isClaudeContentBlockType,
@@ -105,10 +107,6 @@ import { SKILL_PLUGIN_NAME } from "./skill-plugin";
  * carry the tool call that started it, and of them only its tool calls are
  * this turn's output, as steps of that call.
  */
-
-/** What the member reads when the CLI dropped the settings it was given. */
-const SETTINGS_NOT_IN_EFFECT_MESSAGE =
-  "The coding agent did not apply the settings stella started it with (its sandbox and the rules for skill folders), so the turn did not run. Try again; if this keeps happening, update stella.";
 
 /** Native permission replies, as the runner protocol's decisions. */
 const CLAUDE_APPROVAL_OPTIONS = [
@@ -537,6 +535,8 @@ export class ClaudeCodeTurnSession {
   private unsupportedItems = 0;
   /** The member's skills were reported as not loaded. */
   private skillsUnavailable = false;
+  /** The sign-in's end was told this turn; it is said once. */
+  private signInEndingTold = false;
 
   private readonly lifecycle: HarnessTurnLifecycle<ClaudeCliClient>;
   private readonly stellaServer: string;
@@ -851,23 +851,6 @@ export class ClaudeCodeTurnSession {
         this.retract(fallback.retracted_message_uuids ?? [], []);
         if (fallback.scope !== "local") {
           this.emit({ type: "model.rerouted", model: fallback.fallback_model });
-        }
-        return;
-      }
-      case "informational": {
-        const notice = this.parse(InformationalMessageSchema, raw, "notice");
-        // The turn's sandbox and skill-folder rules travel in `--settings`:
-        // a CLI that dropped them never runs the turn without them. This
-        // ends it as a refused start does.
-        if (notice?.tag === CLAUDE_SETTINGS_NOT_IN_EFFECT) {
-          this.emit({
-            type: "turn.failed",
-            failure: {
-              type: "provider_error",
-              code: "start_rejected",
-              message: SETTINGS_NOT_IN_EFFECT_MESSAGE,
-            },
-          });
         }
         return;
       }
@@ -1353,6 +1336,7 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
+    this.signInEnding(parsed);
     // A cycle the CLI ran on its own between the turn's steps, such as the
     // answer to a background task's notification: the turn goes on.
     if (isAutonomousResult(parsed, this.written)) {
@@ -1414,6 +1398,20 @@ export class ClaudeCodeTurnSession {
         rejectedResets: this.rejectedResets,
       }),
     });
+  }
+
+  /** Tells the member, once a turn, that the CLI's sign-in ends soon. */
+  private signInEnding({
+    credential_expires_at: expiresAt,
+  }: ClaudeResultMessage) {
+    if (expiresAt === undefined || this.signInEndingTold) {
+      return;
+    }
+    const notice = signInEndingNotice(expiresAt, Temporal.Now.instant());
+    if (notice !== null) {
+      this.signInEndingTold = true;
+      this.emit({ type: "notice", notice });
+    }
   }
 
   private controlRequest(

@@ -90,10 +90,7 @@
         "src/lib/search/extraction-worker.ts!",
         "src/lib/ocr-local/ocr-local-worker.ts!",
         "src/lib/ocr-searchable-pdf-worker.ts!",
-        // Spike renderer process and its memory watchdog thread, started by
-        // path from the session.
-        "src/lib/billing/invoice-pdf/typst/worker.ts",
-        "src/lib/billing/invoice-pdf/typst/watchdog.ts",
+        "src/lib/billing/invoice-pdf/typst/worker.ts!",
         "scripts/*.ts",
         // Locale content is consumed only by development seed entrypoints.
         "scripts/seed-content/*.ts",

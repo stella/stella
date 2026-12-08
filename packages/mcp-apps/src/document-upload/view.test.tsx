@@ -45,7 +45,7 @@ test("document upload requires a resolved target and announces upload errors", (
   snapshot = {
     ...snapshot,
     file: new File(["version"], "návrh.docx"),
-    uploadTarget: { entityId: "42", workspaceId: "matter" },
+    uploadTarget: { documentId: "42", matterId: "matter" },
   };
   view.rerender(<DocumentUpload runtime={runtime} />);
   expect(screen.getByText("návrh.docx").tagName).toBe("BDI");

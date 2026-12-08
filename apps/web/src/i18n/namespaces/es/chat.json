@@ -459,6 +459,7 @@
     "localRun": {
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
+      "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
       "errorFailed": "El agente de tu ordenador terminó esta respuesta sin indicar el motivo. Vuelve a intentarlo.",
       "errorFolderUnavailable": "La carpeta vinculada a este chat no está disponible en tu ordenador. Revísala en stella desktop y vuelve a enviarlo.",
       "errorLimitReached": "El agente de programación de tu ordenador ha alcanzado su límite de uso. Vuelve a intentarlo cuando se restablezca el límite.",
@@ -468,6 +469,7 @@
       "errorNotReached": "Tu ordenador no recibió esta respuesta. Comprueba que stella desktop esté abierto y conectado, y vuelve a intentarlo.",
       "errorRelinked": "stella desktop se volvió a vincular en tu ordenador, así que esta respuesta se detuvo. Vuelve a enviarla.",
       "errorRestoring": "Tu ordenador aún está deshaciendo cambios en archivos. Vuelve a enviarlo en un momento.",
+      "errorToolsUnavailable": "El agente de programación de tu ordenador no pudo conectarse a las herramientas de stella, así que esta respuesta no se ejecutó. Comprueba que tu ordenador pueda conectarse a stella y vuelve a intentarlo.",
       "errorUnavailable": "Tu ordenador dejó de procesar esta respuesta. Comprueba que stella desktop esté abierto y conectado, y vuelve a intentarlo.",
       "filesNotShared": "Los archivos que no se pudieron compartir siguen en tu ordenador: {fileNames}",
       "folderApprovalDescription": "Permite que {harness} trabaje en la carpeta «{folder}» de tu ordenador. Puede leer, cambiar y eliminar archivos en ella, y los archivos que adjuntes se copian allí.",
@@ -485,11 +487,13 @@
       "limitResumeContinue": "Continuar automáticamente cuando se restablezca",
       "limitResumeScheduled": "Continuará automáticamente a partir del {time}.",
       "notices": {
+        "agentNotice": "El agente de programación de tu ordenador avisó de un problema y siguió trabajando. Si la respuesta no te cuadra, revisa el agente en ese ordenador o vuelve a enviar tu mensaje.",
         "browserUnavailable": "No se pudo iniciar el navegador para este mensaje, así que el agente trabajó sin él.",
         "configWarning": "El agente de programación de tu ordenador avisó de un problema en su propia configuración y siguió trabajando. Si algo no te cuadra, revisa su configuración en ese ordenador.",
         "recovered": "El modelo volvió a responder después de que el agente de programación de tu ordenador lo intentara de nuevo.",
         "retrying": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo.",
         "retryingAttempt": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo (intento {attempt, number} de {maxAttempts, number}).",
+        "signInEnding": "El agente de programación de tu ordenador necesitará que vuelvas a iniciar sesión entre el {from} y el {until}. Inicia sesión desde stella desktop antes de esa fecha.",
         "skillsUnavailable": "No se pudieron cargar tus habilidades para este mensaje, así que el agente trabajó sin ellas."
       },
       "permissionAboveLimit": "Tu organización no lo permite",

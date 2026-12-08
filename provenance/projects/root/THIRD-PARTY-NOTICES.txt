@@ -36,8 +36,8 @@ Project: root
 - @dnd-kit/sortable 10.0.0 — MIT
 - @embedpdf/pdfium 2.15.1 — MIT
 - @expo-google-fonts/dm-sans 0.4.2 — MIT AND OFL-1.1
-- @expo/fingerprint 0.21.10 — MIT
-- @expo/ui 58.0.29 — MIT
+- @expo/fingerprint 0.22.0 — MIT
+- @expo/ui 58.1.0 — MIT
 - @expo/vector-icons 15.1.1 — MIT
 - @firecrawl/anydoc 0.2.5 — MIT
 - @floating-ui/react-dom 2.1.9 — MIT
@@ -115,7 +115,7 @@ Project: root
 - @tiptap/suggestion 3.35.1 — MIT
 - @valibot/to-json-schema 1.8.0 — MIT
 - @vscode/diff 0.0.2-0 — MIT
-- @vscode/markdown-editor 0.0.2-184 — MIT
+- @vscode/markdown-editor 0.0.2-189 — MIT
 - @vscode/observables 0.1.1-0 — MIT
 - ajv 8.20.0 — MIT
 - ajv-formats 3.0.1 — MIT
@@ -137,20 +137,20 @@ Project: root
 - drizzle-kit 1.0.0-rc.6 — MIT
 - drizzle-orm 1.0.0-rc.6 — Apache-2.0
 - entities 9.0.0 — BSD-2-Clause
-- expo 58.0.26 — MIT
+- expo 58.1.1 — MIT
 - expo-audio 58.0.12 — MIT
 - expo-constants 58.0.16 — MIT
-- expo-crypto 58.0.8 — MIT
+- expo-crypto 58.0.9 — MIT
 - expo-document-picker 58.0.5 — MIT
-- expo-file-system 58.0.14 — MIT
-- expo-glass-effect 58.0.5 — MIT
+- expo-file-system 58.0.16 — MIT
+- expo-glass-effect 58.0.6 — MIT
 - expo-linking 58.0.17 — MIT
-- expo-notifications 58.1.9 — MIT
-- expo-router 58.0.32 — MIT
+- expo-notifications 58.1.11 — MIT
+- expo-router 58.0.34 — MIT
 - expo-secure-store 58.0.3 — MIT
 - expo-status-bar 58.0.5 — MIT
 - expo-web-browser 58.1.0 — MIT
-- expo-widgets 58.0.29 — MIT
+- expo-widgets 58.0.31 — MIT
 - fast-check 4.11.0 — MIT
 - franc 6.2.0 — MIT
 - happy-dom 21.0.4 — MIT
@@ -211,7 +211,7 @@ Project: root
 - tailwindcss 4.3.5 — MIT
 - temporal-polyfill 1.0.9 — MIT
 - tldts 7.6.3 — MIT
-- tsrs 7.1.0-beta.tsrs5 — Apache-2.0
+- tsrs 7.1.0-beta.tsrs7 — Apache-2.0
 - unicode-segmenter 0.17.3 — MIT
 - unified 11.0.5 — MIT
 - uniwind 1.14.0 — MIT

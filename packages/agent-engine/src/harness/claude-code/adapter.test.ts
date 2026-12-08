@@ -71,6 +71,7 @@ import { packageCacheEnvironment } from "../package-cache";
 import { harnessEventsToChunks } from "../stream-chunks";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import { createClaudeCodeHarnessAdapter } from "./adapter";
+import { CLAUDE_SETTINGS_FLAG, claudeArgValue } from "./argv";
 
 const FAKE_CLI = path.join(
   import.meta.dir,
@@ -197,6 +198,20 @@ const harnessFor = (
     answers,
   };
 };
+
+/** Whether `args` carry `flag`, however its value is written. */
+const carries = (args: readonly string[] | undefined, flag: string) =>
+  (args ?? []).some((arg) => arg === flag || arg.startsWith(`${flag}=`));
+
+/**
+ * The arguments the CLI would read as a value on their own: every one that
+ * is not a flag, except the settings object after `--settings`.
+ */
+const detachedValues = (args: readonly string[]) =>
+  args.filter(
+    (arg, index) =>
+      !arg.startsWith("--") && args[index - 1] !== CLAUDE_SETTINGS_FLAG,
+  );
 
 const transcript: ModelMessage[] = [
   { role: "user", content: "Find the leases." },
@@ -353,7 +368,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       overrides: { reasoningEffort: "max" },
     });
     const args = startups()[0]?.args ?? [];
-    expect(args.slice(-4)).toEqual(["--model", "sonnet", "--effort", "max"]);
+    expect(args.slice(-2)).toEqual(["--model=sonnet", "--effort=max"]);
   });
 
   test("runs in the workspace with the stella config dir, without billing overrides, and sends secrets only over stdio", async () => {
@@ -370,28 +385,21 @@ describe("Claude Code adapter over stream-json stdio", () => {
       ...packageCacheEnvironment(CACHE_DIR),
     });
     const args = startup?.args ?? [];
-    const sessionId = args[args.indexOf("--session-id") + 1];
+    const sessionId = claudeArgValue(args, "--session-id") ?? "";
+    expect(sessionId).toMatch(/^[0-9a-f-]{36}$/u);
     expect(args).toEqual([
-      "--output-format",
-      "stream-json",
+      "--output-format=stream-json",
       "--verbose",
-      "--input-format",
-      "stream-json",
-      "--permission-prompt-tool",
-      "stdio",
-      "--setting-sources",
-      "",
+      "--input-format=stream-json",
+      "--permission-prompt-tool=stdio",
+      "--setting-sources=",
       "--strict-mcp-config",
       "--replay-user-messages",
       "--include-partial-messages",
-      "--permission-mode",
-      "acceptEdits",
-      "--allowedTools",
-      "mcp__stella",
-      "--session-id",
-      sessionId ?? "",
-      "--model",
-      "sonnet",
+      "--permission-mode=acceptEdits",
+      "--allowedTools=mcp__stella",
+      `--session-id=${sessionId}`,
+      "--model=sonnet",
     ]);
     expect(args.join(" ")).not.toContain(MCP_TOKEN);
     expect(args.join(" ")).not.toContain(INSTRUCTIONS);
@@ -418,7 +426,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(prompt).toContain("Search both.");
     expect(events[0]).toEqual({
       type: "session.started",
-      sessionId: harnessSessionId(sessionId ?? ""),
+      sessionId: harnessSessionId(sessionId),
       continuation: { type: "fresh" },
     });
     // The context is the main thread's last request, against the window of
@@ -1306,10 +1314,10 @@ describe("Claude Code adapter over stream-json stdio", () => {
       },
     });
     const [refused, fresh] = startups();
-    expect(refused?.args).toContain("--resume");
+    expect(carries(refused?.args, "--resume")).toBe(true);
     const args = fresh?.args ?? [];
-    expect(args).not.toContain("--resume");
-    const sessionId = args[args.indexOf("--session-id") + 1] ?? "";
+    expect(carries(args, "--resume")).toBe(false);
+    const sessionId = claudeArgValue(args, "--session-id") ?? "";
     expect(events[0]).toEqual({
       type: "session.started",
       sessionId: harnessSessionId(sessionId),
@@ -1335,8 +1343,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
       },
     });
     const [refused, fresh] = startups();
-    expect(refused?.args).toContain("--resume");
-    expect(fresh?.args).not.toContain("--resume");
+    expect(carries(refused?.args, "--resume")).toBe(true);
+    expect(carries(fresh?.args, "--resume")).toBe(false);
     expect(events[0]).toMatchObject({
       type: "session.started",
       continuation: {
@@ -1394,8 +1402,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
 
     const [, restarted] = harness.startups();
     const args = restarted?.args ?? [];
-    expect(args).not.toContain("--resume");
-    expect(args[args.indexOf("--session-id") + 1]).not.toBe(opened.sessionId);
+    expect(carries(args, "--resume")).toBe(false);
+    expect(claudeArgValue(args, "--session-id")).not.toBe(opened.sessionId);
     expect(next[0]).toMatchObject({
       type: "session.started",
       continuation: { type: "resume_unavailable", reason: "session_not_saved" },
@@ -1457,8 +1465,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
       },
     });
     const args = startups()[0]?.args ?? [];
-    expect(args[args.indexOf("--resume") + 1]).toBe(FAKE_RESUMED_SESSION_ID);
-    expect(args).not.toContain("--session-id");
+    expect(claudeArgValue(args, "--resume")).toBe(FAKE_RESUMED_SESSION_ID);
+    expect(carries(args, "--session-id")).toBe(false);
     expect(events[0]).toEqual({
       type: "session.started",
       sessionId: harnessSessionId(FAKE_RESUMED_SESSION_ID),
@@ -1488,20 +1496,16 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const [startup, ...again] = startups();
     expect(again).toEqual([]);
     const args = startup?.args ?? [];
-    const forkedId = args[args.indexOf("--session-id") + 1] ?? "";
+    const forkedId = claudeArgValue(args, "--session-id") ?? "";
     expect(forkedId).toMatch(/^[0-9a-f-]{36}$/u);
     expect(forkedId).not.toBe(FAKE_RESUMED_SESSION_ID);
     // The source is only read: never resumed in place, never truncated.
-    expect(
-      args.slice(args.indexOf("--session-id"), args.indexOf("--model")),
-    ).toEqual([
-      "--session-id",
-      forkedId,
+    const sessionAt = args.indexOf(`--session-id=${forkedId}`);
+    expect(args.slice(sessionAt, sessionAt + 4)).toEqual([
+      `--session-id=${forkedId}`,
       "--fork-session",
-      "--resume",
-      FAKE_RESUMED_SESSION_ID,
-      "--resume-session-at",
-      FAKE_FORK_BOUNDARY,
+      `--resume=${FAKE_RESUMED_SESSION_ID}`,
+      `--resume-session-at=${FAKE_FORK_BOUNDARY}`,
     ]);
     expect(events[0]).toEqual({
       type: "session.started",
@@ -1523,11 +1527,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
       overrides: { continuation: forkRequest },
     });
     const [refused, fresh] = startups();
-    expect(refused?.args).toContain("--fork-session");
+    expect(carries(refused?.args, "--fork-session")).toBe(true);
     const args = fresh?.args ?? [];
-    expect(args).not.toContain("--resume");
-    expect(args).not.toContain("--fork-session");
-    const sessionId = args[args.indexOf("--session-id") + 1] ?? "";
+    expect(carries(args, "--resume")).toBe(false);
+    expect(carries(args, "--fork-session")).toBe(false);
+    const sessionId = claudeArgValue(args, "--session-id") ?? "";
     expect(events[0]).toEqual({
       type: "session.started",
       sessionId: harnessSessionId(sessionId),
@@ -1549,8 +1553,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
       { overrides: { continuation: forkRequest } },
     );
     const [refused, fresh] = startups();
-    expect(refused?.args).toContain("--fork-session");
-    expect(fresh?.args).not.toContain("--resume");
+    expect(carries(refused?.args, "--fork-session")).toBe(true);
+    expect(carries(fresh?.args, "--resume")).toBe(false);
     expect(events[0]).toMatchObject({
       type: "session.started",
       continuation: {
@@ -1762,19 +1766,6 @@ describe("Claude Code adapter over stream-json stdio", () => {
     });
   });
 
-  test("settings the CLI dropped end the turn before its prompt is sent", async () => {
-    const { events, received } = await run("settings_not_in_effect");
-    expect(terminal(events)).toMatchObject({
-      type: "turn.failed",
-      failure: { type: "provider_error", code: "start_rejected" },
-    });
-    expect(received().some(({ type }) => type === "user")).toBe(false);
-    expect(events.map(({ type }) => type)).not.toContain("tool.started");
-    // Any other notice is the CLI's own banner.
-    const other = await run("informational_other");
-    expect(terminal(other.events)?.type).toBe("turn.completed");
-  });
-
   test("a malformed line fails the turn as a protocol violation", async () => {
     const { events } = await run("malformed");
     expect(terminal(events)).toMatchObject({
@@ -1861,7 +1852,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(harness.startups()[0]?.cwd).toBe(
       realpathSync(harness.claudeConfigDir),
     );
-    expect(harness.startups()[0]?.args).toContain("--no-session-persistence");
+    expect(
+      carries(harness.startups()[0]?.args, "--no-session-persistence"),
+    ).toBe(true);
     expect(harness.controlRequests("get_usage")[0]?.request).toEqual({
       subtype: "get_usage",
       skip_behaviors: true,
@@ -1948,7 +1941,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     );
   });
 
-  test("the bundled policy launches the pinned release and refuses older ones", () => {
+  test("the bundled policy launches the pinned release, still runs the previous floor and refuses older ones", () => {
     const status = (harnessVersion: string) =>
       resolveHarnessCompatibility({
         manifest: bundledHarnessCompatibility(),
@@ -1957,6 +1950,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
         desktopVersion: "1.0.0",
       }).status;
     expect(status(FAKE_CLAUDE_VERSION)).toBe("supported");
+    expect(status("2.1.309")).toBe("graceful");
+    expect(status("2.1.308")).toBe("unsupported");
     expect(status("2.0.1")).toBe("unsupported");
   });
 
@@ -2022,18 +2017,18 @@ describe("Claude Code completions", () => {
       OUTPUT_SCHEMA,
     );
     const args = startups()[0]?.args ?? [];
-    const valueOf = (flag: string) => args[args.indexOf(flag) + 1];
-    expect(valueOf("--tools")).toBe("");
-    expect(valueOf("--setting-sources")).toBe("");
-    expect(valueOf("--permission-mode")).toBe("dontAsk");
-    expect(valueOf("--allowedTools")).toBe("StructuredOutput");
-    expect(JSON.parse(valueOf("--json-schema") ?? "null")).toEqual(
+    expect(detachedValues(args)).toEqual([]);
+    expect(claudeArgValue(args, "--tools")).toBe("");
+    expect(claudeArgValue(args, "--setting-sources")).toBe("");
+    expect(claudeArgValue(args, "--permission-mode")).toBe("dontAsk");
+    expect(claudeArgValue(args, "--allowedTools")).toBe("StructuredOutput");
+    expect(JSON.parse(claudeArgValue(args, "--json-schema") ?? "null")).toEqual(
       OUTPUT_SCHEMA,
     );
-    expect(args).toContain("--strict-mcp-config");
-    expect(args).toContain("--no-session-persistence");
-    expect(args).toContain("--disable-slash-commands");
-    expect(args).not.toContain("--mcp-config");
+    expect(carries(args, "--strict-mcp-config")).toBe(true);
+    expect(carries(args, "--no-session-persistence")).toBe(true);
+    expect(carries(args, "--disable-slash-commands")).toBe(true);
+    expect(carries(args, "--mcp-config")).toBe(false);
     expect(controlRequests("mcp_set_servers")).toEqual([]);
     const answer = JSON.stringify(FAKE_STRUCTURED_ANSWER);
     expect(
@@ -2091,8 +2086,8 @@ describe("Claude Code completions", () => {
   test("takes no output schema, and then sends the turn's own text as its answer", async () => {
     const { events, startups } = await complete("plain_answer", null);
     const args = startups()[0]?.args ?? [];
-    expect(args).not.toContain("--json-schema");
-    expect(args).not.toContain("--allowedTools");
+    expect(carries(args, "--json-schema")).toBe(false);
+    expect(carries(args, "--allowedTools")).toBe(false);
     expect(
       events.some(
         (event) =>
@@ -2118,16 +2113,16 @@ describe("Claude Code approval modes", () => {
     });
     return startups()[0]?.args ?? [];
   };
-  const valueOf = (args: readonly string[], flag: string) =>
-    args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
 
   test("plan starts the CLI in plan mode, without the sandbox, and allows no stella call ahead", async () => {
     const args = await argsFor("plan");
-    expect(valueOf(args, "--permission-mode")).toBe("plan");
-    expect(args).not.toContain("--settings");
+    expect(claudeArgValue(args, "--permission-mode")).toBe("plan");
+    expect(carries(args, "--settings")).toBe(false);
     // A stella write before the plan is approved is asked about.
-    expect(args).not.toContain("--allowedTools");
-    expect(valueOf(await argsFor("ask"), "--allowedTools")).toMatch(/^mcp__/u);
+    expect(carries(args, "--allowedTools")).toBe(false);
+    expect(claudeArgValue(await argsFor("ask"), "--allowedTools")).toMatch(
+      /^mcp__/u,
+    );
   });
 
   test("the browser server is allowed ahead where stella's is, and never in plan", async () => {
@@ -2136,12 +2131,15 @@ describe("Claude Code approval modes", () => {
       url: "http://127.0.0.1:9/browser/run-1",
       token: "browser-token",
     };
-    expect(await argsFor("plan", browser)).not.toContain("--allowedTools");
+    expect(carries(await argsFor("plan", browser), "--allowedTools")).toBe(
+      false,
+    );
     for (const approvals of ["ask", "auto"] as const) {
       expect(
-        valueOf(await argsFor(approvals, browser), "--allowedTools")?.split(
-          ",",
-        ),
+        claudeArgValue(
+          await argsFor(approvals, browser),
+          "--allowedTools",
+        )?.split(","),
       ).toContain("mcp__stella_browser");
     }
   });
@@ -2350,9 +2348,9 @@ describe("Claude Code approval modes", () => {
       approvals: HarnessTurnInput["policy"]["approvals"],
     ) => {
       const args = await argsFor(approvals);
-      expect(args).not.toContain("--disallowedTools");
-      expect(args).not.toContain("--disallowed-tools");
-      return (valueOf(args, "--allowedTools") ?? "").split(",");
+      expect(carries(args, "--disallowedTools")).toBe(false);
+      expect(carries(args, "--disallowed-tools")).toBe(false);
+      return (claudeArgValue(args, "--allowedTools") ?? "").split(",");
     };
     const ask = await allowedAt("ask");
     expect(ask).toEqual(["mcp__stella"]);
@@ -2364,22 +2362,22 @@ describe("Claude Code approval modes", () => {
 
   test("ask accepts edits in the workspace and asks about the rest, without the sandbox", async () => {
     const args = await argsFor("ask");
-    expect(valueOf(args, "--permission-mode")).toBe("acceptEdits");
-    expect(args).not.toContain("--settings");
+    expect(claudeArgValue(args, "--permission-mode")).toBe("acceptEdits");
+    expect(carries(args, "--settings")).toBe(false);
   });
 
   test("auto lets the CLI approve what it judges safe, without the sandbox", async () => {
     const args = await argsFor("auto");
-    expect(valueOf(args, "--permission-mode")).toBe("auto");
-    expect(args).not.toContain("--settings");
+    expect(claudeArgValue(args, "--permission-mode")).toBe("auto");
+    expect(carries(args, "--settings")).toBe(false);
   });
 
   test("full auto runs commands in the required OS sandbox and never skips permission checks", async () => {
     const args = await argsFor("full_auto");
-    expect(valueOf(args, "--permission-mode")).toBe("acceptEdits");
+    expect(claudeArgValue(args, "--permission-mode")).toBe("acceptEdits");
     expect(args).not.toContain("bypassPermissions");
-    expect(args).not.toContain("--dangerously-skip-permissions");
-    expect(JSON.parse(valueOf(args, "--settings") ?? "null")).toEqual({
+    expect(carries(args, "--dangerously-skip-permissions")).toBe(false);
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "null")).toEqual({
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
@@ -2506,6 +2504,74 @@ describe("Claude Code approval modes", () => {
     });
   });
 
+  test("full auto runs once the CLI says its sandbox is in effect, asked once before stella's tools and the prompt", async () => {
+    const { events, received } = await run("tool_calls", {
+      overrides: {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const sent = received().flatMap(({ type, request }) =>
+      type === "control_request" || type === "user"
+        ? [request?.subtype ?? type]
+        : [],
+    );
+    expect(sent.slice(0, 4)).toEqual([
+      "initialize",
+      "get_settings",
+      "mcp_set_servers",
+      "user",
+    ]);
+    expect(sent.filter((subtype) => subtype === "get_settings")).toHaveLength(
+      1,
+    );
+  });
+
+  test.each(["plan", "ask", "auto"] as const)(
+    "%s without skills never asks which settings are in effect",
+    async (approvals) => {
+      const { events, controlRequests } = await run("tool_calls", {
+        overrides: {
+          policy: { network: "open", fs: "workspace", approvals },
+        },
+      });
+      expect(terminal(events)?.type).toBe("turn.completed");
+      expect(controlRequests("get_settings")).toEqual([]);
+    },
+  );
+
+  test("full auto whose sandbox the CLI did not put in effect never sends the prompt, so no tool runs", async () => {
+    const harness = harnessFor("sandbox_not_in_effect");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("did not turn on the sandbox"),
+    });
+    // The script runs a command once the prompt arrives; it never does.
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+    expect(harness.controlRequests("mcp_set_servers")).toEqual([]);
+    // A refusal is not a slow start: no second process.
+    expect(harness.startups()).toHaveLength(1);
+  });
+
+  test("full auto whose CLI does not say which settings are in effect does not run", async () => {
+    const harness = harnessFor("settings_unanswered");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("did not say which settings"),
+    });
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+  });
+
   test("where the CLI has no sandbox, full auto is not offered and never starts the CLI", async () => {
     for (const platform of ["win32", "linux"] as const) {
       const harness = harnessFor("probe", { platform });
@@ -2594,7 +2660,7 @@ describe("Claude Code full auto reads", () => {
     }
     await started.value.dispose();
     const args = harness.startups()[0]?.args ?? [];
-    const settings = args[args.indexOf("--settings") + 1] ?? "null";
+    const settings = claudeArgValue(args, "--settings") ?? "null";
     return v.parse(SandboxSettingsSchema, JSON.parse(settings)).sandbox
       .filesystem;
   };
@@ -2678,10 +2744,10 @@ describe("Claude Code full auto reads", () => {
       throw started.error;
     }
     const args = harness.startups()[0]?.args ?? [];
-    const plugin = args[args.indexOf("--plugin-dir") + 1] ?? "";
+    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
     const filesystem = v.parse(
       SandboxSettingsSchema,
-      JSON.parse(args[args.indexOf("--settings") + 1] ?? "null"),
+      JSON.parse(claudeArgValue(args, "--settings") ?? "null"),
     ).sandbox.filesystem;
     for await (const _event of started.value.events) {
       // Drained so the turn ends and its plugin is removed.
@@ -2756,9 +2822,6 @@ describe("Claude Code managed tools", () => {
 });
 
 describe("Claude Code skill folders", () => {
-  const valueOf = (args: readonly string[], flag: string) =>
-    args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
-
   /** A real skill folder, outside the harness's own directories. */
   const skillFolder = (name: string) => {
     const root = mkdtempSync(path.join(tmpdir(), "stella-skill-folder-"));
@@ -2810,7 +2873,7 @@ describe("Claude Code skill folders", () => {
     const before = contentsOf(skill.path);
     const { args, claudeConfigDir, finished } = await startedWith([skill]);
 
-    const plugin = valueOf(args, "--plugin-dir") ?? "";
+    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
     expect(path.dirname(path.dirname(plugin))).toBe(claudeConfigDir);
     const link = path.join(plugin, "skills", skill.name);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
@@ -2826,9 +2889,9 @@ describe("Claude Code skill folders", () => {
 
     // The harness's isolation is untouched by a skill, and the folder is not
     // made a working directory, which `acceptEdits` would then write to.
-    expect(valueOf(args, "--setting-sources")).toBe("");
-    expect(args).toContain("--strict-mcp-config");
-    expect(args).not.toContain("--add-dir");
+    expect(claudeArgValue(args, "--setting-sources")).toBe("");
+    expect(carries(args, "--strict-mcp-config")).toBe(true);
+    expect(carries(args, "--add-dir")).toBe(false);
 
     await finished();
     expect(existsSync(plugin)).toBe(false);
@@ -2863,8 +2926,8 @@ describe("Claude Code skill folders", () => {
 
   test("a turn without skill folders has no plugin and no extra settings", async () => {
     const { args, claudeConfigDir, finished } = await startedWith([]);
-    expect(args).not.toContain("--plugin-dir");
-    expect(args).not.toContain("--settings");
+    expect(carries(args, "--plugin-dir")).toBe(false);
+    expect(carries(args, "--settings")).toBe(false);
     expect(existsSync(path.join(claudeConfigDir, "stella-skill-plugins"))).toBe(
       false,
     );
@@ -2898,7 +2961,7 @@ describe("Claude Code skill folders", () => {
       linkedFile,
       good,
     ]);
-    const plugin = valueOf(args, "--plugin-dir") ?? "";
+    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
     expect(readdirSync(path.join(plugin, "skills"))).toEqual([good.name]);
     await finished();
   });
@@ -2916,7 +2979,7 @@ describe("Claude Code skill folders", () => {
       "---\nname: unclosed-skill\nBody.\n",
     );
     const { args, finished } = await startedWith([renamed, unclosed, good]);
-    const plugin = valueOf(args, "--plugin-dir") ?? "";
+    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
     expect(readdirSync(path.join(plugin, "skills"))).toEqual([good.name]);
     await finished();
   });
@@ -2925,8 +2988,8 @@ describe("Claude Code skill folders", () => {
     const vanished = skillFolder("vanished-skill");
     rmSync(vanished.path, { recursive: true });
     const { args, finished } = await startedWith([vanished]);
-    expect(args).not.toContain("--plugin-dir");
-    expect(args).not.toContain("--settings");
+    expect(carries(args, "--plugin-dir")).toBe(false);
+    expect(carries(args, "--settings")).toBe(false);
     await finished();
   });
 
@@ -2938,7 +3001,7 @@ describe("Claude Code skill folders", () => {
       skill,
       { name: skill.name, path: other.path },
     ]);
-    const plugin = valueOf(args, "--plugin-dir") ?? "";
+    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
     expect(readdirSync(path.join(plugin, "skills"))).toEqual([skill.name]);
     expect(readlinkSync(path.join(plugin, "skills", skill.name))).toBe(
       skill.path,
@@ -2951,8 +3014,8 @@ describe("Claude Code skill folders", () => {
     async (approvals) => {
       const skill = skillFolder("fixture-skill");
       const { args, finished } = await startedWith([skill], approvals);
-      const plugin = valueOf(args, "--plugin-dir") ?? "";
-      expect(JSON.parse(valueOf(args, "--settings") ?? "null")).toEqual({
+      const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
+      expect(JSON.parse(claudeArgValue(args, "--settings") ?? "null")).toEqual({
         permissions: {
           allow: [`Read(/${plugin}/**)`, `Read(/${skill.path}/**)`],
           deny: [`Edit(/${plugin}/**)`, `Edit(/${skill.path}/**)`],
@@ -2965,8 +3028,8 @@ describe("Claude Code skill folders", () => {
   test("in full auto the sandbox keeps writes to the cache and refuses the folder", async () => {
     const skill = skillFolder("fixture-skill");
     const { args, finished } = await startedWith([skill], "full_auto");
-    const plugin = valueOf(args, "--plugin-dir") ?? "";
-    expect(JSON.parse(valueOf(args, "--settings") ?? "null")).toEqual({
+    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "null")).toEqual({
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
@@ -2982,6 +3045,95 @@ describe("Claude Code skill folders", () => {
     await finished();
   });
 
+  test("in full auto, skill folder rules the CLI does not apply stop the turn before its prompt", async () => {
+    const skill = skillFolder("fixture-skill");
+    const harness = harnessFor("skill_rules_not_in_effect");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skill],
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("editing your skills"),
+    });
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+  });
+
+  test("in auto, a turn with skills asks once that their rules are in effect, before stella's tools and the prompt", async () => {
+    const { received, finished } = await startedWith(
+      [skillFolder("fixture-skill")],
+      "auto",
+    );
+    await finished();
+    const sent = received().flatMap(({ type, request }) =>
+      type === "control_request" || type === "user"
+        ? [request?.subtype ?? type]
+        : [],
+    );
+    expect(sent.slice(0, 4)).toEqual([
+      "initialize",
+      "get_settings",
+      "mcp_set_servers",
+      "user",
+    ]);
+    expect(sent.filter((subtype) => subtype === "get_settings")).toHaveLength(
+      1,
+    );
+  });
+
+  test("in auto, a skill folder rule the CLI dropped stops the turn before its prompt", async () => {
+    const skill = skillFolder("fixture-skill");
+    const harness = harnessFor("skill_rule_dropped");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skill],
+        policy: { network: "open", fs: "workspace", approvals: "auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("editing your skills"),
+    });
+    // The script edits a skill once the prompt arrives; it never does.
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+    expect(harness.controlRequests("mcp_set_servers")).toEqual([]);
+    expect(harness.startups()).toHaveLength(1);
+  });
+
+  test("every flag's value is attached to it, except the settings object", async () => {
+    const skill = skillFolder("fixture-skill");
+    const harness = harnessFor("tool_calls");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skill],
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+        model: "-model-named-like-a-flag",
+        reasoningEffort: "high",
+      }),
+    );
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    for await (const _event of started.value.events) {
+      // Drained: the turn ends after its terminal event.
+    }
+    await started.value.dispose();
+    const args = harness.startups()[0]?.args ?? [];
+
+    expect(detachedValues(args)).toEqual([]);
+    expect(args.slice(-2)).toEqual([
+      "--model=-model-named-like-a-flag",
+      "--effort=high",
+    ]);
+    expect(args).toContain("--setting-sources=");
+    expect(path.isAbsolute(claudeArgValue(args, "--plugin-dir") ?? "")).toBe(
+      true,
+    );
+    expect(claudeArgValue(args, CLAUDE_SETTINGS_FLAG)).toMatch(/^\{/u);
+  });
+
   test("rules name a path's special characters literally", async () => {
     const skill = skillFolder("fixture-skill");
     const odd = `${skill.path} (copy) [1]`;
@@ -2991,7 +3143,7 @@ describe("Claude Code skill folders", () => {
       { name: skill.name, path: odd },
     ]);
     const settings: { permissions: { allow: string[] } } = JSON.parse(
-      valueOf(args, "--settings") ?? "null",
+      claudeArgValue(args, "--settings") ?? "null",
     );
     const rules = settings.permissions;
     expect(rules.allow[1]).toEndWith(String.raw` \(copy\) \[1\]/**)`);
@@ -3022,9 +3174,9 @@ describe("Claude Code skill folders", () => {
       throw started.error;
     }
     const args = harness.startups()[0]?.args ?? [];
-    expect(valueOf(args, "--setting-sources")).toBe("");
-    expect(args).toContain("--strict-mcp-config");
-    expect(args).not.toContain("--plugin-dir");
+    expect(claudeArgValue(args, "--setting-sources")).toBe("");
+    expect(carries(args, "--strict-mcp-config")).toBe(true);
+    expect(carries(args, "--plugin-dir")).toBe(false);
     expect(JSON.stringify(args)).not.toContain(harness.workspaceDir);
     for await (const _event of started.value.events) {
       // Drained.
@@ -3250,8 +3402,8 @@ describe("Claude Code background commands after a turn", () => {
     expect(terminal(events)).toMatchObject({ type: "turn.completed" });
     const [, resumed] = startups();
     const args = resumed?.args ?? [];
-    expect(args[args.indexOf("--resume") + 1]).toBe(live.sessionId);
-    expect(args[args.indexOf("--effort") + 1]).toBe("high");
+    expect(claudeArgValue(args, "--resume")).toBe(live.sessionId);
+    expect(claudeArgValue(args, "--effort")).toBe("high");
   });
 
   test("a sub-agent is stopped at the turn's end and a turn the CLI opens itself is interrupted", async () => {

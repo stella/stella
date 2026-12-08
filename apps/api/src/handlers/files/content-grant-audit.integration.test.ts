@@ -747,24 +747,26 @@ describe("file URL grants", () => {
   test("a scoped file delivery stops opening storage when its source matter starts deleting", async () => {
     const { workspaceId } = await seedAssignedMatterFile();
     const bytes = new TextEncoder().encode("reformatted document");
-    const delivery = await deliverFile({
-      bytes,
-      fileName: "agreement.docx",
-      contentType: DOCX_MIME_TYPE,
-      downloadUrl: "https://storage.example.test/object",
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      owner: {
-        organizationId: ids.orgA,
-        userId: ids.userA1,
-        source: {
-          type: "temporary",
-          uploadId: createSafeId<"fileComparisonUpload">(),
-          workspaceId,
+    const delivery = (
+      await deliverFile({
+        bytes,
+        fileName: "agreement.docx",
+        contentType: DOCX_MIME_TYPE,
+        downloadUrl: "https://storage.example.test/object",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        owner: {
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          source: {
+            type: "temporary",
+            uploadId: createSafeId<"fileComparisonUpload">(),
+            workspaceId,
+          },
         },
-      },
-    });
+      })
+    ).unwrap();
     const grant = contentGrantFromUrl(delivery.downloadUrl);
-    const caller = readFileDeliveryGrant(grant);
+    const caller = (await readFileDeliveryGrant(grant)).unwrap();
     if (caller === null) {
       panic("Expected the issued delivery grant");
     }

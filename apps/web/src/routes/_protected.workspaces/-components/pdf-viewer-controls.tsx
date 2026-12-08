@@ -198,6 +198,7 @@ export const PdfViewerControls = ({
         <>
           <Separator className="mx-1 h-4" orientation="vertical" />
           <Button
+            aria-label={t("workspaces.pdf.previousPage")}
             disabled={currentPage <= 1}
             disabledReason={t("common.firstPageReached")}
             onClick={() => {
@@ -205,12 +206,12 @@ export const PdfViewerControls = ({
               navigateToPage(currentPage - 1);
             }}
             size="icon-xs"
-            tooltip={t("workspaces.pdf.previousPage")}
             variant="ghost"
           >
             <ChevronUpIcon className="size-3.5" />
           </Button>
           <Button
+            aria-label={t("workspaces.pdf.nextPage")}
             disabled={currentPage >= totalPages}
             disabledReason={t("common.lastPageReached")}
             onClick={() => {
@@ -218,7 +219,6 @@ export const PdfViewerControls = ({
               navigateToPage(currentPage + 1);
             }}
             size="icon-xs"
-            tooltip={t("workspaces.pdf.nextPage")}
             variant="ghost"
           >
             <ChevronDownIcon className="size-3.5" />
@@ -317,13 +317,13 @@ export const PdfViewerControls = ({
               />
             )}
             <Button
+              aria-label={t("common.print")}
               disabled={printDisabled || isPrinting || fieldId.length === 0}
               disabledReason={resolvePrintDisabledReason()}
               onClick={() => {
                 detached(handlePrint(), "pdf-viewer-controls.print");
               }}
               size="icon-xs"
-              tooltip={t("common.print")}
               variant="ghost"
             >
               <PrinterIcon className="size-3.5" />

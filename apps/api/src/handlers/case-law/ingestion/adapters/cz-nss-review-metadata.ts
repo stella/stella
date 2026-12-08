@@ -1,5 +1,6 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: the citation court hint it imports moved to lib/case-law unchanged.
 import {
   decisionDocketGrammarForJurisdiction,
   foldDecisionIdentifierInput,
@@ -11,11 +12,11 @@ import {
 } from "@stll/case-law-parsers/shared-inlines";
 import { load } from "@stll/html";
 
-import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
 import {
   canonicalCzechReviewCourt,
   type CzechAppealReview,
 } from "@/api/handlers/case-law/ingestion/cz-appeal-reviews";
+import { detectCitationDecisionDate } from "@/api/lib/case-law/citation-decision-date";
 
 const metadataOutcome = (value: string): CzechAppealReview["outcome"] => {
   const normalized = value.toLocaleLowerCase("cs");

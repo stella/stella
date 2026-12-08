@@ -107,8 +107,10 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   // Parsed frontmatter that wires tool access (documented reads, excluded
   // and required tools); runtime configuration read server-side only.
   "metadata",
-  // Write bookkeeping; revisions carry the edit history with timestamps.
+  // Write bookkeeping; revisions carry the edit history with timestamps
+  // and authors, and the skills list carries the last editor.
   "updatedAt",
+  "updatedBy",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];
 
 // Totality guard, bidirectional: every schema column must be projected onto

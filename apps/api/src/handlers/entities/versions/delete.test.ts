@@ -311,6 +311,14 @@ describe("delete-version chain-of-custody guard", () => {
             "A move carries every version, tombstones included: its limit check and row lock read exactly the rows the move snapshot carries, as IDs and counts only, and serve no content.",
         },
       ],
+      "handlers/sharepoint/import-file.ts": [
+        {
+          anchor:
+            "Tombstoned versions included: a deleted copy keeps the item's document.",
+          reason:
+            "SharePoint link read-repair links an item imported before links existed to the newest version carrying its source, a tombstoned one included, so a re-import adds a version to the same document; it reads IDs, the author and the source record only and serves no content.",
+        },
+      ],
       "lib/entity-versions/insert-entity-version.ts": [
         {
           anchor: "tombstoned version moves with its tombstone",

@@ -35,7 +35,9 @@ const argument = process.argv[2];
 const usage = `Usage: db:drain-pending-online [${selector}]
 
 Without an argument, builds every pending online unit and waits out each
-deferral until nothing is pending.
+deferral until nothing is pending. A repair blocked on rows or a key only an
+operator corrects is set aside while the rest build; the drain then exits 1,
+naming each one.
 
 With ${selector}, runs that one maintenance unit once and exits:
   ${ONLINE_MAINTENANCE_EXIT_CODE.done}   done
@@ -181,12 +183,22 @@ await runScriptWithErrorOutput(async () => {
       repairs: ONLINE_MIGRATION_REPAIRS,
       skip,
     });
-  const units = await drainPendingOnlineUnits({
+  const { units, blocked } = await drainPendingOnlineUnits({
     runUnit,
     sleep: Bun.sleep,
     emit,
   });
+  // A blocked unit fails the drain, so its alert reaches an operator; each
+  // line names the constraint, its table and the first breaking row's key.
+  for (const { step, outcome } of blocked) {
+    process.stdout.write(
+      `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,
+    );
+  }
   process.stdout.write(
-    `${JSON.stringify({ event: "online.pending_drained", units })}\n`,
+    `${JSON.stringify({ event: "online.pending_drained", units, blocked: blocked.length })}\n`,
   );
+  if (blocked.length > 0) {
+    process.exitCode = 1;
+  }
 });

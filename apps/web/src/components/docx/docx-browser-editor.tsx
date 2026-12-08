@@ -552,7 +552,7 @@ type DocxEditorToolbarExtraProps = {
     EvidenceReferenceInsertion,
     "canInsert" | "document" | "onClick"
   >;
-  onClose: () => Promise<void>;
+  onClose: () => Promise<boolean>;
   onPublish: () => Promise<boolean>;
   showActionBar: boolean;
 };
@@ -590,7 +590,7 @@ type DocxCollaborationToolbarControlsProps = {
     FolioCollaborationRoomState,
     { room: FolioCollaborationRoom }
   >;
-  onClose: () => Promise<void>;
+  onClose: () => Promise<boolean>;
   onPublish: () => Promise<boolean>;
 };
 

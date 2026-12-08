@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
@@ -9,7 +10,6 @@ import {
   sendAdmissionRedisCommand,
 } from "@/api/lib/admission-redis";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 

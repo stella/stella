@@ -205,7 +205,8 @@
       "snapshot": "Kohtupraktika fikseeritud hetktõmmisest",
       "sourcesBehind": "Ajakohastamata allikad",
       "unknown": "Kohtupraktika uuendamise aeg teadmata",
-      "updated": "Kohtupraktika uuendatud {time}"
+      "updated": "Kohtupraktika uuendatud {time}",
+      "updatedSourcesBehind": "Kohtupraktika uuendatud {time} · {count, plural, one {# ajakohastamata allikas} other {# ajakohastamata allikat}}"
     },
     "languages": {
       "count": "{count, plural, one {# keel} other {# keelt}}",
@@ -424,6 +425,7 @@
       "textPending": "Lahendi teksti alles hangitakse",
       "textReadFailed": "Lahendi teksti ei õnnestunud laadida",
       "textUnavailable": "Selle lahendi teksti ei ole saadaval",
+      "unnumberedParagraphReference": "Numbrita lõik",
       "versionAtDecisionDateInferred": "Otsuse kuupäeval kehtinud redaktsioon (tuletatud)",
       "versionBasisInferredCompact": "Lahendi kuupäev · tuletatud",
       "versionBasisInferredExplanation": "Redaktsioon on tuletatud lahendi kuupäevast. Lahendis ei ole märgitud, milline redaktsioon kohaldub."
@@ -868,11 +870,14 @@
           "loadFailed": "Malle ei õnnestunud laadida."
         }
       },
+      "lastChangedBy": "Viimati muutis {name}",
+      "mostUsed": "Enim kasutatud",
       "new": "Uus",
       "newLabel": "Uus üksus",
       "noMatches": "Teegis ei vasta miski päringule „{query}“",
       "searchPlaceholder": "Otsi teegist",
-      "templateDetail": "{fields, plural, one {# väli} other {# välja}} · {uses, plural, =0 {veel kasutamata} one {kasutatud üks kord} other {kasutatud # korda}}",
+      "usage": "Viimase 90 päeva jooksul {uses, plural, one {# kasutus} other {# kasutust}}, {people, plural, one {# kasutaja} other {# kasutajat}}",
+      "usageNone": "Viimase 90 päeva jooksul kasutamata",
       "viewAll": "Kuva kõik ({count})"
     },
     "mcp": {
@@ -1421,6 +1426,7 @@
     "documentLanguage": "Dokumendi keel ({language})",
     "expand": "Laienda vastust",
     "explain": "Selgita",
+    "explainTurn": "Selgita valitud lõiku.",
     "followUp": "Esita täpsustav küsimus",
     "followUpRequired": "Kirjutage saatmiseks täpsustav küsimus.",
     "invalidCitations": "{count, plural, one {# viidet ei õnnestunud kontrollida.} other {# viidet ei õnnestunud kontrollida.}}",

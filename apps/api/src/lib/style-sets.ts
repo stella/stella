@@ -132,6 +132,7 @@ const markStyleSetPackageScanned = async ({
 }: ReadStyleSetPackageOptions & { object: ScannedObject }) =>
   await safeDb(async (tx) => {
     // audit: skip — records the scan verdict for a package already stored; the style set's content and metadata do not change
+    // last-editor: none - the scan verdict for a stored package, not a change anyone made
     await tx
       .update(styleSets)
       .set({ scanState: object.scanState })

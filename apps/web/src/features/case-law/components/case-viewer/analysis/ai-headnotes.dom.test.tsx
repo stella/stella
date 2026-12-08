@@ -130,10 +130,12 @@ test("holding cites sorted source paragraphs inline with numbered and position l
     </IntlProvider>,
   );
 
-  const holdingCitation = view.getByRole("button", { name: "Paragraph ¶1" });
+  const holdingCitation = view.getByRole("button", {
+    name: "Paragraph without a number",
+  });
   // The claim's citations sit where the claim ends, inside the sentence.
   expect(passageOf(holdingCitation)).toBe(
-    "The agreement is invalid [¶1] [9]-[12] [57], so the claim fails.",
+    "The agreement is invalid [¶] [9]-[12] [57], so the claim fails.",
   );
   const holding = holdingCitation.closest("p");
   expect(view.queryByText("Go to paragraph")).toBeNull();
@@ -144,7 +146,7 @@ test("holding cites sorted source paragraphs inline with numbered and position l
   expect(view.getByRole("button", { name: "Paragraph 9–12" }).textContent).toBe(
     "[9]-[12]",
   );
-  expect(holdingCitation.textContent).toBe("[¶1]");
+  expect(holdingCitation.textContent).toBe("[¶]");
 
   fireEvent.click(view.getByRole("button", { name: "Paragraph 9–12" }));
   expect(jumps).toEqual(["p-2"]);
@@ -187,9 +189,10 @@ test("paragraph references use the configured numbering system", () => {
   expect(view.getByRole("button", { name: "Paragraph ٩–١٢" }).textContent).toBe(
     "[٩]-[١٢]",
   );
-  expect(view.getByRole("button", { name: "Paragraph ¶١" }).textContent).toBe(
-    "[¶١]",
-  );
+  expect(
+    view.getByRole("button", { name: "Paragraph without a number" })
+      .textContent,
+  ).toBe("[¶]");
 });
 
 test("the abstract cites each claim, after its last word and before the space", () => {

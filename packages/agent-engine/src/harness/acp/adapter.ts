@@ -19,7 +19,11 @@ import {
   type HarnessTurn,
   type HarnessTurnInput,
 } from "../adapter";
-import { type HarnessContinuation, sessionHoldsHistory } from "../events";
+import {
+  type HarnessContinuation,
+  lostSessionContinuation,
+  sessionHoldsHistory,
+} from "../events";
 import { packageCacheEnvironment } from "../package-cache";
 import { redactingSkillPaths } from "../skill-redaction";
 import { toolPathEnvironment } from "../tool-path";
@@ -773,6 +777,15 @@ const openSession = async ({
       options,
       input,
       continuation: { type: "fresh" },
+    });
+  }
+  if (continuation.type === "lost") {
+    return newSession({
+      client,
+      agent,
+      options,
+      input,
+      continuation: lostSessionContinuation(continuation.reason),
     });
   }
   const unavailable = (

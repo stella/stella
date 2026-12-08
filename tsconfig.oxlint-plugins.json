@@ -21,7 +21,8 @@
   },
   "files": [
     ".oxlint-plugins/__fixtures__/canonical-owners.fixture.d.ts",
-    ".oxlint-plugins/__fixtures__/confine-aggregate-lock.fixture.ts"
+    ".oxlint-plugins/__fixtures__/confine-aggregate-lock.fixture.ts",
+    ".oxlint-plugins/__fixtures__/crypto-algorithm-policy.fixture.ts"
   ],
   "include": [
     ".oxlint-plugins/**/*.ts",

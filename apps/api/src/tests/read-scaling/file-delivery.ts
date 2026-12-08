@@ -13,14 +13,20 @@ export const fileDeliveryScalingScenario = {
   name: "redeeming a temporary file delivery grant",
   definition: redeemDeliveryEndpoint,
   measure: async (outstandingGrants: number) => {
-    const links = Array.from({ length: outstandingGrants }, (_, index) =>
-      issueFileDeliveryLink({
-        url: index === 0 ? STORAGE_URL : `${STORAGE_URL}/${String(index)}`,
-        expiresAt: EXPIRY,
-        ownedFile: undefined,
-      }),
+    const links = await Promise.all(
+      Array.from(
+        { length: outstandingGrants },
+        async (_, index) =>
+          await issueFileDeliveryLink({
+            url: index === 0 ? STORAGE_URL : `${STORAGE_URL}/${String(index)}`,
+            expiresAt: EXPIRY,
+            ownedFile: undefined,
+          }),
+      ),
     );
-    const link = links.at(0) ?? panic("Expected a file delivery link");
+    const link = (
+      links.at(0) ?? panic("Expected a file delivery link")
+    ).unwrap();
     const grant =
       new URL(link.downloadUrl).pathname.split("/").at(-1) ??
       panic("Expected a file delivery grant");

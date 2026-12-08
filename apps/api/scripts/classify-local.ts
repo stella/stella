@@ -20,10 +20,10 @@ import { printError } from "@stll/errors";
  *                      (default: classify all seed-rule matches)
  */
 
-import { isValidPolarity } from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
 import { POLARITY_READINGS } from "@/api/handlers/case-law/polarity/model-readings";
 import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
+import { isValidPolarity } from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 
 type Args = {
   text: string | null;

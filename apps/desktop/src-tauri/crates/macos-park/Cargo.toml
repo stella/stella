@@ -68,7 +68,7 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tokio = { version = "1", features = ["net"] }
-windows = { version = "0.62", default-features = false, features = [
+windows = { version = "0.101", default-features = false, features = [
   "Foundation",
   "Foundation_Collections",
   "Media_Control",
@@ -82,8 +82,8 @@ windows = { version = "0.62", default-features = false, features = [
   "Win32_UI_Accessibility",
   "std",
 ] }
-windows-future = "0.3"
-windows-sys = { version = "0.61", features = [
+windows-future = "0.101"
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Networking_WinHttp",

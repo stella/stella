@@ -3,6 +3,11 @@ import * as v from "valibot";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import type { DocumentOcrAvailability } from "@stll/api-contract/document-ocr-availability";
+import {
+  type CoordinationKey,
+  coordinationKey,
+  coordinationSetArguments,
+} from "@stll/redis-config/keys";
 
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -13,11 +18,6 @@ import {
   createRedisClient,
   isTransientRedisConnectionError,
 } from "@/api/lib/redis-client";
-import {
-  type CoordinationKey,
-  coordinationKey,
-  coordinationSetArguments,
-} from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 // A single process-wide slot, so the worker role is its own colocation unit

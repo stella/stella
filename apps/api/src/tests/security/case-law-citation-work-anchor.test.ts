@@ -118,7 +118,7 @@ describe("citation reads anchor on the work", () => {
     // The census reaches the reads it guards.
     expect(readers.map(({ file }) => file)).toEqual(
       expect.arrayContaining([
-        "apps/api/src/handlers/case-law/citation-authority.ts",
+        "apps/api/src/lib/case-law/citation-authority.ts",
         "apps/api/src/handlers/case-law/decisions/citation-graph.ts",
         "apps/api/src/handlers/case-law/analysis/significance.ts",
       ]),

@@ -24,7 +24,7 @@ broken_intra_doc_links = "deny"
 stella-desktop-signing-core = { path = "../signing-core", version = "0.0.1" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Cryptography",

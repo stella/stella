@@ -264,6 +264,7 @@ test("reading, editing and saving a migrated clause keeps its nesting", async ()
   expect(isWrittenBody(edited)).toBe(true);
   const saved = await Result.gen(() =>
     updateClauseHandler({
+      editorId: ids.userA1,
       safeDb,
       organizationId: ids.orgA,
       clauseId,

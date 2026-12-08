@@ -6,11 +6,12 @@ import {
   createSafeSessionHandler,
 } from "@/api/lib/api-handlers";
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
+import { authProviderIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { disconnectOAuthConnectionForUser } from "@/api/lib/oauth-connections";
 
 const routeParams = v.object({
-  consentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+  consentId: authProviderIdSchema,
 });
 
 const config = {

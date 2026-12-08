@@ -673,13 +673,11 @@ describe("fillTemplateDocx required-field rejection", () => {
   });
 });
 
-// The service owns the use counter, but a persistence caller that writes its
-// own atomic transaction (fill-by-id, save_filled_template) takes it over with
-// `useRecording: "caller"`. `fillStoredTemplateDocx` dropped that option while
-// forwarding, so those callers bumped the counter twice per fill; these run
-// through that wrapper, the one that was broken.
+// A fill reads the stored template and writes nothing back to its row: the
+// delivery that uses it records the use. These run through the stored-template
+// wrapper every persistence caller goes through.
 
-describe("fillStoredTemplateDocx use recording", () => {
+describe("fillStoredTemplateDocx on a stored template", () => {
   const usedTemplateId = toSafeId<"template">("tmpl_use");
   const storedS3Key = buildTemplateS3Key(organizationId, usedTemplateId);
   const storedRow = {
@@ -690,8 +688,8 @@ describe("fillStoredTemplateDocx use recording", () => {
     languages: [],
   };
 
-  /** ScopedDb stub serving the stored template row and counting the
-   *  `templates` use-counter update. `findFirst` honours the organization
+  /** ScopedDb stub serving the stored template row and counting any update
+   *  of it. `findFirst` honours the organization
    *  predicate the loader sends, so a mismatch reads as "not found" exactly as
    *  the query would in Postgres. */
   const storedTemplateScopedDb = (): {
@@ -727,7 +725,7 @@ describe("fillStoredTemplateDocx use recording", () => {
       },
     };
     // SAFETY: test stub; this fill touches the template row, registry
-    // credential configuration, and the use-counter update counted above.
+    // credential configuration, and any update counted above.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
     const scopedDb = (async (fn: (tx: unknown) => Promise<unknown>) =>
       fn(fakeTx)) as unknown as ScopedDb;
@@ -737,7 +735,7 @@ describe("fillStoredTemplateDocx use recording", () => {
   const fillStored = async (
     options: Pick<
       Parameters<typeof fillStoredTemplateDocx>[0],
-      "organizationId" | "useRecording"
+      "organizationId"
     >,
   ) => {
     const file = await makeConfiguredDocx([requiredTextField]);
@@ -759,18 +757,8 @@ describe("fillStoredTemplateDocx use recording", () => {
     }
   };
 
-  test("bumps the use counter once by default", async () => {
+  test("fills without writing to the template row", async () => {
     const { result, updates } = await fillStored({ organizationId });
-
-    expect("file" in result).toBe(true);
-    expect(updates).toBe(1);
-  });
-
-  test("leaves the counter to the caller under useRecording: caller", async () => {
-    const { result, updates } = await fillStored({
-      organizationId,
-      useRecording: "caller",
-    });
 
     expect("file" in result).toBe(true);
     expect(updates).toBe(0);
@@ -1295,7 +1283,6 @@ describe("linked clause directive filling", () => {
         organizationId,
         thirdPartyOutboundPermit: undefined,
         requiredFields: "enforce",
-        useRecording: "caller",
       });
       if (!("file" in result)) {
         panic(`linked clause fill rejected: ${JSON.stringify(result)}`);
@@ -1330,7 +1317,6 @@ const fillLinkedClause = async (
     thirdPartyOutboundPermit: undefined,
     requiredFields: "enforce",
     values,
-    useRecording: "caller",
     ...(options.override === undefined
       ? {}
       : { clauseOverrides: { "@clause:Terms": options.override } }),
@@ -1518,7 +1504,6 @@ describe("clause and template directive parity", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
     });
     if (!("file" in result)) {
       panic("expected filled clause");
@@ -1736,7 +1721,6 @@ test("strict fills discover condition and loop inputs in linked and adjusted cla
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       ...(override === undefined
         ? {}
         : { clauseOverrides: { "@clause:Terms": override } }),
@@ -1780,7 +1764,6 @@ test("clause resolution uses formula outputs and rule-backed named conditions", 
     organizationId,
     thirdPartyOutboundPermit: undefined,
     requiredFields: "enforce",
-    useRecording: "caller",
   });
   // The condition comes from the clause's own authored declaration.
   const namedBody = [
@@ -1799,7 +1782,6 @@ test("clause resolution uses formula outputs and rule-backed named conditions", 
     organizationId,
     thirdPartyOutboundPermit: undefined,
     requiredFields: "enforce",
-    useRecording: "caller",
   });
   expect(await filledTexts(result)).toEqual(["20", "Other"]);
   expect(await filledTexts(namedResult)).toEqual([
@@ -2114,7 +2096,6 @@ test("stored web discovery, description and effective fill declarations agree fo
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
     });
     if (!("file" in filled)) {
       panic("Expected deterministic fill");
@@ -2176,7 +2157,6 @@ test("clause AI declarations run usage admission and include linked content in g
     thirdPartyOutboundPermit: undefined,
     scopedDb: stubScopedDb(body),
     requiredFields: "enforce",
-    useRecording: "caller",
     aiFill: countedAiFill(
       () => {
         admissions++;
@@ -2250,7 +2230,6 @@ describe("clause fill boundaries", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "allow-partial",
-      useRecording: "caller",
       clauseOverrides: {
         "@clause:Terms": [clauseDirective("{% if enabled %}")],
       },
@@ -2287,7 +2266,6 @@ describe("clause fill boundaries", () => {
         organizationId,
         thirdPartyOutboundPermit: undefined,
         requiredFields,
-        useRecording: "caller",
       });
       if (!("file" in result)) {
         panic("expected filled document");
@@ -2548,7 +2526,6 @@ describe("clause slot requiredness follows rendering", () => {
           mode === "override" ? { "@clause:Terms": body } : undefined,
         organizationId,
         requiredFields: "enforce",
-        useRecording: "caller",
         values: {
           persons: [{ company: "0000123457" }, { company: "0000123458" }],
         },
@@ -2589,7 +2566,6 @@ describe("clause slot requiredness follows rendering", () => {
       scopedDb: stubScopedDb([]),
       organizationId,
       requiredFields: "enforce",
-      useRecording: "caller",
       values: { buyer: "0000123457" },
       thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
       lookupResolver: createDispatchLookupResolver({
@@ -2645,7 +2621,6 @@ describe("clause slot requiredness follows rendering", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       values: { persons: [{ name: "Ann" }, { name: "Bob", included: false }] },
       aiFill: admittedAiFill(async () => ({
         generateAiValue: async ({ values }) => {
@@ -2729,7 +2704,6 @@ describe("clause slot requiredness follows rendering", () => {
         scopedDb,
         organizationId,
         requiredFields: "enforce",
-        useRecording: "caller",
         values: {
           buyer: "0000123456",
           persons: [{ company: "0000123457" }, { company: "0000123458" }],
@@ -2821,7 +2795,6 @@ describe("clause slot requiredness follows rendering", () => {
         organizationId,
         thirdPartyOutboundPermit: undefined,
         requiredFields: "enforce",
-        useRecording: "caller",
         aiFill: admittedAiFill(async () => ({
           generateAiValue: async ({ values }) => {
             const name = values["name"];
@@ -3002,7 +2975,6 @@ describe("clause slot requiredness follows rendering", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       aiFill: admittedAiFill(async () => ({
         decideAiCondition: async () => ({
           decidedBy: "generative_model",
@@ -3056,7 +3028,6 @@ describe("clause slot requiredness follows rendering", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       aiFill: admittedAiFill(async () => {
         collaboratorCalls += 1;
         return {};
@@ -3243,7 +3214,6 @@ test("a clause body and the equivalent template body fill to the same text and r
             organizationId,
             thirdPartyOutboundPermit: undefined,
             requiredFields: "enforce",
-            useRecording: "caller",
           }),
         );
         expect(viaClause).toEqual(viaTemplate);
@@ -3280,7 +3250,6 @@ describe("template fields are required where they render", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
     });
   const branch =
     P("{% if show %}") + P("Party {{ name | required }}") + P("{% endif %}");
@@ -3334,7 +3303,6 @@ describe("template fields are required where they render", () => {
         organizationId,
         thirdPartyOutboundPermit: undefined,
         requiredFields: "enforce",
-        useRecording: "caller",
       });
     };
     expect(
@@ -3517,7 +3485,6 @@ describe("template fields are required where they render", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       aiFill: admittedAiFill(async () => {
         collaboratorCalls += 1;
         return {
@@ -3578,7 +3545,6 @@ describe("template fields are required where they render", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       aiFill: admittedAiFill(async () => {
         collaboratorCalls += 1;
         return {};
@@ -3714,7 +3680,6 @@ describe("clause slots the fill prunes", () => {
       organizationId,
       thirdPartyOutboundPermit: undefined,
       requiredFields: "enforce",
-      useRecording: "caller",
       clauseOverrides: { "@clause:Terms": malformed },
       aiFill: admittedAiFill(async () => ({
         decideAiCondition: async () => ({
@@ -3892,7 +3857,6 @@ test("pending template admission retains nested execution values", async () => {
     thirdPartyOutboundPermit: undefined,
     scopedDb: stubScopedDb(),
     requiredFields: "enforce",
-    useRecording: "caller",
     aiFill: async (fill) =>
       await runAdmittedAiFill({
         admitModelAction: async (run) =>

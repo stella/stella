@@ -919,7 +919,7 @@ describe("runIngestionPipeline — database timeouts", () => {
     };
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1158,7 +1158,7 @@ describe("runIngestionPipeline — failure records", () => {
       // the next transaction and must not receive a synthetic write failure.
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
-        acquireStoredTotalAdmission: async () => "held",
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         scopedDb,
@@ -1194,7 +1194,12 @@ describe("runIngestionPipeline — failure records", () => {
       ),
       fulltext: "Decision text",
     });
-    expect(fitsDecisionSearchCandidateRow(input)).toBe(false);
+    expect(
+      fitsDecisionSearchCandidateRow(
+        input,
+        ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_NS].languageIdentity,
+      ),
+    ).toBe(false);
     czNsAdapter.fetchPage = async () =>
       Result.ok({
         decisions: [input],
@@ -1203,7 +1208,7 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1263,7 +1268,7 @@ describe("runIngestionPipeline — failure records", () => {
       const { scopedDb, state } = failingDecisionDb(null, false);
 
       const result = await runIngestionPipeline({
-        acquireStoredTotalAdmission: async () => "held",
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         scopedDb,
@@ -1304,7 +1309,7 @@ describe("runIngestionPipeline — failure records", () => {
     logs = installRecordingLogger();
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1343,11 +1348,11 @@ describe("runIngestionPipeline — failure records", () => {
         });
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         scopedDb,
         maxPages: 1,
-        acquireStoredTotalAdmission: async () => "held",
       });
       expect(result.haltReason).toContain("lack replayable per-item outcomes");
       expect(result.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
@@ -1375,11 +1380,11 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
       maxPages: 1,
-      acquireStoredTotalAdmission: async () => "held",
     });
     expect(result.haltReason).toBeNull();
     expect(result.nextCursor).toBe("cursor-2");
@@ -1398,7 +1403,7 @@ describe("runIngestionPipeline — failure records", () => {
     logs = installRecordingLogger();
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1430,7 +1435,7 @@ describe("runIngestionPipeline — failure records", () => {
     const { scopedDb, state } = failingDecisionDb(postgresError("40001"));
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1522,7 +1527,7 @@ describe("runIngestionPipeline — empty-page cursor progress", () => {
     };
 
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1568,7 +1573,7 @@ describe("runIngestionPipeline — document observer failures", () => {
       const logs = installRecordingLogger();
       const leaseEffects: string[] = [];
       const result = await runIngestionPipeline({
-        acquireStoredTotalAdmission: async () => "held",
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: {
           ...testSourceLease(source),
@@ -1657,9 +1662,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     };
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
-      acquireStoredTotalAdmission: async () => "held",
       scopedDb: cursorOnlyDb((cursor) => {
         checkpoints.push(cursor);
       }),
@@ -1696,9 +1701,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
-      acquireStoredTotalAdmission: async () => "held",
       scopedDb: cursorOnlyDb((cursor) => {
         persistedCursor = cursor;
       }),
@@ -1737,9 +1742,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
         );
       let persistedCursor: string | null | undefined;
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
-        acquireStoredTotalAdmission: async () => "held",
         scopedDb: cursorOnlyDb((cursor) => {
           persistedCursor = cursor;
         }),
@@ -1764,9 +1769,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
         }),
       );
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
-      acquireStoredTotalAdmission: async () => "held",
       scopedDb: cursorOnlyDb(() => undefined),
     });
     expect(result.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
@@ -1797,9 +1802,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     const run = async () =>
       await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
-        acquireStoredTotalAdmission: async () => "held",
         scopedDb: cursorOnlyDb(() => undefined),
         maxPages: 1,
       });
@@ -1846,9 +1851,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       };
       let persistedCursor: string | null | undefined;
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
-        acquireStoredTotalAdmission: async () => "held",
         scopedDb: cursorOnlyDb((cursor) => {
           persistedCursor = cursor;
         }),
@@ -1876,9 +1881,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
-        acquireStoredTotalAdmission: async () => "held",
         scopedDb: cursorOnlyDb(() => undefined),
         maxPages: 1,
       });
@@ -1909,9 +1914,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       );
     };
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
-      acquireStoredTotalAdmission: async () => "held",
       scopedDb: cursorOnlyDb(() => undefined),
       cycle: { budgetMs: 60_000, abortEarlyOn: [drain.signal] },
     });
@@ -1939,9 +1944,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
     };
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
-        acquireStoredTotalAdmission: async () => "held",
         scopedDb: cursorOnlyDb(() => undefined),
         cycle: { budgetMs: 60_000 },
       });
@@ -1997,9 +2002,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       let persistedCursor: string | null | undefined;
       try {
         const result = await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           source,
           sourceLease: lease,
-          acquireStoredTotalAdmission: async () => "held",
           scopedDb: cursorOnlyDb((cursor) => {
             persistedCursor = cursor;
           }),
@@ -2049,9 +2054,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
       };
       try {
         const result = await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           source,
           sourceLease: testSourceLease(source),
-          acquireStoredTotalAdmission: async () => "held",
           scopedDb: cursorOnlyDb(() => undefined),
           cycle: { budgetMs: 60_000, abortEarlyOn: [drain.signal] },
         });
@@ -2087,9 +2092,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
     };
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
-      acquireStoredTotalAdmission: async () => "held",
       scopedDb: cursorOnlyDb((cursor) => {
         persistedCursor = cursor;
       }),
@@ -2122,7 +2127,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     // the cycle deadline long before it can finish. The deadline has not
     // fired yet: it is the remaining budget, not the abort, that decides.
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb: cursorOnlyDb((cursor) => {
@@ -2168,7 +2173,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
 
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: lease,
       scopedDb: cursorOnlyDb((cursor) => {
@@ -2201,7 +2206,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
 
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb: cursorOnlyDb((cursor) => {

@@ -7,13 +7,13 @@ import { drizzle } from "drizzle-orm/pglite";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { caseLawDecisions } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   planDecisionReviews,
   writeDecisionReviews,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

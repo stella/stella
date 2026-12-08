@@ -190,7 +190,8 @@
       "Visual sandbox document tests",
       "Web API types determinism guard",
       "Workspace package export map guard",
-      "npm release jobs match the package dependency graph"
+      "npm release jobs match the package dependency graph",
+      "parser-output-proof: Prove unchanged parser output"
     ],
     "steps": [
       "Checkout",

@@ -77,7 +77,9 @@ describe("invoice country profiles", () => {
         language: "sk",
         treatments: ["reverse_charge", "reverse_charge"],
       }),
-    ).toEqual(["Prenesenie daňovej povinnosti."]);
+    ).toEqual([
+      { treatment: "reverse_charge", text: "Prenesenie daňovej povinnosti." },
+    ]);
     expect(
       legalNotesFor({
         profile,
@@ -86,8 +88,14 @@ describe("invoice country profiles", () => {
         exemptionReasons: ["§ 38"],
       }),
     ).toEqual([
-      "Prenesenie daňovej povinnosti. Reverse charge.",
-      "Dodanie je oslobodené od dane. The supply is exempt from tax. § 38",
+      {
+        treatment: "reverse_charge",
+        text: "Prenesenie daňovej povinnosti. Reverse charge.",
+      },
+      {
+        treatment: "exempt",
+        text: "Dodanie je oslobodené od dane. The supply is exempt from tax. § 38",
+      },
     ]);
   });
 
@@ -101,9 +109,15 @@ describe("invoice country profiles", () => {
         exemptionReasons: ["art. 43 ust. 1 pkt 29"],
       }),
     ).toEqual([
-      "odwrotne obciążenie",
-      "Zwolnienie z podatku: art. 43 ust. 1 pkt 29",
-      "Zwolnienie z podatku: art. 43 ust. 1 pkt 29",
+      { treatment: "reverse_charge", text: "odwrotne obciążenie" },
+      {
+        treatment: "exempt",
+        text: "Zwolnienie z podatku: art. 43 ust. 1 pkt 29",
+      },
+      {
+        treatment: "not_vat_payer",
+        text: "Zwolnienie z podatku: art. 43 ust. 1 pkt 29",
+      },
     ]);
   });
 });

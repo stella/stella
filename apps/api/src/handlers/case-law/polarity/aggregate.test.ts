@@ -7,8 +7,8 @@ import {
   POLARITIES,
   POLARITY,
   POLARITY_PRECEDENCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 
 /**
  * Every way up to `size` mentions of one cited decision can be read, so the

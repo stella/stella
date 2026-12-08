@@ -216,12 +216,18 @@ describe("what a local run says about itself", () => {
         summary: "/opt/agent-settings/settings.toml",
       }),
       notice({ kind: "capability_unavailable", capability: "camera" }),
+      notice({
+        kind: "sign_in_ending",
+        from: "/home/member/.claude/credentials",
+        until: "2026-12-13T09:00:00Z",
+      }),
     ]);
     expect(restatementsOf(read)).toEqual([
       [{ kind: "retrying", status: "retrying", attempt: 1, maxAttempts: 3 }],
       [{ kind: "retrying", status: "ended", attempt: 1, maxAttempts: 3 }],
     ]);
     expect(JSON.stringify(read)).not.toContain("agent-settings");
+    expect(JSON.stringify(read)).not.toContain("credentials");
     expect(chatLocalRunNoticesOf(liveAnswer(read).metadata)).toEqual([
       { kind: "retrying", status: "ended", attempt: 1, maxAttempts: 3 },
     ]);

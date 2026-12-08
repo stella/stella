@@ -205,7 +205,8 @@
       "snapshot": "Tiesu prakse no fiksēta momentuzņēmuma",
       "sourcesBehind": "Neaktuālie avoti",
       "unknown": "Tiesu prakses atjaunināšanas laiks nav zināms",
-      "updated": "Tiesu prakse atjaunināta {time}"
+      "updated": "Tiesu prakse atjaunināta {time}",
+      "updatedSourcesBehind": "Tiesu prakse atjaunināta {time} · {count, plural, zero {# neaktuālu avotu} one {# neaktuāls avots} other {# neaktuāli avoti}}"
     },
     "languages": {
       "count": "{count, plural, zero {# valodu} one {# valoda} other {# valodas}}",
@@ -424,6 +425,7 @@
       "textPending": "Nolēmuma teksts vēl tiek saņemts",
       "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
       "textUnavailable": "Šim nolēmumam teksts nav pieejams",
+      "unnumberedParagraphReference": "Nenumurēta rindkopa",
       "versionAtDecisionDateInferred": "Redakcija lēmuma datumā (izsecināta)",
       "versionBasisInferredCompact": "Nolēmuma datums · izsecināts",
       "versionBasisInferredExplanation": "Redakcija ir izsecināta no nolēmuma datuma. Nolēmumā nav norādīts, kura redakcija ir piemērojama."
@@ -868,11 +870,14 @@
           "loadFailed": "Neizdevās ielādēt veidnes."
         }
       },
+      "lastChangedBy": "Pēdējās izmaiņas veica {name}",
+      "mostUsed": "Visvairāk izmantotie",
       "new": "Izveidot",
       "newLabel": "Izveidot vienumu",
       "noMatches": "Bibliotēkā nekas neatbilst vaicājumam “{query}”",
       "searchPlaceholder": "Meklēt bibliotēkā",
-      "templateDetail": "{fields, plural, zero {# lauki} one {# lauks} other {# lauki}} · {uses, plural, =0 {vēl nav izmantota} zero {izmantota # reizes} one {izmantota # reizi} other {izmantota # reizes}}",
+      "usage": "Pēdējās 90 dienās {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}, {people, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
+      "usageNone": "Pēdējās 90 dienās nav izmantots",
       "viewAll": "Skatīt visus ({count})"
     },
     "mcp": {
@@ -1421,6 +1426,7 @@
     "documentLanguage": "Dokumenta valoda ({language})",
     "expand": "Izvērst atbildi",
     "explain": "Izskaidrot",
+    "explainTurn": "Izskaidro atlasīto fragmentu.",
     "followUp": "Uzdot papildjautājumu",
     "followUpRequired": "Ierakstiet papildjautājumu, lai to nosūtītu.",
     "invalidCitations": "{count, plural, zero {Neizdevās pārbaudīt # atsauču.} one {Neizdevās pārbaudīt # atsauci.} other {Neizdevās pārbaudīt # atsauces.}}",

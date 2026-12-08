@@ -30,6 +30,7 @@
     "./provision-card.logic": "./src/provision-card.logic.ts",
     "./query-marks": "./src/query-marks.ts",
     "./reader-adapters": "./src/reader-adapters.tsx",
+    "./reader-answer-paragraph-names": "./src/reader-answer-paragraph-names.ts",
     "./reader-ai-label": "./src/reader-ai-label.tsx",
     "./reader-inset-box": "./src/reader-inset-box.tsx",
     "./reader-landing": "./src/reader-landing.ts",
