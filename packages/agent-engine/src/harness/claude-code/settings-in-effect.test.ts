@@ -110,6 +110,26 @@ describe("full auto settings in effect", () => {
     ).toBeNull();
   });
 
+  test("a turn with skills and no sandbox needs only the skill folder rules", () => {
+    const rules = { permissions: SENT.permissions };
+    const skillsOnly = (effective: Record<string, unknown>) =>
+      settingsNotInEffect(rules, answer(effective), "darwin");
+    // No sandbox is asked for, so none needs to be on, on any platform.
+    expect(skillsOnly(rules)).toBeNull();
+    expect(settingsNotInEffect(rules, answer(rules), "aix")).toBeNull();
+    for (const effective of [
+      {},
+      { permissions: { deny: [] } },
+      { ...rules, allowManagedPermissionRulesOnly: true },
+    ]) {
+      expect(skillsOnly(effective)).toContain("editing your skills");
+      expect(skillsOnly(effective)).not.toContain("full auto");
+    }
+    expect(settingsNotInEffect(rules, undefined, "darwin")).toContain(
+      "did not say which settings",
+    );
+  });
+
   test("an answer cut short or of another shape holds nothing", () => {
     for (const malformed of [
       null,

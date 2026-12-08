@@ -114,7 +114,7 @@ export const GetSettingsResponseSchema = v.object({
 
 /**
  * The parts of `effective` that decide whether full auto's sandbox and the
- * skill-folder rules are in effect. The CLI runs the sandbox only where
+ * skill-folder rules (at every permission level) are in effect. The CLI runs the sandbox only where
  * `sandbox.enabled` is on and the managed `sandbox.enabledPlatforms`, when
  * set, names its platform; under the managed
  * `allowManagedPermissionRulesOnly` it ignores every rule from another

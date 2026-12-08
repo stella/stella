@@ -220,6 +220,7 @@ test("reader answer citations pick the paragraph chip for the open decision and 
       openRevision={0}
       busy={false}
       language="en"
+      paragraphNumbers={new Map()}
       citationTarget={(citation) =>
         resolveReaderAnswerCitation({
           citation,

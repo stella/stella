@@ -1745,6 +1745,27 @@ export const FAKE_SCENARIOS = {
     assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
     result(),
   ],
+  /**
+   * The skill folders' `Edit` rules are missing from what the CLI applied,
+   * as where `--settings` failed validation; the prompt, if it came, would
+   * edit a skill.
+   */
+  skill_rule_dropped: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        return {
+          ...answer,
+          effective: { ...answer.effective, permissions: { deny: [] } },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
   /** The CLI refuses to say which settings are in effect. */
   settings_unanswered: [
     initialize(),

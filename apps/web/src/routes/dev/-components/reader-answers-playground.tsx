@@ -54,6 +54,9 @@ const fixture = {
   updatedAt: "2026-10-10T12:00:00Z",
 } satisfies ReaderAnswer;
 
+// The fixture's paragraphs carry no printed numbers.
+const PLAYGROUND_PARAGRAPH_NUMBERS: ReadonlyMap<string, number> = new Map();
+
 const RESPONSE_PARAGRAPH =
   "The opportunity to respond gives each party a chance to explain their position before the court resolves the dispute.";
 
@@ -91,6 +94,7 @@ export const ReaderAnswersPlayground = () => {
         openRevision={openRevision}
         citationTarget={() => citedParagraph}
         language="en"
+        paragraphNumbers={PLAYGROUND_PARAGRAPH_NUMBERS}
         onOpen={() => setOpenRevision((value) => value + 1)}
         onVisibility={setVisibility}
         onCitation={() => undefined}
