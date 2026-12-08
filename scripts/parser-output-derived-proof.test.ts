@@ -93,3 +93,19 @@ test("a claimed stream no fixture derives is uncovered", () => {
     "case-law-reviews: no fixture document derives this output, so its marker cannot be proven; bump its version instead",
   ]);
 });
+
+test("a derived stream that differs at the later clock reads the clock", () => {
+  const later = outputs({ plan: { ...review, outcome: "quashed" } });
+  expect(
+    proofFailures(
+      compareRuns({
+        base: outputs(),
+        head: outputs(),
+        later,
+        adapters: CLAIMS,
+      }),
+    ),
+  ).toEqual([
+    `case-law-reviews: fixture ${FIXTURE} depends on the clock at $.derived[0].outcome; derived output must not read the clock`,
+  ]);
+});
