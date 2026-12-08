@@ -1,24 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  FOLIO_COLLAB_REDIS_SCOPE,
-  toFolioCollabRoomName,
-} from "@stll/api-contract/folio-collab";
-import { toSafeId } from "@stll/api-contract/safe-id";
-
-import {
-  COORDINATION_KEY_EXPIRY,
+  collabRoomAuthorityLeaseKey,
+  COORDINATION_SCOPES,
   coordinationExpireArguments,
   coordinationKey,
   type CoordinationScope,
   coordinationSetArguments,
+  publisherGateKeys,
   unboundedCoordinationKey,
-} from "@/api/lib/redis-keys";
+} from "./keys";
 
 const isCoordinationScope = (value: string): value is CoordinationScope =>
-  value in COORDINATION_KEY_EXPIRY;
+  Object.hasOwn(COORDINATION_SCOPES, value);
 
-const SCOPES = Object.keys(COORDINATION_KEY_EXPIRY).filter(isCoordinationScope);
+const SCOPES = Object.keys(COORDINATION_SCOPES).filter(isCoordinationScope);
 
 /** Widen a built key so it can be compared against an expected literal. */
 const text = (key: string): string => key;
@@ -35,32 +31,14 @@ const occurrences = (haystack: string, needle: string): number =>
   haystack.split(needle).length - 1;
 
 const buildFor = (scope: CoordinationScope, slot: string, suffix?: string) =>
-  COORDINATION_KEY_EXPIRY[scope] === "unbounded"
+  COORDINATION_SCOPES[scope].expiry === "unbounded"
     ? unboundedCoordinationKey({ scope, slot, suffix })
     : coordinationKey({ scope, slot, suffix });
 
 describe("coordination key layout", () => {
-  test("Hocuspocus room channels and locks use the room UUID hashtag", () => {
-    const roomId = toSafeId<"folioCollabRoom">(
-      "01993f60-b9d0-7000-8000-000000000001",
-    );
-    const roomName = toFolioCollabRoomName(roomId);
-
-    expect(`${FOLIO_COLLAB_REDIS_SCOPE}:${roomName}`).toBe(
-      coordinationKey({ scope: FOLIO_COLLAB_REDIS_SCOPE, slot: roomId }),
-    );
-    expect(`${FOLIO_COLLAB_REDIS_SCOPE}:${roomName}:lock`).toBe(
-      coordinationKey({
-        scope: FOLIO_COLLAB_REDIS_SCOPE,
-        slot: roomId,
-        suffix: "lock",
-      }),
-    );
-  });
-
   test("every declared scope builds a scope-prefixed, single-hashtag key", () => {
     // The guard above must not have dropped a scope on the way in.
-    expect(SCOPES).toHaveLength(Object.keys(COORDINATION_KEY_EXPIRY).length);
+    expect(SCOPES).toHaveLength(Object.keys(COORDINATION_SCOPES).length);
     const built = new Set<string>();
     for (const scope of SCOPES) {
       const key = buildFor(scope, "slot-a", "field");
@@ -213,5 +191,37 @@ describe("scan globs", () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+describe("fixed layouts", () => {
+  test("publisher gate keys keep the layout rolling workers share", () => {
+    const { key, cooldownKey, dispatchKey } = publisherGateKeys("ris-bka");
+    expect(text(key)).toBe("case-law:publisher-gate:ris-bka");
+    expect(text(cooldownKey)).toBe(
+      "{case-law:publisher-gate:ris-bka}:cooldown",
+    );
+    expect(text(dispatchKey)).toBe(
+      "{case-law:publisher-gate:ris-bka}:dispatch",
+    );
+    // The braced keys hash on the unbraced key's full name.
+    expect(hashtagOf(cooldownKey)).toBe(key);
+    expect(hashtagOf(dispatchKey)).toBe(key);
+  });
+
+  test("a publisher gate slot cannot move its keys to another hashtag", () => {
+    expect(() => publisherGateKeys("")).toThrow(/non-empty and unbraced/u);
+    expect(() => publisherGateKeys("a}b")).toThrow(/non-empty and unbraced/u);
+    expect(() => publisherGateKeys("{a}")).toThrow(/non-empty and unbraced/u);
+  });
+
+  test("a room's authority lease keeps its layout and the room's slot", () => {
+    const roomName = "{01993f60-b9d0-7000-8000-000000000001}";
+    const lease = collabRoomAuthorityLeaseKey(roomName);
+    expect(text(lease)).toBe(
+      "collab:authority:{01993f60-b9d0-7000-8000-000000000001}",
+    );
+    expect(hashtagOf(lease)).toBe("01993f60-b9d0-7000-8000-000000000001");
+    expect(() => collabRoomAuthorityLeaseKey("")).toThrow(/empty room/u);
   });
 });

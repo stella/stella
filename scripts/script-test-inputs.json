@@ -534,6 +534,12 @@
       "scripts/upload-release-assets.sh"
     ],
     "scripts/validate-main-heavy-sha.test.ts": ["**"],
+    "scripts/valkey-acl-manifest.test.ts": [
+      "apps/api/src/bullmq-queue-hosts.ts",
+      "apps/api/src/bullmq-queue-identities.ts",
+      "packages/redis-config/**"
+    ],
+    "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
