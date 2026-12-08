@@ -3,10 +3,10 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-const INTRODUCED_BY = "20261208144009_invoice_corrections";
+const INTRODUCED_BY = "20261208212132_invoice_corrections";
 
 /**
- * The references migration 20261208144009_invoice_corrections adds NOT
+ * The references migration 20261208212132_invoice_corrections adds NOT
  * VALID. Each constrains only a column that migration adds, and the
  * allocation owner backfill writes only ids of existing invoices, so every
  * row already passes; there is no data work, only the validation.

@@ -6,7 +6,7 @@ import {
 } from "@/api/lib/billing/invoice-repair-batch";
 
 /**
- * Online repair behind migration 20261208144009_invoice_corrections, which
+ * Online repair behind migration 20261208212132_invoice_corrections, which
  * records the invoice each series number was allocated to. A number given
  * out before then is linked to the one issued invoice holding it. When several
  * invoices of the organization hold the same number (one of them typed it by
@@ -34,7 +34,7 @@ const OWNER_PREDICATE = `i.invoice_number IS NOT NULL AND i.finalized_at IS NOT 
 const UNLINKED_OWNERS = `SELECT i.id FROM public.invoices i WHERE ${OWNER_PREDICATE}`;
 
 export const NUMBER_ALLOCATION_OWNER_BACKFILL = {
-  introducedBy: "20261208144009_invoice_corrections",
+  introducedBy: "20261208212132_invoice_corrections",
   name: "number-allocation-owner",
   ...pendingWhileAny(
     UNLINKED_OWNERS,
