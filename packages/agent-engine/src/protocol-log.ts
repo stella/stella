@@ -596,6 +596,7 @@ const CLAUDE_LINE_FIELDS: Readonly<Record<ClaudeLineType, MessageShape>> = {
     errors: SIZE,
     modelUsage: SIZE,
     permission_denials: SIZE,
+    credential_expires_at: INSTANT,
   }),
   system: shape({}, { key: "subtype", cases: casesOf(CLAUDE_SYSTEM_FIELDS) }),
   stream_event: shape({ event: CLAUDE_STREAM_EVENT }),

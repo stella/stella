@@ -42,6 +42,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
 import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
@@ -856,6 +857,7 @@ describe("ÚOHS JSON-LD", () => {
       číslo_jednací: "37007/2024/163",
     });
     const planned = planDecisionProjection({
+      languageIdentity: languageIdentityForAdapter(ADAPTER_KEYS.CZ_UOHS),
       result: decision,
       sourceId: createSafeId<"caseLawSource">(),
     }).unwrap();
@@ -881,7 +883,22 @@ describe("ÚOHS JSON-LD", () => {
   test("emits authority identifiers as the office prints them", async () => {
     expect(czUohsDecisionIdentifiers((await records())[0]!)).toEqual([
       { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
-      { type: "authority-decision-number", value: "ÚOHS-90001/2026/163" },
+      { type: "authority-reference-number", value: "ÚOHS-90001/2026/163" },
+    ]);
+  });
+
+  test("a reference number printed after its file number stays one reference number", () => {
+    expect(
+      czUohsDecisionIdentifiers({
+        spisová_značka: "R0901/2026/VZ",
+        číslo_jednací: "R0901/2026/VZ-90001/2026/163",
+      }),
+    ).toEqual([
+      { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
+      {
+        type: "authority-reference-number",
+        value: "ÚOHS-R0901/2026/VZ-90001/2026/163",
+      },
     ]);
   });
 

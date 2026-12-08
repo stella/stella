@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 
 import { storedDecisionDocketOf } from "@stll/api-contract/decision-docket-grammar";
 import { DECISION_DOCUMENT_ROLE_METADATA_KEY } from "@stll/api-contract/decision-document-role";
+import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   EMPTY_AST,
   type IngestionResult,
@@ -50,10 +51,7 @@ import {
   stripDangerousChars,
 } from "@/api/lib/legal-search/corpus-sanitize";
 import { storeDecisionIdentifiersInMetadata } from "@/api/lib/legal-search/decision-identifier-metadata";
-import {
-  assertDecisionLanguageIdentity,
-  decisionLanguageGroupKey,
-} from "@/api/lib/legal-search/decision-language-identity";
+import { decisionLanguageGroupKey } from "@/api/lib/legal-search/decision-language-identity";
 import {
   DEFAULT_PRIMARY_REFERENCE_TYPE,
   parsePrimaryReferenceType,
@@ -73,24 +71,20 @@ const BYTE_BUDGET_SOURCE_UUID = "00000000-0000-0000-0000-000000000000";
 
 type DecisionSearchCandidate = Pick<
   RawIngestionResult,
-  | "caseNumber"
-  | "country"
-  | "court"
-  | "decisionType"
-  | "ecli"
-  | "sourceDocumentId"
+  "caseNumber" | "court" | "decisionType" | "ecli" | "sourceDocumentId"
 >;
 
 export const fitsDecisionSearchCandidateRow = (
   result: DecisionSearchCandidate,
+  languageIdentity: DecisionLanguageIdentity,
 ): boolean =>
   fitsSearchCandidateRow({
     court: result.court,
     decisionType: result.decisionType,
     languageGroupKey: decisionLanguageGroupKey({
       caseNumber: result.caseNumber,
-      country: result.country,
       ecli: result.ecli,
+      languageIdentity,
       sourceDocumentId: result.sourceDocumentId,
       sourceId: BYTE_BUDGET_SOURCE_UUID,
     }),
@@ -99,10 +93,14 @@ export const fitsDecisionSearchCandidateRow = (
 /** Refuse the court only when omitting it repairs the shared storage budget. */
 export const decisionCourtExceedsStorage = (
   candidate: DecisionSearchCandidate,
+  languageIdentity: DecisionLanguageIdentity,
 ): boolean =>
   !fitsCitationStorageField("court", candidate.court) ||
-  (!fitsDecisionSearchCandidateRow(candidate) &&
-    fitsDecisionSearchCandidateRow({ ...candidate, court: "" }));
+  (!fitsDecisionSearchCandidateRow(candidate, languageIdentity) &&
+    fitsDecisionSearchCandidateRow(
+      { ...candidate, court: "" },
+      languageIdentity,
+    ));
 
 const DECISION_TYPE_NOISE =
   /česk[áa]\s+republik[ay]|jm[ée]nem\s+republik[ay]/giu;
@@ -315,6 +313,10 @@ const isPreparedDocumentAst = (
  * The docket is read against its jurisdiction's grammar here too, for the
  * same reason (`observedDocketOf`). The adapter's metadata keeps the docket
  * as the publisher wrote it.
+ *
+ * Whether the source can identify the decision is not asked here but where
+ * a decision is observed (`readObservedDecision`), which every path that
+ * keys a row goes through; the direct callers refresh a row already stored.
  */
 export const sanitizeResult = (
   result: RawIngestionResult,
@@ -472,8 +474,6 @@ export const sanitizeResult = (
       field: UNPERSISTABLE_DECISION_FIELDS.COURT_LENGTH,
     });
   }
-
-  assertDecisionLanguageIdentity({ country: result.country, sourceDocumentId });
 
   const decisionType = normalizeDecisionType(strip(result.decisionType));
   const ecli = strip(result.ecli);

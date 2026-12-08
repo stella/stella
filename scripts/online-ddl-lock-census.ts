@@ -8,9 +8,9 @@ import {
   isObjectLiteralProperty,
   type Node,
   type ObjectProperty,
+  type ObjectPropertyKind,
   type ParsedSource,
   parseSource,
-  type SpreadElement,
   type TSType,
   type VariableDeclarator,
   walk,
@@ -113,7 +113,7 @@ const variableDeclarator = (
 
 // A `key: value` object literal entry (TypeScript's PropertyAssignment).
 const isPropertyAssignment = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
 ): property is ObjectProperty =>
   property.type === "Property" &&
   !property.shorthand &&
@@ -121,13 +121,13 @@ const isPropertyAssignment = (
   property.kind === "init";
 
 const isShorthandProperty = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
 ): property is ObjectProperty =>
   property.type === "Property" && property.shorthand;
 
 // The key as written, brackets included for a computed key.
 const propertyKeyText = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
   source: ParsedSource,
 ): string | undefined => {
   if (property.type !== "Property") {

@@ -51,7 +51,10 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "./pipeline/dependencies";
-import { sourceContractForAdapter } from "./pipeline/source-contract";
+import {
+  languageIdentityForAdapter,
+  sourceContractForAdapter,
+} from "./pipeline/source-contract";
 import { DECISION_REFRESH, DECISION_ROW_WRITE_STATUS } from "./pipeline/types";
 import type { DecisionRowWriteStatus } from "./pipeline/types";
 import { absorbStandaloneSupplementRow } from "./supplement-absorption";
@@ -298,6 +301,7 @@ if (!databaseUrl || !enabled) {
           const plan = (
             await planDecisionWrite({
               adapterKey: "test",
+              languageIdentity: languageIdentityForAdapter("test"),
               result: observed.observed,
               existing: identity.existing,
               decisionId: standalone,

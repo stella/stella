@@ -144,7 +144,10 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
-import { decisionReplayIdentity } from "@/api/lib/legal-search/decision-language-identity";
+import {
+  assertDecisionLanguageIdentity,
+  decisionReplayIdentity,
+} from "@/api/lib/legal-search/decision-language-identity";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
@@ -1839,6 +1842,7 @@ const readReplayRowChange = async ({
   corpus,
   explain,
   heldDecisionAttachment,
+  languageIdentity,
   metadataUrlSchema,
   reparsed,
   row,
@@ -1849,6 +1853,7 @@ const readReplayRowChange = async ({
   explain: boolean;
   /** The source's attachment declaration, as the writer reads it. */
   heldDecisionAttachment: SourceContract["heldDecisionAttachment"];
+  languageIdentity: SourceContract["languageIdentity"];
   metadataUrlSchema?: unknown;
   reparsed: IngestionResult;
   row: ReplayDecisionRow;
@@ -1865,6 +1870,9 @@ const readReplayRowChange = async ({
   }
   const { observed, persistedDecisionDate, storageIdentity } =
     observation.value;
+  // The source keys the row by its declared identity: here its document id.
+  const { sourceDocumentId } = observed;
+  assertDecisionLanguageIdentity({ languageIdentity, sourceDocumentId });
   // The row holds the document its supplements were composed into, which
   // is what the write would store again.
   const composed = await composeWithStoredSupplements({
@@ -1920,6 +1928,7 @@ const readReplayRowChange = async ({
   }
   // What the write stores, planned by the writer's own projection.
   const projected = planDecisionProjection({
+    languageIdentity,
     metadataUrlSchema,
     result: composed,
     sourceId,
@@ -2619,13 +2628,15 @@ const replayRow = async ({
     reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
       ? reparsed.legacyCaseNumber
       : reparsed.result.caseNumber;
-  const regeneratedIdentity = decisionReplayIdentity(row.country, {
+  const { heldDecisionAttachment, languageIdentity } =
+    await resolveSourceContract(sourceId);
+  const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
     caseNumber: identityCaseNumber,
     country: reparsed.result.country,
     language: reparsed.result.language,
     sourceDocumentId: reparsed.result.sourceDocumentId ?? null,
   });
-  const selectedIdentity = decisionReplayIdentity(row.country, row);
+  const selectedIdentity = decisionReplayIdentity(languageIdentity, row);
   if (!Bun.deepEquals(regeneratedIdentity, selectedIdentity)) {
     return Result.ok({
       ...base,
@@ -2639,11 +2650,11 @@ const replayRow = async ({
   // the inspection that precedes one, pay for no reading beyond the first
   // reason to write.
   const previews = fieldPreview && sourceLease === null;
-  const { heldDecisionAttachment } = await resolveSourceContract(sourceId);
   const reading = await readReplayRowChange({
     corpus,
     explain: previews,
     heldDecisionAttachment,
+    languageIdentity,
     metadataUrlSchema,
     reparsed: reparsed.result,
     row,

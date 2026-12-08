@@ -8,9 +8,11 @@ import { MessageResponseImpl } from "@/components/ai-elements/message-response";
 import { toSafeId } from "@/lib/safe-id";
 
 import {
+  readerAnswerCopyText,
   readerAnswerMarkdownOptions,
   readerAnswerPreviewText,
 } from "./reader-answer-markdown";
+import type { ReaderAnswerCitationProse } from "./reader-answer-markdown";
 
 const citation = {
   decisionId: toSafeId<"caseLawDecision">(
@@ -145,3 +147,85 @@ test.each([
     );
   },
 );
+
+const copiedWith = (content: string, words: string) => {
+  const seen: ReaderAnswerCitationProse[] = [];
+  const copied = readerAnswerCopyText(
+    { content, citations: [citation] },
+    (cited, prose) => {
+      expect(cited).toEqual(citation);
+      seen.push(prose);
+      return `${prose.citingText}${words}`;
+    },
+  );
+  return { copied, seen };
+};
+
+test("a copied answer gives each citation its words, in the answer's blocks", () => {
+  const { copied, seen } = copiedWith(
+    `**Holding**\n\nSoud uvedl ${marker}, že *nelze*.\n\n- Bod ${marker}`,
+    "[3]",
+  );
+  expect(copied).toBe("Holding\n\nSoud uvedl [3], že nelze.\n\nBod [3]");
+  // A citation's prose is read within its own line, as on the card.
+  expect(seen.map((prose) => `${prose.leadIn}${prose.citingText}`)).toEqual([
+    "Soud uvedl ",
+    "Bod ",
+  ]);
+});
+
+test("a copied citation's words start after the citation before it, its lead-in does not", () => {
+  const { copied, seen } = copiedWith(
+    `Soud uvedl ${marker} a znovu ${marker}.`,
+    "[3]",
+  );
+  expect(copied).toBe("Soud uvedl [3] a znovu [3].");
+  // As on the card: the lead-in holds the line's words before the citing
+  // text, an earlier citation's words included, never what a chip drew.
+  expect(seen).toEqual([
+    { leadIn: "", citingText: "Soud uvedl " },
+    { leadIn: "Soud uvedl ", citingText: " a znovu " },
+  ]);
+});
+
+test("a copied citation's lead-in keeps bracketed words and leaves dropped pending markers out", () => {
+  const { seen } = copiedWith(
+    `Podle NS ${marker} viz [[pozn]] a [[00000000-0000-4000-8000-000000000009#p-1]] dále ${marker}.`,
+    "[3]",
+  );
+  // A short run since the last citation is all citing text; the lead-in is
+  // what came before it, whatever the run holds.
+  expect(seen).toEqual([
+    { leadIn: "", citingText: "Podle NS " },
+    { leadIn: "Podle NS ", citingText: " viz [[pozn]] a dále " },
+  ]);
+});
+
+test("emphasis beside a marker reads as the card reads it", () => {
+  // The marker opens with punctuation, so the closing delimiters close.
+  expect(copiedWith(`**Holding.**${marker} Next`, "[3]").copied).toBe(
+    "Holding.[3] Next",
+  );
+  expect(copiedWith(`_nelze_${marker}`, "[3]").copied).toBe("nelze[3]");
+});
+
+test("a copied citation's words are never read as Markdown", () => {
+  expect(copiedWith(`Viz ${marker}.`, "**[1]** _x_").copied).toBe(
+    "Viz **[1]** _x_.",
+  );
+});
+
+test("a marker not yet verified takes the space before it along", () => {
+  expect(
+    copiedWith(
+      `Soud uvedl [[00000000-0000-4000-8000-000000000009#p-1]] dále.`,
+      "[3]",
+    ).copied,
+  ).toBe("Soud uvedl dále.");
+});
+
+test("bracketed words that are no marker stay as written", () => {
+  expect(copiedWith(`Pojem [[ne-marker]] zůstává.`, "[3]").copied).toBe(
+    "Pojem [[ne-marker]] zůstává.",
+  );
+});

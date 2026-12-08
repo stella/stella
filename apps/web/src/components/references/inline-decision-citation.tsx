@@ -3,12 +3,8 @@ import type { ReactNode } from "react";
 import { BidiText } from "@stll/ui/bidi-text";
 
 import { CitationChip } from "@/components/references/citation-chip";
-import { leadInNamesCourt } from "@/components/references/citation-lead-in.logic";
-import {
-  citationNodeText,
-  inlineDecisionCitationPresentation,
-} from "@/components/references/decision-citation-chip.logic";
 import type { DecisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
+import { inlineDecisionCitationLayout } from "@/components/references/inline-decision-citation.logic";
 
 type InlineDecisionCitationProps = {
   decision: DecisionCitationMetadata;
@@ -36,21 +32,15 @@ export const InlineDecisionCitation = ({
   paragraphNumber,
   onOpenInSidePanel,
 }: InlineDecisionCitationProps) => {
-  const presentation = inlineDecisionCitationPresentation(
+  const { presentation, courtNamed, separator } = inlineDecisionCitationLayout(
     citingText,
-    decision.caseNumber,
+    leadIn,
+    decision,
   );
-  const citingWords =
-    presentation.kind === "chip-replaces-text"
-      ? presentation.before
-      : citationNodeText(presentation.label);
-  // Everything a reader sees just before the chip: the answer's prose and,
-  // when the citing text runs ahead of the case number, that text too.
-  const precedingText = `${leadIn ?? ""}${citingWords}`;
-  // When that text already names the court, the badge would say it twice
-  // ("Shodně NS NS 30 Cdo …"): the case number alone is the citation,
+  // When the words before it already name the court, the badge would say it
+  // twice ("Shodně NS NS 30 Cdo …"): the case number alone is the citation,
   // quietly underlined like the rest of the prose.
-  const chip = leadInNamesCourt(precedingText, decision) ? (
+  const chip = courtNamed ? (
     <CitationChip
       kind="decision"
       decision={decision}
@@ -80,8 +70,6 @@ export const InlineDecisionCitation = ({
       </>
     );
   }
-  // Words that already end in a space (prose before a marker) need no other.
-  const separator = citingWords === "" || /\s$/u.test(citingWords) ? "" : " ";
   return (
     <>
       {presentation.label}

@@ -6,9 +6,9 @@ import {
   type Expression,
   type ModuleExportName,
   type ObjectProperty,
+  type ObjectPropertyKind,
   type ParsedSource,
   parseSource,
-  type SpreadElement,
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
@@ -99,7 +99,7 @@ const resolveCheckerExport = ({
 
 // A `name: value` entry; shorthand, method, accessor and spread entries are not.
 const isPropertyAssignment = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
 ): property is ObjectProperty =>
   property.type === "Property" &&
   property.kind === "init" &&

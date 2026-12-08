@@ -37,6 +37,7 @@ import {
   type FakeScenarioName,
 } from "../../scripts/fake-claude-code-cli";
 import {
+  FAKE_CODEX_VERSION,
   FAKE_FORKED_THREAD_ID,
   FAKE_OUTDATED_VERSION,
   FAKE_PRIVATE_TEXT,
@@ -638,7 +639,7 @@ describe("harness holder over its socket", () => {
       harness: "codex",
       outcome: {
         type: "ready",
-        version: "0.166.0",
+        version: FAKE_CODEX_VERSION,
         capabilities: [
           "approvals",
           "interrupt",
@@ -719,7 +720,7 @@ describe("harness holder over its socket", () => {
       );
     expect((await probed(signedOut)).outcome).toEqual({
       type: "needs_login",
-      version: "0.166.0",
+      version: FAKE_CODEX_VERSION,
     });
     expect((await probed(opencode)).outcome).toMatchObject({
       type: "failed",

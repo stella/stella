@@ -17,6 +17,7 @@ import {
   type CallExpression,
   type Node,
   type ObjectExpression,
+  type ObjectLiteralProperty,
   type ObjectProperty,
   parseSource,
   type Program,
@@ -98,7 +99,7 @@ const literalText = (node: Node): string | undefined => {
   return undefined;
 };
 
-const propertyName = (property: ObjectProperty): string | undefined => {
+const propertyName = (property: ObjectLiteralProperty): string | undefined => {
   const key = property.key;
   if (property.computed) {
     if (key.type === "TemplateLiteral" && key.expressions.length === 0) {
@@ -110,7 +111,9 @@ const propertyName = (property: ObjectProperty): string | undefined => {
 };
 
 // A `key: value` entry: neither shorthand nor a method or accessor.
-const isPropertyAssignment = (property: ObjectProperty): boolean =>
+const isPropertyAssignment = (
+  property: ObjectLiteralProperty,
+): property is ObjectProperty =>
   !property.shorthand && !property.method && property.kind === "init";
 
 const isObjectExpression = (node: Node): node is ObjectExpression =>

@@ -49,7 +49,7 @@ const inspect = (source: string, fileName: string) => {
         ? [property]
         : [],
     );
-  const keyOf = (property: ObjectProperty) =>
+  const keyOf = (property: Pick<ObjectProperty, "computed" | "key">) =>
     property.computed ? `[${textOf(property.key)}]` : textOf(property.key);
   const declaresCapability = (object: ObjectExpression) =>
     assignments(object).some(
