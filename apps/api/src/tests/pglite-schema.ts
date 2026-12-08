@@ -13,7 +13,7 @@ import { chatMessages, chatThreads, fileChatThreads } from "@/api/db/schema";
 import { FLOW_TRANSITION_SPECS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import { transitionTriggerSql } from "@/api/lib/db/transition-sql";
 
-import { parseMigrationStatements } from "../../../../scripts/check-migration-safety";
+import { parseMigrationStatements } from "../../../../scripts/migration-statements";
 import { readDecisionDocketFilingYearMigration } from "./decision-docket-filing-year-migration";
 import {
   findingDecisionHistoryMigrationPath,

@@ -10,7 +10,7 @@ import {
   migrationStatementTokens,
   parseMigrationStatements,
   readMigrationRelation,
-} from "../../../../scripts/check-migration-safety";
+} from "../../../../scripts/migration-statements";
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { getPgErrorCode } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
