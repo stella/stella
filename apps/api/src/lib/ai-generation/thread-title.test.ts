@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import {
   aiTitlingMayReplace,

@@ -3,12 +3,12 @@ import type { SQL } from "drizzle-orm";
 import { and, asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat";
+import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
 import type {
   ChatActiveRun,
   ChatActiveRunState,
   ChatTurnInteractionType,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import { numberFromString } from "@stll/api-contract/http-input";
 
 import { chatThreads, chatTurns, workspaces } from "@/api/db/schema";

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import type {
   RequestSecretInput,
   RequestSecretOutput,
@@ -306,7 +307,8 @@ export const RequestSecretCard = ({
     submitFailed,
   } = readPhase(phase);
   const input = part.state === "input-streaming" ? null : part.input;
-  const output = part.state === "complete" ? part.output : undefined;
+  const output =
+    part.state === "complete" ? toolReturnOf(part.output) : undefined;
   const shownOutput = output ?? heldReceipt;
   const isPending = isAwaitingUser && output === undefined;
   const connectorSlug = input?.target.connectorSlug;

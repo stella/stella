@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
 
 import { createChatComposerDocument } from "@/components/chat-editor-markdown.logic";

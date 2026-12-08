@@ -72,6 +72,7 @@ import {
   installPgliteCorpusIndexSeedingLifecycle,
   installPgliteCorpusProjectionDeleteTasks,
   installPgliteCorpusProjectionRevisionFence,
+  installPgliteCorpusProjectionWorkGuard,
   installPgliteCorrespondenceSources,
   installPgliteDecisionAliases,
   installPgliteDecisionCitationStats,
@@ -472,10 +473,6 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
   getTableName(schema.caseLawCalendarCounts),
   getTableName(schema.caseLawCalendarDeltas),
   getViewConfig(schema.caseLawCalendarCountsLive).name,
-  getTableName(schema.caseLawIngestionFailureEvidence),
-  getTableName(schema.caseLawIngestionFailures),
-  getTableName(schema.caseLawReconciliationItems),
-  getTableName(schema.euCompletionReceipts),
 ]);
 
 /**
@@ -1066,6 +1063,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAiMemoryActiveUserGuard(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
+  await installPgliteCorpusProjectionWorkGuard(db);
   await installPgliteCorpusIndexGenerationRetire(db);
   await installPgliteServiceClientCredentialCascade(db);
   await installPgliteStatuteCitationCounts(db);

@@ -129,6 +129,7 @@ const organizationSettings = {
   managedAIResidency: "eu",
   memoryExtractionEnabled: false,
   localRunMaxApprovalMode: "full_auto",
+  localRunNetwork: { mode: "open" },
   desktopAIActions: "preferred",
   timeMinimumUnitMinutes: 1,
   timeEditWindowDays: 30,

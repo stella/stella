@@ -3,14 +3,16 @@ import { describe, expect, test } from "bun:test";
 import {
   ASK_USER_TOOL_NAME,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
-  CHAT_TURN_INTERACTION_TYPES,
   type ChatToolExecutor,
-  type ChatTurnInteractionType,
   CREATE_DOCUMENT_TOOL_NAME,
 } from "./chat";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "./chat-local-run-question";
 import { isMemberAnsweredPart, memberWaitsOf } from "./chat-member-wait";
 import { REQUEST_SECRET_TOOL_NAME } from "./chat-secret";
+import {
+  CHAT_TURN_INTERACTION_TYPES,
+  type ChatTurnInteractionType,
+} from "./chat-thread-state";
 
 const call = ({
   approved,

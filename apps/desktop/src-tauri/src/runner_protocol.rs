@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, num::NonZeroU32, time::Duration};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub(crate) const PROTOCOL: u32 = 4;
+pub(crate) const PROTOCOL: u32 = 6;
 /// Largest frame either side sends or accepts, in UTF-8 bytes.
 pub(crate) const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 /// Sequenced messages one run may store; the API refuses more.
@@ -148,6 +148,8 @@ wire_values!(HarnessCapability {
   Fork => "fork",
   Completion => "completion",
   CompletionAttachments => "completion_attachments",
+  NetworkPolicy => "network_policy",
+  NetworkAsk => "network_ask",
 });
 
 wire_values!(RejectReason {
@@ -159,6 +161,7 @@ wire_values!(RejectReason {
   HarnessVersionUnavailable => "harness_version_unavailable",
   ModelUnavailable => "model_unavailable",
   PolicyUnsupported => "policy_unsupported",
+  NetworkPolicyUnsupported => "network_policy_unsupported",
   AtCapacity => "at_capacity",
   RunTooLarge => "run_too_large",
   UnknownRun => "unknown_run",
@@ -222,8 +225,34 @@ wire_values!(SessionLossReason {
   SessionNotSaved => "session_not_saved",
 });
 
-// A chat run's sandbox: the network is open and writes stay in its folder.
-wire_values!(NetworkPolicy { Open => "open" });
+// A chat run's sandbox: writes stay in its folder, and the network is open
+// or limited by the organization (nothing, the listed hosts, or those and
+// each host the member allows when asked).
+wire_values!(NetworkPolicy {
+  Open => "open",
+  Closed => "closed",
+  Allowlist => "allowlist",
+  Ask => "ask",
+});
+
+impl NetworkPolicy {
+  /// The capabilities a harness reports to run on this network.
+  pub(crate) fn required_capabilities(self) -> &'static [HarnessCapability] {
+    match self {
+      Self::Open => &[],
+      Self::Closed | Self::Allowlist => &[HarnessCapability::NetworkPolicy],
+      Self::Ask => &[
+        HarnessCapability::NetworkPolicy,
+        HarnessCapability::NetworkAsk,
+      ],
+    }
+  }
+
+  /// Whether this network lists hosts (`allowedDomains`).
+  fn lists_hosts(self) -> bool {
+    matches!(self, Self::Allowlist | Self::Ask)
+  }
+}
 
 wire_values!(FsPolicy { Workspace => "workspace" });
 
@@ -541,19 +570,143 @@ pub(crate) struct Reconnect {
   pub(crate) after_ms: u32,
 }
 
+/// A chat run's sandbox and approval mode. The network is the organization's
+/// limit, handed to the sidecar as the API sent it: `allowed_domains` comes
+/// with an `allowlist` (at least one host) or `ask` network and only with
+/// them, so a policy that says otherwise does not parse and the run is
+/// refused rather than run open.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RunPolicyFields", into = "RunPolicyFields")]
 pub(crate) struct RunPolicy {
   pub(crate) network: NetworkPolicy,
+  pub(crate) allowed_domains: Option<AllowedDomains>,
   pub(crate) fs: FsPolicy,
   pub(crate) approvals: ApprovalMode,
   /// The websites the member always allows browser steps on, handed to the
   /// sidecar as the API sent them; the sidecar's browser gate reads them.
+  pub(crate) browser_site_grants: Vec<String>,
+}
+
+/// `RunPolicy` as it is written, before its network is checked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct RunPolicyFields {
+  network: NetworkPolicy,
+  #[serde(
+    default,
+    rename = "allowedDomains",
+    skip_serializing_if = "Option::is_none"
+  )]
+  allowed_domains: Option<AllowedDomains>,
+  fs: FsPolicy,
+  approvals: ApprovalMode,
   #[serde(
     default,
     rename = "browserSiteGrants",
     skip_serializing_if = "Vec::is_empty"
   )]
-  pub(crate) browser_site_grants: Vec<String>,
+  browser_site_grants: Vec<String>,
+}
+
+impl TryFrom<RunPolicyFields> for RunPolicy {
+  type Error = &'static str;
+
+  fn try_from(fields: RunPolicyFields) -> Result<Self, Self::Error> {
+    if fields.network.lists_hosts() != fields.allowed_domains.is_some()
+      || (fields.network == NetworkPolicy::Allowlist
+        && fields
+          .allowed_domains
+          .as_ref()
+          .is_some_and(AllowedDomains::is_empty))
+    {
+      return Err(
+        "allowedDomains comes with an allowlist (at least one host) or ask network and only with them",
+      );
+    }
+    Ok(Self {
+      network: fields.network,
+      allowed_domains: fields.allowed_domains,
+      fs: fields.fs,
+      approvals: fields.approvals,
+      browser_site_grants: fields.browser_site_grants,
+    })
+  }
+}
+
+impl From<RunPolicy> for RunPolicyFields {
+  fn from(policy: RunPolicy) -> Self {
+    Self {
+      network: policy.network,
+      allowed_domains: policy.allowed_domains,
+      fs: policy.fs,
+      approvals: policy.approvals,
+      browser_site_grants: policy.browser_site_grants,
+    }
+  }
+}
+
+/// Most hosts one allowlist holds, as the API's contract says.
+const MAX_ALLOWED_DOMAINS: usize = 200;
+/// A DNS name's longest written form.
+const MAX_DOMAIN_LENGTH: usize = 253;
+
+/// The hosts a network lists: each once, each a lowercase DNS name of two
+/// labels or more, optionally led by `*.`. An allowlist lists at least one
+/// (`RunPolicy`); an ask network may list none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+pub(crate) struct AllowedDomains(Vec<String>);
+
+impl AllowedDomains {
+  fn is_empty(&self) -> bool {
+    self.0.is_empty()
+  }
+}
+
+fn is_domain_label(label: &str, last: bool) -> bool {
+  let bytes = label.as_bytes();
+  let (Some(first), Some(end)) = (bytes.first(), bytes.last()) else {
+    return false;
+  };
+  bytes.len() <= 63
+    && bytes
+      .iter()
+      .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
+    && *first != b'-'
+    && *end != b'-'
+    && (!last || first.is_ascii_lowercase())
+}
+
+fn is_allowed_domain(domain: &str) -> bool {
+  let name = domain.strip_prefix("*.").unwrap_or(domain);
+  let labels: Vec<&str> = name.split('.').collect();
+  domain.len() <= MAX_DOMAIN_LENGTH
+    && labels.len() >= 2
+    && labels
+      .iter()
+      .enumerate()
+      .all(|(index, label)| is_domain_label(label, index + 1 == labels.len()))
+}
+
+impl TryFrom<Vec<String>> for AllowedDomains {
+  type Error = &'static str;
+
+  fn try_from(domains: Vec<String>) -> Result<Self, Self::Error> {
+    let distinct: std::collections::BTreeSet<&str> =
+      domains.iter().map(String::as_str).collect();
+    if domains.len() > MAX_ALLOWED_DOMAINS
+      || distinct.len() != domains.len()
+      || !domains.iter().all(|domain| is_allowed_domain(domain))
+    {
+      return Err("allowedDomains is not a list of distinct hosts");
+    }
+    Ok(Self(domains))
+  }
+}
+
+impl From<AllowedDomains> for Vec<String> {
+  fn from(domains: AllowedDomains) -> Self {
+    domains.0
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

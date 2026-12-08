@@ -245,6 +245,10 @@ const readTurn = async ({
         reasoningEffort: null,
         approvals: "ask",
       },
+      network: { mode: "open" },
+      auditNetworkRefusal: async () => {
+        await Promise.resolve();
+      },
     },
   ).withResourceOrigin(origin);
   const read: PublicStreamChunk[] = [];

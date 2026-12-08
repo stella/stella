@@ -977,6 +977,16 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  organization_settings_local_run_network_mode_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_local_run_network_mode_check",
+    `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
+  organization_settings_local_run_network_domains_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_local_run_network_domains_check",
+    `INSERT INTO organization_settings (id, organization_id, local_run_network_mode, local_run_network_domains) VALUES ('${ID}', 'org', 'allowlist', ARRAY['registry.npmjs.org'])`,
+  ),
   seller_profiles_logo_check: typedNoRowSeed(
     sellerProfiles,
     "seller_profiles_logo_check",

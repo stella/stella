@@ -859,7 +859,7 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 7 |
-| agent_autonomy_ceiling | 2 |
+| agent_autonomy_ceiling | 3 |
 | assistant_chat | 28 |
 | auth_plumbing | 54 |
 | billing_ui | 1 |

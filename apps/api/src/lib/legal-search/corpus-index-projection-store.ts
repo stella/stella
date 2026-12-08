@@ -27,7 +27,6 @@ import {
   corpusProjectionAppendGateIsClear,
   corpusProjectionReservationQueue,
   type CorpusProjectionReservationQueueKey,
-  corpusProjectionStateNamesStalledCopy,
   lockCorpusProjectionAcceptedRows,
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
@@ -104,10 +103,13 @@ import {
 import {
   corpusIndexProjectionAppendIsReachableBesideNamedCopy,
   corpusIndexProjectionAppendIsUnblocked,
-  corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionProducesAppend,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  moveCorpusProjectionStatesWorkTx,
+  readPostgresClock,
+} from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 export const CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE =
@@ -176,18 +178,6 @@ const validateLeaseMs = (leaseMs: number): number => {
 const corpusProjectionStateLockOrder = () => [
   asc(corpusIndexProjectionStates.entityId),
 ];
-
-const readPostgresClock = async (tx: Transaction): Promise<Date> => {
-  const rows = await tx
-    .select({ value: sql<Date | string>`clock_timestamp()` })
-    .from(sql`(SELECT 1) AS projection_clock`);
-  const raw = rows.at(0)?.value;
-  const value = raw instanceof Date ? raw : new Date(raw ?? Number.NaN);
-  if (!Number.isFinite(value.getTime())) {
-    return panic("PostgreSQL did not return the projection clock");
-  }
-  return value;
-};
 
 /**
  * Reserve exact append attempts only once no earlier revision of the entity
@@ -1940,116 +1930,6 @@ export type UnparkCorpusProjectionAppendOptions = {
 
 export type CorpusProjectionAppendUnparkResult =
   "unparked" | "not_blocked" | "cleanup_pending";
-
-/**
- * How states' work moves outside a reservation:
- * - `requeue` returns blocked states to the queue as fresh eligible ones, the
- *   shape a new desired state has; the next reservation takes each under a
- *   new revision. The caller has checked each is blocked.
- * - `quarantine` blocks each upsert state of an entity whose canonical row
- *   cannot become projection input, as `canonical_invalid` under the entity's
- *   message. An erasure needs no input from the row, so it stays runnable;
- *   a state already quarantined keeps its record.
- */
-export type CorpusProjectionStateWorkMove =
-  | { type: "requeue"; entityIds: readonly string[] }
-  | {
-      type: "quarantine";
-      /** Each entity's quarantine message, by entity id. */
-      messages: ReadonlyMap<string, string>;
-    };
-
-/** One state a work move changed. */
-type CorpusProjectionStateWorkMoved = {
-  entityId: string;
-  generation: string;
-  indexId: string | null;
-};
-
-/**
- * The one writer of a state's work outside a reservation
- * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks
- * and says how the move is audited (`recordStateWorkAuditEvent`, given the
- * states that moved, in the same transaction); returns the states it moved.
- * A state that names a copy whose cleanup stalled is passed by: the database
- * guard refuses its every write (`corpusProjectionStateNamesStalledCopy`),
- * and one such state must not fail the statement that moves the others.
- */
-export const moveCorpusProjectionStatesWorkTx = async (
-  tx: Transaction,
-  {
-    family,
-    generations,
-    move,
-    testNow,
-    recordStateWorkAuditEvent,
-  }: {
-    family: CorpusFamily;
-    generations: readonly string[];
-    move: CorpusProjectionStateWorkMove;
-    /** Deterministic database-test clock; production reads PostgreSQL. */
-    testNow?: Date | undefined;
-    recordStateWorkAuditEvent: (
-      tx: Transaction,
-      moved: readonly CorpusProjectionStateWorkMoved[],
-    ) => void | Promise<void>;
-  },
-): Promise<CorpusProjectionStateWorkMoved[]> => {
-  const states = corpusIndexProjectionStates;
-  const quarantine = move.type === "quarantine" ? move.messages : null;
-  const entityIds =
-    move.type === "requeue" ? move.entityIds : [...move.messages.keys()];
-  if (entityIds.length === 0 || generations.length === 0) {
-    return [];
-  }
-  const moved = await tx
-    .update(states)
-    .set({
-      workStatus: quarantine === null ? "eligible" : "blocked",
-      retryNotBefore: null,
-      failureAttempts:
-        quarantine === null ? 0 : sql<number>`${states.failureAttempts} + 1`,
-      lastFailureKind: quarantine === null ? null : "canonical_invalid",
-      lastFailureMessage:
-        quarantine === null
-          ? null
-          : sqlCaseFragment({
-              operand: sql`${states.entityId}`,
-              // Cut to the column as every failure write is; the record's
-              // derivation prefix leads it, so the cut keeps it whole.
-              branches: Array.from(
-                quarantine,
-                ([entityId, message]) =>
-                  sql`WHEN ${entityId} THEN ${message.slice(0, 2048)}::text`,
-              ),
-              fallback: sql`${states.lastFailureMessage}`,
-            }),
-      updatedAt: testNow ?? (await readPostgresClock(tx)),
-    })
-    .where(
-      and(
-        eq(states.family, family),
-        inArray(states.generation, [...generations]),
-        inArray(states.entityId, [...entityIds]),
-        sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
-        quarantine === null
-          ? undefined
-          : and(
-              eq(states.desiredAction, "upsert"),
-              sql`NOT (${corpusIndexProjectionIsBlocked(states.workStatus)} AND ${states.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid')`,
-            ),
-      ),
-    )
-    .returning({
-      entityId: states.entityId,
-      generation: states.generation,
-      indexId: states.desiredIndexId,
-    });
-  if (moved.length > 0) {
-    await recordStateWorkAuditEvent(tx, moved);
-  }
-  return moved;
-};
 
 /**
  * Unpark one blocked entity once no other revision holds its append back
@@ -4334,25 +4214,46 @@ export const cancelCorpusProjectionReservationsTx = async (
   return { cancelled: rows.length, leaseLost: leases.length - rows.length };
 };
 
+/**
+ * A failure kind the reservation classification records. A canonically
+ * invalid row is quarantined only through the one quarantine
+ * (`quarantineCanonicalInvalidCorpusProjectionStatesTx`), never classified.
+ */
+type CorpusProjectionReservationFailureKind = Exclude<
+  CorpusIndexProjectionFailureKind,
+  "canonical_invalid"
+>;
+
 export type CorpusProjectionReservationFailure =
   | {
       status: "retry_scheduled";
-      kind: CorpusIndexProjectionFailureKind;
+      kind: CorpusProjectionReservationFailureKind;
       retryDelayMs: number;
       maxAttempts: number;
       message: string;
     }
   | {
       status: "blocked";
-      kind: CorpusIndexProjectionFailureKind;
+      kind: CorpusProjectionReservationFailureKind;
       message: string;
     };
+
+/**
+ * Only the lease's release, for a revision whose canonical row cannot become
+ * projection input: the state is quarantined through the one quarantine
+ * (`releaseCorpusProjectionReservationForQuarantineTx`).
+ */
+type CorpusProjectionQuarantineRelease = {
+  status: "release_for_quarantine";
+  message: string;
+};
 
 type ClassifyCorpusProjectionReservationFailureOptions = {
   intentId: ProjectionIntentId;
   leaseToken: string;
-  failure: CorpusProjectionReservationFailure;
-  testNow?: Date;
+  failure:
+    CorpusProjectionReservationFailure | CorpusProjectionQuarantineRelease;
+  testNow?: Date | undefined;
 };
 
 export const CORPUS_PROJECTION_RETRY_MIN_MS = 1000;
@@ -4364,8 +4265,51 @@ export type CorpusProjectionReservationFailureResult =
   "retry_scheduled" | "blocked" | "stale_cancelled" | "lease_lost";
 
 /**
+ * Cancel one leased revision whose canonical row cannot become projection
+ * input. `held` means its state still desires the revision; the caller then
+ * quarantines that state through the one quarantine
+ * (`quarantineCanonicalInvalidCorpusProjectionStatesTx`), which needs no
+ * lease: the row's invalidity, not the revision, blocks it.
+ */
+export const releaseCorpusProjectionReservationForQuarantineTx = async (
+  tx: Transaction,
+  {
+    intentId,
+    leaseToken,
+    message,
+    testNow,
+  }: {
+    intentId: ProjectionIntentId;
+    leaseToken: string;
+    message: string;
+    testNow?: Date | undefined;
+  },
+): Promise<"held" | "stale_cancelled" | "lease_lost"> => {
+  const released = await classifyCorpusProjectionReservationFailureTx(tx, {
+    intentId,
+    leaseToken,
+    failure: { status: "release_for_quarantine", message },
+    testNow,
+  });
+  switch (released) {
+    case "held":
+    case "stale_cancelled":
+    case "lease_lost":
+      return released;
+    case "retry_scheduled":
+    case "blocked":
+      return panic(`A quarantine release classified its state ${released}`);
+    default:
+      released satisfies never;
+      return panic(`Unhandled release outcome: ${String(released)}`);
+  }
+};
+
+/**
  * Finish one unattempted revision and durably move its exact desired state out
  * of the eligible queue. A newer desired epoch resets this classification.
+ * A release for quarantine only finishes the revision and returns `held`
+ * when its state still desires it and can take a write.
  */
 export const classifyCorpusProjectionReservationFailureTx = async (
   tx: Transaction,
@@ -4375,7 +4319,7 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     failure,
     testNow,
   }: ClassifyCorpusProjectionReservationFailureOptions,
-): Promise<CorpusProjectionReservationFailureResult> => {
+): Promise<CorpusProjectionReservationFailureResult | "held"> => {
   if (
     failure.status === "retry_scheduled" &&
     (!Number.isSafeInteger(failure.retryDelayMs) ||
@@ -4459,6 +4403,9 @@ export const classifyCorpusProjectionReservationFailureTx = async (
       logCorpusProjectionStalledCleanupHeld(heldState);
     }
     return "stale_cancelled";
+  }
+  if (failure.status === "release_for_quarantine") {
+    return "held";
   }
   const nextFailureAttempts = sql<number>`${corpusIndexProjectionStates.failureAttempts} + 1`;
   const retryExhausted =

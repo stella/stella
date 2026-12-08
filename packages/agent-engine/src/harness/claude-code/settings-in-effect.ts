@@ -22,10 +22,62 @@ export type ConfiningSettings = {
           denyWrite?: readonly string[];
           denyRead?: readonly string[];
         };
+        /**
+         * The organization's network limit: commands reach these hosts and,
+         * with `strictAllowlist`, no others, not even with the member's
+         * leave; without it (an `ask` network), each other host only once
+         * the member allows it, and no command runs without being asked
+         * about (`autoAllowBashIfSandboxed` off).
+         */
+        network?: {
+          allowedDomains: readonly string[];
+          strictAllowlist: boolean;
+        };
+        autoAllowBashIfSandboxed?: boolean;
       }
     | undefined;
   permissions?: { deny: readonly string[] } | undefined;
 };
+
+/** What the agent is told when the network limit is not in effect. */
+const NETWORK_LIMIT_NOT_IN_EFFECT =
+  "The harness did not put your organization's limit on what it may reach on the internet in effect, so the turn did not start. Check the managed settings of the harness on this computer.";
+
+/**
+ * Whether the sandbox the CLI reports would let commands reach more than the
+ * limit `sent` lists: a host it does not list (from the managed settings, or
+ * a `WebFetch(domain:…)` allow rule, which joins the same list), hosts it
+ * would ask about instead of refusing, a command run outside the sandbox (on
+ * request or as an excluded command), a weaker network lock, macOS automation
+ * of another app, a Unix socket or system service past it, or a proxy that
+ * replaces its own. Under an `ask` network (`strictAllowlist` not sent), also
+ * a command run without being asked about, or a rule that allows commands
+ * ahead: a command may name hosts, which only its approval shows the member.
+ */
+const widensNetwork = (
+  sent: NonNullable<NonNullable<ConfiningSettings["sandbox"]>["network"]>,
+  sandbox: NonNullable<
+    v.InferOutput<typeof EffectiveSettingsSchema>["sandbox"]
+  >,
+  allow: readonly string[],
+) =>
+  (sent.strictAllowlist && sandbox.network.strictAllowlist !== true) ||
+  (!sent.strictAllowlist &&
+    (sandbox.autoAllowBashIfSandboxed === true ||
+      allow.some((rule) => rule === "Bash" || rule.startsWith("Bash(")))) ||
+  sandbox.network.allowedDomains.some(
+    (host) => !sent.allowedDomains.includes(host),
+  ) ||
+  allow.some((rule) => rule.startsWith("WebFetch")) ||
+  sandbox.allowUnsandboxedCommands !== false ||
+  sandbox.excludedCommands.length > 0 ||
+  sandbox.enableWeakerNetworkIsolation === true ||
+  sandbox.allowAppleEvents === true ||
+  sandbox.network.allowAllUnixSockets === true ||
+  sandbox.network.allowUnixSockets.length > 0 ||
+  sandbox.network.allowMachLookup.length > 0 ||
+  sandbox.network.httpProxyPort !== undefined ||
+  sandbox.network.socksProxyPort !== undefined;
 
 /** Whether `sent` holds anything the CLI must confirm before the turn runs. */
 export const confines = (sent: ConfiningSettings): boolean =>
@@ -50,7 +102,7 @@ export const settingsNotInEffect = (
   platform: NodeJS.Platform,
 ): string | null => {
   const stopped =
-    sent.sandbox === undefined
+    sent.sandbox === undefined || sent.sandbox.network !== undefined
       ? "so the turn did not start. Check the managed settings of the harness on this computer."
       : "so full auto did not start. Choose another permission level.";
   const response = v.safeParse(GetSettingsResponseSchema, answer);
@@ -66,6 +118,7 @@ export const settingsNotInEffect = (
   }
   const { sandbox, permissions, allowManagedPermissionRulesOnly } =
     effective.output;
+  const networkLimited = sent.sandbox?.network !== undefined;
   if (sent.sandbox !== undefined) {
     const name = CLAUDE_PLATFORM_NAMES[platform];
     if (
@@ -75,7 +128,9 @@ export const settingsNotInEffect = (
       (sandbox.enabledPlatforms !== undefined &&
         !sandbox.enabledPlatforms.includes(name))
     ) {
-      return "The harness did not turn on the sandbox full auto runs in. Choose another permission level, or check the managed settings of the harness on this computer.";
+      return networkLimited
+        ? NETWORK_LIMIT_NOT_IN_EFFECT
+        : "The harness did not turn on the sandbox full auto runs in. Choose another permission level, or check the managed settings of the harness on this computer.";
     }
     if (
       missing(
@@ -86,12 +141,21 @@ export const settingsNotInEffect = (
     ) {
       return `The harness did not apply all of the sandbox's file rules, ${stopped}`;
     }
+    if (
+      sent.sandbox.network !== undefined &&
+      widensNetwork(sent.sandbox.network, sandbox, permissions.allow)
+    ) {
+      return NETWORK_LIMIT_NOT_IN_EFFECT;
+    }
   }
   if (
     sent.permissions !== undefined &&
     (allowManagedPermissionRulesOnly === true ||
       missing(sent.permissions.deny, permissions.deny))
   ) {
+    if (networkLimited) {
+      return NETWORK_LIMIT_NOT_IN_EFFECT;
+    }
     return sent.sandbox === undefined
       ? "The harness did not apply the rules that keep it from editing your skills, so the turn did not start. Check the managed settings of the harness on this computer."
       : "The harness did not apply the rules that keep it from editing your skills, so full auto did not start. Choose another permission level, or check the managed settings of the harness on this computer.";

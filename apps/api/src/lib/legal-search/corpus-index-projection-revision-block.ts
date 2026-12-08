@@ -40,7 +40,7 @@ import {
   type CorpusProjectionMaterialsResult,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
-import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
   cancelCorpusProjectionReservationsTx,
   classifyCorpusProjectionReservationFailureTx,
@@ -51,6 +51,7 @@ import {
   CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
   type CorpusProjectionIntentLease,
   type CorpusProjectionReservationFailure,
+  releaseCorpusProjectionReservationForQuarantineTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import {
   readCorpusText,
@@ -583,6 +584,84 @@ type SettleRejectedCorpusProjectionMaterialsOptions = {
 };
 
 /**
+ * Quarantine the leases whose canonical row the re-derivation still found
+ * cannot become projection input. Each revision is cancelled under its
+ * lease; each state that still desires it is then blocked through the one
+ * quarantine (`quarantineCanonicalInvalidCorpusProjectionStatesTx`), which
+ * logs it. The row's invalidity blocks the state, as a canonical writer's
+ * refusal does, so the lease only decides which states this pass reaches.
+ */
+const quarantineInvalidCorpusProjectionLeases = async ({
+  runInTransaction,
+  invalid,
+  testNow,
+}: {
+  runInTransaction: ProjectionTransactionRunner;
+  invalid: readonly {
+    lease: CorpusProjectionIntentLease;
+    invalid: CorpusProjectionCanonicalInvalid;
+  }[];
+  testNow: Date | undefined;
+}): Promise<{ blocked: number; staleCancelled: number; leaseLost: number }> => {
+  if (invalid.length === 0) {
+    return { blocked: 0, staleCancelled: 0, leaseLost: 0 };
+  }
+  return await runInTransaction(async (tx) => {
+    const released = await mapSequentially(invalid, async (entry) => ({
+      entry,
+      outcome: await releaseCorpusProjectionReservationForQuarantineTx(tx, {
+        intentId: entry.lease.intentId,
+        leaseToken: entry.lease.leaseToken,
+        message: corpusProjectionQuarantineMessage({
+          reason: entry.invalid.code,
+          detail: entry.invalid.reason,
+        }),
+        testNow,
+      }),
+    }));
+    const held = released.flatMap(({ entry, outcome }) =>
+      outcome === "held" ? [entry] : [],
+    );
+    const stateKey = (family: string, generation: string, entityId: string) =>
+      JSON.stringify([family, generation, entityId]);
+    const quarantined = new Set(
+      (
+        await mapSequentially(
+          [...Map.groupBy(held, ({ lease }) => lease.family)],
+          async ([family, leases]) =>
+            (
+              await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+                family,
+                refusals: leases.map(({ lease, invalid: refused }) => ({
+                  generation: lease.generation,
+                  entityId: lease.entityId,
+                  invalid: refused,
+                })),
+                testNow,
+              })
+            ).map(({ generation, entityId }) =>
+              stateKey(family, generation, entityId),
+            ),
+        )
+      ).flat(),
+    );
+    // Each lease is its own state: two generations of one entity count apart.
+    const blocked = held.filter(({ lease }) =>
+      quarantined.has(stateKey(lease.family, lease.generation, lease.entityId)),
+    ).length;
+    return {
+      blocked,
+      staleCancelled:
+        released.filter(({ outcome }) => outcome === "stale_cancelled").length +
+        held.length -
+        blocked,
+      leaseLost: released.filter(({ outcome }) => outcome === "lease_lost")
+        .length,
+    };
+  });
+};
+
+/**
  * Settle the reservations a material read refused. No refused reservation
  * leaves its desired state runnable at the same place with the same inputs,
  * so the next reservation never takes the same work again unchanged:
@@ -643,7 +722,7 @@ export const settleRejectedCorpusProjectionMaterials = async ({
   // that generation's reason.
   const invalid = [...mismatched, ...readInvalid].flatMap(({ lease }) => {
     const found = rederived.invalid.get(corpusProjectionLeaseKey(lease));
-    return found === undefined ? [] : [{ lease, ...found }];
+    return found === undefined ? [] : [{ lease, invalid: found }];
   });
   // A repaired row's lease is held as a mismatch is: its desired state, moved
   // or not, is runnable again once the retry is due.
@@ -685,34 +764,11 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     })),
     testNow,
   });
-  const quarantine = await classifyCorpusProjectionReservationFailures({
+  const quarantine = await quarantineInvalidCorpusProjectionLeases({
     runInTransaction,
-    failures: invalid.map(({ lease, code, reason }) => ({
-      lease,
-      failure: {
-        status: "blocked",
-        kind: "canonical_invalid",
-        message: corpusProjectionQuarantineMessage({
-          reason: code,
-          detail: reason,
-        }),
-      },
-    })),
+    invalid,
     testNow,
   });
-  const quarantinedIntents = new Set(
-    quarantine.blockedLeases.map(({ intentId }) => intentId),
-  );
-  for (const { lease, code } of invalid) {
-    if (quarantinedIntents.has(lease.intentId)) {
-      logCorpusProjectionQuarantined({
-        generation: lease.generation,
-        indexId: lease.indexId,
-        entityId: lease.entityId,
-        reason: code,
-      });
-    }
-  }
   return {
     cancelled:
       cancellation.cancelled +
