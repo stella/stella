@@ -249,6 +249,7 @@ export class ClaudeProcess {
       background: this.background,
       gracePeriodMs: this.gracePeriodMs,
       stopBackground: async () => this.stopAll(client),
+      sessionLost: () => this.lost,
       detached: this.detached,
     });
     this.kept = kept;
