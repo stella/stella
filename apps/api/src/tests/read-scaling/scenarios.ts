@@ -240,6 +240,8 @@ export const readScalingScenarios = [
     // session it reads first is the auth library's own.
     name: "account two-factor requirement",
     expectedRows: 1,
+    // One member lookup outside any transaction, as the route makes it.
+    opensNoTransaction: true,
     definition: readTwoFactorRequirement,
     measure: async (fixture: ReadFixture) =>
       await runWithMeasuredQueryCounter(async (counter) => {
