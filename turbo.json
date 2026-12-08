@@ -2222,6 +2222,13 @@
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/generate-holidays.ts"]
     },
+    "@stll/legal-atlas#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts"
+      ]
+    },
     "@stll/catalogue#test": {
       "dependsOn": ["transit"],
       "inputs": [
