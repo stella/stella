@@ -1860,15 +1860,31 @@ export const reissueCorpusProjectionCleanupTx = async (
  * The operator's way out of a stall: move one revision from
  * `cleanup_stalled` back to `cleanup_pending`, due now (or at its publish
  * barrier, whichever is later), with a fresh reissue
- * budget, so the next cleanup turn issues a new delete. Returns false when
- * the revision is no longer stalled.
+ * budget, so the next cleanup turn issues a new delete. Returns the delete
+ * re-issues the stall had spent, read under the revision's lock before the
+ * reset, or null when the revision is no longer stalled.
  */
 const requeueStalledCorpusProjectionCleanupTx = async (
   tx: Transaction,
   intentId: ProjectionIntentId,
-): Promise<boolean> => {
+): Promise<{ previousDeleteReissues: number } | null> => {
   await lockCorpusIndexProjectionIntentMutationsTx(tx, [intentId]);
   await lockCorpusProjectionIntentsById(tx, [intentId]);
+  const stalled = (
+    await tx
+      .select({ deleteReissues: corpusIndexProjectionIntents.deleteReissues })
+      .from(corpusIndexProjectionIntents)
+      .where(
+        and(
+          eq(corpusIndexProjectionIntents.id, intentId),
+          eq(corpusIndexProjectionIntents.status, "cleanup_stalled"),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (stalled === undefined) {
+    return null;
+  }
   const transitionAt = sql<Date>`clock_timestamp()`;
   // audit: skip - operator requeue of derived projection cleanup bookkeeping
   const requeued = await tx
@@ -1893,7 +1909,9 @@ const requeueStalledCorpusProjectionCleanupTx = async (
       ),
     )
     .returning({ id: corpusIndexProjectionIntents.id });
-  return requeued.length > 0;
+  return requeued.length > 0
+    ? { previousDeleteReissues: stalled.deleteReissues }
+    : panic(`Locked stalled cleanup was not requeued: ${intentId}`);
 };
 
 /** Stalled cleanups one requeue page reads, at most. */
@@ -1956,6 +1974,18 @@ export type StalledCorpusProjectionCleanupRequeue = Record<
 > & { pages: number };
 
 /**
+ * The receipt of one revision the requeue moved, reported as its
+ * transaction commits: the delete re-issues its stall had spent, which the
+ * requeue resets to a fresh budget.
+ */
+export type StalledCorpusProjectionCleanupReceipt = {
+  revision: ProjectionIntentId;
+  entityId: string;
+  outcome: Exclude<StalledCleanupRequeueOutcome, "not_stalled">;
+  previousDeleteReissues: number;
+};
+
+/**
  * Requeue every stalled cleanup of a generation and re-derive the state that
  * names each, the exit of the canonical writers' hold
  * (`holdStalledCleanupStatesTx`). Pages of at most `pageSize` revisions by
@@ -1963,18 +1993,22 @@ export type StalledCorpusProjectionCleanupRequeue = Record<
  * with its one subject (the applied revision is unique across states), so a
  * transaction holds one canonical row whatever the stall's size, and one
  * that fails leaves the revision stalled for a rerun to take. Revisions
- * stalled after the walk passed their id wait for the next run.
+ * stalled after the walk passed their id wait for the next run. Each
+ * requeued revision's receipt goes to `onRequeued` once its transaction
+ * commits.
  */
 export const requeueStalledCorpusProjectionCleanups = async ({
   runInTransaction,
   family,
   generation,
   pageSize = CORPUS_PROJECTION_STALLED_CLEANUP_PAGE,
+  onRequeued,
 }: {
   runInTransaction: IngestionTransactionRunner<Transaction>;
   family: CorpusFamily;
   generation: string;
   pageSize?: number;
+  onRequeued?: (receipt: StalledCorpusProjectionCleanupReceipt) => void;
 }): Promise<StalledCorpusProjectionCleanupRequeue> => {
   if (
     !Number.isSafeInteger(pageSize) ||
@@ -2013,15 +2047,16 @@ export const requeueStalledCorpusProjectionCleanups = async ({
         brandValidatedCorpusIndexProjectionIntentId(id) ??
         panic(`Stalled cleanup revision id is not a UUID: ${id}`);
       // db-await-in-loop: one transaction per revision, each holding one canonical row.
-      const outcome = await runInTransaction(
+      const done = await runInTransaction(
         async (tx) =>
           await synchronizeAfterStalledCleanupRequeueTx(tx, {
             subject: subjectOfStalledCleanup(family, entityId),
+            generation,
             requeue: async (inner) =>
               await requeueStalledCorpusProjectionCleanupTx(inner, intentId),
           }),
       );
-      switch (outcome) {
+      switch (done.outcome) {
         case "rederived":
           result.rederived += 1;
           break;
@@ -2032,8 +2067,22 @@ export const requeueStalledCorpusProjectionCleanups = async ({
           result.not_stalled += 1;
           break;
         default:
-          outcome satisfies never;
-          return panic(`Unhandled stalled cleanup requeue: ${String(outcome)}`);
+          done satisfies never;
+          return panic(`Unhandled stalled cleanup requeue: ${String(done)}`);
+      }
+      if (done.outcome !== "not_stalled") {
+        const receipt: StalledCorpusProjectionCleanupReceipt = {
+          revision: intentId,
+          entityId,
+          outcome: done.outcome,
+          previousDeleteReissues: done.requeued.previousDeleteReissues,
+        };
+        logger.info("corpus_projection.stalled_cleanup_revision_requeued", {
+          family,
+          generation,
+          ...receipt,
+        });
+        onRequeued?.(receipt);
       }
       after = intentId;
     }

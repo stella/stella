@@ -6,6 +6,7 @@ import {
   inArray,
   or,
   sql,
+  type SQLWrapper,
   TransactionRollbackError,
 } from "drizzle-orm";
 
@@ -84,6 +85,7 @@ import {
   logCorpusProjectionQuarantined,
   logCorpusProjectionQuarantineHeld,
   logCorpusProjectionStalledCleanupHeld,
+  logCorpusProjectionStalledCopyErased,
 } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { lockCorpusIndexProjectionWriterTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
@@ -1474,16 +1476,26 @@ export const retireLegacyErasedServedCopiesTx = async (
  */
 type DesiredStateWriteCause = "canonical" | "repair";
 
+const stateKeyOf = ({ family, generation, entityId }: DesiredStateKey) =>
+  JSON.stringify([family, generation, entityId]);
+
 /**
- * The canonical values whose states name a copy whose cleanup stalled, each
- * locked: the database guard refuses every write of such a state, so writing
- * one would abort the whole statement and with it the writer's other rows
- * and its canonical change. They are held, logged and left out of the write;
- * the operator requeue of the stall re-derives them
- * (`requeueStalledCorpusProjectionCleanups`). Every state is written whole
- * or not at all, so a held state keeps the desired tuple it had. A stall that
- * lands between this read and the write still aborts that one transaction;
- * its retry finds the stall here.
+ * The canonical upserts whose states name a copy whose cleanup stalled, each
+ * locked: the database guard refuses every write of such a state that keeps
+ * naming the copy, so writing one would abort the whole statement and with
+ * it the writer's other rows and its canonical change. They are held, logged
+ * and left out of the write; the operator requeue of the stall re-derives
+ * them (`requeueStalledCorpusProjectionCleanups`). Every state is written
+ * whole or not at all, so a held state keeps the desired tuple it had, and
+ * its copy stays served until the requeue replaces it.
+ *
+ * An erasure is never held. Its write stops naming the copy in the same row
+ * write (`writeDesiredStates`), which the guard admits because the copy has
+ * left `applied`: the state then desires an erasure and names no copy, so no
+ * reader accepts the stalled copy from that commit on, and the erasure
+ * applies once the requeued cleanup settles. A stall that lands between this
+ * read and the write still aborts that one transaction; its retry finds the
+ * stall here.
  */
 const holdStalledCleanupStatesTx = async (
   tx: Transaction,
@@ -1499,27 +1511,31 @@ const holdStalledCleanupStatesTx = async (
   if (stalled.length === 0) {
     return { write: [...values], held: 0 };
   }
-  for (const state of stalled) {
-    logCorpusProjectionStalledCleanupHeld(state);
-  }
-  const held = new Set(
-    stalled.map(({ family, generation, entityId }) =>
-      JSON.stringify([family, generation, entityId]),
-    ),
+  const erasing = new Set(
+    values
+      .filter(({ desiredAction }) => desiredAction === "erase")
+      .map(stateKeyOf),
   );
+  const held = new Set<string>();
+  for (const state of stalled) {
+    if (erasing.has(stateKeyOf(state))) {
+      logCorpusProjectionStalledCopyErased(state);
+    } else {
+      logCorpusProjectionStalledCleanupHeld(state);
+      held.add(stateKeyOf(state));
+    }
+  }
   return {
-    write: values.filter(
-      ({ family, generation, entityId }) =>
-        !held.has(JSON.stringify([family, generation, entityId])),
-    ),
-    held: stalled.length,
+    write: values.filter((value) => !held.has(stateKeyOf(value))),
+    held: held.size,
   };
 };
 
 /**
- * Write desired states. A canonical write passes by a state that names a
- * copy whose cleanup stalled (`holdStalledCleanupStatesTx`) and returns how
- * many it held; a repair holds those before it gets here
+ * Write desired states. A canonical upsert passes by a state that names a
+ * copy whose cleanup stalled (`holdStalledCleanupStatesTx`) and the write
+ * returns how many it held; a canonical erasure of such a state is written
+ * and stops naming the copy. A repair holds those states before it gets here
  * (`readNamedCopiesTx`).
  */
 const writeDesiredStates = async (
@@ -1582,6 +1598,13 @@ const writeDesiredStates = async (
   // A quarantine seed (`quarantineSeedValues`) carries its own blocked work
   // and record, which the write keeps.
   const quarantining = sql`(excluded.last_failure_kind IS NOT DISTINCT FROM 'canonical_invalid')`;
+  // An erasure over a copy whose cleanup stalled stops naming it in the same
+  // row write (`holdStalledCleanupStatesTx`): the guard refuses any write that
+  // keeps naming it, and admits un-naming a copy that has left `applied`.
+  // Every other write leaves the applied columns as they are.
+  const unnamesStalledCopy = sql`(excluded.desired_action = 'erase' AND ${corpusProjectionStateNamesStalledCopy})`;
+  const appliedUnlessUnnamed = (column: SQLWrapper) =>
+    sql`CASE WHEN ${unnamesStalledCopy} THEN NULL ELSE ${column} END`;
   await tx
     .insert(corpusIndexProjectionStates)
     .values([...values])
@@ -1608,6 +1631,24 @@ const writeDesiredStates = async (
           appendRequestCap: sql<number>`CASE WHEN ${quarantining} OR ${workUnchanged} THEN ${corpusIndexProjectionStates.appendRequestCap} ELSE ${CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL}::integer END`,
           lastFailureKind: sql`CASE WHEN ${quarantining} THEN excluded.last_failure_kind WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureKind} ELSE NULL END`,
           lastFailureMessage: sql`CASE WHEN ${quarantining} THEN excluded.last_failure_message WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.lastFailureMessage} ELSE NULL END`,
+          appliedAction: appliedUnlessUnnamed(
+            corpusIndexProjectionStates.appliedAction,
+          ),
+          appliedEpoch: appliedUnlessUnnamed(
+            corpusIndexProjectionStates.appliedEpoch,
+          ),
+          appliedRevision: appliedUnlessUnnamed(
+            corpusIndexProjectionStates.appliedRevision,
+          ),
+          appliedFingerprint: appliedUnlessUnnamed(
+            corpusIndexProjectionStates.appliedFingerprint,
+          ),
+          appliedIndexId: appliedUnlessUnnamed(
+            corpusIndexProjectionStates.appliedIndexId,
+          ),
+          appliedAt: appliedUnlessUnnamed(
+            corpusIndexProjectionStates.appliedAt,
+          ),
         },
         {
           modifiedAt: {
@@ -2349,55 +2390,85 @@ export const synchronizeLockedCorpusProjectionDesiredStateTx = async (
   return await synchronizeCorpusProjectionDesiredStateTx(tx, subject);
 };
 
-/** What requeueing one stalled cleanup did to its subject. */
+/**
+ * What requeueing one stalled cleanup did to its subject:
+ * - `rederived`: requeued, and the subject's desired state re-derived from
+ *   its row;
+ * - `requeued`: requeued; no active projection or canonical row to derive
+ *   from;
+ * - `not_stalled`: no longer stalled, someone requeued it first. Nothing
+ *   written.
+ */
 export type StalledCleanupRequeueOutcome =
-  /** Requeued, and the subject's desired state re-derived from its row. */
-  | "rederived"
-  /** Requeued; no active projection or canonical row to derive from. */
-  | "requeued"
-  /** No longer stalled: someone requeued it first. Nothing written. */
-  | "not_stalled";
+  StalledCleanupRequeue<unknown>["outcome"];
+
+/** One stalled cleanup's requeue, with what `requeue` reported of it. */
+export type StalledCleanupRequeue<R> =
+  | { outcome: "rederived" | "requeued"; requeued: R }
+  | { outcome: "not_stalled" };
 
 /**
- * Requeue a stalled cleanup and re-derive the one subject whose state may
- * name it (the applied revision is unique across states), in one
- * transaction: the source and canonical row are locked first, as every
- * canonical writer takes them, then `requeue` moves the revision out of
- * `cleanup_stalled`, and the database guard lets the state's write past. A
- * canonical write held on the stall (`holdStalledCleanupStatesTx`) left the
- * state at its old desired tuple; this write brings it to the row.
+ * Requeue a stalled cleanup of `generation` and re-derive the one subject
+ * whose state may name it (the applied revision is unique across states), in
+ * one transaction and in the projection lock order: the source, the
+ * canonical row (when it still exists), the writer fence, then the subject's
+ * states in every projected generation and in `generation`, all before
+ * `requeue` locks and moves the revision out of `cleanup_stalled` (intents
+ * come last). The re-derivation then finds its row and states already held
+ * and takes no lock out of order, and the database guard lets the state's
+ * write past. A canonical upsert held on the stall
+ * (`holdStalledCleanupStatesTx`) left the state at its old desired tuple;
+ * this write brings it to the row. `requeue` returns null when the revision
+ * is no longer stalled, and nothing is written then.
  */
-export const synchronizeAfterStalledCleanupRequeueTx = async (
+export const synchronizeAfterStalledCleanupRequeueTx = async <R>(
   tx: Transaction,
   {
     subject,
+    generation,
     requeue,
   }: {
     subject: CorpusIndexProjectionSubject;
-    requeue: (tx: Transaction) => Promise<boolean>;
+    generation: string;
+    requeue: (tx: Transaction) => Promise<R | null>;
   },
-): Promise<StalledCleanupRequeueOutcome> => {
+): Promise<StalledCleanupRequeue<R>> => {
   // A missing row raises before any statement fails, so the transaction
   // stays usable for the requeue alone.
   const lock = await Result.tryPromise({
     try: async () => await lockActiveCorpusProjectionSourceTx(tx, subject),
     catch: (cause) => cause,
   });
-  if (lock.isErr()) {
-    if (!(lock.error instanceof CorpusIndexProjectionSubjectMissingError)) {
-      throw lock.error;
-    }
-    return (await requeue(tx)) ? "requeued" : "not_stalled";
+  if (
+    lock.isErr() &&
+    !(lock.error instanceof CorpusIndexProjectionSubjectMissingError)
+  ) {
+    throw lock.error;
   }
-  if (lock.value === null) {
-    return (await requeue(tx)) ? "requeued" : "not_stalled";
+  const derives = lock.isOk() && lock.value !== null;
+  let generations = [generation];
+  if (derives) {
+    await lockProjectionInput(tx, subject);
+    const manifests = await projectionManifests(tx, subject.family);
+    generations = [
+      ...new Set([
+        generation,
+        ...manifests.map((manifest) => manifest.generation),
+      ]),
+    ];
+  } else {
+    await lockCorpusIndexProjectionWriterTx(tx);
   }
-  await lockProjectionInput(tx, subject);
-  if (!(await requeue(tx))) {
-    return "not_stalled";
+  await lockCorpusProjectionSubjectStates(tx, { ...subject, generations });
+  const requeued = await requeue(tx);
+  if (requeued === null) {
+    return { outcome: "not_stalled" };
+  }
+  if (!derives) {
+    return { outcome: "requeued", requeued };
   }
   await synchronizeCorpusProjectionDesiredStateTx(tx, subject);
-  return "rederived";
+  return { outcome: "rederived", requeued };
 };
 
 /**

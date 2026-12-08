@@ -76,3 +76,25 @@ export const logCorpusProjectionStalledCleanupHeld = ({
     hold: "stalled_cleanup",
   });
 };
+
+/**
+ * A canonical erasure written over a state that named a copy whose cleanup
+ * stalled: the state stops naming the copy, so no reader serves it, and the
+ * erasure applies once an operator requeues the cleanup and it settles.
+ */
+export const logCorpusProjectionStalledCopyErased = ({
+  family,
+  generation,
+  entityId,
+}: {
+  family: string;
+  generation: string;
+  entityId: string;
+}): void => {
+  logger.warn("corpus_projection.stalled_copy_erased", {
+    family,
+    generation,
+    entityId,
+    awaits: "stalled_cleanup_requeue",
+  });
+};

@@ -51,7 +51,11 @@ import {
   readOnlyHandles,
 } from "@/api/lib/case-law/maintenance-lane";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
-import { servedCaseLawCorpusProjection } from "@/api/lib/legal-search/case-law-corpus-projection";
+import {
+  caseLawCorpusAppliedRevision,
+  currentCaseLawCorpusProjection,
+  servedCaseLawCorpusProjection,
+} from "@/api/lib/legal-search/case-law-corpus-projection";
 import { drainCaseLawRankingSignalChanges } from "@/api/lib/legal-search/case-law-ranking-signal-drain";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
@@ -85,6 +89,7 @@ import {
   lockActiveCorpusProjectionSourceByIdTx,
   lockActiveCorpusProjectionSourceTx,
   reconcileCorpusProjectionDesiredStatesTx,
+  synchronizeAfterStalledCleanupRequeueTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -482,12 +487,21 @@ const readOnlyDatabase: WithCorpusDatabase = async (access, work) =>
       )
     : panic("projection-quarantine must not ask for write access");
 
-const corpusGeneration = async (args: readonly string[]) => {
+/** Reads through the read-only wrapper, writes on the root handle. */
+const writableDatabase: WithCorpusDatabase = async (access, work) =>
+  access === "read"
+    ? await readOnlyDatabase(access, work)
+    : Result.ok(await work(rootHandle()));
+
+const corpusGeneration = async (
+  args: readonly string[],
+  withDatabase: WithCorpusDatabase = readOnlyDatabase,
+) => {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCorpusGenerationCommand({
     args: [...args],
-    withDatabase: readOnlyDatabase,
+    withDatabase,
     write: (line) => {
       out.push(line);
     },
@@ -1679,6 +1693,168 @@ describe("a canonical write to a state that names a stalled copy", () => {
     });
   });
 
+  test("the operator command's --apply requeues the stall, re-derives the held state and prints the delete re-issues the stall had spent", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      const stalled = await stallServedCopy(held);
+      await db
+        .update(corpusIndexProjectionIntents)
+        .set({ deleteReissues: 2 })
+        .where(
+          eq(
+            corpusIndexProjectionIntents.id,
+            toSafeId<"corpusIndexProjectionIntent">(stalled),
+          ),
+        );
+      await setContentHash(held, "9".repeat(64));
+      await synchronize(held);
+      const heldFingerprint = (await desiredOf(held)).desiredFingerprint;
+      expect(await heldStalledCleanup()).toBe(1);
+
+      const applied = await corpusGeneration(
+        [
+          "requeue-stalled-cleanup",
+          "--family",
+          "case_law",
+          "--generation",
+          GENERATION,
+          "--apply",
+        ],
+        writableDatabase,
+      );
+      expect(applied).toEqual({
+        code: 0,
+        out: [
+          `requeue-stalled-cleanup case_law/${GENERATION} (apply)`,
+          "held: stalled_cleanup=1",
+          `requeued: revision=${stalled} entity=${held} rederived previous_delete_reissues=2`,
+          "applied: 1 stalled cleanup(s) requeued, 1 state(s) re-derived, 0 already requeued meanwhile",
+        ].join("\n"),
+        err: "",
+      });
+      expect(
+        await db
+          .select({
+            status: corpusIndexProjectionIntents.status,
+            deleteReissues: corpusIndexProjectionIntents.deleteReissues,
+          })
+          .from(corpusIndexProjectionIntents)
+          .where(
+            eq(
+              corpusIndexProjectionIntents.id,
+              toSafeId<"corpusIndexProjectionIntent">(stalled),
+            ),
+          ),
+      ).toEqual([{ status: "cleanup_pending", deleteReissues: 0 }]);
+      expect((await desiredOf(held)).desiredFingerprint).not.toBe(
+        heldFingerprint,
+      );
+      expect(await heldStalledCleanup()).toBe(0);
+    });
+  });
+
+  test("the operator requeue holds the canonical row and the subject's states before it moves the revision", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      const stalled = await stallServedCopy(held);
+      // A row this transaction locked carries its transaction id as xmax.
+      const lockedHere = async (tx: Transaction) =>
+        (
+          await tx
+            .select({
+              decision: sql<boolean>`(
+                SELECT decision.xmax::text
+                FROM ${caseLawDecisions} decision
+                WHERE decision.id = ${held}
+              ) = (txid_current() % 4294967296)::text`,
+              state: sql<boolean>`${corpusIndexProjectionStates}.xmax::text = (txid_current() % 4294967296)::text`,
+            })
+            .from(corpusIndexProjectionStates)
+            .where(
+              and(
+                eq(corpusIndexProjectionStates.entityId, held),
+                eq(corpusIndexProjectionStates.generation, GENERATION),
+              ),
+            )
+        ).at(0) ?? panic(`No state for ${held}`);
+
+      const requeued = await runInTransaction(
+        async (tx) =>
+          await synchronizeAfterStalledCleanupRequeueTx(tx, {
+            subject: { family: "case_law", entityId: held },
+            generation: GENERATION,
+            // Stands in for the revision's lock and move, which come last.
+            requeue: async (inner) => {
+              const locks = await lockedHere(inner);
+              await inner.execute(sql`
+                UPDATE corpus_index_projection_intents
+                SET status = 'cleanup_pending',
+                    cleanup_not_before = GREATEST(clock_timestamp(), append_publish_barrier_at),
+                    cleanup_started_at = NULL, delete_opstamp = NULL,
+                    delete_task_created_at = NULL, updated_at = clock_timestamp()
+                WHERE id = ${stalled} AND status = 'cleanup_stalled'
+              `);
+              return locks;
+            },
+          }),
+      );
+      expect(requeued).toEqual({
+        outcome: "rederived",
+        requeued: { decision: true, state: true },
+      });
+    });
+  });
+
+  test("a held upsert is re-derived by the requeue, and its new copy lands and replaces the stalled one", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      const stalled = await stallServedCopy(held);
+      const indexId =
+        (await desiredOf(held)).desiredIndexId ?? panic("No index");
+      await setContentHash(held, "9".repeat(64));
+      await synchronize(held);
+      const heldState = await desiredOf(held);
+      expect(heldState.appliedRevision).toBe(stalled);
+
+      expect(
+        await requeueStalledCorpusProjectionCleanups({
+          runInTransaction,
+          ...TARGET,
+        }),
+      ).toEqual({ rederived: 1, requeued: 0, not_stalled: 0, pages: 1 });
+      const rederived = await desiredOf(held);
+      expect(rederived.desiredFingerprint).not.toBe(
+        heldState.desiredFingerprint,
+      );
+      // The stalled copy answers until the new one lands.
+      expect(rederived.appliedRevision).toBe(stalled);
+
+      await runCycle([held]);
+      expect(await prove()).toMatchObject({ applied: 1 });
+      const landed = await desiredOf(held);
+      expect(landed.appliedRevision).not.toBeNull();
+      expect(landed.appliedRevision).not.toBe(stalled);
+      expect(await indexedCopyReads(held)).toEqual({
+        current: true,
+        appliedRevision: landed.appliedRevision,
+      });
+
+      // The requeued delete takes the old copy out of the engine.
+      await db.execute(sql`
+        UPDATE corpus_index_projection_intents
+        SET append_publish_barrier_at = append_committed_at,
+            cleanup_not_before = append_committed_at
+        WHERE id = ${stalled} AND status = 'cleanup_pending'
+      `);
+      expect(
+        (await cleanUp(indexId)).leases.map(({ intentId }) => intentId),
+      ).toEqual([stalled]);
+      expect([...engineDocuments.keys()]).toEqual([
+        landed.appliedRevision ?? panic("No landed copy"),
+      ]);
+    });
+  });
+
   test("settlement classification cancels the revision of a state whose copy stalled since its reservation, and classifies the rest", async () => {
     await underStateGuard(async () => {
       const held = decisionId(1);
@@ -1747,7 +1923,108 @@ describe("a canonical write to a state that names a stalled copy", () => {
   });
 });
 
-describe("a decision over the cap", () => {
+const scopedDb = asTestRaw<ScopedDb>(
+  async (callback: (tx: typeof db) => Promise<unknown>) =>
+    await db.transaction(async (tx) => await callback(asTestRaw(tx))),
+);
+const publicReadDb = asTestRaw<CaseLawPublicReadDb>(
+  async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
+    await withPublicLawReaderRole(
+      db,
+      async (roleTx) =>
+        await read(asTestRaw<CaseLawPublicReadTransaction>(roleTx)),
+    ),
+);
+const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
+  regconfig: "simple",
+  useUnaccent: false,
+});
+
+/** Which of `ids` each public read still finds. */
+const publicReads = async (ids: readonly SafeId<"caseLawDecision">[]) => {
+  const lookup: string[] = [];
+  for (const id of ids) {
+    // db-await-in-loop: one read-role transaction at a time on PGlite
+    const found = await withRedistributableSubject(
+      publicReadDb,
+      "pages",
+      { kind: "id", id },
+      async (subject) => subject.id,
+    );
+    if (found !== null) {
+      lookup.push(found);
+    }
+  }
+  return {
+    // The decision page and every public lookup by id pass this gate.
+    lookup: lookup.toSorted(),
+    // pg-fts search answers from its documents.
+    pgFts: (
+      await db
+        .select({ id: caseLawSearchDocuments.decisionId })
+        .from(caseLawSearchDocuments)
+        .where(inArray(caseLawSearchDocuments.decisionId, [...ids]))
+    )
+      .map(({ id }) => id)
+      .toSorted(),
+    // Corpus-index search accepts a hit only on a served projection of a
+    // published decision.
+    corpusIndex: (
+      await db
+        .select({ id: publishedCaseLawDecisions.id })
+        .from(publishedCaseLawDecisions)
+        .where(
+          and(
+            inArray(publishedCaseLawDecisions.id, [...ids]),
+            servedCaseLawCorpusProjection(GENERATION),
+          ),
+        )
+    )
+      .map(({ id }) => id)
+      .toSorted(),
+    // What the engine holds of them.
+    engine: indexedEntityIds().filter((id) => ids.some((it) => it === id)),
+  };
+};
+
+/**
+ * What the index-backed reads take of the decision's copy: the research
+ * read's acceptance (`currentCaseLawCorpusProjection`) and the revision a
+ * search page or provider row reads its snippet and passages from
+ * (`caseLawCorpusAppliedRevision`).
+ */
+const indexedCopyReads = async (id: SafeId<"caseLawDecision">) => {
+  const row = (
+    await db
+      .select({
+        current: sql<boolean>`${currentCaseLawCorpusProjection(GENERATION)}`,
+        appliedRevision: caseLawCorpusAppliedRevision(GENERATION),
+      })
+      .from(publishedCaseLawDecisions)
+      .where(eq(publishedCaseLawDecisions.id, id))
+  ).at(0);
+  return row ?? panic(`Decision ${id} is not published`);
+};
+
+/** The event a canonical writer logs for each erasure over a stalled copy. */
+const stalledCopyErasedEvent = (entityId: string) => ({
+  family: "case_law",
+  generation: GENERATION,
+  entityId,
+  awaits: "stalled_cleanup_requeue",
+});
+
+/** The requeued delete of `revision` due now, its publish barrier passed. */
+const cleanupDueNow = async (revision: string) => {
+  await db.execute(sql`
+    UPDATE corpus_index_projection_intents
+    SET append_publish_barrier_at = append_committed_at,
+        cleanup_not_before = append_committed_at
+    WHERE id = ${revision} AND status = 'cleanup_pending'
+  `);
+};
+
+describe("a canonical erasure of a state that names a stalled copy", () => {
   let fakeS3: FakeS3;
   beforeAll(() => {
     fakeS3 = startFakeS3();
@@ -1756,69 +2033,151 @@ describe("a decision over the cap", () => {
     fakeS3.stop();
   });
 
-  const scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
-  const publicReadDb = asTestRaw<CaseLawPublicReadDb>(
-    async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
-      await withPublicLawReaderRole(
-        db,
-        async (roleTx) =>
-          await read(asTestRaw<CaseLawPublicReadTransaction>(roleTx)),
-      ),
-  );
-  const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
-    regconfig: "simple",
-    useUnaccent: false,
+  test("is never held: an emptied decision's erasure commits, and no index-backed read serves the stalled copy from that commit", async () => {
+    await underStateGuard(async () => {
+      const erased = decisionId(1);
+      const stalled = await stallServedCopy(erased);
+      const indexId =
+        (await desiredOf(erased)).desiredIndexId ?? panic("No index");
+      // Before the erasure the stalled copy answers search.
+      expect(await publicReads([erased])).toMatchObject({
+        lookup: [erased],
+        corpusIndex: [erased],
+        engine: [erased],
+      });
+      expect(await indexedCopyReads(erased)).toEqual({
+        current: false,
+        appliedRevision: stalled,
+      });
+
+      const warn = spyOn(logger, "warn");
+      try {
+        await setContentHash(erased, null);
+        await synchronize(erased);
+        expect(warn).toHaveBeenCalledWith(
+          "corpus_projection.stalled_copy_erased",
+          stalledCopyErasedEvent(erased),
+        );
+        expect(warn).not.toHaveBeenCalledWith(
+          "corpus_projection.desired_state_held",
+          heldEvent(erased),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+      expect(await desiredOf(erased)).toMatchObject({
+        desiredAction: "erase",
+        desiredFingerprint: null,
+        appliedAction: null,
+        appliedRevision: null,
+      });
+      expect(await revisionStatusOf(stalled)).toBe("cleanup_stalled");
+      expect(await heldStalledCleanup()).toBe(0);
+      // Only the projection erases it: the row stays published, so a lookup
+      // by id still opens it from the canonical row, while no read that
+      // takes the index's copy accepts it, though the engine still holds it.
+      expect(await publicReads([erased])).toMatchObject({
+        lookup: [erased],
+        corpusIndex: [],
+        engine: [erased],
+      });
+      expect(await indexedCopyReads(erased)).toEqual({
+        current: false,
+        appliedRevision: null,
+      });
+
+      // The erasure waits on the stall; the requeue's delete removes the copy.
+      expect(
+        (
+          await runInTransaction(
+            async (tx) =>
+              await advanceCorpusProjectionErasuresTx(tx, {
+                ...TARGET,
+                limit: 8,
+              }),
+          )
+        ).appliedEntityIds,
+      ).toEqual([]);
+      expect(
+        await requeueStalledCorpusProjectionCleanups({
+          runInTransaction,
+          ...TARGET,
+        }),
+      ).toEqual({ rederived: 1, requeued: 0, not_stalled: 0, pages: 1 });
+      expect(await desiredOf(erased)).toMatchObject({
+        desiredAction: "erase",
+        appliedRevision: null,
+      });
+      await cleanupDueNow(stalled);
+      expect(
+        (await cleanUp(indexId)).leases.map(({ intentId }) => intentId),
+      ).toEqual([stalled]);
+      expect((await publicReads([erased])).engine).toEqual([]);
+    });
   });
 
-  /** Which of `ids` each public read still finds. */
-  const publicReads = async (ids: readonly SafeId<"caseLawDecision">[]) => {
-    const lookup: string[] = [];
-    for (const id of ids) {
-      // db-await-in-loop: one read-role transaction at a time on PGlite
-      const found = await withRedistributableSubject(
-        publicReadDb,
-        "pages",
-        { kind: "id", id },
-        async (subject) => subject.id,
-      );
-      if (found !== null) {
-        lookup.push(found);
-      }
-    }
-    return {
-      // The decision page and every public lookup by id pass this gate.
-      lookup: lookup.toSorted(),
-      // pg-fts search answers from its documents.
-      pgFts: (
-        await db
-          .select({ id: caseLawSearchDocuments.decisionId })
-          .from(caseLawSearchDocuments)
-          .where(inArray(caseLawSearchDocuments.decisionId, [...ids]))
-      )
-        .map(({ id }) => id)
-        .toSorted(),
-      // Corpus-index search accepts a hit only on a served projection of a
-      // published decision.
-      corpusIndex: (
-        await db
-          .select({ id: publishedCaseLawDecisions.id })
-          .from(publishedCaseLawDecisions)
-          .where(
-            and(
-              inArray(publishedCaseLawDecisions.id, [...ids]),
-              servedCaseLawCorpusProjection(GENERATION),
-            ),
-          )
-      )
-        .map(({ id }) => id)
-        .toSorted(),
-      // What the engine holds of them.
-      engine: indexedEntityIds().filter((id) => ids.some((it) => it === id)),
-    };
-  };
+  test("is never held: a redaction commits, and every public read drops the decision while the stalled copy waits for its requeue", async () => {
+    await underStateGuard(async () => {
+      const erased = decisionId(1);
+      expect(
+        Result.isOk(await indexDecision(erased, scopedDb, resolveConfig)),
+      ).toBe(true);
+      const stalled = await stallServedCopy(erased);
+      const indexId =
+        (await desiredOf(erased)).desiredIndexId ?? panic("No index");
+      expect(await publicReads([erased])).toEqual({
+        lookup: [erased],
+        pgFts: [erased],
+        corpusIndex: [erased],
+        engine: [erased],
+      });
+
+      const outcome = await redactCaseLawDecision({
+        decisionId: erased,
+        scopedDb,
+      });
+      expect(Result.isOk(outcome) && outcome.value.type).toBe("redacted");
+      expect(await desiredOf(erased)).toMatchObject({
+        desiredAction: "erase",
+        appliedAction: null,
+        appliedRevision: null,
+      });
+      expect(await revisionStatusOf(stalled)).toBe("cleanup_stalled");
+      expect(await publicReads([erased])).toEqual({
+        lookup: [],
+        pgFts: [],
+        corpusIndex: [],
+        engine: [erased],
+      });
+
+      expect(
+        await requeueStalledCorpusProjectionCleanups({
+          runInTransaction,
+          ...TARGET,
+        }),
+      ).toEqual({ rederived: 1, requeued: 0, not_stalled: 0, pages: 1 });
+      await cleanupDueNow(stalled);
+      expect(
+        (await cleanUp(indexId)).leases.map(({ intentId }) => intentId),
+      ).toEqual([stalled]);
+      expect(await publicReads([erased])).toEqual({
+        lookup: [],
+        pgFts: [],
+        corpusIndex: [],
+        engine: [],
+      });
+    });
+  });
+});
+
+describe("a decision over the cap", () => {
+  let fakeS3: FakeS3;
+  beforeAll(() => {
+    fakeS3 = startFakeS3();
+  });
+  afterAll(() => {
+    fakeS3.stop();
+  });
 
   test("is erased from the index and every public read, quarantined or never quarantined", async () => {
     const served = decisionId(3);

@@ -84,14 +84,17 @@ import { panic, Result, TaggedError } from "better-result";
  * row that cannot become projection input) with the reason and derivation
  * revision each was refused at. The append cycle queues them again on its
  * own once the derivation revision moves. It also counts the states held on
- * a stalled cleanup: every canonical write of them is passed by until the
- * stall is requeued.
+ * a stalled cleanup: every canonical upsert of them is passed by until the
+ * stall is requeued (an erasure is written at once and stops naming the
+ * copy).
  *
  * `requeue-stalled-cleanup` is the way out of a stall: a dry run (the
  * default) prints the held count; `--apply` moves each of the generation's
- * `cleanup_stalled` revisions back to `cleanup_pending`, one transaction per
- * revision, and in that transaction re-derives the one state naming it from
- * its canonical row (`requeueStalledCorpusProjectionCleanups`). Resumable.
+ * `cleanup_stalled` revisions back to `cleanup_pending` with a fresh delete
+ * re-issue budget, one transaction per revision, and in that transaction
+ * re-derives the one state naming it from its canonical row
+ * (`requeueStalledCorpusProjectionCleanups`). It prints one line per
+ * revision with the re-issues its stall had spent. Resumable.
  */
 import { eq } from "drizzle-orm";
 import { type FileHandle, open } from "node:fs/promises";
@@ -3031,6 +3034,18 @@ const runRequeueStalledCleanup = async (
           await withAggregateTransaction(rootDb, work),
         family: target.family,
         generation: target.generation,
+        // The requeue resets each stall's delete re-issue budget; the line
+        // keeps what the stall had spent.
+        onRequeued: ({
+          revision,
+          entityId,
+          outcome,
+          previousDeleteReissues,
+        }) => {
+          write(
+            `requeued: revision=${revision} entity=${entityId} ${outcome} previous_delete_reissues=${String(previousDeleteReissues)}`,
+          );
+        },
       }),
   );
   if (applied.isErr()) {
