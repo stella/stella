@@ -547,7 +547,7 @@ type RefreshSourceStoredTotalOptions = {
 export const sourceStoredTotalCountQuery = (
   sourceId: SafeId<"caseLawSource">,
 ) =>
-  // sql-perf-allow: bounded by an index-served exact source snapshot, one source/day and one per cycle, 120s
+  // sql-perf-allow: bounded by an index-served exact source snapshot, one source/day and one per maintenance turn, 120s
   sql`SELECT count(*)::int AS total FROM case_law_decisions WHERE source_id = ${sourceId}`;
 
 const storedTotalCountSchema = v.pipe(
@@ -976,6 +976,10 @@ export const refreshSourceStoredTotal = async ({
   const startWaitMs = () => Math.max(0, Math.ceil(remainingCycleMs(deadline)));
   const boundedDb: IngestionScopedDb = async (fn) =>
     await scopedDb(fn, { laneWaitMs: startWaitMs(), signal });
+  // An admission answer is recorded as a hold even when the turn's deadline
+  // ends meanwhile, as its outcome is, so the hold gauge sees every hold.
+  const holdDb: IngestionScopedDb = async (fn) =>
+    await scopedDb(fn, { laneWaitMs: STORED_TOTAL_OUTCOME_WAIT_MS });
   // Where the refresh got to: an outcome is written only for a source read
   // as due (see outcomeDateAndFence); after the committed claim a failure is
   // the count's.
@@ -1018,7 +1022,7 @@ export const refreshSourceStoredTotal = async ({
       const admission = await acquireAdmission();
       if (admission !== "granted") {
         await recordSourceStoredTotalHold({
-          scopedDb: boundedDb,
+          scopedDb: holdDb,
           sourceId,
           now: candidate.now,
           slot: candidate.slot,
@@ -1053,7 +1057,7 @@ export const refreshSourceStoredTotal = async ({
       }
       if (!(claimed instanceof Date)) {
         await recordSourceStoredTotalHold({
-          scopedDb: boundedDb,
+          scopedDb: holdDb,
           sourceId,
           now: candidate.now,
           slot: candidate.slot,
@@ -1517,14 +1521,15 @@ export const runSourceStoredTotalMaintenanceTurn = async (
   });
   const turn: {
     step: StoredTotalRefreshStep;
-    admission?: SourceStoredTotalAdmission;
+    /** The latest answer; null while none is in or one is awaited. */
+    admission: SourceStoredTotalAdmission | null;
     admissionPhase?: "reserve" | "start";
     admittedAfterMs?: number;
-  } = { step: STORED_TOTAL_REFRESH_STEP.SELECT };
+  } = { step: STORED_TOTAL_REFRESH_STEP.SELECT, admission: null };
   const turnFields = () => ({
     "storedTotalTurn.step": turn.step,
     "storedTotalTurn.elapsedMs": elapsedMs(),
-    "storedTotalTurn.admission": turn.admission ?? null,
+    "storedTotalTurn.admission": turn.admission,
     "storedTotalTurn.admissionPhase": turn.admissionPhase ?? null,
     "storedTotalTurn.admittedAfterMs": turn.admittedAfterMs ?? null,
   });
@@ -1536,13 +1541,17 @@ export const runSourceStoredTotalMaintenanceTurn = async (
       turn.step = step;
     },
     acquireAdmission: async (phase) => {
+      // Set before the answer, so a turn that stalls in it names the phase.
+      turn.admissionPhase = phase ?? "reserve";
+      turn.admission = null;
       const admission = await runtime.acquireAdmission({
         deadline,
         ...(phase === undefined ? {} : { phase }),
       });
       turn.admission = admission;
-      turn.admissionPhase = phase ?? "reserve";
-      turn.admittedAfterMs ??= elapsedMs();
+      if (admission === "granted") {
+        turn.admittedAfterMs ??= elapsedMs();
+      }
       return admission;
     },
   });

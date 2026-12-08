@@ -8,6 +8,7 @@ import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -204,6 +205,41 @@ test("an ordinary gate hold persists the yielded gauge and UNKNOWN warns once in
   } finally {
     warn.mockRestore();
   }
+});
+
+test("a gate hold answered as the turn's deadline ends is still recorded for the hold gauge", async () => {
+  const sourceId = await seed();
+  const controller = new AbortController();
+  // Refuses work under an aborted cycle signal, as the real lane does.
+  const signalledDb: IngestionScopedDb = async (fn, options) => {
+    options?.signal?.throwIfAborted();
+    return await scopedDb(fn);
+  };
+  const holdAt = new Date(NOW.getTime() + 1000);
+  expect(
+    await refreshSourceStoredTotal({
+      scopedDb: signalledDb,
+      deadline: startCycleDeadline({
+        budgetMs: 10 * 60_000,
+        abortEarlyOn: [controller.signal],
+      }),
+      sourceId,
+      readDatabaseNow: async () => holdAt,
+      acquireAdmission: async () => {
+        controller.abort(new DOMException("turn budget spent", "TimeoutError"));
+        return "held";
+      },
+      countSource: async () => panic("Held admission must not count"),
+    }),
+  ).toBe("held");
+  expect(await read(sourceId)).toEqual({
+    heldSince: holdAt,
+    warnedSlot: null,
+    due: new Date(holdAt.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS),
+    attemptedAt: null,
+    total: null,
+    asOf: null,
+  });
 });
 
 test("a source that is no longer due cannot acquire a durable gate hold", async () => {

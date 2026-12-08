@@ -279,7 +279,10 @@ describe.skipIf(!enabled)(
                   });
                 },
               });
-            // A hold moves the slot back; this stands for its backoff ending.
+            // A hold moves the slot back; this makes the source due again in
+            // the slot it was first held in, so a repeated UNKNOWN there
+            // keeps its one warning (a new slot warns again: see
+            // source-total-hold.test.ts).
             const dueAgain = async () => {
               await db
                 .update(caseLawSources)
