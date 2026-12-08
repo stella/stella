@@ -64,7 +64,7 @@
 // status on one line under it; a double rule.
 #align(center, {
   if data.logo != none {
-    logo(height: 8mm, max-width: 70mm)
+    logo()
   }
   if data.sellerName != none {
     if data.logo != none { v(3mm, weak: true) }

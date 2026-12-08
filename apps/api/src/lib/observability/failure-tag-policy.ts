@@ -538,6 +538,7 @@ export const TAGGED_FAILURE_REASON = {
   ScriptArgumentError: "tagged_failure",
   SearchPageDriftError: "tagged_failure",
   SecurityCanaryRedisReplyError: "tagged_failure",
+  SellerLogoInvalidError: "request_invalid",
   ServerUrlNotConfiguredError: "tagged_failure",
   ServiceClientOperatorError: "tagged_failure",
   ServiceClientUnavailableError: "tagged_failure",

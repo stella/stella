@@ -2054,6 +2054,12 @@
       }
     },
     {
+      "id": "DELETE /v1/seller-profiles/:sellerProfileId/logo",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/sharepoint/connection",
       "reason": {
         "type": "awaits-write-harness"
@@ -4040,6 +4046,12 @@
       }
     },
     {
+      "id": "POST /v1/seller-profiles/:sellerProfileId/logo/uploads",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/sharepoint/connect",
       "reason": {
         "type": "awaits-write-harness"
@@ -4921,6 +4933,12 @@
     },
     {
       "id": "PUT /v1/rates/:workspaceId/arrangement",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/seller-profiles/:sellerProfileId/logo",
       "reason": {
         "type": "awaits-write-harness"
       }

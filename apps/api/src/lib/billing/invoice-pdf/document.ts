@@ -16,6 +16,7 @@ import { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payment
 import type {
   InvoiceLineKind,
   RenderInvoicePdfOptions,
+  SellerLogo,
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import {
@@ -25,8 +26,11 @@ import {
   type TypstRenderOutcome,
 } from "@/api/lib/billing/invoice-pdf/typst/session";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
+import { readSellerLogo } from "@/api/lib/billing/seller-logo/storage";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
 /**
@@ -184,10 +188,16 @@ const lineKindOf = ({
   }
 };
 
-/** The render input for a loaded invoice, with its lines and totals. */
+/**
+ * The render input for a loaded invoice, with its lines and totals. The logo
+ * is read from storage by the caller that prints it (see
+ * `renderInvoiceDocumentPdf`); a caller that only lays out the document's
+ * text passes null.
+ */
 export const invoiceDocumentRenderOptions = (
   loaded: InvoiceDocumentSource,
   ledger: InvoiceDocumentLedger,
+  sellerLogo: SellerLogo | null,
 ): RenderInvoicePdfOptions => {
   const amounts = readInvoiceDocumentLines(loaded.invoice);
   return {
@@ -235,8 +245,7 @@ export const invoiceDocumentRenderOptions = (
     },
     advanceDeductions: loaded.invoice.advanceDeductions,
     totals: amounts.totals,
-    // Seller profiles hold no logo yet; the name heads the document.
-    sellerLogo: null,
+    sellerLogo,
     // An invoice issued without a profile prints in the default layout.
     layout: loaded.seller?.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
   };
@@ -311,27 +320,94 @@ export const invoiceRenderRejection = ({
 
 export type InvoicePdfRenderer = typeof renderInvoiceWithTypst;
 
+/**
+ * What a render does when the issuer's stored logo cannot be read. A member's
+ * export refuses with the issuer's next step, so the organization never
+ * issues a document without the logo it set. A recipient opening the invoice
+ * link cannot take that step, so the link prints the document without the
+ * logo and the failure goes to telemetry instead.
+ */
+export const UNREADABLE_LOGO = {
+  refuse: "refuse",
+  omit: "omit",
+} as const;
+
+type UnreadableLogo = (typeof UNREADABLE_LOGO)[keyof typeof UNREADABLE_LOGO];
+
+const LOGO_OMITTED = failureSink({
+  event: "invoice_links.seller_logo_omitted",
+  expected: [],
+});
+
 type RenderInvoiceDocumentPdfOptions = {
   loaded: InvoiceDocumentSource;
   /** The caller's payment ledger snapshot the document states its balance from. */
   ledger: InvoiceDocumentLedger;
+  unreadableLogo: UnreadableLogo;
   renderInvoice?: InvoicePdfRenderer;
+  readLogo?: typeof readSellerLogo;
+};
+
+type PrintedSellerLogoOptions = {
+  organizationId: SafeId<"organization">;
+  seller: Parameters<typeof readSellerLogo>[1] | null;
+  unreadableLogo: UnreadableLogo;
+  readLogo: typeof readSellerLogo;
+};
+
+/** The logo a render prints, under the caller's unreadable-logo policy. */
+export const printedSellerLogo = async ({
+  organizationId,
+  seller,
+  unreadableLogo,
+  readLogo,
+}: PrintedSellerLogoOptions): Promise<
+  Result<SellerLogo | null, HandlerError>
+> => {
+  if (seller === null) {
+    return Result.ok(null);
+  }
+  const read = await readLogo(organizationId, seller);
+  if (read.isOk()) {
+    return read;
+  }
+  switch (unreadableLogo) {
+    case UNREADABLE_LOGO.refuse:
+      return read;
+    case UNREADABLE_LOGO.omit:
+      observeFailure(read.error, { sink: LOGO_OMITTED });
+      return Result.ok(null);
+    default:
+      unreadableLogo satisfies never;
+      return panic(`Unknown unreadable-logo policy: ${String(unreadableLogo)}`);
+  }
 };
 
 /** Lays a loaded invoice out as its PDF bytes without changing document totals. */
 export const renderInvoiceDocumentPdf = async ({
   loaded,
   ledger,
+  unreadableLogo,
   renderInvoice = renderInvoiceWithTypst,
+  readLogo = readSellerLogo,
 }: RenderInvoiceDocumentPdfOptions): Promise<
   Result<Uint8Array, HandlerError>
 > => {
+  const sellerLogo = await printedSellerLogo({
+    organizationId: loaded.invoice.organizationId,
+    seller: loaded.seller,
+    unreadableLogo,
+    readLogo,
+  });
+  if (sellerLogo.isErr()) {
+    return Result.err(sellerLogo.error);
+  }
   const outcome = await Result.tryPromise({
     try: async () =>
       await renderInvoice({
         session: invoiceTypstSession,
         createdAt: new Date(),
-        invoice: invoiceDocumentRenderOptions(loaded, ledger),
+        invoice: invoiceDocumentRenderOptions(loaded, ledger, sellerLogo.value),
       }),
     catch: invoiceRenderError,
   });
