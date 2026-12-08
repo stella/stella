@@ -15,10 +15,15 @@ import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
+/**
+ * Gives out the series' next number. `invoiceId` is the invoice it goes to,
+ * the only one whose deletion releases it again.
+ */
 export const allocateNumber = async (
   tx: Transaction,
   seriesId: SafeId<"numberSeries">,
   issuedAt: Date,
+  invoiceId: SafeId<"invoice"> | null,
 ) => {
   const rows = await tx
     .select({
@@ -77,6 +82,7 @@ export const allocateNumber = async (
       documentType: series.documentType,
       number,
       issuedAt,
+      invoiceId,
     })
     .onConflictDoNothing()
     .returning({ number: numberSeriesAllocations.number });
@@ -123,25 +129,35 @@ export const findDefaultNumberSeries = async (
 
 type NumberReleaseSubject = {
   organizationId: SafeId<"organization">;
+  invoiceId: SafeId<"invoice">;
   documentType: InvoiceDocumentType;
   invoiceNumber: string;
 };
 
 /**
- * The series a number was allocated from, with the counter that allocated
- * it. A number typed by hand has no allocation. Nothing is locked: the
- * release writes only on the rows it read, conditionally, so a concurrent
- * finalize either sees the release or makes it keep a gap.
+ * The series allocation of a number, with the counter that allocated it.
+ * A number typed by hand has none. `owned` says the series gave the number
+ * to this invoice; an allocation held by another invoice (this one typed
+ * the same number by hand) or by an owner that could not be told apart is
+ * never released. Nothing is locked: the release writes only on the rows it
+ * read, conditionally, so a concurrent finalize either sees the release or
+ * makes it keep a gap.
  */
 const readNumberAllocation = async (
   tx: Transaction,
-  { organizationId, documentType, invoiceNumber }: NumberReleaseSubject,
+  {
+    organizationId,
+    invoiceId,
+    documentType,
+    invoiceNumber,
+  }: NumberReleaseSubject,
 ) => {
   const allocation = (
     await tx
       .select({
         seriesId: numberSeriesAllocations.seriesId,
         issuedAt: numberSeriesAllocations.issuedAt,
+        invoiceId: numberSeriesAllocations.invoiceId,
       })
       .from(numberSeriesAllocations)
       .where(
@@ -190,7 +206,9 @@ const readNumberAllocation = async (
   ).at(0);
   // The counter allocated this number last when it renders the same number
   // now; a pattern edited since then renders differently and keeps the gap.
+  const owned = allocation.invoiceId === invoiceId;
   const isLast =
+    owned &&
     counter !== undefined &&
     renderMatterReference({
       now: allocation.issuedAt,
@@ -199,7 +217,7 @@ const readNumberAllocation = async (
       seq: counter.lastValue,
       timeZone: "UTC",
     }) === invoiceNumber;
-  return { ...allocation, periodKey, counter, isLast };
+  return { seriesId: allocation.seriesId, owned, periodKey, counter, isLast };
 };
 
 /** What releasing a number would do, read without writing. */
@@ -239,6 +257,10 @@ export const releaseInvoiceNumber = async (
   if (allocation === undefined) {
     return { type: "manual" };
   }
+  if (!allocation.owned) {
+    const { seriesId, periodKey } = allocation;
+    return { type: "gap", seriesId, periodKey };
+  }
   // audit: skip - the invoice delete event records this release in its metadata
   await tx
     .delete(numberSeriesAllocations)
@@ -247,6 +269,7 @@ export const releaseInvoiceNumber = async (
         eq(numberSeriesAllocations.organizationId, subject.organizationId),
         eq(numberSeriesAllocations.documentType, subject.documentType),
         eq(numberSeriesAllocations.number, subject.invoiceNumber),
+        eq(numberSeriesAllocations.invoiceId, subject.invoiceId),
       ),
     );
   const { seriesId, periodKey, counter } = allocation;

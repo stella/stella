@@ -332,6 +332,7 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "deducts_advances",
   "client_invoice",
   "voided_tax_document",
+  "negative_lines",
   "nothing_to_correct",
 ] as const;
 

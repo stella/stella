@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import type {
@@ -72,7 +72,7 @@ const NEXT_STEPS = {
   issued_credit_note:
     "A credit note already corrects this invoice, so it stays on record. Bill any further change on a new invoice.",
   advance_deducted:
-    "Take this advance off the final invoice that deducts it, or void that invoice, then try again.",
+    "A final invoice deducts this advance. While that invoice is a draft, take the advance off it (invoices.update) or delete the draft, then try again; once it is issued, the advance stays on record.",
   credit_note_document:
     "An issued credit note cannot be deleted. Void it with invoices.transition if it made no work billable again.",
   deducts_advances:
@@ -81,6 +81,8 @@ const NEXT_STEPS = {
     "Issue a credit note for it with invoices.create, then compose a new client invoice.",
   voided_tax_document:
     "A voided tax document the client received stays on record; nothing more is needed.",
+  negative_lines:
+    "A negative line (a discount) cannot be credited automatically. Issue a credit note with invoices.create choosing the amounts to credit, then create the corrected invoice.",
   nothing_to_correct:
     "No line of this invoice still bills an amount; bill any change on a new invoice.",
 } as const satisfies Record<InvoiceRemovalBlocker, string>;
@@ -106,7 +108,12 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
     tx
       .select({ id: invoiceSends.id })
       .from(invoiceSends)
-      .where(eq(invoiceSends.invoiceId, invoice.id))
+      .where(
+        and(
+          eq(invoiceSends.organizationId, invoice.organizationId),
+          eq(invoiceSends.invoiceId, invoice.id),
+        ),
+      )
       .limit(1),
   )) ||
   (await hasActiveInvoicePayments(tx, invoice.id));
@@ -171,6 +178,7 @@ const removableNumber = async (
       ? "manual"
       : await previewNumberRelease(tx, {
           organizationId: invoice.organizationId,
+          invoiceId: invoice.id,
           documentType: invoice.documentType,
           invoiceNumber: invoice.invoiceNumber,
         }),
@@ -179,6 +187,7 @@ const removableNumber = async (
 /** Lines a correction credits and copies: issued lines that still bill an amount. */
 const correctableLines = async (
   tx: Transaction,
+  organizationId: SafeId<"organization">,
   invoiceId: SafeId<"invoice">,
 ) =>
   await tx
@@ -194,10 +203,15 @@ const correctableLines = async (
       vatTreatment: invoiceLines.vatTreatment,
       exemptionReason: invoiceLines.exemptionReason,
       billingPurpose: invoiceLines.billingPurpose,
-      releasedAt: invoiceLines.releasedAt,
     })
     .from(invoiceLines)
-    .where(eq(invoiceLines.invoiceId, invoiceId))
+    .where(
+      and(
+        eq(invoiceLines.organizationId, organizationId),
+        eq(invoiceLines.invoiceId, invoiceId),
+        isNull(invoiceLines.releasedAt),
+      ),
+    )
     .orderBy(asc(invoiceLines.position), asc(invoiceLines.id))
     .limit(LIMITS.invoiceLinesPerInvoice);
 
@@ -227,16 +241,22 @@ const correctionBlocker = async (
       tx
         .select({ id: invoiceAdvanceDeductions.id })
         .from(invoiceAdvanceDeductions)
-        .where(eq(invoiceAdvanceDeductions.invoiceId, invoice.id))
+        .where(
+          and(
+            eq(invoiceAdvanceDeductions.organizationId, invoice.organizationId),
+            eq(invoiceAdvanceDeductions.invoiceId, invoice.id),
+          ),
+        )
         .limit(1),
     )
   ) {
     return "deducts_advances";
   }
-  const lines = await correctableLines(tx, invoice.id);
-  return lines.some((line) => line.releasedAt === null && line.netAmount > 0)
-    ? null
-    : "nothing_to_correct";
+  const lines = await correctableLines(tx, invoice.organizationId, invoice.id);
+  if (lines.some((line) => line.netAmount < 0)) {
+    return "negative_lines";
+  }
+  return lines.some((line) => line.netAmount > 0) ? null : "nothing_to_correct";
 };
 
 /**
@@ -254,7 +274,9 @@ export const readInvoiceRemoval = async (
   tx: Transaction,
   invoice: RemovalSubject,
 ): Promise<InvoiceRemoval> => {
-  if (invoice.finalizedAt === null) {
+  // An invoice issued before issue dates were recorded has no finalizedAt;
+  // its status still says it was issued.
+  if (invoice.status === INVOICE_STATUS.DRAFT && invoice.finalizedAt === null) {
     return { type: "deletable-draft" };
   }
   if (invoice.documentType === "credit_note") {
@@ -269,7 +291,12 @@ export const readInvoiceRemoval = async (
       tx
         .select({ id: invoiceAdvanceDeductions.id })
         .from(invoiceAdvanceDeductions)
-        .where(eq(invoiceAdvanceDeductions.advanceInvoiceId, invoice.id))
+        .where(
+          and(
+            eq(invoiceAdvanceDeductions.organizationId, invoice.organizationId),
+            eq(invoiceAdvanceDeductions.advanceInvoiceId, invoice.id),
+          ),
+        )
         .limit(1),
     )
   ) {
@@ -433,6 +460,7 @@ export const deleteInvoiceAsAllowed = async (
       ? null
       : await releaseInvoiceNumber(tx, {
           organizationId,
+          invoiceId,
           documentType: invoice.documentType,
           invoiceNumber: invoice.invoiceNumber,
         });
@@ -596,7 +624,7 @@ export const correctInvoiceAsAllowed = async (
   }
   const matterId =
     invoice.workspaceId ?? panic("A correctable invoice bills one matter");
-  const lines = await correctableLines(tx, invoiceId);
+  const lines = await correctableLines(tx, organizationId, invoiceId);
   const creditNote = await createDraftInvoice(tx, {
     actorUserId,
     memberRole,
@@ -610,7 +638,7 @@ export const correctInvoiceAsAllowed = async (
       language: invoice.language,
       timeEntryIds: [],
       creditLines: lines
-        .filter((line) => line.releasedAt === null && line.netAmount > 0)
+        .filter((line) => line.netAmount > 0)
         .map((line) => ({
           type: "amount" as const,
           lineId: line.id,

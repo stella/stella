@@ -1,4 +1,4 @@
-import { INVOICE_CORRECTION_CONSTRAINT_VALIDATION } from "../invoice-correction-constraint-validation";
+import { INVOICE_CORRECTION_CONSTRAINT_VALIDATIONS } from "../invoice-correction-constraint-validation";
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
@@ -6,5 +6,5 @@ export default {
   introducedBy: "20261208104625_invoice_corrections",
   lifecycle: "pending",
   type: "repairs",
-  values: [INVOICE_CORRECTION_CONSTRAINT_VALIDATION],
+  values: [...INVOICE_CORRECTION_CONSTRAINT_VALIDATIONS],
 } satisfies OnlineMigrationEntry;

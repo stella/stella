@@ -890,6 +890,10 @@ export const numberSeriesAllocations = p.pgTable(
       .notNull(),
     number: p.varchar({ length: 64 }).notNull(),
     issuedAt: timestamptz("issued_at").notNull(),
+    // The invoice the series gave this number to. Only that invoice's
+    // deletion releases the number; the same number typed by hand on another
+    // invoice never does. Null when the owner cannot be told apart.
+    invoiceId: safeUuid<"invoice">("invoice_id"),
   },
   (table) => [
     p.primaryKey({
@@ -904,6 +908,17 @@ export const numberSeriesAllocations = p.pgTable(
       })
       .onDelete("cascade"),
     p.index("number_series_allocations_series_idx").on(table.seriesId),
+    p
+      .foreignKey({
+        columns: [table.invoiceId],
+        foreignColumns: [invoices.id],
+        name: "number_series_allocations_invoice_fk",
+      })
+      .onDelete("set null"),
+    p
+      .index("number_series_allocations_invoice_idx")
+      .on(table.invoiceId)
+      .where(sql`${table.invoiceId} IS NOT NULL`),
     p.check(
       "number_series_allocations_document_type_check",
       sql`${table.documentType} IN (${sql.join(NUMBER_SERIES_DOCUMENT_TYPE_SQL_VALUES, sql`, `)})`,

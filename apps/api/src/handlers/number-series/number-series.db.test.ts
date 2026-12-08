@@ -77,7 +77,12 @@ const allocateInOrg = async (
     ids.userA1,
   )(
     async (scoped) =>
-      await allocateNumber(asTestRaw<Transaction>(scoped), seriesId, issuedAt),
+      await allocateNumber(
+        asTestRaw<Transaction>(scoped),
+        seriesId,
+        issuedAt,
+        null,
+      ),
   );
 
 beforeAll(async () => {
@@ -374,6 +379,7 @@ describe("number series allocation", () => {
           asTestRaw<Transaction>(tx),
           orgBSeries,
           new Date("2026-03-02T12:00:00.000Z"),
+          null,
         ),
     );
     expect(rootAllocation.isErr()).toBe(true);

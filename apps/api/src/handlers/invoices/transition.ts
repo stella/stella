@@ -296,12 +296,13 @@ const refreshDraftInvoiceAmounts = async (
 
 type AllocateDefaultInvoiceNumberOptions = Pick<
   typeof invoices.$inferSelect,
-  "documentType" | "sellerProfileId" | "invoiceDate"
+  "id" | "documentType" | "sellerProfileId" | "invoiceDate"
 >;
 
 const allocateDefaultInvoiceNumber = async (
   tx: Transaction,
   {
+    id,
     documentType,
     sellerProfileId,
     invoiceDate,
@@ -327,6 +328,7 @@ const allocateDefaultInvoiceNumber = async (
     tx,
     series.id,
     new Date(`${invoiceDate}T00:00:00Z`),
+    id,
   );
 };
 

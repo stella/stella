@@ -3,32 +3,45 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-const TABLE_NAME = "invoices";
-const CONSTRAINT_NAME = "invoices_corrects_invoice_fk";
+const INTRODUCED_BY = "20261208104625_invoice_corrections";
 
 /**
- * The reference migration 20261208104625_invoice_corrections adds NOT VALID.
- * It only constrains the column that migration adds, so existing rows
- * already pass.
+ * The references migration 20261208104625_invoice_corrections adds NOT
+ * VALID. Each constrains only a column that migration adds, and the
+ * allocation owner backfill writes only ids of existing invoices, so every
+ * row already passes; there is no data work, only the validation.
  */
 export const INVOICE_CORRECTION_CONSTRAINTS = [
-  { tableName: TABLE_NAME, constraintName: CONSTRAINT_NAME },
+  {
+    tableName: "invoices",
+    constraintName: "invoices_corrects_invoice_fk",
+  },
+  {
+    tableName: "number_series_allocations",
+    constraintName: "number_series_allocations_invoice_fk",
+  },
 ] as const satisfies readonly OnlineConstraintValidation[];
 
-export const INVOICE_CORRECTION_CONSTRAINT_VALIDATION = {
-  introducedBy: "20261208104625_invoice_corrections",
-  name: CONSTRAINT_NAME,
-  readCompletion: async (connection) =>
-    await readConstraintCompletion({
-      connection,
-      tableName: TABLE_NAME,
-      constraintName: CONSTRAINT_NAME,
-      repairName: CONSTRAINT_NAME,
-    }),
-  repair: async (connection, tables) =>
-    await validateOnlineConstraints({
-      connection,
-      tables,
-      constraints: INVOICE_CORRECTION_CONSTRAINTS,
-    }),
-} satisfies OnlineRepair;
+export const INVOICE_CORRECTION_CONSTRAINT_VALIDATIONS =
+  INVOICE_CORRECTION_CONSTRAINTS.map(
+    (constraint) =>
+      ({
+        name: constraint.constraintName,
+        introducedBy: INTRODUCED_BY,
+        readCompletion: async (connection) =>
+          await readConstraintCompletion({
+            connection,
+            tableName: constraint.tableName,
+            constraintName: constraint.constraintName,
+            repairName: constraint.constraintName,
+          }),
+        // VALIDATE takes SHARE UPDATE EXCLUSIVE, so writers keep going while
+        // it scans.
+        repair: async (connection, tables) =>
+          await validateOnlineConstraints({
+            connection,
+            tables,
+            constraints: [constraint],
+          }),
+      }) satisfies OnlineRepair,
+  );

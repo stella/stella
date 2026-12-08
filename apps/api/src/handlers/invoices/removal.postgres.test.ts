@@ -458,6 +458,103 @@ if (!databaseUrl || !runPostgres) {
       expect(await numberOf(next)).toBe("INV-003");
     });
 
+    test("the same number typed by hand in another matter never releases the series number", async () => {
+      const scenario = await seedScenario();
+      const owner = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(owner)).toBe("INV-001");
+      const otherMatter = createSafeId<"workspace">();
+      await db.insert(workspaces).values({
+        id: otherMatter,
+        organizationId: scenario.orgId,
+        name: "Other matter",
+        reference: "OTH",
+      });
+      await db.insert(workspaceMembers).values({
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: otherMatter,
+        userId: scenario.userId,
+      });
+      const other = { ...scenario, wsId: otherMatter };
+      const typed = await seedDraft(other, scenario.plainSeller);
+      await db
+        .update(invoices)
+        .set({
+          invoiceNumber: "INV-001",
+          status: INVOICE_STATUS.FINALIZED,
+          finalizedAt: new Date(testClock.now()),
+        })
+        .where(eq(invoices.id, typed));
+      expect(await removalOf(other, typed)).toEqual({
+        type: "deletable-unsent",
+        invoiceNumber: "INV-001",
+        numberRelease: "gap",
+      });
+      expect(
+        await remove(other, typed, {
+          reason: "Typed the wrong number",
+          confirm: "deletable-unsent",
+        }),
+      ).toEqual({
+        deleted: true,
+        removal: "deletable-unsent",
+        numberRelease: "gap",
+      });
+      expect(await allocatedNumbers(scenario)).toEqual(["INV-001"]);
+      expect(await counterOf(scenario)).toBe(1);
+      expect(await numberOf(owner)).toBe("INV-001");
+      const next = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(next)).toBe("INV-002");
+    });
+
+    test("an invoice issued without a recorded issue time is not deleted as a draft", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.vatSeller);
+      await transition(scenario, id, "send");
+      await db
+        .update(invoices)
+        .set({ finalizedAt: null })
+        .where(eq(invoices.id, id));
+      expect(await removalOf(scenario, id)).toEqual({ type: "correct-only" });
+      expect(await remove(scenario, id, {})).toMatchObject({
+        code: 409,
+        response: { code: "invoice_correction_required" },
+      });
+      expect(await numberOf(id)).toBe("INV-001");
+    });
+
+    test("an invoice with a negative line is not corrected automatically", async () => {
+      const scenario = await seedScenario();
+      const id = await seedDraft(scenario, scenario.vatSeller);
+      await scoped(scenario)(async (tx) => {
+        await tx.insert(invoiceLines).values({
+          organizationId: scenario.orgId,
+          workspaceId: scenario.wsId,
+          invoiceId: id,
+          position: 1,
+          description: "Discount",
+          quantity: "1",
+          unit: null,
+          unitPrice: cents(-2000),
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat",
+          netAmount: cents(-2000),
+          vatAmount: cents(-420),
+          grossAmount: cents(-2420),
+          source: "manual",
+        });
+      });
+      expect(await transition(scenario, id, "finalize")).toEqual({ id });
+      await transition(scenario, id, "send");
+      expect(await removalOf(scenario, id)).toMatchObject({
+        type: "blocked",
+        reason: "negative_lines",
+      });
+      expect(await correct(scenario, id)).toMatchObject({
+        code: 409,
+        response: { code: "invoice_removal_blocked" },
+      });
+    });
+
     test("an issued invoice needs the confirmed removal and a reason", async () => {
       const scenario = await seedScenario();
       const id = await issue(scenario, scenario.vatSeller);
