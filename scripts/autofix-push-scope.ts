@@ -135,6 +135,32 @@ export const planAutofix = ({
   };
 };
 
+/**
+ * The generators a plan's `ids` output names, in run order. The run step
+ * gets the ids as text, so it rejects any it cannot run rather than skip it.
+ */
+export const generatorsFromPlanIds = (
+  ids: string,
+): { ok: true; generators: Generator[] } | { ok: false; reason: string } => {
+  if (ids === "") {
+    return { ok: false, reason: "Autofix plan has no selected generators" };
+  }
+  const requested = ids.split(",");
+  const selected = GENERATORS.filter((generator) =>
+    requested.includes(generator.id),
+  );
+  if (
+    selected.length !== requested.length ||
+    selected.some((generator) => !generator.autofix)
+  ) {
+    return {
+      ok: false,
+      reason: "Autofix plan contains an unknown or ineligible generator",
+    };
+  }
+  return { ok: true, generators: orderGenerators(selected) };
+};
+
 export type AncestorCommit = { sha: string; author: string; subject: string };
 
 /**

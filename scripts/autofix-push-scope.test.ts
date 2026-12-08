@@ -4,12 +4,13 @@ import {
   AUTOFIX_BOT,
   AUTOFIX_COMMIT_SUBJECT,
   BRIDGE_VERSION_ALLOWED,
+  generatorsFromPlanIds,
   isAutofixablePath,
   isBridgeVersionAllowedPath,
   planAutofix,
   settledAncestor,
 } from "./autofix-push-scope";
-import { generatorsForFiles } from "./generated-files";
+import { GENERATORS, generatorsForFiles } from "./generated-files";
 
 const SCHEMA = "apps/api/src/db/schema/matters.ts";
 const DOC = "docs/guides/autofix-scope-example.md";
@@ -170,6 +171,54 @@ describe("push-scoped autofix plan", () => {
         pushFiles: ["apps/api/drizzle/0001_x/migration.sql"],
       }).prune,
     ).toBe(true);
+  });
+
+  test("a package changelog writes the modules the Valkey ACL scan reads before it runs", () => {
+    // `packages/**` inputs select the capability generators, which pull in
+    // the manifest; its import graph needs their outputs on a clean checkout.
+    const files = [
+      "docs/changelog/v0.9.110.md",
+      "packages/cli/CHANGELOG.md",
+      "packages/text-normalize/CHANGELOG.md",
+    ];
+    for (const plan of [
+      planAutofix({ pullRequestFiles: files, pushFiles: null }),
+      planAutofix({
+        pullRequestFiles: files,
+        pushFiles: ["packages/cli/CHANGELOG.md"],
+      }),
+      planAutofix({ pullRequestFiles: files, pushFiles: null, all: true }),
+    ]) {
+      // The run step receives the plan's `ids` output as text.
+      const selection = generatorsFromPlanIds(ids(plan).join(","));
+      const run = selection.ok ? selection.generators.map(({ id }) => id) : [];
+      expect(run).toEqual(ids(plan));
+      const order = [
+        "mcp-app-contracts",
+        "mcp-app-bundles",
+        "capability-runtime",
+        "valkey-acl-manifest",
+      ];
+      for (const id of order) {
+        expect(run).toContain(id);
+      }
+      expect(run.indexOf("mcp-app-contracts")).toBeLessThan(
+        run.indexOf("mcp-app-bundles"),
+      );
+      for (const upstream of order.slice(0, -1)) {
+        expect(run.indexOf(upstream), upstream).toBeLessThan(
+          run.indexOf("valkey-acl-manifest"),
+        );
+      }
+    }
+  });
+
+  test("the run step refuses plan ids it cannot run", () => {
+    expect(generatorsFromPlanIds("").ok).toBe(false);
+    expect(generatorsFromPlanIds("valkey-acl-manifest,no-such").ok).toBe(false);
+    const manual = GENERATORS.find(({ autofix }) => !autofix);
+    expect(manual).toBeDefined();
+    expect(generatorsFromPlanIds(manual?.id ?? "").ok).toBe(false);
   });
 });
 
