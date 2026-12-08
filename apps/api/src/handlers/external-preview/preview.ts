@@ -58,15 +58,17 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "url_preview" },
   access: "read",
-  query: v.object({
+  // A source URL runs to 2048 characters, more than a query string carries
+  // through the edge, so it travels in the body.
+  body: v.object({
     url: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_URL_LENGTH)),
   }),
 } satisfies HandlerConfig;
 
 const previewExternalSource = createSafeRootHandler(
   config,
-  async function* ({ query }) {
-    const target = yield* Result.await(validatePreviewUrl(query.url));
+  async function* ({ body: { url: sourceUrl } }) {
+    const target = yield* Result.await(validatePreviewUrl(sourceUrl));
     const previewFetch = yield* Result.await(
       fetchPreviewUrl(target, {
         maxBytes: MAX_PREVIEW_BYTES,
@@ -144,8 +146,8 @@ export default previewExternalSource;
 
 export const previewExternalFile = createSafeRootHandler(
   config,
-  async function* ({ query }) {
-    const target = yield* Result.await(validatePreviewUrl(query.url));
+  async function* ({ body: { url: sourceUrl } }) {
+    const target = yield* Result.await(validatePreviewUrl(sourceUrl));
     const previewFetch = yield* Result.await(
       fetchPreviewUrl(target, {
         maxBytes: MAX_FILE_PREVIEW_BYTES,

@@ -42,7 +42,11 @@ function iconOptions(target: IconTarget) {
         const unavailable = (error: Error) => {
           captureQueryError(error, {
             fingerprintKey: "linkIconOptions:request",
-            scope: { type: "request", method: "GET", routeTemplate },
+            scope: {
+              type: "request",
+              method: target.type === "hostname" ? "GET" : "POST",
+              routeTemplate,
+            },
           });
           return temporary;
         };
@@ -58,10 +62,10 @@ function iconOptions(target: IconTarget) {
               ? await api.chat["link-icons"]({ hostname: target.value }).get({
                   fetch,
                 })
-              : await api.chat["link-icons"].exact.get({
-                  query: { url: target.value },
-                  fetch,
-                });
+              : await api.chat["link-icons"].exact.post(
+                  { url: target.value },
+                  { fetch },
+                );
           return response.error === null
             ? Result.ok(response.data)
             : Result.err(response.error);

@@ -199,3 +199,49 @@ export const rehomedBaseEntries = ({
     return writeIds.has(id) ? `pendingWriteHarness:${id}` : entry;
   });
 };
+
+type MethodMovedBaseEntriesOptions = {
+  /** Base ledger entries: route ids, optionally section-prefixed. */
+  base: readonly string[];
+  /** The route ids this change mounts (`METHOD /path`). */
+  mounted: readonly string[];
+};
+
+/**
+ * Base entries renamed to the method their path is now mounted under. A
+ * route that moves its input from the URL to a body keeps its path and its
+ * handler, so the new method renews nothing; a path the change adds, or a
+ * path mounted under several methods, still counts as new.
+ */
+export const methodMovedBaseEntries = ({
+  base,
+  mounted,
+}: MethodMovedBaseEntriesOptions): string[] => {
+  const mountedIds = new Set(mounted);
+  const methodsByPath = new Map<string, string[]>();
+  for (const id of mounted) {
+    const space = id.indexOf(" ");
+    if (space !== -1) {
+      const routePath = id.slice(space + 1);
+      methodsByPath.set(routePath, [
+        ...(methodsByPath.get(routePath) ?? []),
+        id.slice(0, space),
+      ]);
+    }
+  }
+  return base.map((entry) => {
+    const space = entry.indexOf(" ");
+    const colon = entry.indexOf(":");
+    // A section prefix ends before the method; a path's `:param` after it.
+    const prefixEnd = colon !== -1 && colon < space ? colon + 1 : 0;
+    const id = entry.slice(prefixEnd);
+    if (space === -1 || mountedIds.has(id)) {
+      return entry;
+    }
+    const routePath = id.slice(id.indexOf(" ") + 1);
+    const methods = methodsByPath.get(routePath) ?? [];
+    return methods.length === 1
+      ? `${entry.slice(0, prefixEnd)}${methods[0]} ${routePath}`
+      : entry;
+  });
+};

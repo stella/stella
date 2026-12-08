@@ -7,10 +7,6 @@ import {
   CHAT_SKILL_DOCUMENT,
   DEFAULT_CHAT_EDIT_APPLY_MODE,
 } from "@stll/api-contract";
-import {
-  arrayFromQuery,
-  booleanFromString,
-} from "@stll/api-contract/http-input";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 import { listSkillMetadata } from "@stll/skills";
 
@@ -47,14 +43,16 @@ const config = {
    * The composer's chat, to decide over instead of the widest chat the
    * caller could open: the same inputs a send from it carries. Either none
    * of the three switches is given, or all are. The client picks which chat
-   * is evaluated; access to its matter and open file is checked here.
+   * is evaluated; access to its matter and open file is checked here. A
+   * chat draws on up to hundreds of matters, more ids than a URL carries,
+   * so the request is a POST with the chat in its body.
    */
-  query: v.object({
-    anonymized: v.optional(booleanFromString()),
-    browserExtension: v.optional(booleanFromString()),
+  body: v.object({
+    anonymized: v.optional(v.boolean()),
+    browserExtension: v.optional(v.boolean()),
     contextMatterIds: v.optional(
       v.pipe(
-        arrayFromQuery(resourceIdSchema("workspace")),
+        v.array(resourceIdSchema("workspace")),
         v.maxLength(LIMITS.workspacesCount),
       ),
     ),
@@ -73,7 +71,7 @@ const config = {
       ]),
     ),
     fileFieldId: v.optional(resourceIdSchema("field")),
-    webSearch: v.optional(booleanFromString()),
+    webSearch: v.optional(v.boolean()),
     workspaceId: v.optional(resourceIdSchema("workspace")),
   }),
 } satisfies HandlerConfig;
@@ -109,7 +107,7 @@ export const createListUnavailableChatSkills = ({
       memberRole,
       orgAIConfig,
       managedAIResidency,
-      query,
+      body,
       safeDb,
       scopedDb,
       session,
@@ -119,25 +117,21 @@ export const createListUnavailableChatSkills = ({
         return Result.err(storedAIConfigUnreadableError());
       }
 
-      const switches = [
-        query.anonymized,
-        query.browserExtension,
-        query.webSearch,
-      ];
+      const switches = [body.anonymized, body.browserExtension, body.webSearch];
       // Any field names the composer's chat; none asks about the widest.
-      const asksAboutChat = Object.keys(query).length > 0;
+      const asksAboutChat = Object.keys(body).length > 0;
       if (asksAboutChat && switches.includes(undefined)) {
         return badRequest(
           "anonymized, browserExtension and webSearch go together",
         );
       }
-      const opensFile = query.document === CHAT_SKILL_DOCUMENT.file;
-      if (opensFile !== (query.documentId !== undefined)) {
+      const opensFile = body.document === CHAT_SKILL_DOCUMENT.file;
+      if (opensFile !== (body.documentId !== undefined)) {
         return badRequest(
           "documentId goes with document=file, and only with it",
         );
       }
-      if (!opensFile && query.fileFieldId !== undefined) {
+      if (!opensFile && body.fileFieldId !== undefined) {
         return badRequest("fileFieldId goes with document=file only");
       }
 
@@ -146,11 +140,11 @@ export const createListUnavailableChatSkills = ({
         const scope = yield* resolveChatScope({
           admitted: "active-or-archived",
           getWorkspaceAccess,
-          workspaceId: query.workspaceId,
+          workspaceId: body.workspaceId,
         });
         const workspaceId =
           scope.scope === "workspace" ? scope.workspaceId : null;
-        const { contextMatterIds = [], documentId } = query;
+        const { contextMatterIds = [], documentId } = body;
         const usableWorkspaceIds =
           documentId === undefined && contextMatterIds.length === 0
             ? new Set<string>()
@@ -197,19 +191,19 @@ export const createListUnavailableChatSkills = ({
             ...(workspaceId === null || file.currentVersionId === null
               ? {}
               : { currentVersionId: file.currentVersionId }),
-            ...(query.fileFieldId === undefined
+            ...(body.fileFieldId === undefined
               ? {}
-              : { fileFieldId: query.fileFieldId }),
+              : { fileFieldId: body.fileFieldId }),
           };
         }
         chatContext = {
           activeFile,
-          anonymized: query.anonymized === true,
-          browserExtension: query.browserExtension === true,
+          anonymized: body.anonymized === true,
+          browserExtension: body.browserExtension === true,
           contextMatterIds,
-          document: query.document ?? null,
-          editApplyMode: query.editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE,
-          webSearch: query.webSearch === true,
+          document: body.document ?? null,
+          editApplyMode: body.editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE,
+          webSearch: body.webSearch === true,
           workspaceId,
         };
       }

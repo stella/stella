@@ -952,9 +952,8 @@ export const chatUnavailableSkillsOptions = (
       chat,
     ),
     queryFn: async ({ signal }) => {
-      const response = await api.chat["skill-availability"].get({
+      const response = await api.chat["skill-availability"].post(chat ?? {}, {
         fetch: { signal },
-        ...(chat === undefined ? {} : { query: chat }),
       });
       return unwrapApiResponse(response);
     },

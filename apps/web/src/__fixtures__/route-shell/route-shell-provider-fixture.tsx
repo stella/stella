@@ -460,7 +460,7 @@ const installFixtureNetwork = () => {
         return Response.json({
           unavailable: [],
           unavailableHere: [],
-        } satisfies WebApiRoutes["chat"]["skill-availability"]["get"]["response"][200]);
+        } satisfies WebApiRoutes["chat"]["skill-availability"]["post"]["response"][200]);
       }
       if (pathname === "/v1/chat/runs/active") {
         return Response.json({

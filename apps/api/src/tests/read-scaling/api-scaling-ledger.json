@@ -181,7 +181,7 @@
       }
     },
     {
-      "id": "GET /v1/chat/skill-availability",
+      "id": "POST /v1/chat/skill-availability",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -475,13 +475,13 @@
       }
     },
     {
-      "id": "GET /v1/external-preview",
+      "id": "POST /v1/external-preview",
       "reason": {
         "type": "awaits-read-scenario"
       }
     },
     {
-      "id": "GET /v1/external-preview/file",
+      "id": "POST /v1/external-preview/file",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -2229,7 +2229,7 @@
       }
     },
     {
-      "id": "GET /v1/clauses/export",
+      "id": "POST /v1/clauses/export",
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."

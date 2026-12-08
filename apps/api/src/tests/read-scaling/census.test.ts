@@ -120,6 +120,7 @@ import { structuredDocumentScalingScenario } from "./structured-document";
 import {
   apiScalingSurface,
   mcpScalingSurface,
+  methodMovedBaseEntries,
   parseScalingLedger,
   parseTypedScalingLedger,
   rehomedBaseEntries,
@@ -469,6 +470,13 @@ test("no public-read surface waits in an unmeasured ledger beyond its baseline",
       ledgerRel: PUBLIC_READ_BASELINE,
       repoRoot,
       parseLedger: parseIdList,
+      normalizeBaseEntries: ({ entries }) =>
+        methodMovedBaseEntries({
+          base: entries,
+          mounted: apiApp.routes.map(
+            ({ method, path: routePath }) => `${method} ${routePath}`,
+          ),
+        }),
       label: "public-read-unmeasured",
       remediation: "measure the public-read surface instead",
       args: ["--base", treeBaseRevision({ repoRoot })],
@@ -543,7 +551,10 @@ for (const { kind, surface, ledger, measured } of [
           normalizeBaseEntries: ({ entries }) =>
             withNewWriteRoutes({
               base: rehomedBaseEntries({
-                base: entries,
+                base: methodMovedBaseEntries({
+                  base: entries,
+                  mounted: [...surface.reads, ...surface.writes],
+                }),
                 reads: surface.reads,
                 writes: surface.writes,
               }),

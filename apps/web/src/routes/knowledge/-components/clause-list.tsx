@@ -106,9 +106,7 @@ export const ClauseList = ({
   };
 
   const handleExport = async (format: "json" | "csv") => {
-    const response = await api.clauses.export.get({
-      query: { format },
-    });
+    const response = await api.clauses.export.post({ format });
 
     if (response.error) {
       notifyUserError(toAPIError(response.error), t("clauses.exportFailed"), {

@@ -20,10 +20,10 @@ export const externalReferencePreviewOptions = ({
   queryOptions({
     queryKey: ["external-preview", url, errorTitle],
     queryFn: async ({ signal }) => {
-      const response = await api["external-preview"].get({
-        query: { url },
-        fetch: { signal },
-      });
+      const response = await api["external-preview"].post(
+        { url },
+        { fetch: { signal } },
+      );
       if (response.error) {
         const error = toAPIError(response.error);
         const toastKey = `${url}|${error.status}`;
