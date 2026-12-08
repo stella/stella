@@ -188,6 +188,7 @@ const linkEarlierImport = async ({
           eq(member.organizationId, organizationId),
         ),
       )
+      // Tombstoned versions included: a deleted copy keeps the item's document.
       .where(
         and(
           eq(entityVersions.workspaceId, workspaceId),
