@@ -50,7 +50,10 @@ import { withPublisherPartProbe } from "@/api/handlers/case-law/ingestion/pipeli
 import { publisherPartRecoveryFor } from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   storedDecisionReadInFullFor,
@@ -469,6 +472,11 @@ const readStoredText = async ({
   readTombstones: CorpusTombstoneReader;
   rereadTextKey: (id: CanaryCandidate["id"]) => Promise<string | null>;
 }): Promise<CanaryRead | undefined> => {
+  // A withdrawn or redacted document is neither read nor asked of its
+  // publisher, whether or not its text is still inline.
+  if (!decisionTextShown(candidate)) {
+    return REMOVED;
+  }
   if (candidate.inlineText) {
     return undefined;
   }
@@ -480,7 +488,6 @@ const readStoredText = async ({
       await Result.tryPromise({
         try: async () =>
           await readServedDecisionText({
-            // A withdrawn decision's text is not read: an empty read skips it.
             availability: candidate,
             textS3Key,
             contentHash: candidate.contentHash,

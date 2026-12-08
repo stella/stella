@@ -4939,6 +4939,53 @@ describe("a listed item whose read stays unavailable", () => {
     });
   });
 
+  test("a canary whose text is withdrawn while still in its row is skipped as removed", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing(["30317"]);
+    const inline = await storeDecision(
+      sourceId,
+      storedKio("30317", rows[9], FULL_TEXT),
+      postgresOnly,
+    );
+    // The mark is written first; the row still holds its text.
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2025-10-01T00:00:00Z") })
+      .where(eq(caseLawDecisions.id, inline.id));
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            documentId: "30306",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 2,
+              reason: "Document request unavailable",
+            },
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+
+    const held = await runSourceCycle(sourceId);
+    expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+    expect(held.haltReason).toContain("no servable canary");
+    const [source] = await db
+      .select({ config: caseLawSources.config })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId));
+    expect(source?.config).toMatchObject({
+      [ORDERED_DOCUMENT_HOLD_KEY]: {
+        skippedCanaries: [{ id: inline.id, reason: "removed" }],
+      },
+    });
+  });
+
   test("real KIO cycles serve a canary whose blank stored text was stored again in full", async () => {
     resetPublisherGateFixtures();
     const cursor = "2025-09:0+0";
