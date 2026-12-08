@@ -303,14 +303,16 @@ checks:
       bun scripts/check-release-queue-history.ts --base "$BASE_SHA"
 
   # Same verdict the tag workflow gives after merge, delivered while the
-  # release pull request can still wait for the Version Packages one.
+  # release pull request can still wait for the Version Packages one. A queue
+  # entry is checked against the entry ahead of it, so a release landing
+  # ahead in the queue is not read as this entry's own release.
   - name: Release CLI coupling guard
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     env:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
-      BASE_REF: ${{ github.base_ref || 'main' }}
-    run: bun scripts/check-cli-release-coupling.ts --base "origin/$BASE_REF"
+      BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+    run: bun scripts/check-cli-release-coupling.ts --base "$BASE_SHA"
 
   - name: CLI contract changeset guard
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}

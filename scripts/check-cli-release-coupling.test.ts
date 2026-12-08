@@ -34,6 +34,7 @@ import {
   assertNoOpenReleasePullRequests,
   MaintenanceReleaseError,
 } from "./prepare-maintenance-release";
+import { workflowJobSteps } from "./workflow-steps";
 
 // Dynamic reads consume temporary Git fixtures, never repository Markdown.
 export const CI_MARKDOWN_READER_INPUTS = [] as const;
@@ -407,7 +408,29 @@ describe("release workflows run the gate", () => {
 
   test("a release pull request sees the same verdict before merging", () => {
     expect(readCiCheckCommandText()).toContain(
-      `bun ${SCRIPT} --base "origin/$BASE_REF"`,
+      `bun ${SCRIPT} --base "$BASE_SHA"`,
+    );
+  });
+
+  test("a queue entry is checked against the entry ahead of it", () => {
+    const guard = workflowJobSteps(
+      Bun.YAML.parse(read(".github/workflows/ci.yml")),
+      "ci-checks-rest",
+    ).find((step) => step["name"] === "Release CLI coupling guard");
+    const env: unknown = guard?.["env"];
+    // The plan's entry base is the entry ahead in a merge group and empty
+    // elsewhere; the target base is main's tip, which misses entries queued
+    // ahead (a release among them).
+    expect(
+      typeof env === "object" && env !== null
+        ? Reflect.get(env, "BASE_SHA")
+        : undefined,
+    ).toBe(
+      [
+        "$",
+        "{{ needs.ci-plan.outputs.entry_base_sha",
+        " || needs.ci-plan.outputs.target_base_sha }}",
+      ].join(""),
     );
   });
 });
@@ -770,6 +793,51 @@ test("a squash merge group accepts the tagged PR history despite pending CLI cha
     const result = runBase(root, env);
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toContain("v0.9.48 is already tagged at");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a pull request queued behind a release is not read as a release", () => {
+  // The release's squash group lands first; the next entry is a pull request
+  // branched before the release, queued on top of it while main still holds
+  // the pending CLI changeset.
+  const { root, env, git } = mergeGroupFixture("release");
+  try {
+    const entryAhead = git("rev-parse", "HEAD");
+    git("checkout", "-b", "feature", "fixture-main");
+    writeFileSync(path.join(root, "feature.txt"), "feature\n");
+    git("add", "feature.txt");
+    git("commit", "-m", "fixture feature");
+    git("push", "origin", "HEAD:refs/pull/124/head");
+    git("checkout", "--detach", entryAhead);
+    git("merge", "--squash", "feature");
+    git("commit", "-m", "fixture squash merge group behind the release");
+    const queuedEnv = {
+      ...env,
+      GITHUB_REF: `refs/heads/gh-readonly-queue/main/pr-124-${entryAhead}`,
+    };
+    const runAgainst = (base: string) =>
+      Bun.spawnSync([process.execPath, SCRIPT, "--base", base], {
+        cwd: root,
+        env: { ...process.env, ...queuedEnv },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+
+    const fromEntryAhead = runAgainst(entryAhead);
+    expect(fromEntryAhead.exitCode, fromEntryAhead.stderr.toString()).toBe(0);
+    expect(fromEntryAhead.stdout.toString()).toContain(
+      `VERSION unchanged against ${entryAhead}`,
+    );
+
+    // Main's tip predates the release, so measured from it the queued entry
+    // looks like the release and meets main's pending CLI changeset.
+    const fromMain = runAgainst("fixture-main");
+    expect(fromMain.exitCode).not.toBe(0);
+    expect(
+      `${fromMain.stdout.toString()}${fromMain.stderr.toString()}`,
+    ).toContain("pending changesets name @stll/cli");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
