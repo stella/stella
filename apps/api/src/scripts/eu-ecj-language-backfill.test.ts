@@ -44,10 +44,16 @@ test.each(Object.values(PROCESS_DECISION_RETRY_REASON))(
 
 test.each([
   { inserted: true },
-  ...Object.values(PROCESS_DECISION_KEPT).map((kept) => ({
-    inserted: false,
-    kept,
-  })),
+  ...[true, false].map(
+    (changed) =>
+      ({
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed,
+      }) as const,
+  ),
+  { inserted: false, kept: PROCESS_DECISION_KEPT.TAKEN_DOWN },
+  { inserted: false, kept: PROCESS_DECISION_KEPT.NOTHING },
 ] as const)("a completed pipeline result %o is written", (written) => {
   expect(
     classifyVariantWrite(

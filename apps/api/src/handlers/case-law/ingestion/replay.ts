@@ -3094,9 +3094,9 @@ const notWritten = (
  * - the row written: a write that changed only the row's references still
  *   changed it, and one that derived its citations or reviews again, with
  *   its fields equal, is no `unchanged` row either;
- * - only its source observation moved: what the observation records is
- *   written (the dry run compares a less detailed observation as that
- *   write settles it), but no citation and no derivation;
+ * - only its source observation moved: `applied` when that write changed
+ *   the row's metadata, as it reports, and no citation or derivation is
+ *   written;
  * - nothing kept (the row taken down, or settled by another writer, since
  *   the walk read it): `not-written`;
  * - retryable: `retryable`.
@@ -3123,7 +3123,9 @@ const rowAfterWrite = ({
       }
       switch (disposition.kept) {
         case PROCESS_DECISION_KEPT.OBSERVATION:
-          if (claim.changed) {
+          // Applied only on the write's own word: the walk's comparison can
+          // be overtaken before it (a mirror settled, metadata recorded).
+          if (disposition.changed) {
             return withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.APPLIED);
           }
           // Its derivations stay stale for a later run.
@@ -3135,7 +3137,7 @@ const rowAfterWrite = ({
         case PROCESS_DECISION_KEPT.NOTHING:
           return notWritten(row, REPLAY_UNWRITTEN.STANDING);
         default:
-          disposition.kept satisfies never;
+          disposition satisfies never;
           return panic("Unhandled kept decision write");
       }
     case PROCESS_DECISION_STATUS.RETRYABLE:

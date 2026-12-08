@@ -78,7 +78,18 @@ export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
       inserted: false;
-      kept: ProcessDecisionKept;
+      kept: typeof PROCESS_DECISION_KEPT.OBSERVATION;
+      /** Whether the observation write changed the row's metadata. */
+      changed: boolean;
+      searchVectorFailed: boolean;
+    }
+  | {
+      status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+      inserted: false;
+      kept: Exclude<
+        ProcessDecisionKept,
+        typeof PROCESS_DECISION_KEPT.OBSERVATION
+      >;
       searchVectorFailed: boolean;
     }
   | {

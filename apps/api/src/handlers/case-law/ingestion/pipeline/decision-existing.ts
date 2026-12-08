@@ -217,6 +217,41 @@ export const partialObservationMetadata = (result: IngestionResult) => {
     : recordReadOutcome(unreadOutcome);
 };
 
+const METADATA_COLUMN = sql.identifier(caseLawDecisions.metadata.name);
+
+/**
+ * What a watermark update reports of the row it advanced: whether it
+ * changed the row's metadata, read from the update's own old and new row,
+ * so no write is reported as changing what it did not.
+ */
+const watermarkAdvance = {
+  id: caseLawDecisions.id,
+  metadataChanged: sql<boolean>`old.${METADATA_COLUMN} IS DISTINCT FROM new.${METADATA_COLUMN}`,
+};
+
+/**
+ * What a watermark advance completes as: the observation moved, and with
+ * it the metadata or not. One whose retained evidence claim was lost wrote
+ * nothing, and the row stands.
+ */
+const observationKept = (
+  advanced: { metadataChanged: boolean } | null,
+): AttemptStep =>
+  advanced === null
+    ? {
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.NOTHING,
+        searchVectorFailed: false,
+      }
+    : {
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed: advanced.metadataChanged,
+        searchVectorFailed: false,
+      };
+
 /**
  * Advance only the observation watermark of a row a partial observation
  * reached, while the row's corpus mirror is settled. An observation of an
@@ -270,7 +305,7 @@ const advancePartialObservationWatermark = async ({
             ),
           ),
         )
-        .returning({ id: caseLawDecisions.id })
+        .returning(watermarkAdvance)
     ).at(0);
     if (advanced !== undefined && projectionActive !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
@@ -365,7 +400,7 @@ const advanceUnchangedObservationWatermark = async ({
                 ]),
           ),
         )
-        .returning({ id: caseLawDecisions.id })
+        .returning(watermarkAdvance)
     ).at(0);
     if (advanced === undefined) {
       return undefined;
@@ -557,12 +592,7 @@ export const resolveExistingDecisionPolicy = async ({
         observationOrder,
       });
     }
-    return {
-      status: PROCESS_DECISION_STATUS.COMPLETE,
-      inserted: false,
-      kept: PROCESS_DECISION_KEPT.OBSERVATION,
-      searchVectorFailed: false,
-    };
+    return observationKept(watermarkAdvanced);
   }
 
   const couldSkip =
@@ -630,12 +660,7 @@ export const resolveExistingDecisionPolicy = async ({
         observationOrder,
       });
     }
-    return {
-      status: PROCESS_DECISION_STATUS.COMPLETE,
-      inserted: false,
-      kept: PROCESS_DECISION_KEPT.OBSERVATION,
-      searchVectorFailed: false,
-    };
+    return observationKept(watermarkAdvanced);
   }
 
   return null;

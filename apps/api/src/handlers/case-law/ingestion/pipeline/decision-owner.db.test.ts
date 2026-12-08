@@ -1189,8 +1189,9 @@ describe("source-declared date observations", () => {
     const observedAt = new Date("2026-11-02T10:00:00Z");
     const observationOrder = 20n;
     // Frozen no-read-outcome statement from 6e253b98, before the optional
-    // date fence. Compare the real owner's compiled UPDATE, including every
-    // parameter and its order, rather than only testing a predicate helper.
+    // date fence, returning whether the write changed the metadata. Compare
+    // the real owner's compiled UPDATE, including every parameter and its
+    // order, rather than only testing a predicate helper.
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -1217,7 +1218,10 @@ describe("source-declared date observations", () => {
           sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
         ),
       )
-      .returning({ id: caseLawDecisions.id })
+      .returning({
+        id: caseLawDecisions.id,
+        metadataChanged: sql<boolean>`old."metadata" IS DISTINCT FROM new."metadata"`,
+      })
       .toSQL();
     const evidenceQueries: string[] = [];
     const updates: { sql: string; params: unknown[] }[] = [];
@@ -1256,6 +1260,7 @@ describe("source-declared date observations", () => {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
       kept: PROCESS_DECISION_KEPT.OBSERVATION,
+      changed: false,
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);

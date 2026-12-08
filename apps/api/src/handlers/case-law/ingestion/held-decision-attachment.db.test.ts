@@ -405,6 +405,7 @@ if (!databaseUrl || !runPostgresTests) {
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
         kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed: false,
         searchVectorFailed: false,
       });
       expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);
