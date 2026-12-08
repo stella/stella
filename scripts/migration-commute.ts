@@ -1568,8 +1568,11 @@ export const findMigrationOrderViolations = ({
         {
           type: "stale-timestamp",
           directory,
+          // The branch's newest migration when the stamp is at or before
+          // it, else the cutoff that alone holds it back.
           newestBaseDirectory:
-            newestAtStart !== undefined && stampOf(newestAtStart) === floor
+            newestAtStart !== undefined &&
+            stamp <= (stampOf(newestAtStart) ?? "")
               ? newestAtStart
               : `the stamp cutoff ${floor}`,
         },

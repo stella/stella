@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -391,34 +392,33 @@ const readOrderViolations = async ({
 }) => {
   const { findMigrationOrderViolations } = await import("./migration-commute");
   // Entries this branch adds sit in the working tree; entries merged since it
-  // started sit only at the base.
+  // started sit only at the base. A tree without the folder has none.
   const baseEntryFiles = new TextDecoder()
     .decode(
       runGit({
         arguments_: [
           "ls-tree",
           "--name-only",
-          `${baseRef}:${ONLINE_MIGRATION_ENTRIES}`,
+          baseRef,
+          "--",
+          `${ONLINE_MIGRATION_ENTRIES}/`,
         ],
         cwd: REPO_ROOT,
       }),
     )
     .split("\n")
     .filter(Boolean);
+  const entriesDirectory = path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES);
+  const workingEntryFiles = existsSync(entriesDirectory)
+    ? readdirSync(entriesDirectory)
+    : [];
   const onlineEntries = [
-    ...readdirSync(path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES)).map((file) =>
-      readFileSync(
-        path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES, file),
-        "utf-8",
-      ),
+    ...workingEntryFiles.map((file) =>
+      readFileSync(path.join(entriesDirectory, file), "utf-8"),
     ),
     ...baseEntryFiles.map((file) =>
       new TextDecoder().decode(
-        readGitFile({
-          ref: baseRef,
-          file: `${ONLINE_MIGRATION_ENTRIES}/${file}`,
-          cwd: REPO_ROOT,
-        }),
+        readGitFile({ ref: baseRef, file, cwd: REPO_ROOT }),
       ),
     ),
   ];
