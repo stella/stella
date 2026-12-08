@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import {
@@ -26,9 +27,12 @@ type StoredNetworkPolicy = {
 export const localRunNetworkPolicyOf = (
   row: StoredNetworkPolicy | null | undefined,
 ): LocalRunNetworkPolicy => {
-  const mode = row?.localRunNetworkMode ?? LOCAL_RUN_DEFAULT_NETWORK_MODE;
+  if (row === null || row === undefined) {
+    return { mode: LOCAL_RUN_DEFAULT_NETWORK_MODE };
+  }
+  const mode = row.localRunNetworkMode;
   return mode === "allowlist"
-    ? { mode, domains: row?.localRunNetworkDomains ?? [] }
+    ? { mode, domains: row.localRunNetworkDomains }
     : { mode };
 };
 
@@ -98,11 +102,15 @@ export const updateLocalRunNetworkPolicy = async (
       .where(eq(organizationSettings.organizationId, organizationId))
       .limit(1)
   ).at(0);
+  if (stored === undefined) {
+    // The insert above leaves a row whether or not one was there.
+    return panic("Organization settings row missing after its insert");
+  }
   const previous = localRunNetworkPolicyOf(stored);
   if (samePolicy(previous, policy)) {
     return { type: "updated", policy } as const;
   }
-  const previousDomains = stored?.localRunNetworkDomains ?? [];
+  const previousDomains = stored.localRunNetworkDomains;
   const domains = policy.mode === "allowlist" ? [...policy.domains] : [];
   const written = await tx
     .update(organizationSettings)

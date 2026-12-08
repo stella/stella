@@ -67,13 +67,6 @@ import {
 export const DESKTOP_RUNNER_PROTOCOL = { current: 5, minimum: 4 } as const;
 
 /**
- * The first protocol with completion runs (`run.start` of kind
- * `completion`). A desktop on an older one is never sent one; a newer one is
- * sent one only for a harness that reports `completion`.
- */
-export const DESKTOP_RUNNER_COMPLETION_PROTOCOL = 4;
-
-/**
  * The first protocol whose chat runs carry the organization's network policy
  * (`policy.network` other than `open`). A desktop on an older one would run
  * such a turn without it, so it is never sent one; a newer one is sent one
@@ -1133,8 +1126,8 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       }),
     }),
     /**
-     * A completion run, sent only on `DESKTOP_RUNNER_COMPLETION_PROTOCOL` and
-     * only for a harness that reports `completion`: one turn over `messages`,
+     * A completion run, sent only for a harness that reports `completion`:
+     * one turn over `messages`,
      * with no session, folder, files, MCP token or approvals. Its final
      * message is the answer: JSON matching `outputSchema` when one is given.
      */

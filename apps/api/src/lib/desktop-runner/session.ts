@@ -3,9 +3,9 @@ import * as v from "valibot";
 
 import {
   DESKTOP_RUNNER_CLOSE,
-  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_FRAME_REJECTION,
+  DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerClose,
@@ -231,6 +231,20 @@ const completionStartPayloadSchema = v.looseObject({
 const isCompletionStart = (command: PendingCommand) =>
   command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
   v.is(completionStartPayloadSchema, command.payload);
+
+/** A stored chat `run.start` whose network the organization does not limit. */
+const openNetworkStartPayloadSchema = v.looseObject({
+  policy: v.looseObject({ network: v.literal("open") }),
+});
+
+/**
+ * Whether a stored command is a chat start under a network limit. A start
+ * that does not read as open counts as limited.
+ */
+const limitsNetwork = (command: PendingCommand) =>
+  command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
+  !isCompletionStart(command) &&
+  !v.is(openNetworkStartPayloadSchema, command.payload);
 
 /** A stored completion's files, each with the key its link is signed for. */
 const completionAttachmentsSchema = v.looseObject({
@@ -571,11 +585,12 @@ const deliverPage = async (
     const resend =
       command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
       !held.has(command.runId);
-    // A desktop that came back on a protocol before completion runs is never
-    // sent one; the run ends once it is not accepted in time.
+    // A desktop that came back on a protocol before network limits is never
+    // sent a limited run, which it would run open; the run ends once it is
+    // not accepted in time.
     const known =
-      !isCompletionStart(command) ||
-      protocol >= DESKTOP_RUNNER_COMPLETION_PROTOCOL;
+      !limitsNetwork(command) ||
+      protocol >= DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL;
     composed.push({
       command,
       message: resend && known ? await outgoing(state, command) : null,

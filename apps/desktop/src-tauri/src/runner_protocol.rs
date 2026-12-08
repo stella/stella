@@ -588,7 +588,8 @@ impl TryFrom<RunPolicyFields> for RunPolicy {
   type Error = &'static str;
 
   fn try_from(fields: RunPolicyFields) -> Result<Self, Self::Error> {
-    if (fields.network == NetworkPolicy::Allowlist) != fields.allowed_domains.is_some() {
+    if (fields.network == NetworkPolicy::Allowlist) != fields.allowed_domains.is_some()
+    {
       return Err("allowedDomains comes with an allowlist network and only with it");
     }
     Ok(Self {

@@ -1844,6 +1844,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
         "fork",
         "completion",
         "completion_attachments",
+        // The fake CLI is a release that keeps a network limit, on macOS.
+        "network_policy",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.

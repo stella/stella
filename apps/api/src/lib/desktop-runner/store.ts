@@ -28,7 +28,6 @@ import {
   desktopRunnerRequestEventSchema,
 } from "@stll/api-contract/chat-local-run-request";
 import {
-  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_HARNESS_STATE,
   DESKTOP_RUNNER_MAX_BACKGROUND_TASKS,
@@ -2002,7 +2001,7 @@ type InsertRunOptions = {
    * What the run is. A chat run asks for an approval mode the harness
    * offers, and a limited network only of a computer whose protocol and
    * harness keep one; a completion run asks for none, and goes only to a
-   * computer whose protocol and harness take completion runs.
+   * computer whose harness takes completion runs.
    */
   run:
     | {
@@ -2072,8 +2071,7 @@ const runKindRefusal = (
 > | null => {
   if (
     run.kind === "completion" &&
-    (protocol < DESKTOP_RUNNER_COMPLETION_PROTOCOL ||
-      !report.capabilities.includes("completion") ||
+    (!report.capabilities.includes("completion") ||
       (run.attachments &&
         !report.capabilities.includes("completion_attachments")))
   ) {

@@ -62,8 +62,8 @@ use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
   CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness, HarnessCapability,
   HarnessReport, HarnessUnavailableReason, JsonObject, LinkedFolderReport,
-  MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason, RunAnswer, RunApproval, RunInput,
-  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
+  MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason, RunAnswer, RunApproval,
+  RunInput, RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
 };
 
 const LOG_TARGET: &str = "desktop_runner::host";
