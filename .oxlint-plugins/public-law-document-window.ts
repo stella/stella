@@ -29,8 +29,10 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 import type { Context, Ranged } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   canonicalModuleId,
+  filenameForContext,
   isAstNode,
   repoRelativeFilename,
   staticStringValue,
@@ -82,6 +84,21 @@ export default eslintCompatPlugin({
       },
       createOnce(context: Context) {
         let importer = "";
+        type Report = Parameters<Context["report"]>[0] & { node: Ranged };
+        // A new guard enforces the lines a change touches until its rollout
+        // date (scripts/guard-rollouts/public-law-document-window.json).
+        const report = (descriptor: Report) => {
+          if (
+            guardEnforcesLine({
+              guard: RULE_NAME,
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(descriptor.node.range[0])
+                .line,
+            })
+          ) {
+            context.report(descriptor);
+          }
+        };
         const moduleOf = (source: unknown): string | null => {
           const specifier = staticStringValue(source);
           return specifier === null
@@ -98,14 +115,14 @@ export default eslintCompatPlugin({
           }
           const module = moduleOf(source);
           if (module === API_CLIENT) {
-            context.report({ node, messageId: "rawApi" });
+            report({ node, messageId: "rawApi" });
             return;
           }
           if (module !== STATUTE_READS) {
             return;
           }
           if (specifiers === null) {
-            context.report({ node, messageId: "wholeModule" });
+            report({ node, messageId: "wholeModule" });
             return;
           }
           for (const specifier of specifiers) {
@@ -117,7 +134,7 @@ export default eslintCompatPlugin({
               specifier.type === "ImportDefaultSpecifier" ||
               specifier.type === "ExportNamespaceSpecifier"
             ) {
-              context.report({ node: specifier, messageId: "wholeModule" });
+              report({ node: specifier, messageId: "wholeModule" });
               continue;
             }
             if (
@@ -131,7 +148,7 @@ export default eslintCompatPlugin({
                 ? specifierName(specifier.imported)
                 : specifierName(specifier.local);
             if (name !== null && WHOLE_DOCUMENT_READS.has(name)) {
-              context.report({
+              report({
                 node: specifier,
                 messageId: "wholeRead",
                 data: { name },
@@ -157,7 +174,7 @@ export default eslintCompatPlugin({
           },
           ImportExpression(node) {
             if (staticStringValue(node.source) === null) {
-              context.report({ node, messageId: "unreadable" });
+              report({ node, messageId: "unreadable" });
               return;
             }
             // A dynamic import yields the whole module.

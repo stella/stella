@@ -24,6 +24,7 @@ import {
 } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 const VERSIONS_PAGE_SIZE = 200;
 /**
@@ -284,11 +285,15 @@ export type PublicStatuteHeader = Omit<
 >;
 
 export const statuteOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: statuteKeys.byId(documentId),
-    queryFn: async ({ signal }) => await readStatute(documentId, signal),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statuteKeys.byId(documentId),
+      queryFn: async ({ signal }) => await readStatute(documentId, signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no workspace or organization data.
+    { type: "independent" },
+  );
 
 /**
  * Where a statute page's read sits: the legacy document-id address reads by
@@ -384,12 +389,16 @@ const readStatutePageBySlug = async (
  * render holds a bounded document; `useStatuteDocument` reads the rest.
  */
 export const publicStatuteOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: statutePageKey({ kind: "id", documentId }),
-    queryFn: async ({ signal }) =>
-      await readStatutePageById(documentId, signal),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statutePageKey({ kind: "id", documentId }),
+      queryFn: async ({ signal }) =>
+        await readStatutePageById(documentId, signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no workspace or organization data.
+    { type: "independent" },
+  );
 
 /**
  * The statute a public URL names, or null when nothing answers to it: an
@@ -402,11 +411,15 @@ export const publicStatuteOptions = (documentId: string) =>
  * render holds a bounded document; `useStatuteDocument` reads the rest.
  */
 export const statuteBySlugOptions = (key: StatuteSlugKey) =>
-  queryOptions({
-    queryKey: statutePageKey({ kind: "slug", key }),
-    queryFn: async ({ signal }) => await readStatutePageBySlug(key, signal),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statutePageKey({ kind: "slug", key }),
+      queryFn: async ({ signal }) => await readStatutePageBySlug(key, signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no workspace or organization data.
+    { type: "independent" },
+  );
 
 /**
  * A page read by where it sits, as the page component reads it back: the
@@ -414,14 +427,18 @@ export const statuteBySlugOptions = (key: StatuteSlugKey) =>
  * the dehydrated query cache, never in the route's loader data.
  */
 export const statutePageOptions = (source: StatutePageSource) =>
-  queryOptions({
-    queryKey: statutePageKey(source),
-    queryFn: async ({ signal }): Promise<StatutePageRead> =>
-      source.kind === "id"
-        ? await readStatutePageById(source.documentId, signal)
-        : await readStatutePageBySlug(source.key, signal),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statutePageKey(source),
+      queryFn: async ({ signal }): Promise<StatutePageRead> =>
+        source.kind === "id"
+          ? await readStatutePageById(source.documentId, signal)
+          : await readStatutePageBySlug(source.key, signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no workspace or organization data.
+    { type: "independent" },
+  );
 
 type ReadVersionsPageOptions = {
   cursor: string | null;
