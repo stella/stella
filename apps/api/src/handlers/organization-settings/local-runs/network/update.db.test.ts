@@ -200,7 +200,7 @@ describe("the organization's network policy for local runs", () => {
     });
   });
 
-  test("the database keeps hosts with an allowlist and only with it", async () => {
+  test("the database keeps hosts with an allowlist or an ask network and only with them", async () => {
     const attempt = async (mode: string, domains: readonly string[]) =>
       await testDb
         .update(organizationSettings)
@@ -213,9 +213,13 @@ describe("the organization's network policy for local runs", () => {
           () => "stored",
           () => "refused",
         );
-    expect(await attempt("ask", [])).toBe("refused");
+    expect(await attempt("prompt", [])).toBe("refused");
     expect(await attempt("allowlist", [])).toBe("refused");
     expect(await attempt("closed", ["example.com"])).toBe("refused");
+    expect(await attempt("open", ["example.com"])).toBe("refused");
     expect(await attempt("allowlist", ["example.com"])).toBe("stored");
+    // An ask network may list no host: each one is asked for.
+    expect(await attempt("ask", [])).toBe("stored");
+    expect(await attempt("ask", ["example.com"])).toBe("stored");
   });
 });
