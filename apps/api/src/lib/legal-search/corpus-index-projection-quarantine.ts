@@ -7,11 +7,9 @@ import { lockRequeueableQuarantinedCorpusProjectionStates } from "@/api/lib/db/a
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
-  type CorpusProjectionCanonicalInvalid,
   corpusProjectionCurrentQuarantineStarts,
   type CorpusProjectionDerivation,
   type CorpusProjectionQuarantine,
-  corpusProjectionQuarantineMessage,
   CURRENT_CORPUS_PROJECTION_DERIVATION,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
@@ -19,7 +17,6 @@ import {
   type CaseLawProjectionBatchDerivation,
   deriveLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import { lockCorpusIndexProjectionMutationsTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
   CORPUS_PROJECTION_GENERATION_SCOPE,
@@ -28,72 +25,19 @@ import {
   indexIdForCorpusProjectionWorkScope,
 } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
-import { moveCorpusProjectionStatesWorkTx } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { moveCorpusProjectionStatesWorkTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
 /**
- * Quarantine the upsert states, in `generations`, of entities whose
- * canonical rows cannot become projection input, as the material read's
- * settlement does for a reservation: blocked as `canonical_invalid` under
- * the running derivation's message, logged, and counted. Their desired states
- * stay as they were: the caller wrote them, as the bootstrap page writes its
- * seeds (`corpusProjectionSeedDescriptor`) in the generation it seeds. A
- * canonical writer quarantines through its own write instead
- * (`deriveLockedCaseLawProjectionBatchTx`). Returns how many entities had a
- * state quarantined.
- */
-export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
-  tx: Transaction,
-  {
-    family,
-    generations,
-    invalid,
-  }: {
-    family: CorpusFamily;
-    generations: readonly string[];
-    invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
-  },
-): Promise<number> => {
-  const moved = await moveCorpusProjectionStatesWorkTx(tx, {
-    family,
-    generations,
-    move: {
-      type: "quarantine",
-      messages: new Map(
-        Array.from(invalid, ([entityId, { code, reason }]) => [
-          entityId,
-          corpusProjectionQuarantineMessage({ reason: code, detail: reason }),
-        ]),
-      ),
-    },
-    // Each quarantined state is logged below; the derived public corpus
-    // projection holds no tenant data and the move has no actor.
-    recordStateWorkAuditEvent: () => undefined,
-  });
-  for (const { entityId, generation, indexId } of moved) {
-    logCorpusProjectionQuarantined({
-      generation,
-      indexId,
-      entityId,
-      reason:
-        invalid.get(entityId)?.code ??
-        panic(
-          `Quarantined an entity the derivation did not refuse: ${entityId}`,
-        ),
-    });
-  }
-  return new Set(moved.map(({ entityId }) => entityId)).size;
-};
-
-/**
  * `deriveLockedCaseLawProjectionBatchTx`, which quarantines each generation
- * whose upsert a decision's row cannot become, that generation alone: one
- * such decision holds back only itself, and the rest of the batch is
- * written. A state that names a copy whose cleanup stalled is held, the
- * rest written. Every caller that re-derives a source batch goes through
- * here, so none of them fails on one row. Returns how many decisions it
- * quarantined and how many states it held.
+ * whose upsert a decision's row cannot become, that generation alone
+ * (`quarantineCanonicalInvalidCorpusProjectionStatesTx`): one such decision
+ * holds back only itself, and the rest of the batch is written. A state that
+ * names a copy whose cleanup stalled is held, the rest written. Every caller
+ * that re-derives a source batch goes through here, so none of them fails on
+ * one row. Returns how many decisions it quarantined and how many states it
+ * held.
  */
 export const synchronizeLockedCaseLawProjectionBatchTx = async (
   tx: Transaction,

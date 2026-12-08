@@ -41,6 +41,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnExecution } from "@/api/handlers/chat/chat-turn-persistence";
 import { ChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
+import { NO_UNSTARTED_APPROVALS } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CreateDocumentToolOutput } from "@/api/handlers/chat/tools/create-document-tool";
 import { CREATE_DOCUMENT_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import cancelTurn from "@/api/handlers/chat/turns/cancel";
@@ -379,6 +380,7 @@ const produceUntilCut = ({
     await run.settle(async () => {
       unwrap(
         await persistInterruptedChatTurn({
+          unstarted: NO_UNSTARTED_APPROVALS,
           indexThread: async () => await Promise.resolve(),
           execution,
           recordAuditEvent: noAudit,
@@ -644,6 +646,7 @@ const OWNER_ENDS: OwnerEnd[] = [
     label: "fails before streaming",
     settle: async ({ execution, threadId }) =>
       await persistFailedChatTurn({
+        unstarted: NO_UNSTARTED_APPROVALS,
         indexThread: async () => await Promise.resolve(),
         code: "internal",
         execution,
@@ -659,6 +662,7 @@ const OWNER_ENDS: OwnerEnd[] = [
     label: "is disconnected before streaming",
     settle: async ({ execution, threadId }) =>
       await persistInterruptedChatTurn({
+        unstarted: NO_UNSTARTED_APPROVALS,
         indexThread: async () => await Promise.resolve(),
         execution,
         recordAuditEvent: noAudit,

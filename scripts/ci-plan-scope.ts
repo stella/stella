@@ -855,6 +855,7 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/index.ts",
   "packages/api-contract/src/legal-reader-annotations.ts",
   "packages/api-contract/src/limits.ts",
+  "packages/api-contract/src/local-run-network.ts",
   "packages/api-contract/src/matter-reference.ts",
   "packages/api-contract/src/matter-visibility.ts",
   "packages/api-contract/src/mcp-chat-tool-policy.gen.ts",

@@ -8,6 +8,7 @@ import type { ProcessSummaryPhrase } from "@stll/api-contract/chat-tool-activity
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { stepRowView } from "@/components/answer-steps.logic";
 import { keyedBy } from "@/components/keyed";
 import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
 import { StepContentView } from "@/components/step-content";
@@ -246,22 +247,12 @@ const StepList = ({ steps }: { steps: readonly AnswerStep[] }) => {
 const StepRow = ({ step, title }: { step: AnswerStep; title: string }) => {
   const colors = useAppColors();
   const localRunSubtitleText = useLocalRunSubtitleText();
+  const t = useTranslations("chat");
   const [open, setOpen] = useState(false);
-  const about = (): string | null => {
-    switch (step.type) {
-      case "reasoning":
-        return step.text === "" ? null : step.text;
-      case "tool":
-        return null;
-      case "local":
-        // A subagent started inside another names what it was started for.
-        return localRunSubtitleText(step.subtitle);
-      default:
-        step satisfies never;
-        return panic("Unhandled answer step");
-    }
-  };
-  const detail = about();
+  const { detail, muted } = stepRowView(step, {
+    notStarted: t("toolCall.notStarted"),
+    subtitle: localRunSubtitleText,
+  });
   const contentCallId = step.type === "local" ? step.contentCallId : null;
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   const label = (
@@ -269,10 +260,7 @@ const StepRow = ({ step, title }: { step: AnswerStep; title: string }) => {
       style={[
         styles.label,
         {
-          color:
-            step.type !== "reasoning" && step.status === "failed"
-              ? colors.muted
-              : colors.text,
+          color: muted ? colors.muted : colors.text,
         },
       ]}
     >

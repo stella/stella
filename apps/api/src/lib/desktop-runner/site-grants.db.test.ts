@@ -120,6 +120,7 @@ const startRun = async (of: RunOwner, desktopId: string) => {
       model: MODEL,
       reasoningEffort: null,
       approvals: "ask",
+      network: { mode: "open" },
       browserSiteGrants: [],
       session: { type: "fresh" } as const satisfies ChatRunSession,
       instructions: "Summarize the matter.",

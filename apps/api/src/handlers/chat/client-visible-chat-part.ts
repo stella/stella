@@ -1,11 +1,11 @@
 import { EventType, type StreamChunk, wireSubagentInfo } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
+import { supersededToolResults } from "@stll/api-contract/chat-tool-result-retention";
 import {
   isUnsupportedChatPart,
   UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
-import { supersededToolResults } from "@stll/api-contract/chat-tool-result-retention";
+} from "@stll/api-contract/chat-unsupported-part";
 
 import {
   clientVisibleChatPart,

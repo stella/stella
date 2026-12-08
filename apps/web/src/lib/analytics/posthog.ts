@@ -393,6 +393,11 @@ export const sanitizeFrame = (frame: unknown): SanitizedFrame => {
   };
 };
 
+const hasSyntheticStack = (entry: unknown): boolean => {
+  const mechanism = isRecord(entry) ? entry["mechanism"] : undefined;
+  return isRecord(mechanism) && mechanism["synthetic"] === true;
+};
+
 const sanitizeExceptionEntry = (
   entry: unknown,
   fields: Omit<ExceptionValueFields, "type">,
@@ -406,7 +411,8 @@ const sanitizeExceptionEntry = (
   return {
     type,
     value: exceptionValue({ type, ...fields }),
-    ...(Array.isArray(frames)
+    // A synthetic stack is the SDK's own capture call site, not the error's.
+    ...(Array.isArray(frames) && !hasSyntheticStack(entry)
       ? { stacktrace: { type: "raw", frames: frames.map(sanitizeFrame) } }
       : {}),
   };

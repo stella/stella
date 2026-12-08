@@ -1,6 +1,7 @@
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -128,7 +129,7 @@ const installServer = (): ServedRequest[] => {
         events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
         {
           headers: {
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
             "Content-Type": "text/event-stream",
           },
         },
@@ -309,45 +310,81 @@ const toolCallEvents = (
 const APPROVAL_CALL_ID = "call-approval";
 const APPROVAL_INPUT = { name: "Employment terms" };
 
-/** A turn that ends waiting for the user to approve a server tool. */
-const approvalAnswer = (runId: string): ServerEvent[] => [
-  { runId, threadId: THREAD_ID, type: "RUN_STARTED" },
-  ...toolCallEvents(APPROVAL_CALL_ID, "save_playbook", APPROVAL_INPUT),
+/**
+ * The approval schema the API describes for a tool gated by `needsApproval`
+ * without an `approvalSchema`, which is every approval stella's tools ask
+ * for. The page has no definition of a server tool, so TanStack binds this
+ * payloadless approval as a server tool approval.
+ */
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
+
+/** How a turn's approval is described and which interrupt the page binds. */
+const APPROVAL_DESCRIPTORS = [
   {
-    finishReason: "tool_calls",
-    outcome: {
-      interrupts: [
-        {
-          id: `approval_${APPROVAL_CALL_ID}`,
-          metadata: {
-            input: APPROVAL_INPUT,
-            kind: "approval",
-            "tanstack:interruptBinding": {
-              approvalSchemaHash: "server-owned",
-              generation: 0,
-              inputSchemaHash: "server-owned",
-              interruptId: `approval_${APPROVAL_CALL_ID}`,
-              interruptedRunId: runId,
-              kind: "tool-approval",
-              originalArgs: APPROVAL_INPUT,
-              responseSchemaHash: "server-owned",
-              toolCallId: APPROVAL_CALL_ID,
-              toolName: "save_playbook",
-              v: 1,
-            },
-            toolName: "save_playbook",
-          },
-          reason: "tool_call",
-          toolCallId: APPROVAL_CALL_ID,
-        },
-      ],
-      type: "interrupt",
-    },
-    runId,
-    threadId: THREAD_ID,
-    type: "RUN_FINISHED",
+    binds: "server-tool-approval",
+    approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+    responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
+    responseSchema: PAYLOADLESS_APPROVAL.responseSchema,
   },
-];
+] as const;
+
+/** An approval whose schema asks for a payload the page cannot see, which
+ *  TanStack binds as a generic interrupt. */
+const PAYLOAD_APPROVAL = {
+  binds: "generic",
+  approvalSchemaHash: "server-owned",
+  responseSchemaHash: "server-owned",
+  responseSchema: undefined,
+} as const;
+
+/** A turn that ends waiting for the user to approve a server tool. */
+const approvalAnswer =
+  (
+    descriptor: (typeof APPROVAL_DESCRIPTORS)[number] | typeof PAYLOAD_APPROVAL,
+  ) =>
+  (runId: string): ServerEvent[] => [
+    { runId, threadId: THREAD_ID, type: "RUN_STARTED" },
+    ...toolCallEvents(APPROVAL_CALL_ID, "save_playbook", APPROVAL_INPUT),
+    {
+      finishReason: "tool_calls",
+      outcome: {
+        interrupts: [
+          {
+            id: `approval_${APPROVAL_CALL_ID}`,
+            metadata: {
+              input: APPROVAL_INPUT,
+              kind: "approval",
+              "tanstack:interruptBinding": {
+                approvalSchemaHash: descriptor.approvalSchemaHash,
+                generation: 0,
+                // The server's hash of its tool's input schema; the page has
+                // no definition to check it against.
+                inputSchemaHash: "server-owned",
+                interruptId: `approval_${APPROVAL_CALL_ID}`,
+                interruptedRunId: runId,
+                kind: "tool-approval",
+                originalArgs: APPROVAL_INPUT,
+                responseSchemaHash: descriptor.responseSchemaHash,
+                toolCallId: APPROVAL_CALL_ID,
+                toolName: "save_playbook",
+                v: 1,
+              },
+              toolName: "save_playbook",
+            },
+            reason: "tool_call",
+            ...(descriptor.responseSchema !== undefined && {
+              responseSchema: descriptor.responseSchema,
+            }),
+            toolCallId: APPROVAL_CALL_ID,
+          },
+        ],
+        type: "interrupt",
+      },
+      runId,
+      threadId: THREAD_ID,
+      type: "RUN_FINISHED",
+    },
+  ];
 
 /** A turn that ends handing the page a client tool to run: the ask-user
  *  card, or a drafted document. */
@@ -431,7 +468,7 @@ const openScriptedPage = (
           .join(""),
         {
           headers: {
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
             "Content-Type": "text/event-stream",
           },
         },
@@ -521,32 +558,52 @@ describe("every kind of send carries only the message it posts", () => {
     ).toBe("regenerate");
   });
 
-  test("approving or denying a tool call", async () => {
-    for (const approved of [true, false]) {
-      const page = openScriptedPage([approvalAnswer, textAnswer]);
-      await askQuestion(page.runtime);
-      await page.runtime.resolveToolApproval({
-        approved,
-        id: `approval_${APPROVAL_CALL_ID}`,
-      });
-      expectEachSendPosts(page, [
-        `user ${QUESTION_ID}`,
-        `assistant ${ASSISTANT_ID}`,
-      ]);
-      expect(
-        objectAt(page.posted.at(1)?.body ?? {}, "forwardedProps"),
-      ).toMatchObject({
-        parentRunId: page.posted.at(0)?.body["runId"],
-        resume: [
+  test.each(APPROVAL_DESCRIPTORS)(
+    "approving or denying a tool call bound as $binds",
+    async (descriptor) => {
+      for (const approved of [true, false]) {
+        const page = openScriptedPage([approvalAnswer(descriptor), textAnswer]);
+        await askQuestion(page.runtime);
+        await page.runtime.resolveToolApproval({
+          approved,
+          id: `approval_${APPROVAL_CALL_ID}`,
+        });
+        expectEachSendPosts(page, [
+          `user ${QUESTION_ID}`,
+          `assistant ${ASSISTANT_ID}`,
+        ]);
+        const forwarded = objectAt(
+          page.posted.at(1)?.body ?? {},
+          "forwardedProps",
+        );
+        expect(forwarded["parentRunId"]).toBe(page.posted.at(0)?.body["runId"]);
+        // The decision alone, with no payload or edited input beside it.
+        expect(forwarded["resume"]).toEqual([
           {
             interruptId: `approval_${APPROVAL_CALL_ID}`,
             payload: { approved },
             status: "resolved",
           },
-        ],
-      });
-      resetChatRequestStateForTests();
-    }
+        ]);
+        expect(page.errors).toEqual([]);
+        resetChatRequestStateForTests();
+      }
+    },
+  );
+
+  test("refuses a yes or no to an approval that asks for a payload, posting nothing", async () => {
+    const page = openScriptedPage([approvalAnswer(PAYLOAD_APPROVAL)]);
+    await askQuestion(page.runtime);
+    await page.runtime.resolveToolApproval({
+      approved: true,
+      id: `approval_${APPROVAL_CALL_ID}`,
+    });
+    // Only the question was posted: the refused answer never left the page.
+    expect(page.posted).toHaveLength(1);
+    expect(page.errors.map(({ message }) => message)).toEqual([
+      "This approval asks for details the chat cannot provide; reload the page and try again",
+    ]);
+    resetChatRequestStateForTests();
   });
 
   test("answering an ask-user card", async () => {

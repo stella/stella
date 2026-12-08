@@ -22,7 +22,7 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
   PROVIDER_SETUP_ERROR_CODE,
@@ -560,6 +560,10 @@ describe("chat thread messages", () => {
       [
         "local_runner_tools_unavailable",
         messages.chat.localRun.errorToolsUnavailable,
+      ],
+      [
+        "local_runner_network_policy_unavailable",
+        messages.chat.localRun.errorNetworkPolicyUnavailable,
       ],
     ] as const) {
       const stored = {
