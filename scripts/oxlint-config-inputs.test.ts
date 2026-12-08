@@ -210,13 +210,21 @@ test("every registered local oxlint plugin loads in plain Node", () => {
   expect(result.exitCode, error).toBe(0);
 });
 
-const lintTasks = () => {
-  const configInput = `${ROOT_PREFIX}${CONFIG_PATH}`;
-  return Object.entries(turboTasks()).filter(
-    ([name, task]) =>
-      name.includes("lint") && (task.inputs ?? []).includes(configInput),
+// Every `lint` and `lint:fix` script runs Oxlint through scripts/lint.ts. A
+// package-specific task replaces the generic definition rather than merging
+// with it, so each one must declare the inputs and env itself; selecting by
+// name keeps a task that forgot the config input from escaping the check.
+const lintTasks = () =>
+  Object.entries(turboTasks()).filter(([name]) =>
+    /^(?:[^#]+#)?lint(?::fix)?$/u.test(name),
   );
-};
+
+test("the Oxlint task selection covers the generic and package lint tasks", () => {
+  const names = lintTasks().map(([name]) => name);
+  expect(names).toContain("lint");
+  expect(names).toContain("lint:fix");
+  expect(names.some((name) => name.endsWith("#lint:fix"))).toBe(true);
+});
 
 test("every Turbo task that runs Oxlint lists every lint cache input", () => {
   expect(lintTasks().length).toBeGreaterThan(0);
