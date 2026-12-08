@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { and, count, eq, gt, ilike, or } from "drizzle-orm";
 
 import type { ContactType } from "@stll/api-contract";
@@ -6,6 +7,7 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { contacts, workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -80,42 +82,23 @@ type ListContactsQuery = {
   type?: ContactType;
 };
 
-type DecodedCursor = {
-  displayName: string;
-  id: SafeId<"contact">;
-};
-
-export const CONTACT_DISPLAY_NAME_MAX_LENGTH = 512;
-const MAX_JSON_ESCAPE_LENGTH = 6;
-const UUID_LENGTH = 36;
-const JSON_TUPLE_OVERHEAD = 7;
-
-// A control character or lone surrogate can occupy six ASCII bytes after
-// JSON escaping. Keep the request bound large enough for every cursor this
-// producer can emit from the varchar(512) display-name column.
-export const CONTACT_CURSOR_MAX_LENGTH = Math.ceil(
-  ((CONTACT_DISPLAY_NAME_MAX_LENGTH * MAX_JSON_ESCAPE_LENGTH +
-    UUID_LENGTH +
-    JSON_TUPLE_OVERHEAD) *
-    4) /
-    3,
-);
-
-const decodeCursor = (cursor: string): DecodedCursor | null => {
+/**
+ * A page boundary is the last listed contact's id. The list is ordered by
+ * display name, which can be 512 characters long, so the cursor carries only
+ * the id and the read takes the boundary's name from the row itself: a
+ * cursor stays a few dozen characters however long the names are.
+ */
+const decodeCursor = (cursor: string): SafeId<"contact"> | null => {
   const parts = decodePaginationCursor(cursor);
-  if (parts === null) {
-    return null;
-  }
-  const displayName = parts.at(0);
-  const id = parts.at(1);
-  if (typeof displayName !== "string" || !isUuidPaginationCursorPart(id)) {
-    return null;
-  }
-  return { displayName, id: brandPersistedContactId(id) };
+  const id = parts?.length === 1 ? parts[0] : undefined;
+  return isUuidPaginationCursorPart(id) ? brandPersistedContactId(id) : null;
 };
 
-const encodeCursor = (displayName: string, id: string): string =>
-  encodePaginationCursor([displayName, id]);
+const encodeCursor = (id: string): string => encodePaginationCursor([id]);
+
+/** The boundary contact is gone, so the page after it has no position. */
+const CONTACT_CURSOR_BOUNDARY_GONE =
+  "The contact this page continued from was deleted. Load the list again from the first page.";
 
 // The exact `.select({...})` passed to the query below. Hoisted so the
 // selection and the derived `ContactListItem` type can never drift apart:
@@ -211,13 +194,26 @@ export const listContactsPage = async ({
       conditions.push(ilike(contacts.displayName, `%${escapeLike(query.q)}%`));
     }
     if (query.cursor) {
-      const decoded = decodeCursor(query.cursor);
-      if (decoded) {
+      const boundaryId = decodeCursor(query.cursor);
+      if (boundaryId) {
+        const [boundary] = await tx
+          .select({ displayName: contacts.displayName })
+          .from(contacts)
+          .where(
+            and(
+              eq(contacts.organizationId, organizationId),
+              eq(contacts.id, boundaryId),
+            ),
+          )
+          .limit(1);
+        if (boundary === undefined) {
+          return { type: "boundary-gone" } as const;
+        }
         const cursorCondition = or(
-          gt(contacts.displayName, decoded.displayName),
+          gt(contacts.displayName, boundary.displayName),
           and(
-            eq(contacts.displayName, decoded.displayName),
-            gt(contacts.id, decoded.id),
+            eq(contacts.displayName, boundary.displayName),
+            gt(contacts.id, boundaryId),
           ),
         );
         if (cursorCondition) {
@@ -232,11 +228,26 @@ export const listContactsPage = async ({
       .orderBy(contacts.displayName, contacts.id)
       .limit(limit + 1);
 
-    return createCursorPage({
-      rows,
-      limit,
-      cursorForItem: (item) => encodeCursor(item.displayName, item.id),
-    });
+    return {
+      type: "page",
+      page: createCursorPage({
+        rows,
+        limit,
+        cursorForItem: (item) => encodeCursor(item.id),
+      }),
+    } as const;
   });
-  return result;
+  if (Result.isError(result)) {
+    return result;
+  }
+  return result.value.type === "page"
+    ? Result.ok(result.value.page)
+    : Result.err(
+        new HandlerError({
+          status: 409,
+          code: "invalid_cursor",
+          message: CONTACT_CURSOR_BOUNDARY_GONE,
+          hint: "Repeat the first call without `cursor`, then pass back the `nextCursor` it returns.",
+        }),
+      );
 };

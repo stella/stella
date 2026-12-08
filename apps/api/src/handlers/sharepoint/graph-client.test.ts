@@ -102,23 +102,35 @@ describe("drive item mapping", () => {
   });
 });
 
+const cursorText = (cursor: string | null) =>
+  cursor === null ? null : Buffer.from(cursor, "base64url").toString("utf-8");
+
 describe("next-page cursor", () => {
-  test("keeps only the query string of Graph's next link", () => {
+  test("keeps only the continuation of Graph's next link, as base64url", () => {
     const cursor = cursorFromNextLink(
-      "https://evil.example/v1.0/me/drive/root/children?$top=50&$skiptoken=OPAQUE123",
-    );
-    expect(cursor.unwrap()).toBe("$top=50&$skiptoken=OPAQUE123");
+      "https://evil.example/v1.0/me/drive/root/children?$top=50&$select=id,name&$skiptoken=OPAQUE%3d123",
+      { $top: "50", $select: "id,name" },
+    ).unwrap();
+    expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/u);
+    expect(cursorText(cursor)).toBe("%24skiptoken=OPAQUE%3D123");
+    expect(
+      Object.fromEntries(replayQuery(cursor, { $top: "50", $select: "id" })),
+    ).toEqual({ $skiptoken: "OPAQUE=123", $top: "50", $select: "id" });
   });
 
   test("no next link is the last page", () => {
-    expect(cursorFromNextLink(undefined).unwrap()).toBeNull();
+    expect(cursorFromNextLink(undefined, {}).unwrap()).toBeNull();
   });
 
-  test("a next link without a query cannot be followed and is an upstream error", () => {
-    const cursor = cursorFromNextLink(
+  test("a next link without a continuation cannot be followed and is an upstream error", () => {
+    for (const nextLink of [
       "https://graph.microsoft.com/v1.0/me/followedSites",
-    );
-    expect(Result.isError(cursor)).toBe(true);
+      "https://graph.microsoft.com/v1.0/me/drives?$top=25",
+    ]) {
+      expect(Result.isError(cursorFromNextLink(nextLink, { $top: "25" }))).toBe(
+        true,
+      );
+    }
   });
 });
 
@@ -135,7 +147,10 @@ const pick = ({
 
 describe("replaying a cursor", () => {
   test("keeps the continuation token but not a page size or selection the cursor tries to set", () => {
-    const params = replayQuery("$skiptoken=NEXT&$top=999&$select=content", {
+    const cursor = Buffer.from(
+      "$skiptoken=NEXT&$top=999&$select=content",
+    ).toBase64({ alphabet: "base64url", omitPadding: true });
+    const params = replayQuery(cursor, {
       $top: "25",
       $select: "id,name",
     });
@@ -222,6 +237,8 @@ describe("Retry-After", () => {
 });
 
 describe("Graph ids", () => {
+  const SITE_ID =
+    "contoso.sharepoint.com,2C712604-1370-44E7-A1F5-426573FDA80A,2D2244C3-251A-49EA-93A8-39E1C3A060FE";
   const schemas = [
     sharepointSiteIdSchema,
     sharepointDriveIdSchema,
@@ -229,15 +246,26 @@ describe("Graph ids", () => {
   ];
 
   test("accept the id shapes Graph issues", () => {
+    expect(v.is(sharepointSiteIdSchema, SITE_ID)).toBe(true);
     for (const id of [
-      "contoso.sharepoint.com,2C712604-1370-44E7-A1F5-426573FDA80A,2D2244C3-251A-49EA-93A8-39E1C3A060FE",
+      SITE_ID,
       "b!t18F8ybsHUq1z3LTz8xvZqP8zaSWjkFNhsME-Fepo75dTf9vQKfeRblBZjoSQrd7",
       "D4648F06C91D9D3D!54927",
       SHAREPOINT_ROOT_ITEM_ID,
     ]) {
-      for (const schema of schemas) {
-        expect(v.is(schema, id)).toBe(true);
-      }
+      expect(v.is(sharepointDriveIdSchema, id)).toBe(true);
+      expect(v.is(sharepointFolderIdSchema, id)).toBe(true);
+    }
+  });
+
+  test("a site id is a host name and two ids, nothing else", () => {
+    for (const id of [
+      "b!t18F8ybsHUq1z3LTz8xvZqP8zaSWjkFNhsME-Fepo75dTf9vQKfeRblBZjoSQrd7",
+      SHAREPOINT_ROOT_ITEM_ID,
+      `${SITE_ID},extra`,
+      `${"a".repeat(254)},2C712604-1370-44E7-A1F5-426573FDA80A,2D2244C3-251A-49EA-93A8-39E1C3A060FE`,
+    ]) {
+      expect(v.is(sharepointSiteIdSchema, id)).toBe(false);
     }
   });
 
@@ -280,7 +308,8 @@ describe("listing through Graph", () => {
     );
     expect(first?.url.searchParams.get("$top")).toBe("25");
     expect(first?.authorization).toBe("Bearer graph-access-token");
-    expect(page.unwrap().nextCursor).toBe("$skiptoken=NEXT");
+    const nextCursor = page.unwrap().nextCursor;
+    expect(cursorText(nextCursor)).toBe("%24skiptoken=NEXT");
     expect(page.unwrap().items.map(({ kind }) => kind)).toEqual([
       "folder",
       "file",
@@ -293,7 +322,7 @@ describe("listing through Graph", () => {
           accessToken,
           driveId: "b!drive",
           itemId: "01PARENT",
-          cursor: "$skiptoken=NEXT",
+          cursor: nextCursor,
           limit: 25,
         }),
     );

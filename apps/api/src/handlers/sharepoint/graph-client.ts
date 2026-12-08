@@ -238,25 +238,38 @@ export const graphRefusal = ({
 };
 
 /**
- * The cursor for the page after this one: the query string of Graph's
- * `@odata.nextLink`. Only the query string travels, never the URL, so a
- * client-supplied cursor is replayed against a path and host this API chose
- * and cannot steer the request elsewhere. A next link without a query string
- * would drop the remaining pages silently, so it is an upstream error.
+ * The cursor for the page after this one: Graph's `@odata.nextLink` query
+ * string without the parameters `replayQuery` sets again from the route's own
+ * first-page query, as unpadded base64url. Only the query string travels,
+ * never the URL, so a client-supplied cursor is replayed against a path and
+ * host this API chose and cannot steer the request elsewhere; base64url keeps
+ * it to its unreserved characters in the client's URL. A next link with no
+ * continuation left would drop the remaining pages silently, so it is an
+ * upstream error.
  */
 export const cursorFromNextLink = (
   nextLink: string | undefined,
+  replayed: Readonly<Record<string, string>>,
 ): Result<string | null, HandlerError<502>> => {
   if (nextLink === undefined) {
     return Result.ok(null);
   }
   const url = URL.parse(nextLink);
-  if (url === null || url.search.length <= 1) {
+  const continuation = new URLSearchParams(url?.search ?? "");
+  for (const key of Object.keys(replayed)) {
+    continuation.delete(key);
+  }
+  if (url === null || continuation.size === 0) {
     return Result.err(
       upstreamError("Microsoft Graph returned an unusable next-page link"),
     );
   }
-  return Result.ok(url.search.slice(1));
+  return Result.ok(
+    Buffer.from(continuation.toString()).toBase64({
+      alphabet: "base64url",
+      omitPadding: true,
+    }),
+  );
 };
 
 /**
@@ -267,9 +280,11 @@ export const cursorFromNextLink = (
  */
 export const replayQuery = (
   cursor: string | null,
-  query: Record<string, string>,
+  query: Readonly<Record<string, string>>,
 ): URLSearchParams => {
-  const params = new URLSearchParams(cursor ?? "");
+  const params = new URLSearchParams(
+    cursor === null ? "" : Buffer.from(cursor, "base64url").toString("utf-8"),
+  );
   for (const [key, value] of Object.entries(query)) {
     params.set(key, value);
   }
@@ -376,7 +391,10 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
     );
   }
 
-  const nextCursor = cursorFromNextLink(parsed.output["@odata.nextLink"]);
+  const nextCursor = cursorFromNextLink(
+    parsed.output["@odata.nextLink"],
+    query,
+  );
   if (Result.isError(nextCursor)) {
     return nextCursor;
   }
