@@ -124,7 +124,7 @@ export const OrganizationTwoFactorPage = () => {
           title={t("settings.organization.twoFactor.counts")}
         />
       </SettingsSection>
-      {settings.membersNotSetUp.length > 0 && (
+      {settings.memberCounts.not_set_up > 0 && (
         <SettingsSection
           description={
             settings.requirement === "required"
@@ -133,13 +133,22 @@ export const OrganizationTwoFactorPage = () => {
           }
           title={t("settings.organization.twoFactor.notSetUpTitle")}
         >
-          {settings.membersNotSetUp.map((member) => (
+          {settings.membersNotSetUp === null ? (
+            // Past the listed maximum the API sends the count only.
             <SettingsRow
-              description={member.email}
-              key={member.memberId}
-              title={member.name}
+              title={t("settings.organization.twoFactor.notSetUpTooMany", {
+                count: settings.memberCounts.not_set_up,
+              })}
             />
-          ))}
+          ) : (
+            settings.membersNotSetUp.map((member) => (
+              <SettingsRow
+                description={member.email}
+                key={member.memberId}
+                title={member.name}
+              />
+            ))
+          )}
         </SettingsSection>
       )}
     </OrganizationTwoFactorPageShell>

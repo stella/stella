@@ -6265,6 +6265,7 @@
   "settings.organization.twoFactor.notSetUpOptional": "These members have no authenticator app and no SSO sign-in. If you require two-factor authentication, they set it up at their next visit.",
   "settings.organization.twoFactor.notSetUpRequired": "These members set up an authenticator app before they can use the organization.",
   "settings.organization.twoFactor.notSetUpTitle": "Not set up yet",
+  "settings.organization.twoFactor.notSetUpTooMany": "Members not set up: {count}. There are too many to list here.",
   "settings.organization.twoFactor.require": "Require two-factor authentication",
   "settings.organization.twoFactor.requireDescription": "Members without an authenticator app set it up at their next visit and reach nothing else until they do. Signing in through your organization's SSO counts.",
   "settings.organization.twoFactor.requiredOff": "Two-factor authentication is no longer required",

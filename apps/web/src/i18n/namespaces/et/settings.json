@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Neil liikmetel pole autentimisrakendust ega SSO sisselogimist. Kui nõuate kaheastmelist autentimist, seadistavad nad selle järgmisel külastusel.",
         "notSetUpRequired": "Need liikmed seadistavad autentimisrakenduse enne, kui saavad organisatsiooni kasutada.",
         "notSetUpTitle": "Veel seadistamata",
+        "notSetUpTooMany": "Seadistamata liikmeid: {count}. Neid on liiga palju, et siin loetleda.",
         "require": "Nõua kaheastmelist autentimist",
         "requireDescription": "Autentimisrakenduseta liikmed seadistavad selle järgmisel külastusel ega pääse enne mujale. Sisselogimine organisatsiooni SSO kaudu loeb.",
         "requiredOff": "Kaheastmeline autentimine pole enam nõutav",

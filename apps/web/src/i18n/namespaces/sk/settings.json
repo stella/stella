@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Títo členovia nemajú overovaciu aplikáciu ani prihlásenie cez SSO. Ak dvojfaktorové overovanie zapnete ako povinné, nastavia si ho pri ďalšej návšteve.",
         "notSetUpRequired": "Títo členovia si musia nastaviť overovaciu aplikáciu, kým budú môcť organizáciu používať.",
         "notSetUpTitle": "Zatiaľ nenastavené",
+        "notSetUpTooMany": "Členovia bez nastavenia: {count}. Je ich príliš veľa na to, aby sa tu vypísali.",
         "require": "Vyžadovať dvojfaktorové overovanie",
         "requireDescription": "Členovia bez overovacej aplikácie si ju nastavia pri ďalšej návšteve a dovtedy sa inam nedostanú. Prihlásenie cez SSO vašej organizácie sa počíta.",
         "requiredOff": "Dvojfaktorové overovanie už nie je povinné",

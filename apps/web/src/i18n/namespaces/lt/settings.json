@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Šie nariai neturi autentifikavimo programėlės ir neprisijungia per SSO. Jei pareikalausite dviejų veiksnių autentifikavimo, jie jį nustatys kito apsilankymo metu.",
         "notSetUpRequired": "Šie nariai nustato autentifikavimo programėlę prieš galėdami naudotis organizacija.",
         "notSetUpTitle": "Dar nenustatyta",
+        "notSetUpTooMany": "Nenustačiusių narių: {count}. Jų per daug, kad būtų galima išvardyti čia.",
         "require": "Reikalauti dviejų veiksnių autentifikavimo",
         "requireDescription": "Nariai be autentifikavimo programėlės ją nustato kito apsilankymo metu ir iki tol niekur kitur nepateks. Prisijungimas per organizacijos SSO tinka.",
         "requiredOff": "Dviejų veiksnių autentifikavimas nebėra privalomas",

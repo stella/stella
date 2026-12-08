@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Estes membros não têm aplicativo autenticador nem login por SSO. Se você exigir a autenticação em dois fatores, eles a configurarão na próxima visita.",
         "notSetUpRequired": "Estes membros configuram um aplicativo autenticador antes de poder usar a organização.",
         "notSetUpTitle": "Ainda não configurado",
+        "notSetUpTooMany": "Membros sem configuração: {count}. São muitos para listar aqui.",
         "require": "Exigir autenticação em dois fatores",
         "requireDescription": "Membros sem aplicativo autenticador o configuram na próxima visita e não acessam mais nada até fazê-lo. Entrar pelo SSO da sua organização conta.",
         "requiredOff": "A autenticação em dois fatores não é mais obrigatória",

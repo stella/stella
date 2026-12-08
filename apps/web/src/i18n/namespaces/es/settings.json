@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Estos miembros no tienen aplicación de autenticación ni inicio de sesión con SSO. Si exiges la autenticación en dos pasos, la configurarán en su próxima visita.",
         "notSetUpRequired": "Estos miembros configuran una aplicación de autenticación antes de poder usar la organización.",
         "notSetUpTitle": "Aún sin configurar",
+        "notSetUpTooMany": "Miembros sin configurar: {count}. Son demasiados para mostrarlos aquí.",
         "require": "Exigir la autenticación en dos pasos",
         "requireDescription": "Los miembros sin aplicación de autenticación la configuran en su próxima visita y no acceden a nada más hasta hacerlo. Iniciar sesión mediante el SSO de tu organización cuenta.",
         "requiredOff": "La autenticación en dos pasos ya no es obligatoria",

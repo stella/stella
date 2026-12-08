@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Tito členové nemají ověřovací aplikaci ani přihlášení přes SSO. Pokud dvoufaktorové ověřování zapnete jako povinné, nastaví si ho při příští návštěvě.",
         "notSetUpRequired": "Tito členové si musí nastavit ověřovací aplikaci, než budou moci organizaci používat.",
         "notSetUpTitle": "Zatím nenastaveno",
+        "notSetUpTooMany": "Členové bez nastavení: {count}. Je jich příliš mnoho na to, aby se zde vypsali.",
         "require": "Vyžadovat dvoufaktorové ověřování",
         "requireDescription": "Členové bez ověřovací aplikace si ji nastaví při příští návštěvě a do té doby se jinam nedostanou. Přihlášení přes SSO vaší organizace se počítá.",
         "requiredOff": "Dvoufaktorové ověřování už není povinné",

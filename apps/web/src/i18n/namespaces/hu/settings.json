@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Ezeknek a tagoknak nincs hitelesítő alkalmazásuk és SSO-bejelentkezésük sem. Ha előírja a kétlépcsős hitelesítést, a következő látogatáskor beállítják.",
         "notSetUpRequired": "Ezek a tagok beállítanak egy hitelesítő alkalmazást, mielőtt használhatnák a szervezetet.",
         "notSetUpTitle": "Még nincs beállítva",
+        "notSetUpTooMany": "Beállítás nélküli tagok: {count}. Túl sokan vannak ahhoz, hogy itt felsoroljuk őket.",
         "require": "Kétlépcsős hitelesítés előírása",
         "requireDescription": "A hitelesítő alkalmazás nélküli tagok a következő látogatáskor beállítják, és addig semmi máshoz nem férnek hozzá. A szervezet SSO-ján keresztüli bejelentkezés is megfelel.",
         "requiredOff": "A kétlépcsős hitelesítés már nem kötelező",

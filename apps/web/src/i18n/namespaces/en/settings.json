@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "These members have no authenticator app and no SSO sign-in. If you require two-factor authentication, they set it up at their next visit.",
         "notSetUpRequired": "These members set up an authenticator app before they can use the organization.",
         "notSetUpTitle": "Not set up yet",
+        "notSetUpTooMany": "Members not set up: {count}. There are too many to list here.",
         "require": "Require two-factor authentication",
         "requireDescription": "Members without an authenticator app set it up at their next visit and reach nothing else until they do. Signing in through your organization's SSO counts.",
         "requiredOff": "Two-factor authentication is no longer required",

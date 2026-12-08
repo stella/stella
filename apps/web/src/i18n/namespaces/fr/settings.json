@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Ces membres n'ont ni application d'authentification ni connexion SSO. Si vous exigez l'authentification à deux facteurs, ils la configureront lors de leur prochaine visite.",
         "notSetUpRequired": "Ces membres configurent une application d'authentification avant de pouvoir utiliser l'organisation.",
         "notSetUpTitle": "Pas encore configuré",
+        "notSetUpTooMany": "Membres sans configuration : {count}. Ils sont trop nombreux pour être listés ici.",
         "require": "Exiger l'authentification à deux facteurs",
         "requireDescription": "Les membres sans application d'authentification la configurent lors de leur prochaine visite et n'accèdent à rien d'autre d'ici là. La connexion via le SSO de votre organisation compte.",
         "requiredOff": "L'authentification à deux facteurs n'est plus exigée",

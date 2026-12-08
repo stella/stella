@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Šiem dalībniekiem nav ne autentifikācijas lietotnes, ne SSO pieteikšanās. Ja pieprasīsiet divu faktoru autentifikāciju, viņi to iestatīs nākamajā apmeklējumā.",
         "notSetUpRequired": "Šie dalībnieki iestata autentifikācijas lietotni, pirms var izmantot organizāciju.",
         "notSetUpTitle": "Vēl nav iestatīts",
+        "notSetUpTooMany": "Dalībnieki bez iestatījuma: {count}. Viņu ir pārāk daudz, lai tos šeit uzskaitītu.",
         "require": "Pieprasīt divu faktoru autentifikāciju",
         "requireDescription": "Dalībnieki bez autentifikācijas lietotnes to iestata nākamajā apmeklējumā un līdz tam nekur citur netiek. Pieteikšanās ar organizācijas SSO der.",
         "requiredOff": "Divu faktoru autentifikācija vairs nav obligāta",

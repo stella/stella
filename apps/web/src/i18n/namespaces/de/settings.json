@@ -1143,6 +1143,7 @@
         "notSetUpOptional": "Diese Mitglieder haben weder eine Authenticator-App noch eine SSO-Anmeldung. Wenn Sie die Zwei-Faktor-Authentifizierung verlangen, richten sie sie beim nächsten Besuch ein.",
         "notSetUpRequired": "Diese Mitglieder richten eine Authenticator-App ein, bevor sie die Organisation nutzen können.",
         "notSetUpTitle": "Noch nicht eingerichtet",
+        "notSetUpTooMany": "Mitglieder ohne Einrichtung: {count}. Es sind zu viele, um sie hier aufzulisten.",
         "require": "Zwei-Faktor-Authentifizierung verlangen",
         "requireDescription": "Mitglieder ohne Authenticator-App richten sie beim nächsten Besuch ein und erreichen bis dahin nichts anderes. Die Anmeldung über das SSO Ihrer Organisation zählt.",
         "requiredOff": "Zwei-Faktor-Authentifizierung ist nicht mehr erforderlich",
