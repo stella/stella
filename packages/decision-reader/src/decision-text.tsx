@@ -18,6 +18,7 @@ import {
   parseDocumentAst,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";
+import type { Inline } from "@stll/legal-ast/inline";
 import { dropOverlappingSpans } from "@stll/legal-ast/text-spans";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -312,9 +313,83 @@ const groupApparatusWrap = (
 const isHoldingBlock = (block: Block): boolean =>
   block.type === "paragraph" && block.role === "holding";
 
+const NO_ANSWER_IDS: ReadonlySet<string> = new Set();
+
+type SupplementBlock = Extract<
+  TopMatterSource,
+  { type: "text" }
+>["blocks"][number];
+
+/** The marks drawn in one block of a publisher field's text. */
+const supplementBlockAnchors = (
+  annotations: readonly AnnotationAnchorSource[],
+  block: SupplementBlock,
+): AnnotationTextAnchor[] =>
+  annotationTextAnchors(
+    annotations.filter(
+      (annotation) => annotation.blockAnchorId === block.anchorId,
+    ),
+    block.text,
+    block.start,
+  );
+
+/**
+ * Answer placement in the top matter's publisher text, which the document's
+ * block placement never sees: the answers drawn there, and the run that is
+ * each one's keyboard stop, its first in reading order, unless the body
+ * already draws it and holds its stop.
+ */
+type SupplementAnswerPlacement = {
+  drawn: ReadonlySet<string>;
+  placementAt: (key: string, isRangeStart: boolean) => AnswerPlacement;
+};
+
+const supplementAnswerPlacement = ({
+  annotations,
+  bodyDrawn,
+  topMatter,
+}: {
+  annotations: readonly AnnotationAnchorSource[];
+  bodyDrawn: ReadonlySet<string>;
+  topMatter: DecisionTopMatter;
+}): SupplementAnswerPlacement => {
+  const drawn = new Set<string>();
+  const stopsByKey = new Map<string, Set<string>>();
+  // The order the sections render in.
+  for (const source of [topMatter.legalSentence, topMatter.abstract]) {
+    if (source?.type !== "text") {
+      continue;
+    }
+    for (const block of source.blocks) {
+      for (const anchor of supplementBlockAnchors(annotations, block)) {
+        for (const id of anchor.answerIds) {
+          if (drawn.has(id)) {
+            continue;
+          }
+          drawn.add(id);
+          if (!bodyDrawn.has(id)) {
+            const key = `${block.anchorId}\u0000${anchor.key}`;
+            stopsByKey.set(key, (stopsByKey.get(key) ?? new Set()).add(id));
+          }
+        }
+      }
+    }
+  }
+  return {
+    drawn,
+    placementAt: (key, isRangeStart) => ({
+      drawnOutsideLinks: drawn,
+      stops: isRangeStart
+        ? (stopsByKey.get(key) ?? NO_ANSWER_IDS)
+        : NO_ANSWER_IDS,
+    }),
+  };
+};
+
 const EditorialSupplementBody = ({
   activeMatchIndex,
   annotationAnchors,
+  answerPlacement,
   pieceId,
   ranges,
   blocks,
@@ -322,20 +397,29 @@ const EditorialSupplementBody = ({
 }: {
   activeMatchIndex: number;
   annotationAnchors: readonly AnnotationAnchorSource[];
+  answerPlacement: SupplementAnswerPlacement;
   pieceId: string;
   ranges: ReaderSearchMatchRange[];
-  blocks: Extract<TopMatterSource, { type: "text" }>["blocks"];
+  blocks: readonly SupplementBlock[];
   variant: "abstract" | "legal-sentence";
 }) => (
   <div className="space-y-3">
     {blocks.map((block) => {
       const blockAnchorId = block.anchorId;
-      const anchors = annotationTextAnchors(
-        annotationAnchors.filter(
-          (annotation) => annotation.blockAnchorId === blockAnchorId,
-        ),
-        block.text,
-        block.start,
+      const anchors = supplementBlockAnchors(annotationAnchors, block).map(
+        (anchor): TextAnchor => ({
+          ...anchor,
+          render: (children, segment) => (
+            <AnswerPlacementScope
+              value={answerPlacement.placementAt(
+                `${blockAnchorId}\u0000${anchor.key}`,
+                segment.isRangeStart,
+              )}
+            >
+              {anchor.render(children, segment)}
+            </AnswerPlacementScope>
+          ),
+        }),
       );
       const content = (
         <InlineContent
@@ -422,6 +506,7 @@ const TopMatterBody = ({
   activeMatchIndex,
   anchorsByPieceId,
   annotationAnchors,
+  answerPlacement,
   footnotes,
   notesByAnchorId,
   rangesByPieceId,
@@ -431,6 +516,7 @@ const TopMatterBody = ({
   activeMatchIndex: number;
   anchorsByPieceId: Record<string, TextAnchor[]>;
   annotationAnchors: readonly AnnotationAnchorSource[];
+  answerPlacement: SupplementAnswerPlacement;
   footnotes: FootnoteParts;
   notesByAnchorId: ReadonlyMap<string, ReactNode> | undefined;
   rangesByPieceId: Record<string, ReaderSearchMatchRange[]>;
@@ -442,6 +528,7 @@ const TopMatterBody = ({
       <EditorialSupplementBody
         activeMatchIndex={activeMatchIndex}
         annotationAnchors={annotationAnchors}
+        answerPlacement={answerPlacement}
         pieceId={source.pieceId}
         ranges={rangesForPiece(rangesByPieceId, source.pieceId)}
         blocks={source.blocks}
@@ -504,6 +591,7 @@ const DecisionTopMatterSections = ({
   aiHeadnotes,
   anchorsByPieceId,
   annotationAnchors,
+  answerPlacement,
   courtOrigin,
   footnotes,
   notesByAnchorId,
@@ -514,6 +602,7 @@ const DecisionTopMatterSections = ({
   aiHeadnotes: ReactNode;
   anchorsByPieceId: Record<string, TextAnchor[]>;
   annotationAnchors: readonly AnnotationAnchorSource[];
+  answerPlacement: SupplementAnswerPlacement;
   courtOrigin: HeadnoteOrigin;
   footnotes: FootnoteParts;
   notesByAnchorId: ReadonlyMap<string, ReactNode> | undefined;
@@ -543,6 +632,7 @@ const DecisionTopMatterSections = ({
             activeMatchIndex={activeMatchIndex}
             anchorsByPieceId={anchorsByPieceId}
             annotationAnchors={annotationAnchors}
+            answerPlacement={answerPlacement}
             footnotes={footnotes}
             notesByAnchorId={notesByAnchorId}
             rangesByPieceId={rangesByPieceId}
@@ -562,6 +652,7 @@ const DecisionTopMatterSections = ({
             activeMatchIndex={activeMatchIndex}
             anchorsByPieceId={anchorsByPieceId}
             annotationAnchors={annotationAnchors}
+            answerPlacement={answerPlacement}
             footnotes={footnotes}
             notesByAnchorId={notesByAnchorId}
             rangesByPieceId={rangesByPieceId}
@@ -623,8 +714,6 @@ export type DecisionTextAnchorPlacements = {
 /** Where an answer is first drawn, in reading order. */
 type AnswerFirst = { order: number; start: number; key: string };
 
-const NO_ANSWER_IDS: ReadonlySet<string> = new Set();
-
 /** Keeps the earliest place for each answer in `firsts`. */
 const recordAnswerFirst = (
   firsts: Map<string, AnswerFirst>,
@@ -644,15 +733,57 @@ const recordAnswerFirst = (
 };
 
 /**
+ * Where a block's own source links sit on its text axis. The renderer draws
+ * no mark inside one (a control inside a link would be nested), so no answer
+ * is drawn there. Every link with a usable href counts, including one the
+ * source-link policy later withholds: an answer is never taken for drawn
+ * where it may not be, and keeps its listed control instead.
+ */
+const sourceLinkRanges = (
+  inlines: readonly Inline[],
+  start = 0,
+): { start: number; end: number }[] => {
+  const ranges: { start: number; end: number }[] = [];
+  let cursor = start;
+  for (const node of inlines) {
+    const length = plainTextOf([node]).length;
+    if (
+      (node.type === "link" || node.type === "citation") &&
+      sanitizeHref(node.href) !== undefined
+    ) {
+      ranges.push({ start: cursor, end: cursor + length });
+    } else if ("children" in node) {
+      ranges.push(...sourceLinkRanges(node.children, cursor));
+    }
+    cursor += length;
+  }
+  return ranges;
+};
+
+/**
  * Answer placement across the text: an answer drawn as words of its own is
  * opened from them and its first run is its one keyboard stop; an answer
  * only on links' words gets a button beside its first link as its stop.
  * Every other control stays a press target out of the tab order. Blocks are
  * recorded as they are placed; the controls read the result when the text
- * renders, after every block is in.
+ * renders, after every block is in. Folded head matter ranks after the body,
+ * so an answer that also has words in the body is not reached only through
+ * the closed disclosure.
  */
 const answerPlacements = (blocks: readonly Block[]) => {
-  const orderOf = new Map(blocks.map((block, index) => [block.id, index]));
+  const apparatusIds = apparatusBlockIds(blocks);
+  const orderOf = new Map(
+    blocks.map((block, index) => [
+      block.id,
+      apparatusIds.has(block.id) ? blocks.length + index : index,
+    ]),
+  );
+  const linkRangesOf = new Map(
+    blocks.map((block) => [
+      block.id,
+      hasBlockInlines(block) ? sourceLinkRanges(block.inlines) : [],
+    ]),
+  );
   const runFirsts = new Map<string, AnswerFirst>();
   const linkFirsts = new Map<string, AnswerFirst>();
   const stopsByKey = new Map<string, Set<string>>();
@@ -687,13 +818,23 @@ const answerPlacements = (blocks: readonly Block[]) => {
       annotations: readonly AnnotationAnchorSource[],
     ): TextAnchor[] => {
       const order = orderOf.get(blockId) ?? Number.MAX_SAFE_INTEGER;
+      const linkRanges = linkRangesOf.get(blockId) ?? [];
       return anchors.map((anchor) => {
         const key = `${blockId}\u0000${anchor.key}`;
-        recordAnswerFirst(
-          "answerIds" in anchor ? runFirsts : linkFirsts,
-          answersOn(anchor, annotations),
-          { order, start: anchor.start, key },
-        );
+        // A run reaching into a source link may be cut where it starts, so
+        // it is neither an answer's drawn place nor its stop.
+        const inSourceLink =
+          "answerIds" in anchor &&
+          linkRanges.some(
+            (range) => anchor.start < range.end && range.start < anchor.end,
+          );
+        if (!inSourceLink) {
+          recordAnswerFirst(
+            "answerIds" in anchor ? runFirsts : linkFirsts,
+            answersOn(anchor, annotations),
+            { order, start: anchor.start, key },
+          );
+        }
         return {
           ...anchor,
           render: (children, segment) => (
@@ -1565,6 +1706,14 @@ export const DecisionText = ({
         };
 
   const { anchorsByPieceId, provisionsByAnchorId } = placements;
+  const topMatterAnnotations = hydrated
+    ? annotationAnchors
+    : NO_ANNOTATION_ANCHORS;
+  const supplementAnswers = supplementAnswerPlacement({
+    annotations: topMatterAnnotations,
+    bodyDrawn: placements.drawnAnswerIds,
+    topMatter,
+  });
 
   // A block's note keeps its place in the tree whether the provision cards
   // above it are shown or not, so toggling them never remounts the note.
@@ -1609,7 +1758,9 @@ export const DecisionText = ({
               {/* An answer drawn in the text is opened from its words. */}
               {annotationAnchors
                 .filter(
-                  (annotation) => !placements.drawnAnswerIds.has(annotation.id),
+                  (annotation) =>
+                    !placements.drawnAnswerIds.has(annotation.id) &&
+                    !supplementAnswers.drawn.has(annotation.id),
                 )
                 .map((annotation) => {
                   const label =
@@ -1644,9 +1795,8 @@ export const DecisionText = ({
             aiHeadnotes={aiHeadnotes}
             anchorsByPieceId={anchorsByPieceId}
             courtOrigin={courtOrigin}
-            annotationAnchors={
-              hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
-            }
+            annotationAnchors={topMatterAnnotations}
+            answerPlacement={supplementAnswers}
             footnotes={footnotes}
             key={decisionId}
             notesByAnchorId={supplementsByAnchorId}
@@ -1705,9 +1855,8 @@ export const DecisionText = ({
             aiHeadnotes={aiHeadnotes}
             anchorsByPieceId={anchorsByPieceId}
             courtOrigin={courtOrigin}
-            annotationAnchors={
-              hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
-            }
+            annotationAnchors={topMatterAnnotations}
+            answerPlacement={supplementAnswers}
             footnotes={footnotes}
             key={decisionId}
             notesByAnchorId={supplementsByAnchorId}
@@ -1746,9 +1895,8 @@ export const DecisionText = ({
           aiHeadnotes={aiHeadnotes}
           anchorsByPieceId={anchorsByPieceId}
           courtOrigin={courtOrigin}
-          annotationAnchors={
-            hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
-          }
+          annotationAnchors={topMatterAnnotations}
+          answerPlacement={supplementAnswers}
           footnotes={footnotes}
           key={decisionId}
           notesByAnchorId={supplementsByAnchorId}

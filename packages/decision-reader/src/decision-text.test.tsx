@@ -300,6 +300,50 @@ test("publisher annotations retain accessible activation with a plaintext or abs
   }
 });
 
+test("an answer in a plain-text abstract has one control, its words", () => {
+  const note = "The publisher's abstract.";
+  const answer = {
+    id: "abstract-answer",
+    kind: "highlight",
+    blockAnchorId: "supplement-abstract:0",
+    quote: note,
+    startOffset: 0,
+    endOffset: note.length,
+    color: "sky",
+    style: "underline",
+    activationLabel: "Open abstract answer",
+  } as const;
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{
+        ...decision,
+        textFields: {
+          ...decision.textFields,
+          abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: note },
+        },
+      }}
+      decisionId={decision.id}
+      isHydrated
+      annotationAnchors={[answer]}
+      onAnnotationActivate={() => undefined}
+      placements={prepareDecisionTextPlacements({
+        adapters: fakeReaderAdapters,
+        blocks: ast.blocks,
+        annotationAnchors: [answer],
+        citationAnchors: [],
+        provisionAnchors: [],
+        statuteCitationAnchors: [],
+        unresolvedCitationAnchors: [],
+      })}
+    />,
+  );
+  const controls = markup.match(/<button[^>]*Open abstract answer[^>]*>/gu);
+  expect(controls).toHaveLength(1);
+  // The words are the answer's one keyboard stop.
+  expect(controls?.[0]).toContain('aria-label="Open abstract answer"');
+  expect(controls?.[0]).not.toContain('tabindex="-1"');
+});
+
 test("a field supplement preserves saved selectors in the web anchor namespace", () => {
   const note = "Same sentence.";
   const anchorId = "supplement-abstract:0";
@@ -1832,6 +1876,129 @@ test("an answer in the folded head matter keeps its control, found by expanding 
     )?.[0] ?? panic("Missing the answer's button in the folded panel");
   expect(button).not.toContain('tabindex="-1"');
   expect(placements.drawnAnswerIds.has(answer.id)).toBe(true);
+});
+
+test("an answer only on a source link's words keeps one control beside the text", () => {
+  const words = "selected words";
+  const blocks = [
+    {
+      type: "paragraph",
+      id: "linked",
+      anchorId: "linked",
+      inlines: [
+        {
+          type: "link",
+          href: "https://court.example/decision#reasons",
+          children: [{ type: "text", text: words }],
+        },
+      ],
+      plainText: words,
+    } satisfies DocumentAst["blocks"][number],
+  ];
+  const answer = {
+    id: "linked-answer",
+    kind: "highlight",
+    blockAnchorId: "linked",
+    quote: words,
+    startOffset: 0,
+    endOffset: words.length,
+    color: "sky",
+    style: "underline",
+    activationLabel: "Open linked answer",
+  } as const;
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks,
+    annotationAnchors: [answer],
+    citationAnchors: [],
+    provisionAnchors: [],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+  });
+  expect(placements.drawnAnswerIds.has(answer.id)).toBe(false);
+  const markup = renderReaderFixture(
+    <DecisionText
+      annotationAnchors={[answer]}
+      decision={{ ...decision, documentAst: { ...ast, blocks } }}
+      decisionId={decision.id}
+      isHydrated
+      onAnnotationActivate={() => undefined}
+      placements={placements}
+    />,
+  );
+  expect(markup).toContain('href="https://court.example/decision#reasons"');
+  const controls = markup.match(/<button[^>]*Open linked answer[^>]*>/gu) ?? [];
+  expect(controls).toHaveLength(1);
+  expect(controls[0]).not.toContain('tabindex="-1"');
+});
+
+test("an answer with words in both folded head matter and the body takes its stop in the body", () => {
+  const info = "Publisher information.";
+  const blocks = [
+    {
+      type: "paragraph",
+      id: "caption",
+      anchorId: "caption",
+      role: "apparatus",
+      inlines: [{ type: "text", text: info }],
+      plainText: info,
+    } satisfies DocumentAst["blocks"][number],
+    ...ast.blocks,
+  ];
+  const span = {
+    id: "split-answer",
+    kind: "highlight",
+    color: "sky",
+    style: "underline",
+    activationLabel: "Open split answer",
+  } as const;
+  const answers = [
+    {
+      ...span,
+      blockAnchorId: "caption",
+      quote: info,
+      startOffset: 0,
+      endOffset: info.length,
+    },
+    {
+      ...span,
+      blockAnchorId: "p-7",
+      quote: "Soud",
+      startOffset: 0,
+      endOffset: 4,
+    },
+  ];
+  const markup = renderReaderFixture(
+    <DecisionText
+      annotationAnchors={answers}
+      decision={{ ...decision, documentAst: { ...ast, blocks } }}
+      decisionId={decision.id}
+      isHydrated
+      onAnnotationActivate={() => undefined}
+      placements={prepareDecisionTextPlacements({
+        adapters: fakeReaderAdapters,
+        blocks,
+        annotationAnchors: answers,
+        citationAnchors: [],
+        provisionAnchors: [],
+        statuteCitationAnchors: [],
+        unresolvedCitationAnchors: [],
+      })}
+    />,
+  );
+  const panel =
+    /<div[^>]*data-slot="collapsible-panel"[^>]*>[\s\S]*?Publisher information\./u.exec(
+      markup,
+    )?.[0] ?? panic("Missing the folded head matter");
+  const folded =
+    /<button[^>]*aria-label="Open split answer"[^>]*>/u.exec(panel)?.[0] ??
+    panic("Missing the answer's button in the folded panel");
+  expect(folded).toContain('tabindex="-1"');
+  const stops = (
+    markup.match(/<button[^>]*aria-label="Open split answer"[^>]*>/gu) ?? []
+  ).filter((button) => !button.includes('tabindex="-1"'));
+  expect(stops).toHaveLength(1);
+  expect(panel).not.toContain(stops[0] ?? panic("Missing the body stop"));
 });
 
 test("an answer the text does not draw is named by its words without repeating them in the article", () => {

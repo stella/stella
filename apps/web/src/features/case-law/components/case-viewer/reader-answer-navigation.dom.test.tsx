@@ -203,14 +203,28 @@ test("answers on the same words are named apart by their question, else their re
       reply,
     ],
   } satisfies ReaderAnswer;
+  // An explain answer stores its fixed prompt as the user message.
+  const explained = {
+    ...answer,
+    id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000008"),
+    messages: [
+      { ...reply, role: "user", content: "Explain the selected passage." },
+      { ...reply, content: "The court reads the clause narrowly." },
+    ],
+  } satisfies ReaderAnswer;
   const empty = {
     ...answer,
     id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000007"),
     messages: [],
   } satisfies ReaderAnswer;
   expect(
-    readerAnswerAnchors([answer, asked, empty], "Expand answer").map(
+    readerAnswerAnchors([answer, asked, explained, empty], "Expand answer").map(
       (anchor) => anchor.activationTitle,
     ),
-  ).toEqual(["Contextual answer", "Is the appeal admissible?", undefined]);
+  ).toEqual([
+    "Contextual answer",
+    "Is the appeal admissible?",
+    "The court reads the clause narrowly.",
+    undefined,
+  ]);
 });
