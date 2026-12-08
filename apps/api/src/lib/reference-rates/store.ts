@@ -1,0 +1,308 @@
+import { panic, Result } from "better-result";
+import { asc, eq, sql } from "drizzle-orm";
+
+import { Temporal } from "@stll/time";
+
+import type { Transaction } from "@/api/db/root";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
+import { referenceRateChanges, referenceRateSeries } from "@/api/db/schema";
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import {
+  canonicalPercent,
+  parseCnbRepoHistory,
+  parseEcbSeriesCsv,
+} from "@/api/lib/reference-rates/parse";
+import type { ParsedRateChange } from "@/api/lib/reference-rates/parse";
+import {
+  REFERENCE_RATE_SERIES,
+  type ReferenceRateRefreshFailureCode,
+  type ReferenceRateSeriesId,
+} from "@/api/lib/reference-rates/series";
+
+/** The day both publishers date their rates in. */
+export const REFERENCE_RATE_TIME_ZONE = "Europe/Prague";
+
+// Each history is a few kilobytes; the cap bounds a source that answers with
+// something else, the timeout one that does not answer.
+const MAX_HISTORY_BYTES = 262_144;
+const HISTORY_REQUEST_TIMEOUT_MS = 20_000;
+
+/** Fetches one publisher document: its HTTP status and decoded text. */
+export type ReferenceRateTransport = (
+  url: string,
+) => Promise<Result<{ status: number; text: string }, unknown>>;
+
+/** The production transport: bounded, and issued under the caller's permit. */
+export const officialReferenceRateTransport =
+  (permit: ThirdPartyOutboundPermit): ReferenceRateTransport =>
+  async (url) => {
+    const fetched = await safeOutboundFetchBytes({
+      url,
+      permit,
+      maxBytes: MAX_HISTORY_BYTES,
+      timeout: { type: "headers", ms: HISTORY_REQUEST_TIMEOUT_MS },
+      headers: {
+        accept: "text/csv, text/plain",
+        "user-agent": INGESTION_USER_AGENT,
+      },
+    });
+    return Result.isError(fetched)
+      ? Result.err(fetched.error)
+      : Result.ok({
+          status: fetched.value.status,
+          text: new TextDecoder().decode(fetched.value.body),
+        });
+  };
+
+const PARSERS = {
+  "cnb-repo-history-text": parseCnbRepoHistory,
+  "ecb-sdmx-csv": parseEcbSeriesCsv,
+} as const;
+
+type StoredChange = { effectiveFrom: string; ratePercent: string };
+
+export type RateHistoryPlan =
+  | { type: "apply"; inserts: readonly ParsedRateChange[] }
+  | { type: "diverged"; effectiveFrom: string };
+
+/**
+ * What a freshly published history adds to the stored one. Official rates
+ * are never rewritten here: a stored change the publisher no longer lists, or
+ * lists with another value, holds the whole update for a person to review.
+ */
+export const planRateHistoryUpdate = (
+  stored: readonly StoredChange[],
+  published: readonly ParsedRateChange[],
+): RateHistoryPlan => {
+  const publishedByDate = new Map(
+    published.map((change) => [change.effectiveFrom, change.ratePercent]),
+  );
+  const storedDates = new Set<string>();
+  for (const change of stored) {
+    storedDates.add(change.effectiveFrom);
+    if (
+      publishedByDate.get(change.effectiveFrom) !==
+      canonicalPercent(change.ratePercent)
+    ) {
+      return { type: "diverged", effectiveFrom: change.effectiveFrom };
+    }
+  }
+  return {
+    type: "apply",
+    inserts: published.filter(
+      (change) => !storedDates.has(change.effectiveFrom),
+    ),
+  };
+};
+
+export type ReferenceRateRefreshOutcome =
+  | { status: "refreshed"; inserted: number }
+  | { status: "failed"; code: ReferenceRateRefreshFailureCode; detail: string };
+
+// Overlapping runs converge without a lock: each change is keyed by its
+// series and day and inserts once, and either run's status write is true.
+const ensureSeries = async (
+  tx: Transaction,
+  seriesId: ReferenceRateSeriesId,
+) => {
+  // audit: skip - Public official rate data from the publisher; no member data changes.
+  await tx
+    .insert(referenceRateSeries)
+    .values({
+      id: seriesId,
+      sourceUrl: REFERENCE_RATE_SERIES[seriesId].sourceUrl,
+    })
+    .onConflictDoUpdate({
+      target: referenceRateSeries.id,
+      set: { sourceUrl: REFERENCE_RATE_SERIES[seriesId].sourceUrl },
+    });
+};
+
+const recordFailure = async (
+  db: IngestionScopedDb,
+  seriesId: ReferenceRateSeriesId,
+  code: ReferenceRateRefreshFailureCode,
+  now: Date,
+) => {
+  await db(async (tx) => {
+    await ensureSeries(tx, seriesId);
+    // audit: skip - Public official rate data from the publisher; no member data changes.
+    await tx
+      .update(referenceRateSeries)
+      .set({
+        lastCheckedAt: now,
+        lastFailureAt: now,
+        lastFailureCode: code,
+        updatedAt: now,
+      })
+      .where(eq(referenceRateSeries.id, seriesId));
+  });
+};
+
+/**
+ * Reads one series' complete history from its publisher and stores the
+ * changes not stored yet: one small request per series and run, and one
+ * short write transaction per series.
+ */
+export const refreshReferenceRateSeries = async ({
+  db,
+  seriesId,
+  transport,
+  now = () => new Date(),
+}: {
+  db: IngestionScopedDb;
+  seriesId: ReferenceRateSeriesId;
+  transport: ReferenceRateTransport;
+  now?: () => Date;
+}): Promise<ReferenceRateRefreshOutcome> => {
+  const definition = REFERENCE_RATE_SERIES[seriesId];
+  const fetched = await transport(definition.sourceUrl);
+  const fetchedAt = now();
+  if (Result.isError(fetched) || fetched.value.status !== 200) {
+    await recordFailure(db, seriesId, "fetch-failed", fetchedAt);
+    return {
+      status: "failed",
+      code: "fetch-failed",
+      detail: Result.isError(fetched)
+        ? "The publisher did not answer"
+        : `The publisher answered HTTP ${String(fetched.value.status)}`,
+    };
+  }
+  const parsed = PARSERS[definition.format](fetched.value.text, definition);
+  if (Result.isError(parsed)) {
+    await recordFailure(db, seriesId, "parse-failed", fetchedAt);
+    return {
+      status: "failed",
+      code: "parse-failed",
+      detail: parsed.error.message,
+    };
+  }
+  const plan = await db(async (tx) => {
+    await ensureSeries(tx, seriesId);
+    const stored = await tx
+      .select({
+        effectiveFrom: referenceRateChanges.effectiveFrom,
+        ratePercent: referenceRateChanges.ratePercent,
+      })
+      .from(referenceRateChanges)
+      .where(eq(referenceRateChanges.seriesId, seriesId));
+    const planned = planRateHistoryUpdate(stored, parsed.value);
+    if (planned.type === "diverged") {
+      // audit: skip - Public official rate data from the publisher; no member data changes.
+      await tx
+        .update(referenceRateSeries)
+        .set({
+          lastCheckedAt: fetchedAt,
+          lastFailureAt: fetchedAt,
+          lastFailureCode: "history-diverged",
+          updatedAt: fetchedAt,
+        })
+        .where(eq(referenceRateSeries.id, seriesId));
+      return planned;
+    }
+    if (planned.inserts.length > 0) {
+      // audit: skip - Public official rate data from the publisher; no member data changes.
+      await tx
+        .insert(referenceRateChanges)
+        .values(
+          planned.inserts.map((change) => ({
+            seriesId,
+            effectiveFrom: change.effectiveFrom,
+            ratePercent: change.ratePercent,
+            fetchedAt,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+    // audit: skip - Public official rate data from the publisher; no member data changes.
+    await tx
+      .update(referenceRateSeries)
+      .set({
+        lastCheckedAt: fetchedAt,
+        lastSuccessAt: fetchedAt,
+        lastFailureAt: null,
+        lastFailureCode: null,
+        updatedAt: fetchedAt,
+      })
+      .where(eq(referenceRateSeries.id, seriesId));
+    return planned;
+  });
+  switch (plan.type) {
+    case "diverged":
+      return {
+        status: "failed",
+        code: "history-diverged",
+        detail: `The publisher's history differs from the stored one at ${plan.effectiveFrom}`,
+      };
+    case "apply":
+      return { status: "refreshed", inserted: plan.inserts.length };
+    default:
+      plan satisfies never;
+      return panic("Unknown reference-rate plan");
+  }
+};
+
+/** One stored series, as a calculation reads it. */
+export type ReferenceRateHistory = {
+  seriesId: ReferenceRateSeriesId;
+  sourceUrl: string;
+  /** When the publisher last confirmed this history, ISO instant. */
+  fetchedAt: string;
+  /** The last day the history is known complete for (Prague date). */
+  coveredThrough: string;
+  changes: readonly ParsedRateChange[];
+};
+
+type ReadTransaction = Pick<Transaction, "select">;
+
+/**
+ * The stored history of one series, or null when no refresh has succeeded
+ * yet. A history is complete through the Prague day it was last confirmed:
+ * the publisher lists every change in force by then.
+ */
+export const readReferenceRateHistory = async (
+  tx: ReadTransaction,
+  seriesId: ReferenceRateSeriesId,
+): Promise<ReferenceRateHistory | null> => {
+  const [series] = await tx
+    .select({
+      sourceUrl: referenceRateSeries.sourceUrl,
+      lastSuccessAt: referenceRateSeries.lastSuccessAt,
+    })
+    .from(referenceRateSeries)
+    .where(eq(referenceRateSeries.id, seriesId));
+  if (series === undefined || series.lastSuccessAt === null) {
+    return null;
+  }
+  const changes = await tx
+    .select({
+      effectiveFrom: referenceRateChanges.effectiveFrom,
+      ratePercent: sql<string>`${referenceRateChanges.ratePercent}::text`,
+    })
+    .from(referenceRateChanges)
+    .where(eq(referenceRateChanges.seriesId, seriesId))
+    // SAFETY: one series' history, about 150 changes since 1995, growing by a
+    // few a year; the calculation needs every one of them.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- a calculation reads the whole history; see SAFETY above
+    .orderBy(asc(referenceRateChanges.effectiveFrom));
+  const lastSuccessAt = series.lastSuccessAt;
+  return {
+    seriesId,
+    sourceUrl: series.sourceUrl,
+    fetchedAt: lastSuccessAt.toISOString(),
+    coveredThrough: Temporal.Instant.fromEpochMilliseconds(
+      lastSuccessAt.getTime(),
+    )
+      .toZonedDateTimeISO(REFERENCE_RATE_TIME_ZONE)
+      .toPlainDate()
+      .toString(),
+    changes: changes.map((change) => ({
+      effectiveFrom: change.effectiveFrom,
+      ratePercent:
+        canonicalPercent(change.ratePercent) ??
+        panic(`Stored rate ${change.ratePercent} is not a percentage`),
+    })),
+  };
+};

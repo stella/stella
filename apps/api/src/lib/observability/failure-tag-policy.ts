@@ -487,6 +487,7 @@ export const TAGGED_FAILURE_REASON = {
   ReferenceBlobError: "tagged_failure",
   ReferenceCoordinateError: "tagged_failure",
   ReferenceFieldError: "tagged_failure",
+  ReferenceRateParseError: "tagged_failure",
   ReformatRefusedError: "tagged_failure",
   RepeatedQueryFingerprintError: "tagged_failure",
   ReplayArgumentsError: "tagged_failure",

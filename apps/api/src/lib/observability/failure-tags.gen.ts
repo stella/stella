@@ -468,6 +468,7 @@ export const FAILURE_TAGS = [
   "ReferenceBlobError",
   "ReferenceCoordinateError",
   "ReferenceFieldError",
+  "ReferenceRateParseError",
   "ReformatRefusedError",
   "RepeatedQueryFingerprintError",
   "ReplayArgumentsError",

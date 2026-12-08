@@ -605,6 +605,7 @@ export const ENUM_COLUMNS = {
   rate_entries: ["role"],
   rate_tables: ["scope"],
   recording_transcription_runs: ["entity_feature_gate"],
+  reference_rate_series: ["last_failure_code"],
   registration_daily_budget: ["kind"],
   report_exports: ["entity_feature_gate", "format", "mode"],
   sanctions_contact_matches: ["disposition"],

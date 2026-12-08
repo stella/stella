@@ -224,6 +224,10 @@ import {
   reconcileOrganizationFileReservations,
 } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
 import {
+  REFRESH_REFERENCE_RATES_TASK,
+  refreshReferenceRatesTask,
+} from "@/api/lib/scheduler/tasks/reference-rates-refresh";
+import {
   SWEEP_REGISTRATIONS_TASK,
   sweepRegistrationRecords,
 } from "@/api/lib/scheduler/tasks/registration-retention";
@@ -322,6 +326,7 @@ const SCHEDULER_TASKS = {
   [RECEIVE_EMAIL_DELIVERABILITY_TASK]: receiveEmailDeliverability,
   [RECEIVE_INBOUND_MAIL_TASK]: receiveInboundMail,
   [REFRESH_SANCTIONS_SOURCES_TASK]: refreshSanctionsSourcesTask,
+  [REFRESH_REFERENCE_RATES_TASK]: refreshReferenceRatesTask,
   [SEND_CHAT_LIMIT_REMINDERS_TASK]: sendChatLimitReminders,
   [EXPIRE_DESKTOP_EDIT_SESSIONS_TASK]: expireDesktopEditSessionsTask,
   [DISPATCH_DOCUMENT_OCR_TASK]: dispatchDocumentOcr,

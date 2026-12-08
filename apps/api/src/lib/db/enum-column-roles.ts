@@ -695,6 +695,9 @@ export const ENUM_COLUMN_ROLES = {
   recording_transcription_runs: {
     entity_feature_gate: ATTRIBUTE,
   },
+  reference_rate_series: {
+    last_failure_code: ATTRIBUTE,
+  },
   registration_daily_budget: {
     kind: ATTRIBUTE,
   },
