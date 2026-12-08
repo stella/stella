@@ -169,13 +169,14 @@ type LockedProjectionInput = {
 const refuseInvalidSubject = (
   subject: CorpusIndexProjectionSubject,
   invalid: CorpusProjectionCanonicalInvalid,
-): never => {
-  throw new CorpusIndexProjectionSubjectInvalidError({
-    message: `Corpus projection subject cannot become projection input: ${invalid.reason}`,
-    subject,
-    invalid,
-  });
-};
+): never =>
+  abortTransaction(
+    new CorpusIndexProjectionSubjectInvalidError({
+      message: `Corpus projection subject cannot become projection input: ${invalid.reason}`,
+      subject,
+      invalid,
+    }),
+  );
 
 type LockedCaseLawProjectionSource = {
   sourceId: SafeId<"caseLawSource">;
@@ -2254,13 +2255,15 @@ const planSubjectReconciliationTx = async (
   const locked = await lockProjectionInput(tx, subject);
   const owed = await subjectProjectionsTx(tx, subject, locked);
   const { projections, generations } = owed;
+  const noValues: DesiredStateValues = [];
+  const noSeeds: GenerationRefusal[] = [];
   const unwritten = {
     locked,
     generationCount: 0,
     epoch: locked.epoch,
-    values: [] as DesiredStateValues,
+    values: noValues,
     owed,
-    seeds: [] as GenerationRefusal[],
+    seeds: noSeeds,
   };
   if (projections.length === 0 && (!quarantine || owed.invalid.length === 0)) {
     return unwritten;
@@ -2443,7 +2446,7 @@ export const synchronizeAfterStalledCleanupRequeueTx = async <R>(
     lock.isErr() &&
     !(lock.error instanceof CorpusIndexProjectionSubjectMissingError)
   ) {
-    throw lock.error;
+    return abortTransaction(lock.error);
   }
   const derives = lock.isOk() && lock.value !== null;
   let generations = [generation];

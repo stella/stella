@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "The shared write that returns blocked corpus projection states to the queue: bookkeeping on the derived public corpus projection with no tenant actor. It takes over the unpark write's audit ledger row, which this change removes."
-}

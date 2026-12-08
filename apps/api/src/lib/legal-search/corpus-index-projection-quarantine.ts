@@ -67,6 +67,9 @@ export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
         ]),
       ),
     },
+    // Each quarantined state is logged below; the derived public corpus
+    // projection holds no tenant data and the move has no actor.
+    recordStateWorkAuditEvent: () => undefined,
   });
   for (const { entityId, generation, indexId } of moved) {
     logCorpusProjectionQuarantined({
@@ -169,6 +172,9 @@ const requeueQuarantinedCorpusProjectionStatesTx = async <
     generations: [generation],
     move: { type: "requeue", entityIds: due.map(({ entityId }) => entityId) },
     testNow,
+    // Queue bookkeeping on the derived public corpus projection: no tenant
+    // data and no actor.
+    recordStateWorkAuditEvent: () => undefined,
   });
   return requeued.map(({ entityId }) => entityId);
 };

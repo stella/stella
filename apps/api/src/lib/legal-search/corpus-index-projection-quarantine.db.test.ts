@@ -39,6 +39,7 @@ import {
   corpusIndexProjectionStates,
   corpusIndexRouteProofs,
   publishedCaseLawDecisions,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -208,6 +209,7 @@ const reset = async (): Promise<void> => {
   await db.delete(corpusIndexRouteProofs).where(sql`true`);
   await db.delete(corpusIndexGroupEnrollments).where(sql`true`);
   await db.delete(corpusIndexGenerations).where(sql`true`);
+  await db.delete(systemAuditRuns).where(sql`true`);
 
   await db.insert(caseLawSources).values({
     id: SOURCE_ID,
@@ -1648,6 +1650,20 @@ describe("a canonical write to a state that names a stalled copy", () => {
       ).toEqual({ rederived: 3, requeued: 0, not_stalled: 0, pages: 2 });
       // Two page reads and one transaction per revision.
       expect(transactions).toHaveLength(5);
+      // Each revision's transaction audits its move under the run's one id.
+      const audits = await db
+        .select({
+          subject: systemAuditRuns.subject,
+          counts: systemAuditRuns.counts,
+        })
+        .from(systemAuditRuns)
+        .where(eq(systemAuditRuns.actor, "system:corpus-projection-requeue"));
+      expect(audits.map(({ counts }) => counts)).toEqual([
+        { requeuedCleanups: 1 },
+        { requeuedCleanups: 1 },
+        { requeuedCleanups: 1 },
+      ]);
+      expect(new Set(audits.map(({ subject }) => subject)).size).toBe(1);
       for (const entityId of DECISIONS) {
         expect(
           // db-await-in-loop: one fixture revision per decision
@@ -1666,6 +1682,7 @@ describe("a canonical write to a state that names a stalled copy", () => {
           ...TARGET,
         }),
       ).toEqual({ rederived: 0, requeued: 0, not_stalled: 0, pages: 0 });
+      expect(await db.$count(systemAuditRuns)).toBe(3);
     });
   });
 

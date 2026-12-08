@@ -1,5 +1,0 @@
-{
-  "metric": "throw-outside-boundary",
-  "delta": 1,
-  "reason": "The single-subject projection input lock refuses a canonical row that cannot become projection input with a typed error, thrown beside its existing missing-subject error so callers can tell the two apart. Batch derivation paths quarantine such a row instead of throwing."
-}

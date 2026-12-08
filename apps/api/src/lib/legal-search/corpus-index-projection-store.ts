@@ -1959,13 +1959,21 @@ export type CorpusProjectionStateWorkMove =
       messages: ReadonlyMap<string, string>;
     };
 
+/** One state a work move changed. */
+type CorpusProjectionStateWorkMoved = {
+  entityId: string;
+  generation: string;
+  indexId: string | null;
+};
+
 /**
  * The one writer of a state's work outside a reservation
- * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks;
- * returns the states it moved. A state that names a copy whose cleanup
- * stalled is passed by: the database guard refuses its every write
- * (`corpusProjectionStateNamesStalledCopy`), and one such state must not fail
- * the statement that moves the others.
+ * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks
+ * and says how the move is audited (`recordStateWorkAuditEvent`, given the
+ * states that moved, in the same transaction); returns the states it moved.
+ * A state that names a copy whose cleanup stalled is passed by: the database
+ * guard refuses its every write (`corpusProjectionStateNamesStalledCopy`),
+ * and one such state must not fail the statement that moves the others.
  */
 export const moveCorpusProjectionStatesWorkTx = async (
   tx: Transaction,
@@ -1974,17 +1982,19 @@ export const moveCorpusProjectionStatesWorkTx = async (
     generations,
     move,
     testNow,
+    recordStateWorkAuditEvent,
   }: {
     family: CorpusFamily;
     generations: readonly string[];
     move: CorpusProjectionStateWorkMove;
     /** Deterministic database-test clock; production reads PostgreSQL. */
     testNow?: Date | undefined;
+    recordStateWorkAuditEvent: (
+      tx: Transaction,
+      moved: readonly CorpusProjectionStateWorkMoved[],
+    ) => void | Promise<void>;
   },
-): Promise<
-  { entityId: string; generation: string; indexId: string | null }[]
-> => {
-  // audit: skip - queue bookkeeping on the derived public corpus projection
+): Promise<CorpusProjectionStateWorkMoved[]> => {
   const states = corpusIndexProjectionStates;
   const quarantine = move.type === "quarantine" ? move.messages : null;
   const entityIds =
@@ -2035,6 +2045,9 @@ export const moveCorpusProjectionStatesWorkTx = async (
       generation: states.generation,
       indexId: states.desiredIndexId,
     });
+  if (moved.length > 0) {
+    await recordStateWorkAuditEvent(tx, moved);
+  }
   return moved;
 };
 
@@ -2095,6 +2108,9 @@ export const unparkCorpusProjectionAppendTx = async (
     family,
     generations: [generation],
     move: { type: "requeue", entityIds: [entityId] },
+    // Queue bookkeeping on the derived public corpus projection: no tenant
+    // data and no actor.
+    recordStateWorkAuditEvent: () => undefined,
   });
   const { logger } = await import("@/api/lib/observability/logger");
   logger.info("corpus_projection.append_unparked", {
