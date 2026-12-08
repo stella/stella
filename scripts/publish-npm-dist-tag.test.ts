@@ -5,7 +5,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { NPM_RELEASE_TARGET } from "./generate-npm-release-jobs";
-import { stellaSharedCallPattern } from "./stella-shared-ref";
+import { stellaSharedCallPattern } from "./stella-shared-call-pattern";
 
 const source = readFileSync(
   new URL("../.github/workflows/publish-npm.yml", import.meta.url),

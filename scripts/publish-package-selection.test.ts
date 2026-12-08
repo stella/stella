@@ -26,7 +26,7 @@ import {
   selectPublishPackages,
 } from "./publish-package-selection";
 import { ALL_PACKAGE_ORDER } from "./publish-packages";
-import { stellaSharedCallPattern } from "./stella-shared-ref";
+import { stellaSharedCallPattern } from "./stella-shared-call-pattern";
 
 const workspaceDependencies = async (
   packageName: string,

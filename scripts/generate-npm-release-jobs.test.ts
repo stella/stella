@@ -13,7 +13,7 @@ import {
 } from "./generate-npm-release-jobs";
 import { evaluate } from "./github-expression";
 import { ALL_PACKAGE_ORDER, npmReleaseJobId } from "./publish-packages";
-import { stellaSharedCallPattern } from "./stella-shared-ref";
+import { stellaSharedCallPattern } from "./stella-shared-call-pattern";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const workflowSource = () =>

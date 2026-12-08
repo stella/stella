@@ -269,6 +269,9 @@ describe("desktop runner fixtures", () => {
               ? [message.harnessSessionLost]
               : [],
           ),
+          ...desktop.flatMap((message) =>
+            message.type === "run.session_lost" ? [message.reason] : [],
+          ),
           ...starts.flatMap((start) =>
             "harnessSessionLost" in start && start.harnessSessionLost !== null
               ? [start.harnessSessionLost]
