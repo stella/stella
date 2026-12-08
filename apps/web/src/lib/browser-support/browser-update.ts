@@ -56,14 +56,26 @@ export const minimumVersions = (scope: BrowserUpdateScope) => ({
   safari: floor[scope].safari,
 });
 
+// The globals the boot gate's inline script and the app share. They are
+// typed here and read as plain members, so no code reflects over globalThis.
+declare global {
+  var __stellaBrowser: unknown;
+  var __stellaClassifyError: unknown;
+  var __stellaBooted: boolean | undefined;
+  var __stellaBootStopped: boolean | undefined;
+}
+
 /** Where the boot gate leaves what it read from the user agent. */
-export const DETECTED_BROWSER_GLOBAL = "__stellaBrowser";
+export const DETECTED_BROWSER_GLOBAL =
+  "__stellaBrowser" satisfies keyof typeof globalThis;
 /** Where the boot gate leaves its error classifier. */
-export const CLASSIFY_ERROR_GLOBAL = "__stellaClassifyError";
+export const CLASSIFY_ERROR_GLOBAL =
+  "__stellaClassifyError" satisfies keyof typeof globalThis;
 /** What the app sets once it has hydrated, ending the boot watchdog. */
-export const BOOTED_GLOBAL = "__stellaBooted";
+export const BOOTED_GLOBAL = "__stellaBooted" satisfies keyof typeof globalThis;
 /** What the gate sets when it stopped the app from starting. */
-export const BOOT_STOPPED_GLOBAL = "__stellaBootStopped";
+export const BOOT_STOPPED_GLOBAL =
+  "__stellaBootStopped" satisfies keyof typeof globalThis;
 
 /** The browser the boot gate read from the user agent: for display only. */
 export type DetectedBrowser = {
@@ -85,7 +97,7 @@ export const GENERAL_BROWSER_HELP: readonly BrowserHelpId[] = Object.entries(
 
 /** What the boot gate read, if it could tell the browser. */
 export const detectedBrowser = (): DetectedBrowser | undefined => {
-  const value: unknown = Reflect.get(globalThis, DETECTED_BROWSER_GLOBAL);
+  const value = globalThis.__stellaBrowser;
   if (typeof value !== "object" || value === null) {
     return undefined;
   }
@@ -96,26 +108,17 @@ export const detectedBrowser = (): DetectedBrowser | undefined => {
 
 /** Whether the boot gate stopped the app from starting. */
 export const bootStopped = (): boolean =>
-  Reflect.get(globalThis, BOOT_STOPPED_GLOBAL) === true;
+  globalThis.__stellaBootStopped === true;
 
 /** The id of the boot gate's "something went wrong" bar. */
 export const BOOT_NOTICE_ID = "stella-boot-notice";
-
-/**
- * Ends the boot watchdog: the app is running. A slow start may have shown
- * the "something went wrong" bar already; the app works, so it goes.
- */
-export const markBooted = (): void => {
-  Reflect.set(globalThis, BOOTED_GLOBAL, true);
-  document.querySelector(`#${BOOT_NOTICE_ID}`)?.remove();
-};
 
 /**
  * Whether `error` means the browser is too old (a missing API, or syntax it
  * cannot parse), as the boot gate's probes and classifier judge it.
  */
 export const isOutdatedBrowserError = (error: unknown): boolean => {
-  const classify: unknown = Reflect.get(globalThis, CLASSIFY_ERROR_GLOBAL);
+  const classify = globalThis.__stellaClassifyError;
   return (
     typeof classify === "function" &&
     Reflect.apply(classify, undefined, [error]) === "update"

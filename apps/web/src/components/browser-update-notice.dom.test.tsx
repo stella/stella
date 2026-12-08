@@ -15,8 +15,8 @@ const {
   BOOTED_GLOBAL,
   BROWSER_UPDATE_HELP,
   DETECTED_BROWSER_GLOBAL,
-  markBooted,
 } = await import("@/lib/browser-support/browser-update");
+const { markBooted } = await import("@/lib/browser-support/boot-watchdog");
 const { BrowserFeatureUnsupportedError } =
   await import("@/lib/browser-support/gated-feature-loader");
 const { DefaultErrorComponent } = await import("@/components/route-components");

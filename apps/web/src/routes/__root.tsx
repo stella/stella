@@ -45,7 +45,7 @@ import {
   selectReadyCatalog,
   useI18nStore,
 } from "@/i18n/i18n-store";
-import { markBooted } from "@/lib/browser-support/browser-update";
+import { markBooted } from "@/lib/browser-support/boot-watchdog";
 import "@/fonts.css";
 import { BootChainLinks } from "@/boot/chain-preloads.server";
 import {
