@@ -137,6 +137,7 @@
       "errorLimitReached": "A számítógépén futó kódoló ügynök elérte a használati korlátját. Próbálja újra, amint a korlát visszaáll.",
       "errorLost": "A számítógépe átvette ezt a választ, majd nem reagált tovább. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
       "errorNeedsLogin": "A számítógépén futó kódoló ügynök újbóli bejelentkezést kér. Jelentkezzen be a stella desktopban, majd próbálja újra.",
+      "errorNetworkPolicyUnavailable": "A szervezete korlátozza, mit érhet el a kódoló ügynök az interneten, és a számítógépén futó ügynök nem tudja betartani ezt a korlátot, ezért nem indult el. Frissítse a Claude Code-ot egy Macen, és válassza ki ehhez a csevegéshez, vagy kérdezzen meg egy rendszergazdát a korlátról, majd küldje el újra.",
       "errorNotReached": "A számítógépe nem vette át ezt a választ. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
       "errorRelinked": "A stella desktop újra lett kapcsolva a számítógépén, ezért ez a válasz leállt. Küldje el újra.",
       "errorRestoring": "A számítógépe még visszavonja a fájlmódosításokat. Néhány pillanat múlva küldje el újra.",

@@ -11,6 +11,11 @@ import {
   DEFAULT_DESKTOP_AI_ACTION_POLICY,
   DESKTOP_AI_ACTION_POLICIES,
 } from "@stll/api-contract/desktop-ai-actions";
+import {
+  LOCAL_RUN_DEFAULT_NETWORK_MODE,
+  LOCAL_RUN_NETWORK_MAX_DOMAINS,
+  LOCAL_RUN_NETWORK_MODES,
+} from "@stll/api-contract/local-run-network";
 import type { TimeZoneId } from "@stll/time";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -226,6 +231,25 @@ export const organizationSettings = p.pgTable(
       })
       .notNull()
       .default(CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS),
+    /**
+     * What the coding agents on members' computers may reach on the internet
+     * beyond their model and stella: `open` (no limit), `closed` (nothing) or
+     * `allowlist` (`local_run_network_domains`). Every turn carries the value
+     * stored when it starts; a harness that cannot keep to it is refused.
+     */
+    localRunNetworkMode: p
+      .text("local_run_network_mode", { enum: LOCAL_RUN_NETWORK_MODES })
+      .notNull()
+      .default(LOCAL_RUN_DEFAULT_NETWORK_MODE),
+    /**
+     * The hosts an `allowlist` network reaches, each a lowercase DNS name,
+     * optionally led by `*.`; empty with any other mode.
+     */
+    localRunNetworkDomains: p
+      .text("local_run_network_domains")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /**
      * Whether AI actions run on the acting member's connected computer when
      * it can take them (`preferred`), or never on members' computers, chats
@@ -490,6 +514,19 @@ export const organizationSettings = p.pgTable(
         CHAT_LOCAL_RUN_APPROVAL_CEILINGS.map((mode) => sql`${mode}`),
         sql`, `,
       )})`,
+    ),
+    p.check(
+      "organization_settings_local_run_network_mode_check",
+      sql`${table.localRunNetworkMode} IN (${sql.join(
+        LOCAL_RUN_NETWORK_MODES.map((mode) => sql`${mode}`),
+        sql`, `,
+      )})`,
+    ),
+    // Hosts come with an allowlist and only with it, at most the contract's
+    // number of them.
+    p.check(
+      "organization_settings_local_run_network_domains_check",
+      sql`(${table.localRunNetworkMode} = 'allowlist') = (cardinality(${table.localRunNetworkDomains}) > 0) AND cardinality(${table.localRunNetworkDomains}) <= ${sql.raw(String(LOCAL_RUN_NETWORK_MAX_DOMAINS))}`,
     ),
     ...orgPolicies(),
   ],

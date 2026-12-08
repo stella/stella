@@ -1,8 +1,8 @@
 {
   "vocabulary": {
     "protocol": {
-      "current": 4,
-      "minimum": 3
+      "current": 5,
+      "minimum": 4
     },
     "maxFrameBytes": 4194304,
     "runLimits": {
@@ -107,7 +107,8 @@
       "steer",
       "fork",
       "completion",
-      "completion_attachments"
+      "completion_attachments",
+      "network_policy"
     ],
     "harnessUnavailableReasons": [
       "harness_failed",
@@ -123,6 +124,7 @@
       "harness_version_unavailable",
       "model_unavailable",
       "policy_unsupported",
+      "network_policy_unsupported",
       "at_capacity",
       "run_too_large",
       "unknown_run",
@@ -143,7 +145,7 @@
       "limit_reached",
       "needs_login"
     ],
-    "networkPolicies": ["open", "closed"],
+    "networkPolicies": ["open", "closed", "allowlist"],
     "fsPolicies": ["workspace", "none"],
     "runKinds": ["chat", "completion"],
     "approvalModes": ["plan", "ask", "auto", "full_auto"],
@@ -748,7 +750,8 @@
           }
         ],
         "policy": {
-          "network": "open",
+          "network": "allowlist",
+          "allowedDomains": ["registry.npmjs.org", "*.justice.cz"],
           "fs": "workspace",
           "approvals": "plan"
         },
@@ -2151,7 +2154,65 @@
         }
       },
       {
-        "name": "chat run with a closed network",
+        "name": "chat run with a closed network and hosts",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000002",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [],
+          "harness": "claude-code",
+          "harnessVersion": "2.1.335",
+          "model": "model-large",
+          "reasoningEffort": null,
+          "harnessSessionId": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [{ "role": "user", "content": "Continue." }],
+          "policy": {
+            "network": "closed",
+            "allowedDomains": ["registry.npmjs.org"],
+            "fs": "workspace",
+            "approvals": "ask"
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "chat run with an allowlist host that names a port",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000002",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [],
+          "harness": "claude-code",
+          "harnessVersion": "2.1.335",
+          "model": "model-large",
+          "reasoningEffort": null,
+          "harnessSessionId": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [{ "role": "user", "content": "Continue." }],
+          "policy": {
+            "network": "allowlist",
+            "allowedDomains": ["registry.npmjs.org:443"],
+            "fs": "workspace",
+            "approvals": "ask"
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "chat run with an allowlist network and no hosts",
         "message": {
           "type": "run.start",
           "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
@@ -2196,7 +2257,7 @@
             }
           ],
           "policy": {
-            "network": "closed",
+            "network": "allowlist",
             "fs": "workspace",
             "approvals": "ask",
             "browserSiteGrants": ["https://example.com"]

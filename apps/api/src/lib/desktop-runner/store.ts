@@ -32,6 +32,7 @@ import {
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_HARNESS_STATE,
   DESKTOP_RUNNER_MAX_BACKGROUND_TASKS,
+  DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerApprovalMode,
   type DesktopRunnerDesktopMessage,
@@ -41,6 +42,7 @@ import {
   type DesktopRunnerLimits,
   type DesktopRunnerLinkedFolder,
   desktopRunnerLinkedFolderSchema,
+  type DesktopRunnerNetworkPolicy,
   type DesktopRunnerReasoningEffort,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerSessionLossReason,
@@ -1998,11 +2000,16 @@ type InsertRunOptions = {
   reasoningEffort: DesktopRunnerReasoningEffort | null;
   /**
    * What the run is. A chat run asks for an approval mode the harness
-   * offers; a completion run asks for none, and goes only to a computer whose
-   * protocol and harness take completion runs.
+   * offers, and a limited network only of a computer whose protocol and
+   * harness keep one; a completion run asks for none, and goes only to a
+   * computer whose protocol and harness take completion runs.
    */
   run:
-    | { kind: "chat"; approvals: DesktopRunnerApprovalMode }
+    | {
+        kind: "chat";
+        approvals: DesktopRunnerApprovalMode;
+        network: DesktopRunnerNetworkPolicy;
+      }
     /** With files, its harness must also take a completion's files. */
     | { kind: "completion"; attachments: boolean };
   workspaceIds: readonly SafeId<"workspace">[];
@@ -2037,6 +2044,11 @@ export type InsertedRun =
   | { type: "model_unavailable" }
   | { type: "reasoning_effort_unavailable" }
   | { type: "approvals_unavailable" }
+  /**
+   * The organization limits the run's network and the computer's protocol or
+   * harness cannot keep to the limit.
+   */
+  | { type: "network_policy_unavailable" }
   /** The chat's folder is being restored on its computer. */
   | { type: "folder_busy" }
   /**
@@ -2051,7 +2063,12 @@ const runKindRefusal = (
   report: Extract<DesktopRunnerHarnessReport, { state: "ready" }>,
 ): Extract<
   InsertedRun,
-  { type: "harness_unavailable" | "approvals_unavailable" }
+  {
+    type:
+      | "harness_unavailable"
+      | "approvals_unavailable"
+      | "network_policy_unavailable";
+  }
 > | null => {
   if (
     run.kind === "completion" &&
@@ -2064,6 +2081,16 @@ const runKindRefusal = (
   }
   if (run.kind === "chat" && !report.approvalModes.includes(run.approvals)) {
     return { type: "approvals_unavailable" };
+  }
+  // An older computer would drop the limit it cannot read, so a limited run
+  // goes only where both the protocol and the harness keep it.
+  if (
+    run.kind === "chat" &&
+    run.network !== "open" &&
+    (protocol < DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL ||
+      !report.capabilities.includes("network_policy"))
+  ) {
+    return { type: "network_policy_unavailable" };
   }
   return null;
 };

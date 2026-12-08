@@ -638,6 +638,7 @@
       "auditLogsSentenceIssued": "{resource} išduotas.",
       "auditLogsSentenceLegalHoldPlaced": "{resource} nustatyta.",
       "auditLogsSentenceLegalHoldReleased": "{resource} panaikinta.",
+      "auditLogsSentenceNetworkPolicyRefused": "Programavimo agento paleidimas atmestas dėl tinklo apribojimo ({resource}).",
       "auditLogsSentenceRedeemed": "{resource} panaudotas.",
       "auditLogsSentenceRefused": "{resource} atmestas.",
       "auditLogsSentenceReview": "{resource} peržiūrėtas.",

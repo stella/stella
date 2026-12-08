@@ -339,6 +339,7 @@ import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -413,6 +414,12 @@ import { isLocalDevOpen } from "@/api/runtime-mode";
 
 const COMPLETED_TURN_FOLLOW_UPS_FAILED = failureSink({
   event: "chat.turn.completed_follow_ups_failed",
+  expected: [],
+});
+
+/** The audit of a turn refused under the network policy was not written. */
+const NETWORK_REFUSAL_AUDIT_FAILED = failureSink({
+  event: "chat.local_run.network_refusal_audit_failed",
   expected: [],
 });
 
@@ -3123,6 +3130,32 @@ export const createSendMessage = (
                     })
                   ).map((grants) => grants.map(({ origin }) => origin))
                 : Result.ok([]),
+            readNetworkPolicy: async () =>
+              await readLocalRunNetworkPolicy(
+                safeDb,
+                session.activeOrganizationId,
+              ),
+            auditNetworkRefusal: async ({ harness, network }) => {
+              const recorded = await safeDb(
+                async (tx) =>
+                  await recordAuditEvent(tx, {
+                    action: AUDIT_ACTION.LOCAL_RUN_NETWORK_POLICY_REFUSED,
+                    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+                    resourceId: session.activeOrganizationId,
+                    metadata: {
+                      harness,
+                      localRunNetworkMode: network,
+                      chatThreadId: body.threadId,
+                    },
+                  }),
+              );
+              if (recorded.isErr()) {
+                observeFailure(recorded.error, {
+                  sink: NETWORK_REFUSAL_AUDIT_FAILED,
+                  ctx: { threadId: body.threadId },
+                });
+              }
+            },
             steeredQueue: createSteeredQueue({
               organizationId: session.activeOrganizationId,
               recordAuditEvent,

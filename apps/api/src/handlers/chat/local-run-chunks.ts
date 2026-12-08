@@ -93,6 +93,10 @@ import {
   desktopRunnerOutputEventSchema,
 } from "@stll/api-contract/desktop-runner";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import {
+  limitsLocalRunNetwork,
+  type LocalRunNetworkPolicy,
+} from "@stll/api-contract/local-run-network";
 import type {
   StellaMcpAppCall,
   StellaMcpAppPart,
@@ -291,6 +295,7 @@ type LocalRunFailure =
   | typeof AI_FAILURE_CODES.local_runner_model_unavailable
   | typeof AI_FAILURE_CODES.local_runner_reasoning_effort_unavailable
   | typeof AI_FAILURE_CODES.local_runner_approvals_unavailable
+  | typeof AI_FAILURE_CODES.local_runner_network_policy_unavailable
   | typeof AI_FAILURE_CODES.local_runner_folder_not_approved;
 
 const FAILURE_MESSAGE = {
@@ -324,6 +329,8 @@ const FAILURE_MESSAGE = {
     "The harness on the computer does not offer that reasoning effort for the model.",
   [AI_FAILURE_CODES.local_runner_approvals_unavailable]:
     "The computer cannot run the harness with those permissions.",
+  [AI_FAILURE_CODES.local_runner_network_policy_unavailable]:
+    "The harness on the computer cannot keep to the organization's network limit.",
   [AI_FAILURE_CODES.local_runner_folder_not_approved]:
     "The member has not yet let the agent work in the chat's folder.",
 } as const satisfies Record<LocalRunFailure, string>;
@@ -375,6 +382,9 @@ const LOCAL_RUN_REJECTION = {
   model_unavailable: AI_FAILURE_CODES.local_runner_model_unavailable,
   // The harness cannot run in the turn's approval mode on this computer.
   policy_unsupported: AI_FAILURE_CODES.local_runner_approvals_unavailable,
+  // The harness cannot keep the organization's network limit.
+  network_policy_unsupported:
+    AI_FAILURE_CODES.local_runner_network_policy_unavailable,
   at_capacity: AI_FAILURE_CODES.local_runner_unavailable,
   run_too_large: AI_FAILURE_CODES.local_runner_turn_too_large,
   unknown_run: AI_FAILURE_CODES.local_runner_unavailable,
@@ -2494,6 +2504,8 @@ const startRefusalFailure = (
       return AI_FAILURE_CODES.local_runner_reasoning_effort_unavailable;
     case "approvals_unavailable":
       return AI_FAILURE_CODES.local_runner_approvals_unavailable;
+    case "network_policy_unavailable":
+      return AI_FAILURE_CODES.local_runner_network_policy_unavailable;
     case "folder_unavailable":
       // The linked folder is away, offline or moved; the insert also answers
       // this for a folder whose approval was withdrawn since the pick.
@@ -2514,6 +2526,7 @@ const startRefusalFailure = (
 type StartOptions = {
   attachments: readonly LocalRunAttachment[];
   browserSiteGrants: readonly string[];
+  network: LocalRunNetworkPolicy;
   context: LocalRunContext;
   target: LocalRunTarget;
   input: LocalRunStreamInput;
@@ -2529,6 +2542,7 @@ type StartOptions = {
 async function* startLocalRun({
   attachments,
   browserSiteGrants,
+  network,
   context,
   target,
   input,
@@ -2560,6 +2574,15 @@ async function* startLocalRun({
     return;
   }
   const { destination } = routed;
+  // The run's insert checks this again with the computer's protocol; here it
+  // decides the reason before the session is read.
+  if (
+    limitsLocalRunNetwork(network) &&
+    !destination.capabilities.includes("network_policy")
+  ) {
+    yield* refuse(AI_FAILURE_CODES.local_runner_network_policy_unavailable);
+    return;
+  }
   const session = await control.readChatRunSession({
     owner,
     chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
@@ -2583,6 +2606,7 @@ async function* startLocalRun({
       reasoningEffort: destination.reasoningEffort,
       approvals: destination.approvals,
       browserSiteGrants,
+      network,
       session: session.value,
       instructions: input.instructions,
       // Copied to plain objects: the wire schema reads them as records.
@@ -2705,8 +2729,37 @@ export type LocalRunPlan =
       target: LocalRunTarget;
       /** The member's website approvals, as stored when the turn starts. */
       browserSiteGrants: readonly string[];
+      /** The organization's network policy, as stored when the turn starts. */
+      network: LocalRunNetworkPolicy;
+      /** Audits the turn's refusal under that policy. */
+      auditNetworkRefusal: () => Promise<void>;
     }
   | { type: "adopt"; harness: ChatLocalRunHarness };
+
+/**
+ * A new turn's chunks, auditing once a refusal under the organization's
+ * network policy: whether stella, the computer or its harness refused, the
+ * turn ends with the one failure code.
+ *
+ * @yields The turn's chunks, unchanged.
+ */
+async function* auditingNetworkRefusal(
+  chunks: AsyncGenerator<PublicStreamChunk>,
+  audit: () => Promise<void>,
+): AsyncGenerator<PublicStreamChunk> {
+  let audited = false;
+  for await (const chunk of chunks) {
+    if (
+      !audited &&
+      chunk.type === EventType.RUN_ERROR &&
+      chunk.code === AI_FAILURE_CODES.local_runner_network_policy_unavailable
+    ) {
+      audited = true;
+      await audit();
+    }
+    yield chunk;
+  }
+}
 
 /** A local chat run for one turn. */
 const localChatRun = (
@@ -2723,13 +2776,17 @@ const localChatRun = (
     switch (plan.type) {
       case "start":
         return resume === undefined || resume.length === 0
-          ? startLocalRun({
-              attachments,
-              browserSiteGrants: plan.browserSiteGrants,
-              context,
-              target: plan.target,
-              input,
-            })
+          ? auditingNetworkRefusal(
+              startLocalRun({
+                attachments,
+                browserSiteGrants: plan.browserSiteGrants,
+                network: plan.network,
+                context,
+                target: plan.target,
+                input,
+              }),
+              plan.auditNetworkRefusal,
+            )
           : panic("A new local turn was handed approvals to resume");
       case "adopt":
         return resume === undefined || resume.length === 0

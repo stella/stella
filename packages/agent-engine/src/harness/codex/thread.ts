@@ -45,10 +45,13 @@ const SANDBOX_MODE = {
 } as const satisfies Record<HarnessRunPolicy["fs"], string>;
 /**
  * Whether the run's network policy lets the sandbox reach the network; a
- * level may still turn it off (`CODEX_LEVEL`).
+ * level may still turn it off (`CODEX_LEVEL`). A limited network never gets
+ * this far: `startTurn` refuses it, as Codex cannot keep a turn to it.
  */
 const NETWORK_ACCESS: Readonly<Record<HarnessRunPolicy["network"], boolean>> = {
   open: true,
+  closed: false,
+  allowlist: false,
 };
 /**
  * The approval modes Codex runs in, named one by one so a new mode is never

@@ -137,6 +137,7 @@
       "errorLimitReached": "Der Coding-Agent auf Ihrem Computer hat sein Nutzungslimit erreicht. Versuchen Sie es erneut, sobald das Limit zurückgesetzt ist.",
       "errorLost": "Ihr Computer hat diese Antwort übernommen und danach nicht mehr reagiert. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
       "errorNeedsLogin": "Der Coding-Agent auf Ihrem Computer verlangt eine erneute Anmeldung. Melden Sie sich über stella desktop an und versuchen Sie es dann erneut.",
+      "errorNetworkPolicyUnavailable": "Ihre Organisation beschränkt, was der Coding-Agent im Internet erreichen darf, und der Agent auf Ihrem Computer kann diese Beschränkung nicht einhalten, daher wurde er nicht gestartet. Aktualisieren Sie Claude Code auf einem Mac und wählen Sie es für diesen Chat, oder fragen Sie in der Administration nach der Beschränkung, und senden Sie dies dann erneut.",
       "errorNotReached": "Ihr Computer hat diese Antwort nicht übernommen. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
       "errorRelinked": "stella desktop wurde auf Ihrem Computer neu verknüpft, daher wurde diese Antwort angehalten. Senden Sie sie erneut.",
       "errorRestoring": "Ihr Computer macht noch Dateiänderungen rückgängig. Senden Sie dies gleich noch einmal.",

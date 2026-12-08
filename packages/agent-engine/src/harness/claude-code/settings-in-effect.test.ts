@@ -143,3 +143,82 @@ describe("full auto settings in effect", () => {
     }
   });
 });
+
+describe("network limit in effect", () => {
+  /** A limited turn's settings, as `--settings` hands them. */
+  const LIMITED = {
+    sandbox: {
+      ...SENT.sandbox,
+      autoAllowBashIfSandboxed: false,
+      allowUnsandboxedCommands: false,
+      network: {
+        allowedDomains: ["registry.npmjs.org", "*.example.com"],
+        strictAllowlist: true,
+      },
+    },
+    permissions: {
+      allow: SENT.permissions.allow,
+      deny: [...SENT.permissions.deny, "WebFetch", "WebSearch"],
+    },
+  } as const;
+  const limited = (effective: Record<string, unknown>) =>
+    settingsNotInEffect(LIMITED, answer(effective), "darwin");
+  const withNetwork = (network: Record<string, unknown>) => ({
+    ...LIMITED,
+    sandbox: {
+      ...LIMITED.sandbox,
+      network: { ...LIMITED.sandbox.network, ...network },
+    },
+  });
+
+  test("the limit as sent holds, and fewer hosts hold too", () => {
+    expect(limited(LIMITED)).toBeNull();
+    expect(
+      limited(withNetwork({ allowedDomains: ["registry.npmjs.org"] })),
+    ).toBeNull();
+    expect(
+      limited({
+        ...LIMITED,
+        permissions: {
+          ...LIMITED.permissions,
+          deny: [...LIMITED.permissions.deny, "Bash(curl:*)"],
+        },
+      }),
+    ).toBeNull();
+  });
+
+  test("anything that would reach past the limit does not hold", () => {
+    const widened = [
+      withNetwork({ allowedDomains: ["registry.npmjs.org", "example.org"] }),
+      withNetwork({ strictAllowlist: false }),
+      withNetwork({ strictAllowlist: undefined }),
+      withNetwork({ allowAllUnixSockets: true }),
+      withNetwork({ allowUnixSockets: ["/var/run/docker.sock"] }),
+      withNetwork({ allowMachLookup: ["com.apple.fixture"] }),
+      withNetwork({ httpProxyPort: 8080 }),
+      withNetwork({ socksProxyPort: 1080 }),
+      {
+        ...LIMITED,
+        sandbox: { ...LIMITED.sandbox, allowUnsandboxedCommands: true },
+      },
+      {
+        ...LIMITED,
+        permissions: {
+          ...LIMITED.permissions,
+          allow: [...LIMITED.permissions.allow, "WebFetch(domain:example.org)"],
+        },
+      },
+      { ...LIMITED, permissions: { ...LIMITED.permissions, deny: [] } },
+      { ...LIMITED, sandbox: { ...LIMITED.sandbox, enabled: false } },
+      {},
+    ];
+    for (const effective of widened) {
+      expect(limited(effective)).toContain(
+        "limit on what it may reach on the internet",
+      );
+    }
+    expect(settingsNotInEffect(LIMITED, undefined, "darwin")).toContain(
+      "so the turn did not start",
+    );
+  });
+});

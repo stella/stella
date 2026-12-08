@@ -449,6 +449,12 @@ type ClaudeCodeTurnSessionOptions = {
    */
   sandboxNetworkHosts: ReadonlySet<string>;
   /**
+   * The organization limits the turn's network: the sandbox itself refuses
+   * every host it does not allow, and a request to reach one anyway is
+   * refused here, never put to the member, who cannot lift the limit.
+   */
+  networkLimited: boolean;
+  /**
    * The `--plugin-dir` the member's skills reach the CLI through, or `null`
    * for a turn without skills.
    */
@@ -477,6 +483,10 @@ const STRUCTURED_ANSWER_MESSAGE_ID = "structured-output";
  * sandbox has not allowed yet. Not a model tool: no tool call carries it.
  */
 const SANDBOX_NETWORK_TOOL = "SandboxNetworkAccess";
+
+/** What the agent reads when a host outside the organization's limit is refused. */
+const NETWORK_LIMITED_MESSAGE =
+  "The organization does not let commands reach this host. Continue without it.";
 
 export class ClaudeCodeTurnSession {
   private began = false;
@@ -541,6 +551,7 @@ export class ClaudeCodeTurnSession {
   private readonly lifecycle: HarnessTurnLifecycle<ClaudeCliClient>;
   private readonly stellaServer: string;
   private readonly sandboxNetworkHosts: ReadonlySet<string>;
+  private readonly networkLimited: boolean;
   private readonly skillPluginDir: string | null;
   private readonly approvedPlanMode: string | null;
   private readonly structuredAnswer: boolean;
@@ -551,6 +562,7 @@ export class ClaudeCodeTurnSession {
     detached,
     stellaServer,
     sandboxNetworkHosts,
+    networkLimited,
     skillPluginDir,
     approvedPlanMode,
     background,
@@ -564,6 +576,7 @@ export class ClaudeCodeTurnSession {
     });
     this.stellaServer = stellaServer;
     this.sandboxNetworkHosts = sandboxNetworkHosts;
+    this.networkLimited = networkLimited;
     this.skillPluginDir = skillPluginDir;
     this.approvedPlanMode = approvedPlanMode;
     this.structuredAnswer = structuredAnswer;
@@ -1451,6 +1464,20 @@ export class ClaudeCodeTurnSession {
     return host !== null && this.sandboxNetworkHosts.has(host);
   }
 
+  /**
+   * The answer to a sandboxed command's request to reach a host, given
+   * without asking the member: refused under the organization's limit,
+   * allowed for a host a skill declared, else `null`, put to the member.
+   */
+  private sandboxNetworkAnswer(input: Record<string, unknown>) {
+    if (this.networkLimited) {
+      return { behavior: "deny", message: NETWORK_LIMITED_MESSAGE } as const;
+    }
+    return this.isDeclaredHost(input)
+      ? ({ behavior: "allow", updatedInput: input } as const)
+      : null;
+  }
+
   private permission(controlId: string, request: unknown) {
     const parsed = this.parse(
       CanUseToolRequestSchema,
@@ -1460,14 +1487,12 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
-    if (
-      parsed.tool_name === SANDBOX_NETWORK_TOOL &&
-      this.isDeclaredHost(parsed.input)
-    ) {
-      this.client?.respond(controlId, {
-        behavior: "allow",
-        updatedInput: parsed.input,
-      });
+    const networkAnswer =
+      parsed.tool_name === SANDBOX_NETWORK_TOOL
+        ? this.sandboxNetworkAnswer(parsed.input)
+        : null;
+    if (networkAnswer !== null) {
+      this.client?.respond(controlId, networkAnswer);
       return;
     }
     const requestId = requestIdFor(controlId);

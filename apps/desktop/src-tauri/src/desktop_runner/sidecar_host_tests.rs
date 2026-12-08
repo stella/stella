@@ -787,7 +787,16 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
     let mut lost_with_session = run_start(&run_id(), "gpt-test");
     lost_with_session["harnessSessionId"] = json!("thread-old");
     lost_with_session["harnessSessionLost"] = json!("session_not_saved");
+    // This harness reports no `network_policy`: a limited network is never
+    // handed to it.
+    let mut closed = run_start(&run_id(), "gpt-test");
+    closed["policy"]["network"] = json!("closed");
+    let mut allowlist = run_start(&run_id(), "gpt-test");
+    allowlist["policy"]["network"] = json!("allowlist");
+    allowlist["policy"]["allowedDomains"] = json!(["registry.npmjs.org"]);
     let cases = [
+      (closed, "network_policy_unsupported"),
+      (allowlist, "network_policy_unsupported"),
       (run_start(&run_id(), "gpt-unknown"), "model_unavailable"),
       (unoffered_effort, "model_unavailable"),
       (older, "harness_version_unavailable"),

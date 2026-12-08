@@ -2595,6 +2595,183 @@ describe("Claude Code approval modes", () => {
   });
 });
 
+describe("Claude Code network policy", () => {
+  const ALLOWED = ["registry.npmjs.org", "*.example.com"];
+  const settingsOf = (args: readonly string[]): unknown =>
+    JSON.parse(claudeArgValue(args, CLAUDE_SETTINGS_FLAG) ?? "null");
+  /** What a turn sent the CLI, in order: control requests and the prompt. */
+  const sentOf = (
+    received: readonly {
+      type: string;
+      request?: { subtype?: string | undefined } | undefined;
+    }[],
+  ) =>
+    received.flatMap(({ type, request }) =>
+      type === "control_request" || type === "user"
+        ? [request?.subtype ?? type]
+        : [],
+    );
+
+  test.each(["plan", "ask", "auto", "full_auto"] as const)(
+    "a closed network at %s keeps every command in the sandbox with no host, leaves out the web tools and is checked in effect before the prompt",
+    async (approvals) => {
+      const { events, startups, received } = await run("tool_calls", {
+        overrides: {
+          policy: { network: "closed", fs: "workspace", approvals },
+        },
+      });
+      expect(terminal(events)?.type).toBe("turn.completed");
+      const args = startups()[0]?.args ?? [];
+      const tools = claudeArgValue(args, "--tools")?.split(",") ?? [];
+      expect(tools).toContain("Bash");
+      expect(tools).not.toContain("WebFetch");
+      expect(tools).not.toContain("WebSearch");
+      expect(claudeArgValue(args, "--allowedTools") ?? "").not.toContain(
+        "WebSearch",
+      );
+      expect(settingsOf(args)).toMatchObject({
+        sandbox: {
+          enabled: true,
+          failIfUnavailable: true,
+          autoAllowBashIfSandboxed: approvals === "full_auto",
+          allowUnsandboxedCommands: false,
+          network: { allowedDomains: [], strictAllowlist: true },
+        },
+        permissions: {
+          deny: expect.arrayContaining(["WebFetch", "WebSearch"]),
+        },
+      });
+      expect(sentOf(received()).slice(0, 4)).toEqual([
+        "initialize",
+        "get_settings",
+        "mcp_set_servers",
+        "user",
+      ]);
+    },
+  );
+
+  test("an allowlist hands the CLI exactly its hosts, and a skill's hosts are not added", async () => {
+    const { events, startups } = await run("tool_calls", {
+      overrides: {
+        policy: {
+          network: "allowlist",
+          allowedDomains: ALLOWED,
+          fs: "workspace",
+          approvals: "full_auto",
+        },
+        networkHosts: [FAKE_SANDBOX_HOST],
+      },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+    expect(settingsOf(startups()[0]?.args ?? [])).toMatchObject({
+      sandbox: { network: { allowedDomains: ALLOWED, strictAllowlist: true } },
+    });
+  });
+
+  test("an open network keeps every tool and lets the member decide on hosts", async () => {
+    const { startups } = await run("tool_calls", {
+      overrides: {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      },
+    });
+    const args = startups()[0]?.args ?? [];
+    expect(carries(args, "--tools")).toBe(false);
+    expect(settingsOf(args)).not.toHaveProperty("sandbox.network");
+  });
+
+  test("a command's request to reach a host outside the limit is refused without asking the member", async () => {
+    const { events, answers } = await run("sandbox_network", {
+      overrides: {
+        policy: {
+          network: "allowlist",
+          allowedDomains: ALLOWED,
+          fs: "workspace",
+          approvals: "full_auto",
+        },
+        networkHosts: [FAKE_SANDBOX_HOST],
+      },
+      onEvent: async (event, turn) => {
+        if (event.type === "approval.requested") {
+          await turn.respond({
+            type: "approval",
+            requestId: event.request.requestId,
+            decision: "deny",
+          });
+        }
+      },
+    });
+    const asked = events.flatMap((event) =>
+      event.type === "approval.requested" ? [event.request] : [],
+    );
+    expect(
+      asked.some((request) =>
+        JSON.stringify(request).includes(FAKE_SANDBOX_HOST),
+      ),
+    ).toBe(false);
+    expect(answers()[0]).toMatchObject({
+      request_id: "cli-1",
+      response: expect.objectContaining({ behavior: "deny" }),
+    });
+  });
+
+  test.each([
+    [
+      "a host the turn did not send, or a lifted strict allowlist",
+      "network_widened",
+    ],
+    ["a web tool another source allows", "network_fetch_allowed"],
+    ["settings the CLI skipped", "sandbox_not_in_effect"],
+    ["a release that cannot keep the limit", "network_older_release"],
+  ] as const)(
+    "%s refuses the turn typed, with one process and no prompt",
+    async (_case, scenario) => {
+      const harness = harnessFor(scenario);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, {
+          policy: {
+            network: "allowlist",
+            allowedDomains: ALLOWED,
+            fs: "workspace",
+            approvals: "ask",
+          },
+        }),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "network_policy_unavailable",
+      );
+      expect(harness.received().some(({ type }) => type === "user")).toBe(
+        false,
+      );
+      expect(harness.controlRequests("mcp_set_servers")).toEqual([]);
+      expect(harness.startups()).toHaveLength(1);
+    },
+  );
+
+  test("where the CLI has no sandbox, a limited network is not offered and never starts the CLI", async () => {
+    for (const platform of ["win32", "linux"] as const) {
+      const probed = await harnessFor("probe", { platform }).adapter.probe();
+      expect(Result.isOk(probed)).toBe(true);
+      expect(Result.isOk(probed) && probed.value.capabilities).not.toContain(
+        "network_policy",
+      );
+      const harness = harnessFor("tool_calls", { platform });
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, {
+          policy: { network: "closed", fs: "workspace", approvals: "ask" },
+        }),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "network_policy_unavailable",
+      );
+      expect(existsSync(harness.logPath)).toBe(false);
+    }
+    const probed = await harnessFor("probe").adapter.probe();
+    expect(Result.isOk(probed) && probed.value.capabilities).toContain(
+      "network_policy",
+    );
+  });
+});
+
 /** The read rules of the CLI's sandbox, as `--settings` hands them over. */
 const SandboxFilesystemSchema = v.object({
   allowWrite: v.array(v.string()),

@@ -67,6 +67,7 @@ import {
   type DesktopRunnerSessionLossReason,
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
+import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -666,6 +667,9 @@ const runnerRows = async (
       ),
     );
 
+/** An organization that never limited its members' agents. */
+const OPEN_NETWORK: LocalRunNetworkPolicy = { mode: "open" };
+
 const startInput = (
   desktopId: string,
   approvals: DesktopRunnerApprovalMode = "ask",
@@ -678,6 +682,7 @@ const startInput = (
   model: MODEL,
   reasoningEffort: null,
   approvals,
+  network: OPEN_NETWORK,
   browserSiteGrants: [],
   session: { type: "fresh" } as const satisfies ChatRunSession,
   instructions: "Summarize the matter.",
@@ -2854,6 +2859,10 @@ describe("chat turns on a computer", () => {
       model: CHAT_MODEL,
       reasoningEffort: null,
       approvals: "ask",
+    },
+    network: OPEN_NETWORK,
+    auditNetworkRefusal: async () => {
+      await Promise.resolve();
     },
   };
 

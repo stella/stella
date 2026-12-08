@@ -638,6 +638,7 @@
       "auditLogsSentenceIssued": "Vydáno: {resource}.",
       "auditLogsSentenceLegalHoldPlaced": "Nastaveno: {resource}.",
       "auditLogsSentenceLegalHoldReleased": "Uvolněno: {resource}.",
+      "auditLogsSentenceNetworkPolicyRefused": "Odmítnut běh programovacího agenta podle omezení sítě: {resource}.",
       "auditLogsSentenceRedeemed": "Uplatněno: {resource}.",
       "auditLogsSentenceRefused": "Odmítnuto: {resource}.",
       "auditLogsSentenceReview": "Zkontrolováno: {resource}.",

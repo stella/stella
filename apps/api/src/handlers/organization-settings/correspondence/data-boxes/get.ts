@@ -22,6 +22,8 @@ const UNPROJECTED_DATA_BOX_SETTINGS_COLUMNS = [
   "organizationId", // The active organization scopes this read.
   "personalApiKeyPolicy", // API-key policy belongs to general settings.
   "localRunMaxApprovalMode", // Local run policy belongs to general settings.
+  "localRunNetworkMode", // Local run policy belongs to general settings.
+  "localRunNetworkDomains", // Local run policy belongs to general settings.
   "desktopAIActions", // Where AI actions run belongs to general settings.
   "invoiceLanguage", // Invoice language belongs to invoicing settings.
   "sanctionsMonitoringMode", // Sanctions policy belongs to general settings.

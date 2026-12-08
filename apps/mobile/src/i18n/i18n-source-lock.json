@@ -117,6 +117,7 @@
   "chat.failure.errorLimitReached": "The coding agent on your computer reached its usage limit. Try again once the limit resets.",
   "chat.failure.errorLost": "Your computer took this turn and then stopped answering. Make sure stella desktop is open and connected, then try again.",
   "chat.failure.errorNeedsLogin": "The coding agent on your computer needs you to sign in again. Sign in through stella desktop, then try again.",
+  "chat.failure.errorNetworkPolicyUnavailable": "Your organization limits what the coding agent may reach on the internet, and the agent on your computer cannot keep to that limit, so it did not start. Update Claude Code on a Mac and choose it for this chat, or ask an administrator about the limit, then send this again.",
   "chat.failure.errorNotReached": "Your computer did not pick up this turn. Make sure stella desktop is open and connected, then try again.",
   "chat.failure.errorRelinked": "stella desktop was linked again on your computer, so this turn stopped. Send it again.",
   "chat.failure.errorRestoring": "Your computer is still undoing file changes. Send this again in a moment.",

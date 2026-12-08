@@ -6,6 +6,7 @@ import type {
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_RUN_SANDBOX,
   DesktopRunnerApprovalMode,
+  DesktopRunnerNetworkPolicy,
   DesktopRunnerReasoningEffort,
 } from "@stll/api-contract/desktop-runner";
 
@@ -20,16 +21,34 @@ import type { HarnessTranscriptMessage } from "./transcript-handoff";
 
 /**
  * Guardrails for a turn on the user's own computer, in the runner protocol's
- * terms. The network is open: a local run's access to stella is bounded by
- * its short-lived, run-scoped MCP token, not by egress rules. Writes stay
- * inside the run's workspace directory, and the harness asks before acting
- * outside that. `approvals` sets how much it asks inside those bounds.
+ * terms. A local run's access to stella is bounded by its short-lived,
+ * run-scoped MCP token, not by egress rules. Writes stay inside the run's
+ * workspace directory, and the harness asks before acting outside that.
+ * `approvals` sets how much it asks inside those bounds.
+ *
+ * `network` is the organization's limit on what else the turn reaches:
+ * `open` (no limit), `closed` (nothing beyond its model and stella) or
+ * `allowlist` (those and `allowedDomains`). A limited turn runs only in a
+ * harness that keeps every command and tool to it, checked in effect before
+ * the prompt is sent; any other refuses with `network_policy_unavailable`.
  */
-export type HarnessRunPolicy = {
-  network: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["network"];
+export type HarnessRunPolicy = HarnessRunNetwork & {
   fs: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["fs"];
   approvals: DesktopRunnerApprovalMode;
 };
+
+/** The turn's network; only an allowlist names hosts. */
+export type HarnessRunNetwork =
+  | { network: Exclude<DesktopRunnerNetworkPolicy, "allowlist"> }
+  | { network: "allowlist"; allowedDomains: readonly string[] };
+
+/** Whether the turn's network is limited by the organization. */
+export const limitsNetwork = (policy: HarnessRunPolicy) =>
+  policy.network !== "open";
+
+/** The hosts a limited turn may reach beyond its model and stella. */
+export const allowedDomainsOf = (policy: HarnessRunPolicy) =>
+  policy.network === "allowlist" ? policy.allowedDomains : [];
 
 export type HarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
@@ -278,9 +297,22 @@ export class HarnessStartError extends TaggedError("HarnessStartError")<{
      * the harness did not put the turn's confining settings (the sandbox,
      * the skill folders' rules) in effect.
      */
-    | "sandbox_unavailable";
+    | "sandbox_unavailable"
+    /**
+     * The run's network is limited (`policy.network` other than `open`) and
+     * the harness cannot keep the turn to it on this computer, or did not put
+     * the limit in effect. Refused before the prompt is sent.
+     */
+    | "network_policy_unavailable";
   message: string;
 }> {}
+
+/** Why a harness that cannot keep a limited network refuses the turn. */
+export const networkPolicyRefusal = (harnessName: string) =>
+  new HarnessStartError({
+    reason: "network_policy_unavailable",
+    message: `Your organization limits what the coding agent may reach on the internet, and ${harnessName} cannot keep to that limit on this computer.`,
+  });
 
 /** Account state as the harness reports it; credentials never leave it. */
 export type HarnessAuth =

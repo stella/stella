@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { ChatLocalRunApprovalCeiling } from "@stll/api-contract/chat-run-target";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
+import type { LocalRunNetworkMode } from "@stll/api-contract/local-run-network";
 import type { TimeZoneId } from "@stll/time";
 
 import { ORGANIZATION_AI_INSTRUCTIONS_MAX_LENGTH } from "@/api/db/organization-settings-constants";
@@ -23,6 +24,7 @@ import { loadFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { localRunApprovalCeilingOf } from "@/api/lib/chat/local-run-approval-ceiling";
+import { localRunNetworkPolicyOf } from "@/api/lib/chat/local-run-network-policy";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import {
@@ -64,7 +66,8 @@ const config = {
     "matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt " +
     "caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar " +
     "decides the organization's day, localRunMaxApprovalMode, the most a " +
-    "chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on " +
+    "chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' " +
+    "computers may reach on the internet (open, closed, or an allowlist of domains), and desktopAIActions, whether AI actions run on " +
     "the acting member's connected computer when it can take them (preferred) or never on members' computers, " +
     "chats run there included (off). " +
     "declaredFeatureIds identifies policies in force; " +
@@ -98,6 +101,8 @@ type OrganizationSettingsRow = {
   managedAIResidency: ManagedAIResidency;
   memoryExtractionEnabled: boolean;
   localRunMaxApprovalMode: ChatLocalRunApprovalCeiling;
+  localRunNetworkMode: LocalRunNetworkMode;
+  localRunNetworkDomains: string[];
   desktopAIActions: DesktopAIActionPolicy;
   timeMinimumUnitMinutes: number;
   timeEditWindowDays: number;
@@ -182,6 +187,7 @@ export const projectOrganizationSettingsRow = (
     managedAIResidency: row?.managedAIResidency ?? DEFAULT_MANAGED_AI_RESIDENCY,
     memoryExtractionEnabled: row?.memoryExtractionEnabled ?? false,
     localRunMaxApprovalMode: localRunApprovalCeilingOf(row),
+    localRunNetwork: localRunNetworkPolicyOf(row),
     desktopAIActions: desktopAIActionPolicyOf(row),
     ...projectTimePolicy(row),
     ...projectTimeZone(row, practiceJurisdictions),
@@ -207,6 +213,8 @@ const readOrganizationSettings = createSafeRootHandler(
             managedAIResidency: true,
             memoryExtractionEnabled: true,
             localRunMaxApprovalMode: true,
+            localRunNetworkMode: true,
+            localRunNetworkDomains: true,
             desktopAIActions: true,
             timeMinimumUnitMinutes: true,
             timeEditWindowDays: true,

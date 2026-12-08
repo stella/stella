@@ -23,6 +23,8 @@ import {
   type HarnessTurn,
   type HarnessTurnInput,
   type HarnessUsageLimit,
+  limitsNetwork,
+  networkPolicyRefusal,
 } from "../adapter";
 import { type HarnessContinuation, sessionHoldsHistory } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
@@ -143,6 +145,11 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // A PDF stays a path for Codex, so a completion's files are never sent to
   // it: it would answer without reading them.
   completion_attachments: false,
+  // A closed network shows in the thread's own sandbox (`networkAccess`),
+  // but servers from the member's Codex configuration and Codex's own
+  // connected apps reach the network outside it, and neither is reported
+  // before the prompt; an allowlist has no reported setting at all.
+  network_policy: false,
 };
 
 /**
@@ -658,6 +665,11 @@ const startTurn = async (
         message: "Codex does not run in this approval mode.",
       }),
     );
+  }
+  // Codex cannot keep a turn to the organization's network limit
+  // (`network_policy`), so a limited turn fails before Codex starts.
+  if (limitsNetwork(input.policy)) {
+    return Result.err(networkPolicyRefusal("Codex"));
   }
   if (input.continuation.type === "live") {
     return continueTurn(options, input, input.continuation.session);
