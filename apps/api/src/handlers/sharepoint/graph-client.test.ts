@@ -10,6 +10,8 @@ import { readFailureBrand } from "@stll/errors";
 import type { FailureReason } from "@stll/errors";
 
 import {
+  SHAREPOINT_CURSOR_MAX_CHARS,
+  sharepointCursorSchema,
   sharepointDriveIdSchema,
   sharepointFolderIdSchema,
   sharepointSiteIdSchema,
@@ -110,6 +112,7 @@ describe("next-page cursor", () => {
     const cursor = cursorFromNextLink(
       "https://evil.example/v1.0/me/drive/root/children?$top=50&$select=id,name&$skiptoken=OPAQUE%3d123",
       { $top: "50", $select: "id,name" },
+      SHAREPOINT_CURSOR_MAX_CHARS.children,
     ).unwrap();
     expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/u);
     expect(cursorText(cursor)).toBe("%24skiptoken=OPAQUE%3D123");
@@ -119,7 +122,13 @@ describe("next-page cursor", () => {
   });
 
   test("no next link is the last page", () => {
-    expect(cursorFromNextLink(undefined, {}).unwrap()).toBeNull();
+    expect(
+      cursorFromNextLink(
+        undefined,
+        {},
+        SHAREPOINT_CURSOR_MAX_CHARS.sites,
+      ).unwrap(),
+    ).toBeNull();
   });
 
   test("a next link without a continuation cannot be followed and is an upstream error", () => {
@@ -127,9 +136,48 @@ describe("next-page cursor", () => {
       "https://graph.microsoft.com/v1.0/me/followedSites",
       "https://graph.microsoft.com/v1.0/me/drives?$top=25",
     ]) {
-      expect(Result.isError(cursorFromNextLink(nextLink, { $top: "25" }))).toBe(
-        true,
+      expect(
+        Result.isError(
+          cursorFromNextLink(
+            nextLink,
+            { $top: "25" },
+            SHAREPOINT_CURSOR_MAX_CHARS.drives,
+          ),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  test("a cursor is emitted only while the listing's route can take it back", () => {
+    const nextLink = (tokenChars: number) =>
+      `https://graph.microsoft.com/v1.0/me/drives?$top=25&$skiptoken=${"t".repeat(tokenChars)}`;
+    const cursorChars = (tokenChars: number) =>
+      Math.ceil(((tokenChars + "%24skiptoken=".length) * 4) / 3);
+    for (const listing of ["children", "drives", "sites"] as const) {
+      const maxChars = SHAREPOINT_CURSOR_MAX_CHARS[listing];
+      let fitting = 0;
+      while (cursorChars(fitting + 1) <= maxChars) {
+        fitting += 1;
+      }
+      const fits = cursorFromNextLink(
+        nextLink(fitting),
+        { $top: "25" },
+        maxChars,
       );
+      expect(Result.isOk(fits), listing).toBe(true);
+      expect(fits.unwrap()?.length ?? 0).toBeLessThanOrEqual(maxChars);
+      expect(
+        v.is(v.object({ cursor: sharepointCursorSchema(listing) }), {
+          cursor: fits.unwrap(),
+        }),
+        listing,
+      ).toBe(true);
+      const tooLong = cursorFromNextLink(
+        nextLink(fitting + 1),
+        { $top: "25" },
+        maxChars,
+      );
+      expect(Result.isError(tooLong), listing).toBe(true);
     }
   });
 });

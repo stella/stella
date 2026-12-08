@@ -28,6 +28,7 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { SHAREPOINT_CURSOR_MAX_CHARS } from "@/api/handlers/sharepoint/browse-input";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { graphResponseFailureReason } from "@/api/lib/auth/microsoft365/graph-response-failure";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -244,12 +245,14 @@ export const graphRefusal = ({
  * never the URL, so a client-supplied cursor is replayed against a path and
  * host this API chose and cannot steer the request elsewhere; base64url keeps
  * it to its unreserved characters in the client's URL. A next link with no
- * continuation left would drop the remaining pages silently, so it is an
- * upstream error.
+ * continuation left would drop the remaining pages silently, and one longer
+ * than the listing's cursor admits could not be sent back, so both are
+ * upstream errors.
  */
 export const cursorFromNextLink = (
   nextLink: string | undefined,
   replayed: Readonly<Record<string, string>>,
+  maxChars: number,
 ): Result<string | null, HandlerError<502>> => {
   if (nextLink === undefined) {
     return Result.ok(null);
@@ -264,12 +267,17 @@ export const cursorFromNextLink = (
       upstreamError("Microsoft Graph returned an unusable next-page link"),
     );
   }
-  return Result.ok(
-    Buffer.from(continuation.toString()).toBase64({
-      alphabet: "base64url",
-      omitPadding: true,
-    }),
-  );
+  const cursor = Buffer.from(continuation.toString()).toBase64({
+    alphabet: "base64url",
+    omitPadding: true,
+  });
+  return cursor.length > maxChars
+    ? Result.err(
+        upstreamError(
+          "Microsoft Graph returned a next-page token longer than a page link carries",
+        ),
+      )
+    : Result.ok(cursor);
 };
 
 /**
@@ -354,6 +362,8 @@ type GraphListRequest<TSchema extends v.GenericSchema> = {
   /** First-page query; a cursor replaces it whole. */
   query: Record<string, string>;
   cursor: string | null;
+  /** Which listing, for the longest cursor its route admits. */
+  listing: keyof typeof SHAREPOINT_CURSOR_MAX_CHARS;
   itemSchema: TSchema;
 };
 
@@ -364,6 +374,7 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
   path,
   query,
   cursor,
+  listing,
   itemSchema,
 }: GraphListRequest<TSchema>): Promise<
   Result<GraphListPage<v.InferOutput<TSchema>>, SharepointGraphError>
@@ -394,6 +405,7 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
   const nextCursor = cursorFromNextLink(
     parsed.output["@odata.nextLink"],
     query,
+    SHAREPOINT_CURSOR_MAX_CHARS[listing],
   );
   if (Result.isError(nextCursor)) {
     return nextCursor;
@@ -444,6 +456,7 @@ export const listSharepointSites = async ({
   Result<GraphListPage<SharepointSite>, SharepointGraphError>
 > => {
   const page = await listGraphPage({
+    listing: "sites",
     accessToken,
     path: search === null ? "/me/followedSites" : "/sites",
     query: search === null ? {} : { search },
@@ -497,6 +510,7 @@ export const listSharepointDrives = async ({
   Result<Page<SharepointDrive>, SharepointGraphError>
 > => {
   const page = await listGraphPage({
+    listing: "drives",
     accessToken,
     path:
       siteId === null
@@ -592,6 +606,7 @@ export const listSharepointChildren = async ({
 > => {
   const drivePath = drivePathOf(driveId);
   const page = await listGraphPage({
+    listing: "children",
     accessToken,
     path:
       itemId === SHAREPOINT_ROOT_ITEM_ID
