@@ -14,14 +14,17 @@ import type { DecisionCitationMetadata } from "@/components/references/decision-
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register();
-const { cleanup, render, fireEvent, act, waitFor } =
+const { cleanup, render, renderHook, fireEvent, act, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
-const { ReaderAnswerCard, readerAnswerCopyTextOf } =
-  await import("./reader-answer-card");
+const {
+  ReaderAnswerCard,
+  readerAnswerCopyTextOf,
+  useReaderAnswerCitationWordsFormat,
+} = await import("./reader-answer-card");
 // Load the real lazy renderer before assertions use its parsed Markdown.
 await import("@/components/ai-elements/message-response");
 const { resolveReaderAnswerCitation } =
@@ -290,6 +293,31 @@ test("Copy gives the answer as the card shows it, citations in words", () => {
   expect(copied).toMatch(
     /^The holding rests on \[5\]\.\n\nThe SYN in SYN 12\/2026 ¶\s6 agreed; see also SYN SYN 12\/2026 ¶\s6\.$/u,
   );
+});
+
+test("the card's Copy words a paragraph through the locale's messages and numbers", () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a cited decision in the fixture");
+  }
+  const { result } = renderHook(useReaderAnswerCitationWordsFormat, {
+    wrapper: ({ children }) => (
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          {children}
+        </FormattingProvider>
+      </IntlProvider>
+    ),
+  });
+  expect(
+    readerAnswerCopyTextOf(
+      withAssistantContent(
+        `**Agreed** in [[${cited.decisionId}#${cited.paragraphId}]].`,
+      ).messages,
+      citationTarget,
+      result.current,
+    ),
+  ).toMatch(/^Agreed in SYN SYN 12\/2026 ¶\s6\.$/u);
 });
 
 test("a citation the open text cannot show leaves no space before the next word", () => {

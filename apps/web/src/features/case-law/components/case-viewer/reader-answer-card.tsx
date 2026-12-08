@@ -27,6 +27,7 @@ import { cn } from "@stll/ui/utils";
 import { CopyControl } from "@/components/copy-control";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
+import { inlineDecisionCitationText } from "@/components/references/inline-decision-citation.logic";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useFormatter } from "@/i18n/formatting-context";
 
@@ -67,44 +68,63 @@ type ReaderAnswerCitationWordsFormat = {
 };
 
 /**
- * The words a copied answer gives one citation: what its chip shows. A
- * paragraph of the open decision reads as its number; another decision as
- * its court, case number and paragraph, or only the paragraph when the words
- * before it already name the case. A citation the card draws nothing for
- * gives no words.
+ * A citation's words and what its chip shows, as plain text, branch for
+ * branch with `ReaderAnswerCitationChip`: a paragraph of the open decision
+ * reads as its number; another decision as `InlineDecisionCitation` lays it
+ * out (the court's code unless the prose names the court, the case number,
+ * the paragraph); a citation the card draws nothing for keeps only its words.
  */
 export const readerAnswerCitationWords = (
   target: ReaderAnswerCitationTarget,
-  citingText: string,
+  prose: ReaderAnswerCitationProse,
   { paragraphMark, formatNumber }: ReaderAnswerCitationWordsFormat,
 ): string => {
   switch (target.type) {
     case "paragraph":
-      return target.reference.label;
+      return `${prose.citingText}${target.reference.label}`;
     case "decision": {
-      const paragraph =
-        target.paragraphNumber === null
-          ? null
-          : paragraphMark(formatNumber(target.paragraphNumber));
-      if (citingTextEndsWithCase(citingText, target.decision.caseNumber)) {
-        return paragraph ?? "";
-      }
-      return [
-        target.decision.courtShortCode,
+      const decisionText = {
+        decision: target.decision,
+        paragraphMark:
+          target.paragraphNumber === null
+            ? null
+            : paragraphMark(formatNumber(target.paragraphNumber)),
+      };
+      return citingTextEndsWithCase(
+        prose.citingText,
         target.decision.caseNumber,
-        paragraph,
-      ]
-        .filter((part) => part !== null && part !== "")
-        .join(" ");
+      )
+        ? inlineDecisionCitationText({
+            ...decisionText,
+            citingText: withoutTrailingBlanks(prose.citingText),
+            leadIn: prose.leadIn,
+          })
+        : `${prose.citingText}${inlineDecisionCitationText({
+            ...decisionText,
+            citingText: "",
+            leadIn: `${prose.leadIn}${prose.citingText}`,
+          })}`;
     }
     case "pending":
     case "unresolved":
-      return "";
+      return withoutTrailingBlanks(prose.citingText);
     default:
       target satisfies never;
       return panic("Unhandled reader answer citation target");
   }
 };
+
+/** A copied citation's paragraph mark and numbers, as the chip words them. */
+export const useReaderAnswerCitationWordsFormat =
+  (): ReaderAnswerCitationWordsFormat => {
+    const t = useTranslations();
+    const format = useFormatter();
+    return {
+      paragraphMark: (paragraph) =>
+        t("caseLaw.citation.paragraphMark", { paragraph }),
+      formatNumber: (value) => format.number(value),
+    };
+  };
 
 /**
  * The whole answer as Copy gives it: each message as the card shows it, an
@@ -120,12 +140,8 @@ export const readerAnswerCopyTextOf = (
   messages
     .map((message) =>
       message.role === "assistant"
-        ? readerAnswerCopyText(message, (citation, citingText) =>
-            readerAnswerCitationWords(
-              citationTarget(citation),
-              citingText,
-              format,
-            ),
+        ? readerAnswerCopyText(message, (citation, prose) =>
+            readerAnswerCitationWords(citationTarget(citation), prose, format),
           )
         : message.content,
     )
@@ -402,12 +418,7 @@ export const ReaderAnswerCard = ({
   languagePicker,
 }: ReaderAnswerCardProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const citationWordsFormat: ReaderAnswerCitationWordsFormat = {
-    paragraphMark: (paragraph) =>
-      t("caseLaw.citation.paragraphMark", { paragraph }),
-    formatNumber: (value) => format.number(value),
-  };
+  const citationWordsFormat = useReaderAnswerCitationWordsFormat();
   const [display, setDisplay] = useState<"expanded" | "minimised">("expanded");
   const [question, setQuestion] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);

@@ -372,56 +372,53 @@ export const readerAnswerPreviewText = (
   return line;
 };
 
-// Private-use characters no answer contains, around a citation's index while
-// the Markdown is read, so a citation's words go in only once the text is
-// plain and no Markdown can read them as syntax.
-const CITATION_SLOT_OPEN = String.fromCodePoint(0xe0_01);
-const CITATION_SLOT_CLOSE = String.fromCodePoint(0xe0_02);
-const CITATION_SLOT = new RegExp(
-  `${CITATION_SLOT_OPEN}(?<index>\\d+)${CITATION_SLOT_CLOSE}`,
-  "gu",
-);
-
 /**
  * What copying an answer gives: the words the card shows, block by block,
- * read with the same grammar as the preview. Each verified citation reads as
- * `citationText` words it, given the words right before it that the card
- * would draw as the citation; one with no words takes the space before it
- * along, as on the card. Markers not yet verified are dropped.
+ * read with the same grammar as the preview. The markers stay in the
+ * Markdown while it is read, as the card's parser sees them, so emphasis
+ * beside a marker reads as it does on the card. Each verified citation then
+ * replaces its citing words (`prose.citingText`, split as the card splits
+ * them) with what `citationText` gives; a marker not yet verified draws
+ * nothing and takes the space before it along. Other bracketed text stays.
  */
 export const readerAnswerCopyText = (
   { content, citations }: ReaderAnswerSource,
-  citationText: (citation: ReaderAnswerCitation, citingText: string) => string,
+  citationText: (
+    citation: ReaderAnswerCitation,
+    prose: ReaderAnswerCitationProse,
+  ) => string,
 ): string => {
-  let source = content;
-  for (const [index, citation] of citations.entries()) {
-    source = source.replaceAll(
-      citationMarker(citation),
-      () => `${CITATION_SLOT_OPEN}${index}${CITATION_SLOT_CLOSE}`,
-    );
-  }
-  const text = messageFallbackSegments(hidePendingReaderMarkers(source))
+  const byMarker = new Map(
+    citations.map((citation) => [citationMarker(citation), citation]),
+  );
+  const text = messageFallbackSegments(content)
     .map((segment) => (segment.type === "text" ? segment.text : segment.label))
     .join("");
   let copied = "";
   let cursor = 0;
-  for (const match of text.matchAll(CITATION_SLOT)) {
+  // Where the text the last citation drew ends: the card reads a citation's
+  // prose from there, or from its line's start, as one text node.
+  let cited = 0;
+  for (const match of text.matchAll(/\[\[[^[\]\n]+\]\]/gu)) {
     const before = text.slice(cursor, match.index);
     const written = `${copied}${before}`;
-    // The card reads a citation's words within its own line of text.
-    const { citingText } = citingTextSplit(
-      written.slice(written.lastIndexOf("\n") + 1),
-    );
-    const citation = citations.at(Number(match.groups?.["index"]));
-    const words =
-      citation === undefined ? "" : citationText(citation, citingText);
-    copied =
-      words === ""
-        ? `${copied}${withoutTrailingBlanks(before)}`
-        : `${written}${words}`;
+    const citation = byMarker.get(match[0]);
+    if (citation !== undefined) {
+      const start = Math.max(cited, written.lastIndexOf("\n") + 1);
+      const { prose, citingText } = citingTextSplit(written.slice(start));
+      copied = `${written.slice(0, start)}${prose}${citationText(citation, {
+        leadIn: prose,
+        citingText,
+      })}`;
+      cited = copied.length;
+    } else if (hidePendingReaderMarkers(match[0]) === "") {
+      copied = `${copied}${withoutTrailingBlanks(before)}`;
+    } else {
+      copied = `${written}${match[0]}`;
+    }
     cursor = match.index + match[0].length;
   }
-  return `${copied}${text.slice(cursor)}`.trim();
+  return hidePendingReaderMarkers(`${copied}${text.slice(cursor)}`).trim();
 };
 
 type ReaderAnswerMarkdownProps = ReaderAnswerMarkdownOptions & {
