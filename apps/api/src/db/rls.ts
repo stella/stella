@@ -2961,6 +2961,30 @@ export const invoicePaymentOwnerBackfillPolicies = (
   }),
 ];
 
+const NUMBER_SERIES_ALLOCATIONS_OWNER = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.number_series_allocations'::regclass)`;
+
+/**
+ * FORCE RLS applies to the table owner, which runs the online backfill that
+ * links each allocated number to the issued invoice holding it. It reads
+ * every allocation and only sets the invoice of one that has none; it never
+ * inserts, deletes or relinks.
+ */
+export const numberAllocationOwnerBackfillPolicies = (table: {
+  invoiceId: p.AnyPgColumn;
+}) => [
+  p.pgPolicy("number_series_allocations_owner_select", {
+    for: "select",
+    to: "public",
+    using: NUMBER_SERIES_ALLOCATIONS_OWNER,
+  }),
+  p.pgPolicy("number_series_allocations_owner_backfill_update", {
+    for: "update",
+    to: "public",
+    using: sql`${NUMBER_SERIES_ALLOCATIONS_OWNER} AND ${table.invoiceId} IS NULL`,
+    withCheck: sql`${NUMBER_SERIES_ALLOCATIONS_OWNER} AND ${table.invoiceId} IS NOT NULL`,
+  }),
+];
+
 /**
  * Payments are reversed by voiding, never removed: the request role cannot
  * delete one. The organization's own deletion still cascades.

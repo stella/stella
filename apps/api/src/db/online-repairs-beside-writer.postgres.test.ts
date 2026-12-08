@@ -944,6 +944,16 @@ const SEEDS = {
     "number_series_allocations",
     "number_series_allocations_invoice_fk",
     `INSERT INTO number_series_allocations (organization_id, series_id, document_type, number, issued_at) VALUES ('org', '${ID_2}', 'invoice', 'INV-1', '2026-09-30T00:00:00Z')`,
+    {
+      parents: async (client) => {
+        await withFixtureAuthor(client, async (scoped) => {
+          await scoped.unsafe(
+            `INSERT INTO number_series (id, organization_id, document_type, name, pattern, padding) VALUES ('${ID_2}', 'org', 'invoice', 'Invoices', 'INV-{SEQ}', 1)`,
+          );
+        });
+      },
+      scoped: true,
+    },
   ),
   "number-allocation-owner": {
     kind: "row-work",
@@ -954,14 +964,17 @@ const SEEDS = {
     seed: async (client) => {
       await withMatter(client);
       await client.unsafe(
-        `INSERT INTO number_series (id, organization_id, document_type, name, pattern, padding) VALUES ('${ID_3}', 'org', 'invoice', 'Invoices', 'INV-{SEQ}', 1)`,
-      );
-      await client.unsafe(
         `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'INV-1', '2026-09-30', 'EUR', 'finalized', now()), ('${ID_2}', 'org', '${WORKSPACE_ID}', 'INV-2', '2026-09-30', 'EUR', 'finalized', now())`,
       );
-      await client.unsafe(
-        `INSERT INTO number_series_allocations (organization_id, series_id, document_type, number, issued_at) VALUES ('org', '${ID_3}', 'invoice', 'INV-1', '2026-09-30T00:00:00Z'), ('org', '${ID_3}', 'invoice', 'INV-2', '2026-09-30T00:00:00Z')`,
-      );
+      // Both series tables force row security on their owner.
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO number_series (id, organization_id, document_type, name, pattern, padding) VALUES ('${ID_3}', 'org', 'invoice', 'Invoices', 'INV-{SEQ}', 1)`,
+        );
+        await scoped.unsafe(
+          `INSERT INTO number_series_allocations (organization_id, series_id, document_type, number, issued_at) VALUES ('org', '${ID_3}', 'invoice', 'INV-1', '2026-09-30T00:00:00Z'), ('org', '${ID_3}', 'invoice', 'INV-2', '2026-09-30T00:00:00Z')`,
+        );
+      });
     },
     writerLock: { id: ID, table: "invoices" },
   },

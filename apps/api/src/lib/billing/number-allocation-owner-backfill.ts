@@ -8,10 +8,13 @@ import {
 /**
  * Online repair behind migration 20261208104625_invoice_corrections, which
  * records the invoice each series number was allocated to. A number given
- * out before it is linked to the one issued invoice holding it. When several
+ * out before then is linked to the one issued invoice holding it. When several
  * invoices of the organization hold the same number (one of them typed it by
  * hand), the owner cannot be told apart, so the allocation stays unlinked
- * and is never released.
+ * and is never released. Should the series' own invoice be deleted before
+ * the link lands, the number stays allocated and the remaining holder is
+ * linked: it is then the only invoice with that number, so its own deletion
+ * may release it.
  */
 
 const UNLINKED_ALLOCATION = `EXISTS (
