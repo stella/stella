@@ -45,6 +45,7 @@ import type {
 import { decisionCourtAbbreviation } from "@/api/lib/case-law/court-presentation";
 import {
   canonicalRuleApplies,
+  citationHostQueuedSql,
   DECISION_WORK_MANIFESTATIONS_MAX,
   decisionWorkOf,
   isSingleManifestationWork,
@@ -358,6 +359,8 @@ type ScannedRow = {
   evidenceQuote: string | null;
   printedBy: SafeId<"caseLawDecision">;
   visible: boolean;
+  /** Whether the reader may follow the far end; false while it is queued. */
+  linked: boolean;
   /** Not a duplicate of another language version's row. */
   canonical: boolean;
   /** 1-based position in the page's raw window. */
@@ -408,7 +411,10 @@ const createScannedPage = ({
       treatment: treatmentOf(row.polarity),
       doctrine: doctrineOf(doctrineAvailable, row.doctrinalTreatment),
       evidenceQuote: row.evidenceQuote,
-      decision: row.decision === null ? null : toRelatedDecision(row.decision),
+      decision:
+        row.linked && row.decision !== null
+          ? toRelatedDecision(row.decision)
+          : null,
     });
   }
   const lastScanned = scanned.at(-1);
@@ -537,7 +543,9 @@ export const listDecisionCitationsHandler = async ({
   });
   const toRelatedDecision = await withLanguageAlternates(
     tx,
-    rows.map((row) => (row.visible && row.canonical ? row.decision : null)),
+    rows.map((row) =>
+      row.visible && row.linked && row.canonical ? row.decision : null,
+    ),
   );
 
   return {
@@ -642,6 +650,7 @@ export const decisionCitationPageQuery = ({
       id: window.id,
       citationText: window.citationText,
       relatedId: window.relatedId,
+      farEndId: window.farEndId,
       sectionIndex: window.sectionIndex,
       polarity: window.polarity,
       doctrinalTreatment: window.doctrinalTreatment,
@@ -655,7 +664,9 @@ export const decisionCitationPageQuery = ({
     .orderBy(asc(window.id))
     .limit(limit + 1)
     .as("citation_graph_candidates");
-  const relatedDecision = relatedDecisionLookup(tx, candidates.relatedId);
+  // Looked up by the stored far end, so visibility does not move while the
+  // far end is queued; `linked` says whether the reader may follow it.
+  const relatedDecision = relatedDecisionLookup(tx, candidates.farEndId);
   // Every lookup row carries its id, so joining on it matches the same rows
   // as `true` and proves `decision` matched whenever its id is not NULL.
   return tx
@@ -669,10 +680,11 @@ export const decisionCitationPageQuery = ({
       printedBy: candidates.printedBy,
       ordinal: candidates.ordinal,
       canonical: candidates.canonical,
+      linked: sql<boolean>`${candidates.relatedId} IS NOT NULL`,
       visible: visibleFor({
         countries,
         keepsUnresolved: spec.keepsUnresolved,
-        related: candidates.relatedId,
+        related: candidates.farEndId,
         country: relatedDecision.country,
       }),
       decision: {
@@ -755,7 +767,10 @@ export const decisionCitationStatsStateQuery = ({
   decisionId,
 }: Pick<DecisionCitationSummaryQueryOptions, "tx" | "decisionId">) =>
   tx
-    .select({ status: caseLawDecisionCitationStatsState.status })
+    .select({
+      status: caseLawDecisionCitationStatsState.status,
+      hostQueued: citationHostQueuedSql(decisionId),
+    })
     .from(caseLawDecisionCitationStatsState)
     .where(eq(caseLawDecisionCitationStatsState.decisionId, decisionId))
     .limit(1);
@@ -814,6 +829,8 @@ export const exactDecisionCitationSummaryQuery = ({
  * Exact projections serve totals and the timeline after per-decision backfill,
  * for a decision that is its work's only version: the projection counts one
  * row's edges and cannot tell several versions' copies of one citation apart.
+ * A decision whose incoming citations the drain is deciding again reads the
+ * edge scan until they settle.
  * Every other read keeps the bounded edge scan over the work and advertises
  * lower bounds.
  */
@@ -826,7 +843,11 @@ export const summarizeDecisionCitationsHandler = async ({
   const state = isSingleManifestationWork(work)
     ? await decisionCitationStatsStateQuery({ tx, decisionId })
     : [];
-  const isExact = state.at(0)?.status === "exact";
+  // The projection still counts a queued decision's incoming citations,
+  // which the list hides until the drain settles them; the edge scan agrees
+  // with the list meanwhile.
+  const isExact =
+    state.at(0)?.status === "exact" && state.at(0)?.hostQueued === false;
   const rows = isExact
     ? await boundedAll({
         invariant:
@@ -981,14 +1002,15 @@ export const decisionCitationSummaryQuery = ({
 
   const { window: outgoingCandidates, canonical: outgoingCanonical } =
     candidatesFor("outgoing");
+  // Counted against the stored far end, as the list shows it.
   const outgoingDecision = relatedDecisionLookup(
     tx,
-    outgoingCandidates.relatedId,
+    outgoingCandidates.farEndId,
   );
   const outgoingVisible = visibleFor({
     countries,
     keepsUnresolved: true,
-    related: outgoingCandidates.relatedId,
+    related: outgoingCandidates.farEndId,
     country: outgoingDecision.country,
   });
 

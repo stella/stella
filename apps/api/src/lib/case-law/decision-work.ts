@@ -395,6 +395,22 @@ type WorkCitationStreamOptions = {
 };
 
 /**
+ * Whether the drain is still deciding a decision's incoming citations again
+ * (`case_law_citation_host_reopens`). Readers hold no privilege on the queue:
+ * the owner's definer answers for one decision id by one unique-index probe.
+ */
+const hostQueuedSql = (decisionId: SQLWrapper | string) =>
+  sql<boolean>`public.case_law_citation_host_queued(${decisionId})`;
+
+/**
+ * Whether the drain is deciding this decision's incoming citations again.
+ * For a read that counts them from a projection rather than from this
+ * stream, so it can fall back to the stream, which shows none meanwhile.
+ */
+export const citationHostQueuedSql = (decisionId: SafeId<"caseLawDecision">) =>
+  hostQueuedSql(decisionId);
+
+/**
  * The work's citation rows in citation-id order: the first `limit` rows
  * anchored on any of its versions, each with its 1-based `ordinal` in the
  * window, the far end as `relatedId`, and `canonical`: whether the row is the
@@ -404,6 +420,14 @@ type WorkCitationStreamOptions = {
  * each under a merge on citation id, so the window reads `limit` rows however
  * many edges the work holds; `= ANY` over the versions would read them all
  * before it could order them.
+ *
+ * While the drain decides a version's incoming citations again, that version
+ * reads none: each incoming range is gated once on its own anchor, a check
+ * the plan evaluates before the scan rather than per row, so the cap still
+ * bounds the read. Outgoing, a row whose cited decision is queued keeps its
+ * text and loses its link (`relatedId` NULL), decided only for the rows the
+ * window yields; `farEndId` keeps the stored far end, which a reader checks
+ * visibility against, so the row stays shown or hidden as it was.
  */
 export const workCitationStream = ({
   tx,
@@ -443,6 +467,9 @@ export const workCitationStream = ({
       .where(
         and(
           eq(anchor, manifestationId),
+          direction === "incoming"
+            ? sql`NOT ${hostQueuedSql(manifestationId)}`
+            : undefined,
           where,
           after === undefined ? undefined : gt(caseLawCitations.id, after),
         ),
@@ -497,7 +524,16 @@ export const workCitationStream = ({
       polarity: rows.polarity,
       doctrinalTreatment: rows.doctrinalTreatment,
       evidenceQuote: rows.evidenceQuote,
-      relatedId: rows.relatedId,
+      relatedId: (direction === "outgoing"
+        ? sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${rows.relatedId} IS NOT NULL AND ${hostQueuedSql(rows.relatedId)} THEN NULL ELSE ${rows.relatedId} END`
+        : sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`
+      ).as("related_id"),
+      // The far end as stored, queued or not: whether a row may be shown is
+      // decided against it, so a queued far end neither hides nor reveals a
+      // row. Never printed; `relatedId` is the link a reader may follow.
+      farEndId: sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`.as(
+        "far_end_id",
+      ),
       citingDecisionId: rows.citingDecisionId,
       citedDecisionId: rows.citedDecisionId,
       kind: rows.kind,

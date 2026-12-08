@@ -72,7 +72,7 @@ test("every refusal renders a calm localized outcome with only the permitted rec
         "Hidden details",
       );
       const contact = view.queryByRole("link", {
-        name: messages.errors.actionAdmission.contact,
+        name: messages.common.contactUs,
       });
       if (
         code === ACTION_ADMISSION_CODES.periodExhausted ||

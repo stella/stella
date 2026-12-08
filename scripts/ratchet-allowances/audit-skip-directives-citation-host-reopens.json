@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Derived rows with no member action of their own: erasing a decision removes its pending citation host reopen with its citations under the canonical redaction audit, and a withdrawn claim removes only the identifier it alone supported, recorded by the claim withdrawal."
+}

@@ -1588,7 +1588,8 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_116
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test aggregate inventories')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_116 != 'true') }}
-    run: bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-locks.test.ts scripts/check-aggregate-mutations.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts
+    # The mutation inventory seeds the API test environment: its own process.
+    run: bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-mutations.test.ts && bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-locks.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts
 
   - name: Test write contract inventories
     env:
@@ -1596,7 +1597,8 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_117
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_117 != 'true') }}
-    run: bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts
+    # The write contract inventory seeds the API test environment: its own process.
+    run: bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts
 
   - name: Office fixture metadata
     env:

@@ -30,8 +30,25 @@ export const customLintTestCommand = (args: readonly string[] = []) => {
   ) {
     panic("Custom lint test timeouts are owned by the shared runner");
   }
-  const { patterns } = partitionRunnerArguments(args);
-  const paths = patterns.length > 0 ? args : [...args, TEST_DIRECTORY];
+  const { bunArguments, patterns } = partitionRunnerArguments(args);
+  // Bun reads an argument without a leading `./` or `/` as a name filter, and
+  // its file discovery never enters a dot directory: such a test file would be
+  // dropped silently whenever another argument matches. Pass each named test
+  // file as a path.
+  const paths =
+    patterns.length > 0
+      ? [
+          ...bunArguments,
+          ...patterns.map((pattern) =>
+            TEST_FILE_PATTERN.test(pattern) &&
+            !path.isAbsolute(pattern) &&
+            !pattern.startsWith("./") &&
+            !pattern.startsWith("../")
+              ? `./${pattern}`
+              : pattern,
+          ),
+        ]
+      : [...args, TEST_DIRECTORY];
   return [
     process.execPath,
     "test",
@@ -46,6 +63,30 @@ const testFileWeight = (testPath: string): number => {
     ? testPath
     : path.resolve(repoRoot, testPath);
   return existsSync(resolved) ? statSync(resolved).size : 0;
+};
+
+/**
+ * The named test files that do not exist. Bun drops a missing path silently
+ * whenever another argument matches, so the runner refuses to start instead.
+ */
+export const missingTestFiles = (
+  args: readonly string[],
+  root: string = repoRoot,
+) => {
+  const { bunArguments, patterns } = partitionRunnerArguments(args);
+  // Bun resolves a path against its `--cwd`, which is relative to the root.
+  const cwdIndex = bunArguments.indexOf("--cwd");
+  const cwd =
+    (cwdIndex === -1 ? undefined : bunArguments[cwdIndex + 1]) ??
+    bunArguments
+      .find((argument) => argument.startsWith("--cwd="))
+      ?.slice("--cwd=".length) ??
+    ".";
+  return patterns.filter(
+    (pattern) =>
+      TEST_FILE_PATTERN.test(pattern) &&
+      !existsSync(path.resolve(root, cwd, pattern)),
+  );
 };
 
 export const customLintTestCommands = (
@@ -177,6 +218,12 @@ export const runCustomLintTests = async (
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
+  const missing = missingTestFiles(args);
+  if (missing.length > 0) {
+    panic(
+      `No such test file: ${missing.join(", ")}. Name each test file by its path from the repository root.`,
+    );
+  }
   const testPaths = args.some((argument) => argument !== "--parallel")
     ? []
     : [

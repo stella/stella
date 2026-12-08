@@ -1,0 +1,16 @@
+[
+  "Atomics.pause",
+  "Atomics.waitAsync",
+  "Error.captureStackTrace",
+  "Float16Array",
+  "Intl.DurationFormat",
+  "Iterator.concat",
+  "JSON.isRawJSON",
+  "JSON.rawJSON",
+  "Math.f16round",
+  "Math.sumPrecise",
+  "Promise.try",
+  "RegExp.escape",
+  "Uint8Array.fromBase64",
+  "Uint8Array.fromHex"
+]

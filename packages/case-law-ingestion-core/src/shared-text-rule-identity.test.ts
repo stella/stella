@@ -120,6 +120,8 @@ const asEntityLayers = (value: string, depth: number) => {
 const prohibitedC0 = Array.from({ length: 32 }, (_, code) => code).filter(
   (code) => code !== 9 && code !== 10 && code !== 13,
 );
+/** Word's non-breaking and optional hyphen codes, which read as text. */
+const WORD_HYPHEN_CODES = new Set([0x1e, 0x1f]);
 const encodedTextLayer = fc
   .tuple(fc.constantFrom(...prohibitedC0), fc.boolean())
   .map(([code, encoded]) =>
@@ -245,9 +247,17 @@ test("the stored candidate predicate covers every prohibited C0 control", () => 
           ? `<!-- ${control} -->Published`
           : `abc${control}def`;
         const result = normalizePlainTextInput(input);
-        expect(result.isErr()).toBe(true);
-        if (result.isErr()) {
-          expect(result.error.reason).toBe(PLAIN_TEXT_CONTROL_CHARACTER_REASON);
+        // Word's two hyphen codes are read as text; every other control is
+        // refused. Both leave the evidence a replay is selected by.
+        if (WORD_HYPHEN_CODES.has(code)) {
+          expect(result.isOk()).toBe(true);
+        } else {
+          expect(result.isErr()).toBe(true);
+          if (result.isErr()) {
+            expect(result.error.reason).toBe(
+              PLAIN_TEXT_CONTROL_CHARACTER_REASON,
+            );
+          }
         }
         expect(mayContainRtfResidue(input)).toBe(true);
         expect(
