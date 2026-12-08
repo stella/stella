@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import * as v from "valibot";
@@ -638,6 +639,33 @@ const patternKeyOrder = (left: string, right: string) => {
   );
 };
 
+type ExportTable = {
+  lookup: Map<string, unknown>;
+  someDotted: boolean;
+  allDotted: boolean;
+  expanding: string[];
+};
+// A manifest's exports object is read once per checker and never changed, so
+// its key table is built once instead of on every import it resolves.
+const exportTables = new WeakMap<object, ExportTable>();
+const exportTable = (exports: object): ExportTable => {
+  let table = exportTables.get(exports);
+  if (table === undefined) {
+    const entries = Object.entries(exports);
+    const lookup = new Map(entries);
+    table = {
+      lookup,
+      someDotted: entries.some(([key]) => key.startsWith(".")),
+      allDotted: entries.every(([key]) => key.startsWith(".")),
+      expanding: [...lookup.keys()]
+        .filter((key) => key.endsWith("/") || key.split("*").length === 2)
+        .toSorted(patternKeyOrder),
+    };
+    exportTables.set(exports, table);
+  }
+  return table;
+};
+
 const fromExports = (
   probe: ModuleProbe,
   directory: string,
@@ -648,24 +676,21 @@ const fromExports = (
     fromExportTarget(probe, { directory, subpath: "", pattern: false }, target);
   const table =
     typeof exports === "object" && exports !== null && !Array.isArray(exports)
-      ? Object.entries(exports)
+      ? exportTable(exports)
       : undefined;
-  if (table === undefined || table.every(([key]) => !key.startsWith("."))) {
+  if (table === undefined || !table.someDotted) {
     return subpath === "." ? exact(exports) : undefined;
   }
-  const lookup = new Map(table);
+  const { lookup, expanding } = table;
   if (subpath === "." && lookup.has(".")) {
     return exact(lookup.get("."));
   }
-  if (!table.every(([key]) => key.startsWith("."))) {
+  if (!table.allDotted) {
     return undefined;
   }
   if (!subpath.endsWith("/") && !subpath.includes("*") && lookup.has(subpath)) {
     return exact(lookup.get(subpath));
   }
-  const expanding = [...lookup.keys()]
-    .filter((key) => key.endsWith("/") || key.split("*").length === 2)
-    .toSorted(patternKeyOrder);
   // The first matching key decides.
   for (const key of expanding) {
     const star = key.indexOf("*");
@@ -2557,8 +2582,8 @@ type TurboPrune = {
 };
 
 // Each prune writes thousands of files. All of them start before the first
-// check, so they overlap each other and the checks of earlier Dockerfiles.
-// Invalid prune scopes still fail at their own Dockerfile, in order.
+// check, so they overlap each other and the checks of Dockerfiles without one.
+// Invalid prune scopes still fail at their own Dockerfile.
 const startTurboPrunes = (
   root: string,
   dockerfiles: readonly string[],
@@ -2611,16 +2636,25 @@ export const checkRepositoryDockerSources = async (
   const dockerfiles = files.filter((file) =>
     /(?:^|\/)(?:Dockerfile|[^/]+\.Dockerfile)$/u.test(file),
   );
-  const problems: string[] = [];
+  const problems = new Map<string, string[]>();
   const scratchParent = path.join(root, ".cache");
   mkdirSync(scratchParent, { recursive: true });
   const scratch = mkdtempSync(
     path.join(scratchParent, "docker-source-closure-"),
   );
   const prunes = new Map<string, TurboPrune>();
+  // Only the names of a prune's files are read; its copies go as soon as
+  // they are listed, off the main thread, while later Dockerfiles are checked.
+  const removals: Promise<void>[] = [];
   try {
     startTurboPrunes(root, dockerfiles, scratch, prunes);
-    for (const file of dockerfiles) {
+    // Dockerfiles without a running prune are checked while the prunes write;
+    // problems are still reported in Dockerfile order.
+    const order = [
+      ...dockerfiles.filter((file) => !prunes.has(file)),
+      ...dockerfiles.filter((file) => prunes.has(file)),
+    ];
+    for (const file of order) {
       const specificIgnore = `${file}.dockerignore`;
       const ignore = text(
         root,
@@ -2652,9 +2686,11 @@ export const checkRepositoryDockerSources = async (
             pruned.set(`/app/${entry}`, entry);
           }
         }
+        removals.push(rm(prune.directory, { recursive: true, force: true }));
       }
-      problems.push(
-        ...checkDockerSource(root, source, context, pruned).map(
+      problems.set(
+        file,
+        checkDockerSource(root, source, context, pruned).map(
           (problem) => `${file}: ${problem}`,
         ),
       );
@@ -2665,9 +2701,10 @@ export const checkRepositoryDockerSources = async (
       child.kill();
       await child.exited;
     }
+    await Promise.allSettled(removals);
     rmSync(scratch, { recursive: true, force: true });
   }
-  return problems;
+  return dockerfiles.flatMap((file) => problems.get(file) ?? []);
 };
 
 if (import.meta.main) {
