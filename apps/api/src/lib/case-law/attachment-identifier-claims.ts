@@ -12,7 +12,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { reopenCitationsResolvedTo } from "@/api/lib/case-law/citation-resolution-transitions";
-import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
+import type {
+  ReopenedCitations,
+  SettleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 
 /** The post claim uses the same exact typed identity as identifier persistence. */
 export const activeAttachmentIdentifierClaimSql = ({
@@ -56,18 +59,29 @@ export type HostIdentifierWithdrawal = {
  * their hosts' locks: removes each named identifier of its host that no
  * independent or attached claim still supports, and reopens the citations
  * resolved to the hosts that lost one. `recordReopened` receives the
- * reopened count in the same transaction.
+ * reopened count in the same transaction, and `settle` decides the citations
+ * reopened inline once the identifiers are gone; the rest wait, hidden from
+ * readers, for the host reopen drain.
  */
 export const withdrawHostAttachmentIdentifiersTx = async (
   tx: CitationGraphTransaction<Transaction>,
   identifiers: readonly HostAttachmentIdentifier[],
-  recordReopened: (
-    tx: CitationGraphTransaction<Transaction>,
-    count: number,
-  ) => void | Promise<void>,
+  {
+    recordReopened,
+    settle,
+  }: {
+    recordReopened: (
+      tx: CitationGraphTransaction<Transaction>,
+      count: number,
+    ) => void | Promise<void>;
+    settle: SettleReopenedCitations;
+  },
 ): Promise<HostIdentifierWithdrawal> => {
   if (identifiers.length === 0) {
-    return { identifiers: 0, reopened: { reopened: 0, citationIds: [] } };
+    return {
+      identifiers: 0,
+      reopened: { reopened: 0, citationIds: [], queuedHosts: 0 },
+    };
   }
   const decisionIds = [
     ...new Set(identifiers.map(({ decisionId }) => decisionId)),
@@ -94,7 +108,8 @@ export const withdrawHostAttachmentIdentifiersTx = async (
   const reopened = await reopenCitationsResolvedTo(
     tx,
     removed.map(({ decisionId }) => decisionId),
-    recordReopened,
+    { reason: "identifier-withdrawn", recordReopened },
   );
+  await settle(tx, [reopened]);
   return { identifiers: removed.length, reopened };
 };

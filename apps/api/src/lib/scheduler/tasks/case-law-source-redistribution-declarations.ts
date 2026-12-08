@@ -20,6 +20,7 @@ import {
   type CitationGraphTransaction,
   tryCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -28,6 +29,7 @@ import {
   shareCaseLawSourcePolicy,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import {
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   lockActiveCorpusProjectionSourceByIdTx,
@@ -95,7 +97,11 @@ export const nextSourceOwingDeclarationWithdrawalTx = async (
   v.parse(
     v.optional(v.object({ sourceId: v.string(), epoch: v.number() })),
     executedRows(
-      await tx.execute(sql`
+      // The attachments force row security for the ingestion role.
+      await asIngestionRole(
+        tx,
+        async () =>
+          await tx.execute(sql`
         SELECT
           source.id::text AS "sourceId",
           source.redistribution_mirrored_epoch::double precision AS epoch
@@ -116,6 +122,7 @@ export const nextSourceOwingDeclarationWithdrawalTx = async (
         ORDER BY source.id
         LIMIT 1
       `),
+      ),
     ).at(0),
   );
 
@@ -124,6 +131,7 @@ type DeclarationWithdrawal = {
   attachments: number;
   identifiers: number;
   reopenedCitations: number;
+  queuedHosts: number;
 };
 
 /**
@@ -136,7 +144,12 @@ const withdrawWithheldSourceDeclarationsTx = async (
   tx: CitationGraphTransaction<Transaction>,
   { walkedSourceId, size }: { walkedSourceId: string; size: number },
 ): Promise<DeclarationWithdrawal> => {
-  const none = { attachments: 0, identifiers: 0, reopenedCitations: 0 };
+  const none = {
+    attachments: 0,
+    identifiers: 0,
+    reopenedCitations: 0,
+    queuedHosts: 0,
+  };
   const walked = await walkedSourceTx(tx, walkedSourceId);
   if (walked === undefined) {
     return none;
@@ -240,7 +253,9 @@ const withdrawWithheldSourceDeclarationsTx = async (
         cleared.setWhere,
       ),
     );
-  // The mirror run records the reopened count in its own audit record.
+  // The mirror run records the reopened count in its own audit record. The
+  // hosts' identifiers are gone, so the citations reopened inline are
+  // decided now; hosts past the write's budget wait, hidden, for the drain.
   const withdrawal = await withdrawHostAttachmentIdentifiersTx(
     tx,
     declared.flatMap(({ hostDecisionId, declaredIdentifiers }) =>
@@ -251,7 +266,7 @@ const withdrawWithheldSourceDeclarationsTx = async (
             ...identifier,
           })),
     ),
-    () => undefined,
+    { recordReopened: () => undefined, settle: settleReopenedCitations },
   );
   // The search document is built from the host's identifiers.
   if (projectionLock !== null) {
@@ -265,6 +280,7 @@ const withdrawWithheldSourceDeclarationsTx = async (
     attachments: declared.length,
     identifiers: withdrawal.identifiers,
     reopenedCitations: withdrawal.reopened.reopened,
+    queuedHosts: withdrawal.reopened.queuedHosts,
   };
 };
 
@@ -286,7 +302,12 @@ export const withdrawWithheldSourceDeclarationsStep = async (
   { walkedSourceId, size }: { walkedSourceId: string; size: number },
 ): Promise<DeclarationWithdrawalStep> => {
   // Most walks have nothing to withdraw and settle without the graph.
-  if (!(await sourceOwesDeclarationWithdrawalTx(tx, walkedSourceId))) {
+  if (
+    !(await asIngestionRole(
+      tx,
+      async () => await sourceOwesDeclarationWithdrawalTx(tx, walkedSourceId),
+    ))
+  ) {
     return { type: "settled" };
   }
   const withdrawn = await tryCitationGraphTransaction<
@@ -294,11 +315,17 @@ export const withdrawWithheldSourceDeclarationsStep = async (
     DeclarationWithdrawal
   >(
     async (run) => await run(tx),
+    // The mirror connects as the owner; the attachments, the queue and the
+    // citation stats force row security for the ingestion role.
     async (graphTx) =>
-      await withdrawWithheldSourceDeclarationsTx(graphTx, {
-        walkedSourceId,
-        size,
-      }),
+      await asIngestionRole(
+        graphTx,
+        async () =>
+          await withdrawWithheldSourceDeclarationsTx(graphTx, {
+            walkedSourceId,
+            size,
+          }),
+      ),
   );
   if (withdrawn === null) {
     return { type: "busy" };

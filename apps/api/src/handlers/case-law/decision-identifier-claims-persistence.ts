@@ -11,6 +11,7 @@ import {
 } from "@/api/lib/case-law/attachment-identifier-claims";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import { recordCitationReopenRun } from "@/api/lib/case-law/citation-resolution-transitions";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -186,6 +187,9 @@ export const withdrawAttachmentIdentifiersTx = async (
   await withdrawHostAttachmentIdentifiersTx(
     tx,
     identifiers.map((identifier) => ({ decisionId, ...identifier })),
-    recordCitationReopenRun,
+    {
+      recordReopened: recordCitationReopenRun,
+      settle: settleReopenedCitations,
+    },
   );
 };

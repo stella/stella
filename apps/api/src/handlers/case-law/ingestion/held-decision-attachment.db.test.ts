@@ -30,10 +30,6 @@ import {
   caseLawSources,
   systemAuditRuns,
 } from "@/api/db/schema";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
 import { decisionIdsNamedBy } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
@@ -53,6 +49,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,

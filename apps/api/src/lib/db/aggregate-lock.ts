@@ -2951,6 +2951,33 @@ export const lockCaseLawSitemapRefreshCursor = async (tx: ExecuteTransaction) =>
     `),
   );
 
+/**
+ * The citation host reopen drain claims its next due queue row with this
+ * clause: a row another step holds is passed over, never waited on.
+ */
+export const caseLawCitationHostReopenClaimLock = () =>
+  sql`FOR UPDATE SKIP LOCKED`;
+
+/**
+ * Lock and read a claimed citation host reopen row's cursor in the page
+ * transaction; no row when the host was drained or dropped meanwhile.
+ */
+export const lockCaseLawCitationHostReopen = async ({
+  tx,
+  id,
+}: {
+  tx: ExecuteTransaction;
+  id: number;
+}) =>
+  executedRows(
+    await tx.execute(sql`
+      SELECT cursor_citation_id::text AS cursor
+      FROM case_law_citation_host_reopens
+      WHERE id = ${id}
+      FOR UPDATE
+    `),
+  ).at(0);
+
 /** Lock decision rows in stable order before reading mutation preconditions. */
 export const lockCaseLawDecisionRows = async ({
   tx,

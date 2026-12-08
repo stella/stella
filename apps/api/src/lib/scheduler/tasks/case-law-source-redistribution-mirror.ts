@@ -78,8 +78,10 @@ type MirrorStep = {
   withdrawnDeclarations: number;
   /** Host identifiers removed because no claim supported them any more. */
   withdrawnIdentifiers: number;
-  /** Citations resolved to a host that lost an identifier, queued again. */
+  /** Citations resolved to a host that lost an identifier, reopened inline. */
   reopenedCitations: number;
+  /** Hosts past the write's budget, queued for the host reopen drain. */
+  queuedHosts: number;
 };
 
 /** Transactions holding or awaiting a write lock on the decisions table. */
@@ -144,6 +146,7 @@ const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
         withdrawnDeclarations: 0,
         withdrawnIdentifiers: 0,
         reopenedCitations: 0,
+        queuedHosts: 0,
       };
     }
     return {
@@ -153,6 +156,7 @@ const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
       withdrawnDeclarations: 0,
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
+      queuedHosts: 0,
     };
   }
   return {
@@ -162,6 +166,7 @@ const startWalk = async (tx: Transaction): Promise<MirrorStep> => {
     withdrawnDeclarations: 0,
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,
+    queuedHosts: 0,
   };
 };
 
@@ -188,6 +193,7 @@ const walkBatch = async (
       withdrawnDeclarations: 0,
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
+      queuedHosts: 0,
     };
   }
   if (walk.stage === "declarations") {
@@ -240,6 +246,7 @@ const walkBatch = async (
       withdrawnDeclarations: 0,
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
+      queuedHosts: 0,
     };
   }
   return {
@@ -249,6 +256,7 @@ const walkBatch = async (
     withdrawnDeclarations: 0,
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,
+    queuedHosts: 0,
   };
 };
 
@@ -280,6 +288,7 @@ const withdrawDeclarations = async (
         withdrawnDeclarations: 0,
         withdrawnIdentifiers: 0,
         reopenedCitations: 0,
+        queuedHosts: 0,
       };
     case "withdrawn":
       return {
@@ -289,6 +298,7 @@ const withdrawDeclarations = async (
         withdrawnDeclarations: step.attachments,
         withdrawnIdentifiers: step.identifiers,
         reopenedCitations: step.reopenedCitations,
+        queuedHosts: step.queuedHosts,
       };
     default:
       step satisfies never;
@@ -314,6 +324,7 @@ const settleWalk = async (tx: Transaction, walk: Walk): Promise<MirrorStep> => {
     withdrawnDeclarations: 0,
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,
+    queuedHosts: 0,
   };
 };
 
@@ -406,6 +417,7 @@ export const createCaseLawSourceRedistributionMirrorTask =
                     withdrawnDeclarations: step.withdrawnDeclarations,
                     withdrawnIdentifiers: step.withdrawnIdentifiers,
                     reopenedCitations: step.reopenedCitations,
+                    queuedHosts: step.queuedHosts,
                     mirroredSources: step.phase === "mirrored" ? 1 : 0,
                   },
                 },
@@ -426,6 +438,8 @@ export const createCaseLawSourceRedistributionMirrorTask =
                 result.value.withdrawnIdentifiers,
               "caseLawSourceRedistribution.reopenedCitations":
                 result.value.reopenedCitations,
+              "caseLawSourceRedistribution.queuedHosts":
+                result.value.queuedHosts,
             });
             switch (result.value.phase) {
               case "idle":

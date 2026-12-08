@@ -88,6 +88,10 @@ import {
   unsettledCitationSql,
 } from "@/api/lib/case-law/citation-resolution-status";
 import {
+  CITATION_HOST_REOPEN_FAILURES,
+  CITATION_HOST_REOPEN_REASONS,
+} from "@/api/lib/case-law/citation-host-reopen-consts";
+import {
   CITATION_DIRECTIONS,
   CITATION_POLARITY_SOURCES,
   CITED_PART,
@@ -190,6 +194,8 @@ import {
   caseLawAnalysisWriterPolicies,
   caseLawAnalysisWriterReadPolicies,
   caseLawIngestionOnlyPolicies,
+  citationHostReopenOwnerReadPolicy,
+  citationReaderPolicies,
   corpusSampleReaderDecisionPolicies,
   corpusSampleReaderPolicies,
   globalCaseLawPolicies,
@@ -3571,9 +3577,7 @@ export const caseLawCitations = p.pgTable(
       .on(t.citedDecisionId)
       .where(sql`${t.kind} = 'precedent' AND ${t.citedDecisionId} IS NOT NULL`),
     ...globalCaseLawPolicies(),
-    ...publicCaseLawReaderPolicies(),
-    ...caseLawAnalysisReaderPolicies(),
-    ...corpusSampleReaderPolicies(),
+    ...citationReaderPolicies(),
   ],
 );
 
@@ -3609,6 +3613,64 @@ export const caseLawCitationArrivals = p.pgTable(
   (t) => [
     p.index("case_law_citation_arrivals_decision_idx").on(t.decisionId),
     ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/**
+ * Decisions whose resolved citations are still being decided again, past the
+ * one page the write that changed the decision settled itself. The drain
+ * walks each host's citations from `cursorCitationId` in pages and deletes
+ * the row with the last one. While a host is listed, readers see none of the
+ * citations resolved to it (`citedHostNotQueuedSql`), so a citation never
+ * shows a link the decision no longer supports.
+ */
+export const caseLawCitationHostReopens = p.pgTable(
+  "case_law_citation_host_reopens",
+  {
+    id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id")
+      .notNull()
+      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+    reason: p.text("reason", { enum: CITATION_HOST_REOPEN_REASONS }).notNull(),
+    /** The last citation decided again; the drain continues after it. */
+    cursorCitationId:
+      safeUuid<"caseLawCitation">("cursor_citation_id").notNull(),
+    attempts: p.integer("attempts").default(0).notNull(),
+    lastFailure: p.text("last_failure", {
+      enum: CITATION_HOST_REOPEN_FAILURES,
+    }),
+    nextAttemptAt: timestamptz("next_attempt_at").defaultNow().notNull(),
+    /** When the drain last took a page; hosts rotate by it. */
+    lastSteppedAt: timestamptz("last_stepped_at"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .uniqueIndex("case_law_citation_host_reopens_host_uidx")
+      .on(t.hostDecisionId),
+    p
+      .index("case_law_citation_host_reopens_due_idx")
+      .on(t.nextAttemptAt, t.lastSteppedAt),
+    p.check(
+      "case_law_citation_host_reopens_reason_values",
+      sql`${t.reason} IN (${sql.join(
+        CITATION_HOST_REOPEN_REASONS.map((reason) => sql`${reason}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_host_reopens_failure_values",
+      sql`${t.lastFailure} IS NULL OR ${t.lastFailure} IN (${sql.join(
+        CITATION_HOST_REOPEN_FAILURES.map((failure) => sql`${failure}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_host_reopens_attempts_nonnegative",
+      sql`${t.attempts} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+    citationHostReopenOwnerReadPolicy(),
   ],
 );
 

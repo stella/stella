@@ -710,13 +710,12 @@ if (!databaseUrl || !enabled) {
             const reopened = await runCitationGraphTransaction(
               db.transaction.bind(db),
               async (tx) =>
-                await reopenCitationsResolvedTo(
-                  tx,
-                  [decisionId],
-                  (_tx, count) => {
+                await reopenCitationsResolvedTo(tx, [decisionId], {
+                  reason: "identity-moved",
+                  recordReopened: (_tx, count) => {
                     recorded.push(count);
                   },
-                ),
+                }),
             );
             const after = await versions();
             const moved = rows.filter(
@@ -803,13 +802,12 @@ if (!databaseUrl || !enabled) {
                 await tx.execute(sql`SELECT clock_timestamp()::text AS at`),
               ).at(0),
             );
-            const result = await reopenCitationsResolvedTo(
-              tx,
-              batch,
-              (_tx, count) => {
+            const result = await reopenCitationsResolvedTo(tx, batch, {
+              reason: "identity-moved",
+              recordReopened: (_tx, count) => {
                 recorded.push(count);
               },
-            );
+            });
             const { ms } = v.parse(
               v.object({ ms: v.number() }),
               executedRows(

@@ -6,6 +6,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  caseLawCitationHostReopens,
   caseLawCitationResolutionProgress,
   caseLawCitations,
   caseLawDecisionIdentifiers,
@@ -22,7 +23,12 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  claimNextHostReopen,
+  drainHostReopenPage,
+} from "@/api/lib/case-law/citation-host-reopen-drain";
 import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
@@ -32,6 +38,7 @@ import {
   reopenCitationsFrom,
   resolveCitationBatch,
   resolveCitationsForDecision,
+  settleReopenedCitations,
   tryResolveCitationBatch,
 } from "@/api/lib/case-law/citation-resolution";
 import {
@@ -40,11 +47,16 @@ import {
 } from "@/api/lib/case-law/citation-resolution-status";
 import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import {
+  CITATION_ARRIVAL_SETTLE_CAP,
   recordCitationReopenRun,
   reopenCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 /**
  * Resolution runs entirely in SQL, so the rules that keep a link honest are
@@ -1305,7 +1317,10 @@ test("a decision whose identity changes re-queues the edges drawn to it and keep
   const runsBefore = new Set((await reopenRuns()).map(({ id }) => id));
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsResolvedTo(tx, [movedTarget], recordCitationReopenRun),
+      reopenCitationsResolvedTo(tx, [movedTarget], {
+        reason: "identity-moved",
+        recordReopened: recordCitationReopenRun,
+      }),
     ),
   ).toMatchObject({ reopened: 1 });
   // The reopen is recorded as its own run, in the same transaction.
@@ -1673,7 +1688,11 @@ test("every writer that reopens a linked citation drops its rule", async () => {
     ],
     [
       "reopenCitationsResolvedTo",
-      async (tx) => reopenCitationsResolvedTo(tx, [target], () => undefined),
+      async (tx) =>
+        reopenCitationsResolvedTo(tx, [target], {
+          reason: "identity-moved",
+          recordReopened: () => undefined,
+        }),
     ],
     [
       "reopenCitationsForDecisionKey",
@@ -1753,4 +1772,146 @@ test("the database refuses an empty citation key on either side", async () => {
       `),
     ),
   ).toContain("citations_citation_key_non_empty");
+});
+
+test("a host cited past the write's budget is hidden from readers until the drain has decided all of it", async () => {
+  const host = createSafeId<"caseLawDecision">();
+  const hostCiting = createSafeId<"caseLawDecision">();
+  const cited = CITATION_ARRIVAL_SETTLE_CAP + 5;
+  await db.insert(caseLawDecisions).values([
+    {
+      ...base,
+      id: host,
+      caseNumber: "90 Cdo 1/2015",
+      citationKey: "90cdo/1/2015",
+      country: "CZE",
+      decisionDate: "2015-01-01",
+      slug: "queued-host",
+      languageGroupKey: "queued-host",
+    },
+    {
+      ...base,
+      id: hostCiting,
+      caseNumber: "91 Cdo 1/2023",
+      citationKey: "91cdo/1/2023",
+      country: "CZE",
+      decisionDate: "2023-01-01",
+      slug: "queued-host-citing",
+      languageGroupKey: "queued-host-citing",
+    },
+  ]);
+  await db.insert(caseLawCitations).values(
+    Array.from({ length: cited }, (_, sectionIndex) => ({
+      id: createSafeId<"caseLawCitation">(),
+      citingDecisionId: hostCiting,
+      citationText: "sp. zn. 90 Cdo 1/2015",
+      citationKey: citationFixtureKeyOf("90cdo/1/2015"),
+      sectionIndex,
+    })),
+  );
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    resolveCitationsForDecision(tx, hostCiting),
+  );
+  const statuses = async () =>
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.citingDecisionId, hostCiting))
+      .groupBy(caseLawCitations.resolutionStatus);
+  const readerSees = async () =>
+    await withPublicLawReaderRole(db, async (tx) => {
+      const rows = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(caseLawCitations)
+        .where(eq(caseLawCitations.citedDecisionId, host));
+      return rows.at(0)?.count ?? 0;
+    });
+  expect(await statuses()).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, count: cited },
+  ]);
+  expect(await readerSees()).toBe(cited);
+  const hostCount = async () =>
+    (
+      await db
+        .select({ count: caseLawDecisions.citationCount })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, host))
+    ).at(0)?.count;
+  // What a recount gives with every citation decided; zeroed, so only the
+  // drain's own recount can restore it.
+  await recomputeCitationAuthorityBatch(asTx(), {
+    after: null,
+    limit: 1,
+    decisionIds: [host],
+    now: { type: "database" },
+    courtWeightEntries: [],
+  });
+  const counted = await hostCount();
+  expect(counted).toBeGreaterThan(0);
+  await db
+    .update(caseLawDecisions)
+    .set({ citationCount: 0 })
+    .where(eq(caseLawDecisions.id, host));
+
+  // The write reopens and settles its budget; the rest waits for the drain.
+  const reopened = await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => {
+      const incoming = await reopenCitationsResolvedTo(tx, [host], {
+        reason: "identity-moved",
+        recordReopened: () => undefined,
+      });
+      await settleReopenedCitations(tx, [incoming]);
+      return incoming;
+    },
+  );
+  expect(reopened).toMatchObject({
+    reopened: CITATION_ARRIVAL_SETTLE_CAP,
+    queuedHosts: 1,
+  });
+  expect(
+    await db
+      .select({ host: caseLawCitationHostReopens.hostDecisionId })
+      .from(caseLawCitationHostReopens),
+  ).toEqual([{ host }]);
+  // Not one of the host's citations reads while any of them is undecided,
+  // the already settled ones included.
+  expect(await readerSees()).toBe(0);
+
+  // Two pages: three citations, then the last two with the row.
+  const page = async () =>
+    await db.transaction(async (tx) => {
+      const owner = asTestRaw<Transaction>(tx);
+      const claim = await claimNextHostReopen(owner);
+      expect(claim?.host).toBe(host);
+      return claim === null
+        ? null
+        : await drainHostReopenPage(owner, claim, {
+            size: 3,
+            courtWeightEntries: [],
+          });
+    });
+  expect(await page()).toEqual({
+    type: "paged",
+    reopened: 3,
+    settled: 3,
+    drained: false,
+  });
+  expect(await readerSees()).toBe(0);
+  expect(await page()).toEqual({
+    type: "paged",
+    reopened: 2,
+    settled: 2,
+    drained: true,
+  });
+  expect(await db.select().from(caseLawCitationHostReopens)).toEqual([]);
+  expect(await statuses()).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, count: cited },
+  ]);
+  expect(await readerSees()).toBe(cited);
+  // The last page recounted the host with every citation decided.
+  expect(await hostCount()).toBe(counted);
 });

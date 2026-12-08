@@ -442,6 +442,15 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     );
   }
+  // The citation reader policies ask this definer whether a host is queued;
+  // its body reads the queue the push creates afterwards.
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION public.case_law_citation_host_queued(",
+      ),
+    ),
+  );
   await db.execute(sql.raw("RESET check_function_bodies"));
   // Drizzle emits policies that reference this view before its backing tables
   // exist. Install a harmless shape-compatible stub for schema creation; the

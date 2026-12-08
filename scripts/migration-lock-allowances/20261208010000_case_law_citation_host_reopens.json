@@ -1,0 +1,6 @@
+{
+  "create-table-references": "The table is new and empty, so its foreign key validates no existing row. It takes a SHARE ROW EXCLUSIVE lock on case_law_decisions; the 1s lock_timeout bounds the wait and the lock is held only until this short, catalog-only migration commits.",
+  "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
+  "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout.",
+  "alter-policy": "ALTER POLICY on case_law_citations is a catalog-only change that rewrites no rows; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits. It must be in place before the release that can queue a host."
+}
