@@ -8,7 +8,7 @@ import { isAuthFlowPathname } from "@/lib/redirect";
 const TWO_FACTOR_REQUIRED_TOAST_ID = "two-factor-setup-required";
 const TWO_FACTOR_SETUP_PATH = "/settings/account/security";
 
-export const isTwoFactorSetupRequiredError = (error: unknown): boolean =>
+const isTwoFactorSetupRequiredError = (error: unknown): boolean =>
   APIError.is(error) &&
   error.status === 403 &&
   error.code === TWO_FACTOR_SETUP_REQUIRED_CODE;
