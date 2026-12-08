@@ -505,6 +505,11 @@ const CONTINUATION_PREFIXES = {
   install: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure'`,
   installPackages: `\${{ !cancelled() && steps.install.outcome == 'success'`,
   checkoutInstallPackages: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome == 'success'`,
+  // Steps that read generated sources also require their restore; see
+  // scripts/workflow-test-inputs.ts.
+  installGenerated: `\${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success'`,
+  checkoutInstallGenerated: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success'`,
+  installOrGenerated: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (steps.install.outcome != 'success' || steps.generated_sources.outcome == 'success')`,
 } as const;
 const outcomeDependencies: Record<string, string> = {
   "Changeset present for published package changes": "policy",
