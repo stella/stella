@@ -2178,6 +2178,37 @@ test("same-named failures of two files in one run stay two entries", () => {
   expect(tail).not.toContain("(unknown file)");
 });
 
+test("a test printing Bun's closing-list line marks no later failure a repeat", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/first.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/second.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/report.test.ts:",
+    "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: (pass) report > prints a summary [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/last.test.ts:",
+    "@stll/api:test: (pass) last > runs [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [3.00ms]",
+  ];
+  // The unheaded failure is no repeat, so it stays an entry of its own.
+  expect(
+    testFailures(log).map(({ source, file }) => ({ source, file })),
+  ).toEqual([
+    { source: "src/first.test.ts", file: "src/first.test.ts" },
+    { source: "src/second.test.ts", file: "src/second.test.ts" },
+    { source: undefined, file: undefined },
+  ]);
+});
+
 test("an unheaded failure never takes the file of a later same-named one", () => {
   // One Bun run: a failure printed before any file header, then a file whose
   // test shares its name.

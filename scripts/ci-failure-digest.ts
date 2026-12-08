@@ -322,9 +322,9 @@ const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
 // Bun's closing list of a run's failures, after its last file: each name
 // listed under it repeats a failure the run already printed.
-const BUN_FAILED_SUMMARY = /^\d+ tests? failed:$/u;
+const BUN_FAILED_SUMMARY = /^[1-9]\d* tests? failed:$/u;
 const BUN_FILE_END =
-  /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.|\d+ tests? failed:$)/u;
+  /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
 
 /**
  * A line that starts a Bun run's output: its banner, or the API runner's
@@ -345,7 +345,9 @@ const bunFileChange = (text: string): string | null | undefined => {
   if (header?.[1] !== undefined) {
     return header[1];
   }
-  return BUN_FILE_END.test(trimmed) || isBunRunStart(trimmed)
+  return BUN_FILE_END.test(trimmed) ||
+    BUN_FAILED_SUMMARY.test(trimmed) ||
+    isBunRunStart(trimmed)
     ? null
     : undefined;
 };
@@ -538,11 +540,15 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
       } else {
         currentFile.set(scope, change);
       }
+      if (BUN_FAILED_SUMMARY.test(trimmed)) {
+        summarizing.add(scope);
+      } else {
+        // A file header, a group end or a run's start or end ends the list,
+        // so a matching line a test prints marks no later result a repeat.
+        summarizing.delete(scope);
+      }
       if (isBunRunStart(trimmed)) {
         runs.set(scope, (runs.get(scope) ?? 0) + 1);
-        summarizing.delete(scope);
-      } else if (BUN_FAILED_SUMMARY.test(trimmed)) {
-        summarizing.add(scope);
       }
       pending.set(scope, []);
       continue;
