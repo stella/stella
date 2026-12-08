@@ -19,6 +19,7 @@ import {
 
 import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts.ts";
 import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts";
+import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
 import { GENERATORS, matchesGeneratedGlob } from "./generated-files.ts";
 
@@ -64,13 +65,23 @@ const VENDORED_ENTRYPOINTS = new Set<string>([
 const PUBLISHER_GATE_INSTALLER =
   "apps/api/src/lib/rate-limit/publisher-request-gate.ts";
 
+// The hook module, and the calls that bind the gate implementation in force
+// when they run: a slot made before the installer loads stays unpaced.
+const PUBLISHER_GATE_HOOK =
+  "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts";
+const PUBLISHER_GATE_BINDINGS = [
+  "createPublisherGateSlot",
+  "createPublisherSlot",
+  "getPublisherRequestGate",
+] as const;
+
 /**
  * Bundles whose closure reaches the gate hook but that send no publisher
  * request, so they need not install the gate.
  */
 const UNPACED_PUBLISHER_ENTRYPOINTS = {
   "apps/api/src/scripts/eu-completion-control.ts":
-    "Changes completion control rows; the completion store imports the publisher page module only for its error classes.",
+    "Changes completion control rows. It reaches the publisher page module only through the completion store, the reconciliation store and the ordered document hold, which imports the page's error classes.",
 } as const satisfies Record<string, string>;
 
 /**
@@ -127,8 +138,7 @@ const VALKEY_CLIENT_PACKAGES = [
 ] as const;
 // Bun's own client, however a module reaches Bun: the global or any import of
 // the "bun" module, whatever binding names it.
-const BUN_CLIENT_MEMBER = /\b(?:RedisClient|redis)\b/u;
-const BUN_GLOBAL = /\bBun\b/u;
+const BUN_CLIENT_NAMES = new Set(["RedisClient", "redis"]);
 
 // The registries themselves spell every entry; only their users count.
 const REGISTRY_MODULES = new Set([
@@ -411,18 +421,55 @@ const SHELL_WORD = /"([^"]*)"|'([^']*)'|(\S+)/gu;
 const ENTRY_SOURCE = /^(?:apps|packages)\/\S+\.[cm]?tsx?$/u;
 const SOURCE_FILE = /\.[cm]?tsx?$/u;
 const ENV_ASSIGNMENT = /^[A-Za-z_]\w*=/u;
+// `bun build` flags that take the next word as their value; any other flag
+// written without `=` is a switch.
+const BUILD_VALUE_FLAGS = new Set([
+  "--asset-naming",
+  "--chunk-naming",
+  "--define",
+  "--entry-naming",
+  "--external",
+  "--format",
+  "--outdir",
+  "--outfile",
+  "--public-path",
+  "--root",
+  "--target",
+]);
+
+/** The words of a `bun build` command that name its entries. */
+const buildEntryWords = (args: readonly string[]): string[] => {
+  const entries: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] ?? "";
+    if (word.startsWith("-")) {
+      if (BUILD_VALUE_FLAGS.has(word)) {
+        index += 1;
+      }
+    } else {
+      entries.push(word.replace(/^\.\//u, ""));
+    }
+  }
+  return entries;
+};
 
 /**
  * The source modules each `bun build` in a Dockerfile bundles. A build whose
- * sources this cannot place from the repository root fails instead of
- * dropping out of the list.
+ * entries this cannot place as repository sources fails instead of dropping
+ * out of the list.
  */
 const dockerfileBundleEntrypoints = (dockerfile: string): string[] => {
   const entries: string[] = [];
   for (const instruction of dockerfile
     .replaceAll(/\\\r?\n/gu, " ")
     .split(/\r?\n/u)) {
-    if (!/^\s*RUN\b/iu.test(instruction) || !/\bbuild\b/u.test(instruction)) {
+    if (!/^\s*RUN\b/iu.test(instruction)) {
+      continue;
+    }
+    if (/<<-?\s*["']?\w/u.test(instruction)) {
+      panic(`Cannot read a heredoc RUN: ${instruction.trim()}`);
+    }
+    if (!/\bbuild\b/u.test(instruction)) {
       continue;
     }
     const builds = instruction
@@ -448,10 +495,7 @@ const dockerfileBundleEntrypoints = (dockerfile: string): string[] => {
       panic(`Cannot read the bun build in: ${instruction.trim()}`);
     }
     for (const words of builds) {
-      const sources = words
-        .slice(2)
-        .map((word) => word.replace(/^\.\//u, ""))
-        .filter((word) => SOURCE_FILE.test(word));
+      const sources = buildEntryWords(words.slice(2));
       if (
         sources.length === 0 ||
         sources.some((source) => !ENTRY_SOURCE.test(source))
@@ -479,11 +523,27 @@ const loadsValkeyClient = (file: string, source: string): boolean => {
   ) {
     return true;
   }
-  const code = transpiler.transformSync(runnable);
-  const reachesBun =
-    imports.some(({ path: specifier }) => specifier === "bun") ||
-    BUN_GLOBAL.test(code);
-  return reachesBun && BUN_CLIENT_MEMBER.test(code);
+  // Types are gone from the transpiled code, so only value uses remain.
+  const program = parseSource(
+    "module.js",
+    transpiler.transformSync(runnable),
+  ).program;
+  let importsBun = imports.some(({ path: specifier }) => specifier === "bun");
+  let namesClient = false;
+  walk(program, (node) => {
+    if (node.type === "Identifier") {
+      importsBun ||= node.name === "Bun";
+      namesClient ||= BUN_CLIENT_NAMES.has(node.name);
+    } else if (
+      node.type === "MemberExpression" &&
+      node.computed &&
+      node.property.type === "Literal" &&
+      typeof node.property.value === "string"
+    ) {
+      namesClient ||= BUN_CLIENT_NAMES.has(node.property.value);
+    }
+  });
+  return importsBun && namesClient;
 };
 
 const sources = new Map<string, string>();
@@ -498,8 +558,81 @@ const sourceOf = (file: string): string => {
   return source;
 };
 
-const callsPublisherGateHook = (file: string) =>
-  /\bgetPublisherRequestGate\(/u.test(sourceOf(file));
+const GATE_BINDING_NAME = new RegExp(
+  `\\b(?:${PUBLISHER_GATE_BINDINGS.join("|")})\\b`,
+  "u",
+);
+const transpiled = new Map<string, string>();
+const transpiledOf = (file: string): string => {
+  let code = transpiled.get(file);
+  if (code === undefined) {
+    code = SOURCE_FILE.test(file)
+      ? (file.endsWith("x") ? transpilers.tsx : transpilers.ts).transformSync(
+          sourceOf(file).replace(/^#![^\n]*/u, ""),
+        )
+      : "";
+    transpiled.set(file, code);
+  }
+  return code;
+};
+
+/**
+ * Whether a module uses a gate binding. An import keeps the exported name
+ * whatever local name it binds, and a namespace import reads it as a member,
+ * so the name in the transpiled code finds every use; imports left unused
+ * are gone from it.
+ */
+const bindsPublisherGate = (file: string) =>
+  file !== PUBLISHER_GATE_HOOK && GATE_BINDING_NAME.test(transpiledOf(file));
+
+const FUNCTION_NODES = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+]);
+
+/** Gate binding calls a module makes while it loads, outside any function. */
+const loadTimeGateBindings = (file: string, source: string): string[] => {
+  const parsed = parseSource(file, source.replace(/^#![^\n]*/u, ""));
+  const bindings = new Set<string>(PUBLISHER_GATE_BINDINGS);
+  // Local name to the binding it imports.
+  const callees = new Map<string, string>(
+    PUBLISHER_GATE_BINDINGS.map((name) => [name, name]),
+  );
+  for (const { entries } of parsed.module.staticImports) {
+    for (const { importName, localName } of entries) {
+      // oxc-parser declares the kind as an ambient const enum of strings.
+      const kind: string = importName.kind;
+      const imported = importName.name ?? "";
+      if (kind === "Name" && bindings.has(imported)) {
+        callees.set(localName.value, imported);
+      }
+    }
+  }
+  const found: string[] = [];
+  walk(parsed.program, (node, ancestors) => {
+    if (
+      (node.type !== "CallExpression" && node.type !== "NewExpression") ||
+      ancestors.some(({ type }) => FUNCTION_NODES.has(type))
+    ) {
+      return;
+    }
+    const { callee } = node;
+    if (callee.type === "Identifier") {
+      const name = callees.get(callee.name);
+      if (name !== undefined) {
+        found.push(name);
+      }
+    } else if (
+      callee.type === "MemberExpression" &&
+      callee.property.type === "Identifier" &&
+      bindings.has(callee.property.name)
+    ) {
+      found.push(callee.property.name);
+    }
+  });
+  return found;
+};
 
 const analysis = (() => {
   const starts = sortedSet([
@@ -554,21 +687,39 @@ const analysis = (() => {
       ].map((found) => `${start} -> ${file}: ${found}`);
     }),
   );
+  const gateBinders = new Set<string>();
   const unpacedPublisherRequests = starts.flatMap((start) => {
     const closure = graph.closure(start);
-    const hookCaller = [...closure]
+    const binders = [...closure]
       .toSorted(compareCodeUnit)
-      .find(callsPublisherGateHook);
+      .filter(bindsPublisherGate);
+    for (const binder of binders) {
+      gateBinders.add(binder);
+    }
+    const binder = binders.at(0);
     const exempt = Object.hasOwn(UNPACED_PUBLISHER_ENTRYPOINTS, start);
     const installed = closure.has(PUBLISHER_GATE_INSTALLER);
     if (exempt) {
-      return hookCaller !== undefined && !installed
+      return binder !== undefined && !installed
         ? []
         : [`${start}: declared unpaced, but needs no exemption`];
     }
-    return hookCaller !== undefined && !installed
-      ? [`${start} -> ${hookCaller}: gate hook without its installer`]
+    return binder !== undefined && !installed
+      ? [`${start} -> ${binder}: gate binding without its installer`]
       : [];
+  });
+  // A module's imports load before its body, so a host module that binds the
+  // gate and loads the installer itself is paced whatever imports it first.
+  // A package module cannot load the host's installer, so it binds per call.
+  const gateBindingsBeforeInstall = sortedSet(gateBinders).flatMap((file) => {
+    if (file.startsWith("apps/")) {
+      return graph.closure(file).has(PUBLISHER_GATE_INSTALLER)
+        ? []
+        : [`${file}: binds the gate without loading its installer`];
+    }
+    return loadTimeGateBindings(file, sourceOf(file)).map(
+      (name) => `${file}: calls ${name} while it loads`,
+    );
   });
   return {
     failed: graph.failed,
@@ -576,6 +727,7 @@ const analysis = (() => {
     dynamicQueueModules,
     valkeyUsesWithoutIdentity,
     unpacedPublisherRequests,
+    gateBindingsBeforeInstall,
   };
 })();
 
@@ -625,6 +777,8 @@ RUN bun --filter @stll/legal-atlas-runner build`),
     ["RUN cd apps/api && bun build src/server.ts", "Cannot place"],
     ['RUN ["bun", "build", "apps/api/a.ts"]', "Cannot read"],
     ["RUN bun build --outdir /out", "Cannot place"],
+    ["RUN bun build --target bun apps/api/dist/server.js", "Cannot place"],
+    ["RUN <<EOF\nbun build apps/api/a.ts\nEOF", "Cannot read a heredoc"],
   ] as const) {
     expect(() => dockerfileBundleEntrypoints(unreadable)).toThrow(message);
   }
@@ -648,6 +802,8 @@ test.each([
   'import { Queue } from "bullmq"; new Queue("q");',
   'import { Redis } from "@hocuspocus/extension-redis"; new Redis({});',
   'const Redis = require("ioredis"); new Redis(url);',
+  'import Valkey from "iovalkey"; new Valkey(url);',
+  'const { redis } = Bun; await redis.get("k");',
 ])("the Valkey client detector sees %s", (source) => {
   expect(loadsValkeyClient("sample.ts", source)).toBe(true);
 });
@@ -656,6 +812,8 @@ test.each([
   'import { file } from "bun"; await file("a").text();',
   'export const size = Bun.file("a").size; export const scheme = "rediss:";',
   'import { panic } from "better-result"; panic("redis");',
+  '// The redis label.\nexport const size = Bun.file("a").size; export const label = "redis";',
+  'import type { RedisClient } from "bun"; export type Client = RedisClient;',
 ])("the Valkey client detector passes %s", (source) => {
   expect(loadsValkeyClient("sample.ts", source)).toBe(false);
 });
@@ -665,6 +823,31 @@ test("bundles that reach the publisher gate hook install the gate", () => {
     /\bregisterPublisherRequestGate\(/u,
   );
   expect(analysis.unpacedPublisherRequests).toEqual([]);
+});
+
+test("modules that bind the publisher gate load its installer first", () => {
+  expect(analysis.gateBindingsBeforeInstall).toEqual([]);
+});
+
+test("gate bindings are found under any import name", () => {
+  const sample = (source: string) => ({
+    load: loadTimeGateBindings("sample.ts", source),
+  });
+  expect(
+    sample(`import { getPublisherRequestGate as gate } from "hook";
+const slot = gate().createPublisherRequestSlot(config);`),
+  ).toEqual({ load: ["getPublisherRequestGate"] });
+  expect(
+    sample(`import * as policy from "policy";
+export const reserve = policy.createPublisherGateSlot("usoud-cz");`),
+  ).toEqual({ load: ["createPublisherGateSlot"] });
+  const deferred = `import { createPublisherSlot as slotFor } from "policy";
+export const reserve = () => slotFor("cz-us");`;
+  expect(sample(deferred)).toEqual({ load: [] });
+  // The alias still marks the module as a gate binder.
+  expect(GATE_BINDING_NAME.test(transpilers.ts.transformSync(deferred))).toBe(
+    true,
+  );
 });
 
 test("each queue factory call is classified on its own", () => {
