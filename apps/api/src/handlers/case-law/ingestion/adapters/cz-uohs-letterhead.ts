@@ -454,9 +454,10 @@ const DNE = spaced("dne");
 const CITY = `(?:${spaced("Brně")}|${spaced("Praze")})`;
 /**
  * The place: "V Brně", "V Praze", or the city alone, never after a lowercase
- * "v" of running text and never inside a word.
+ * "v" of running text, even one that ends the line before it ("soudu v\nBrně
+ * dne …"), and never inside a word.
  */
-const PLACE = String.raw`(?:(?<!\p{L})V${H}*${CITY}|(?<!(?:^|[^\p{L}])v${H}*)(?<!\p{L})(?:${CITY}|Brno|Praha))(?:${H}*${DNE})?`;
+const PLACE = String.raw`(?:(?<!\p{L})V${H}*${CITY}|(?<!(?:^|[^\p{L}])v\s*)(?<!\p{L})(?:${CITY}|Brno|Praha))(?:${H}*${DNE})?`;
 /**
  * The labelled date: "Datum, místo 12. 10. 2026, Brno".
  */

@@ -626,6 +626,23 @@ describe("ÚOHS JSON-LD", () => {
   });
 
   test.each([
+    [
+      "ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024\nÚřad přezkoumal rozsudkem Krajského soudu v\nBrně dne 12. 3. 2023 zrušené rozhodnutí",
+      "2024-10-01",
+    ],
+    [
+      "S 40/99 - 890/99-210 19. května 1999\nÚřad podle rozsudku Vrchního soudu v\nPraze dne 3. 2. 1998",
+      "1999-05-19",
+    ],
+    [
+      "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr\nÚřad podle rozsudku Krajského soudu v\nBrně dne 12. 3. 2011",
+      undefined,
+    ],
+  ])("never reads a place wrapped after running text's v: %s", (text, iso) => {
+    expect(czUohsLetterheadDate(text)).toBe(iso);
+  });
+
+  test.each([
     // Older letterheads print the place on its own line under the reference,
     // and text layers drop the gap after "dne".
     "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr\n\nV Brně dne:29. června 2012",
