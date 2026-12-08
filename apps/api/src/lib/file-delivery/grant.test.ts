@@ -242,7 +242,7 @@ describe("delivery link length", () => {
   test("every delivery link fits the edge and its route's parameter, whatever the file", async () => {
     const lengths = new Set<number>();
     await assertProperty(
-      "a delivery link fits the edge and its route",
+      "every delivery link fits the edge and its route's parameter, whatever the file",
       fc.asyncProperty(
         storageUrl,
         fc.option(ownedFile, { nil: undefined }),
