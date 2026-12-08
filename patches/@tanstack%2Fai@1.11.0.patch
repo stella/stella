@@ -117,6 +117,16 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  				if (resolvedMessageId) {
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
+@@ -1692,7 +1708,8 @@ var StreamProcessor = class StreamProcessor {
+ 		const currentIds = runId !== void 0 ? this.callMessageIds.get(runId) ?? this.unassignedCallMessageIds : this.unassignedCallMessageIds;
+ 		if (runId) this.activeRuns.delete(runId);
+ 		else this.activeRuns.clear();
+-		const messageId = runId !== void 0 && this.callMessageIds.has(runId) && currentIds.size === 0 ? void 0 : this.ensureAssistantMessage([...currentIds].at(-1) ?? generateMessageId(), false).messageId;
++		const lastId = [...currentIds].at(-1);
++		const messageId = lastId === void 0 ? void 0 : this.ensureAssistantMessage(lastId, false).messageId;
+ 		const ids = new Set(currentIds);
+ 		if (messageId !== void 0) ids.add(messageId);
+ 		for (const id of ids) this.mergeMessageMetadata(id, withTanstackMetadata(chunk, { stopReason: tanstackMetadata(chunk)?.stopReason ?? "error" }).metadata);
 diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/chat/tools/tool-calls.js
 --- a/dist/esm/activities/chat/tools/tool-calls.js
 +++ b/dist/esm/activities/chat/tools/tool-calls.js

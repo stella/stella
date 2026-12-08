@@ -2686,11 +2686,15 @@ describe("chat runtime", () => {
       const snapshot = runtime.getSnapshot();
       runtime.leave();
       return {
-        // The failed continuation leaves an empty answer after the card's.
         approvalCard: snapshot.messages
           .flatMap(({ parts }) => parts)
           .find((part) => part.type === "tool-call"),
         errors: errors.map((error) => capturedExceptionIdentity(error)),
+        // The roles the transcript shows, an answer with nothing in it
+        // marked as such.
+        roles: snapshot.messages.map(({ parts, role }) =>
+          role === "assistant" && parts.length === 0 ? "empty answer" : role,
+        ),
         requests: requests.length,
         status: snapshot.status,
       };
@@ -2723,6 +2727,10 @@ describe("chat runtime", () => {
     expect(kept.errors).toEqual(putBack.errors);
     expect(kept.requests).toBe(2);
     expect(putBack.requests).toBe(2);
+    // The refused continuation adds no answer of its own: the transcript is
+    // the question and the answer holding the card, as a reload shows it.
+    expect(kept.roles).toEqual(["user", "assistant"]);
+    expect(putBack.roles).toEqual(["user", "assistant"]);
   });
 
   test("keeps an answer whose continuation was accepted on a lost attempt, and follows the turn as stored", async () => {
