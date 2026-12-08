@@ -33,7 +33,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -149,10 +149,13 @@ const withFakeDrive = async <T>(drive: FakeDrive, run: () => Promise<T>) =>
     return await delegate(input, init);
   }, run);
 
-const recordAuditEvent: AuditRecorder = async () => {};
+const discardAuditEvent: AuditRecorder = async () => {};
 
 /** A matter owner importing into matter A1, each call with its own database handles. */
-const importItem = async (itemId: string) =>
+const importItem = async (
+  itemId: string,
+  recordAuditEvent: AuditRecorder = discardAuditEvent,
+) =>
   (
     await importSharepointFile({
       accessToken,
@@ -351,6 +354,7 @@ describe("importing a SharePoint file into a matter (database)", () => {
     const older = textBytes("Settlement proposal, 12 November\n");
     const newer = textBytes("Settlement proposal, 19 November, revised\n");
     const barrier = downloadBarrier(2);
+    const olderImported = Promise.withResolvers<undefined>();
     const served = [older, newer];
     const drive: FakeDrive = {
       files: new Map([
@@ -362,14 +366,23 @@ describe("importing a SharePoint file into a matter (database)", () => {
       beforeDownload: async () => {
         const bytes = served.shift();
         await barrier.wait();
+        if (bytes === newer) {
+          // Both imports have looked the item up and found nothing; the one
+          // holding the older bytes creates the document first.
+          await olderImported.promise;
+        }
         return bytes;
       },
     };
 
-    const results = await withFakeDrive(
-      drive,
-      async () => await Promise.all([importItem(itemId), importItem(itemId)]),
-    );
+    const results = await withFakeDrive(drive, async () => {
+      const imports = [importItem(itemId), importItem(itemId)] as const;
+      // The import holding the newer bytes cannot end before this resolves,
+      // so the first to end, however it ends, is the older one.
+      const release = () => olderImported.resolve(undefined);
+      await Promise.race(imports).then(release, release);
+      return await Promise.all(imports);
+    });
 
     expect(barrier.state.arrived).toBe(2);
     expect(results.map(({ status }) => status).toSorted()).toEqual([
@@ -384,15 +397,15 @@ describe("importing a SharePoint file into a matter (database)", () => {
       .select({ source: entityVersions.source })
       .from(entityVersions)
       .where(eq(entityVersions.id, currentVersionId));
-    expect(current?.source?.kind).toBe("sharepoint");
+    expect(current?.source).toMatchObject({
+      kind: "sharepoint",
+      contentHash: sha256Hex(newer),
+    });
     expect(await linksOf(itemId)).toEqual([
       expect.objectContaining({
         entityId,
         syncedVersionId: currentVersionId,
-        remoteContentHash:
-          current?.source?.kind === "sharepoint"
-            ? current.source.contentHash
-            : null,
+        remoteContentHash: sha256Hex(newer),
       }),
     ]);
   });
@@ -501,6 +514,143 @@ describe("importing a SharePoint file into a matter (database)", () => {
         entityId,
         syncedVersionId: await currentVersionOf(entityId),
       }),
+    ]);
+  });
+
+  test("an item imported before links existed keeps its document when its copied version was deleted", async () => {
+    const itemId = "01EXPERTOPINION";
+    const file = {
+      name: "Expert opinion.txt",
+      eTag: '"{G8},1"',
+      bytes: textBytes("Expert opinion, draft\n"),
+    };
+    const drive: FakeDrive = { files: new Map([[itemId, file]]) };
+    const created = await withFakeDrive(
+      drive,
+      async () => await importItem(itemId),
+    );
+    const entityId = entityIdOf(created);
+    const firstVersionId = await currentVersionOf(entityId);
+    drive.files.set(itemId, {
+      ...file,
+      eTag: '"{G8},2"',
+      bytes: textBytes("Expert opinion, signed\n"),
+    });
+    await withFakeDrive(drive, async () => await importItem(itemId));
+    const copiedVersionId = await currentVersionOf(entityId);
+    // What an earlier import left behind, after its version was deleted: no
+    // link, the copied version tombstoned, and a current version that did
+    // not come from SharePoint.
+    await testDb
+      .delete(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    await testDb
+      .update(entities)
+      .set({ currentVersionId: firstVersionId })
+      .where(eq(entities.id, entityId));
+    await testDb
+      .update(entityVersions)
+      .set({ source: null })
+      .where(eq(entityVersions.id, firstVersionId));
+    await testDb
+      .update(entityVersions)
+      .set({
+        deletedAt: new Date("2026-11-30T16:20:00Z"),
+        deletedBy: ids.userA1,
+      })
+      .where(eq(entityVersions.id, copiedVersionId));
+
+    const restored = await withFakeDrive(
+      drive,
+      async () => await importItem(itemId),
+    );
+
+    expect(restored).toMatchObject({
+      status: "versioned",
+      entityId,
+      versionNumber: 3,
+    });
+    expect(await documentsFrom(itemId)).toEqual([entityId]);
+    expect(await linksOf(itemId)).toEqual([
+      expect.objectContaining({
+        entityId,
+        syncedVersionId: await currentVersionOf(entityId),
+      }),
+    ]);
+  });
+
+  test("an item imported before links existed is linked without an author once that author has left the organization", async () => {
+    const itemId = "01COURTORDER";
+    const file = {
+      name: "Court order.txt",
+      eTag: '"{H9},1"',
+      bytes: textBytes("Order of 24 November, case 4 C 118/26\n"),
+    };
+    const drive: FakeDrive = { files: new Map([[itemId, file]]) };
+    const first = await withFakeDrive(
+      drive,
+      async () => await importItem(itemId),
+    );
+    const entityId = entityIdOf(first);
+    await testDb
+      .delete(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    // A version keeps its author's id after the member is removed or the
+    // account deleted.
+    await testDb
+      .update(entityVersions)
+      .set({ createdBy: mintAuthProviderId<"user">() })
+      .where(eq(entityVersions.id, await currentVersionOf(entityId)));
+
+    const again = await withFakeDrive(
+      drive,
+      async () => await importItem(itemId),
+    );
+
+    expect(again).toMatchObject({ status: "unchanged", entityId });
+    expect(await linksOf(itemId)).toEqual([
+      expect.objectContaining({ entityId, createdBy: null }),
+    ]);
+  });
+
+  test("the audit event of a re-imported version carries its SharePoint source", async () => {
+    const itemId = "01HEARINGMINUTES";
+    const file = {
+      name: "Hearing minutes.txt",
+      eTag: '"{J1},1"',
+      bytes: textBytes("Minutes of the hearing, draft\n"),
+    };
+    const drive: FakeDrive = { files: new Map([[itemId, file]]) };
+    await withFakeDrive(drive, async () => await importItem(itemId));
+    const revised = textBytes("Minutes of the hearing, approved\n");
+    drive.files.set(itemId, { ...file, eTag: '"{J1},2"', bytes: revised });
+    const events: AuditEvent[] = [];
+
+    await withFakeDrive(
+      drive,
+      async () =>
+        await importItem(itemId, async (_tx, event) => {
+          events.push(...[event].flat());
+        }),
+    );
+
+    expect(
+      events
+        .filter(
+          ({ action, resourceType }) =>
+            action === AUDIT_ACTION.CREATE &&
+            resourceType === AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
+        )
+        .map(({ metadata }) => metadata?.["source"]),
+    ).toEqual([
+      {
+        kind: "sharepoint",
+        driveId: DRIVE_ID,
+        itemId,
+        eTag: '"{J1},2"',
+        webUrl: `https://${SHAREPOINT_HOST}/sites/litigation/${encodeURIComponent(file.name)}`,
+        contentHash: sha256Hex(revised),
+      },
     ]);
   });
 
@@ -685,23 +835,30 @@ describe.skipIf(!databaseUrl || !runPostgresTests)(
 
             const results = await withFakeDrive(drive, async () => {
               const first = importAs(firstSession, pausingRecorder);
-              await creating.promise;
+              // A first import that ends without creating a document never
+              // signals; its own outcome ends the wait.
+              await Promise.race([creating.promise, first]);
               // The first session holds its creating transaction open, so
               // the second finds no link and must wait on that transaction.
               const second = importAs(secondSession, recorded);
-              await waitForExternalState({
-                description:
-                  "the second import waits on the first import's transaction",
-                read: async () =>
-                  (
-                    await adminDb
-                      .select({
-                        blocked: sql<boolean>`${firstPid} = ANY(pg_blocking_pids(${secondPid}))`,
-                      })
-                      .from(sql`(SELECT 1) AS lock_observation`)
-                  ).at(0)?.blocked === true,
-              });
-              release.resolve(undefined);
+              try {
+                await waitForExternalState({
+                  description:
+                    "the second import waits on the first import's transaction",
+                  read: async () =>
+                    (
+                      await adminDb
+                        .select({
+                          blocked: sql<boolean>`${firstPid} = ANY(pg_blocking_pids(${secondPid}))`,
+                        })
+                        .from(sql`(SELECT 1) AS lock_observation`)
+                    ).at(0)?.blocked === true,
+                });
+              } finally {
+                // Neither session holds a lock when the fixture is deleted.
+                release.resolve(undefined);
+                await Promise.allSettled([first, second]);
+              }
               return [await first, await second] as const;
             });
 

@@ -197,22 +197,28 @@ const raceOnItem = async ({
         return outcome;
       }),
   );
-  await written.promise;
+  // A first write that fails never signals; its own outcome ends the wait.
+  await Promise.race([written.promise, first]);
   const second = scoped(secondSession)(
     async (tx) => await recordLinkedVersion(tx, link(matter.documents[1])),
   );
-  await waitForExternalState({
-    description: "the second link write waits on the first transaction",
-    read: async () =>
-      (
-        await observer.db
-          .select({
-            blocked: sql<boolean>`${firstPid} = ANY(pg_blocking_pids(${secondPid}))`,
-          })
-          .from(sql`(SELECT 1) AS lock_observation`)
-      ).at(0)?.blocked === true,
-  });
-  release.resolve(undefined);
+  try {
+    await waitForExternalState({
+      description: "the second link write waits on the first transaction",
+      read: async () =>
+        (
+          await observer.db
+            .select({
+              blocked: sql<boolean>`${firstPid} = ANY(pg_blocking_pids(${secondPid}))`,
+            })
+            .from(sql`(SELECT 1) AS lock_observation`)
+        ).at(0)?.blocked === true,
+    });
+  } finally {
+    // Neither session holds a lock when the caller deletes the fixture.
+    release.resolve(undefined);
+    await Promise.allSettled([first, second]);
+  }
   return { first: await first, second: await second };
 };
 

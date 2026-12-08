@@ -14,14 +14,7 @@
  */
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
-import {
-  and,
-  desc,
-  eq,
-  isNull,
-  sql,
-  TransactionRollbackError,
-} from "drizzle-orm";
+import { and, desc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import {
   SHAREPOINT_ITEM_KIND,
@@ -29,6 +22,7 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { member } from "@/api/db/auth-schema";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import { entities, entityVersions, sharepointFileLinks } from "@/api/db/schema";
 import {
@@ -146,13 +140,15 @@ type ItemLookup = Parameters<typeof findLinkedCopy>[0];
 
 /**
  * Read-repair for items imported before links existed: their only record is
- * the `sharepoint` source of the versions they wrote. The newest live such
- * version becomes the link's synced version, attributed to that version's
- * author. This is the one request-path read that filters JSONB. It runs on
- * every link miss, the first import of any item included; once an item is
- * linked, its re-imports skip it. Remove it once a bounded backfill has
- * linked every earlier import. Returns the version it linked, or `null` when
- * the matter holds no earlier import of the item.
+ * the `sharepoint` source of the versions they wrote. The newest such version
+ * becomes the link's synced version, as the link would name it had it been
+ * written with that import: a tombstoned one too, so the item keeps its
+ * document and the next import adds a version to it. The link is attributed
+ * to that version's author. This is the one request-path read that filters
+ * JSONB. It runs on every link miss, the first import of any item included;
+ * once an item is linked, its re-imports skip it. Remove it once a bounded
+ * backfill has linked every earlier import. Returns the version it linked, or
+ * `null` when the matter holds no earlier import of the item.
  */
 const linkEarlierImport = async ({
   lookup: { safeDb, workspaceId, driveId, itemId },
@@ -171,7 +167,10 @@ const linkEarlierImport = async ({
       .select({
         entityId: entityVersions.entityId,
         entityVersionId: entityVersions.id,
-        createdBy: entityVersions.createdBy,
+        // A version names its author without a foreign key, the link with
+        // one: an author who is no longer a member of the organization, or
+        // whose account is gone, leaves the link unattributed.
+        createdBy: member.userId,
         source: entityVersions.source,
       })
       .from(entityVersions)
@@ -182,10 +181,16 @@ const linkEarlierImport = async ({
           eq(entities.workspaceId, workspaceId),
         ),
       )
+      .leftJoin(
+        member,
+        and(
+          eq(member.userId, entityVersions.createdBy),
+          eq(member.organizationId, organizationId),
+        ),
+      )
       .where(
         and(
           eq(entityVersions.workspaceId, workspaceId),
-          isNull(entityVersions.deletedAt),
           sql`${entityVersions.source} @> ${containment}::text::jsonb`,
         ),
       )
@@ -201,7 +206,7 @@ const linkEarlierImport = async ({
       );
     }
     // A concurrent import may have linked the item first; its link stands.
-    // audit: skip - reconstructs the link of an earlier import whose audited version event carries this source
+    // audit: skip - reconstructs the link from the source an earlier import recorded on its version
     await tx
       .insert(sharepointFileLinks)
       .values({
