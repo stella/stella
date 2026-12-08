@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
+import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
 import { createTestClock } from "@stll/test-kit";
 
@@ -917,10 +918,15 @@ if (!databaseUrl || !runPostgres) {
                   );
                   live.push(...drafts);
                 } else if (live.length > 0) {
-                  const numbers = await Promise.all(live.map(numberOf));
+                  const numbers = (await Promise.all(live.map(numberOf))).map(
+                    (number) => number ?? panic("Live invoice lost its number"),
+                  );
                   const index =
                     operation === "delete-last"
-                      ? numbers.indexOf(numbers.toSorted().at(-1))
+                      ? numbers.indexOf(
+                          numbers.toSorted(compareCodeUnit).at(-1) ??
+                            panic("Live invoices hold numbers"),
+                        )
                       : 0;
                   const target = live.splice(index, 1).at(0);
                   const racing = await seedDraft(scenario, scenario.vatSeller);
