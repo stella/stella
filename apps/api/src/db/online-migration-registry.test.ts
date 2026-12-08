@@ -226,16 +226,14 @@ describe("online migration entry contract", () => {
         path.join(db, name),
       );
     }
-    for (const name of [
-      "generate-online-migration-entries.ts",
-      "online-migration-legacy-revisions.ts",
-      "check-online-migration-legacy-revisions.ts",
-      "ledger-membership.ts",
+    // Repo-relative literals, so the test input coverage check sees each read.
+    for (const script of [
+      "scripts/generate-online-migration-entries.ts",
+      "scripts/online-migration-legacy-revisions.ts",
+      "scripts/check-online-migration-legacy-revisions.ts",
+      "scripts/ledger-membership.ts",
     ]) {
-      copyFileSync(
-        path.join(root, "scripts", name),
-        path.join(directory, "scripts", name),
-      );
+      copyFileSync(path.join(root, script), path.join(directory, script));
     }
     const writeLedger = (ledger: unknown) =>
       writeFileSync(

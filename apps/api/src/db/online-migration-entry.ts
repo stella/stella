@@ -47,7 +47,7 @@ export type OnlineLifecycle =
  * The restamp tool stamps a new migration after main's and moves this
  * reference with it, so no number is picked by hand.
  */
-export type OnlineEntryOrder =
+type OnlineEntryOrder =
   | { revision: number; introducedBy?: never }
   | { introducedBy: string; revision?: never };
 
