@@ -17,6 +17,7 @@ import {
   uncheckedMcpToolHandler,
 } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { hasGrantedScope } from "./gateway/static-tool-visibility";
 import { normalizeObjectInputAtBoundary } from "./input-normalization";
@@ -42,6 +43,13 @@ const contextWith = (
 ) =>
   asTestRaw<AuthorizedMcpRequestContext>({
     organizationId,
+    // The reading order reads the organization's practice jurisdictions; an
+    // organization without settings reads the caller's language, then English.
+    scopedDb: createScopedDbMock({
+      query: {
+        organizationSettings: { findFirst: async () => undefined },
+      },
+    }).scopedDb,
     testDependencies: {
       admitLawRead: () => admitted,
       ...testDependencies,
@@ -269,6 +277,8 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
           admission: admitted.value,
           country: "CZE",
           identifier: input.identifier,
+          // No caller language and no practice jurisdictions: English.
+          readingLanguages: ["en"],
         },
       ],
     ]);

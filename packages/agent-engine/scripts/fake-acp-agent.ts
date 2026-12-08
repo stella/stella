@@ -741,6 +741,62 @@ const FAKE_ACP_SCENARIOS = {
     endTurn(),
     { expectNotification: "never" },
   ],
+  /**
+   * The agent starts a subagent in the background and answers the prompt
+   * while it still works; the subagent reports after the answer.
+   */
+  subagent_after_answer: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    {
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: FAKE_ACP_CHILD_SESSION,
+        title: "Lease reader",
+        description: "Reads the leases.",
+        state: { state: "running" },
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "task-1",
+        title: "Task",
+        kind: "think",
+        status: "in_progress",
+        content: [{ type: "session", sessionId: FAKE_ACP_CHILD_SESSION }],
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "task-1",
+        status: "completed",
+      },
+    },
+    text("agent_message_chunk", "A subagent reads the leases."),
+    endTurn(),
+    // The answer is read before the subagent goes on.
+    { sleep: 50 },
+    {
+      update: {
+        sessionUpdate: "session_message",
+        messageId: "report-1",
+        senderSessionId: FAKE_ACP_CHILD_SESSION,
+        recipientSessionId: FAKE_ACP_SESSION,
+        content: [{ type: "text", text: "Both leases end in 2027." }],
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: FAKE_ACP_CHILD_SESSION,
+        state: { state: "idle", stopReason: "end_turn" },
+      },
+    },
+    { expectNotification: "never" },
+  ],
   system_prompt: [
     { expect: "initialize", result: AGENT_SYSTEM_PROMPT },
     {

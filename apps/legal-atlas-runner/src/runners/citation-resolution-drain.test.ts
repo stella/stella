@@ -19,8 +19,8 @@
 
 import { expect, test } from "bun:test";
 
-import type { CitationResolutionCounts } from "@/api/handlers/case-law/citation-resolution";
-import { countsByRule } from "@/api/handlers/case-law/citation-resolution-status";
+import type { CitationResolutionCounts } from "@/api/lib/case-law/citation-resolution";
+import { countsByRule } from "@/api/lib/case-law/citation-resolution-status";
 
 import {
   CITATION_RESOLUTION_STEP,

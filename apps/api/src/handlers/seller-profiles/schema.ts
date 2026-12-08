@@ -57,7 +57,7 @@ const invoiceLayout = v.pipe(
   ),
 );
 
-export const sellerProfileParams = v.object({
+export const sellerProfileParams = v.strictObject({
   sellerProfileId: resourceIdSchema("sellerProfile"),
 });
 

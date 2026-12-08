@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BidiText } from "@stll/ui/bidi-text";
 
 import { CitationChip } from "@/components/references/citation-chip";
+import { CitationClosing } from "@/components/references/citation-closing";
 import type { DecisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
 import { inlineDecisionCitationLayout } from "@/components/references/inline-decision-citation.logic";
 
@@ -18,6 +19,8 @@ type InlineDecisionCitationProps = {
   leadIn: string | undefined;
   paragraphNumber: number | null;
   onOpenInSidePanel: () => void;
+  /** Punctuation after the citation, kept on the chip's line (`CitationClosing`). */
+  closing?: ReactNode;
 };
 
 /**
@@ -31,6 +34,7 @@ export const InlineDecisionCitation = ({
   leadIn,
   paragraphNumber,
   onOpenInSidePanel,
+  closing,
 }: InlineDecisionCitationProps) => {
   const { presentation, courtNamed, separator } = inlineDecisionCitationLayout(
     citingText,
@@ -65,8 +69,10 @@ export const InlineDecisionCitation = ({
     return (
       <>
         {presentation.before}
-        {chip}
-        {presentation.after}
+        <CitationClosing closing={closing}>
+          {chip}
+          {presentation.after}
+        </CitationClosing>
       </>
     );
   }
@@ -74,7 +80,7 @@ export const InlineDecisionCitation = ({
     <>
       {presentation.label}
       {separator}
-      {chip}
+      <CitationClosing closing={closing}>{chip}</CitationClosing>
     </>
   );
 };

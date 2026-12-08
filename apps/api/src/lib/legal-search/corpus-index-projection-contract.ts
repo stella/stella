@@ -423,6 +423,10 @@ export const CORPUS_INDEX_PROJECTION_FAILURE_KINDS = [
   // A desired state its canonical row no longer derives, and re-deriving it
   // did not move it (`settleRejectedCorpusProjectionMaterials`).
   "canonical_input_mismatch",
+  // A canonical row that cannot become projection input at all; blocked at
+  // once, and queued again when the derivation's revision moves
+  // (`requeueQuarantinedCorpusProjectionStatesTx`).
+  "canonical_invalid",
   "append_unknown",
   "append_rejected",
   "append_transient",

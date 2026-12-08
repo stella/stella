@@ -27,9 +27,11 @@ import {
   corpusProjectionAppendGateIsClear,
   corpusProjectionReservationQueue,
   type CorpusProjectionReservationQueueKey,
+  corpusProjectionStateNamesStalledCopy,
   lockCorpusProjectionAcceptedRows,
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
+  lockCorpusProjectionStatesNamingStalledCopies,
 } from "@/api/lib/db/aggregate-lock";
 import {
   defineTransitions,
@@ -102,6 +104,7 @@ import {
 import {
   corpusIndexProjectionAppendIsReachableBesideNamedCopy,
   corpusIndexProjectionAppendIsUnblocked,
+  corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionProducesAppend,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
@@ -1939,6 +1942,116 @@ export type CorpusProjectionAppendUnparkResult =
   "unparked" | "not_blocked" | "cleanup_pending";
 
 /**
+ * How states' work moves outside a reservation:
+ * - `requeue` returns blocked states to the queue as fresh eligible ones, the
+ *   shape a new desired state has; the next reservation takes each under a
+ *   new revision. The caller has checked each is blocked.
+ * - `quarantine` blocks each upsert state of an entity whose canonical row
+ *   cannot become projection input, as `canonical_invalid` under the entity's
+ *   message. An erasure needs no input from the row, so it stays runnable;
+ *   a state already quarantined keeps its record.
+ */
+export type CorpusProjectionStateWorkMove =
+  | { type: "requeue"; entityIds: readonly string[] }
+  | {
+      type: "quarantine";
+      /** Each entity's quarantine message, by entity id. */
+      messages: ReadonlyMap<string, string>;
+    };
+
+/** One state a work move changed. */
+type CorpusProjectionStateWorkMoved = {
+  entityId: string;
+  generation: string;
+  indexId: string | null;
+};
+
+/**
+ * The one writer of a state's work outside a reservation
+ * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks
+ * and says how the move is audited (`recordStateWorkAuditEvent`, given the
+ * states that moved, in the same transaction); returns the states it moved.
+ * A state that names a copy whose cleanup stalled is passed by: the database
+ * guard refuses its every write (`corpusProjectionStateNamesStalledCopy`),
+ * and one such state must not fail the statement that moves the others.
+ */
+export const moveCorpusProjectionStatesWorkTx = async (
+  tx: Transaction,
+  {
+    family,
+    generations,
+    move,
+    testNow,
+    recordStateWorkAuditEvent,
+  }: {
+    family: CorpusFamily;
+    generations: readonly string[];
+    move: CorpusProjectionStateWorkMove;
+    /** Deterministic database-test clock; production reads PostgreSQL. */
+    testNow?: Date | undefined;
+    recordStateWorkAuditEvent: (
+      tx: Transaction,
+      moved: readonly CorpusProjectionStateWorkMoved[],
+    ) => void | Promise<void>;
+  },
+): Promise<CorpusProjectionStateWorkMoved[]> => {
+  const states = corpusIndexProjectionStates;
+  const quarantine = move.type === "quarantine" ? move.messages : null;
+  const entityIds =
+    move.type === "requeue" ? move.entityIds : [...move.messages.keys()];
+  if (entityIds.length === 0 || generations.length === 0) {
+    return [];
+  }
+  const moved = await tx
+    .update(states)
+    .set({
+      workStatus: quarantine === null ? "eligible" : "blocked",
+      retryNotBefore: null,
+      failureAttempts:
+        quarantine === null ? 0 : sql<number>`${states.failureAttempts} + 1`,
+      lastFailureKind: quarantine === null ? null : "canonical_invalid",
+      lastFailureMessage:
+        quarantine === null
+          ? null
+          : sqlCaseFragment({
+              operand: sql`${states.entityId}`,
+              // Cut to the column as every failure write is; the record's
+              // derivation prefix leads it, so the cut keeps it whole.
+              branches: Array.from(
+                quarantine,
+                ([entityId, message]) =>
+                  sql`WHEN ${entityId} THEN ${message.slice(0, 2048)}::text`,
+              ),
+              fallback: sql`${states.lastFailureMessage}`,
+            }),
+      updatedAt: testNow ?? (await readPostgresClock(tx)),
+    })
+    .where(
+      and(
+        eq(states.family, family),
+        inArray(states.generation, [...generations]),
+        inArray(states.entityId, [...entityIds]),
+        sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
+        quarantine === null
+          ? undefined
+          : and(
+              eq(states.desiredAction, "upsert"),
+              sql`NOT (${corpusIndexProjectionIsBlocked(states.workStatus)} AND ${states.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid')`,
+            ),
+      ),
+    )
+    .returning({
+      entityId: states.entityId,
+      generation: states.generation,
+      indexId: states.desiredIndexId,
+    });
+  if (moved.length > 0) {
+    await recordStateWorkAuditEvent(tx, moved);
+  }
+  return moved;
+};
+
+/**
  * Unpark one blocked entity once no other revision holds its append back
  * (`corpusProjectionAppendGateIsClear`, the reservation queue's own gate);
  * retain singleton retry.
@@ -1991,23 +2104,14 @@ export const unparkCorpusProjectionAppendTx = async (
   if (clear.length === 0) {
     return "cleanup_pending";
   }
-  await tx
-    .update(corpusIndexProjectionStates)
-    .set({
-      workStatus: "eligible",
-      retryNotBefore: null,
-      failureAttempts: 0,
-      lastFailureKind: null,
-      lastFailureMessage: null,
-      updatedAt: await readPostgresClock(tx),
-    })
-    .where(
-      and(
-        eq(corpusIndexProjectionStates.family, family),
-        eq(corpusIndexProjectionStates.generation, generation),
-        eq(corpusIndexProjectionStates.entityId, entityId),
-      ),
-    );
+  await moveCorpusProjectionStatesWorkTx(tx, {
+    family,
+    generations: [generation],
+    move: { type: "requeue", entityIds: [entityId] },
+    // Queue bookkeeping on the derived public corpus projection: no tenant
+    // data and no actor.
+    recordStateWorkAuditEvent: () => undefined,
+  });
   const { logger } = await import("@/api/lib/observability/logger");
   logger.info("corpus_projection.append_unparked", {
     family,
@@ -4337,6 +4441,23 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     })
     .where(eq(corpusIndexProjectionIntents.id, intentId));
   if (!isStillDesiredProjection(state, intent)) {
+    return "stale_cancelled";
+  }
+  // A state whose named copy's cleanup stalled since the reservation takes
+  // no write (`corpusProjectionStateNamesStalledCopy`): classifying it would
+  // abort every classification this transaction holds. The revision is
+  // cancelled and the state left eligible; the stall holds the entity's next
+  // append until an operator requeues it.
+  const held = await lockCorpusProjectionStatesNamingStalledCopies(tx, [
+    intent,
+  ]);
+  if (held.length > 0) {
+    // Loaded here: the migration runner imports this module, never the logger.
+    const { logCorpusProjectionStalledCleanupHeld } =
+      await import("@/api/lib/legal-search/corpus-index-projection-quarantine-log");
+    for (const heldState of held) {
+      logCorpusProjectionStalledCleanupHeld(heldState);
+    }
     return "stale_cancelled";
   }
   const nextFailureAttempts = sql<number>`${corpusIndexProjectionStates.failureAttempts} + 1`;

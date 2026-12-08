@@ -102,6 +102,7 @@ const ReopenHarness = () => {
           busy={false}
           citationTarget={() => ({ type: "unresolved" })}
           language="en"
+          paragraphNumbers={new Map()}
           onOpen={() => undefined}
           onFollowUp={() => undefined}
           onRegenerate={() => undefined}

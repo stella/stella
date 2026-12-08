@@ -124,8 +124,9 @@ const openLinkedInvoice = async (
   if (unavailable !== null) {
     return Result.err(unavailable);
   }
+  // The page states the document's text; only its PDF prints the logo.
   const data = buildInvoiceTemplateData(
-    invoiceDocumentRenderOptions(document, linked.ledger),
+    invoiceDocumentRenderOptions(document, linked.ledger, null),
   );
   if (data.isErr()) {
     return Result.err(

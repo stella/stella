@@ -15,13 +15,13 @@ import { sql } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
-} from "@/api/handlers/case-law/citation-resolution";
-import type { SafeId } from "@/api/lib/branded-types";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+} from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,

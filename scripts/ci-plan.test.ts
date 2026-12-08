@@ -3832,31 +3832,39 @@ test("ci-checks gates each generated-output guard on its planned scope", () => {
   }
 });
 
-test("API determinism runs only after installation for its selected scope", () => {
+test("API determinism runs only after installation and restore for its selected scope", () => {
   const condition = jobSteps(ciJobs["ci-checks-generated"]).find(
     ({ name }) => name === "Web API types determinism guard",
   )?.if;
   if (condition === undefined) {
     panic("Missing API determinism guard");
   }
+  const outcomes = ["success", "failure", "skipped"] as const;
   for (const cancelled of [false, true]) {
-    for (const install of ["success", "failure", "skipped"]) {
-      for (const packageChecks of [false, true]) {
-        for (const apiTypes of [false, true]) {
-          expect(
-            evaluate(condition, {
-              status: { cancelled },
-              values: {
-                "steps.install.outcome": install,
-                "needs.ci-plan.outputs.package_checks_required":
-                  String(packageChecks),
-                "needs.ci-plan.outputs.web_api_types_required":
-                  String(apiTypes),
-              },
-            }),
-          ).toBe(
-            !cancelled && install === "success" && packageChecks && apiTypes,
-          );
+    for (const install of outcomes) {
+      for (const restore of outcomes) {
+        for (const packageChecks of [false, true]) {
+          for (const apiTypes of [false, true]) {
+            expect(
+              evaluate(condition, {
+                status: { cancelled },
+                values: {
+                  "steps.install.outcome": install,
+                  "steps.generated_sources.outcome": restore,
+                  "needs.ci-plan.outputs.package_checks_required":
+                    String(packageChecks),
+                  "needs.ci-plan.outputs.web_api_types_required":
+                    String(apiTypes),
+                },
+              }),
+            ).toBe(
+              !cancelled &&
+                install === "success" &&
+                restore === "success" &&
+                packageChecks &&
+                apiTypes,
+            );
+          }
         }
       }
     }

@@ -23,6 +23,7 @@ const { WebReaderPresentationProvider } =
 const {
   ReaderAnswerCard,
   readerAnswerCopyTextOf,
+  readerAnswerShownMessages,
   useReaderAnswerCitationWordsFormat,
 } = await import("./reader-answer-card");
 // Load the real lazy renderer before assertions use its parsed Markdown.
@@ -195,6 +196,7 @@ const mount = (
     openRevision: 0,
     citationTarget,
     language: "en",
+    paragraphNumbers: new Map<string, number>(),
     busy: false,
     ...overrides,
   };
@@ -392,6 +394,212 @@ test("a cited paragraph reads as its number and the collapsed preview as plain w
   fireEvent.click(view.getByRole("button", { name: "Minimise answer" }));
   const preview = view.getByRole("button", { name: /The holding/u });
   expect(preview.textContent).toBe("The holding rests on.");
+});
+
+test("the punctuation after a chip stays on the chip's line", async () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (anchor === undefined || cited === undefined) {
+    throw new Error("Expected two fixture citations");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Kontrola pomáhá [[${anchor.decisionId}#${anchor.paragraphId}]]. Viz ( [[${cited.decisionId}#${cited.paragraphId}]]), dále.`,
+    ),
+  });
+  const chip = await view.findByRole("button", { name: "Paragraph 5" });
+  // A chip is an atomic box: a browser breaks a line after it even before a
+  // full stop, so the stop is drawn inside one unbreakable run with it.
+  const bound = chip.closest(".whitespace-nowrap");
+  expect(bound?.textContent).toBe("[5].");
+  const link = view.getByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(link.closest(".whitespace-nowrap")?.textContent).toMatch(/\),$/u);
+  // The words read as written, the bracket still tight around its citation.
+  const text = view.container.querySelector("p")?.textContent ?? "";
+  expect(text).toStartWith("Kontrola pomáhá [5]. Viz (");
+  expect(text).not.toContain("( ");
+  expect(text).toEndWith("), dále.");
+});
+
+test("a Czech quote closed on a chip keeps its closing mark on the chip's line", async () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  if (anchor === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Soud uvedl „kontrola pomáhá [[${anchor.decisionId}#${anchor.paragraphId}]]“.`,
+    ),
+  });
+  const chip = await view.findByRole("button", { name: "Paragraph 5" });
+  expect(chip.closest(".whitespace-nowrap")?.textContent).toBe("[5]“.");
+});
+
+test("a stored answer that names paragraphs by their anchors reads their printed numbers", async () => {
+  const stored = withAssistantContent(
+    "Co říká vybraná pasáž (odst. n10). Úvaha v n10 navazuje na n25 a `n10` zůstává.",
+  );
+  const paragraphNumbers = new Map([
+    ["n10", 10],
+    ["n25", 25],
+  ]);
+  const view = mount({ answer: stored, paragraphNumbers });
+  await waitFor(() =>
+    expect(view.container.querySelector("p")?.textContent).toBe(
+      "Co říká vybraná pasáž (odst. 10). Úvaha v 10 navazuje na 25 a n10 zůstává.",
+    ),
+  );
+  // Copy and the collapsed preview read the same words; the stored text,
+  // which the model reads on a follow-up, is not rewritten.
+  const shown = readerAnswerShownMessages({
+    answer: stored,
+    paragraphNumbers,
+    explainTurn: messages.readerAnswers.explainTurn,
+  });
+  expect(
+    readerAnswerCopyTextOf(shown, citationTarget, {
+      paragraphMark: String,
+      formatNumber: String,
+    }),
+  ).toStartWith(
+    "Co říká vybraná pasáž (odst. 10). Úvaha v 10 navazuje na 25 a ",
+  );
+  expect(stored.messages.at(0)?.content).toContain("odst. n10");
+  fireEvent.click(view.getByRole("button", { name: "Minimise answer" }));
+  expect(
+    view.getByRole("button", { name: /Co říká/u }).textContent,
+  ).toStartWith("Co říká vybraná pasáž (odst. 10).");
+});
+
+test("an anchor the reader typed or another decision uses stays as written", () => {
+  const otherDecision = toSafeId<"caseLawDecision">(
+    "00000000-0000-4000-8000-000000000005",
+  );
+  const first = answer.messages.at(0);
+  if (first === undefined) {
+    throw new Error("Expected a fixture message");
+  }
+  const shown = readerAnswerShownMessages({
+    answer: {
+      ...answer,
+      kind: "ask",
+      messages: [
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000010",
+          ),
+          role: "user",
+          content: "Co znamená n10?",
+          citations: [],
+        },
+        { ...first, content: "Odstavec n10 a n25.", citations: [] },
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000011",
+          ),
+          content: `Jinde n7 [[${otherDecision}#n7]].`,
+          citations: [{ decisionId: otherDecision, paragraphId: "n7" }],
+        },
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000013",
+          ),
+          content: `Také n7 [[${otherDecision}#n7]] a n25.`,
+          citations: [],
+        },
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000014",
+          ),
+          status: "streaming",
+          content: "Dále n25 a n1",
+          citations: [],
+        },
+      ],
+    },
+    paragraphNumbers: new Map([
+      ["n1", 1],
+      ["n7", 7],
+      ["n10", 10],
+      ["n25", 25],
+    ]),
+    explainTurn: messages.readerAnswers.explainTurn,
+  });
+  expect(shown.map(({ content }) => content)).toEqual([
+    // An ask answer's question is the reader's own words.
+    "Co znamená n10?",
+    // The reader wrote n10 themselves; n25 they did not.
+    "Odstavec n10 a 25.",
+    // n7 is also a paragraph of the decision this message cites.
+    `Jinde n7 [[${otherDecision}#n7]].`,
+    // The marker says so even where the stored citation list does not.
+    `Také n7 [[${otherDecision}#n7]] a 25.`,
+    // Unfinished prose reads as streamed ("n1" may be the start of "n10");
+    // the finished message arrives named by the API.
+    "Dále n25 a n1",
+  ]);
+});
+
+test("a follow-up to an explain answer whose opening turn is not loaded yet stays the reader's words", () => {
+  const first = answer.messages.at(0);
+  if (first === undefined) {
+    throw new Error("Expected a fixture message");
+  }
+  const shown = readerAnswerShownMessages({
+    answer: {
+      ...answer,
+      messages: [
+        first,
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000015",
+          ),
+          role: "user",
+          content: "A co odst. 6?",
+          citations: [],
+        },
+      ],
+    },
+    paragraphNumbers: new Map(),
+    explainTurn: messages.readerAnswers.explainTurn,
+  });
+  expect(shown.at(1)?.content).toBe("A co odst. 6?");
+});
+
+test("an explain answer's opening request reads in the reader's language", () => {
+  const first = answer.messages.at(0);
+  if (first === undefined) {
+    throw new Error("Expected a fixture message");
+  }
+  const explained = {
+    ...answer,
+    messages: [
+      {
+        ...first,
+        id: toSafeId<"legalReaderAnswerMessage">(
+          "00000000-0000-4000-8000-000000000012",
+        ),
+        role: "user",
+        content: "Explain the selected passage.",
+        citations: [],
+      },
+      first,
+    ],
+  } satisfies ReaderAnswer;
+  const view = mount({ answer: explained }, "ar");
+  expect(view.container.textContent).toContain(
+    arabicMessages.readerAnswers.explainTurn,
+  );
+  expect(view.container.textContent).not.toContain(
+    "Explain the selected passage.",
+  );
 });
 
 test("prose that already names a cited decision becomes its one link", async () => {

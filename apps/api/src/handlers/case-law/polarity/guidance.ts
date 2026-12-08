@@ -10,7 +10,7 @@
  * called "srov." supportive, while the first prompt called it neutral.
  */
 
-import type { ClassifiablePolarity } from "./consts";
+import type { ClassifiablePolarity } from "@/api/lib/case-law/polarity/consts";
 
 export const POLARITY_GUIDANCE = {
   positive: `The court follows, agrees with, applies, or builds on the

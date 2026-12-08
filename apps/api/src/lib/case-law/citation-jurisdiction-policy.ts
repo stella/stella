@@ -1,0 +1,215 @@
+/**
+ * Which decisions a citation written in one jurisdiction is allowed to reach.
+ *
+ * A case number is only unique inside its own court system, so the resolver
+ * has to know whose corpus a citation may be matched against. That is not one
+ * rule: a Czech judgment citing "C-106/89" means the Court of Justice, while
+ * the same docket grammar in another national corpus means an unrelated case.
+ * Encoding it as `cited.country = citing.country OR cited.country = 'EU'`
+ * would bake one region's court hierarchy into the engine, and the next
+ * jurisdiction with different supranational membership (or none) would have to
+ * edit the resolver rather than declare a policy.
+ *
+ * So the engine knows only "join on the key, then filter candidates by the
+ * citing jurisdiction's declared reach". Everything jurisdiction-flavoured
+ * lives here, as a map that is total over `CaseLawJurisdiction`: adding a
+ * jurisdiction to the adapter registry fails to compile until its reach is
+ * declared, and a jurisdiction whose citations must not cross a border says so
+ * by declaring an empty `alsoResolvesTo` rather than by being absent.
+ *
+ * What this file is deliberately NOT: a citation grammar. It says nothing
+ * about how a docket, a neutral citation or a reporter reference is spelled;
+ * that is `bareCitationKey`'s problem, and a jurisdiction whose citations are
+ * not docket-shaped (UK `[2019] UKSC 15`, US `410 U.S. 113`) changes the key
+ * function, not this policy.
+ */
+
+import {
+  CASE_LAW_JURISDICTIONS,
+  type CaseLawJurisdiction,
+} from "@stll/api-contract/case-law-jurisdictions";
+
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+
+export type CitationResolutionJurisdictionPolicy = {
+  /**
+   * Jurisdictions besides its own whose decisions a citation from here may
+   * resolve to. Supranational courts a jurisdiction is subject to, so that
+   * membership is a property of the member state rather than of the court.
+   *
+   * Empty means national-only: the common case, and the safe one, because a
+   * key that matches across a border is a coincidence far more often than a
+   * citation.
+   */
+  alsoResolvesTo: readonly CaseLawJurisdiction[];
+  /**
+   * Court countries outside its declared reach whose decisions a citation from
+   * here may resolve to when its own text marks the cited court as that
+   * state's (`cited_court_country`), read against
+   * `CITATION_COURT_COUNTRY_HOLDINGS`.
+   *
+   * For neighbours whose courts share docket shapes: a bare key across that
+   * border is a coincidence, the marker beside it is a citation.
+   *
+   * A marker is evidence of which court is cited, so it restricts as well as
+   * opens: a marked citation reaches the named state's holding and nothing
+   * else, whether that state is its own or a neighbour's. A docket no
+   * decision of that state holds stays unmatched for a later arrival rather
+   * than linking a same-numbered decision of another state. An unmarked
+   * citation reaches the declared reach, as before markers were read.
+   */
+  alsoResolvesToWhenNamed: readonly CitationCourtCountry[];
+};
+
+type CourtCountryHolding = {
+  /** The corpus that holds the state's courts' decisions. */
+  jurisdiction: CaseLawJurisdiction;
+  /** `YYYY-MM-DD`: the state's courts decided only before this day. */
+  decidedBefore: string | null;
+};
+
+/**
+ * Where the decisions of a court of each state a citation can name are held.
+ *
+ * Czechoslovak courts' decisions (the common state's supreme court and its
+ * republics' before 1993) are held in the Czech corpus, which carries the
+ * Supreme Court's collection with its predecessors; the Slovak corpus holds
+ * none. So a Czechoslovak marker reaches the Czech corpus, and only decisions
+ * dated before the common state ended: a later Czech decision under the same
+ * number is another court's case, and one with no date is not known to be
+ * Czechoslovak.
+ */
+export const CITATION_COURT_COUNTRY_HOLDINGS = {
+  CZE: { jurisdiction: "CZE", decidedBefore: null },
+  SVK: { jurisdiction: "SVK", decidedBefore: null },
+  CSK: { jurisdiction: "CZE", decidedBefore: "1993-01-01" },
+} as const satisfies Record<CitationCourtCountry, CourtCountryHolding>;
+
+/**
+ * EU membership is the member state's declaration, not the CJEU's. Austria,
+ * Czechia, Hungary, Poland and Slovakia are all member states, so a citation
+ * in any of their decisions can name a Court of Justice judgment; a CJEU
+ * judgment citing a bare national docket is not a pattern this corpus can
+ * honour, so `EU` reaches nothing but itself.
+ *
+ * Czech and Slovak courts cite each other's decisions, and their dockets
+ * share one grammar ("29 Cdo 3317/2007" can exist at both supreme courts),
+ * so each reaches the other only where the text names the other's court.
+ * Slovak courts also cite Czechoslovak decisions, which only the Czech
+ * corpus holds; for a Czech citation those are home already.
+ */
+export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
+  AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  COE: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
+  EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  HUN: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  POL: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  SVK: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["CZE", "CSK"] },
+  USA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+} as const satisfies Record<
+  CaseLawJurisdiction,
+  CitationResolutionJurisdictionPolicy
+>;
+
+/**
+ * The jurisdictions a citation written in `jurisdiction` may resolve into,
+ * own jurisdiction first. Derived rather than declared, so a policy cannot
+ * accidentally omit the citing jurisdiction itself.
+ */
+export const resolvableJurisdictionsFrom = (
+  jurisdiction: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] => [
+  jurisdiction,
+  ...CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction].alsoResolvesTo,
+];
+
+/**
+ * The policy as `(citing jurisdiction, allowed cited jurisdictions)` rows, for
+ * the resolver's SQL to join against.
+ *
+ * The whole map goes into the statement rather than the citing row's own entry
+ * because a batch spans jurisdictions: each row picks up its own reach by
+ * joining on the citing decision's country. A citing jurisdiction absent from
+ * this list therefore drops out of the batch entirely instead of resolving
+ * against a default, which is what makes an undeclared jurisdiction visible as
+ * unexamined work rather than as silent misses.
+ */
+export const citationResolutionPolicyRows = (): readonly {
+  jurisdiction: CaseLawJurisdiction;
+  resolvesTo: readonly CaseLawJurisdiction[];
+}[] =>
+  CASE_LAW_JURISDICTIONS.map((jurisdiction) => ({
+    jurisdiction,
+    resolvesTo: resolvableJurisdictionsFrom(jurisdiction),
+  }));
+
+/** One court country whose marker a citing jurisdiction reads, and where it reaches. */
+export type CitationCourtCountryReach = {
+  citing: CaseLawJurisdiction;
+  courtCountry: CitationCourtCountry;
+} & CourtCountryHolding;
+
+/**
+ * Every `(citing, court country)` pair whose marker reaches somewhere, with
+ * the holding it reaches: the states whose holding lies in the citing
+ * jurisdiction's declared reach, and those it reaches only when named. A
+ * marker absent from these rows reaches nothing. The resolver's SQL joins a
+ * citation to them on its citing country and its `cited_court_country`.
+ */
+export const citationCourtCountryReachRows =
+  (): readonly CitationCourtCountryReach[] =>
+    CASE_LAW_JURISDICTIONS.flatMap((citing) =>
+      CITATION_COURT_COUNTRIES.flatMap((courtCountry) => {
+        const holding = CITATION_COURT_COUNTRY_HOLDINGS[courtCountry];
+        const named: readonly CitationCourtCountry[] =
+          CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
+            .alsoResolvesToWhenNamed;
+        return resolvableJurisdictionsFrom(citing).includes(
+          holding.jurisdiction,
+        ) || named.includes(courtCountry)
+          ? [{ citing, courtCountry, ...holding }]
+          : [];
+      }),
+    );
+
+/** Whether a decision dated `decisionDate` falls inside a holding's dates. */
+export const heldWithin = (
+  { decidedBefore }: CourtCountryHolding,
+  decisionDate: string | null,
+): boolean =>
+  decidedBefore === null ||
+  (decisionDate !== null && decisionDate < decidedBefore);
+
+type CitationReachesOptions = {
+  citing: CaseLawJurisdiction;
+  /** The state the citation's text marked the cited court as belonging to. */
+  courtCountry: CitationCourtCountry | null;
+  holder: { jurisdiction: string; decisionDate: string | null };
+};
+
+/**
+ * Whether a citation written in `citing` may resolve to `holder`: an
+ * unmarked citation through the declared reach, a marked one through the
+ * named state's holding only. The SQL resolver applies the same predicate
+ * over `citationResolutionPolicyRows` and `citationCourtCountryReachRows`.
+ */
+export const citationReaches = ({
+  citing,
+  courtCountry,
+  holder,
+}: CitationReachesOptions): boolean =>
+  courtCountry === null
+    ? resolvableJurisdictionsFrom(citing).some(
+        (jurisdiction) => jurisdiction === holder.jurisdiction,
+      )
+    : citationCourtCountryReachRows().some(
+        (reach) =>
+          reach.citing === citing &&
+          reach.courtCountry === courtCountry &&
+          reach.jurisdiction === holder.jurisdiction &&
+          heldWithin(reach, holder.decisionDate),
+      );

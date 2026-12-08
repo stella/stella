@@ -1,12 +1,12 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
-import { POLARITIES, POLARITY } from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
 import {
   CITATION_TREATMENTS,
   GRAPH_DIRECTION,
 } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationTreatment } from "@/api/lib/case-law/citation-vocabulary";
+import { POLARITIES, POLARITY } from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 
 /**
  * Every stored polarity that is a reading of the text. `unknown` is the one

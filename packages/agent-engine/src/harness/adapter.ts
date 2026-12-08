@@ -100,6 +100,12 @@ export type HarnessLiveSession = {
   /** Settles once the process and every background task are gone. */
   readonly ended: Promise<void>;
   /**
+   * Once `ended` settled: why the native session cannot be resumed, which a
+   * harness may say only as its process exits, or `null` when nothing says
+   * so. A later turn must not resume or fork a lost session.
+   */
+  sessionLost: () => HarnessSessionLoss | null;
+  /**
    * Ends every background task through the harness, then the process and
    * everything it started. Every call returns the same ending.
    */
@@ -267,7 +273,11 @@ export class HarnessStartError extends TaggedError("HarnessStartError")<{
     | "harness_unavailable"
     | "protocol_violation"
     | "start_rejected"
-    /** The run's approval mode needs a sandbox the harness cannot start. */
+    /**
+     * The run's approval mode needs a sandbox the harness cannot start, or
+     * the harness did not put the turn's confining settings (the sandbox,
+     * the skill folders' rules) in effect.
+     */
     | "sandbox_unavailable";
   message: string;
 }> {}

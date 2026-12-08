@@ -224,6 +224,8 @@ export const DIFF_SCOPED_STEPS = {
     diffComplete(DATED_WAIVER),
   "ci.yml:pr-heavy-gate#Check workflow job classifications":
     fullTree(JOB_CLASSIFICATION),
+  "ci.yml:ci-checks-generated#parser-output-proof: Prove unchanged parser output":
+    expands(PARSER_VERSIONS),
   "ci.yml:ci-checks-generated#Load merge base measurement": operational(
     "Loads the type-cost measurement of the merge base.",
   ),
@@ -282,12 +284,10 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-checks-rest#Release changelog guard": diffComplete(
     "Gated on a VERSION change.",
   ),
-  "ci.yml:ci-checks-rest#Release queue history guard": diffComplete(
-    "Gated on a VERSION change.",
-  ),
-  "ci.yml:ci-checks-rest#Release CLI coupling guard": diffComplete(
-    "Gated on a VERSION change.",
-  ),
+  "ci.yml:ci-checks-rest#Release queue history guard per queue entry":
+    diffComplete("Gated on a VERSION change."),
+  "ci.yml:ci-checks-rest#Release CLI coupling guard per queue entry":
+    diffComplete("Gated on a VERSION change."),
   "ci.yml:ci-checks-rest#CLI contract changeset guard": diffComplete(
     "The generated contract files are in the diff; generated drift is checked separately.",
   ),

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -18,15 +19,6 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
-import {
-  classifyCitationsBeforeWrite,
-  resolveCitationsForDecision,
-  settleReopenedCitations,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
 import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import { czUohsDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import {
@@ -36,6 +28,15 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  classifyCitationsBeforeWrite,
+  resolveCitationsForDecision,
+  settleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import { reopenCitationsResolvedTo } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   IDENTIFIER_RETYPES,
@@ -65,6 +66,11 @@ let db: ReturnType<typeof drizzle>;
 
 const sourceId = createSafeId<"caseLawSource">();
 const citing = createSafeId<"caseLawDecision">();
+
+const RETYPE =
+  IDENTIFIER_RETYPES.find(
+    ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_UOHS,
+  ) ?? panic("the ÚOHS retype is declared");
 
 const base = {
   sourceId,
@@ -134,7 +140,6 @@ const storePreRetypeDecision = async (
   record: AuthorityRecord,
   decisionDate: string,
 ) => {
-  const [RETYPE] = IDENTIFIER_RETYPES;
   const identifiers = czUohsDecisionIdentifiers(record).map(({ value }) => ({
     type: RETYPE.from,
     value,
@@ -455,7 +460,6 @@ test("re-parsing a holder keeps both a retyped and a not yet retyped citation of
     spisová_značka: "S0909/2019/VZ",
     číslo_jednací: "S0909/2019/VZ-00909/2019/520/RSt",
   };
-  const [RETYPE] = IDENTIFIER_RETYPES;
   await storeDecision(
     citingOwn,
     { spisová_značka: "R0910/2019/VZ", číslo_jednací: "29100/2019/321" },

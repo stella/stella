@@ -459,6 +459,7 @@
     "localRun": {
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
+      "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
       "errorLimitReached": "Teie arvutis töötav programmeerimisagent jõudis kasutuslimiidini. Proovige uuesti, kui limiit lähtestub.",
@@ -468,6 +469,7 @@
       "errorNotReached": "Teie arvuti ei võtnud seda vastust vastu. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
       "errorRelinked": "stella desktop seoti teie arvutis uuesti, seega see vastus peatus. Saatke see uuesti.",
       "errorRestoring": "Teie arvuti võtab veel failimuudatusi tagasi. Saatke see hetke pärast uuesti.",
+      "errorToolsUnavailable": "Teie arvutis töötav programmeerimisagent ei saanud ühendust rakenduse stella tööriistadega, seega seda vastust ei käivitatud. Veenduge, et teie arvuti saab ühenduse rakendusega stella, ning proovige uuesti.",
       "errorUnavailable": "Teie arvuti lõpetas selle vastuse töötlemise. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
       "filesNotShared": "Failid, mida ei õnnestunud jagada, jäävad teie arvutisse: {fileNames}",
       "folderApprovalDescription": "Lubage agendil {harness} töötada teie arvuti kaustas „{folder}“. See saab seal faile lugeda, muuta ja kustutada ning manustatud failid kopeeritakse sinna.",

@@ -16,18 +16,18 @@
 
 import { panic, Result, TaggedError } from "better-result";
 
+import type { POLARITY_READINGS } from "@/api/handlers/case-law/polarity/model-readings";
+import type { DecisionModelProvider } from "@/api/lib/ai-config";
 import {
   CLASSIFIABLE_POLARITIES,
   isClassifiablePolarity,
   isValidPolarity,
   POLARITIES,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 import type {
   ClassifiablePolarity,
   Polarity,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { POLARITY_READINGS } from "@/api/handlers/case-law/polarity/model-readings";
-import type { DecisionModelProvider } from "@/api/lib/ai-config";
+} from "@/api/lib/case-law/polarity/consts";
 import { SYSTEM_ONE_ERROR_KINDS } from "@/api/lib/workflow/decisions/system-one";
 import type { SystemOneErrorKind } from "@/api/lib/workflow/decisions/system-one";
 

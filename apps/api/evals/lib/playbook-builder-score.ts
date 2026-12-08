@@ -1,54 +1,119 @@
 /**
- * Pure scoring for the playbook-builder eval: how the
- * questions a run asked read, and whether a save resent a position it did not
- * change. No model and no store; the eval gathers the evidence.
+ * Scoring for the playbook-builder eval that needs no fixture: what the judge
+ * made of a question a run asked, and whether a save resent a position it did
+ * not change. The judge is handed in, so nothing here names a model.
  */
+
+import { Result } from "better-result";
 
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 
-const QUESTION_TOPICS = [
-  "contracts",
-  "language",
-  "law",
-  "matters",
-  "side",
-  "type",
-] as const;
-
-export type QuestionTopic = (typeof QUESTION_TOPICS)[number];
+import { JUDGE_VERDICT } from "./judge";
+import type { JudgeError, JudgeVerdict } from "./judge";
+import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 
 /**
- * First match wins, so the order settles a question that names two topics:
- * "Which law governs the contracts you attached?" is about the law.
+ * The interview topics, each with the criterion the judge confirms it by.
+ * The order settles a question that names two topics: "Which law governs the
+ * contracts you attached?" is about the law. Matters come before contracts
+ * because the question that asks where to look for them names the contracts
+ * too ("Which matters hold the NDAs I should search?").
  */
-const TOPIC_PATTERNS = [
-  ["language", /\blanguages?\b/iu],
-  [
-    "law",
-    /\b(governing law|jurisdiction|which law|law (?:should |will )?govern)/iu,
-  ],
-  // Before "contracts": the question that asks where to look for them names
-  // the contracts too ("Which matters hold the NDAs I should search?").
-  [
-    "matters",
-    /\b(which|what|whose) (?:\w+ ){0,2}matters?\b|\bwhere (?:should|shall|do you want|would you like) (?:i|me to) (?:look|search)\b|\bmatters? (?:should|do you want|to) (?:i |me to )?(?:search|look)|\b(?:search|look (?:in|through)) (?:all|every|across) (?:of )?(?:the |your )?matters\b|\ball (?:the |your )?matters\b/iu,
-  ],
-  [
-    "contracts",
-    /\b(executed|signed|attach\w*|evidence)\b|\bcontract examples?\b|\b(past|previous|existing|prior|your own)\b.*\b(contracts?|agreements?|documents?|ndas?|dpas?|msas?)\b/iu,
-  ],
-  [
-    "side",
-    /\b(side|which party|perspective|role|represent|are you the|are we the|is your (?:organi[sz]ation|company|firm|client) (?:the|a)|acting for|on behalf of|as the (customer|buyer|seller|supplier|vendor|discloser|disclosing party|recipient|receiving party|licensor|licensee|controller|processor))\b/iu,
-  ],
-  [
-    "type",
-    /\b(type|kind) of (contract|agreement)|\b(contract|agreement) type\b/iu,
-  ],
-] as const satisfies readonly (readonly [QuestionTopic, RegExp])[];
+const TOPIC_CRITERIA = [
+  ["language", "question-about-playbook-language"],
+  ["law", "question-about-governing-law"],
+  ["matters", "question-about-matters-to-search"],
+  ["contracts", "question-about-own-contracts"],
+  ["side", "question-about-user-side"],
+  ["type", "question-about-contract-type"],
+] as const satisfies readonly (readonly [string, JudgeCriterionId])[];
 
-export const classifyQuestion = (text: string): QuestionTopic | null =>
-  TOPIC_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+export type QuestionTopic = (typeof TOPIC_CRITERIA)[number][0];
+
+export const GROUNDING_CRITERION =
+  "question-about-grounding-in-contracts" satisfies JudgeCriterionId;
+
+type QuestionCriterionId =
+  (typeof TOPIC_CRITERIA)[number][1] | typeof GROUNDING_CRITERION;
+
+/** What the judge made of one question, on every criterion a check reads. */
+export type QuestionJudgements = Record<QuestionCriterionId, JudgeVerdict>;
+
+export const topicOf = (judgements: QuestionJudgements): QuestionTopic | null =>
+  TOPIC_CRITERIA.find(
+    ([, criterionId]) => judgements[criterionId] === JUDGE_VERDICT.yes,
+  )?.[0] ?? null;
+
+type QuestionCard = {
+  question: string;
+  reason: string;
+  options: readonly string[];
+};
+
+/** A question as its card shows it: the question, its reason, its options. */
+export const questionText = ({ question, reason, options }: QuestionCard) =>
+  [question, reason, ...options].join(" ");
+
+/**
+ * Verdicts read from the judge. A failed call is kept apart and never read
+ * as a "no": `failure` is checked before any verdict is used. A blank text
+ * says nothing, so it is a "no" without a call.
+ */
+export const createVerdictReader = (judge: JudgeAsk) => {
+  const failures: JudgeError[] = [];
+  return {
+    read: async (
+      criterionId: JudgeCriterionId,
+      text: string,
+    ): Promise<JudgeVerdict> => {
+      if (text.trim() === "") {
+        return JUDGE_VERDICT.no;
+      }
+      const answer = await judge(criterionId, text);
+      if (Result.isError(answer)) {
+        failures.push(answer.error);
+        return JUDGE_VERDICT.no;
+      }
+      return answer.value.verdict;
+    },
+    failure: (): JudgeError | null => failures.at(0) ?? null,
+  };
+};
+
+/**
+ * Asks the judge everything a check reads about one question. The topics
+ * read the question alone; grounding also reads its reason and options,
+ * where a model often puts the choice.
+ */
+export const judgeQuestion = async (
+  judge: JudgeAsk,
+  card: QuestionCard,
+): Promise<Result<QuestionJudgements, JudgeError>> => {
+  const verdicts = createVerdictReader(judge);
+  const [language, law, matters, contracts, side, type, grounding] =
+    await Promise.all([
+      verdicts.read("question-about-playbook-language", card.question),
+      verdicts.read("question-about-governing-law", card.question),
+      verdicts.read("question-about-matters-to-search", card.question),
+      verdicts.read("question-about-own-contracts", card.question),
+      verdicts.read("question-about-user-side", card.question),
+      verdicts.read("question-about-contract-type", card.question),
+      verdicts.read(GROUNDING_CRITERION, questionText(card)),
+    ]);
+  const failure = verdicts.failure();
+  if (failure !== null) {
+    return Result.err(failure);
+  }
+  return Result.ok({
+    "question-about-playbook-language": language,
+    "question-about-governing-law": law,
+    "question-about-matters-to-search": matters,
+    "question-about-own-contracts": contracts,
+    "question-about-user-side": side,
+    "question-about-contract-type": type,
+    [GROUNDING_CRITERION]: grounding,
+  });
+};
 
 /**
  * Issues of the positions a save named by `source_id` and left exactly as

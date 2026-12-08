@@ -141,21 +141,32 @@ const CLOSES_PARENTHESIS = /^\s*\)/u;
  * A link written inside parentheses keeps them tight: "( [§ 240](…) )" reads
  * "(§ 240)". Only whitespace goes, and only between a bracket and the link,
  * so the answer's words and punctuation stay as written. A citation site's
- * own words sit between it and the text before it, so they hold its bracket.
+ * own words sit between it and the text before it, so they hold its bracket;
+ * the punctuation a site closes on is its own text, so it may hold the other.
  */
 const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
-  const after = adjacentText(link, ancestors, "after");
-  if (after === undefined || !CLOSES_PARENTHESIS.test(after.text.value)) {
+  const own = siteText(link);
+  const closing = own === undefined ? undefined : link.children.at(0);
+  const closesOnSite =
+    closing?.type === "text" && CLOSES_PARENTHESIS.test(closing.value);
+  const after = closesOnSite
+    ? undefined
+    : adjacentText(link, ancestors, "after");
+  if (
+    !closesOnSite &&
+    (after === undefined || !CLOSES_PARENTHESIS.test(after.text.value))
+  ) {
     return;
   }
-  const own = siteText(link);
   if (own !== undefined && own !== "") {
     if (OPENS_PARENTHESIS.test(own)) {
       link.properties = {
         ...link.properties,
         [CITATION_SITE_PROPERTY]: own.trimEnd(),
       };
-      trimAnchoredTextWhitespace(after.text, after.parent, "start");
+      if (after !== undefined) {
+        trimAnchoredTextWhitespace(after.text, after.parent, "start");
+      }
     }
     return;
   }
@@ -164,7 +175,9 @@ const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
     return;
   }
   trimAnchoredTextWhitespace(before.text, before.parent, "end");
-  trimAnchoredTextWhitespace(after.text, after.parent, "start");
+  if (after !== undefined) {
+    trimAnchoredTextWhitespace(after.text, after.parent, "start");
+  }
 };
 
 /**

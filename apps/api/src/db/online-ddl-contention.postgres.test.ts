@@ -6,7 +6,7 @@ import { defaultConfig } from "@stll/db-load-gate/health";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import type { OnlineIndexConfig } from "../env-online-index";
-import { CITATION_RULE_REQUIRES_RESOLVED } from "../handlers/case-law/citation-resolution-status";
+import { CITATION_RULE_REQUIRES_RESOLVED } from "../lib/case-law/citation-resolution-status";
 import { isRecord } from "../lib/type-guards";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import {

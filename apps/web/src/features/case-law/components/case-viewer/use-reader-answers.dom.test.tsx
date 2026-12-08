@@ -742,6 +742,7 @@ test.each(["create", "follow-up", "regenerate"] as const)(
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
             language="en"
+            paragraphNumbers={new Map()}
           />
         </FormattingProvider>
       </IntlProvider>,
@@ -948,6 +949,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
             language="en"
+            paragraphNumbers={new Map()}
             busy={answers.busyAnswerIds.has(answer.id)}
           />
         ))}

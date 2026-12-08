@@ -214,29 +214,30 @@ export const storeFileDelivery = async (
     return Result.err({ cause: downloadUrl.error, step: "link" });
   }
 
-  return Result.ok({
-    delivery: await deliverFile({
-      bytes,
-      fileName,
-      contentType,
-      downloadUrl: downloadUrl.value,
-      expiresAt: expiresAt.toISOString(),
-      ...(sourceUrl === undefined ? {} : { source_url: sourceUrl }),
-      includeText,
-      textCursor,
-      sha256,
-      owner: {
-        organizationId,
-        userId,
-        source: {
-          type: "temporary",
-          uploadId: id,
-          ...(sourceWorkspaceId === undefined
-            ? {}
-            : { workspaceId: sourceWorkspaceId }),
-        },
+  const delivery = await deliverFile({
+    bytes,
+    fileName,
+    contentType,
+    downloadUrl: downloadUrl.value,
+    expiresAt: expiresAt.toISOString(),
+    ...(sourceUrl === undefined ? {} : { source_url: sourceUrl }),
+    includeText,
+    textCursor,
+    sha256,
+    owner: {
+      organizationId,
+      userId,
+      source: {
+        type: "temporary",
+        uploadId: id,
+        ...(sourceWorkspaceId === undefined
+          ? {}
+          : { workspaceId: sourceWorkspaceId }),
       },
-    }),
-    uploadId: id,
+    },
   });
+  if (Result.isError(delivery)) {
+    return Result.err({ cause: delivery.error, step: "link" });
+  }
+  return Result.ok({ delivery: delivery.value, uploadId: id });
 };

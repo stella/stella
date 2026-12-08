@@ -472,9 +472,17 @@
           "title": "Claire"
         }
       },
+      "invoiceLogo": "Logo des factures",
       "legalName": "Dénomination légale",
+      "logoInvalidFile": "Choisissez une image SVG, PNG ou JPEG de {limit, number} Mo maximum.",
+      "logoNone": "Aucun logo. Les factures affichent la dénomination légale à sa place.",
+      "logoRemoved": "Logo supprimé",
+      "logoRequirements": "SVG, PNG ou JPEG, {limit, number} Mo maximum.",
+      "logoSaved": "Logo enregistré",
+      "logoSet": "Logo défini. Il figure en haut des factures de ce profil.",
       "registerEntry": "Inscription au registre",
       "registrationId": "Numéro d’immatriculation",
+      "replaceLogo": "Remplacer le logo",
       "replyEmail": "E-mail pour les réponses",
       "setDefault": "Définir par défaut",
       "title": "Profils de vendeur",
