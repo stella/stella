@@ -225,6 +225,7 @@ export type SafeIdType =
   | "schedulerJobRun"
   | "outboundAction"
   | "sharepointConnection"
+  | "sharepointFileLink"
   | "sharepointOAuthState"
   | "styleSet"
   | "taskAssignee"

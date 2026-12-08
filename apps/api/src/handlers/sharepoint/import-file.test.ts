@@ -1,23 +1,37 @@
 import { describe, expect, test } from "bun:test";
 
+import type { SharepointLinkedCopy } from "@/api/handlers/sharepoint/file-links";
 import { planSharepointImport } from "@/api/handlers/sharepoint/import-file";
 import { toSafeId } from "@/api/lib/branded-types";
 
 const entityId = toSafeId<"entity">("019e7000-0000-7000-8000-000000000001");
 
+/** One value per link state; a new state fails to compile until it is here. */
+const LINKED_STATES = {
+  none: { type: "none" },
+  copy: { type: "copy", entityId, contentHash: "a".repeat(64) },
+  "copy-deleted": { type: "copy-deleted", entityId },
+} as const satisfies {
+  [State in SharepointLinkedCopy["type"]]: Extract<
+    SharepointLinkedCopy,
+    { type: State }
+  >;
+};
+
 describe("planning a SharePoint import", () => {
   test("an item the matter has never imported becomes a new document", () => {
     expect(
-      planSharepointImport({ imported: null, contentHash: "a".repeat(64) }),
-    ).toEqual({
-      type: "create",
-    });
+      planSharepointImport({
+        linked: LINKED_STATES.none,
+        contentHash: "a".repeat(64),
+      }),
+    ).toEqual({ type: "create" });
   });
 
   test("re-importing at the same content is a no-op on the same document", () => {
     expect(
       planSharepointImport({
-        imported: { entityId, contentHash: "a".repeat(64) },
+        linked: LINKED_STATES.copy,
         contentHash: "a".repeat(64),
       }),
     ).toEqual({ type: "unchanged", entityId });
@@ -26,23 +40,36 @@ describe("planning a SharePoint import", () => {
   test("changed content adds a version to the document imported before", () => {
     expect(
       planSharepointImport({
-        imported: { entityId, contentHash: "a".repeat(64) },
+        linked: LINKED_STATES.copy,
         contentHash: "b".repeat(64),
       }),
     ).toEqual({ type: "version", entityId });
   });
 
-  test("applying the plan's outcome makes the next plan a no-op", () => {
-    for (const imported of [null, { entityId, contentHash: "a".repeat(64) }]) {
-      const contentHash = "c".repeat(64);
-      const plan = planSharepointImport({ imported, contentHash });
+  test("once the copied version is deleted, the copy returns as a version of the same document", () => {
+    for (const contentHash of ["a".repeat(64), "b".repeat(64)]) {
+      expect(
+        planSharepointImport({
+          linked: LINKED_STATES["copy-deleted"],
+          contentHash,
+        }),
+      ).toEqual({ type: "version", entityId });
+    }
+  });
+
+  test("applying the plan's outcome makes the next plan a no-op, from every link state", () => {
+    const contentHash = "c".repeat(64);
+    for (const linked of Object.values(LINKED_STATES)) {
+      const plan = planSharepointImport({ linked, contentHash });
       const after = {
+        type: "copy",
         entityId: plan.type === "create" ? entityId : plan.entityId,
         contentHash,
-      };
-      expect(planSharepointImport({ imported: after, contentHash }).type).toBe(
-        "unchanged",
-      );
+      } as const;
+      expect(planSharepointImport({ linked: after, contentHash })).toEqual({
+        type: "unchanged",
+        entityId,
+      });
     }
   });
 });

@@ -346,6 +346,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   softLawIngestionLease: { type: "non_resource", reason: "job" },
   softLawIngestionAttempt: { type: "non_resource", reason: "job" },
   sharepointConnection: { type: "non_resource", reason: "credential" },
+  sharepointFileLink: { type: "non_resource", reason: "association" },
   sharepointOAuthState: { type: "non_resource", reason: "credential" },
   styleSet: { type: "resource", resourceType: RESOURCE_TYPE.STYLE_SET },
   taskAssignee: { type: "non_resource", reason: "association" },
