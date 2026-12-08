@@ -28,7 +28,11 @@ import {
   readHeadSurface,
   readPublishedPackageSurface,
 } from "./check-cli-release-coupling";
-import { type Generator, GENERATORS } from "./generated-files";
+import {
+  type Generator,
+  GENERATORS,
+  matchesGeneratedGlob,
+} from "./generated-files";
 import {
   findUnbuildableGeneratedImports,
   formatGeneratedImportViolation,
@@ -166,6 +170,17 @@ const changedBetween = (
   )
     .split("\n")
     .filter(Boolean);
+
+// Generator inputs are Bun globs (`!(CHANGELOG.md)` and the like), which git
+// pathspecs do not read; match them the way the generator manifest does.
+const changedMatchingGlobs = (
+  base: Tree,
+  head: Tree,
+  globs: readonly string[],
+): string[] =>
+  changedBetween(base, head, []).filter((file) =>
+    globs.some((glob) => matchesGeneratedGlob(glob, file)),
+  );
 
 const packedFiles = ({ root }: Tree): string[] => {
   // Prepack must regenerate missing runtime sources before its normal build.
@@ -653,7 +668,7 @@ test(
       // Untracked shards are derived from the API, so a changed generator
       // input changes the catalog too.
       const catalogInputsChanged =
-        changedBetween(base, head, [
+        changedMatchingGlobs(base, head, [
           ...CATALOG_GENERATOR.inputs,
           ...(CATALOG_GENERATOR.checkInputs ?? []),
         ]).length > 0;
@@ -684,7 +699,9 @@ test(
         }),
       ).toEqual([]);
       const headRuntime = readBuiltRuntime(head);
-      if (changedBetween(base, head, RUNTIME_GENERATOR.inputs).length === 0) {
+      if (
+        changedMatchingGlobs(base, head, RUNTIME_GENERATOR.inputs).length === 0
+      ) {
         expect(headRuntime).toBe(readBuiltRuntime(base));
       }
 
