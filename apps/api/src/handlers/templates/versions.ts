@@ -251,7 +251,7 @@ export const getTemplateVersionHandler = async ({
       if (metadata.value === null) {
         return status(404, { message: "Version file not found" });
       }
-      const download = describeFileDelivery({
+      const described = await describeFileDelivery({
         ...metadata.value,
         fileName: result.fileName,
         contentType: DOCX_MIME_TYPE,
@@ -270,6 +270,10 @@ export const getTemplateVersionHandler = async ({
           .add({ seconds: PRESIGN_EXPIRES_IN })
           .toString(),
       });
+      if (Result.isError(described)) {
+        return described.error;
+      }
+      const download = described.value;
       return {
         id: result.id,
         version: result.version,

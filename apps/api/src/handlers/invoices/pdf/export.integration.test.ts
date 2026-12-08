@@ -442,7 +442,7 @@ describe("invoice document export", () => {
     const deliveryUrl = new URL(response.downloadUrl);
     expect(deliveryUrl.pathname).toStartWith("/v1/file-content/delivery/");
     const grant = deliveryUrl.pathname.split("/").at(-1) ?? "";
-    const target = redeemFileDeliveryLink(grant);
+    const target = await redeemFileDeliveryLink(grant);
     if (target === null) {
       throw new TypeError("the file delivery link could not be redeemed");
     }

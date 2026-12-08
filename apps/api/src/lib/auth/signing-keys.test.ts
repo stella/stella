@@ -1,7 +1,9 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { jwtVerify, SignJWT } from "jose";
-import { createCipheriv, hkdfSync } from "node:crypto";
+import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
 
+import { sha256Base64Url } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -13,6 +15,7 @@ import {
 } from "@/api/lib/auth/signing-keys";
 import { toSafeId } from "@/api/lib/branded-types";
 import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
+import { installedFileDeliveryGrantStore } from "@/api/lib/file-delivery/grant-store";
 import {
   checkFileContentGrant,
   createFileContentGrant,
@@ -94,10 +97,15 @@ const VERIFIERS = {
       ),
   },
   fileDeliveryGrant: {
+    // A link names its grant by a random token; the store holds the grant
+    // sealed with this key under the token's hash.
     sign: async (key) => {
+      const token = randomBytes(32).toString("base64url");
+      const slot = sha256Base64Url(token);
       const iv = Buffer.alloc(12);
       const cipher = createCipheriv("aes-256-gcm", key.subarray(0, 32), iv);
-      return Buffer.concat([
+      cipher.setAAD(Buffer.from(slot, "utf-8"));
+      const sealed = Buffer.concat([
         iv,
         cipher.update(
           JSON.stringify({ url: FILE_DELIVERY_URL, expiresAt: NOW + 60_000 }),
@@ -106,9 +114,14 @@ const VERIFIERS = {
         cipher.final(),
         cipher.getAuthTag(),
       ]).toString("base64url");
+      const store =
+        installedFileDeliveryGrantStore() ??
+        panic("Expected the hermetic file delivery grant store");
+      await store.write(slot, sealed, 60_000);
+      return token;
     },
     accepts: async (grant) =>
-      redeemFileDeliveryLink(grant, NOW) === FILE_DELIVERY_URL,
+      (await redeemFileDeliveryLink(grant, NOW)) === FILE_DELIVERY_URL,
   },
   feedbackApproval: {
     sign: async (key) =>

@@ -75,16 +75,18 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
     }
     return Result.ok({
       id: status.id,
-      download: describeFileDelivery({
-        ...metadata,
-        fileName: `personal-data-${status.id}.zip`,
-        contentType: "application/zip",
-        downloadUrl: buildVersionedApiUrl(
-          getMcpBaseUrl(),
-          `/me/data-exports/${encodeURIComponent(status.id)}/download`,
-        ),
-        expiresAt: status.expiresAt.toISOString(),
-      }),
+      download: yield* Result.await(
+        describeFileDelivery({
+          ...metadata,
+          fileName: `personal-data-${status.id}.zip`,
+          contentType: "application/zip",
+          downloadUrl: buildVersionedApiUrl(
+            getMcpBaseUrl(),
+            `/me/data-exports/${encodeURIComponent(status.id)}/download`,
+          ),
+          expiresAt: status.expiresAt.toISOString(),
+        }),
+      ),
     });
   },
 );

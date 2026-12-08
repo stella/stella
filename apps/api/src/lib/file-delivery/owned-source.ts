@@ -57,10 +57,14 @@ export const readOwnedFileDelivery = async ({
 }: ReadOwnedFileDeliveryOptions) =>
   Result.gen(async function* () {
     const issuedAt = now();
-    const file = ownedDeliveryFileFromUrl(
-      url,
-      { organizationId, userId },
-      issuedAt,
+    const file = yield* Result.await(
+      ownedDeliveryFileFromUrl(url, { organizationId, userId }, issuedAt).then(
+        (read) =>
+          read.mapError(
+            (error) =>
+              new FileDeliverySourceUnavailable({ message: error.message }),
+          ),
+      ),
     );
     if (file === null) {
       return Result.err(unavailable());

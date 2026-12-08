@@ -143,7 +143,7 @@ describe("template version download", () => {
       .split("/")
       .at(-1);
     const upstream =
-      sealed === undefined ? null : redeemFileDeliveryLink(sealed);
+      sealed === undefined ? null : await redeemFileDeliveryLink(sealed);
     if (upstream === null) {
       throw new TypeError("expected a sealed storage link");
     }

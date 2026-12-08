@@ -184,22 +184,24 @@ export const createInvoicePdfExport = (
         );
       }
       return Result.ok(
-        await deliverFile({
-          downloadUrl,
-          fileName,
-          owner: {
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-            source: { type: "stored", workspaceId, key, keyspace: "exports" },
-          },
-          contentType: PDF_MIME_TYPE,
-          bytes: body,
-          includeText,
-          textCursor,
-          expiresAt: Temporal.Now.instant()
-            .add({ seconds: EXPORT_URL_TTL_SECONDS })
-            .toString(),
-        }),
+        yield* Result.await(
+          deliverFile({
+            downloadUrl,
+            fileName,
+            owner: {
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+              source: { type: "stored", workspaceId, key, keyspace: "exports" },
+            },
+            contentType: PDF_MIME_TYPE,
+            bytes: body,
+            includeText,
+            textCursor,
+            expiresAt: Temporal.Now.instant()
+              .add({ seconds: EXPORT_URL_TTL_SECONDS })
+              .toString(),
+          }),
+        ),
       );
     },
   );
