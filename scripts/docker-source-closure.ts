@@ -31,11 +31,26 @@ export type SourceTree = Map<string, string>;
 const modulePattern = /\.(?:[cm]?[jt]sx?)$/u;
 const absolute = (cwd: string, file: string) => path.posix.resolve(cwd, file);
 const sourceCache = new Map<string, string>();
+// Phase timing for one CI measurement; not for merge.
+const PHASES = {
+  readMs: 0,
+  reads: 0,
+  parseMs: 0,
+  parses: 0,
+  checkerBuildMs: 0,
+  checkers: 0,
+  closureMs: 0,
+  closures: 0,
+  visits: 0,
+};
 const text = (root: string, file: string) => {
   const key = path.join(root, file);
   let source = sourceCache.get(key);
   if (source === undefined) {
+    const readStart = performance.now();
     source = readFileSync(key, "utf-8");
+    PHASES.readMs += performance.now() - readStart;
+    PHASES.reads += 1;
     sourceCache.set(key, source);
   }
   return source;
@@ -317,7 +332,11 @@ const readRuntimeImports = (file: string, source: string) => {
   if (cached?.source === source) {
     return cached;
   }
+  const parseStart = performance.now();
   const parsed = parseSource(file, source);
+  void parsed.module;
+  PHASES.parseMs += performance.now() - parseStart;
+  PHASES.parses += 1;
   const imports: string[] = [];
   const unresolved: string[] = [];
   for (const { start, specifier } of recordedRuntimeEdges(parsed) ??
@@ -1187,8 +1206,20 @@ const stageClosureProblems = ({
   stage,
   entries,
 }: StageClosureOptions) => {
-  stage.checker ??= sourceClosureChecker(root, stage.files);
-  return stage.checker(entries, stage.seen);
+  const buildStart = performance.now();
+  if (stage.checker === undefined) {
+    stage.checker = sourceClosureChecker(root, stage.files);
+    PHASES.checkers += 1;
+  }
+  const checker = stage.checker;
+  const closureStart = performance.now();
+  PHASES.checkerBuildMs += closureStart - buildStart;
+  const before = stage.seen.size;
+  const found = checker(entries, stage.seen);
+  PHASES.closureMs += performance.now() - closureStart;
+  PHASES.closures += 1;
+  PHASES.visits += stage.seen.size - before;
+  return found;
 };
 
 export const dockerPruneScopes = (source: string): string[][] =>
@@ -2618,9 +2649,15 @@ export const checkRepositoryDockerSources = async (
     path.join(scratchParent, "docker-source-closure-"),
   );
   const prunes = new Map<string, TurboPrune>();
+  const timing: string[] = [];
+  const started = performance.now();
+  const cpuStart = process.cpuUsage();
   try {
     startTurboPrunes(root, dockerfiles, scratch, prunes);
     for (const file of dockerfiles) {
+      const fileStart = performance.now();
+      let waitMs = 0;
+      let walkMs = 0;
       const specificIgnore = `${file}.dockerignore`;
       const ignore = text(
         root,
@@ -2644,19 +2681,28 @@ export const checkRepositoryDockerSources = async (
         if (prune === undefined) {
           panic(`Turbo prune was not started for ${file}`);
         }
+        const waitStart = performance.now();
         if ((await prune.child.exited) !== 0) {
           panic(`Turbo prune failed for ${file}: ${await prune.stderr}`);
         }
+        const walkStart = performance.now();
+        waitMs = walkStart - waitStart;
         for (const entry of filesBelow(path.join(prune.directory, "full"))) {
           if (inDockerContext(entry, ignore)) {
             pruned.set(`/app/${entry}`, entry);
           }
         }
+        walkMs = performance.now() - walkStart;
       }
+      const checkStart = performance.now();
       problems.push(
         ...checkDockerSource(root, source, context, pruned).map(
           (problem) => `${file}: ${problem}`,
         ),
+      );
+      const now = performance.now();
+      timing.push(
+        `${file} total=${(now - fileStart).toFixed(0)} wait=${waitMs.toFixed(0)} walk=${walkMs.toFixed(0)} check=${(now - checkStart).toFixed(0)}`,
       );
     }
   } finally {
@@ -2665,7 +2711,31 @@ export const checkRepositoryDockerSources = async (
       child.kill();
       await child.exited;
     }
+    const rmStart = performance.now();
     rmSync(scratch, { recursive: true, force: true });
+    const cpu = process.cpuUsage(cpuStart);
+    const pruneCpu = [...prunes].map(([file, { child }]) => {
+      const usage = child.resourceUsage();
+      const ms = (value: bigint | number | undefined) =>
+        (Number(value ?? 0) / 1000).toFixed(0);
+      return `${file} user=${ms(usage?.cpuTime.user)} sys=${ms(usage?.cpuTime.system)}`;
+    });
+    console.error(
+      [
+        "DOCKER-CLOSURE-PHASES",
+        ...timing,
+        `rm=${(performance.now() - rmStart).toFixed(0)} wall=${(performance.now() - started).toFixed(0)} cpu_user=${(cpu.user / 1000).toFixed(0)} cpu_sys=${(cpu.system / 1000).toFixed(0)}`,
+        `prune_cpu ${pruneCpu.join("; ")}`,
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(PHASES).map(([key, value]) => [
+              key,
+              Math.round(value),
+            ]),
+          ),
+        ),
+      ].join("\n"),
+    );
   }
   return problems;
 };
