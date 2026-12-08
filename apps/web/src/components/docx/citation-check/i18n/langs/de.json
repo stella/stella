@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Zitat prüfen",
-    "alternatives": "{count, plural, one {# weitere Entscheidung trägt dieses Aktenzeichen} other {# weitere Entscheidungen tragen dieses Aktenzeichen}}",
+    "ambiguous": "{citation} kann mehr als eine Entscheidung bezeichnen. Wählen Sie die gemeinte aus:",
+    "ambiguousTruncated": "Es passen mehr Entscheidungen, als hier aufgeführt sind.",
+    "checkThisOne": "Diese prüfen",
     "checking": "{citation} wird geprüft …",
     "contradicts": "Widerspricht",
     "doesNotAddress": "Behandelt nicht",
     "earlier": "Frühere Prüfungen",
     "failed": "Die Zitatprüfung wurde nicht abgeschlossen. Bitte erneut versuchen.",
     "goToParagraph": "Zum Absatz springen",
+    "heldAsOtherKind": "Die Rechtsprechungsdatenbank enthält {citation} nur als:",
     "noPassage": "Keine einzelne Textstelle der Entscheidung trägt diesen Befund.",
     "notFound": "Keine Entscheidung zu {citation} in der Rechtsprechungsdatenbank",
     "probability": "{probability, number, percent} wahrscheinlich",

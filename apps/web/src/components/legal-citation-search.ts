@@ -87,6 +87,13 @@ export const readLegalCitationSearch = async ({
             items: resolution.candidates,
             resolution,
           } as const;
+        // A search lists what the number holds, of whatever kind.
+        case "other_kind_held":
+          return {
+            type: "decisions",
+            items: resolution.held,
+            resolution,
+          } as const;
         default:
           resolution satisfies never;
           return panic("Unknown decision citation resolution");

@@ -569,6 +569,7 @@ describe("public decision reader database boundary", () => {
               ...result.decision,
               identifiers: [],
               decisionType: null,
+              decisionTypeKind: null,
             },
           ],
           read: readSource,

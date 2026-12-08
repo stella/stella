@@ -25,10 +25,22 @@ import type {
   CitationRelation,
   CitationRelationReading,
 } from "@stll/api-contract/citation-check";
-import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
-import type { DecisionIdentifierIntent } from "@stll/api-contract/decision-query-intent";
+import {
+  decisionIdentityAnswer,
+  decisionReferenceContext,
+  parseDecisionQuery,
+  resolveDecisionIdentity,
+} from "@stll/api-contract/decision-query-intent";
+import type {
+  DecisionIdentifierIntent,
+  DecisionIdentityAnswer,
+} from "@stll/api-contract/decision-query-intent";
+import {
+  referenceTokenStart,
+  type StatedDecisionKind,
+  statedDecisionKindBefore,
+} from "@stll/api-contract/decision-stated-kind";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
-import { splitCaseReference } from "@stll/case-law-ingestion-core/case-number";
 import { stripCitationPrefix } from "@stll/legal-ast/citation-prefix";
 
 import type { DecisionIdentityRow } from "@/api/handlers/case-law/decisions/lookup-by-identity";
@@ -90,7 +102,9 @@ const ecliCountry = (ecli: string): PublicCaseLawCountry | null => {
  * to claim it. Passing `grammar: null` asks the shared reader for that alone.
  */
 export const readCitedDecision = (citation: string): CitedDecisionRead[] => {
-  const bare = splitCaseReference(stripCitationPrefix(citation)).caseNumber;
+  // The sheet stays: each grammar reads it as the decision's selector, so a
+  // file holding several decisions answers with the one the sheet names.
+  const bare = stripCitationPrefix(citation).trim();
   const structured = parseDecisionQuery(bare, { grammar: null });
   if (structured.type === "identifier" && structured.kind === "ecli") {
     const country = ecliCountry(structured.value);
@@ -110,48 +124,260 @@ export const readCitedDecision = (citation: string): CitedDecisionRead[] => {
 };
 
 /**
- * Order by code point. An ISO date and a decision id are not language, so
- * collation has nothing to say about either, and a date's own digits already
- * sort chronologically.
+ * Any run of spacing (a no-break space, a wrapped line) as one space, and any
+ * dash as a hyphen: a document prints `C‑131/12` with a no-break hyphen
+ * where the citation may carry a plain one.
  */
-const compareCodePoints = (left: string, right: string): number => {
-  if (left < right) {
-    return -1;
-  }
-  return left > right ? 1 : 0;
-};
+const singleSpaced = (text: string): string =>
+  text.replace(/\s+/gu, " ").replace(/\p{Pd}/gu, "-");
 
-export type CitedDecisionChoice = {
-  chosen: DecisionIdentityRow;
-  /** The other decisions answering to the same reference, in the same order. */
-  alternatives: DecisionIdentityRow[];
+// Any dash: a document may print `T–812/95` with an en dash.
+const REFERENCE_CHARACTER = /[\p{L}\p{N}/\p{Pd}]/u;
+
+/**
+ * Where `citation` stands in `text` as a whole reference: `812/95` is not
+ * the end of `T-812/95`. -1 when it does not.
+ */
+const referenceAt = (text: string, citation: string): number => {
+  for (
+    let at = text.indexOf(citation);
+    at !== -1;
+    at = text.indexOf(citation, at + 1)
+  ) {
+    const before = at === 0 ? undefined : text.at(at - 1);
+    const after = text.at(at + citation.length);
+    if (
+      (before === undefined || !REFERENCE_CHARACTER.test(before)) &&
+      (after === undefined || !REFERENCE_CHARACTER.test(after))
+    ) {
+      return at;
+    }
+  }
+  return -1;
 };
 
 /**
- * One reference can be the docket of several decisions, at one court over
- * time or at several courts at once. The most recent is checked and the rest
- * are listed, so the reader sees that the reference was not unique rather
- * than being handed one decision as though it were.
+ * A citation's words before its reference, as the country's docket grammar
+ * reads it: the reference begins at its senate or register (`III CZP 29/05`,
+ * `I. ÚS 1234/20`), whose words state no kind. Where the grammar does not
+ * read it (an ECLI), the words before the first reference token.
  */
-export const chooseCitedDecision = (
-  rows: readonly DecisionIdentityRow[],
-): CitedDecisionChoice | null => {
-  const ordered = rows.toSorted((left, right) => {
-    // A row with no date cannot claim to be the most recent, so it sorts last
-    // rather than sorting as the empty string, which would make it the oldest.
-    if (left.decisionDate !== right.decisionDate) {
-      if (left.decisionDate === null) {
-        return 1;
-      }
-      if (right.decisionDate === null) {
-        return -1;
-      }
-      return compareCodePoints(right.decisionDate, left.decisionDate);
-    }
-    return compareCodePoints(left.id, right.id);
+const wordsBeforeReference = (
+  cited: string,
+  country: PublicCaseLawCountry,
+): string => {
+  const context = decisionReferenceContext(cited, {
+    grammar: decisionDocketGrammarForCountry(country),
   });
-  const [chosen, ...alternatives] = ordered;
-  return chosen === undefined ? null : { chosen, alternatives };
+  if (context !== null) {
+    return context.before;
+  }
+  const reference = referenceTokenStart(cited);
+  return reference === -1 ? cited : cited.slice(0, reference);
+};
+
+/**
+ * The kind the claim states for the decision it cites, read in one country's
+ * grammar from the words before the citation's reference: its own (`rozsudek
+ * ze dne 9. 6. 2021, sp. zn. 21 Cdo 1234/2020`) and the claim's just before
+ * it (`Opinion of Advocate General Kokott in C-131/12`) as one text. Each
+ * corpus reads it in its own grammar: one country's docket may begin at a
+ * word another country's citation states its kind with (`Opinion 2/13`).
+ * Null when no kind is written there.
+ */
+export const statedKindOfCitation = (
+  claim: string,
+  citation: string,
+  country: PublicCaseLawCountry,
+): StatedDecisionKind | null => {
+  const cited = singleSpaced(citation).trim();
+  if (cited === "") {
+    return null;
+  }
+  const text = singleSpaced(claim);
+  const own = wordsBeforeReference(cited, country);
+  const at = referenceAt(text, cited);
+  return statedDecisionKindBefore(
+    at === -1 ? own : `${text.slice(0, at)}${own}`,
+  );
+};
+
+/**
+ * What a citation answers to: the one decision to check, the decisions the
+ * reader has to choose between, only decisions of another kind than the one
+ * named (an Advocate General's opinion under a bare number), or nothing.
+ */
+export type CitedDecisionAnswer =
+  | { type: "decision"; decision: DecisionIdentityRow }
+  | {
+      type: "candidates";
+      candidates: DecisionIdentityRow[];
+      /** Whether a read was cut before it reached every holder. */
+      truncated: boolean;
+    }
+  | { type: "other_kind"; held: DecisionIdentityRow[] }
+  | { type: "none" };
+
+/**
+ * The answer across every jurisdiction the citation reads in, each answered
+ * by `decisionIdentityAnswer`. One decision in one corpus is checked; a
+ * reference that answers in more than one corpus, or offers candidates in
+ * any, is a choice the reader makes, never one the check makes for them.
+ * Decisions of another kind are reported only where no corpus holds one of
+ * the kind named.
+ */
+const combineCitedDecisionAnswers = (
+  answers: readonly DecisionIdentityAnswer<DecisionIdentityRow>[],
+): CitedDecisionAnswer => {
+  const found: DecisionIdentityRow[] = [];
+  const held: DecisionIdentityRow[] = [];
+  let offered = false;
+  let truncated = false;
+  for (const answer of answers) {
+    switch (answer.type) {
+      case "none":
+        break;
+      case "decision":
+        found.push(answer.decision);
+        break;
+      case "candidates":
+        offered = true;
+        truncated ||= answer.reason === "candidate_limit";
+        found.push(...answer.candidates);
+        break;
+      case "other_kind":
+        held.push(...answer.held);
+        break;
+      default:
+        answer satisfies never;
+        return panic("Unhandled decision identity answer");
+    }
+  }
+  const [only, ...rest] = found;
+  if (only === undefined) {
+    return held.length > 0 ? { type: "other_kind", held } : { type: "none" };
+  }
+  return rest.length === 0 && !offered
+    ? { type: "decision", decision: only }
+    : { type: "candidates", candidates: found, truncated };
+};
+
+/** Every decision an answer lists for the reader: to check, choose or name. */
+const listedDecisions = (
+  answer: CitedDecisionAnswer,
+): readonly DecisionIdentityRow[] => {
+  switch (answer.type) {
+    case "none":
+      return [];
+    case "decision":
+      return [answer.decision];
+    case "candidates":
+      return answer.candidates;
+    case "other_kind":
+      return answer.held;
+    default:
+      answer satisfies never;
+      return panic("Unhandled cited decision answer");
+  }
+};
+
+type AnswerCitedReadsOptions = {
+  /**
+   * The kind the claim states for the citation as each country's grammar
+   * reads it (`statedKindOfCitation`).
+   */
+  statedKind: (country: PublicCaseLawCountry) => StatedDecisionKind | null;
+  /**
+   * The decision the reader chose among those the citation names (a
+   * candidate, or a decision of another kind it holds). Only a decision the
+   * answer lists can be chosen.
+   */
+  chosenId: string | null;
+};
+
+/** The decisions an identity answer offers as the one cited. */
+const offeredDecisions = (
+  answer: DecisionIdentityAnswer<DecisionIdentityRow>,
+): readonly DecisionIdentityRow[] => {
+  switch (answer.type) {
+    case "decision":
+      return [answer.decision];
+    case "candidates":
+      return answer.candidates;
+    case "none":
+    case "other_kind":
+      return [];
+    default:
+      answer satisfies never;
+      return panic("Unhandled decision identity answer");
+  }
+};
+
+/**
+ * What the reference answers to, given the rows a lookup found for its
+ * reads. Each jurisdiction's rows are resolved by the identity owner
+ * (`resolveDecisionIdentity`, `decisionIdentityAnswer`), the same that
+ * answers the resolver, under that jurisdiction's own reading. Where one
+ * corpus holds the kind the claim states, another corpus's decision of
+ * another kind is not offered beside it: the identity owner answers with
+ * that only when its own corpus holds nothing of the kind stated.
+ */
+export const answerCitedReads = (
+  reads: readonly CitedDecisionRead[],
+  rows: readonly DecisionIdentityRow[],
+  { statedKind, chosenId }: AnswerCitedReadsOptions,
+): CitedDecisionAnswer => {
+  const answered = reads.map(({ country, intent }) => {
+    const own = rows.filter((row) => row.country === country);
+    const stated = statedKind(country);
+    return {
+      stated,
+      answer: decisionIdentityAnswer(
+        resolveDecisionIdentity(intent, own, {
+          exactIdentityRead: own.at(0)?.exactIdentityRead,
+          statedKind: stated,
+        }),
+        {
+          // A citation names its decision by number alone.
+          constrained: false,
+          printedSheet:
+            intent.kind === "docket" && intent.selector.kind === "sheet",
+        },
+      ),
+    };
+  });
+  type Answered = (typeof answered)[number];
+  const ofStatedKind = ({ stated, answer }: Answered) =>
+    stated !== null &&
+    offeredDecisions(answer).some(
+      ({ decisionTypeKind }) => decisionTypeKind === stated,
+    );
+  // A decision of unrecorded kind may be of the kind stated, and a cut read
+  // may hold one past where it stopped, so neither is set aside.
+  const mayBeOfStatedKind = (read: Answered) =>
+    offeredDecisions(read.answer).length === 0 ||
+    ofStatedKind(read) ||
+    (read.answer.type === "candidates" &&
+      read.answer.reason === "candidate_limit") ||
+    offeredDecisions(read.answer).some(
+      ({ decisionTypeKind }) => decisionTypeKind === null,
+    );
+  const kept = answered.some(ofStatedKind)
+    ? answered.filter(mayBeOfStatedKind)
+    : answered;
+  const combined = combineCitedDecisionAnswers(
+    kept.map(({ answer }) => answer),
+  );
+  if (chosenId === null) {
+    return combined;
+  }
+  // Only what the reader was shown can be chosen.
+  const chosen = listedDecisions(combined).find(
+    ({ id }) => String(id) === chosenId,
+  );
+  return chosen === undefined
+    ? { type: "none" }
+    : { type: "decision", decision: chosen };
 };
 
 /**
@@ -170,6 +396,7 @@ export type CitationCheckDecision = Pick<
   | "language"
   | "languageAlternates"
   | "slug"
+  | "decisionTypeKind"
 >;
 
 export const citationCheckDecision = (
@@ -181,6 +408,7 @@ export const citationCheckDecision = (
   court: row.court,
   courtAbbreviation: row.courtAbbreviation,
   decisionDate: row.decisionDate,
+  decisionTypeKind: row.decisionTypeKind,
   language: row.language,
   languageAlternates: row.languageAlternates,
   slug: row.slug,

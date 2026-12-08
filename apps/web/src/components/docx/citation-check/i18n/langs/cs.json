@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Ověřit citaci",
-    "alternatives": "{count, plural, one {Tomuto označení odpovídá ještě # rozhodnutí} few {Tomuto označení odpovídají ještě # rozhodnutí} many {Tomuto označení odpovídá ještě # rozhodnutí} other {Tomuto označení odpovídá ještě # rozhodnutí}}",
+    "ambiguous": "{citation} může označovat více rozhodnutí. Vyberte to, které máte na mysli:",
+    "ambiguousTruncated": "Odpovídá více rozhodnutí, než je zde uvedeno.",
+    "checkThisOne": "Ověřit toto",
     "checking": "Ověřuje se {citation} …",
     "contradicts": "Odporuje",
     "doesNotAddress": "Neřeší",
     "earlier": "Dřívější kontroly",
     "failed": "Ověření citace se nezdařilo. Zkuste to znovu.",
     "goToParagraph": "Přejít na odstavec",
+    "heldAsOtherKind": "Databáze judikatury obsahuje {citation} pouze jako:",
     "noPassage": "Žádná jednotlivá pasáž rozhodnutí tento závěr nenese.",
     "notFound": "Rozhodnutí odpovídající {citation} není v databázi judikatury",
     "probability": "pravděpodobnost {probability, number, percent}",
