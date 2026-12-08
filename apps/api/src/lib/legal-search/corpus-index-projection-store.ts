@@ -4228,11 +4228,22 @@ export type CorpusProjectionReservationFailure =
       message: string;
     };
 
+/**
+ * Only the lease's release, for a revision whose canonical row cannot become
+ * projection input: the state is quarantined through the one quarantine
+ * (`releaseCorpusProjectionReservationForQuarantineTx`).
+ */
+type CorpusProjectionQuarantineRelease = {
+  status: "release_for_quarantine";
+  message: string;
+};
+
 type ClassifyCorpusProjectionReservationFailureOptions = {
   intentId: ProjectionIntentId;
   leaseToken: string;
-  failure: CorpusProjectionReservationFailure;
-  testNow?: Date;
+  failure:
+    CorpusProjectionReservationFailure | CorpusProjectionQuarantineRelease;
+  testNow?: Date | undefined;
 };
 
 export const CORPUS_PROJECTION_RETRY_MIN_MS = 1000;
@@ -4244,8 +4255,51 @@ export type CorpusProjectionReservationFailureResult =
   "retry_scheduled" | "blocked" | "stale_cancelled" | "lease_lost";
 
 /**
+ * Cancel one leased revision whose canonical row cannot become projection
+ * input. `held` means its state still desires the revision; the caller then
+ * quarantines that state through the one quarantine
+ * (`quarantineCanonicalInvalidCorpusProjectionStatesTx`), which needs no
+ * lease: the row's invalidity, not the revision, blocks it.
+ */
+export const releaseCorpusProjectionReservationForQuarantineTx = async (
+  tx: Transaction,
+  {
+    intentId,
+    leaseToken,
+    message,
+    testNow,
+  }: {
+    intentId: ProjectionIntentId;
+    leaseToken: string;
+    message: string;
+    testNow?: Date | undefined;
+  },
+): Promise<"held" | "stale_cancelled" | "lease_lost"> => {
+  const released = await classifyCorpusProjectionReservationFailureTx(tx, {
+    intentId,
+    leaseToken,
+    failure: { status: "release_for_quarantine", message },
+    testNow,
+  });
+  switch (released) {
+    case "held":
+    case "stale_cancelled":
+    case "lease_lost":
+      return released;
+    case "retry_scheduled":
+    case "blocked":
+      return panic(`A quarantine release classified its state ${released}`);
+    default:
+      released satisfies never;
+      return panic(`Unhandled release outcome: ${String(released)}`);
+  }
+};
+
+/**
  * Finish one unattempted revision and durably move its exact desired state out
  * of the eligible queue. A newer desired epoch resets this classification.
+ * A release for quarantine only finishes the revision and returns `held`
+ * when its state still desires it and can take a write.
  */
 export const classifyCorpusProjectionReservationFailureTx = async (
   tx: Transaction,
@@ -4255,7 +4309,7 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     failure,
     testNow,
   }: ClassifyCorpusProjectionReservationFailureOptions,
-): Promise<CorpusProjectionReservationFailureResult> => {
+): Promise<CorpusProjectionReservationFailureResult | "held"> => {
   if (
     failure.status === "retry_scheduled" &&
     (!Number.isSafeInteger(failure.retryDelayMs) ||
@@ -4339,6 +4393,9 @@ export const classifyCorpusProjectionReservationFailureTx = async (
       logCorpusProjectionStalledCleanupHeld(heldState);
     }
     return "stale_cancelled";
+  }
+  if (failure.status === "release_for_quarantine") {
+    return "held";
   }
   const nextFailureAttempts = sql<number>`${corpusIndexProjectionStates.failureAttempts} + 1`;
   const retryExhausted =

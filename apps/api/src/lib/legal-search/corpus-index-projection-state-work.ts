@@ -1,17 +1,21 @@
 /**
- * The one writer of a projection state's work outside a reservation, and the
- * one quarantine of a state whose canonical row cannot become projection
- * input. It sits below the projection store and the desired-state writers so
- * that each reaches it: the bootstrap, the canonical writers and the
- * operator's requeue all move a state's work through here.
+ * The one writer of a projection state's work outside a reservation, through
+ * the status-transition owner, and the one quarantine of a state whose
+ * canonical row cannot become projection input. It sits below the projection
+ * store and the desired-state writers so that each reaches it: the
+ * bootstrap, the canonical writers, settlement and the operator's requeue
+ * all move a state's work through here.
  */
 import { panic } from "better-result";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusProjectionStateNamesStalledCopy } from "@/api/lib/db/aggregate-lock";
+import {
+  defineScopedTransitions,
+  transitionScopedBatch,
+} from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   type CorpusProjectionCanonicalInvalid,
@@ -66,13 +70,36 @@ type CorpusProjectionStateWorkMoved = {
 };
 
 /**
+ * The work moves the transition owner makes outside a reservation: a
+ * requeue returns a blocked state to the queue, and a quarantine blocks a
+ * state from any work, a state blocked for another failure included. The
+ * other work writers (reservation, failure classification, the desired
+ * writer's reset) still write the column directly.
+ */
+const CORPUS_PROJECTION_STATE_WORK_MOVES = defineScopedTransitions({
+  table: corpusIndexProjectionStates,
+  key: "entityId",
+  scope: ["family", "generation"],
+  stateColumn: "workStatus",
+  edges: {
+    eligible: ["blocked"],
+    retry_scheduled: ["blocked"],
+    repair_scheduled: ["blocked"],
+    blocked: ["eligible", "blocked"],
+  },
+  initial: ["eligible"],
+});
+
+/**
  * The one writer of a state's work outside a reservation
- * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks
- * and says how the move is audited (`recordStateWorkAuditEvent`, given the
- * states that moved, in the same transaction); returns the states it moved.
- * A state that names a copy whose cleanup stalled is passed by: the database
- * guard refuses its every write (`corpusProjectionStateNamesStalledCopy`),
- * and one such state must not fail the statement that moves the others.
+ * (`CorpusProjectionStateWorkMove`), made by the transition owner
+ * (`CORPUS_PROJECTION_STATE_WORK_MOVES`) over the states read first. The
+ * caller holds the states' row locks, so each stays as read, and says how
+ * the move is audited (`recordStateWorkAuditEvent`, given the states that
+ * moved, in the same transaction); returns the states it moved. A state that
+ * names a copy whose cleanup stalled is passed by: the database guard
+ * refuses its every write (`corpusProjectionStateNamesStalledCopy`), and one
+ * such state must not fail the statement that moves the others.
  */
 export const moveCorpusProjectionStatesWorkTx = async (
   tx: Transaction,
@@ -103,40 +130,15 @@ export const moveCorpusProjectionStatesWorkTx = async (
   if (entityIds.length === 0 || generations.length === 0) {
     return [];
   }
-  // Only the work columns: the desired state is never written here. Every
-  // state the move takes differs in its work (a requeued one is blocked, a
-  // quarantined one is not yet), so the distinctness predicate passes none.
-  const work = replayWrite(
-    states,
-    {
-      workStatus: quarantine === null ? "eligible" : "blocked",
-      retryNotBefore: null,
-      failureAttempts:
-        quarantine === null ? 0 : sql<number>`${states.failureAttempts} + 1`,
-      lastFailureKind: quarantine === null ? null : "canonical_invalid",
-      lastFailureMessage:
-        quarantine === null
-          ? null
-          : sqlCaseFragment({
-              // Cut to the column as every failure write is; the record's
-              // derivation prefix leads it, so the cut keeps it whole.
-              branches: quarantine.map(
-                ({ generation, entityId, message }) =>
-                  sql`WHEN ${states.generation} = ${generation} AND ${states.entityId} = ${entityId} THEN ${message.slice(0, 2048)}::text`,
-              ),
-              fallback: sql`${states.lastFailureMessage}`,
-            }),
-    },
-    {
-      modifiedAt: {
-        column: states.updatedAt,
-        value: testNow ?? (await readPostgresClock(tx)),
-      },
-    },
-  );
-  const moved = await tx
-    .update(states)
-    .set(work.set)
+  // The states the move takes, under the row locks the caller holds, so
+  // each stays as read until the transition below writes it.
+  const candidates = await tx
+    .select({
+      entityId: states.entityId,
+      generation: states.generation,
+      indexId: states.desiredIndexId,
+    })
+    .from(states)
     .where(
       and(
         eq(states.family, family),
@@ -144,7 +146,7 @@ export const moveCorpusProjectionStatesWorkTx = async (
         inArray(states.entityId, [...entityIds]),
         sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
         quarantine === null
-          ? undefined
+          ? corpusIndexProjectionIsBlocked(states.workStatus)
           : and(
               // Each refused state alone: a generation that derives the row
               // is never blocked over another generation's refusal.
@@ -159,14 +161,89 @@ export const moveCorpusProjectionStatesWorkTx = async (
               eq(states.desiredAction, "upsert"),
               sql`NOT (${corpusIndexProjectionIsBlocked(states.workStatus)} AND ${states.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid')`,
             ),
-        work.setWhere,
       ),
     )
-    .returning({
-      entityId: states.entityId,
-      generation: states.generation,
-      indexId: states.desiredIndexId,
-    });
+    .orderBy(asc(states.entityId), asc(states.generation))
+    // One state per generation and entity the move names, at most.
+    .limit(generations.length * entityIds.length);
+  if (candidates.length === 0) {
+    return [];
+  }
+  const stateKey = (generation: unknown, entityId: unknown) =>
+    JSON.stringify([String(generation), String(entityId)]);
+  const indexIds = new Map(
+    candidates.map(({ generation, entityId, indexId }) => [
+      stateKey(generation, entityId),
+      indexId,
+    ]),
+  );
+  const updatedAt = testNow ?? (await readPostgresClock(tx));
+  const identities = candidates.map(({ generation, entityId }) => ({
+    family,
+    generation,
+    entityId,
+  }));
+  // Only the work columns: the desired state is never written here.
+  const changed =
+    quarantine === null
+      ? await transitionScopedBatch({
+          tx,
+          spec: CORPUS_PROJECTION_STATE_WORK_MOVES,
+          identities,
+          options: {
+            from: ["blocked"],
+            to: "eligible",
+            set: {
+              retryNotBefore: null,
+              failureAttempts: 0,
+              lastFailureKind: null,
+              lastFailureMessage: null,
+              updatedAt,
+            },
+          },
+          recordTransitionAuditEvent: () => undefined,
+        })
+      : await transitionScopedBatch({
+          tx,
+          spec: CORPUS_PROJECTION_STATE_WORK_MOVES,
+          identities,
+          options: {
+            from: [
+              "eligible",
+              "retry_scheduled",
+              "repair_scheduled",
+              "blocked",
+            ],
+            to: "blocked",
+            set: {
+              retryNotBefore: null,
+              failureAttempts: sql<number>`${sql.identifier(states.failureAttempts.name)} + 1`,
+              lastFailureKind: "canonical_invalid",
+              lastFailureMessage: sqlCaseFragment({
+                // Cut to the column as every failure write is; the record's
+                // derivation prefix leads it, so the cut keeps it whole.
+                branches: quarantine.map(
+                  ({ generation, entityId, message }) =>
+                    sql`WHEN ${sql.identifier(states.generation.name)} = ${generation} AND ${sql.identifier(states.entityId.name)} = ${entityId}::uuid THEN ${message.slice(0, 2048)}::text`,
+                ),
+                fallback: sql`${sql.identifier(states.lastFailureMessage.name)}`,
+              }),
+              updatedAt,
+            },
+          },
+          recordTransitionAuditEvent: () => undefined,
+        });
+  const moved = changed.map(({ identity }) => {
+    const { generation, entityId } = identity;
+    if (typeof generation !== "string" || typeof entityId !== "string") {
+      return panic("A moved projection state returned no identity");
+    }
+    return {
+      entityId,
+      generation,
+      indexId: indexIds.get(stateKey(generation, entityId)) ?? null,
+    };
+  });
   if (moved.length > 0) {
     await recordStateWorkAuditEvent(tx, moved);
   }
@@ -188,14 +265,15 @@ const refusalKey = ({
 
 /**
  * The one quarantine of the upsert states whose canonical rows cannot become
- * projection input, outside a reservation: every canonical writer and the
- * bootstrap. (Settlement blocks the one leased state it holds, as it
- * classifies the lease.) Each refused state, in its generation alone, is
- * blocked as `canonical_invalid` under the running derivation's message and
- * logged, its desired state left as the caller wrote it: the seed
- * (`corpusProjectionQuarantineSeed`), which no derivation produces, so the
- * requeue that ends the quarantine always leaves work that derives the row
- * again. Returns the entities it quarantined a state of.
+ * projection input: every canonical writer, the bootstrap, and settlement
+ * once it has cancelled the leased revision of a row its re-derivation still
+ * refuses. Each refused state, in its generation alone, is blocked as
+ * `canonical_invalid` under the running derivation's message and logged,
+ * its desired state left as the caller wrote it. A canonical writer writes
+ * the seed (`corpusProjectionQuarantineSeed`), which no derivation produces,
+ * so the requeue that ends the quarantine always leaves work that derives
+ * the row again; settlement leaves the leased tuple, whose message names the
+ * derivation that refused it. Returns the entities it quarantined a state of.
  */
 export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
   tx: Transaction,
