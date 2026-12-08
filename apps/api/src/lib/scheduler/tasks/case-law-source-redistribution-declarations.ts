@@ -157,7 +157,7 @@ const withdrawWithheldSourceDeclarationsTx = async (
   const sourceId = walked.id;
   // The step took the share lock a policy change waits for before the graph,
   // so a flip back to redistribution cannot slip in before the clear below.
-  if (walked.withholds !== true) {
+  if (!walked.withholds) {
     return none;
   }
   const hostSource = (
