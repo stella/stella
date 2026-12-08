@@ -2,6 +2,10 @@ import path from "node:path";
 
 import { canonicalBaseRef } from "./canonical-base";
 import {
+  DERIVED_OUTPUT_STREAM,
+  type DerivedOutputStream,
+} from "./derived-output-streams";
+import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
 } from "./parser-registry";
@@ -61,19 +65,18 @@ export const PARSER_PACKAGE_BOUNDARIES = [
  * closure needs that version above base, or a
  * `parser-output-unchanged: [<key>] <reason>` marker, as a parser's does:
  * otherwise rows an older producer wrote stay proved and are never derived
- * again.
+ * again. The marker's key is the derived stream the parser-output fixtures
+ * emit, so the proof compares exactly the output the version owns.
  */
-export const DERIVED_OUTPUT_VERSIONS = [
-  {
-    key: "case-law-citations",
+const DERIVED_OUTPUT_OWNERS = {
+  [DERIVED_OUTPUT_STREAM.CITATIONS]: {
     producer: "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts",
     version: {
       file: "apps/api/src/handlers/case-law/ingestion/citation-extraction-version.ts",
       name: "CASE_LAW_CITATION_EXTRACTION_VERSION",
     },
   },
-  {
-    key: "case-law-reviews",
+  [DERIVED_OUTPUT_STREAM.REVIEWS]: {
     producer:
       "apps/api/src/handlers/case-law/ingestion/pipeline/decision-reviews.ts",
     version: {
@@ -81,11 +84,14 @@ export const DERIVED_OUTPUT_VERSIONS = [
       name: "CASE_LAW_REVIEW_EXTRACTION_VERSION",
     },
   },
-] as const satisfies readonly {
-  key: string;
-  producer: string;
-  version: { file: string; name: string };
-}[];
+} as const satisfies Record<
+  DerivedOutputStream,
+  { producer: string; version: { file: string; name: string } }
+>;
+
+export const DERIVED_OUTPUT_VERSIONS = Object.values(DERIVED_OUTPUT_STREAM).map(
+  (key) => ({ key, ...DERIVED_OUTPUT_OWNERS[key] }),
+);
 
 /**
  * Where a derived producer's output-shaping code lives beyond the parser
@@ -1426,6 +1432,7 @@ type DerivedOwnersResult = {
 export const derivedOutputOwners = (files: SourceTree): DerivedOwnersResult =>
   new StaticTree(files, {
     boundaries: PARSER_OUTPUT_BOUNDARIES,
+    packageBoundaries: PARSER_PACKAGE_BOUNDARIES,
   }).derivedOwners();
 
 /** Read the registered output owners without importing live adapters. */
@@ -1734,6 +1741,27 @@ const derivedOutputComparisons = ({
   return { comparisons, errors };
 };
 
+/** The record version streams both trees declare, compared by identity. */
+const recordOwnerComparisons = (
+  before: SourceOwnersResult,
+  after: SourceOwnersResult,
+): OwnerComparison[] =>
+  [...after.recordOwners].flatMap<OwnerComparison>(([identity, current]) => {
+    const previous = before.recordOwners.get(identity);
+    return previous === undefined
+      ? []
+      : [
+          {
+            key: current.name.toLowerCase().replaceAll("_", "-"),
+            label: `${current.name} in ${current.file}`,
+            previous,
+            current,
+            scope: "record",
+            stampedIn: current.stampedIn,
+          },
+        ];
+  });
+
 type ParserVersionCheck = {
   errors: string[];
   /**
@@ -1963,20 +1991,10 @@ export const readParserVersionCheck = ({
     }
     compare({ key, label: key, previous, current, scope: "source" });
   }
-  for (const [key, current] of after.recordOwners) {
-    const previous = before.recordOwners.get(key);
-    if (previous !== undefined) {
-      compare({
-        key: current.name.toLowerCase().replaceAll("_", "-"),
-        label: `${current.name} in ${current.file}`,
-        previous,
-        current,
-        scope: "record",
-        stampedIn: current.stampedIn,
-      });
-    }
-  }
-  for (const comparison of derived.comparisons) {
+  for (const comparison of [
+    ...recordOwnerComparisons(before, after),
+    ...derived.comparisons,
+  ]) {
     compare(comparison);
   }
   for (const [identity, previous] of before.recordOwners) {
@@ -2006,6 +2024,9 @@ type OwnerVersions = ReadonlyMap<string, SourceOwner>;
 const unchangedClaimLedger = () => {
   const markedFiles = new Set<string>();
   const claimedSources = new Set<string>();
+  // A derived output's key names its own fixture stream, so the stream
+  // proves its marker directly, with no source to carry it.
+  const claimedDerived = new Set<string>();
   // Per record stream with a waived change: the modules stamping it.
   const recordClaims = new Map<string, readonly string[]>();
   return {
@@ -2013,7 +2034,10 @@ const unchangedClaimLedger = () => {
       markedFiles.add(marked);
       if (scope === "source") {
         claimedSources.add(key);
+      } else if (scope === "derived") {
+        claimedDerived.add(key);
       } else {
+        scope satisfies "record";
         recordClaims.set(label, stampedIn ?? []);
       }
     },
@@ -2036,6 +2060,7 @@ const unchangedClaimLedger = () => {
       const unchangedClaims = [
         ...new Set([
           ...claimedSources,
+          ...claimedDerived,
           ...provers
             .filter(([, owner]) =>
               [...owner.parsers].some((file) => markedFiles.has(file)),
