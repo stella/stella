@@ -1,0 +1,5 @@
+{
+  "create-policy": "Both policies are installed on the new empty policy table under a 1s lock_timeout; their expressions inspect table ownership or return false, without reading application relations.",
+  "create-table-references": "The organization foreign key is installed with a new empty table, so no existing rows are scanned; the 1s lock_timeout bounds the organization lock acquisition.",
+  "row-level-security": "ENABLE and FORCE RLS apply only to the new empty policy table before it becomes visible to application traffic, under a 1s lock_timeout."
+}

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
+import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 import type { TwoFactorAccessStatus } from "@stll/api-contract/two-factor-policy";
@@ -15,7 +16,6 @@ import {
   twoFactor,
   user,
 } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/types";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import type { SafeId } from "@/api/lib/branded-types";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
@@ -60,15 +60,22 @@ const organizationRequiresTwoFactor = (
   )`;
 
 /**
- * Whether the account has finished setting up an authenticator app: the
- * flag the sign-in challenge reads, and a verified secret behind it.
+ * Whether the organization's member has finished setting up an
+ * authenticator app: the flag the sign-in challenge reads, and a verified
+ * secret behind it. Only a member's account is decided, so the account is
+ * read through the organization's membership.
  */
-const accountHasVerifiedTwoFactor = (
-  userId: SQLWrapper | SafeId<"user">,
-): SQL =>
-  // oxlint-disable-next-line security-guards/no-unscoped-user-query -- reads only the decided account's own flag, by the user id of the member row or session the decision is about
+const memberHasVerifiedTwoFactor = ({
+  userId,
+  organizationId,
+}: {
+  userId: SQLWrapper | SafeId<"user">;
+  organizationId: SQLWrapper | SafeId<"organization">;
+}): SQL =>
   sql`(exists (
     select 1 from ${user}
+    inner join ${member} on ${member.userId} = ${user.id}
+      and ${member.organizationId} = ${organizationId}
     where ${user.id} = ${userId}
       and ${user.twoFactorEnabled}
   ) and exists (
@@ -132,7 +139,7 @@ const statusCase = ({
   sql<TwoFactorAccessStatus>`case
     when not ${organizationRequiresTwoFactor(organizationId)}
       then ${TWO_FACTOR_ACCESS_STATUS.notRequired}::text
-    when ${accountHasVerifiedTwoFactor(userId)}
+    when ${memberHasVerifiedTwoFactor({ userId, organizationId })}
       then ${TWO_FACTOR_ACCESS_STATUS.enrolled}::text
     when ${ssoCovered}
       then ${TWO_FACTOR_ACCESS_STATUS.ssoCovered}::text
@@ -213,10 +220,11 @@ export const twoFactorAdmitsSession = (
   organizationId: SQLWrapper,
 ): SQL<boolean> =>
   sql<boolean>`(not ${organizationRequiresTwoFactor(organizationId)}
-    or ${accountHasVerifiedTwoFactor(session.userId)}
+    or ${memberHasVerifiedTwoFactor({ userId: session.userId, organizationId })}
     or ${providerOfOrganization(session.ssoProviderId, organizationId)})`;
 
-type TwoFactorDecisionDb = Pick<Transaction, "execute">;
+// Any connection or transaction, the policy module's schema-free one too.
+type TwoFactorDecisionDb = Pick<PgAsyncDatabase<PgQueryResultHKT>, "execute">;
 
 export type SessionTwoFactorLookup = {
   organizationId: SafeId<"organization">;
@@ -273,7 +281,7 @@ export const readSessionTwoFactorCoverage = async (
   }: Omit<SessionTwoFactorLookup, "session">,
 ): Promise<boolean> => {
   const rows = await db.execute<{ covered: boolean }>(sql`
-    select (${accountHasVerifiedTwoFactor(userId)}
+    select (${memberHasVerifiedTwoFactor({ userId, organizationId })}
       or ${sessionCreatedByOrganizationProvider({
         sessionId,
         userId,
@@ -337,7 +345,7 @@ export const twoFactorRefusingOrganization = async (
         where ${member.organizationId} = ${requested}
           and ${member.userId} = ${userId}
       )
-      and not ${accountHasVerifiedTwoFactor(userId)}
+      and not ${memberHasVerifiedTwoFactor({ userId, organizationId: requested })}
       and not ${sessionCreatedByOrganizationProvider({
         sessionId,
         userId,

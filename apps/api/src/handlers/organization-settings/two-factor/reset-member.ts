@@ -5,7 +5,6 @@ import { resetMemberTwoFactorParamsSchema } from "@stll/api-contract/two-factor-
 import { resetOrgMemberTwoFactor } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { revokeAllUserDurableCredentials } from "@/api/lib/auth-artifacts";
 
 import { mapTwoFactorPolicyError } from "./error-map";
@@ -28,33 +27,17 @@ const config = {
 
 const resetMemberTwoFactorHandler = createSafeRootHandler(
   config,
-  async function* ({ session, user, params, safeDb, recordAuditEvent }) {
-    const reset = await resetOrgMemberTwoFactor({
-      organizationId: session.activeOrganizationId,
-      memberId: params.memberId,
-      actorUserId: user.id,
-      revokeCredentials: revokeAllUserDurableCredentials,
-    });
-    if (reset.isErr()) {
-      return Result.err(mapTwoFactorPolicyError(reset.error));
-    }
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.TWO_FACTOR_RESET,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: session.activeOrganizationId,
-          metadata: {
-            setting: "two_factor_policy",
-            memberId: reset.value.memberId,
-            targetUserId: reset.value.userId,
-          },
-        });
-      }),
+  async function* ({ session, user, params, recordAuditEvent }) {
+    const reset = yield* Result.await(
+      resetOrgMemberTwoFactor({
+        organizationId: session.activeOrganizationId,
+        memberId: params.memberId,
+        actorUserId: user.id,
+        revokeCredentials: revokeAllUserDurableCredentials,
+        recordAuditEvent,
+      }).then((result) => Result.mapError(result, mapTwoFactorPolicyError)),
     );
-
-    return Result.ok({ memberId: reset.value.memberId });
+    return Result.ok({ memberId: reset.memberId });
   },
 );
 

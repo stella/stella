@@ -659,6 +659,7 @@ export const FAILURE_TAGS = [
   "sso_management_error",
   "sso_provisioning_error",
   "too_large",
+  "two_factor_policy_error",
   "unreadable_page",
   "unsupported_format",
   "upstream_unavailable",

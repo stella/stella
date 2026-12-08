@@ -1,7 +1,9 @@
 import { Result } from "better-result";
 
 import { recordOrgTwoFactorRefusal } from "@/api/db/root";
-import type { TwoFactorRefusalAudit } from "@/api/lib/db/two-factor-policy";
+import { createAuditRecorder, recordAuditGroups } from "@/api/lib/audit-log";
+import type { AsyncAuditRecorder } from "@/api/lib/audit-log";
+import type { TwoFactorRefusal } from "@/api/lib/db/two-factor-policy";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -9,6 +11,42 @@ const TWO_FACTOR_REFUSAL_AUDIT_FAILED = failureSink({
   event: "auth.two_factor_refusal_audit_failed",
   expected: [],
 });
+
+export type TwoFactorRefusalAudit = TwoFactorRefusal & {
+  /** The refused request; `null` for work the server started. */
+  request: Request | null;
+  server: Parameters<typeof createAuditRecorder>[0]["server"];
+};
+
+const refusalRecorder = ({
+  organizationId,
+  userId,
+  request,
+  server,
+}: TwoFactorRefusalAudit): AsyncAuditRecorder => {
+  const bindings = { organizationId, workspaceId: null, userId };
+  if (request !== null) {
+    return createAuditRecorder({ ...bindings, request, server });
+  }
+  // Work the server started has no request to describe.
+  return async (tx, events) => {
+    await recordAuditGroups({
+      tx,
+      groups: [
+        {
+          bindings: {
+            ...bindings,
+            execution: {
+              performer: { type: "user", id: userId },
+              trigger: { type: "direct" },
+            },
+          },
+          events: Array.isArray(events) ? events : [events],
+        },
+      ],
+    });
+  };
+};
 
 /**
  * Records a two-factor refusal in the organization's audit log. The refusal
@@ -19,7 +57,11 @@ export const recordTwoFactorRefusal = async (
   audit: TwoFactorRefusalAudit,
 ): Promise<void> => {
   const recorded = await Result.tryPromise(
-    async () => await recordOrgTwoFactorRefusal(audit),
+    async () =>
+      await recordOrgTwoFactorRefusal({
+        refusal: audit,
+        recordAuditEvent: refusalRecorder(audit),
+      }),
   );
   if (Result.isError(recorded)) {
     observeFailure(recorded.error, { sink: TWO_FACTOR_REFUSAL_AUDIT_FAILED });

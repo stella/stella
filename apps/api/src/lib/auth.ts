@@ -384,7 +384,7 @@ import {
   twoFactorRefuses,
 } from "@/api/lib/db/two-factor-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
-import type { TwoFactorRefusalAudit } from "@/api/lib/db/two-factor-policy";
+import type { TwoFactorRefusal } from "@/api/lib/db/two-factor-policy";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
@@ -3678,7 +3678,7 @@ const refusedCredentialOf = ({
 }: {
   execution: AuditExecutionContext | undefined;
   grantedScopes: readonly string[] | undefined;
-}): TwoFactorRefusalAudit["credential"] => {
+}): TwoFactorRefusal["credential"] => {
   if (execution !== undefined) {
     return "server";
   }

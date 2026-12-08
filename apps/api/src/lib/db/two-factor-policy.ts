@@ -2,6 +2,12 @@ import { Result, TaggedError } from "better-result";
 import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
+// The constants come from the contract: the owner connection's import graph,
+// which background workers share, stays clear of request-bound auditing.
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
 import {
   DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT,
   TWO_FACTOR_SETTINGS_REFUSAL_CODE,
@@ -22,20 +28,17 @@ import {
 } from "@/api/db/auth-schema";
 import { auditLogs } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  AUDIT_ACTION,
-  AUDIT_RESOURCE_TYPE,
-  createAuditRecorder,
-  recordAuditGroups,
-} from "@/api/lib/audit-log";
+import type { AsyncAuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { providerOfOrganization } from "@/api/lib/db/sso-access";
 import { readSessionTwoFactorCoverage } from "@/api/lib/db/two-factor-access";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 /**
  * An organization's two-factor policy: requiring and lifting it, an
@@ -96,13 +99,19 @@ end`;
 export type OrganizationTwoFactorSettings = {
   requirement: OrganizationTwoFactorRequirement;
   memberCounts: Record<MemberTwoFactorStatus, number>;
-  /** Members without two-factor or an SSO identity, by name, at most `TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN`. */
-  membersNotSetUp: {
-    memberId: string;
-    name: string;
-    email: string;
-    role: string;
-  }[];
+  /**
+   * Every member without two-factor or an SSO identity, by name; `null` when
+   * there are more than `TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN`, which
+   * `memberCounts` still counts.
+   */
+  membersNotSetUp:
+    | {
+        memberId: string;
+        name: string;
+        email: string;
+        role: string;
+      }[]
+    | null;
 };
 
 const readRequirement = async (
@@ -137,24 +146,31 @@ export const readOrganizationTwoFactorSettings = async (
     sso_identity: countOf.get(MEMBER_TWO_FACTOR_STATUS.ssoIdentity) ?? 0,
     not_set_up: countOf.get(MEMBER_TWO_FACTOR_STATUS.notSetUp) ?? 0,
   };
-  const membersNotSetUp = await db
-    .select({
-      memberId: member.id,
-      name: user.name,
-      email: user.email,
-      role: member.role,
-    })
-    .from(member)
-    .innerJoin(user, eq(user.id, member.userId))
-    .where(
-      and(
-        eq(member.organizationId, organizationId),
-        sql`${memberStatusColumn} = ${MEMBER_TWO_FACTOR_STATUS.notSetUp}`,
-      ),
-    )
-    .orderBy(asc(user.name), asc(member.id))
-    .limit(TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN);
-  return { requirement, memberCounts, membersNotSetUp };
+  const membersNotSetUp = await readBounded(
+    db
+      .select({
+        memberId: member.id,
+        name: user.name,
+        email: user.email,
+        role: member.role,
+      })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          sql`${memberStatusColumn} = ${MEMBER_TWO_FACTOR_STATUS.notSetUp}`,
+        ),
+      )
+      .orderBy(asc(user.name), asc(member.id)),
+    TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN,
+  );
+  return {
+    requirement,
+    memberCounts,
+    membersNotSetUp:
+      membersNotSetUp.type === "complete" ? membersNotSetUp.rows : null,
+  };
 };
 
 type UpdateRequirementParams = {
@@ -162,6 +178,8 @@ type UpdateRequirementParams = {
   requirement: OrganizationTwoFactorRequirement;
   /** The administrator making the change, and the session they make it from. */
   actor: { userId: SafeId<"user">; sessionId: string | null };
+  /** Records the change in the organization's log, in the write's transaction. */
+  recordAuditEvent: AsyncAuditRecorder;
 };
 
 export type TwoFactorRequirementChange = {
@@ -178,7 +196,12 @@ export type TwoFactorRequirementChange = {
  */
 export const updateOrganizationTwoFactorRequirement = async (
   db: TwoFactorPolicyDb,
-  { organizationId, requirement, actor }: UpdateRequirementParams,
+  {
+    organizationId,
+    requirement,
+    actor,
+    recordAuditEvent,
+  }: UpdateRequirementParams,
 ): Promise<Result<TwoFactorRequirementChange, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
     await withAggregateLock({
@@ -207,7 +230,6 @@ export const updateOrganizationTwoFactorRequirement = async (
       }
     }
     if (current === undefined) {
-      // audit: skip - caller handler records organization settings audit event
       await tx
         .insert(organizationTwoFactorPolicy)
         .values({ organizationId, requirement });
@@ -222,7 +244,6 @@ export const updateOrganizationTwoFactorRequirement = async (
           },
         },
       );
-      // audit: skip - caller handler records organization settings audit event
       await tx
         .update(organizationTwoFactorPolicy)
         .set(write.set)
@@ -233,6 +254,16 @@ export const updateOrganizationTwoFactorRequirement = async (
           ),
         );
     }
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: organizationId,
+      metadata: {
+        setting: "two_factor_policy",
+        requirement,
+        previousRequirement,
+      },
+    });
     return Result.ok({ requirement, previousRequirement });
   });
 
@@ -258,6 +289,8 @@ type ResetMemberTwoFactorParams = {
    * of the owner connection's import graph.
    */
   revokeCredentials: (tx: Transaction, userId: SafeId<"user">) => Promise<void>;
+  /** Records the reset in the organization's log, in the reset's transaction. */
+  recordAuditEvent: AsyncAuditRecorder;
 };
 
 export type ResetMemberTwoFactorOutcome = {
@@ -285,6 +318,7 @@ export const resetMemberTwoFactor = async (
     memberId,
     actorUserId,
     revokeCredentials,
+    recordAuditEvent,
   }: ResetMemberTwoFactorParams,
 ): Promise<Result<ResetMemberTwoFactorOutcome, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
@@ -380,18 +414,16 @@ export const resetMemberTwoFactor = async (
         }),
       );
     }
-    const userId: SafeId<"user"> = target.userId;
+    const userId = brandPersistedUserId(target.userId);
     // Sessions, keys and tokens first: they lock the account row, which
     // keeps a concurrent sign-in from minting a session the reset misses.
     await revokeCredentials(tx, userId);
-    // audit: skip - caller handler records the reset in the organization's log
     await tx.delete(twoFactor).where(eq(twoFactor.userId, userId));
     const write = replayWrite(
       user,
       { twoFactorEnabled: false },
       { modifiedAt: { column: user.updatedAt, value: sql`now()` } },
     );
-    // audit: skip - caller handler records the reset in the organization's log
     await tx
       .update(user)
       .set(write.set)
@@ -406,13 +438,23 @@ export const resetMemberTwoFactor = async (
           )`,
         ),
       );
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.TWO_FACTOR_RESET,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: organizationId,
+      metadata: {
+        setting: "two_factor_policy",
+        memberId,
+        targetUserId: userId,
+      },
+    });
     return Result.ok({ memberId, userId });
   });
 
 /** One refusal audit per member, organization and surface in this window. */
 export const TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS = 15 * 60;
 
-export type TwoFactorRefusalAudit = {
+export type TwoFactorRefusal = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   /**
@@ -427,26 +469,21 @@ export type TwoFactorRefusalAudit = {
     | "credential_lookup";
   /** What the caller presented. */
   credential: "session" | "app_token" | "credential" | "server";
-  request: Request | null;
-  server: Parameters<typeof createAuditRecorder>[0]["server"];
 };
 
 /**
  * Records that the organization refused a member for two-factor. A client
  * that keeps retrying is recorded once per window (two refusals racing may
  * each write one), so the log shows every member and surface that was
- * blocked without one row per request.
+ * blocked without one row per request. `recordAuditEvent` describes the
+ * request or server work that was refused.
  */
 export const recordTwoFactorRefusalAudit = async (
   db: TwoFactorPolicyDb,
   {
-    organizationId,
-    userId,
-    surface,
-    credential,
-    request,
-    server,
-  }: TwoFactorRefusalAudit,
+    refusal: { organizationId, userId, surface, credential },
+    recordAuditEvent,
+  }: { refusal: TwoFactorRefusal; recordAuditEvent: AsyncAuditRecorder },
 ): Promise<void> =>
   await withAggregateTransaction(db, async (tx) => {
     // The window is measured on the database clock the rows are stamped by.
@@ -466,31 +503,10 @@ export const recordTwoFactorRefusalAudit = async (
     if (recent.length > 0) {
       return;
     }
-    const event = {
+    await recordAuditEvent(tx, {
       action: AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED,
       resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
       resourceId: organizationId,
       metadata: { setting: "two_factor_policy", surface, credential },
-    };
-    const bindings = { organizationId, workspaceId: null, userId };
-    if (request === null) {
-      // Work the server started has no request to describe.
-      await recordAuditGroups({
-        tx,
-        groups: [
-          {
-            bindings: {
-              ...bindings,
-              execution: {
-                performer: { type: "user", id: userId },
-                trigger: { type: "direct" },
-              },
-            },
-            events: [event],
-          },
-        ],
-      });
-      return;
-    }
-    await createAuditRecorder({ ...bindings, request, server })(tx, event);
+    });
   });
