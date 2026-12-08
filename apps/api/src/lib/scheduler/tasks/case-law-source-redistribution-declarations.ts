@@ -155,12 +155,9 @@ const withdrawWithheldSourceDeclarationsTx = async (
     return none;
   }
   const sourceId = walked.id;
-  // Read again under the share lock a policy change waits for, so a flip
-  // back to redistribution cannot slip in before the clear below.
-  if ((await shareCaseLawSourcePolicy({ tx, sourceId })) === undefined) {
-    return none;
-  }
-  if ((await walkedSourceTx(tx, walkedSourceId))?.withholds !== true) {
+  // The step took the share lock a policy change waits for before the graph,
+  // so a flip back to redistribution cannot slip in before the clear below.
+  if (walked.withholds !== true) {
     return none;
   }
   const hostSource = (
@@ -307,6 +304,15 @@ export const withdrawWithheldSourceDeclarationsStep = async (
       tx,
       async () => await sourceOwesDeclarationWithdrawalTx(tx, walkedSourceId),
     ))
+  ) {
+    return { type: "settled" };
+  }
+  // The source's share lock comes before the graph, the order a fenced source
+  // write takes them in: the mirror never waits on the source holding the graph.
+  const walked = await walkedSourceTx(tx, walkedSourceId);
+  if (
+    walked === undefined ||
+    (await shareCaseLawSourcePolicy({ tx, sourceId: walked.id })) === undefined
   ) {
     return { type: "settled" };
   }
