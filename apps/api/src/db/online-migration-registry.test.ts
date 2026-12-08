@@ -410,7 +410,8 @@ describe("online migration entry contract", () => {
   test("the legacy ledger only shrinks against its base", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "online-entry-gate-"));
     try {
-      const { git, writeLedger, commit } = createFixtureRepository(directory);
+      const { git, writeLedger, commit, remove } =
+        createFixtureRepository(directory);
       const gate = () =>
         spawnSync(
           process.execPath,
@@ -447,6 +448,14 @@ describe("online migration entry contract", () => {
       const { x: dropped, ...shrunk } = legacy;
       expect(dropped).toBe(60);
       writeLedger({ revisions: shrunk });
+      commit();
+      // An id leaves the ledger only with its entry: a surviving entry that
+      // lost its revision would leave its frozen place in the order.
+      const surviving = gate();
+      expect(surviving.status, surviving.stdout).toBe(1);
+      expect(surviving.stderr).toContain("only with its entry");
+      expect(surviving.stderr).toContain("  x");
+      remove("x");
       commit();
       const result = gate();
       expect(result.status, result.stderr).toBe(0);
