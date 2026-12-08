@@ -439,6 +439,43 @@ export const countBlockedCorpusProjectionStatesTx = async (
 };
 
 /**
+ * The generation's states that name a copy whose cleanup stalled: every
+ * canonical write of them is held (`holdStalledCleanupStatesTx`) until an
+ * operator requeues the stall, so the count is the hold's size, whether or
+ * not a write was held yet. A held write leaves no mark of its own: the
+ * state keeps the desired tuple it had. Walks the stalled revisions, never
+ * the generation's states: each names at most one state, by the unique
+ * applied revision.
+ */
+export const countHeldStalledCleanupCorpusProjectionStatesTx = async (
+  tx: Transaction,
+  { family, generation }: CorpusProjectionCensusScope,
+): Promise<number> => {
+  const intents = corpusIndexProjectionIntents;
+  const states = corpusIndexProjectionStates;
+  const read = await readBounded(
+    tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(intents)
+      .innerJoin(states, eq(states.appliedRevision, intents.id))
+      .where(
+        and(
+          eq(intents.family, family),
+          eq(intents.generation, generation),
+          eq(intents.status, "cleanup_stalled"),
+        ),
+      ),
+    1,
+  );
+  if (read.type === "overflow") {
+    return panic(
+      `Held stalled-cleanup count read more than one row: ${family}/${generation}`,
+    );
+  }
+  return read.rows.at(0)?.count ?? 0;
+};
+
+/**
  * Every index a full census of the generation covers: each index an applied
  * projection names, and each index a settled or withdrawn revision was
  * written to. A loose index scan over each census index reads one row per

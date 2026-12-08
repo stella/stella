@@ -31,6 +31,7 @@ import {
   lockCorpusProjectionAcceptedRows,
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
+  lockCorpusProjectionStatesNamingStalledCopies,
 } from "@/api/lib/db/aggregate-lock";
 import {
   defineTransitions,
@@ -4424,6 +4425,23 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     })
     .where(eq(corpusIndexProjectionIntents.id, intentId));
   if (!isStillDesiredProjection(state, intent)) {
+    return "stale_cancelled";
+  }
+  // A state whose named copy's cleanup stalled since the reservation takes
+  // no write (`corpusProjectionStateNamesStalledCopy`): classifying it would
+  // abort every classification this transaction holds. The revision is
+  // cancelled and the state left eligible; the stall holds the entity's next
+  // append until an operator requeues it.
+  const held = await lockCorpusProjectionStatesNamingStalledCopies(tx, [
+    intent,
+  ]);
+  if (held.length > 0) {
+    // Loaded here: the migration runner imports this module, never the logger.
+    const { logCorpusProjectionStalledCleanupHeld } =
+      await import("@/api/lib/legal-search/corpus-index-projection-quarantine-log");
+    for (const heldState of held) {
+      logCorpusProjectionStalledCleanupHeld(heldState);
+    }
     return "stale_cancelled";
   }
   const nextFailureAttempts = sql<number>`${corpusIndexProjectionStates.failureAttempts} + 1`;

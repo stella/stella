@@ -37,6 +37,7 @@ import {
   lockCaseLawProjectionRepairSources,
   lockCorpusProjectionRepairStates,
   lockCorpusProjectionRevisionsAfterStates,
+  lockCorpusProjectionStatesNamingStalledCopies,
   lockCorpusProjectionSubjectStates,
   lockLegislationProjectionRepairRows,
   lockLegislationProjectionRepairSources,
@@ -82,6 +83,7 @@ import {
 import {
   logCorpusProjectionQuarantined,
   logCorpusProjectionQuarantineHeld,
+  logCorpusProjectionStalledCleanupHeld,
 } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { lockCorpusIndexProjectionWriterTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
@@ -903,6 +905,12 @@ type GenerationRefusal = {
   seed: Extract<CorpusIndexProjectionDescriptor, { action: "upsert" }>;
 };
 
+/** Each generation that refused the row, with its own refusal. */
+const refusalsByGeneration = (
+  refusals: readonly GenerationRefusal[],
+): ReadonlyMap<string, CorpusProjectionCanonicalInvalid> =>
+  new Map(refusals.map(({ generation, invalid }) => [generation, invalid]));
+
 /**
  * What a row owes each generation: the descriptors it can write, and why it
  * cannot write the rest. A generation owed an upsert the row cannot become is
@@ -1466,13 +1474,68 @@ export const retireLegacyErasedServedCopiesTx = async (
  */
 type DesiredStateWriteCause = "canonical" | "repair";
 
-const writeDesiredStates = async (
+/**
+ * The canonical values whose states name a copy whose cleanup stalled, each
+ * locked: the database guard refuses every write of such a state, so writing
+ * one would abort the whole statement and with it the writer's other rows
+ * and its canonical change. They are held, logged and left out of the write;
+ * the operator requeue of the stall re-derives them
+ * (`requeueStalledCorpusProjectionCleanups`). Every state is written whole
+ * or not at all, so a held state keeps the desired tuple it had. A stall that
+ * lands between this read and the write still aborts that one transaction;
+ * its retry finds the stall here.
+ */
+const holdStalledCleanupStatesTx = async (
   tx: Transaction,
   values: readonly (typeof corpusIndexProjectionStates.$inferInsert)[],
+): Promise<{
+  write: (typeof corpusIndexProjectionStates.$inferInsert)[];
+  held: number;
+}> => {
+  const stalled = await lockCorpusProjectionStatesNamingStalledCopies(
+    tx,
+    values,
+  );
+  if (stalled.length === 0) {
+    return { write: [...values], held: 0 };
+  }
+  for (const state of stalled) {
+    logCorpusProjectionStalledCleanupHeld(state);
+  }
+  const held = new Set(
+    stalled.map(({ family, generation, entityId }) =>
+      JSON.stringify([family, generation, entityId]),
+    ),
+  );
+  return {
+    write: values.filter(
+      ({ family, generation, entityId }) =>
+        !held.has(JSON.stringify([family, generation, entityId])),
+    ),
+    held: stalled.length,
+  };
+};
+
+/**
+ * Write desired states. A canonical write passes by a state that names a
+ * copy whose cleanup stalled (`holdStalledCleanupStatesTx`) and returns how
+ * many it held; a repair holds those before it gets here
+ * (`readNamedCopiesTx`).
+ */
+const writeDesiredStates = async (
+  tx: Transaction,
+  proposed: readonly (typeof corpusIndexProjectionStates.$inferInsert)[],
   cause: DesiredStateWriteCause,
-): Promise<void> => {
+): Promise<{ held: number }> => {
+  if (proposed.length === 0) {
+    return { held: 0 };
+  }
+  const { write: values, held } =
+    cause === "canonical"
+      ? await holdStalledCleanupStatesTx(tx, proposed)
+      : { write: [...proposed], held: 0 };
   if (values.length === 0) {
-    return;
+    return { held };
   }
   const undone = await readUndoneErasuresTx(tx, values);
   if (cause === "repair" && undone.length > 0) {
@@ -1559,6 +1622,7 @@ const writeDesiredStates = async (
     undone,
     SERVED_COPY_RETIREMENT_REASONS.undoneErasure,
   );
+  return { held };
 };
 
 /** How a repair would take a named copy away from readers. */
@@ -2203,7 +2267,11 @@ export const reconcileCorpusProjectionDesiredStateTx = async (
   subject: CorpusIndexProjectionSubject,
 ): Promise<
   Result<
-    ReconcileOutcome & { invalid?: CorpusProjectionCanonicalInvalid },
+    ReconcileOutcome & {
+      invalid?: CorpusProjectionCanonicalInvalid;
+      /** Each refusing generation's own refusal, keyed by generation. */
+      refusals?: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+    },
     CorpusProjectionServedCopyHold
   >
 > => {
@@ -2223,7 +2291,12 @@ export const reconcileCorpusProjectionDesiredStateTx = async (
     changed: values.length > 0,
     generationCount,
     servedCopies: written.value.servedCopies,
-    ...(refused === undefined ? {} : { invalid: refused.invalid }),
+    ...(refused === undefined
+      ? {}
+      : {
+          invalid: refused.invalid,
+          refusals: refusalsByGeneration(owed.invalid),
+        }),
   });
 };
 
@@ -2236,7 +2309,7 @@ export const reconcileCorpusProjectionDesiredStateTx = async (
 const synchronizeCorpusProjectionDesiredStateTx = async (
   tx: Transaction,
   subject: CorpusIndexProjectionSubject,
-): Promise<void> => {
+): Promise<{ held: number }> => {
   const { locked, epoch, values, seeds } = await planSubjectReconciliationTx(
     tx,
     subject,
@@ -2248,11 +2321,16 @@ const synchronizeCorpusProjectionDesiredStateTx = async (
       projectionEpochUpdate(subject, epoch),
     );
   }
-  await writeDesiredStates(tx, values, "canonical");
+  const written = await writeDesiredStates(tx, values, "canonical");
   logQuarantineSeeds(seeds.map((refusal) => ({ subject, refusal })));
+  return written;
 };
 
-/** Reconcile after a canonical mutation while retaining its source-lock proof. */
+/**
+ * Reconcile after a canonical mutation while retaining its source-lock proof.
+ * Returns how many of the subject's states it held on a stalled cleanup
+ * (`holdStalledCleanupStatesTx`).
+ */
 export const synchronizeLockedCorpusProjectionDesiredStateTx = async (
   tx: Transaction,
   {
@@ -2262,13 +2340,64 @@ export const synchronizeLockedCorpusProjectionDesiredStateTx = async (
     lock: ActiveCorpusProjectionSourceLock;
     subject: CorpusIndexProjectionSubject;
   },
-): Promise<void> => {
+): Promise<{ held: number }> => {
   if (lock.family !== subject.family) {
     return panic(
       `Corpus projection source lock family ${lock.family} cannot synchronize ${subject.family}`,
     );
   }
+  return await synchronizeCorpusProjectionDesiredStateTx(tx, subject);
+};
+
+/** What requeueing one stalled cleanup did to its subject. */
+export type StalledCleanupRequeueOutcome =
+  /** Requeued, and the subject's desired state re-derived from its row. */
+  | "rederived"
+  /** Requeued; no active projection or canonical row to derive from. */
+  | "requeued"
+  /** No longer stalled: someone requeued it first. Nothing written. */
+  | "not_stalled";
+
+/**
+ * Requeue a stalled cleanup and re-derive the one subject whose state may
+ * name it (the applied revision is unique across states), in one
+ * transaction: the source and canonical row are locked first, as every
+ * canonical writer takes them, then `requeue` moves the revision out of
+ * `cleanup_stalled`, and the database guard lets the state's write past. A
+ * canonical write held on the stall (`holdStalledCleanupStatesTx`) left the
+ * state at its old desired tuple; this write brings it to the row.
+ */
+export const synchronizeAfterStalledCleanupRequeueTx = async (
+  tx: Transaction,
+  {
+    subject,
+    requeue,
+  }: {
+    subject: CorpusIndexProjectionSubject;
+    requeue: (tx: Transaction) => Promise<boolean>;
+  },
+): Promise<StalledCleanupRequeueOutcome> => {
+  // A missing row raises before any statement fails, so the transaction
+  // stays usable for the requeue alone.
+  const lock = await Result.tryPromise({
+    try: async () => await lockActiveCorpusProjectionSourceTx(tx, subject),
+    catch: (cause) => cause,
+  });
+  if (lock.isErr()) {
+    if (!(lock.error instanceof CorpusIndexProjectionSubjectMissingError)) {
+      throw lock.error;
+    }
+    return (await requeue(tx)) ? "requeued" : "not_stalled";
+  }
+  if (lock.value === null) {
+    return (await requeue(tx)) ? "requeued" : "not_stalled";
+  }
+  await lockProjectionInput(tx, subject);
+  if (!(await requeue(tx))) {
+    return "not_stalled";
+  }
   await synchronizeCorpusProjectionDesiredStateTx(tx, subject);
+  return "rederived";
 };
 
 /**
@@ -2472,10 +2601,15 @@ type SynchronizeCaseLawProjectionBatchOptions = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
 };
 
-/** What a source batch's derivation quarantined. */
+/** What a source batch's derivation quarantined and held. */
 export type CaseLawProjectionBatchDerivation = {
   /** Decisions with a generation quarantined on its seed by this batch. */
   quarantined: number;
+  /**
+   * States the write passed by because they name a copy whose cleanup
+   * stalled (`holdStalledCleanupStatesTx`).
+   */
+  held: number;
 };
 
 /**
@@ -2496,7 +2630,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
     return panic("Invalid case-law projection repair batch");
   }
   if (decisionIds.length === 0) {
-    return { quarantined: 0 };
+    return { quarantined: 0, held: 0 };
   }
   const source = (
     await tx
@@ -2617,10 +2751,11 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
     family: "case_law",
     epochs: advanced,
   });
-  await writeDesiredStates(tx, values, "canonical");
+  const { held } = await writeDesiredStates(tx, values, "canonical");
   logQuarantineSeeds(seeded);
   return {
     quarantined: new Set(seeded.map(({ subject }) => subject.entityId)).size,
+    held,
   };
 };
 
@@ -2640,7 +2775,12 @@ export type CorpusProjectionBatchRepairOutcome =
   | { type: "reconciled"; outcome: ReconcileOutcome }
   | { type: "at_risk" }
   | { type: "missing" }
-  | { type: "invalid"; invalid: CorpusProjectionCanonicalInvalid };
+  | {
+      type: "invalid";
+      invalid: CorpusProjectionCanonicalInvalid;
+      /** Each refusing generation's own refusal, keyed by generation. */
+      refusals: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+    };
 
 type LockedBatchInput = LockedProjectionInput & {
   subject: CorpusIndexProjectionSubject;
@@ -2963,6 +3103,7 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
       outcomes.set(subject.entityId, {
         type: "invalid",
         invalid: refused.invalid,
+        refusals: refusalsByGeneration(invalid),
       });
     }
   }

@@ -52,6 +52,15 @@ export type CaseLawRankingSignalDrain = {
    * batch is. Also counted in `reconciled`, as their changes are drained.
    */
   quarantined: number;
+  /**
+   * States held because they name a copy whose cleanup stalled: the write
+   * passed them by and the rest of their batch was written. Their change
+   * rows are drained all the same: the operator requeue of the stall
+   * re-derives each from its row (`requeueStalledCorpusProjectionCleanups`),
+   * so keeping the row would only bring it back to the queue's head every
+   * claim lapse to be held again.
+   */
+  held: number;
 };
 
 type ClaimedChange = {
@@ -148,6 +157,7 @@ export const drainCaseLawRankingSignalChanges = async ({
     dropped: 0,
     requeued: 0,
     quarantined: 0,
+    held: 0,
   };
   if (claimed.length === 0) {
     return outcome;
@@ -199,18 +209,23 @@ export const drainCaseLawRankingSignalChanges = async ({
         family: "case_law",
         sourceId,
       });
-      const { quarantined } =
+      const { quarantined, held } =
         lock === null
-          ? { quarantined: 0 }
+          ? { quarantined: 0, held: 0 }
           : await synchronizeLockedCaseLawProjectionBatchTx(tx, {
               lock,
               sourceId,
               decisionIds: changes.map(({ decisionId }) => decisionId),
             });
-      return { quarantined, requeued: await releaseDrained(tx, changes) };
+      return {
+        quarantined,
+        held,
+        requeued: await releaseDrained(tx, changes),
+      };
     });
     outcome.requeued += drained.requeued;
     outcome.quarantined += drained.quarantined;
+    outcome.held += drained.held;
     outcome.reconciled += changes.length;
   }
   if (gone.length > 0) {

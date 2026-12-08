@@ -15,7 +15,10 @@ import {
   CURRENT_CORPUS_PROJECTION_DERIVATION,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
-import { deriveLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  type CaseLawProjectionBatchDerivation,
+  deriveLockedCaseLawProjectionBatchTx,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import { lockCorpusIndexProjectionMutationsTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
@@ -84,13 +87,15 @@ export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
  * `deriveLockedCaseLawProjectionBatchTx`, which quarantines each generation
  * whose upsert a decision's row cannot become, that generation alone: one
  * such decision holds back only itself, and the rest of the batch is
- * written. Every caller that re-derives a source batch goes through here, so
- * none of them fails on one row. Returns how many decisions it quarantined.
+ * written. A state that names a copy whose cleanup stalled is held, the
+ * rest written. Every caller that re-derives a source batch goes through
+ * here, so none of them fails on one row. Returns how many decisions it
+ * quarantined and how many states it held.
  */
 export const synchronizeLockedCaseLawProjectionBatchTx = async (
   tx: Transaction,
   options: Parameters<typeof deriveLockedCaseLawProjectionBatchTx>[1],
-): Promise<{ quarantined: number }> =>
+): Promise<CaseLawProjectionBatchDerivation> =>
   await deriveLockedCaseLawProjectionBatchTx(tx, options);
 
 /**

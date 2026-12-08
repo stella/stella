@@ -242,6 +242,7 @@ test("the drain reconciles a moved decision's desired state and consumes its row
     dropped: 0,
     requeued: 0,
     quarantined: 0,
+    held: 0,
   });
   expect(await fingerprintOf(CITED)).not.toBe(before);
   expect(await queued()).toEqual({});
@@ -252,6 +253,7 @@ test("the drain reconciles a moved decision's desired state and consumes its row
     dropped: 0,
     requeued: 0,
     quarantined: 0,
+    held: 0,
   });
 });
 
@@ -276,6 +278,7 @@ test("a change that arrives while a drain runs stays for the next drain", async 
     dropped: 0,
     requeued: 1,
     quarantined: 0,
+    held: 0,
   });
   expect(await queued()).toEqual({ [CITED]: 2n });
   // The newer change releases the claim, so the next drain takes it at once.
@@ -297,6 +300,7 @@ test("a queued decision that no longer exists is dropped", async () => {
     dropped: 1,
     requeued: 0,
     quarantined: 0,
+    held: 0,
   });
   expect(await queued()).toEqual({});
 });

@@ -5563,6 +5563,47 @@ export const corpusProjectionStateNamesStalledCopy = sql`EXISTS (
     )`;
 
 /**
+ * Lock, in the repair batches' entity-then-generation order, the states
+ * among `keys` that name a copy whose cleanup stalled: those a canonical
+ * write must pass by (`corpusProjectionStateNamesStalledCopy`).
+ */
+export const lockCorpusProjectionStatesNamingStalledCopies = async (
+  tx: Transaction,
+  keys: readonly {
+    family: CorpusFamily;
+    generation: string;
+    entityId: string;
+  }[],
+) => {
+  const named = or(
+    ...keys.map(({ family, generation, entityId }) =>
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        eq(corpusIndexProjectionStates.entityId, entityId),
+      ),
+    ),
+  );
+  if (named === undefined) {
+    return [];
+  }
+  return await tx
+    .select({
+      family: corpusIndexProjectionStates.family,
+      generation: corpusIndexProjectionStates.generation,
+      entityId: corpusIndexProjectionStates.entityId,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(and(named, corpusProjectionStateNamesStalledCopy))
+    .orderBy(
+      asc(corpusIndexProjectionStates.entityId),
+      asc(corpusIndexProjectionStates.generation),
+    )
+    .limit(keys.length)
+    .for("update");
+};
+
+/**
  * Lock the quarantined states a requeue may return: blocked as
  * `canonical_invalid` under a failure message that starts with none of
  * `currentStarts` (the current derivation's records,

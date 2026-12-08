@@ -12,6 +12,7 @@ import { panic, Result, TaggedError } from "better-result";
  *   bun run src/scripts/corpus-generation.ts retire --family case_law --generation case_law_v8 [--defer-cleanup] [--actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts wake-deferred --family case_law --generation case_law_v11 [--dry-run | --apply]
  *   bun run src/scripts/corpus-generation.ts projection-quarantine --family case_law --generation case_law_v11
+ *   bun run src/scripts/corpus-generation.ts requeue-stalled-cleanup --family case_law --generation case_law_v11 [--dry-run | --apply]
  *
  * `serve` runs the guarded flip (`corpus-index-generation-flip.ts`), the one
  * owner of the decision: phase 1 reads the engine and walks the parity
@@ -82,7 +83,15 @@ import { panic, Result, TaggedError } from "better-result";
  * failure kind, and its quarantined ones (`canonical_invalid`: a canonical
  * row that cannot become projection input) with the reason and derivation
  * revision each was refused at. The append cycle queues them again on its
- * own once the derivation revision moves.
+ * own once the derivation revision moves. It also counts the states held on
+ * a stalled cleanup: every canonical write of them is passed by until the
+ * stall is requeued.
+ *
+ * `requeue-stalled-cleanup` is the way out of a stall: a dry run (the
+ * default) prints the held count; `--apply` moves each of the generation's
+ * `cleanup_stalled` revisions back to `cleanup_pending`, one transaction per
+ * revision, and in that transaction re-derives the one state naming it from
+ * its canonical row (`requeueStalledCorpusProjectionCleanups`). Resumable.
  */
 import { eq } from "drizzle-orm";
 import { type FileHandle, open } from "node:fs/promises";
@@ -168,7 +177,11 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CURRENT_CORPUS_PROJECTION_DERIVATION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
-import { countBlockedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
+import {
+  countBlockedCorpusProjectionStatesTx,
+  countHeldStalledCleanupCorpusProjectionStatesTx,
+} from "@/api/lib/legal-search/corpus-index-projection-census-store";
+import { requeueStalledCorpusProjectionCleanups } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
   DEFERRED_WAKE_LOCK_TIMEOUT_MS,
   type DeferredAppendStates,
@@ -277,9 +290,13 @@ Commands:
                          rerun to take what it passed over.
   projection-quarantine  List the generation's quarantined projection states
                          (canonical rows that cannot become projection
-                         input) and its blocked states by failure kind.
-                         Reads only.
-  retire                 Retire a building generation for good: no writer
+                         input), its blocked states by failure kind and its
+                         states held on a stalled cleanup. Reads only.
+  requeue-stalled-cleanup
+                         Move the generation's stalled cleanups back to
+                         cleanup and re-derive each state naming one, one
+                         revision per transaction. Resumable.
+  retire               Retire a building generation for good: no writer
                          projects it again, its engine indexes and its
                          projection history are deleted. Refused for the
                          serving generation, one a flip named within the
@@ -287,11 +304,12 @@ Commands:
                          one a runner holds leases on. Resumable.
 
 Options (register, serve, parity, seed, prove, retire, wake-deferred,
-         projection-quarantine):
+         projection-quarantine, requeue-stalled-cleanup):
   --family <family>      ${CORPUS_FAMILIES.join(" | ")}
   --generation <name>    A generation declared in code, e.g. case_law_v7.
 
-Options (register, serve, retire, wake-deferred; refused by the others):
+Options (register, serve, retire, wake-deferred, requeue-stalled-cleanup;
+         refused by the others):
   --apply             Perform the change. Omitted, the run only reports.
   --dry-run              Report only, the default; contradicts --apply.
 
@@ -528,7 +546,8 @@ type CorpusGenerationCommand =
       /** A private file the owed states' ids are written to; null for none. */
       resultsOut: string | null;
     }
-  | { type: "projection-quarantine"; target: DeclaredTarget };
+  | { type: "projection-quarantine"; target: DeclaredTarget }
+  | { type: "requeue-stalled-cleanup"; target: DeclaredTarget; mode: Mode };
 
 type GenerationRow = Pick<
   typeof corpusIndexGenerations.$inferSelect,
@@ -574,6 +593,7 @@ const COMMAND_NAMES = [
   "retire",
   "wake-deferred",
   "projection-quarantine",
+  "requeue-stalled-cleanup",
 ] as const;
 
 const usageError = (message: string) =>
@@ -970,7 +990,7 @@ const parseCorpusGenerationCommand = (
   );
   if (name === undefined) {
     return usageError(
-      "Name exactly one command: status, register, serve, parity, seed, prove, retire, wake-deferred or projection-quarantine.",
+      "Name exactly one command: status, register, serve, parity, seed, prove, retire, wake-deferred, projection-quarantine or requeue-stalled-cleanup.",
     );
   }
   if (values.apply === true && values["dry-run"] === true) {
@@ -1087,6 +1107,12 @@ const parseCorpusGenerationCommand = (
       return parseProveCommand(target.value, values);
     case "projection-quarantine":
       return Result.ok({ type: "projection-quarantine", target: target.value });
+    case "requeue-stalled-cleanup":
+      return Result.ok({
+        type: "requeue-stalled-cleanup",
+        target: target.value,
+        mode,
+      });
     default:
       name satisfies never;
       return panic(`Unhandled command: ${String(name)}`);
@@ -2968,6 +2994,55 @@ const writeReceipt = async (
 /** Quarantined states one listing prints at most. */
 const QUARANTINE_LIST_LIMIT = 200;
 
+const heldStalledCleanupLine = (count: number): string =>
+  `held: stalled_cleanup=${String(count)}`;
+
+const runRequeueStalledCleanup = async (
+  { withDatabase, write }: CommandContext,
+  {
+    target,
+    mode,
+  }: Extract<CorpusGenerationCommand, { type: "requeue-stalled-cleanup" }>,
+): Promise<Result<void, CorpusGenerationRefusal>> => {
+  write(
+    `requeue-stalled-cleanup ${target.family}/${target.generation} (${mode})`,
+  );
+  const held = await withDatabase(
+    ACCESS.read,
+    async (rootDb) =>
+      await withAggregateTransaction(
+        rootDb,
+        async (tx) =>
+          await countHeldStalledCleanupCorpusProjectionStatesTx(tx, target),
+      ),
+  );
+  if (held.isErr()) {
+    return Result.err(held.error);
+  }
+  write(heldStalledCleanupLine(held.value));
+  if (mode === MODES.dryRun) {
+    return Result.ok();
+  }
+  const applied = await withDatabase(
+    ACCESS.write,
+    async (rootDb) =>
+      await requeueStalledCorpusProjectionCleanups({
+        runInTransaction: async (work) =>
+          await withAggregateTransaction(rootDb, work),
+        family: target.family,
+        generation: target.generation,
+      }),
+  );
+  if (applied.isErr()) {
+    return Result.err(applied.error);
+  }
+  const { rederived, requeued, not_stalled: notStalled } = applied.value;
+  write(
+    `applied: ${String(rederived + requeued)} stalled cleanup(s) requeued, ${String(rederived)} state(s) re-derived, ${String(notStalled)} already requeued meanwhile`,
+  );
+  return Result.ok();
+};
+
 const runProjectionQuarantine = async (
   { withDatabase, write }: CommandContext,
   {
@@ -2979,6 +3054,8 @@ const runProjectionQuarantine = async (
     async (rootDb) =>
       await withAggregateTransaction(rootDb, async (tx) => ({
         blocked: await countBlockedCorpusProjectionStatesTx(tx, target),
+        heldStalledCleanup:
+          await countHeldStalledCleanupCorpusProjectionStatesTx(tx, target),
         quarantined: await readQuarantinedCorpusProjectionStatesTx(tx, {
           family: target.family,
           generation: target.generation,
@@ -2989,13 +3066,14 @@ const runProjectionQuarantine = async (
   if (read.isErr()) {
     return Result.err(read.error);
   }
-  const { blocked, quarantined } = read.value;
+  const { blocked, heldStalledCleanup, quarantined } = read.value;
   write(
     `projection-quarantine ${target.family}/${target.generation} (derivation revision ${String(CURRENT_CORPUS_PROJECTION_DERIVATION.derivationRevision)}, identifier cap ${String(CURRENT_CORPUS_PROJECTION_DERIVATION.identifierCap)})`,
   );
   write(
     `blocked by kind: ${blocked.map(({ kind, count }) => `${kind}=${String(count)}`).join(" ")}`,
   );
+  write(heldStalledCleanupLine(heldStalledCleanup));
   write(
     [
       "generation".padEnd(18),
@@ -3187,6 +3265,8 @@ export const runCorpusGenerationCommand = async ({
         return await runWakeDeferred(context, command.value);
       case "projection-quarantine":
         return await runProjectionQuarantine(context, command.value);
+      case "requeue-stalled-cleanup":
+        return await runRequeueStalledCleanup(context, command.value);
       default:
         command.value satisfies never;
         return panic(`Unhandled command: ${String(command.value)}`);

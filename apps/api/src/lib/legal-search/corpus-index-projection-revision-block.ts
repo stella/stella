@@ -328,8 +328,9 @@ type CorpusProjectionMismatchRederivationCounts = {
   /**
    * The canonical row cannot become projection input; the desired state
    * stays, and settlement quarantines the lease
-   * (`settleRejectedCorpusProjectionMaterials`). Keyed by
-   * `family:entityId`.
+   * (`settleRejectedCorpusProjectionMaterials`). Keyed per lease by
+   * `family:generation:entityId` (`corpusProjectionLeaseKey`): only the
+   * generations that refused the row.
    */
   invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
 };
@@ -368,7 +369,21 @@ const compareEntityIds = (left: string, right: string): number => {
 
 type MismatchRederivationOutcome =
   | { type: "reconciled" | "unchanged" | "held" | "missing" }
-  | { type: "invalid"; invalid: CorpusProjectionCanonicalInvalid };
+  | {
+      type: "invalid";
+      /** Each refusing generation's own refusal, keyed by generation. */
+      refusals: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+    };
+
+/** A lease's `family:generation:entityId`, the rederivation's invalid key. */
+const corpusProjectionLeaseKey = ({
+  family,
+  generation,
+  entityId,
+}: Pick<
+  CorpusProjectionIntentLease,
+  "family" | "generation" | "entityId"
+>): string => `${family}:${generation}:${entityId}`;
 
 const reconciledOutcome = ({
   changed,
@@ -428,7 +443,10 @@ const rederiveFamilyMismatches = async (
           outcomes.set(`${family}:${subject.entityId}`, { type: "missing" });
           break;
         case "invalid":
-          outcomes.set(`${family}:${subject.entityId}`, outcome);
+          outcomes.set(`${family}:${subject.entityId}`, {
+            type: "invalid",
+            refusals: outcome.refusals,
+          });
           break;
         case "at_risk":
           atRisk.push(subject);
@@ -464,10 +482,10 @@ const rederiveSubjectAlone = async (
     if (reconciled.value.isErr()) {
       return { type: "held" };
     }
-    const { invalid, ...outcome } = reconciled.value.value;
-    return invalid === undefined
+    const { refusals, ...outcome } = reconciled.value.value;
+    return refusals === undefined
       ? reconciledOutcome(outcome)
-      : { type: "invalid", invalid };
+      : { type: "invalid", refusals };
   }
   if (reconciled.error instanceof CorpusIndexProjectionSubjectMissingError) {
     return { type: "missing" };
@@ -531,10 +549,19 @@ export const rederiveMismatchedCorpusProjectionDesiredStates: CorpusProjectionMi
       unchanged: countOf("unchanged"),
       held: countOf("held"),
       missing: countOf("missing"),
+      // Per lease, by the generation that leased it: a row one generation
+      // refuses may still derive for another, whose lease is not invalid.
       invalid: new Map(
-        [...outcomes].flatMap(([key, outcome]) =>
-          outcome.type === "invalid" ? [[key, outcome.invalid] as const] : [],
-        ),
+        leases.flatMap((lease, index) => {
+          const outcome = perLease.at(index);
+          const refusal =
+            outcome?.type === "invalid"
+              ? outcome.refusals.get(lease.generation)
+              : undefined;
+          return refusal === undefined
+            ? []
+            : [[corpusProjectionLeaseKey(lease), refusal] as const];
+        }),
       ),
     };
   };
@@ -610,11 +637,12 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     ...readInvalid.map(({ lease }) => lease),
   ]);
   const stillInvalid = ({ lease }: { lease: CorpusProjectionIntentLease }) =>
-    rederived.invalid.has(`${lease.family}:${lease.entityId}`);
+    rederived.invalid.has(corpusProjectionLeaseKey(lease));
   // A lease whose re-derivation found the row cannot become projection
-  // input is that row's quarantine, under the re-derivation's reason.
+  // input in the lease's generation is that row's quarantine there, under
+  // that generation's reason.
   const invalid = [...mismatched, ...readInvalid].flatMap(({ lease }) => {
-    const found = rederived.invalid.get(`${lease.family}:${lease.entityId}`);
+    const found = rederived.invalid.get(corpusProjectionLeaseKey(lease));
     return found === undefined ? [] : [{ lease, ...found }];
   });
   // A repaired row's lease is held as a mismatch is: its desired state, moved

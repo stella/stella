@@ -52,6 +52,7 @@ import {
 } from "@/api/lib/case-law/maintenance-lane";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { servedCaseLawCorpusProjection } from "@/api/lib/legal-search/case-law-corpus-projection";
+import { drainCaseLawRankingSignalChanges } from "@/api/lib/legal-search/case-law-ranking-signal-drain";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import { enrolledCorpusIndexGroupContracts } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -69,10 +70,14 @@ import {
   CURRENT_CORPUS_PROJECTION_DERIVATION,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
-import { countBlockedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
+import {
+  countBlockedCorpusProjectionStatesTx,
+  countHeldStalledCleanupCorpusProjectionStatesTx,
+} from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import {
   claimCorpusProjectionCleanupTx,
   recordCorpusProjectionDeleteTx,
+  requeueStalledCorpusProjectionCleanups,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
   advanceCorpusProjectionDesiredStateTx,
@@ -94,12 +99,16 @@ import {
   requeueQuarantinedCorpusProjectionStates,
   synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
-import { settleRejectedCorpusProjectionMaterials } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
+import {
+  classifyCorpusProjectionReservationFailures,
+  settleRejectedCorpusProjectionMaterials,
+} from "@/api/lib/legal-search/corpus-index-projection-revision-block";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
   CORPUS_PROJECTION_LEASE_MAX_MS,
   reserveCorpusProjectionIntentsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { projectCaseLawDecisionsTx } from "@/api/lib/legal-search/corpus-projectability-write";
 import { logger } from "@/api/lib/observability/logger";
 import {
   runCorpusGenerationCommand,
@@ -1252,6 +1261,7 @@ describe("a quarantine moves the refused generation's state alone", () => {
       try {
         expect(await synchronizeBatch([mate, INVALID])).toEqual({
           quarantined: 0,
+          held: 0,
         });
         expect(warn).toHaveBeenCalledWith("corpus_projection.quarantine_held", {
           generation: GENERATION,
@@ -1272,6 +1282,7 @@ describe("a quarantine moves the refused generation's state alone", () => {
       await requeueStalledCleanupOf(served);
       expect(await synchronizeBatch([mate, INVALID])).toEqual({
         quarantined: 1,
+        held: 0,
       });
       await expectQuarantinedOnSeed();
       // Its copy stalls again: the requeue passes it by rather than failing.
@@ -1311,7 +1322,10 @@ describe("a quarantine moves the refused generation's state alone", () => {
       });
       await storeIdentifiers(INVALID, DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
 
-      expect(await synchronizeBatch([INVALID])).toEqual({ quarantined: 1 });
+      expect(await synchronizeBatch([INVALID])).toEqual({
+        quarantined: 1,
+        held: 0,
+      });
 
       // The retiring generation takes erasures only, so its state is left as
       // it was; the building one is quarantined.
@@ -1462,12 +1476,274 @@ describe("a quarantine moves the refused generation's state alone", () => {
     const header = lines.slice(headerAt, applyAt).join(" ");
     expect(header).not.toContain("projection-quarantine");
     expect(header).not.toContain("parity");
+    expect(header).toContain("requeue-stalled-cleanup");
     expect(
       lines
         .at(applyAt + 1)
         ?.trimStart()
         .startsWith("--dry-run"),
     ).toBe(true);
+  });
+});
+
+/**
+ * A served decision whose desired state moved past its copy, the copy's
+ * cleanup then stalled while the state still names it: the database guard
+ * refuses the state's every write until an operator requeues the stall.
+ */
+const stallServedCopy = async (entityId: SafeId<"caseLawDecision">) => {
+  const served = await serve(entityId);
+  await setContentHash(entityId, "7".repeat(64));
+  await synchronize(entityId);
+  await queueCleanupOf(served);
+  await stallCleanupOf(served);
+  return served;
+};
+
+const heldStalledCleanup = async () =>
+  await runInTransaction(
+    async (tx) =>
+      await countHeldStalledCleanupCorpusProjectionStatesTx(tx, TARGET),
+  );
+
+/** The event a canonical writer logs for each state it holds. */
+const heldEvent = (entityId: string) => ({
+  family: "case_law",
+  generation: GENERATION,
+  entityId,
+  hold: "stalled_cleanup",
+});
+
+describe("a canonical write to a state that names a stalled copy", () => {
+  test("the ranking-signal drain holds that state, writes the decisions beside it and drains every change", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      const mate = decisionId(3);
+      await stallServedCopy(held);
+      const heldBefore = await stateIn(held, GENERATION);
+      const mateBefore = await desiredOf(mate);
+      // Both are cited anew, which moves their ranking signals.
+      await db
+        .update(caseLawDecisions)
+        .set({ citationAuthority: 3 })
+        .where(inArray(caseLawDecisions.id, [held, mate]));
+
+      const warn = spyOn(logger, "warn");
+      try {
+        expect(
+          await drainCaseLawRankingSignalChanges({ runInTransaction }),
+        ).toEqual({
+          claimed: 2,
+          reconciled: 2,
+          dropped: 0,
+          requeued: 0,
+          quarantined: 0,
+          held: 1,
+        });
+        expect(warn).toHaveBeenCalledWith(
+          "corpus_projection.desired_state_held",
+          heldEvent(held),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+      expect((await desiredOf(mate)).desiredFingerprint).not.toBe(
+        mateBefore.desiredFingerprint,
+      );
+      expect(await stateIn(held, GENERATION)).toEqual(heldBefore);
+      // The held decision's change is drained too: the requeue of the stall
+      // re-derives it, so the queue's head never waits on it.
+      expect(await db.select().from(caseLawRankingSignalChanges)).toEqual([]);
+    });
+  });
+
+  test("a canonical batch writer holds that state and commits its canonical change and the rest of its batch", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      const mate = decisionId(3);
+      await stallServedCopy(held);
+      const heldBefore = await stateIn(held, GENERATION);
+      const mateBefore = await desiredOf(mate);
+      const changed = "8".repeat(64);
+
+      await runInTransaction(async (tx) => {
+        const lock =
+          (await lockActiveCorpusProjectionSourceByIdTx(tx, {
+            family: "case_law",
+            sourceId: SOURCE_ID,
+          })) ?? panic("No active case-law projection");
+        await tx
+          .update(caseLawDecisions)
+          .set({ contentHash: changed })
+          .where(inArray(caseLawDecisions.id, [held, mate]));
+        await projectCaseLawDecisionsTx(tx, lock, [held, mate]);
+      });
+
+      expect(
+        (
+          await db
+            .select({ contentHash: caseLawDecisions.contentHash })
+            .from(caseLawDecisions)
+            .where(inArray(caseLawDecisions.id, [held, mate]))
+        ).map(({ contentHash }) => contentHash),
+      ).toEqual([changed, changed]);
+      expect((await desiredOf(mate)).desiredFingerprint).not.toBe(
+        mateBefore.desiredFingerprint,
+      );
+      expect(await stateIn(held, GENERATION)).toEqual(heldBefore);
+    });
+  });
+
+  test("the operator requeue re-derives every held state, one revision per transaction and a bounded page at a time", async () => {
+    await underStateGuard(async () => {
+      const stalled = new Map<string, string>();
+      for (const entityId of DECISIONS) {
+        // db-await-in-loop: three fixture decisions, each served and stalled in turn
+        stalled.set(entityId, await stallServedCopy(entityId));
+      }
+      // A canonical writer changes each row while the stall holds its state.
+      const heldFingerprints = new Map<string, string | null>();
+      for (const entityId of DECISIONS) {
+        // db-await-in-loop: one canonical change per fixture decision
+        await setContentHash(entityId, "9".repeat(64));
+        // db-await-in-loop: the writer's own transaction per decision
+        await synchronize(entityId);
+        heldFingerprints.set(
+          entityId,
+          // db-await-in-loop: reads the state the writer held
+          (await desiredOf(entityId)).desiredFingerprint,
+        );
+      }
+      expect(await heldStalledCleanup()).toBe(3);
+
+      const transactions: number[] = [];
+      const counted = async <T>(work: (tx: Transaction) => Promise<T>) => {
+        transactions.push(transactions.length);
+        return await runInTransaction(work);
+      };
+      expect(
+        await requeueStalledCorpusProjectionCleanups({
+          runInTransaction: counted,
+          ...TARGET,
+          pageSize: 2,
+        }),
+      ).toEqual({ rederived: 3, requeued: 0, not_stalled: 0, pages: 2 });
+      // Two page reads and one transaction per revision.
+      expect(transactions).toHaveLength(5);
+      for (const entityId of DECISIONS) {
+        expect(
+          // db-await-in-loop: one fixture revision per decision
+          await revisionStatusOf(stalled.get(entityId) ?? panic("No revision")),
+        ).toBe("cleanup_pending");
+        expect(
+          // db-await-in-loop: one fixture state per decision
+          (await desiredOf(entityId)).desiredFingerprint,
+        ).not.toBe(heldFingerprints.get(entityId));
+      }
+      expect(await heldStalledCleanup()).toBe(0);
+      // Nothing is left stalled: a rerun reads one empty page.
+      expect(
+        await requeueStalledCorpusProjectionCleanups({
+          runInTransaction,
+          ...TARGET,
+        }),
+      ).toEqual({ rederived: 0, requeued: 0, not_stalled: 0, pages: 0 });
+    });
+  });
+
+  test("the census counts the held states, and the operator command prints the count", async () => {
+    await underStateGuard(async () => {
+      expect(await heldStalledCleanup()).toBe(0);
+      await stallServedCopy(decisionId(1));
+      expect(await heldStalledCleanup()).toBe(1);
+      const census = await corpusGeneration([
+        "projection-quarantine",
+        "--family",
+        "case_law",
+        "--generation",
+        GENERATION,
+      ]);
+      expect(census.code).toBe(0);
+      expect(census.out).toContain("held: stalled_cleanup=1");
+      // The requeue's dry run reports the same count and writes nothing.
+      const dryRun = await corpusGeneration([
+        "requeue-stalled-cleanup",
+        "--family",
+        "case_law",
+        "--generation",
+        GENERATION,
+      ]);
+      expect(dryRun.code).toBe(0);
+      expect(dryRun.out).toContain("held: stalled_cleanup=1");
+      expect(await heldStalledCleanup()).toBe(1);
+    });
+  });
+
+  test("settlement classification cancels the revision of a state whose copy stalled since its reservation, and classifies the rest", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      const mate = decisionId(3);
+      const served = await serve(held);
+      await setContentHash(held, "7".repeat(64));
+      await synchronize(held);
+      await setContentHash(mate, "8".repeat(64));
+      await synchronize(mate);
+      const leases = await runInTransaction(
+        async (tx) =>
+          await reserveCorpusProjectionIntentsTx(tx, {
+            ...TARGET,
+            scope: { type: "subjects", entityIds: [held, mate] },
+            limit: 8,
+            leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+          }),
+      );
+      expect(leases.map(({ entityId }) => entityId).toSorted()).toEqual(
+        [held, mate].toSorted(),
+      );
+      // The served copy's cleanup stalls while the replacement is reserved.
+      await queueCleanupOf(served);
+      await stallCleanupOf(served);
+      const heldBefore = await stateIn(held, GENERATION);
+
+      const warn = spyOn(logger, "warn");
+      try {
+        expect(
+          await classifyCorpusProjectionReservationFailures({
+            runInTransaction,
+            failures: leases.map((lease) => ({
+              lease,
+              failure: {
+                status: "retry_scheduled",
+                kind: "payload_unavailable",
+                retryDelayMs: 5000,
+                maxAttempts: 3,
+                message: "projection payload unavailable",
+              },
+            })),
+          }),
+        ).toMatchObject({
+          retryScheduled: 1,
+          blocked: 0,
+          staleCancelled: 1,
+          leaseLost: 0,
+        });
+        expect(warn).toHaveBeenCalledWith(
+          "corpus_projection.desired_state_held",
+          heldEvent(held),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+      expect(await stateOf(mate)).toMatchObject({
+        workStatus: "retry_scheduled",
+        lastFailureKind: "payload_unavailable",
+      });
+      expect(await stateIn(held, GENERATION)).toEqual(heldBefore);
+      const heldLease =
+        leases.find(({ entityId }) => entityId === held) ??
+        panic("No lease of the held decision");
+      expect(await revisionStatusOf(heldLease.intentId)).toBe("cancelled");
+    });
   });
 });
 

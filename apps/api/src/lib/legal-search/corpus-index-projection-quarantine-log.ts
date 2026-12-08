@@ -53,3 +53,26 @@ export const logCorpusProjectionQuarantineHeld = ({
     ...CURRENT_CORPUS_PROJECTION_DERIVATION,
   });
 };
+
+/**
+ * A canonical desired state a writer could not write: the state names a copy
+ * whose cleanup stalled, which the database guard keeps from every write
+ * until an operator requeues the cleanup. The writer's other rows commit, and
+ * the requeue re-derives this one (`requeueStalledCorpusProjectionCleanups`).
+ */
+export const logCorpusProjectionStalledCleanupHeld = ({
+  family,
+  generation,
+  entityId,
+}: {
+  family: string;
+  generation: string;
+  entityId: string;
+}): void => {
+  logger.warn("corpus_projection.desired_state_held", {
+    family,
+    generation,
+    entityId,
+    hold: "stalled_cleanup",
+  });
+};

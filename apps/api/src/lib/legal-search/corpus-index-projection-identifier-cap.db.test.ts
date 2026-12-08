@@ -361,6 +361,7 @@ test("a decision at the stored cap projects; every reader quarantines one past i
   expect(repaired.get(DECISION_ID)).toEqual({
     type: "invalid",
     invalid: overCap,
+    refusals: new Map([[GENERATION, overCap]]),
   });
   expect(repaired.get(MATE_ID)).toMatchObject({
     type: "reconciled",
@@ -383,12 +384,12 @@ test("a decision at the stored cap projects; every reader quarantines one past i
   // A source batch quarantines the decision and writes its mate's change.
   const mateBefore = await fingerprint(MATE_ID);
   await storeMateCaseNumbers(["13-3(CON)"]);
-  expect(await synchronizeBatch(both)).toEqual({ quarantined: 1 });
+  expect(await synchronizeBatch(both)).toEqual({ quarantined: 1, held: 0 });
   expect(await workOf(DECISION_ID)).toEqual(quarantined);
   expect(await workOf(MATE_ID)).toEqual({ workStatus: "eligible", kind: null });
   expect(await fingerprint(MATE_ID)).not.toBe(mateBefore);
   // Quarantined already: a second batch leaves its record as it is.
-  expect(await synchronizeBatch(both)).toEqual({ quarantined: 0 });
+  expect(await synchronizeBatch(both)).toEqual({ quarantined: 0, held: 0 });
 
   // The bootstrap seeds both, the decision quarantined at once.
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
@@ -453,7 +454,7 @@ test("a decision past the cap that owes an erasure is erased on every path, quar
 
   // A source batch, as the ranking-signal drain derives one.
   await quarantinedThenEmptied();
-  expect(await synchronizeBatch(both)).toEqual({ quarantined: 0 });
+  expect(await synchronizeBatch(both)).toEqual({ quarantined: 0, held: 0 });
   await expectErased();
 
   // A batch repair, as settlement re-derives one.
