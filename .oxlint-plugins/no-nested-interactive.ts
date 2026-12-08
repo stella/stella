@@ -416,7 +416,7 @@ const staticRoles = (value: unknown): unknown[] | null => {
 /** Whether every role the element can take is `treeitem`. */
 const isTreeItem = (opening: AstNode): boolean => {
   const roles = staticRoles(attributeValue(opening, "role"));
-  return roles !== null && roles.every((role) => role === "treeitem");
+  return roles?.every((role) => role === "treeitem") === true;
 };
 
 export default eslintCompatPlugin({

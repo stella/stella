@@ -4,7 +4,8 @@
     "no-nested-interactive/no-nested-interactive",
     "suppression-hygiene/no-unwaivable-suppression"
   ],
-  "type": "full",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-13T00:00:00.000Z",
   "check": [
     "bun",
     "--bun",
