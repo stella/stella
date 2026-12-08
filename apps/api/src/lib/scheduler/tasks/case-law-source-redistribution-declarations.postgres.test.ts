@@ -75,6 +75,8 @@ describe.skipIf(!enabled)(
                 id: withheld,
                 adapterKey: "declarations-withheld",
                 name: `Declarations withheld ${withheld}`,
+                // Its policy change is mirrored; what it declared is still owed.
+                redistributionMirroredEpoch: 1,
                 descriptor: {
                   license: "restricted",
                   attribution: null,
@@ -116,7 +118,7 @@ describe.skipIf(!enabled)(
 
             expect(await nextSourceOwingDeclarationWithdrawalTx(tx)).toEqual({
               sourceId: withheld,
-              epoch: expect.any(Number),
+              epoch: 1,
             });
             const step = await withdrawWithheldSourceDeclarationsStep(tx, {
               walkedSourceId: withheld,

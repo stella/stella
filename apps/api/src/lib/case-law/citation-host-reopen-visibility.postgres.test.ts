@@ -88,6 +88,13 @@ describe.skipIf(!enabled)("the citation host gate (postgres)", () => {
               rolbypassrls: false,
             });
             const owner = identity.actor;
+            // Production's owner may take only the public-law reader; the
+            // proof takes each reader in turn, within this rolled-back test.
+            await tx.execute(
+              sql.raw(
+                `GRANT ${CITATION_READERS.map((reader) => `"${reader}"`).join(", ")} TO CURRENT_USER WITH SET TRUE, INHERIT FALSE`,
+              ),
+            );
 
             const sourceId = createSafeId<"caseLawSource">();
             const hosts = {
