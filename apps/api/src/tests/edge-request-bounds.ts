@@ -6,7 +6,8 @@ import { wireValueOf } from "@stll/api-contract/http-input";
  *
  * A value is bounded when its schema states a length (`length`, `maxLength`,
  * `maxBytes`), a fixed set (`literal`, `picklist`) or a format with a known
- * longest form (a UUID, a decimal from `numberFromString`). Anything else is
+ * longest form (a UUID; a decimal from `numberFromString` at the form a
+ * client writes it, `String(n)`). Anything else is
  * unbounded and the census fails closed on it. Encoding is the worst case
  * the value's characters allow: a value whose every character is unreserved
  * (RFC 3986) is written as is, an ASCII value may be percent-encoded at three
@@ -30,6 +31,8 @@ export type QueryValueBound =
 const UNRESERVED_BYTES = 1;
 const ASCII_ENCODED_BYTES = 3;
 const ANY_TEXT_ENCODED_BYTES = 9;
+/** One astral code point: four UTF-8 bytes, each percent-encoded. */
+const ANY_CODE_POINT_ENCODED_BYTES = 12;
 
 /** `String(n)` for any finite double is at most this long (`-1.2345678901234567e-308`). */
 const DECIMAL_WIRE_BYTES = 24;
@@ -83,7 +86,7 @@ const stringSteps = (schema: SchemaLike): SchemaLike[] => {
     if (!isSchemaLike(action)) {
       continue;
     }
-    if (action.kind === "transformation" && action.type !== "to_lower_case") {
+    if (action.kind === "transformation") {
       break;
     }
     if (action.kind === "schema") {
@@ -96,11 +99,18 @@ const stringSteps = (schema: SchemaLike): SchemaLike[] => {
 
 /** A regex's character set, when every atom is a class or a literal. */
 const regexCharacterBytes = (pattern: RegExp): number => {
+  // Case folding under `i` admits non-ASCII letters (U+017F, U+212A).
+  if (pattern.flags.includes("i") || pattern.flags.includes("m")) {
+    return ANY_TEXT_ENCODED_BYTES;
+  }
   const source = pattern.source;
   const classes = source.match(/\[[^\]]*\]/gu) ?? [];
   const outside = source.replaceAll(/\[[^\]]*\]/gu, "");
+  // Ranges stay within one of a-z, A-Z or 0-9; `A-z` spans punctuation.
   const safeClass = (body: string) =>
-    /^\[(?:A-Z|a-z|0-9|\\d|\\w|[A-Za-z0-9_~.]|\\-|-|\\\.)+\]$/u.test(body);
+    /^\[(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|\\d|\\w|\\-|\\\.|[A-Za-z0-9_~.](?!-[^\]])|-(?=\]))+\]$/u.test(
+      body,
+    );
   const safeOutside =
     /^\^?(?:[A-Za-z0-9_~-]|\\d|\\w|\\\.|\\-|[+*?]|\{\d+(?:,\d*)?\}|\((?:\?:)?|\)|\|)*\$?$/u.test(
       outside,
@@ -117,7 +127,9 @@ const regexCharacterBytes = (pattern: RegExp): number => {
  */
 export const regexMaxLength = (pattern: RegExp): number => {
   const source = pattern.source;
+  // Under `m` the anchors match at line breaks, so nothing is anchored.
   if (
+    pattern.flags.includes("m") ||
     !source.startsWith("^") ||
     !source.endsWith("$") ||
     source.endsWith("\\$")
@@ -126,7 +138,7 @@ export const regexMaxLength = (pattern: RegExp): number => {
   }
   let index = 1;
   const end = source.length - 1;
-  const sequence = (): number => {
+  const sequence = (depth: number): number => {
     let total = 0;
     let alternative = 0;
     while (index < end) {
@@ -135,6 +147,10 @@ export const regexMaxLength = (pattern: RegExp): number => {
         break;
       }
       if (char === "|") {
+        // A top-level alternative escapes the anchors (`^a|b$`).
+        if (depth === 0) {
+          return Number.POSITIVE_INFINITY;
+        }
         index += 1;
         alternative = Math.max(alternative, total);
         total = 0;
@@ -142,6 +158,10 @@ export const regexMaxLength = (pattern: RegExp): number => {
       }
       let atom = 1;
       if (char === "\\") {
+        // A backreference repeats a group of unknown length.
+        if (/\d|k/u.test(source[index + 1] ?? "")) {
+          return Number.POSITIVE_INFINITY;
+        }
         index += 2;
       } else if (char === "[") {
         const close = source.indexOf("]", index + 2);
@@ -154,7 +174,7 @@ export const regexMaxLength = (pattern: RegExp): number => {
         if (source[index] === "?") {
           return Number.POSITIVE_INFINITY;
         }
-        atom = sequence();
+        atom = sequence(depth + 1);
         if (source[index] !== ")") {
           return Number.POSITIVE_INFINITY;
         }
@@ -187,7 +207,7 @@ export const regexMaxLength = (pattern: RegExp): number => {
     }
     return Math.max(alternative, total);
   };
-  const length = sequence();
+  const length = sequence(0);
   return index === end ? length : Number.POSITIVE_INFINITY;
 };
 
@@ -195,6 +215,8 @@ const stringBound = (schema: SchemaLike): ValueBound => {
   const steps = stringSteps(schema);
   let maxLength = Number.POSITIVE_INFINITY;
   let maxBytes = Number.POSITIVE_INFINITY;
+  // A regex counts code points, which may be astral (four UTF-8 bytes).
+  let regexLength = Number.POSITIVE_INFINITY;
   let perCharacter = ANY_TEXT_ENCODED_BYTES;
   for (const step of steps) {
     const requirement = step.requirement;
@@ -224,12 +246,18 @@ const stringBound = (schema: SchemaLike): ValueBound => {
         break;
       case "hexadecimal":
       case "digits":
-      case "decimal":
         perCharacter = UNRESERVED_BYTES;
+        break;
+      case "decimal":
+        // A sign or exponent (`+`) is percent-encoded.
+        perCharacter = Math.min(perCharacter, ASCII_ENCODED_BYTES);
         break;
       case "iso_timestamp":
       case "iso_date_time":
-        maxLength = Math.min(maxLength, 32);
+        maxLength = Math.min(
+          maxLength,
+          "yyyy-mm-ddThh:mm:ss.sssssssss+hh:mm".length,
+        );
         perCharacter = Math.min(perCharacter, ASCII_ENCODED_BYTES);
         break;
       case "email":
@@ -241,19 +269,29 @@ const stringBound = (schema: SchemaLike): ValueBound => {
             perCharacter,
             regexCharacterBytes(requirement),
           );
-          maxLength = Math.min(maxLength, regexMaxLength(requirement));
+          regexLength = Math.min(regexLength, regexMaxLength(requirement));
         }
         break;
       default:
         break;
     }
   }
-  if (!Number.isFinite(maxLength) && !Number.isFinite(maxBytes)) {
+  if (
+    !Number.isFinite(maxLength) &&
+    !Number.isFinite(maxBytes) &&
+    !Number.isFinite(regexLength)
+  ) {
     return unbounded("string without a length bound");
   }
   // A byte bound caps UTF-8 bytes; each may be percent-encoded.
   const fromBytes = maxBytes * Math.min(perCharacter, ASCII_ENCODED_BYTES);
-  return bounded(Math.min(maxLength * perCharacter, fromBytes));
+  const perCodePoint =
+    perCharacter === ANY_TEXT_ENCODED_BYTES
+      ? ANY_CODE_POINT_ENCODED_BYTES
+      : perCharacter;
+  return bounded(
+    Math.min(maxLength * perCharacter, regexLength * perCodePoint, fromBytes),
+  );
 };
 
 const fixedBound = (values: readonly unknown[]): ValueBound =>

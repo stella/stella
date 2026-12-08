@@ -17,10 +17,10 @@ import {
   type OwnedDeliveryFile,
   ownedDeliveryFileFromUrl,
   readFileDeliveryGrant,
-  redeemFileDeliveryLink,
 } from "@/api/lib/file-delivery/grant";
 import { installedFileDeliveryGrantStore } from "@/api/lib/file-delivery/grant-store";
 import { checkBuiltUrl } from "@/api/tests/built-url";
+import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 
 const REDEEM_ROUTE = "/v1/file-content/delivery/:grant";
 const FAR_EXPIRY = "2099-01-01T00:00:00.000Z";
@@ -134,6 +134,29 @@ test("a grant read back under another link's slot does not open", async () => {
   );
 });
 
+test("a stored grant whose ciphertext was altered does not open", async () => {
+  const token = tokenOf(
+    (
+      await issueFileDeliveryLink({
+        url: "https://storage.example.test/object",
+        expiresAt: FAR_EXPIRY,
+        ownedFile: undefined,
+      })
+    ).unwrap().downloadUrl,
+  );
+  const store = grantStore();
+  const slot = sha256Base64Url(token);
+  const sealed = Buffer.from(
+    (await store.read(slot)) ?? panic("Expected the issued grant in the store"),
+    "base64url",
+  );
+  // Change one ciphertext byte, past the IV.
+  sealed[20] = ((sealed[20] ?? 0) + 1) % 256;
+  await store.write(slot, sealed.toString("base64url"), 60_000);
+
+  expect(await redeemFileDeliveryLink(token)).toBeNull();
+});
+
 test("a token that was never issued, or is not a token, redeems nothing", async () => {
   const unknown = "A".repeat(FILE_DELIVERY_GRANT_LENGTH);
   expect((await readFileDeliveryGrant(unknown)).unwrap()).toBeNull();
@@ -159,12 +182,14 @@ test("the Valkey store fails a command when its connection is down", async () =>
   );
 });
 
-/** Unicode text of up to `maxLength` UTF-16 units, astral characters included. */
+/**
+ * Unicode text of up to `maxLength` code points, astral characters included,
+ * generated up to its full length.
+ */
 const anyText = (maxLength: number) =>
-  fc.string({ unit: "grapheme", minLength: 1, maxLength }).map((text) =>
-    // A grapheme may span several units; keep within the declared length.
-    text.slice(0, maxLength),
-  );
+  fc
+    .string({ unit: "grapheme", minLength: 1, maxLength, size: "max" })
+    .map((text) => Array.from(text).slice(0, maxLength).join(""));
 
 const uuid = fc.uuid({ version: 4 });
 
@@ -207,7 +232,7 @@ const ownedFile: fc.Arbitrary<OwnedDeliveryFile> = fc
 
 /** A presigned storage URL with a query as long as a signer may write. */
 const storageUrl = fc
-  .tuple(anyText(1024), fc.string({ maxLength: 4096 }))
+  .tuple(anyText(1024), fc.string({ maxLength: 4096, size: "max" }))
   .map(
     ([key, signature]) =>
       `https://bucket.s3.eu-central-1.amazonaws.test/${encodeURIComponent(key)}?X-Amz-Signature=${encodeURIComponent(signature)}`,

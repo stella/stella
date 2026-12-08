@@ -32,11 +32,11 @@ import { assertInvoicePaymentRequest } from "@/api/lib/billing/invoice-pdf/payme
 import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
+import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,

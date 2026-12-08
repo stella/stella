@@ -14,7 +14,6 @@ import {
   type SigningKeyPurpose,
 } from "@/api/lib/auth/signing-keys";
 import { toSafeId } from "@/api/lib/branded-types";
-import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import { installedFileDeliveryGrantStore } from "@/api/lib/file-delivery/grant-store";
 import {
   checkFileContentGrant,
@@ -27,6 +26,7 @@ import {
   createFeedbackApproval,
 } from "@/api/mcp/feedback-approval";
 import { workCorrelation } from "@/api/mcp/public-read-continuation";
+import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 

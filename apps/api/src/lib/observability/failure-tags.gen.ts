@@ -273,6 +273,7 @@ export const FAILURE_TAGS = [
   "FileComparisonSweepError",
   "FileDeliveryCapacityError",
   "FileDeliveryDigestMismatchError",
+  "FileDeliveryGrantStoreUnavailable",
   "FileDeliverySourceTooLarge",
   "FileDeliverySourceUnavailable",
   "FileDerivativeRepairError",

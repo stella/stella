@@ -37,11 +37,14 @@ import {
   type RouteLike,
   routePathBound,
   routeQueryBound,
+  valueBound,
 } from "@/api/tests/edge-request-bounds";
 
 /**
  * Paths the API hands to a library that owns everything under them. Their
- * clients call the library's fixed endpoints, which the library routes.
+ * clients call the library's fixed endpoints, which the library routes; the
+ * library, not a route schema, reads their path and query, so both stay out
+ * of the census. A route without a query schema is not read for its query.
  */
 const DELEGATED_WILDCARDS = new Set([
   // Better Auth's handler: sign-in, session and OAuth endpoints.
@@ -144,6 +147,48 @@ describe("edge request limits", () => {
       // 200 characters of any text may percent-encode to 1800 bytes.
       "GET /v1/file-content/delivery/:grant: 1830 bytes",
     ]);
+  });
+
+  test("a value is read at its longest encoded form, and unknown shapes stay unbounded", () => {
+    const bound = (schema: v.GenericSchema) => valueBound(schema);
+    expect(bound(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}$/u)))).toEqual({
+      bounded: true,
+      maxBytes: 7,
+    });
+    // Unanchored, open-ended or back-referencing patterns bound nothing.
+    for (const pattern of [
+      /\d{4}/u,
+      /^\d+$/u,
+      /^(a{2})\1$/u,
+      /^draft|sent$/u,
+      /^[a-z]{3}$/mu,
+    ]) {
+      expect(bound(v.pipe(v.string(), v.regex(pattern))).bounded).toBe(false);
+    }
+    // Case folding admits non-ASCII letters, each percent-encoded.
+    expect(
+      bound(v.pipe(v.string(), v.maxLength(10), v.regex(/^[a-z]+$/iu))),
+    ).toEqual({ bounded: true, maxBytes: 90 });
+    expect(
+      bound(v.pipe(v.string(), v.maxLength(10), v.regex(/^[a-z]+$/u))),
+    ).toEqual({ bounded: true, maxBytes: 10 });
+    // A range across punctuation (`A-z` spans `[\]^_\``) is not unreserved.
+    expect(
+      bound(v.pipe(v.string(), v.maxLength(10), v.regex(/^[A-z]+$/u))),
+    ).toEqual({ bounded: true, maxBytes: 90 });
+    // A regex length counts code points, which may be astral.
+    expect(bound(v.pipe(v.string(), v.regex(/^.{2}$/u)))).toEqual({
+      bounded: true,
+      maxBytes: 24,
+    });
+    // A bound after a transform does not bound the wire string.
+    expect(bound(v.pipe(v.string(), v.trim(), v.maxLength(10))).bounded).toBe(
+      false,
+    );
+    expect(bound(v.picklist(["draft", "sent"]))).toEqual({
+      bounded: true,
+      maxBytes: 5,
+    });
   });
 
   test("every route's longest valid path fits the edge", () => {

@@ -243,15 +243,6 @@ export const readFileDeliveryGrant = async (
   return Result.ok(grant !== null && grant.expiresAt > now ? grant : null);
 };
 
-/** The storage URL a live token redeems to, `null` when there is none. */
-export const redeemFileDeliveryLink = async (
-  token: string,
-  now?: number,
-): Promise<string | null> => {
-  const grant = await readFileDeliveryGrant(token, now);
-  return Result.isOk(grant) ? (grant.value?.url ?? null) : null;
-};
-
 /** Use the signed storage identity, never the download destination, for a save. */
 export const ownedDeliveryFileFromUrl = async (
   link: string,
