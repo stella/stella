@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "{resource} elutasítva.",
       "auditLogsSentenceReview": "{resource} ellenőrizve.",
       "auditLogsSentenceSessionCreated": "Munkamenet létrehozva ehhez: {resource}.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Letiltva a kétlépcsős hitelesítés beállításáig.",
+      "auditLogsSentenceTwoFactorReset": "Egy tag kétlépcsős hitelesítése visszaállítva.",
       "auditLogsSentenceUpdate": "{resource} frissítve.",
       "auditLogsTime": "Idő",
       "auditLogsUnavailableResource": "{kind} (nem érhető el)",

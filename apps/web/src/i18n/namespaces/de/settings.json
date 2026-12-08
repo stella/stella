@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "{resource} abgelehnt.",
       "auditLogsSentenceReview": "{resource} geprüft.",
       "auditLogsSentenceSessionCreated": "Sitzung für {resource} erstellt.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Bis zur Einrichtung der Zwei-Faktor-Authentifizierung gesperrt.",
+      "auditLogsSentenceTwoFactorReset": "Zwei-Faktor-Authentifizierung eines Mitglieds zurückgesetzt.",
       "auditLogsSentenceUpdate": "{resource} aktualisiert.",
       "auditLogsTime": "Zeit",
       "auditLogsUnavailableResource": "{kind} (nicht verfügbar)",

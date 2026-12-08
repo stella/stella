@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "Odmietnuté: {resource}.",
       "auditLogsSentenceReview": "Skontrolované: {resource}.",
       "auditLogsSentenceSessionCreated": "Vytvorená relácia pre {resource}.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Zablokované do nastavenia dvojfaktorového overovania.",
+      "auditLogsSentenceTwoFactorReset": "Resetované dvojfaktorové overovanie člena.",
       "auditLogsSentenceUpdate": "Aktualizované: {resource}.",
       "auditLogsTime": "Čas",
       "auditLogsUnavailableResource": "{kind} (nie je k dispozícii)",

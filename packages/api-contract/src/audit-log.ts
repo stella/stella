@@ -14,6 +14,10 @@ export const AUDIT_ACTION = {
   SYNTHETIC_SESSION_MINTED: "synthetic.session_minted",
   LEGAL_HOLD_PLACED: "legal_hold.placed",
   LEGAL_HOLD_RELEASED: "legal_hold.released",
+  /** The organization's two-factor requirement refused a member. */
+  TWO_FACTOR_ACCESS_REFUSED: "two_factor.access_refused",
+  /** An administrator removed a member's two-factor so they can set it up again. */
+  TWO_FACTOR_RESET: "two_factor.reset",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

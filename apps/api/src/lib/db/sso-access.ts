@@ -54,8 +54,11 @@ const organizationRequiresSso = (
       and ${organizationSsoPolicy.requirement} = 'required'
   )`;
 
-/** Whether a session's recorded provider row belongs to the organization. */
-const providerOfOrganization = (
+/**
+ * Whether a recorded provider row (a session's or an account's) belongs to
+ * the organization.
+ */
+export const providerOfOrganization = (
   sessionProviderId: SQLWrapper,
   organizationId: SQLWrapper | SafeId<"organization">,
 ): SQL =>

@@ -1,0 +1,496 @@
+import { Result, TaggedError } from "better-result";
+import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+
+import {
+  DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT,
+  TWO_FACTOR_SETTINGS_REFUSAL_CODE,
+} from "@stll/api-contract/two-factor-policy";
+import type {
+  OrganizationTwoFactorRequirement,
+  TwoFactorSettingsRefusalCode,
+} from "@stll/api-contract/two-factor-policy";
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
+import { declareFingerprintFields } from "@stll/errors";
+
+import {
+  account,
+  member,
+  organizationTwoFactorPolicy,
+  twoFactor,
+  user,
+} from "@/api/db/auth-schema";
+import { auditLogs } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+  recordAuditGroups,
+} from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  withAggregateLock,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
+import { providerOfOrganization } from "@/api/lib/db/sso-access";
+import { readSessionTwoFactorCoverage } from "@/api/lib/db/two-factor-access";
+
+/**
+ * An organization's two-factor policy: requiring and lifting it, an
+ * administrator's reset of a member's lost authenticator, and the audit of
+ * every refusal. The decision itself lives in `two-factor-access.ts`.
+ */
+
+export class TwoFactorPolicyError extends TaggedError(
+  "two_factor_policy_error",
+)<{
+  message: string;
+  reason: TwoFactorSettingsRefusalCode;
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
+
+export type TwoFactorPolicyDb = Pick<
+  PgAsyncDatabase<PgQueryResultHKT>,
+  "select" | "insert" | "update" | "delete" | "execute" | "transaction"
+>;
+
+/** How many members without two-factor the settings page names. */
+export const TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN = 50;
+
+/**
+ * How each member stands against a requirement, for the settings page: set
+ * up, covered when they sign in through the organization's SSO, or asked to
+ * set it up at their next request.
+ */
+export const MEMBER_TWO_FACTOR_STATUS = {
+  enrolled: "enrolled",
+  ssoIdentity: "sso_identity",
+  notSetUp: "not_set_up",
+} as const;
+type MemberTwoFactorStatus =
+  (typeof MEMBER_TWO_FACTOR_STATUS)[keyof typeof MEMBER_TWO_FACTOR_STATUS];
+
+const memberHasVerifiedTwoFactor = sql<boolean>`(${user.twoFactorEnabled} and exists (
+  select 1 from ${twoFactor}
+  where ${twoFactor.userId} = ${member.userId}
+    and ${twoFactor.verified}
+))`;
+
+const memberHasOrganizationSsoIdentity = sql<boolean>`exists (
+  select 1 from ${account}
+  where ${account.userId} = ${member.userId}
+    and ${providerOfOrganization(account.ssoProviderId, member.organizationId)}
+)`;
+
+const memberStatusColumn = sql<MemberTwoFactorStatus>`case
+  when ${memberHasVerifiedTwoFactor} then ${MEMBER_TWO_FACTOR_STATUS.enrolled}::text
+  when ${memberHasOrganizationSsoIdentity} then ${MEMBER_TWO_FACTOR_STATUS.ssoIdentity}::text
+  else ${MEMBER_TWO_FACTOR_STATUS.notSetUp}::text
+end`;
+
+export type OrganizationTwoFactorSettings = {
+  requirement: OrganizationTwoFactorRequirement;
+  memberCounts: Record<MemberTwoFactorStatus, number>;
+  /** Members without two-factor or an SSO identity, by name, at most `TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN`. */
+  membersNotSetUp: {
+    memberId: string;
+    name: string;
+    email: string;
+    role: string;
+  }[];
+};
+
+const readRequirement = async (
+  db: Pick<TwoFactorPolicyDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<OrganizationTwoFactorRequirement | undefined> =>
+  (
+    await db
+      .select({ requirement: organizationTwoFactorPolicy.requirement })
+      .from(organizationTwoFactorPolicy)
+      .where(eq(organizationTwoFactorPolicy.organizationId, organizationId))
+      .limit(1)
+  ).at(0)?.requirement;
+
+/** The policy and how the members stand against it. */
+export const readOrganizationTwoFactorSettings = async (
+  db: TwoFactorPolicyDb,
+  organizationId: SafeId<"organization">,
+): Promise<OrganizationTwoFactorSettings> => {
+  const requirement =
+    (await readRequirement(db, organizationId)) ??
+    DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT;
+  const counts = await db
+    .select({ status: memberStatusColumn, members: count() })
+    .from(member)
+    .innerJoin(user, eq(user.id, member.userId))
+    .where(eq(member.organizationId, organizationId))
+    .groupBy(memberStatusColumn);
+  const countOf = new Map(counts.map((row) => [row.status, row.members]));
+  const memberCounts: Record<MemberTwoFactorStatus, number> = {
+    enrolled: countOf.get(MEMBER_TWO_FACTOR_STATUS.enrolled) ?? 0,
+    sso_identity: countOf.get(MEMBER_TWO_FACTOR_STATUS.ssoIdentity) ?? 0,
+    not_set_up: countOf.get(MEMBER_TWO_FACTOR_STATUS.notSetUp) ?? 0,
+  };
+  const membersNotSetUp = await db
+    .select({
+      memberId: member.id,
+      name: user.name,
+      email: user.email,
+      role: member.role,
+    })
+    .from(member)
+    .innerJoin(user, eq(user.id, member.userId))
+    .where(
+      and(
+        eq(member.organizationId, organizationId),
+        sql`${memberStatusColumn} = ${MEMBER_TWO_FACTOR_STATUS.notSetUp}`,
+      ),
+    )
+    .orderBy(asc(user.name), asc(member.id))
+    .limit(TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN);
+  return { requirement, memberCounts, membersNotSetUp };
+};
+
+type UpdateRequirementParams = {
+  organizationId: SafeId<"organization">;
+  requirement: OrganizationTwoFactorRequirement;
+  /** The administrator making the change, and the session they make it from. */
+  actor: { userId: SafeId<"user">; sessionId: string | null };
+};
+
+export type TwoFactorRequirementChange = {
+  requirement: OrganizationTwoFactorRequirement;
+  previousRequirement: OrganizationTwoFactorRequirement;
+};
+
+/**
+ * Requires or lifts two-factor. Requiring it first asks whether the
+ * administrator's own session would keep the organization once it is
+ * required (the same decision every request makes), under the
+ * organization's lock, so no administrator can lock themselves out by
+ * switching it on. Lifting it never locks anyone out.
+ */
+export const updateOrganizationTwoFactorRequirement = async (
+  db: TwoFactorPolicyDb,
+  { organizationId, requirement, actor }: UpdateRequirementParams,
+): Promise<Result<TwoFactorRequirementChange, TwoFactorPolicyError>> =>
+  await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      tx,
+      aggregate: "organization",
+      id: organizationId,
+      mode: "update",
+    });
+    const current = await readRequirement(tx, organizationId);
+    const previousRequirement =
+      current ?? DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT;
+    if (requirement === "required" && previousRequirement !== "required") {
+      const covered = await readSessionTwoFactorCoverage(tx, {
+        organizationId,
+        userId: actor.userId,
+        sessionId: actor.sessionId,
+      });
+      if (!covered) {
+        return Result.err(
+          new TwoFactorPolicyError({
+            message:
+              "Set up two-factor authentication for your own account, or sign in through the organization's SSO, before requiring it",
+            reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
+          }),
+        );
+      }
+    }
+    if (current === undefined) {
+      // audit: skip - caller handler records organization settings audit event
+      await tx
+        .insert(organizationTwoFactorPolicy)
+        .values({ organizationId, requirement });
+    } else {
+      const write = replayWrite(
+        organizationTwoFactorPolicy,
+        { requirement },
+        {
+          modifiedAt: {
+            column: organizationTwoFactorPolicy.updatedAt,
+            value: sql`now()`,
+          },
+        },
+      );
+      // audit: skip - caller handler records organization settings audit event
+      await tx
+        .update(organizationTwoFactorPolicy)
+        .set(write.set)
+        .where(
+          and(
+            eq(organizationTwoFactorPolicy.organizationId, organizationId),
+            write.setWhere,
+          ),
+        );
+    }
+    return Result.ok({ requirement, previousRequirement });
+  });
+
+const ROLE_NAMES_BY_RANK: readonly string[] = ORGANIZATION_ROLE_NAMES;
+
+/** Position in `ORGANIZATION_ROLE_NAMES` (owner first); -1 for an unknown role. */
+const roleRank = (role: string): number => ROLE_NAMES_BY_RANK.indexOf(role);
+
+type ResetMemberTwoFactorDb = {
+  transaction: <Value>(
+    run: (tx: Transaction) => Promise<Value>,
+  ) => Promise<Value>;
+};
+
+type ResetMemberTwoFactorParams = {
+  organizationId: SafeId<"organization">;
+  memberId: string;
+  /** The administrator; their role is read under the organization's lock. */
+  actorUserId: SafeId<"user">;
+  /**
+   * Ends every session, key and token of the account, locking its row first
+   * (`revokeAllUserDurableCredentials`). Passed in so this module stays out
+   * of the owner connection's import graph.
+   */
+  revokeCredentials: (tx: Transaction, userId: SafeId<"user">) => Promise<void>;
+};
+
+export type ResetMemberTwoFactorOutcome = {
+  memberId: string;
+  userId: SafeId<"user">;
+};
+
+/**
+ * The recovery path for a member who lost their authenticator and has no
+ * recovery code: an administrator removes the account's two-factor, which
+ * also signs the account out everywhere and ends its keys and app tokens,
+ * so a lost device holds nothing. The member then signs in with an email
+ * code and sets two-factor up again before the organization admits them.
+ *
+ * It changes the account itself, so it is allowed only for an account that
+ * belongs to this organization alone: an administrator of one organization
+ * never weakens the sign-in another organization relies on. Never one's
+ * own (that goes through account security, with an email code), and never
+ * a member whose role outranks the administrator's.
+ */
+export const resetMemberTwoFactor = async (
+  db: ResetMemberTwoFactorDb,
+  {
+    organizationId,
+    memberId,
+    actorUserId,
+    revokeCredentials,
+  }: ResetMemberTwoFactorParams,
+): Promise<Result<ResetMemberTwoFactorOutcome, TwoFactorPolicyError>> =>
+  await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      tx,
+      aggregate: "organization",
+      id: organizationId,
+      mode: "update",
+    });
+    const target = (
+      await tx
+        .select({
+          userId: member.userId,
+          role: member.role,
+          // sql-perf-allow: bounded by one member row read by primary key; two_factor is read by its unique user_id index
+          enrolled: sql<boolean>`(${user.twoFactorEnabled} or exists (
+            select 1 from ${twoFactor} where ${twoFactor.userId} = ${member.userId}
+          ))`,
+        })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(
+          and(
+            eq(member.id, memberId),
+            eq(member.organizationId, organizationId),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    if (target === undefined) {
+      return Result.err(
+        new TwoFactorPolicyError({
+          message: "Member not found",
+          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberNotFound,
+        }),
+      );
+    }
+    if (target.userId === actorUserId) {
+      return Result.err(
+        new TwoFactorPolicyError({
+          message:
+            "Change your own two-factor authentication in your account security settings",
+          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.ownTwoFactorReset,
+        }),
+      );
+    }
+    const actorRole = (
+      await tx
+        .select({ role: member.role })
+        .from(member)
+        .where(
+          and(
+            eq(member.userId, actorUserId),
+            eq(member.organizationId, organizationId),
+          ),
+        )
+        .limit(1)
+    ).at(0)?.role;
+    const actorRank = actorRole === undefined ? -1 : roleRank(actorRole);
+    const targetRank = roleRank(target.role);
+    if (actorRank === -1 || targetRank === -1 || targetRank < actorRank) {
+      return Result.err(
+        new TwoFactorPolicyError({
+          message: "This member's role outranks yours",
+          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberRoleOutranks,
+        }),
+      );
+    }
+    const otherMemberships = await tx
+      .select({ organizationId: member.organizationId })
+      .from(member)
+      .where(
+        and(
+          eq(member.userId, target.userId),
+          ne(member.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    if (otherMemberships.length > 0) {
+      return Result.err(
+        new TwoFactorPolicyError({
+          message:
+            "This person also belongs to another organization, so their two-factor authentication cannot be reset here",
+          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberInOtherOrganizations,
+        }),
+      );
+    }
+    if (!target.enrolled) {
+      return Result.err(
+        new TwoFactorPolicyError({
+          message: "This member has no two-factor authentication to reset",
+          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberNotEnrolled,
+        }),
+      );
+    }
+    const userId: SafeId<"user"> = target.userId;
+    // Sessions, keys and tokens first: they lock the account row, which
+    // keeps a concurrent sign-in from minting a session the reset misses.
+    await revokeCredentials(tx, userId);
+    // audit: skip - caller handler records the reset in the organization's log
+    await tx.delete(twoFactor).where(eq(twoFactor.userId, userId));
+    const write = replayWrite(
+      user,
+      { twoFactorEnabled: false },
+      { modifiedAt: { column: user.updatedAt, value: sql`now()` } },
+    );
+    // audit: skip - caller handler records the reset in the organization's log
+    await tx
+      .update(user)
+      .set(write.set)
+      .where(
+        and(
+          eq(user.id, userId),
+          write.setWhere,
+          sql`exists (
+            select 1 from ${member}
+            where ${member.userId} = ${user.id}
+              and ${member.organizationId} = ${organizationId}
+          )`,
+        ),
+      );
+    return Result.ok({ memberId, userId });
+  });
+
+/** One refusal audit per member, organization and surface in this window. */
+export const TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS = 15 * 60;
+
+export type TwoFactorRefusalAudit = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  /**
+   * Where the refusal happened: a member route, MCP, the organization
+   * endpoints, an OAuth grant, or another credential boundary.
+   */
+  surface:
+    | "route"
+    | "mcp"
+    | "organization_endpoint"
+    | "oauth_grant"
+    | "credential_lookup";
+  /** What the caller presented. */
+  credential: "session" | "app_token" | "credential" | "server";
+  request: Request | null;
+  server: Parameters<typeof createAuditRecorder>[0]["server"];
+};
+
+/**
+ * Records that the organization refused a member for two-factor. A client
+ * that keeps retrying is recorded once per window (two refusals racing may
+ * each write one), so the log shows every member and surface that was
+ * blocked without one row per request.
+ */
+export const recordTwoFactorRefusalAudit = async (
+  db: TwoFactorPolicyDb,
+  {
+    organizationId,
+    userId,
+    surface,
+    credential,
+    request,
+    server,
+  }: TwoFactorRefusalAudit,
+): Promise<void> =>
+  await withAggregateTransaction(db, async (tx) => {
+    // The window is measured on the database clock the rows are stamped by.
+    const recent = await tx
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.organizationId, organizationId),
+          eq(auditLogs.userId, userId),
+          sql`${auditLogs.createdAt} > now() - make_interval(secs => ${TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS})`,
+          eq(auditLogs.action, AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED),
+          sql`${auditLogs.metadata} ->> 'surface' = ${surface}`,
+        ),
+      )
+      .limit(1);
+    if (recent.length > 0) {
+      return;
+    }
+    const event = {
+      action: AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: organizationId,
+      metadata: { setting: "two_factor_policy", surface, credential },
+    };
+    const bindings = { organizationId, workspaceId: null, userId };
+    if (request === null) {
+      // Work the server started has no request to describe.
+      await recordAuditGroups({
+        tx,
+        groups: [
+          {
+            bindings: {
+              ...bindings,
+              execution: {
+                performer: { type: "user", id: userId },
+                trigger: { type: "direct" },
+              },
+            },
+            events: [event],
+          },
+        ],
+      });
+      return;
+    }
+    await createAuditRecorder({ ...bindings, request, server })(tx, event);
+  });

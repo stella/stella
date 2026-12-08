@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "{resource} lükati tagasi.",
       "auditLogsSentenceReview": "{resource} vaadati üle.",
       "auditLogsSentenceSessionCreated": "Ressursile {resource} loodi seanss.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Blokeeritud kuni kaheastmelise autentimise seadistamiseni.",
+      "auditLogsSentenceTwoFactorReset": "Liikme kaheastmeline autentimine lähtestati.",
       "auditLogsSentenceUpdate": "{resource} uuendati.",
       "auditLogsTime": "Aeg",
       "auditLogsUnavailableResource": "{kind} (pole saadaval)",

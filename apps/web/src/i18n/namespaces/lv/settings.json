@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "{resource} atteikts.",
       "auditLogsSentenceReview": "{resource} pārskatīts.",
       "auditLogsSentenceSessionCreated": "Izveidota {resource} sesija.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Bloķēts līdz divu faktoru autentifikācijas iestatīšanai.",
+      "auditLogsSentenceTwoFactorReset": "Dalībnieka divu faktoru autentifikācija atiestatīta.",
       "auditLogsSentenceUpdate": "{resource} atjaunināts.",
       "auditLogsTime": "Laiks",
       "auditLogsUnavailableResource": "{kind} (nav pieejams)",

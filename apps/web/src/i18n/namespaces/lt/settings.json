@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "{resource} atmestas.",
       "auditLogsSentenceReview": "{resource} peržiūrėtas.",
       "auditLogsSentenceSessionCreated": "Sukurta {resource} sesija.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Užblokuota, kol bus nustatytas dviejų veiksnių autentifikavimas.",
+      "auditLogsSentenceTwoFactorReset": "Nario dviejų veiksnių autentifikavimas nustatytas iš naujo.",
       "auditLogsSentenceUpdate": "{resource} atnaujintas.",
       "auditLogsTime": "Laikas",
       "auditLogsUnavailableResource": "{kind} (nepasiekiama)",

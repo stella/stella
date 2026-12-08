@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "تم رفض {resource}.",
       "auditLogsSentenceReview": "تمت مراجعة {resource}.",
       "auditLogsSentenceSessionCreated": "تم إنشاء جلسة لـ {resource}.",
+      "auditLogsSentenceTwoFactorAccessRefused": "تم الحظر حتى إعداد المصادقة الثنائية.",
+      "auditLogsSentenceTwoFactorReset": "تمت إعادة تعيين المصادقة الثنائية لأحد الأعضاء.",
       "auditLogsSentenceUpdate": "تم تحديث {resource}.",
       "auditLogsTime": "الوقت",
       "auditLogsUnavailableResource": "{kind} (غير متاح)",

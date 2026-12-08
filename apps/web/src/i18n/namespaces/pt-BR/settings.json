@@ -641,6 +641,8 @@
       "auditLogsSentenceRefused": "{resource} foi recusado.",
       "auditLogsSentenceReview": "{resource} foi revisado.",
       "auditLogsSentenceSessionCreated": "Uma sessão foi criada para {resource}.",
+      "auditLogsSentenceTwoFactorAccessRefused": "Bloqueado até configurar a autenticação em dois fatores.",
+      "auditLogsSentenceTwoFactorReset": "A autenticação em dois fatores de um membro foi redefinida.",
       "auditLogsSentenceUpdate": "{resource} foi atualizado.",
       "auditLogsTime": "Hora",
       "auditLogsUnavailableResource": "{kind} (indisponível)",

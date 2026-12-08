@@ -31,6 +31,10 @@ export const AUDIT_ACTION_PROJECTIONS = {
     "settings.organization.auditLogsSentenceLegalHoldPlaced",
   [AUDIT_ACTION.LEGAL_HOLD_RELEASED]:
     "settings.organization.auditLogsSentenceLegalHoldReleased",
+  [AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED]:
+    "settings.organization.auditLogsSentenceTwoFactorAccessRefused",
+  [AUDIT_ACTION.TWO_FACTOR_RESET]:
+    "settings.organization.auditLogsSentenceTwoFactorReset",
 } as const satisfies Record<AuditAction, TranslationKey>;
 
 export const AUDIT_RESOURCE_PROJECTIONS = {
