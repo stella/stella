@@ -13,8 +13,10 @@ import {
 
 const REGISTRATION_QUERY_BUDGET = 13;
 // A cold metadata grant includes client discovery, consent, token writes and
-// the organization's SSO decision: measured at 79 for the coldest.
-const GRANT_QUERY_BUDGET = 80;
+// the organization's SSO and two-factor decisions (two-factor reads once at
+// consent, the signed token and each stored token): measured at 84 for the
+// coldest.
+const GRANT_QUERY_BUDGET = 85;
 // Measured at 19 for a rotation on current main.
 const REFRESH_QUERY_BUDGET = 22;
 

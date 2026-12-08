@@ -1,7 +1,7 @@
 import { symmetricEncrypt } from "better-auth/crypto";
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { AUDIT_ACTION } from "@stll/api-contract/audit-log";
 import {
@@ -32,6 +32,7 @@ import {
 import { env } from "@/api/env";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
+import { createAuditRecorder } from "@/api/lib/audit-log";
 import {
   getAuth,
   readActiveOrganizationTwoFactorAccess,
@@ -176,7 +177,43 @@ const requireAs = async (
       userId: person.userId,
       sessionId: appToken ? null : await sessionIdOf(person),
     },
+    recordAuditEvent: recorderOf(organizationId, person.userId),
   });
+
+/** The recorder a handler hands the policy writes, for this administrator. */
+const recorderOf = (organizationId: string, userId: SafeId<"user">) =>
+  createAuditRecorder({
+    organizationId: toSafeId<"organization">(organizationId),
+    workspaceId: null,
+    userId,
+    request: new Request(
+      "http://localhost/v1/organization-settings/two-factor",
+    ),
+    server: null,
+  });
+
+/** The organization's two-factor setting changes and resets, oldest first. */
+const settingAudits = async (organizationId: string) =>
+  (
+    await testDb
+      .select({
+        action: auditLogs.action,
+        userId: auditLogs.userId,
+        metadata: auditLogs.metadata,
+      })
+      .from(auditLogs)
+      .where(
+        eq(auditLogs.organizationId, toSafeId<"organization">(organizationId)),
+      )
+      .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id))
+  ).filter(
+    ({ action, metadata }) =>
+      action !== AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED &&
+      typeof metadata === "object" &&
+      metadata !== null &&
+      "setting" in metadata &&
+      metadata.setting === "two_factor_policy",
+  );
 
 const refusalAudits = async (organizationId: string, userId: string) =>
   await testDb
@@ -451,7 +488,7 @@ describe("an organization's two-factor requirement", () => {
         toSafeId<"organization">(organization.id),
       );
       expect(settings.requirement).toBe("required");
-      expect(settings.membersNotSetUp.map(({ email }) => email)).toEqual([
+      expect(settings.membersNotSetUp?.map(({ email }) => email)).toEqual([
         personEmail,
       ]);
 
@@ -573,17 +610,35 @@ describe("an organization's two-factor requirement", () => {
         expect(
           Result.isOk(await requireAs(organization.id, owner, "optional")),
         ).toBe(true);
+        const loggedBefore = (await settingAudits(organization.id)).length;
         const required = await requireAs(organization.id, browser, "required", {
           appToken,
         });
+        // The change and its audit row commit together; a refusal writes
+        // neither.
+        const logged = (await settingAudits(organization.id)).slice(
+          loggedBefore,
+        );
         if (Result.isOk(required)) {
           expect(covered).toBe(true);
+          expect(logged).toEqual([
+            {
+              action: AUDIT_ACTION.UPDATE,
+              userId: browser.userId,
+              metadata: expect.objectContaining({
+                setting: "two_factor_policy",
+                requirement: "required",
+                previousRequirement: "optional",
+              }),
+            },
+          ]);
           expect(await requirement()).toBe("required");
           if (!appToken) {
             expect(await memberRoute(browser)).toBe(200);
           }
         } else {
           expect(covered).toBe(false);
+          expect(logged).toEqual([]);
           expect(required.error.reason).toBe(
             TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
           );
@@ -639,6 +694,7 @@ describe("an organization's two-factor requirement", () => {
     expect(
       Result.isOk(await requireAs(organization.id, owner, "required")),
     ).toBe(true);
+    const loggedBeforeResets = (await settingAudits(organization.id)).length;
 
     const reset = async (actorUserId: SafeId<"user">, memberId: string) =>
       await resetOrgMemberTwoFactor({
@@ -646,6 +702,7 @@ describe("an organization's two-factor requirement", () => {
         memberId,
         actorUserId,
         revokeCredentials: revokeAllUserDurableCredentials,
+        recordAuditEvent: recorderOf(organization.id, actorUserId),
       });
     const reasonOf = (
       outcome: Awaited<ReturnType<typeof reset>>,
@@ -694,14 +751,24 @@ describe("an organization's two-factor requirement", () => {
     // An administrator resets the member who lost their device: the factor is
     // gone, every session they held ends, and their next sign-in asks for
     // the email code only and routes them to set two-factor up again.
+    const lostMemberId = await memberIdOf(organization.id, lost.browser.userId);
+    expect(Result.isOk(await reset(admin.browser.userId, lostMemberId))).toBe(
+      true,
+    );
     expect(
-      Result.isOk(
-        await reset(
-          admin.browser.userId,
-          await memberIdOf(organization.id, lost.browser.userId),
-        ),
-      ),
-    ).toBe(true);
+      // The refused resets above logged nothing; the reset logged itself.
+      (await settingAudits(organization.id)).slice(loggedBeforeResets),
+    ).toEqual([
+      {
+        action: AUDIT_ACTION.TWO_FACTOR_RESET,
+        userId: admin.browser.userId,
+        metadata: expect.objectContaining({
+          setting: "two_factor_policy",
+          memberId: lostMemberId,
+          targetUserId: lost.browser.userId,
+        }),
+      },
+    ]);
     expect(
       await testDb
         .select({ id: twoFactor.id })
