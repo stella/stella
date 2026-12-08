@@ -93,6 +93,8 @@ export const BROWSER_SUITES = [
       "apps/extension/wxt.config.ts",
       "apps/extension/tsconfig.json",
       "packages/api-contract/src/browser-control.ts",
+      // The popup spec holds the popup's colours to the app theme it reads.
+      "packages/ui/src/styles/theme.css",
     ],
     pr: { kind: "ci-browser-leg", leg: "ui" },
   },

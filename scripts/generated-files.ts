@@ -184,6 +184,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "bun-toolchain": ["packages/portable-path/src/index.ts"],
   "mobile-ui-theme": ["packages/portable-path/src/index.ts"],
+  "extension-popup-theme": ["packages/portable-path/src/index.ts"],
   "mobile-icons": ["packages/portable-path/src/index.ts"],
   "outcome-page": [
     "packages/portable-path/src/index.ts",
@@ -1537,6 +1538,32 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-mobile-ui-theme.ts", "--write"],
     check: ["bun", "scripts/generate-mobile-ui-theme.ts"],
+    autofix: true,
+    after: [],
+  },
+  {
+    id: "extension-popup-theme",
+    outputKind: "committed",
+    outputs: ["apps/extension/src/entrypoints/popup/theme.gen.css"],
+    inputs: [
+      "packages/ui/src/styles/theme.css",
+      "scripts/generate-extension-popup-theme.ts",
+      // The token resolution it shares with the mobile theme.
+      "scripts/generate-mobile-ui-theme.ts",
+      "packages/ui/src/lib/auth-sky.logic.ts",
+      "scripts/generated-artifacts.ts",
+      "packages/scripts/src/generated-artifact-format.ts",
+      // Tailwind's palette, which the web theme's colours are mixed from.
+      "package.json",
+      "bun.lock",
+    ],
+    checkInputs: [
+      "bunfig.toml",
+      ".prettierrc.yml",
+      ...TRANSITIVE_GENERATOR_INPUTS["extension-popup-theme"],
+    ],
+    write: ["bun", "scripts/generate-extension-popup-theme.ts", "--write"],
+    check: ["bun", "scripts/generate-extension-popup-theme.ts"],
     autofix: true,
     after: [],
   },

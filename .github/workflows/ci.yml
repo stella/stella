@@ -3504,8 +3504,8 @@ jobs:
           LEG_SPECS: ${{ toJSON(matrix.specs) }}
         # The extension's Playwright specs load the built extension into a
         # persistent Chromium; they run only when the extension, its protocol
-        # contract, or the browser runtime changed. A pull request leg runs
-        # only the specs it carries.
+        # contract, the app theme its popup follows, or the browser runtime
+        # changed. A pull request leg runs only the specs it carries.
         run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             [[ "$LEG_SPECS" != '[]' ]] && echo "required=true" >> "$GITHUB_OUTPUT" || echo "required=false" >> "$GITHUB_OUTPUT"
@@ -3516,6 +3516,7 @@ jobs:
             .github/workflows/ci.yml \
             apps/extension \
             packages/api-contract/src/browser-control.ts \
+            packages/ui/src/styles/theme.css \
             bun.lock \
             package.json; then
             echo "required=true" >> "$GITHUB_OUTPUT"
