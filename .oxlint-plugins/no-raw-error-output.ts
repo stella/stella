@@ -28,7 +28,13 @@ const API_ERROR_FORMATTERS = new Set([
   "unredactedErrorFields",
 ]);
 const API_ERROR_TAG_FORMATTERS = new Set(["errorClassName", "errorTag"]);
-const API_PG_FORMATTERS = new Set(["pgErrorFields"]);
+// The classifiers answer with a boolean or a closed set of literals, never
+// with the error's text.
+const API_PG_FORMATTERS = new Set([
+  "isPgStatementTimeout",
+  "pgCancellation",
+  "pgErrorFields",
+]);
 const API_FAILURE_FORMATTERS = new Set([
   "errorFields",
   "failureFields",
