@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Seniausia turima redakcija",
     "publisherWindowInconsistent": "Šiai dienai galiojančios redakcijos nustatyti negalima: leidėjo duomenys prieštaringi.",
     "resolvedAlias": "Atpažinta kaip {label}",
+    "restFailed": "Nepavyko įkelti likusios akto dalies.",
+    "restLoading": "Įkeliama likusi akto dalis…",
     "searchLabel": "Ieškoti teisės aktų",
     "searchPlaceholder": "Numeris, pavadinimas arba antraštė, pvz. 89/2012 Sb.",
     "showCitedPartOnly": "Rodyti tik cituojamą dalį",

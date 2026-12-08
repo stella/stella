@@ -8,6 +8,7 @@ import {
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
 import { PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX } from "@stll/api-contract/search";
 import type { StatuteListSort } from "@stll/api-contract/statute-list-sort";
+import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 
 import { DEFAULT_PUBLIC_LAW_PAGE_SIZE } from "@/components/public-law-table/public-law-pagination.logic";
 import type { PublicLawPageSize } from "@/components/public-law-table/public-law-pagination.logic";
@@ -273,6 +274,15 @@ const readStatute = async (documentId: string, signal: AbortSignal) => {
 /** One consolidation of a statute, as the public reader sees it. */
 export type PublicStatute = Awaited<ReturnType<typeof readStatute>>;
 
+/**
+ * A statute without its document: what a page's head and chrome read. The
+ * document is the one part of a statute that grows with the act.
+ */
+export type PublicStatuteHeader = Omit<
+  PublicStatute,
+  "documentAst" | "documentWindow" | "fulltext" | "sections"
+>;
+
 export const statuteOptions = (documentId: string) =>
   queryOptions({
     queryKey: statuteKeys.byId(documentId),
@@ -281,30 +291,45 @@ export const statuteOptions = (documentId: string) =>
   });
 
 /**
- * The statute a legacy document-id URL names, or null when the corpus no
- * longer holds it. The public reader answers that miss by sending the reader
- * to the law home, so it reads as a value rather than a failure — unlike
- * `statuteOptions`, whose callers render an "unavailable" state instead.
+ * Where a statute page's read sits: the legacy document-id address reads by
+ * id, every other address by its readable segment.
  */
-export const publicStatuteOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: statuteKeys.publicById(documentId),
-    queryFn: async ({ signal }) => {
-      const response = await api.law
-        .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
-        .get({ fetch: { signal } });
+export type StatutePageSource =
+  { kind: "id"; documentId: string } | { kind: "slug"; key: StatuteSlugKey };
 
-      if (
-        response.error &&
-        isPublicLawMiss(response.error, "readPublicStatute")
-      ) {
-        return null;
-      }
+/**
+ * A page read's answer: the statute's head (`documentWindow`), or null when
+ * nothing answers to the address, or the versions a publisher's inconsistent
+ * dates leave without an in-force reading on the day asked about.
+ */
+export type StatutePageRead = PublicStatute | StatuteWindowGap | null;
 
-      return unwrapPublicLawResponse(response, "readPublicStatute");
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+const statutePageKey = (source: StatutePageSource) =>
+  source.kind === "id"
+    ? statuteKeys.publicById(source.documentId)
+    : statuteKeys.bySlug(
+        source.key.asOf === undefined
+          ? { country: source.key.country, slug: source.key.slug }
+          : source.key,
+      );
+
+const readStatutePageById = async (
+  documentId: string,
+  signal: AbortSignal,
+): Promise<PublicStatute | null> => {
+  const response = await api.law
+    .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
+    .get({
+      query: { window: DOCUMENT_WINDOW_KIND.head },
+      fetch: { signal },
+    });
+
+  if (response.error && isPublicLawMiss(response.error, "readPublicStatute")) {
+    return null;
+  }
+
+  return unwrapPublicLawResponse(response, "readPublicStatute");
+};
 
 const windowGapBodySchema = v.object({
   code: v.literal(LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE),
@@ -321,38 +346,80 @@ const windowGapBodySchema = v.object({
   ),
 });
 
+const readStatutePageBySlug = async (
+  { asOf, country, slug }: StatuteSlugKey,
+  signal: AbortSignal,
+): Promise<StatutePageRead> => {
+  const response = await api.law.statutes["by-slug"]({ slug }).get({
+    query: {
+      country,
+      window: DOCUMENT_WINDOW_KIND.head,
+      ...(asOf === undefined ? {} : { asOf }),
+    },
+    fetch: { signal },
+  });
+
+  if (
+    response.error &&
+    isPublicLawMiss(response.error, "readPublicStatuteBySlug")
+  ) {
+    const gap = v.safeParse(windowGapBodySchema, response.error.value);
+    if (!gap.success) {
+      return null;
+    }
+    const windowGap: StatuteWindowGap = { windowGap: gap.output.versions };
+    return windowGap;
+  }
+
+  return unwrapPublicLawResponse(response, "readPublicStatuteBySlug");
+};
+
+/**
+ * The statute a legacy document-id URL names, or null when the corpus no
+ * longer holds it. The public reader answers that miss by sending the reader
+ * to the law home, so it reads as a value rather than a failure — unlike
+ * `statuteOptions`, whose callers render an "unavailable" state instead.
+ *
+ * A page read: it carries the act's head (`documentWindow`), so a server
+ * render holds a bounded document; `useStatuteDocument` reads the rest.
+ */
+export const publicStatuteOptions = (documentId: string) =>
+  queryOptions({
+    queryKey: statutePageKey({ kind: "id", documentId }),
+    queryFn: async ({ signal }) =>
+      await readStatutePageById(documentId, signal),
+    staleTime: ROUTE_QUERY_STALE_TIME_MS,
+  });
+
 /**
  * The statute a public URL names, or null when nothing answers to it: an
  * unknown segment, or a date no consolidation of the Work covers. Both are
  * answers the route acts on (not found, or the empty reader), not failures.
  * A date the publisher's inconsistent dates leave unanswered is an answer
  * too, carried with the versions responsible so the reader can say why.
+ *
+ * A page read: it carries the act's head (`documentWindow`), so a server
+ * render holds a bounded document; `useStatuteDocument` reads the rest.
  */
-export const statuteBySlugOptions = ({ asOf, country, slug }: StatuteSlugKey) =>
+export const statuteBySlugOptions = (key: StatuteSlugKey) =>
   queryOptions({
-    queryKey: statuteKeys.bySlug(
-      asOf === undefined ? { country, slug } : { asOf, country, slug },
-    ),
-    queryFn: async ({ signal }) => {
-      const response = await api.law.statutes["by-slug"]({ slug }).get({
-        query: { country, ...(asOf === undefined ? {} : { asOf }) },
-        fetch: { signal },
-      });
+    queryKey: statutePageKey({ kind: "slug", key }),
+    queryFn: async ({ signal }) => await readStatutePageBySlug(key, signal),
+    staleTime: ROUTE_QUERY_STALE_TIME_MS,
+  });
 
-      if (
-        response.error &&
-        isPublicLawMiss(response.error, "readPublicStatuteBySlug")
-      ) {
-        const gap = v.safeParse(windowGapBodySchema, response.error.value);
-        if (!gap.success) {
-          return null;
-        }
-        const windowGap: StatuteWindowGap = { windowGap: gap.output.versions };
-        return windowGap;
-      }
-
-      return unwrapPublicLawResponse(response, "readPublicStatuteBySlug");
-    },
+/**
+ * A page read by where it sits, as the page component reads it back: the
+ * route's loader filled the same entry, and its data reaches the browser in
+ * the dehydrated query cache, never in the route's loader data.
+ */
+export const statutePageOptions = (source: StatutePageSource) =>
+  queryOptions({
+    queryKey: statutePageKey(source),
+    queryFn: async ({ signal }): Promise<StatutePageRead> =>
+      source.kind === "id"
+        ? await readStatutePageById(source.documentId, signal)
+        : await readStatutePageBySlug(source.key, signal),
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });
 

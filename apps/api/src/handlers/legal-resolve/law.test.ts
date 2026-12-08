@@ -5,6 +5,7 @@ import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
 } from "@stll/api-contract/public-country-capability";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
 import {
   admitLawRead,
@@ -76,6 +77,7 @@ const documentFor = (
     documentUrl: null,
     documentAst: null,
     fulltext: null,
+    documentWindow: WHOLE_DOCUMENT_WINDOW,
     citationCaseCount: 0,
     allowsDerivedAi: true,
     createdAt: new Date(0),

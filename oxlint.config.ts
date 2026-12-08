@@ -2360,6 +2360,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-source-raw-projection.ts",
     "./.oxlint-plugins/no-unguarded-case-law-replay-write.ts",
     "./.oxlint-plugins/no-api-env-in-public-reader.ts",
+    "./.oxlint-plugins/public-law-document-window.ts",
     "./.oxlint-plugins/no-bare-case-law-source-ingestion-lease.ts",
     "./.oxlint-plugins/no-literal-decision-court.ts",
     "./.oxlint-plugins/no-literal-derived-attribute.ts",
@@ -5978,6 +5979,14 @@ const config = defineConfig({
     },
     {
       files: [
+        ".oxlint-plugins/__fixtures__/public-law-document-window.fixture.ts",
+      ],
+      rules: {
+        "public-law-document-window/public-law-document-window": "error",
+      },
+    },
+    {
+      files: [
         ".oxlint-plugins/__fixtures__/no-direct-ingestion-checkpoint-write.fixture.ts",
       ],
       rules: {
@@ -6938,6 +6947,15 @@ const config = defineConfig({
       rules: {
         "no-unguarded-case-law-replay-write/no-unguarded-case-law-replay-write":
           "error",
+      },
+    },
+    {
+      // A public law page renders on the server; its routes read documents
+      // through the windowed page reads, never a whole act.
+      files: ["apps/web/src/routes/law/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
+      rules: {
+        "public-law-document-window/public-law-document-window": "error",
       },
     },
     {

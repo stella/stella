@@ -8,6 +8,7 @@ import {
   isStatuteSlug,
   STATUTE_SLUG_MAX_LENGTH,
 } from "@stll/api-contract/statute-route";
+import { documentWindowQuerySchema } from "@stll/legal-ast/document-window";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { publisherWindowInconsistentBody } from "@/api/handlers/legislation/by-eli";
@@ -44,6 +45,7 @@ export const readStatuteBySlugParamsSchema = v.object({
 export const readStatuteBySlugQuerySchema = v.object({
   country: tPublicLawCountry,
   asOf: v.optional(apiDateSchema),
+  window: documentWindowQuerySchema,
 });
 
 type ReadStatuteBySlugQuery = v.InferOutput<
@@ -193,5 +195,6 @@ export const readStatuteBySlugHandler = async ({
     resolved.id,
     legislationDb,
     "pages",
+    query.window,
   );
 };

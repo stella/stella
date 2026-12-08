@@ -6463,6 +6463,8 @@
   "statutes.provisionWordingEarliest": "Earliest on record",
   "statutes.publisherWindowInconsistent": "No in-force reading for this date: the publisher's data is inconsistent.",
   "statutes.resolvedAlias": "Recognized as {label}",
+  "statutes.restFailed": "The rest of the act did not load.",
+  "statutes.restLoading": "Loading the rest of the act…",
   "statutes.searchLabel": "Search statutes",
   "statutes.searchPlaceholder": "Number, name or title, e.g. 89/2012 Sb.",
   "statutes.showCitedPartOnly": "Show cited part only",

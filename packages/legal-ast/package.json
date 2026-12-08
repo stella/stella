@@ -87,6 +87,10 @@
       "types": "./src/document-ast.ts",
       "import": "./src/document-ast.ts"
     },
+    "./document-window": {
+      "types": "./src/document-window.ts",
+      "import": "./src/document-window.ts"
+    },
     "./document-search-pieces": {
       "types": "./src/document-search-pieces.ts",
       "import": "./src/document-search-pieces.ts"
