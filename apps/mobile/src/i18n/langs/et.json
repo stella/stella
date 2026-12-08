@@ -512,6 +512,9 @@
       "validate_skill_package": "Kontrolli oskust",
       "web_search": "Veebist otsimine"
     },
+    "toolCall": {
+      "notStarted": "Seda sammu ei käivitatud."
+    },
     "toolResearch": {
       "caseLaw": "Otsing kohtupraktikast",
       "legislation": "Õigusaktide lugemine",

@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";

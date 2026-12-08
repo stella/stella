@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { inArray } from "drizzle-orm";
 
-import { CHAT_THREAD_PIN_STATE } from "@stll/api-contract/chat";
+import { CHAT_THREAD_PIN_STATE } from "@stll/api-contract/chat-thread-state";
 
 import { chatThreads } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";

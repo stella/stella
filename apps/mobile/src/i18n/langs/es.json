@@ -512,6 +512,9 @@
       "validate_skill_package": "Comprobar habilidad",
       "web_search": "Buscando en la web"
     },
+    "toolCall": {
+      "notStarted": "Este paso no se ejecutó."
+    },
     "toolResearch": {
       "caseLaw": "Buscando en la jurisprudencia",
       "legislation": "Leyendo la legislación",

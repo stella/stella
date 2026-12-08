@@ -512,6 +512,9 @@
       "validate_skill_package": "Pārbaudīt prasmi",
       "web_search": "Meklēšana tīmeklī"
     },
+    "toolCall": {
+      "notStarted": "Šis solis netika izpildīts."
+    },
     "toolResearch": {
       "caseLaw": "Meklēšana tiesu praksē",
       "legislation": "Tiesību aktu lasīšana",

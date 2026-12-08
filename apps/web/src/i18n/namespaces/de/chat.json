@@ -1089,6 +1089,7 @@
         "runBudgetReached": "Nicht gespeichert: Dieser Lauf hatte bereits so viel gespeichert, wie ein Lauf darf"
       },
       "lookupCount": "{count, plural, one {# Abfrage} other {# Abfragen}}",
+      "notStarted": "Dieser Schritt wurde nicht ausgeführt.",
       "output": "Ausgabe",
       "patternInPath": "{pattern} unter {path}",
       "proposedPlan": "Plan wird vorgeschlagen",

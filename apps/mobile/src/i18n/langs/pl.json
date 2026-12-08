@@ -512,6 +512,9 @@
       "validate_skill_package": "Sprawdź umiejętność",
       "web_search": "Wyszukiwanie w sieci"
     },
+    "toolCall": {
+      "notStarted": "Ten krok nie został uruchomiony."
+    },
     "toolResearch": {
       "caseLaw": "Przeszukiwanie orzecznictwa",
       "legislation": "Odczytywanie przepisów",

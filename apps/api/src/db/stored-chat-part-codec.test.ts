@@ -2,11 +2,11 @@ import { convertMessagesToModelMessages, EventType } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import {
-  CHAT_TOOL_EXECUTOR_METADATA_KEY,
   isUnsupportedChatPart,
   UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-unsupported-part";
 import { assertProperty } from "@stll/property-testing";
 
 import { chatMessageRevisions, chatMessages } from "@/api/db/schema";
@@ -23,7 +23,10 @@ import {
   isProviderVisibleChatPart,
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
-import { settleOpenToolCallsForOutcome } from "@/api/handlers/chat/chat-turn-settlement";
+import {
+  NO_UNSTARTED_APPROVALS,
+  settleOpenToolCallsForOutcome,
+} from "@/api/handlers/chat/chat-turn-settlement";
 import { clientVisibleStreamChunk } from "@/api/handlers/chat/client-visible-chat-part";
 import { assembleMessageMarkdown } from "@/api/handlers/chat/export/export-shared";
 import { clientMessageFromPageRow } from "@/api/handlers/chat/message-page";
@@ -481,6 +484,7 @@ const SAVES = {
         parts: settleOpenToolCallsForOutcome({
           outcome: "cancelled",
           parts: message.parts,
+          unstarted: NO_UNSTARTED_APPROVALS,
         }),
       }),
     ),

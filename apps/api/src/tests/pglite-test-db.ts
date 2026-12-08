@@ -72,6 +72,7 @@ import {
   installPgliteCorpusIndexSeedingLifecycle,
   installPgliteCorpusProjectionDeleteTasks,
   installPgliteCorpusProjectionRevisionFence,
+  installPgliteCorpusProjectionWorkGuard,
   installPgliteCorrespondenceSources,
   installPgliteDecisionAliases,
   installPgliteDecisionCitationStats,
@@ -1066,6 +1067,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAiMemoryActiveUserGuard(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
+  await installPgliteCorpusProjectionWorkGuard(db);
   await installPgliteCorpusIndexGenerationRetire(db);
   await installPgliteServiceClientCredentialCascade(db);
   await installPgliteStatuteCitationCounts(db);

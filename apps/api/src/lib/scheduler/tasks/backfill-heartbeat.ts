@@ -13,6 +13,7 @@ import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
+import type { SchedulerJobParkReason } from "@/api/lib/scheduler/parking-consts";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const BACKFILL_HEARTBEAT_TASK = "backfill.emitHeartbeat" as const;
@@ -21,6 +22,9 @@ type PersistedBackfill = {
   id: string;
   enabled: boolean;
   pausedUntil: Date | null;
+  /** Set while the job is parked; its last failure is when it parked. */
+  parkedReason: SchedulerJobParkReason | null;
+  lastFailureAt: Date | null;
   batch: Pick<BatchState, "heldSince" | "holdCause"> | null;
 };
 
@@ -41,11 +45,17 @@ export const publishBackfillHeartbeats = ({
       row !== undefined &&
       (!row.enabled ||
         (row.pausedUntil !== null && row.pausedUntil.getTime() > now));
+    const parkedReason = row?.parkedReason ?? null;
     const batch = row?.batch;
     const unknown = batch === undefined || batch === null;
-    const heldSince = row?.batch?.heldSince ?? (paused || unknown ? now : null);
+    // An operator's pause comes first, as in the reason below; a parked job
+    // is otherwise held since it parked, whatever its checkpoint says.
+    const heldSince =
+      parkedReason === null || paused
+        ? (row?.batch?.heldSince ?? (paused || unknown ? now : null))
+        : (row?.lastFailureAt?.getTime() ?? now);
     const kind = (() => {
-      if (paused) {
+      if (paused || parkedReason !== null) {
         return "stop";
       }
       if (batch !== undefined && batch !== null && batch.heldSince !== null) {
@@ -59,6 +69,9 @@ export const publishBackfillHeartbeats = ({
     const reason = (() => {
       if (paused) {
         return "Scheduler job disabled or paused by operator";
+      }
+      if (parkedReason !== null) {
+        return `Scheduler job parked (${parkedReason}); the next release runs it again`;
       }
       if (batch !== undefined && batch !== null && batch.heldSince !== null) {
         return batch.holdCause === "load"
@@ -96,6 +109,8 @@ export const emitBackfillHeartbeats: SchedulerTask = async ({ db }) => {
       id: schedulerJobs.id,
       enabled: schedulerJobs.enabled,
       pausedUntil: schedulerJobs.pausedUntil,
+      parkedReason: schedulerJobs.parkedReason,
+      lastFailureAt: schedulerJobs.lastFailureAt,
       batch: databaseBackfillStates.batch,
     })
     .from(schedulerJobs)

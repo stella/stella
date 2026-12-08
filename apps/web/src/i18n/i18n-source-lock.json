@@ -2397,6 +2397,7 @@
   "chat.toolCall.localOutput.notStored": "Nothing from this step was stored",
   "chat.toolCall.localOutput.runBudgetReached": "Not stored: this run had already stored as much as one run may",
   "chat.toolCall.lookupCount": "{count, plural, one {# lookup} other {# lookups}}",
+  "chat.toolCall.notStarted": "This step did not run.",
   "chat.toolCall.output": "Output",
   "chat.toolCall.patternInPath": "{pattern} in {path}",
   "chat.toolCall.proposedPlan": "Proposing a plan",

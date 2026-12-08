@@ -1,13 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
-import { UNFINISHED_APPROVED_CALL_ERROR } from "@/api/handlers/chat/chat-turn-settlement";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import type { PersistedChatMessageContent } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -287,7 +287,7 @@ describe("forking a thread whose approved call lost its result", () => {
         outcome: forkedAnswer.metadata?.turnOutcome,
       }).toMatchObject({
         call: {
-          output: { error: UNFINISHED_APPROVED_CALL_ERROR },
+          output: endedApprovedCallOutput("may-have-started"),
           state: "error",
         },
         // Nothing is left to answer, and no turn owns the fork's copy.

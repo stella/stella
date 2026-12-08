@@ -4,7 +4,7 @@ import { useTranslations } from "use-intl";
 import {
   CHAT_THREAD_ORIGIN,
   type ChatThreadOrigin,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import { GitBranchIcon } from "@stll/ui/icons";
 
 /** Localized provenance shown beside titles in compact thread lists. */

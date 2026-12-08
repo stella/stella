@@ -461,6 +461,7 @@
   "chat.tool.use_connector_secret": "Using connector credential",
   "chat.tool.validate_skill_package": "Check skill",
   "chat.tool.web_search": "Searching the web",
+  "chat.toolCall.notStarted": "This step did not run.",
   "chat.toolResearch.caseLaw": "Searching case law",
   "chat.toolResearch.legislation": "Reading legislation",
   "chat.toolResearch.legislationAndCaseLaw": "Searching legislation and case law",

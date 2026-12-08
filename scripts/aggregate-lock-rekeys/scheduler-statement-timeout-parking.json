@@ -1,0 +1,20 @@
+[
+  {
+    "file": "apps/api/src/lib/scheduler/runner.ts",
+    "from": "942f29f7268da8a644f825633d4d9f2d840d0885fc74800e5053dedb3690740e",
+    "to": "0476e112c9c2f69df20318c469d03fbe51bb15b984ac475a10555fac2f619133",
+    "reason": "The due-job claim transaction also skips a job parked on this release and clears the park when another release claims it; same table, same row lock, same count."
+  },
+  {
+    "file": "apps/api/src/lib/scheduler/runner.ts",
+    "from": "ff61d45e5f412ae87867734c370b6cca2376169183c4076f355fc3d547ecabdf",
+    "to": "09f007f568bbaeab8fe6bcf20f43c9965ce439a331ecdf6aad9d68bb6c8d5118",
+    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select also skips a job parked on this release; same table, same row lock, same count."
+  },
+  {
+    "file": "apps/api/src/lib/scheduler/runner.ts",
+    "from": "36d3640344807ddfd1ecdfef59ddb9fb266ac74c3108930c5c6005912cd6b491",
+    "to": "4a8f9244fcd3c5ee42266429f218d8799dcfa9d033b0a5ed4380790da9295338",
+    "reason": "The run completion transaction returns whether the job row took the values; same two updates, same lease guard, same count."
+  }
+]
