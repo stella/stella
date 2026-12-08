@@ -85,6 +85,8 @@ const PURE_AUTOFIX = {
   // Resolves the committed web theme against the lockfile-pinned Tailwind
   // palette with lightningcss; no network, clock or environment.
   "mobile-ui-theme": "scripts/generate-mobile-ui-theme.ts",
+  // The same resolution for the extension popup's token sheet.
+  "extension-popup-theme": "scripts/generate-extension-popup-theme.ts",
   // Rewrites the web's icon module and wordmark for lucide's native build,
   // and copies lucide-static's outlines, pinned by the lockfile, into the
   // app's asset catalog folder; reads only committed and installed files.
