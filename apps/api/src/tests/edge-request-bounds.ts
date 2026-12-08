@@ -34,9 +34,6 @@ const ANY_TEXT_ENCODED_BYTES = 9;
 /** One astral code point: four UTF-8 bytes, each percent-encoded. */
 const ANY_CODE_POINT_ENCODED_BYTES = 12;
 
-/** `String(n)` for any finite double is at most this long (`-1.2345678901234567e-308`). */
-const DECIMAL_WIRE_BYTES = 24;
-
 const UNRESERVED = /^[A-Za-z0-9\-._~]*$/u;
 
 const bounded = (maxBytes: number): ValueBound => ({ bounded: true, maxBytes });
@@ -99,8 +96,9 @@ const stringSteps = (schema: SchemaLike): SchemaLike[] => {
 
 /** A regex's character set, when every atom is a class or a literal. */
 const regexCharacterBytes = (pattern: RegExp): number => {
-  // Case folding under `i` admits non-ASCII letters (U+017F, U+212A).
-  if (pattern.flags.includes("i") || pattern.flags.includes("m")) {
+  // Case folding under `i` admits non-ASCII letters (U+017F, U+212A); a
+  // pattern that does not span the whole value says nothing of the rest.
+  if (pattern.flags.includes("i") || !spansWholeValue(pattern)) {
     return ANY_TEXT_ENCODED_BYTES;
   }
   const source = pattern.source;
@@ -119,6 +117,41 @@ const regexCharacterBytes = (pattern: RegExp): number => {
     return UNRESERVED_BYTES;
   }
   return asciiOnly(source) ? ASCII_ENCODED_BYTES : ANY_TEXT_ENCODED_BYTES;
+};
+
+/**
+ * Whether every match covers the whole value: anchored at both ends without
+ * `m`, and no top-level alternative escapes an anchor (`^a|b$`).
+ */
+const spansWholeValue = (pattern: RegExp): boolean => {
+  const source = pattern.source;
+  if (
+    pattern.flags.includes("m") ||
+    !source.startsWith("^") ||
+    !source.endsWith("$") ||
+    source.endsWith("\\$")
+  ) {
+    return false;
+  }
+  let depth = 0;
+  let inClass = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "\\") {
+      index += 1;
+    } else if (inClass) {
+      inClass = char !== "]";
+    } else if (char === "[") {
+      inClass = true;
+    } else if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+    } else if (char === "|" && depth === 0) {
+      return false;
+    }
+  }
+  return true;
 };
 
 /** Escapes that match one ASCII character, or are structural. */
@@ -280,7 +313,8 @@ const stringBound = (schema: SchemaLike): ValueBound => {
       case "iso_date_time":
         maxLength = Math.min(
           maxLength,
-          "yyyy-mm-ddThh:mm:ss.sssssssss+hh:mm".length,
+          // Valibot admits a space before the offset.
+          "yyyy-mm-ddThh:mm:ss.sssssssss +hh:mm".length,
         );
         perCharacter = Math.min(perCharacter, ASCII_ENCODED_BYTES);
         break;
@@ -347,9 +381,6 @@ const wireMarkerOf = (schema: SchemaLike): object | undefined =>
 /** The wire form a wire marker's value is written in (`toWireInput`). */
 const wireValueBound = (value: SchemaLike): ValueBound => {
   switch (value.type) {
-    case "number":
-    case "bigint":
-      return bounded(DECIMAL_WIRE_BYTES);
     case "boolean":
       return bounded("false".length);
     default:
@@ -385,11 +416,6 @@ export const valueBound = (schema: unknown): ValueBound => {
       return combine((schema.options ?? []).map(valueBound));
     case "string":
       return stringBound(schema);
-    case "number":
-    case "bigint":
-      return bounded(DECIMAL_WIRE_BYTES);
-    case "boolean":
-      return bounded("false".length);
     default:
       return unbounded(`a ${String(schema.type)} value`);
   }
@@ -410,9 +436,21 @@ export const queryValueBound = (schema: unknown): QueryValueBound => {
   }
   let maxItems = Number.POSITIVE_INFINITY;
   let item: unknown = value.item;
+  let afterMarker = false;
+  let ownTransformSeen = false;
   for (const step of pipeSteps(schema)) {
-    if (!isSchemaLike(step)) {
+    if (step === marker) {
+      afterMarker = true;
       continue;
+    }
+    if (step.kind === "transformation") {
+      // The marker's own step wraps one value in a list; any later transform
+      // may change the list, so a bound after it says nothing of the wire.
+      if (afterMarker && !ownTransformSeen) {
+        ownTransformSeen = true;
+        continue;
+      }
+      break;
     }
     if (step.type === "array") {
       item = step.item;
@@ -450,6 +488,21 @@ export const objectEntries = (
   }
   const base = schema.pipe?.[0];
   return base !== undefined && base !== schema ? objectEntries(base) : null;
+};
+
+/** The type of the object schema under wrappers and pipes. */
+const objectTypeOf = (schema: unknown): unknown => {
+  if (!isSchemaLike(schema)) {
+    return undefined;
+  }
+  if (typeof schema.type === "string" && WRAPPERS.has(schema.type)) {
+    return objectTypeOf(schema.wrapped);
+  }
+  if (Reflect.has(schema, "entries")) {
+    return schema.type;
+  }
+  const base = schema.pipe?.[0];
+  return base !== undefined && base !== schema ? objectTypeOf(base) : undefined;
 };
 
 export type RouteLike = {
@@ -507,6 +560,10 @@ export const routeQueryBound = (route: RouteLike): QueryCensusRow | null => {
   const entries = objectEntries(route.definition.config.query);
   if (entries === null) {
     return { route: id, bounded: false, fields: ["(query is not an object)"] };
+  }
+  const openType = objectTypeOf(route.definition.config.query);
+  if (openType === "loose_object" || openType === "object_with_rest") {
+    return { route: id, bounded: false, fields: [`(${openType} query)`] };
   }
   const open: string[] = [];
   let total = 0;

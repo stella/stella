@@ -10,9 +10,12 @@
  * worst-case encoded path, behind the longest mount prefix, must fit. A new
  * route, or a widened parameter, fails here until it is bounded.
  *
- * Query strings are held to the same limit through a shrink-only baseline:
- * a route listed in `edge-query-baseline.json` admits a longer query than the
- * edge passes today and may only leave the list; every other route must fit.
+ * Query strings are held to the same limit through a ratchet:
+ * `edge-query-baseline.json` lists each route whose query is longer than the
+ * edge passes today, with its worst case (bytes, or the fields without a
+ * bound). A listed route must match its entry exactly, so widening one shows
+ * as a baseline change and narrowing one tightens it; every other route must
+ * fit.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -26,6 +29,10 @@ import {
   EDGE_REQUEST_LIMITS,
   LONGEST_API_MOUNT_PREFIX,
 } from "@stll/api-contract/edge-request-limits";
+import {
+  arrayFromQuery,
+  numberFromString,
+} from "@stll/api-contract/http-input";
 
 import { apiRoutes } from "@/api/api-routes";
 import type { RouteEntry } from "@/api/http/route";
@@ -34,6 +41,7 @@ import { deliveryGrantParam } from "@/api/lib/file-delivery/grant";
 import {
   objectEntries,
   type PathCensusRow,
+  queryValueBound,
   type RouteLike,
   routePathBound,
   routeQueryBound,
@@ -60,9 +68,12 @@ const DELEGATED_WILDCARDS = new Set([
 
 const QUERY_BASELINE = path.join(import.meta.dir, "edge-query-baseline.json");
 
-const readQueryBaseline = (): string[] =>
+/** A route's worst-case query: its bytes, or the fields without a bound. */
+type QueryWorstCase = number | string[];
+
+const readQueryBaseline = (): Record<string, QueryWorstCase> =>
   v.parse(
-    v.array(v.string()),
+    v.record(v.string(), v.union([v.number(), v.array(v.string())])),
     JSON.parse(readFileSync(QUERY_BASELINE, "utf-8")),
   );
 
@@ -104,16 +115,23 @@ const pathOffenders = (routes: readonly RouteLike[]): string[] =>
         : `${row.route}: ${row.reason}`,
     );
 
-/** Every route whose worst-case query string the edge would refuse. */
-const queryOffenders = (routes: readonly RouteLike[]): string[] =>
-  routes
-    .map(routeQueryBound)
-    .filter((row) => row !== null)
-    .filter(
-      (row) =>
-        !row.bounded || row.maxBytes > EDGE_REQUEST_LIMITS.queryStringBytes,
-    )
-    .map((row) => row.route);
+/** Every route whose worst-case query string the edge would refuse, with that worst case. */
+const queryOffenders = (
+  routes: readonly RouteLike[],
+): Record<string, QueryWorstCase> =>
+  Object.fromEntries(
+    routes
+      .map(routeQueryBound)
+      .filter((row) => row !== null)
+      .filter(
+        (row) =>
+          !row.bounded || row.maxBytes > EDGE_REQUEST_LIMITS.queryStringBytes,
+      )
+      .map((row) => [
+        row.route,
+        row.bounded ? row.maxBytes : row.fields.toSorted(),
+      ]),
+  );
 
 const fixtureRoute = (
   routePath: string,
@@ -203,6 +221,43 @@ describe("edge request limits", () => {
     });
   });
 
+  test("a pattern that does not span the value, or a loose query, bounds nothing it skips", () => {
+    // Unanchored or alternating patterns check only part of the value.
+    for (const pattern of [/[a-z]/u, /^a|b$/u, /^[a-z]+/u]) {
+      expect(
+        valueBound(v.pipe(v.string(), v.maxLength(10), v.regex(pattern))),
+      ).toEqual({ bounded: true, maxBytes: 90 });
+    }
+    // A decimal's wire string is bounded by its own length, not its value.
+    expect(valueBound(numberFromString(v.number()))).toEqual({
+      bounded: true,
+      maxBytes: 32,
+    });
+    // A list bound after a later transform does not bound the wire list.
+    const tag = v.pipe(v.string(), v.maxLength(8), v.regex(/^[a-z]+$/u));
+    expect(
+      queryValueBound(v.pipe(arrayFromQuery(tag), v.maxLength(5))),
+    ).toEqual({ bounded: true, maxBytes: 8, maxItems: 5 });
+    expect(
+      queryValueBound(
+        v.pipe(
+          arrayFromQuery(tag),
+          v.transform((tags) => [...new Set(tags)]),
+          v.maxLength(5),
+        ),
+      ).bounded,
+    ).toBe(false);
+    expect(
+      routeQueryBound(
+        fixtureRoute("/v1/widgets", { query: v.looseObject({ tag }) }),
+      ),
+    ).toEqual({
+      route: "GET /v1/widgets",
+      bounded: false,
+      fields: ["(loose_object query)"],
+    });
+  });
+
   test("every route's longest valid path fits the edge", () => {
     expect(pathOffenders(apiRoutes.map(censusRoute))).toEqual([]);
   });
@@ -212,13 +267,9 @@ describe("edge request limits", () => {
     expect([...DELEGATED_WILDCARDS].filter((id) => !ids.has(id))).toEqual([]);
   });
 
-  test("a route's query fits the edge unless the shrink-only baseline lists it", () => {
-    const offenders = queryOffenders(apiRoutes.map(censusRoute));
-    const baseline = new Set(readQueryBaseline());
-    expect(offenders.filter((route) => !baseline.has(route))).toEqual([]);
-    // A route that now fits leaves the baseline.
-    expect(
-      [...baseline].filter((route) => !offenders.includes(route)).toSorted(),
-    ).toEqual([]);
+  test("a route's query fits the edge unless the baseline lists its worst case", () => {
+    expect(queryOffenders(apiRoutes.map(censusRoute))).toEqual(
+      readQueryBaseline(),
+    );
   });
 });

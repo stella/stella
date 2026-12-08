@@ -8,16 +8,28 @@ import { apiRoutes } from "@/api/api-routes";
 /**
  * What a URL the API built and handed out means to the edge and to the route
  * that serves it: the encoded bytes of its path behind the longest mount
- * prefix, and whether the route's own parameter schema accepts what it
- * carries.
+ * prefix and of its query, and whether the route's own schemas accept what
+ * it carries.
  */
 export type BuiltUrlCheck = {
   /** Encoded path bytes as served behind `LONGEST_API_MOUNT_PREFIX`. */
   edgePathBytes: number;
-  /** Whether the edge passes the path. */
+  /** Encoded query string bytes, without the `?`. */
+  edgeQueryBytes: number;
+  /** Whether the edge passes the path and the query. */
   fitsEdge: boolean;
-  /** Whether the route's parameter schema accepts the path's parameters. */
+  /** Whether the route's path and query schemas accept what the URL carries. */
   paramsAccepted: boolean;
+};
+
+/** A query string as a route schema reads it: repeated keys as lists. */
+const queryInput = (search: URLSearchParams) => {
+  const input: Record<string, string | string[]> = {};
+  for (const key of new Set(search.keys())) {
+    const values = search.getAll(key);
+    input[key] = values.length === 1 ? (values[0] ?? "") : values;
+  }
+  return input;
 };
 
 const routeFor = (method: string, routePath: string) =>
@@ -46,6 +58,9 @@ export const checkBuiltUrl = async ({
   const routeRelative = built.pathname.slice(basePath.length);
   const edgePath = `${LONGEST_API_MOUNT_PREFIX}${routeRelative}`;
   const edgePathBytes = new TextEncoder().encode(edgePath).byteLength;
+  const edgeQueryBytes = new TextEncoder().encode(
+    built.search.slice(1),
+  ).byteLength;
 
   const patternSegments = routePath.split("/");
   const segments = routeRelative.split("/");
@@ -54,7 +69,8 @@ export const checkBuiltUrl = async ({
   for (const [index, pattern] of patternSegments.entries()) {
     const segment = segments[index] ?? "";
     if (pattern.startsWith(":")) {
-      params[pattern.slice(1)] = decodeURIComponent(segment);
+      params[pattern.slice(1).replace(/\?$/u, "")] =
+        decodeURIComponent(segment);
     } else if (pattern !== segment) {
       matches = false;
     }
@@ -65,13 +81,28 @@ export const checkBuiltUrl = async ({
     schema === undefined
       ? undefined
       : await schema["~standard"].validate(params);
+  const querySchema = route?.definition.config.query;
+  // A query the route reads no schema for is one it would not accept.
+  const queryAccepted =
+    built.search === ""
+      ? true
+      : querySchema !== undefined &&
+        (
+          await querySchema["~standard"].validate(
+            queryInput(built.searchParams),
+          )
+        ).issues === undefined;
   const paramsAccepted =
     matches &&
     route !== undefined &&
-    (parsed === undefined || parsed.issues === undefined);
+    (parsed === undefined || parsed.issues === undefined) &&
+    queryAccepted;
   return {
     edgePathBytes,
-    fitsEdge: edgePathBytes <= EDGE_REQUEST_LIMITS.uriPathBytes,
+    edgeQueryBytes,
+    fitsEdge:
+      edgePathBytes <= EDGE_REQUEST_LIMITS.uriPathBytes &&
+      edgeQueryBytes <= EDGE_REQUEST_LIMITS.queryStringBytes,
     paramsAccepted,
   };
 };
