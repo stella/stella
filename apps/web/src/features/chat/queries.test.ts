@@ -24,6 +24,7 @@ import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
+import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
@@ -2722,6 +2723,84 @@ describe("chat runtime", () => {
     expect(kept.errors).toEqual(putBack.errors);
     expect(kept.requests).toBe(2);
     expect(putBack.requests).toBe(2);
+  });
+
+  test("keeps an answer whose continuation was accepted on a lost attempt, and follows the turn as stored", async () => {
+    const threadId = toChatThreadId("thread-replayed-continuation");
+    const posted: string[] = [];
+    globalThis.fetch = createFetchMock(async (_input, init) => {
+      const runId = parseChatRequestRunId(init);
+      posted.push(init?.method ?? "GET");
+      if (posted.length === 1) {
+        return createSseResponse(
+          createPendingInterruptChunks({
+            interrupt: createApprovalInterrupt(runId),
+            runId,
+            threadId,
+            toolCall: {
+              id: "tool-save",
+              input: { name: "Employment terms" },
+              name: "save_playbook",
+            },
+          }),
+        );
+      }
+      // The first attempt's answer is lost; the server took it, so the
+      // retry is a replay, which carries no header of kept answers.
+      if (posted.length === 2) {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json(
+        {
+          code: CHAT_COMMAND_ERROR_CODE.replayed,
+          message: "The command was accepted earlier; join its turn",
+        },
+        {
+          headers: { [CHAT_TURN_ID_HEADER]: "turn-replayed-continuation" },
+          status: 409,
+        },
+      );
+    });
+    const errors: Error[] = [];
+    let reloads = 0;
+    const runtime = createChatRuntime({
+      activeTurnId: null,
+      context: undefined,
+      initialMessages: [],
+      key: { scope: "global", threadId },
+      onError: (error) => {
+        errors.push(error);
+      },
+      onFinish: () => {},
+      reloadThread: () => {
+        reloads += 1;
+      },
+    });
+    await sendThreadChatMessage(
+      runtime,
+      createOutgoingMessage("22222222-2222-4222-8222-222222222210"),
+    );
+    await runtime.resolveToolApproval({
+      approved: true,
+      id: "approval_tool-save",
+    });
+    const snapshot = runtime.getSnapshot();
+    runtime.leave();
+
+    // The answer stays given, the page shows no failure, and it reads the
+    // thread as stored to follow the turn the first attempt started.
+    expect(
+      snapshot.messages
+        .flatMap(({ parts }) => parts)
+        .find((part) => part.type === "tool-call"),
+    ).toMatchObject({
+      approval: { approved: true, id: "approval_tool-save" },
+      state: "approval-responded",
+    });
+    expect(errors).toEqual([]);
+    expect(snapshot.error).toBeUndefined();
+    expect(reloads).toBeGreaterThan(0);
+    expect(posted).toEqual(["POST", "POST", "POST"]);
   });
 
   const createClientToolInterrupt = (runId: string) => ({
