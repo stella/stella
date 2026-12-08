@@ -61,7 +61,12 @@ export type FakeStep =
   /** Withdraw the last control request sent. */
   | { cancelLast: true }
   | { raw: string }
-  | { sleep: number }
+  /**
+   * A number of milliseconds, or `released`: until the test creates
+   * `$FAKE_HARNESS_LOG` + `.release`, at a point in the client's flow the
+   * CLI cannot see, such as the run's end.
+   */
+  | { sleep: number | "released" }
   | { exit: number }
   /**
    * Play `approved` when the client allowed the last control request,
@@ -1442,8 +1447,9 @@ export const FAKE_SCENARIOS = {
   },
   /**
    * The first launch leaves a dev server running, so its process is kept;
-   * the server exits while the chat waits, and the CLI says, as it exits,
-   * that it could not save the session. A later launch runs a plain turn.
+   * once the test releases it (after the run finished) the server exits,
+   * and the CLI says, as it exits, that it could not save the session. A
+   * later launch runs a plain turn.
    */
   background_session_writes_lost: {
     firstLaunch: [
@@ -1451,7 +1457,7 @@ export const FAKE_SCENARIOS = {
       ...devServer,
       backgroundTasks([["task-serve", "local_bash"]]),
       result(),
-      { sleep: 200 },
+      { sleep: "released" },
       backgroundTasks([]),
       { untilClosed: true },
       {
@@ -1972,6 +1978,17 @@ export const stepsFor = (
   return hasClaudeFlag(args, "--resume") ? scenario.resume : scenario.fresh;
 };
 
+const pause = async (sleep: number | "released") => {
+  if (sleep !== "released") {
+    await Bun.sleep(sleep);
+    return;
+  }
+  const release = `${process.env["FAKE_HARNESS_LOG"] ?? ""}.release`;
+  while (!existsSync(release)) {
+    await Bun.sleep(10);
+  }
+};
+
 /** How many launches the log recorded before this one. */
 const launchesLogged = () => {
   const logPath = process.env["FAKE_HARNESS_LOG"] ?? "";
@@ -2349,7 +2366,7 @@ export const run = async (
     } else if ("raw" in step) {
       process.stdout.write(`${step.raw}\n`);
     } else if ("sleep" in step) {
-      await Bun.sleep(step.sleep);
+      await pause(step.sleep);
     } else if ("browse" in step) {
       await playBrowse({ registeredServers, write, log });
     } else {

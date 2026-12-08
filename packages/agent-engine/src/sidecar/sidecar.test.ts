@@ -924,8 +924,9 @@ describe("harness holder over its socket", () => {
       harnessSessionLost: null,
     });
     expect(finished.harnessSessionId).toMatch(/^[0-9a-f-]{36}$/u);
-    // The server exits, the kept process with it, and the CLI says only
-    // then that it could not save the session: after the run's finish.
+    // Only now does the server exit, the kept process with it, and the CLI
+    // says then that it could not save the session: after the run's finish.
+    writeFileSync(`${holder.fakeLog}.release`, "");
     expect(await first.client.waitFor(is("run.session_lost", runId))).toEqual({
       type: "run.session_lost",
       runId,
