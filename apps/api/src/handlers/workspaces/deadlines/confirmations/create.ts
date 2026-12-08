@@ -7,14 +7,15 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { confirmMatterDeadline } from "@/api/lib/matter-deadlines/operations";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { workspaceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
+import { confirmMatterDeadline } from "@/api/lib/workspaces/deadlines/operations";
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Confirm a proposed deadline: it is filed as the matter's deadline task " +

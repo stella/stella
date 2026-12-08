@@ -22,11 +22,11 @@ import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import { loadCurrentExtractedContents } from "@/api/lib/document-content-provenance";
-import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
@@ -36,7 +36,7 @@ import type { TaskDeploymentFeatures } from "@/api/lib/tasks/deployment-features
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 import { computeMatterDeadline } from "./compute";
-import { locateQuote } from "./quote-span";
+import { locateDeadlineQuote } from "./quote-span";
 import type { ProposeMatterDeadlineInput } from "./schemas";
 import { type MatterDeadlineRow, serializeMatterDeadline } from "./serialize";
 
@@ -142,7 +142,7 @@ const verifyExcerpt = async (
       }),
     );
   }
-  const span = locateQuote(content.text, quote);
+  const span = locateDeadlineQuote(content.text, quote);
   if (span === null) {
     return Result.err(
       new HandlerError({
@@ -205,7 +205,12 @@ export const proposeMatterDeadline = async (
   const written = await abortableTx(scope.safeDb, async (tx) => {
     // The matter row serializes proposals, so the count below sees every
     // committed sibling instead of racing one.
-    await lockWorkspacesForEntityCap(tx, [scope.workspaceId]);
+    await withAggregateLock({
+      aggregate: "workspace",
+      id: { id: scope.workspaceId, organizationId: scope.organizationId },
+      mode: "update",
+      tx,
+    });
     const [held] = await tx
       .select({ total: count() })
       .from(matterDeadlines)
@@ -420,7 +425,12 @@ export const confirmMatterDeadline = async (
   const written = await abortableTx(scope.safeDb, async (tx) => {
     // Task creation takes the same matter fence; taking it first keeps one
     // lock order with proposals.
-    await lockWorkspacesForEntityCap(tx, [scope.workspaceId]);
+    await withAggregateLock({
+      aggregate: "workspace",
+      id: { id: scope.workspaceId, organizationId: scope.organizationId },
+      mode: "update",
+      tx,
+    });
     const proposal = await readProposal(
       tx,
       scope.workspaceId,

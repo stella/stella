@@ -5,7 +5,7 @@ import type { MatterDeadlineList } from "@stll/api-contract/matter-deadlines";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { listMatterDeadlines } from "@/api/lib/matter-deadlines/operations";
+import { listMatterDeadlines } from "@/api/lib/workspaces/deadlines/operations";
 
 const config = {
   effect: "unverified",

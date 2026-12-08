@@ -5,10 +5,11 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { dismissMatterDeadline } from "@/api/lib/matter-deadlines/operations";
+import { dismissMatterDeadline } from "@/api/lib/workspaces/deadlines/operations";
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Dismiss a proposed deadline: it stays on record as dismissed and is " +

@@ -3,7 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { locateQuote } from "./quote-span";
+import { locateDeadlineQuote } from "./quote-span";
 
 const collapse = (text: string) => text.trim().split(/\s+/u).join(" ");
 
@@ -15,22 +15,22 @@ const prose = fc
   .array(fc.tuple(word, gap), { minLength: 1, maxLength: 20 })
   .map((parts) => parts.map(([w, g]) => w + g).join(""));
 
-describe("locateQuote", () => {
+describe("locateDeadlineQuote", () => {
   test("finds an exact passage at its first occurrence", () => {
     const text = "Lhůta k odvolání je 15 dnů. Lhůta k odvolání je 15 dnů.";
-    expect(locateQuote(text, "15 dnů")).toEqual({ start: 20, end: 26 });
+    expect(locateDeadlineQuote(text, "15 dnů")).toEqual({ start: 20, end: 26 });
   });
 
   test("finds a passage copied across a line break", () => {
     const text = "Odvolání lze podat\ndo 15 dnů ode dne doručení.";
-    const span = locateQuote(text, "podat do 15 dnů");
+    const span = locateDeadlineQuote(text, "podat do 15 dnů");
     expect(span).not.toBeNull();
     expect(span && text.slice(span.start, span.end)).toBe("podat\ndo 15 dnů");
   });
 
   test("refuses a passage the text does not hold, and an empty one", () => {
-    expect(locateQuote("do 15 dnů", "do 30 dnů")).toBeNull();
-    expect(locateQuote("do 15 dnů", "   ")).toBeNull();
+    expect(locateDeadlineQuote("do 15 dnů", "do 30 dnů")).toBeNull();
+    expect(locateDeadlineQuote("do 15 dnů", "   ")).toBeNull();
   });
 
   test("every exact substring is found where its text matches", () => {
@@ -39,7 +39,7 @@ describe("locateQuote", () => {
       fc.property(prose, fc.nat(), fc.nat(), (text, from, length) => {
         const start = from % text.length;
         const quote = text.slice(start, start + 1 + (length % 40));
-        const span = locateQuote(text, quote);
+        const span = locateDeadlineQuote(text, quote);
         expect(span).not.toBeNull();
         expect(span && text.slice(span.start, span.end)).toBe(quote);
       }),
@@ -58,7 +58,7 @@ describe("locateQuote", () => {
           const quote = words
             .map((w, i) => (i === 0 ? w : (quoteGaps[i] ?? " ") + w))
             .join("");
-          const span = locateQuote(text, quote);
+          const span = locateDeadlineQuote(text, quote);
           expect(span).not.toBeNull();
           const found = span ? text.slice(span.start, span.end) : "";
           expect(collapse(found)).toBe(collapse(quote));

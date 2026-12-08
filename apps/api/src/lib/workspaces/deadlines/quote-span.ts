@@ -35,7 +35,10 @@ const collapseWhitespace = (text: string) => {
  * one space, so a quote copied across a line break still finds its passage.
  * The first occurrence is returned. Null when the text does not hold it.
  */
-export const locateQuote = (text: string, quote: string): QuoteSpan | null => {
+export const locateDeadlineQuote = (
+  text: string,
+  quote: string,
+): QuoteSpan | null => {
   const exact = quote.length === 0 ? -1 : text.indexOf(quote);
   if (exact !== -1) {
     return { start: exact, end: exact + quote.length };

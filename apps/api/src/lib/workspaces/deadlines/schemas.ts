@@ -8,8 +8,8 @@ import {
   MATTER_DEADLINE_SOURCE_TYPE,
 } from "@stll/api-contract/matter-deadlines";
 
-import { legislationMatterLinkItemSchema } from "@/api/handlers/legislation/matter-links/create";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { legislationMatterLinkItemSchema } from "@/api/lib/legal-search/legislation-matter-link-provisions";
 
 const boundedText = (maxLength: number) =>
   v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));

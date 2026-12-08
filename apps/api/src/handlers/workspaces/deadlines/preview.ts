@@ -3,8 +3,8 @@ import { Result } from "better-result";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { computeMatterDeadlineOrRefuse } from "@/api/lib/matter-deadlines/operations";
-import { previewMatterDeadlineBodySchema } from "@/api/lib/matter-deadlines/schemas";
+import { computeMatterDeadlineOrRefuse } from "@/api/lib/workspaces/deadlines/operations";
+import { previewMatterDeadlineBodySchema } from "@/api/lib/workspaces/deadlines/schemas";
 
 const config = {
   effect: "unverified",
@@ -27,6 +27,10 @@ const config = {
     consumesServices: false,
   },
   body: previewMatterDeadlineBodySchema,
+  aggregateMutation: {
+    type: "independent",
+    reason: "It counts a period and returns the date; nothing is written.",
+  },
 } satisfies WorkspaceHandlerConfig;
 
 const previewMatterDeadline = createSafeHandler(

@@ -8,11 +8,12 @@ import {
   legislationPublicReadDb,
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
-import { proposeMatterDeadline } from "@/api/lib/matter-deadlines/operations";
-import { proposeMatterDeadlineBodySchema } from "@/api/lib/matter-deadlines/schemas";
+import { proposeMatterDeadline } from "@/api/lib/workspaces/deadlines/operations";
+import { proposeMatterDeadlineBodySchema } from "@/api/lib/workspaces/deadlines/schemas";
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Propose a statutory deadline on the matter: the period is counted from " +

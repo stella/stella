@@ -154,8 +154,8 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
       // The table stays unowned: matter deletion and account export name it.
       tableSchemaFiles: [],
       coreModules: [
-        "apps/api/src/lib/matter-deadlines/compute.ts",
-        "apps/api/src/lib/matter-deadlines/quote-span.ts",
+        "apps/api/src/lib/workspaces/deadlines/compute.ts",
+        "apps/api/src/lib/workspaces/deadlines/quote-span.ts",
       ],
     },
   },
