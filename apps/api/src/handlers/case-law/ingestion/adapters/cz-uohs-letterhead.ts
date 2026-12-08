@@ -38,10 +38,11 @@ const H = String.raw`[\t\p{Zs}​]`;
 const GAPS = new RegExp(`${H}+`, "gu");
 const ZERO_WIDTH = /​/gu;
 /**
- * The office prefix, with the hyphen some text layers print as U+2010 and the
- * slash some letterheads print ("ÚOHS/V0094/2019/VZ-…").
+ * The office prefix, with the hyphen some text layers print as U+2010, the
+ * slash some letterheads print ("ÚOHS/V0094/2019/VZ-…") and the accent some
+ * drop ("Č. j.:UOHS-S169/2008/KD-…").
  */
-const OFFICE_PREFIX = "ÚOHS[-‐/]";
+const OFFICE_PREFIX = "[ÚU]OHS[-‐/]";
 const LEADING_OFFICE_PREFIX = new RegExp(`^${OFFICE_PREFIX}`, "u");
 
 /** The agenda of an old-form file ("VZ", "OHS II"); the office's name is none. */
@@ -91,10 +92,12 @@ const REFERENCE_OPENING = String.raw`(?:${AGENDA_LETTERS}/)?(?:\d${H}?)?[A-Z]${H
 /**
  * A letterhead line that opens with the reference, labelled or not. Its
  * continuation after a spaced dash is a number or an officer's mark ("S
- * 40/99 - 890/99-210", "2R 11/02 – Hr"), never a word ("– rozhodnutí").
+ * 40/99 - 890/99-210", "2R 11/02 – Hr"), never a word ("– rozhodnutí");
+ * after a space alone, a document number ("S817,818,819/2014/VZ
+ * 26112/2014/533/ZPr"), never a date or a place ("19. května", "Brno").
  */
 const LETTERHEAD_REFERENCE = new RegExp(
-  String.raw`^${H}*(?:${LABEL}:?${H}*)?(?:${OFFICE_PREFIX})?(?<reference>${REFERENCE_OPENING}\S*(?:${H}[-–]${H}?[\d\p{Lu}]\S*)*)`,
+  String.raw`^${H}*(?:(?<label>${LABEL}):?${H}*)?(?:${OFFICE_PREFIX})?(?<reference>${REFERENCE_OPENING}\S*(?:${H}[-–]${H}?[\d\p{Lu}]\S*|${H}\d+/\S+)*)`,
   "u",
 );
 
@@ -104,6 +107,8 @@ type FileHead = {
   serial: string;
   /** The serial compared without zero padding or the S an export drops. */
   serialKey: string;
+  /** Every serial of a joined proceeding, each compared as `serialKey`. */
+  serialKeys: readonly string[];
   appeal: boolean;
   year: string;
   section: string | undefined;
@@ -114,22 +119,36 @@ type FileHead = {
 const cleaned = (value: string) =>
   value.replaceAll(ZERO_WIDTH, "").trim().replace(LEADING_OFFICE_PREFIX, "");
 
-const serialPartsOf = (serial: string) => {
-  const first = serial.replaceAll(GAPS, "").toUpperCase().split(",")[0] ?? "";
-  const parts = SERIAL_PARTS.exec(first)?.groups;
+const serialPartOf = (part: string) => {
+  const parts = SERIAL_PARTS.exec(part)?.groups;
   const digits = parts?.["digits"];
   return {
     register: parts?.["register"] ?? "",
     number:
       digits === undefined
-        ? first
+        ? part
         : `${digits.replace(ZERO_PADDING, "")}${(parts?.["rest"] ?? "").toLowerCase()}`,
   };
 };
 
-const serialKeyOf = (serial: string): string => {
-  const { register, number } = serialPartsOf(serial);
-  return `${register || "S"}${number}`;
+const serialListOf = (serial: string) =>
+  serial.replaceAll(GAPS, "").toUpperCase().split(",");
+
+const serialPartsOf = (serial: string) =>
+  serialPartOf(serialListOf(serial)[0] ?? "");
+
+/**
+ * The serials compared: the first keeps its register (S where the export
+ * drops it), and a later serial printed without one shares the first's.
+ */
+const serialKeysOf = (serial: string): string[] => {
+  const [first = { register: "", number: "" }, ...rest] =
+    serialListOf(serial).map(serialPartOf);
+  const register = first.register || "S";
+  return [
+    `${register}${first.number}`,
+    ...rest.map((part) => `${part.register || register}${part.number}`),
+  ];
 };
 
 const fileHeadOf = (reference: string): FileHead | undefined => {
@@ -139,10 +158,12 @@ const fileHeadOf = (reference: string): FileHead | undefined => {
     return undefined;
   }
   const serial = groups["serial"] ?? "";
+  const serialKeys = serialKeysOf(serial);
   return {
     agenda: groups["agenda"]?.replaceAll(GAPS, " "),
     serial,
-    serialKey: serialKeyOf(serial),
+    serialKey: serialKeys[0] ?? "",
+    serialKeys,
     appeal: groups["appeal"] !== undefined,
     year: groups["year"] ?? "",
     section: groups["section"],
@@ -161,9 +182,26 @@ const fullness = (head: FileHead) =>
   (head.year.length === 4 ? 2 : 1) +
   (head.agenda !== undefined || head.section !== undefined ? 1 : 0);
 
+/**
+ * Two lists of serials name one file where the shorter opens the longer: a
+ * reading may state a joined file by its first serial alone ("S9/2005" for
+ * "S9,249/2005"), never by other serials ("S9,336/2005").
+ */
+const sameSerials = (left: readonly string[], right: readonly string[]) => {
+  const [shorter, longer] =
+    left.length <= right.length ? [left, right] : [right, left];
+  return shorter.every((key, index) => longer[index] === key);
+};
+
+/** Four-digit years compare in full; a two-digit year by its last digits. */
+const sameYear = (left: string, right: string) =>
+  left.length === 4 && right.length === 4
+    ? left === right
+    : left.slice(-2) === right.slice(-2);
+
 const sameFile = (left: FileHead, right: FileHead) =>
-  left.serialKey === right.serialKey &&
-  left.year.slice(-2) === right.year.slice(-2);
+  sameSerials(left.serialKeys, right.serialKeys) &&
+  sameYear(left.year, right.year);
 
 /** What the export's file-number field states. */
 type StatedFileNumber =
@@ -208,24 +246,49 @@ const namesStatedSerial = (
   );
 };
 
-type LetterheadReference = { reference: string; head: FileHead };
+type LetterheadReference = {
+  reference: string;
+  head: FileHead;
+  /** The line names the reference ("Č. j.:"), so it is no wrapped sentence. */
+  labelled: boolean;
+};
 
-/** Every reference the letterhead's lines open with, in order. */
+/**
+ * A sentence ending in an opened citation ("… řízení sp. zn. ÚOHS-", "…
+ * usnesením č. j."): the next line goes on with the sentence's reference. A
+ * letterhead's own label, alone on its line ("Č. j.", "Spisová značka
+ * ÚOHS-"), follows no word, so the line under it is the letterhead's.
+ */
+const OPEN_CITATION = new RegExp(
+  String.raw`\p{L}{2}[,.;]?${H}+(?:(?:${LABEL}|č\.${H}?j\.):?(?:${H}*${OFFICE_PREFIX})?|${OFFICE_PREFIX})${H}*$`,
+  "u",
+);
+const LEADING_LABEL = new RegExp(String.raw`^${H}*${LABEL}:?`, "u");
+
+const opensCitation = (line: string) =>
+  OPEN_CITATION.test(line.replace(LEADING_LABEL, ""));
+
+/**
+ * Every reference the letterhead's lines open with, in order. A line that
+ * goes on with a sentence cited in the line before is none.
+ */
 const letterheadReferences = (
   body: string | undefined,
 ): LetterheadReference[] =>
   (body ?? "")
     .slice(0, CZ_UOHS_LETTERHEAD_SPAN)
+    .replaceAll(ZERO_WIDTH, "")
     .split("\n")
     .slice(0, LETTERHEAD_LINES)
-    .flatMap((line) => {
-      const reference = LETTERHEAD_REFERENCE.exec(
-        line.replaceAll(ZERO_WIDTH, ""),
-      )?.groups?.["reference"]?.replace(TRAILING_SEPARATORS, "");
+    .flatMap((line, index, lines) => {
+      const groups = opensCitation(lines[index - 1] ?? "")
+        ? undefined
+        : LETTERHEAD_REFERENCE.exec(line)?.groups;
+      const reference = groups?.["reference"]?.replace(TRAILING_SEPARATORS, "");
       const head = reference === undefined ? undefined : fileHeadOf(reference);
       return reference === undefined || head === undefined
         ? []
-        : [{ reference, head }];
+        : [{ reference, head, labelled: groups?.["label"] !== undefined }];
     });
 
 /** `/2018/HS` in `R0003/2018/HS-31751/…`, `/2012` in `S538/2012VZ-1786/…`. */
@@ -361,11 +424,12 @@ export const czUohsIdentity = (
   const stated = statedFileNumberOf(statedValue);
   const listed = cleaned(record.číslo_jednací);
   const fromListing = fileHeadOf(listed);
+  const candidates = letterheadReferences(body);
   const { accepted, fromDocument } = letterheadReading({
     stated,
     fromListing,
     accepted: vouchedExportHeads(stated, fromListing),
-    candidates: letterheadReferences(body),
+    candidates,
   });
   const best = fullestReading(accepted, fromDocument?.head);
   // The serial keeps the export's spelling ("S005" over a printed "S 5"); a
@@ -380,11 +444,21 @@ export const czUohsIdentity = (
     (stated.type === "serial" && stated.register !== ""
       ? stated.printed
       : best?.serial.replaceAll(GAPS, ""));
+  // The decision's own reference runs past its file number. A line stating the
+  // file number alone ("Spisová značka: …") may come before the labelled line
+  // that prints it ("Č. j.: …"); a later unlabelled one may be a sentence
+  // wrapped onto its line ("… usnesením č. j. ÚOHS-\nS426/2014/VZ-11837/…").
   const ownReference =
-    fromDocument !== undefined &&
-    fromDocument.reference.length > fromDocument.head.printed.length + 1
-      ? fromDocument.reference
-      : undefined;
+    fromDocument === undefined
+      ? undefined
+      : candidates
+          .slice(candidates.indexOf(fromDocument))
+          .find(
+            (candidate) =>
+              (candidate === fromDocument || candidate.labelled) &&
+              sameFile(candidate.head, fromDocument.head) &&
+              candidate.reference.length > candidate.head.printed.length + 1,
+          )?.reference;
   // The export's own values stay: its reference, and a reference number its
   // file-number field states. A value that is only a file number names no
   // single document.
@@ -446,7 +520,7 @@ const MONTH_WORDS = Object.keys(LETTERHEAD_MONTHS)
   .toSorted((left, right) => right.length - left.length)
   .join("|");
 /** Text layers split the digits of a date ("2 9. 0 2. 2 0 2 4"). */
-const NUMERIC_DATE = String.raw`(?<day>\d${H}?\d?)${H}*\.${H}*(?<month>\d${H}?\d?)${H}*\.${H}*(?<year>(?:1${H}?9|2${H}?0)${H}?\d${H}?\d)`;
+const NUMERIC_DATE = String.raw`(?<day>\d(?:${H}*\d)?)${H}*\.${H}*(?<month>\d(?:${H}*\d)?)${H}*\.${H}*(?<year>(?:1${H}*9|2${H}*0)${H}*\d${H}*\d)`;
 const WORDED_DATE = String.raw`(?<wordDay>\d{1,2})${H}*\.${H}*(?<wordMonth>${MONTH_WORDS})\.?${H}*(?<wordYear>(?:19|20)\d\d)`;
 const ISO_DATE = String.raw`(?<isoYear>(?:19|20)\d\d)-(?<isoMonth>\d\d)-(?<isoDay>\d\d)`;
 /**
@@ -493,22 +567,24 @@ const PLACED_DATE = new RegExp(
   "mu",
 );
 /**
- * "Brno" right after a labelled office reference, wherever the line opens
- * ("ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024"), the
- * date possibly on the next line ("… Brno:\n1. 10. 2024"). The "V Brně dne"
- * form keeps its date on its own line.
+ * "Brno" right after a labelled office reference that opens its line, after
+ * the title at most ("ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1.
+ * 10. 2024"), the date possibly on the next line ("… Brno:\n1. 10. 2024"). A
+ * reference inside running text ("Citované rozhodnutí Č. j.: …") is cited.
+ * The "V Brně dne" form keeps its date on its own line.
  */
 const LABELLED_REFERENCE_DATE = new RegExp(
-  String.raw`${LABEL}:?\s*${OFFICE_PREFIX}\S+\s*Brno(?:${H}*:)?\s*${DATE}`,
-  "u",
+  String.raw`^${H}*(?:ROZHODNUTÍ${H}+)?${LABEL}:?\s*${OFFICE_PREFIX}\S+\s*Brno(?:${H}*:)?\s*${DATE}`,
+  "mu",
 );
 /**
  * A reference line ending in its bare date ("S 40/99 - 890/99-210 19. května
- * 1999"): the date follows a number of the reference. One after "dne" or
- * after a word ("ze dne …", "z …") is a date the line cites.
+ * 1999"): the date follows a number of the reference. One after "dne",
+ * spaced or glued to the number ("210dne"), or after a word ("ze dne …", "z
+ * …") is a date the line cites.
  */
 const REFERENCE_LINE_DATE = new RegExp(
-  String.raw`^${H}*(?:${LABEL}:?${H}*)?(?:${OFFICE_PREFIX})?${REFERENCE_OPENING}(?:(?!${DNE})[^\n]){0,140}?\d\S*${H}+${DATE}${H}*$`,
+  String.raw`^${H}*(?:${LABEL}:?${H}*)?(?:${OFFICE_PREFIX})?${REFERENCE_OPENING}(?:(?!${DNE})[^\n]){0,140}?\d(?:(?!${DNE})\S)*${H}+${DATE}${H}*$`,
   "mu",
 );
 
