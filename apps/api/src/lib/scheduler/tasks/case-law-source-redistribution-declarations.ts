@@ -33,8 +33,8 @@ import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import {
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   lockActiveCorpusProjectionSourceByIdTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 
 const declaringAttachment = (sourceId: SafeId<"caseLawSource">) =>
   and(
