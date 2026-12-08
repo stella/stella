@@ -28,11 +28,13 @@ import { CopyControl } from "@/components/copy-control";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
+import { useFormatter } from "@/i18n/formatting-context";
 
 import { AnnotationVisibilityToggle } from "./analysis/annotation-visibility-toggle";
 import type { ReaderAnswerCitationTarget } from "./reader-answer-citation.logic";
 import {
   citingTextEndsWithCase,
+  readerAnswerCopyText,
   ReaderAnswerMarkdown,
   readerAnswerPreviewText,
   withoutTrailingBlanks,
@@ -57,6 +59,77 @@ const PendingCitedDecisionChip = ({ decisionId }: { decisionId: string }) => {
   useQuery(decisionOptions(decisionId));
   return <Skeleton className="h-4 w-16 rounded-sm" />;
 };
+
+type ReaderAnswerCitationWordsFormat = {
+  /** The paragraph mark around a number already in the formatting locale. */
+  paragraphMark: (paragraph: string) => string;
+  formatNumber: (value: number) => string;
+};
+
+/**
+ * The words a copied answer gives one citation: what its chip shows. A
+ * paragraph of the open decision reads as its number; another decision as
+ * its court, case number and paragraph, or only the paragraph when the words
+ * before it already name the case. A citation the card draws nothing for
+ * gives no words.
+ */
+export const readerAnswerCitationWords = (
+  target: ReaderAnswerCitationTarget,
+  citingText: string,
+  { paragraphMark, formatNumber }: ReaderAnswerCitationWordsFormat,
+): string => {
+  switch (target.type) {
+    case "paragraph":
+      return target.reference.label;
+    case "decision": {
+      const paragraph =
+        target.paragraphNumber === null
+          ? null
+          : paragraphMark(formatNumber(target.paragraphNumber));
+      if (citingTextEndsWithCase(citingText, target.decision.caseNumber)) {
+        return paragraph ?? "";
+      }
+      return [
+        target.decision.courtShortCode,
+        target.decision.caseNumber,
+        paragraph,
+      ]
+        .filter((part) => part !== null && part !== "")
+        .join(" ");
+    }
+    case "pending":
+    case "unresolved":
+      return "";
+    default:
+      target satisfies never;
+      return panic("Unhandled reader answer citation target");
+  }
+};
+
+/**
+ * The whole answer as Copy gives it: each message as the card shows it, an
+ * answer's citations in the words its chips show.
+ */
+export const readerAnswerCopyTextOf = (
+  messages: ReaderAnswer["messages"],
+  citationTarget: (
+    citation: ReaderAnswerCitation,
+  ) => ReaderAnswerCitationTarget,
+  format: ReaderAnswerCitationWordsFormat,
+): string =>
+  messages
+    .map((message) =>
+      message.role === "assistant"
+        ? readerAnswerCopyText(message, (citation, citingText) =>
+            readerAnswerCitationWords(
+              citationTarget(citation),
+              citingText,
+              format,
+            ),
+          )
+        : message.content,
+    )
+    .join("\n\n");
 
 /**
  * Both chips follow the citation the way the card always has. Another
@@ -128,6 +201,8 @@ const ReaderAnswerCitationChip = ({
 
 type ReaderAnswerActionsProps = {
   answer: ReaderAnswer;
+  /** The answer as the card shows it, citations in words (`readerAnswerCopyText`). */
+  copyText: string;
   busy: boolean;
   busyReason: string;
   languagePicker: ReactNode;
@@ -144,6 +219,7 @@ type ReaderAnswerActionsProps = {
  */
 const ReaderAnswerActions = ({
   answer,
+  copyText,
   busy,
   busyReason,
   languagePicker,
@@ -171,12 +247,7 @@ const ReaderAnswerActions = ({
       label={t("common.actions")}
     >
       <div className="-ms-1 flex items-center gap-0.5">
-        <CopyControl
-          iconOnly
-          size="icon-xs"
-          text={answer.messages.map((message) => message.content).join("\n\n")}
-          variant="muted"
-        />
+        <CopyControl iconOnly size="icon-xs" text={copyText} variant="muted" />
         {ownsGeneration && (
           <Button
             aria-label={t("readerAnswers.regenerate")}
@@ -331,6 +402,12 @@ export const ReaderAnswerCard = ({
   languagePicker,
 }: ReaderAnswerCardProps) => {
   const t = useTranslations();
+  const format = useFormatter();
+  const citationWordsFormat: ReaderAnswerCitationWordsFormat = {
+    paragraphMark: (paragraph) =>
+      t("caseLaw.citation.paragraphMark", { paragraph }),
+    formatNumber: (value) => format.number(value),
+  };
   const [display, setDisplay] = useState<"expanded" | "minimised">("expanded");
   const [question, setQuestion] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -513,6 +590,11 @@ export const ReaderAnswerCard = ({
           )}
           <ReaderAnswerActions
             answer={answer}
+            copyText={readerAnswerCopyTextOf(
+              answer.messages,
+              citationTarget,
+              citationWordsFormat,
+            )}
             busy={busy}
             busyReason={busyReason}
             languagePicker={languagePicker}

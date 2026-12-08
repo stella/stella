@@ -372,6 +372,58 @@ export const readerAnswerPreviewText = (
   return line;
 };
 
+// Private-use characters no answer contains, around a citation's index while
+// the Markdown is read, so a citation's words go in only once the text is
+// plain and no Markdown can read them as syntax.
+const CITATION_SLOT_OPEN = String.fromCodePoint(0xe0_01);
+const CITATION_SLOT_CLOSE = String.fromCodePoint(0xe0_02);
+const CITATION_SLOT = new RegExp(
+  `${CITATION_SLOT_OPEN}(?<index>\\d+)${CITATION_SLOT_CLOSE}`,
+  "gu",
+);
+
+/**
+ * What copying an answer gives: the words the card shows, block by block,
+ * read with the same grammar as the preview. Each verified citation reads as
+ * `citationText` words it, given the words right before it that the card
+ * would draw as the citation; one with no words takes the space before it
+ * along, as on the card. Markers not yet verified are dropped.
+ */
+export const readerAnswerCopyText = (
+  { content, citations }: ReaderAnswerSource,
+  citationText: (citation: ReaderAnswerCitation, citingText: string) => string,
+): string => {
+  let source = content;
+  for (const [index, citation] of citations.entries()) {
+    source = source.replaceAll(
+      citationMarker(citation),
+      () => `${CITATION_SLOT_OPEN}${index}${CITATION_SLOT_CLOSE}`,
+    );
+  }
+  const text = messageFallbackSegments(hidePendingReaderMarkers(source))
+    .map((segment) => (segment.type === "text" ? segment.text : segment.label))
+    .join("");
+  let copied = "";
+  let cursor = 0;
+  for (const match of text.matchAll(CITATION_SLOT)) {
+    const before = text.slice(cursor, match.index);
+    const written = `${copied}${before}`;
+    // The card reads a citation's words within its own line of text.
+    const { citingText } = citingTextSplit(
+      written.slice(written.lastIndexOf("\n") + 1),
+    );
+    const citation = citations.at(Number(match.groups?.["index"]));
+    const words =
+      citation === undefined ? "" : citationText(citation, citingText);
+    copied =
+      words === ""
+        ? `${copied}${withoutTrailingBlanks(before)}`
+        : `${written}${words}`;
+    cursor = match.index + match[0].length;
+  }
+  return `${copied}${text.slice(cursor)}`.trim();
+};
+
 type ReaderAnswerMarkdownProps = ReaderAnswerMarkdownOptions & {
   content: string;
   status: ReaderAnswerMessage["status"];

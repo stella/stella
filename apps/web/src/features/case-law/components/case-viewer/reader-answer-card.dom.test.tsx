@@ -20,7 +20,8 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
-const { ReaderAnswerCard } = await import("./reader-answer-card");
+const { ReaderAnswerCard, readerAnswerCopyTextOf } =
+  await import("./reader-answer-card");
 // Load the real lazy renderer before assertions use its parsed Markdown.
 await import("@/components/ai-elements/message-response");
 const { resolveReaderAnswerCitation } =
@@ -260,6 +261,35 @@ test("citations preserve both decision and paragraph identity and each action ca
 const withAssistantContent = (content: string): ReaderAnswer => ({
   ...answer,
   messages: answer.messages.map((message) => ({ ...message, content })),
+});
+
+test("Copy gives the answer as the card shows it, citations in words", () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (anchor === undefined || cited === undefined) {
+    throw new Error("Expected two fixture citations");
+  }
+  const copied = readerAnswerCopyTextOf(
+    withAssistantContent(
+      `**The holding** rests on [[${anchor.decisionId}#${anchor.paragraphId}]].\n\nThe SYN in SYN 12/2026 [[${cited.decisionId}#${cited.paragraphId}]] agreed; see also [[${cited.decisionId}#${cited.paragraphId}]].`,
+    ).messages,
+    citationTarget,
+    {
+      paragraphMark: (paragraph) =>
+        messages.caseLaw.citation.paragraphMark.replace(
+          "{paragraph}",
+          () => paragraph,
+        ),
+      formatNumber: String,
+    },
+  );
+  // No marker and no Markdown reach the clipboard; each citation reads as
+  // its chip does, and the case the prose names is not said twice.
+  expect(copied).not.toContain("[[");
+  expect(copied).not.toContain("**");
+  expect(copied).toMatch(
+    /^The holding rests on \[5\]\.\n\nThe SYN in SYN 12\/2026 ¶\s6 agreed; see also SYN SYN 12\/2026 ¶\s6\.$/u,
+  );
 });
 
 test("a citation the open text cannot show leaves no space before the next word", () => {

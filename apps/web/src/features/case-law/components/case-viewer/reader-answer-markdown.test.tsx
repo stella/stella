@@ -8,6 +8,7 @@ import { MessageResponseImpl } from "@/components/ai-elements/message-response";
 import { toSafeId } from "@/lib/safe-id";
 
 import {
+  readerAnswerCopyText,
   readerAnswerMarkdownOptions,
   readerAnswerPreviewText,
 } from "./reader-answer-markdown";
@@ -145,3 +146,47 @@ test.each([
     );
   },
 );
+
+const copiedWith = (content: string, words: string) => {
+  const seen: string[] = [];
+  const copied = readerAnswerCopyText(
+    { content, citations: [citation] },
+    (cited, citingText) => {
+      expect(cited).toEqual(citation);
+      seen.push(citingText);
+      return words;
+    },
+  );
+  return { copied, seen };
+};
+
+test("a copied answer gives each citation its words, in the answer's blocks", () => {
+  const { copied, seen } = copiedWith(
+    `**Holding**\n\nSoud uvedl ${marker}, že *nelze*.\n\n- Bod ${marker}`,
+    "[3]",
+  );
+  expect(copied).toBe("Holding\n\nSoud uvedl [3], že nelze.\n\nBod [3]");
+  // The words before a citation are read within its own line, as on the card.
+  expect(seen).toEqual(["Soud uvedl ", "Bod "]);
+});
+
+test("a copied citation with no words takes the space before it along", () => {
+  expect(copiedWith(`Soud uvedl ${marker}, že nelze.`, "").copied).toBe(
+    "Soud uvedl, že nelze.",
+  );
+});
+
+test("a copied citation's words are never read as Markdown", () => {
+  expect(copiedWith(`Viz ${marker}.`, "**[1]** _x_").copied).toBe(
+    "Viz **[1]** _x_.",
+  );
+});
+
+test("a marker not yet verified never reaches the clipboard", () => {
+  expect(
+    copiedWith(
+      `Soud uvedl [[00000000-0000-4000-8000-000000000009#p-1]] dále.`,
+      "[3]",
+    ).copied,
+  ).toBe("Soud uvedl  dále.");
+});
