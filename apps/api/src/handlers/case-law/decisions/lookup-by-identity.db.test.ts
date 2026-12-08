@@ -496,6 +496,7 @@ test("an EU case of the 1980s is read under both spellings and its case file key
     ["C-905/86", "C-905/86", "EU"],
   ] as const) {
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country,
       locator: euDocketLocator(value, family),
@@ -504,6 +505,7 @@ test("an EU case of the 1980s is read under both spellings and its case file key
   }
   // The judgment's versions stored under either spelling are one decision.
   const judgment = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "EU",
     locator: euDocketLocator("905/86", "905/86"),
@@ -542,6 +544,7 @@ test("an EU case of the 1980s is read under both spellings and its case file key
 
 test("an EU number from 1989 without its letter offers the one case held, never choosing it", async () => {
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "EU",
     locator: euDocketLocator("812/95", "812/95"),
@@ -563,6 +566,7 @@ test("an EU number from 1989 without its letter offers the one case held, never 
   ).toMatchObject({ status: "ambiguous", reason: "court_unnamed" });
   // Its letter names the General Court's case alone.
   const lettered = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "EU",
     locator: euDocketLocator("T-812/95", "T-812/95"),
@@ -575,6 +579,7 @@ test("a docket stored only as a parallel identifier resolves to its decision", a
   // row by: a joined case is cited under either number, and only one of them
   // is in `citation_key`.
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("30 Cdo 400/2012"),
@@ -593,6 +598,7 @@ test("a docket stored only as a parallel identifier resolves to its decision", a
 
 test("an ECLI held only in the identifier rows resolves", async () => {
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: { kind: "ecli", value: "ecli:cz:nss:2019:8.as.1.2019" },
@@ -609,6 +615,7 @@ test("an ECLI held only in the column resolves in any letter case", async () => 
     plenaryEcli.toLowerCase(),
   ]) {
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: { kind: "ecli", value },
@@ -624,6 +631,7 @@ test("a decision with several parallel identifiers is one candidate", async () =
   // Matched by its own citation key while carrying two identifier rows: a
   // one-to-many join would report it two or three times and read as ambiguous.
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("23 Cdo 1572/2012"),
@@ -634,6 +642,7 @@ test("a decision with several parallel identifiers is one candidate", async () =
 
 test("lookup draws the corpus court presentation independently of docket spelling", async () => {
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("23 Cdo 1572/2012"),
@@ -645,6 +654,7 @@ test("lookup draws the corpus court presentation independently of docket spellin
 
 test("the publication and redistribution gates apply to an identifier match", async () => {
   const listingOnly = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("2 Afs 2/2020"),
@@ -652,6 +662,7 @@ test("the publication and redistribution gates apply to an identifier match", as
   expect(listingOnly).toEqual([]);
 
   const restricted = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("4 Tdo 4/2021"),
@@ -660,6 +671,7 @@ test("the publication and redistribution gates apply to an identifier match", as
 
   // The same reference in another jurisdiction is another decision's.
   const elsewhere = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "SVK",
     locator: docketLocator("30 Cdo 400/2012"),
@@ -678,6 +690,7 @@ test("a reporter citation resolves however the query spaces or abbreviates it, p
     "347 U.S. 483 at 495",
   ]) {
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "USA",
       locator: { kind: "reporter", value },
@@ -687,6 +700,7 @@ test("a reporter citation resolves however the query spaces or abbreviates it, p
 
   // The first page is identity; the next page is another decision.
   const neighbour = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "USA",
     locator: { kind: "reporter", value: "347 U.S. 484" },
@@ -696,6 +710,7 @@ test("a reporter citation resolves however the query spaces or abbreviates it, p
 
 test("a reporter-type identifier elsewhere keeps the key it always had", async () => {
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: { kind: "reporter", value: "Rc 55/2013" },
@@ -704,12 +719,14 @@ test("a reporter-type identifier elsewhere keeps the key it always had", async (
 
   // Read as written there: not rewritten into another jurisdiction's edition.
   const asWritten = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: { kind: "reporter", value: "10 Atl. 5" },
   });
   expect(asWritten.map(({ id }) => id)).toEqual([administrativeId]);
   const asCanonicalEdition = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: { kind: "reporter", value: "10 A. 5" },
@@ -719,6 +736,7 @@ test("a reporter-type identifier elsewhere keeps the key it always had", async (
 
 test("a typed reference resolves only through identifiers of its own type", async () => {
   const neutral = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "USA",
     locator: { kind: "neutral", value: "[1954] sc 7" },
@@ -736,6 +754,7 @@ test("a typed reference resolves only through identifiers of its own type", asyn
   ]);
 
   const neutralAsReporter = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "USA",
     locator: { kind: "reporter", value: "[1954] SC 7" },
@@ -743,6 +762,7 @@ test("a typed reference resolves only through identifiers of its own type", asyn
   expect(neutralAsReporter).toEqual([]);
 
   const reporterAsDocket = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "USA",
     locator: docketLocator("347 U.S. 483"),
@@ -752,29 +772,47 @@ test("a typed reference resolves only through identifiers of its own type", asyn
 
 test.each([
   {
-    name: "in English when its own language is not stated",
+    name: "in English for a caller who states no language",
     versions: unstatedLanguageVersions,
+    readingLanguages: ["en"],
     expected: "en",
   },
   {
-    name: "in the language of the case when the source states it",
+    name: "in English before the language of the case",
     versions: statedLanguageVersions,
+    readingLanguages: ["en"],
+    expected: "en",
+  },
+  {
+    name: "in the caller's own language where it is held",
+    versions: statedLanguageVersions,
+    readingLanguages: ["cs", "de", "en"],
     expected: "de",
   },
-])("an EU decision resolves $name", async ({ versions, expected }) => {
-  const ecli = versions[0]?.ecli ?? panic("Fixture group is empty");
-  const rows = await lookupDecisionsByIdentity({
-    caseLawDb,
-    country: "EU",
-    locator: { kind: "ecli", value: ecli },
-  });
-  // The fixture is ordered so the first-sorting version is not the answer.
-  expect(versions[0]?.language).not.toBe(expected);
-  expect(rows.map(({ language }) => language)).toEqual([expected]);
-  expect(rows[0]?.languageAlternates.map(({ language }) => language)).toEqual(
-    versions.map(({ language }) => language),
-  );
-});
+  {
+    name: "in the language of the case when none of the caller's languages is held",
+    versions: statedLanguageVersions,
+    readingLanguages: ["fr"],
+    expected: "de",
+  },
+])(
+  "an EU decision resolves $name",
+  async ({ versions, readingLanguages, expected }) => {
+    const ecli = versions[0]?.ecli ?? panic("Fixture group is empty");
+    const rows = await lookupDecisionsByIdentity({
+      readingLanguages,
+      caseLawDb,
+      country: "EU",
+      locator: { kind: "ecli", value: ecli },
+    });
+    // The fixture is ordered so the first-sorting version is not the answer.
+    expect(versions[0]?.language).not.toBe(expected);
+    expect(rows.map(({ language }) => language)).toEqual([expected]);
+    expect(rows[0]?.languageAlternates.map(({ language }) => language)).toEqual(
+      versions.map(({ language }) => language),
+    );
+  },
+);
 
 test("EU ECLI resolution returns one decision with its stored language versions", async () => {
   const admitted = admitLawRead({
@@ -785,18 +823,21 @@ test("EU ECLI resolution returns one decision with its stored language versions"
     panic("Fixture law read was not admitted");
   }
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "EU",
     locator: { kind: "ecli", value: euEcli },
   });
   expect(rows).toHaveLength(1);
   const result = await resolveDecision({
+    readingLanguages: ["en"],
     admission: admitted.value,
     country: "EU",
     identifier: euEcli,
     dependencies: {
       lookup: async ({ country, countries, locator }) =>
         await lookupDecisionsByIdentity({
+          readingLanguages: ["en"],
           caseLawDb,
           country,
           countries:
@@ -847,12 +888,14 @@ test.each(
 
 test("identity candidates carry bounded first-line publisher classifications", async () => {
   const supreme = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("23 Cdo 1572/2012"),
   });
   expect(supreme.at(0)?.subjectSummary).toBe("nájem · smlouva");
   const administrative = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("8 As 1/2019"),
@@ -862,6 +905,7 @@ test("identity candidates carry bounded first-line publisher classifications", a
 
 test("a source that withholds derived AI resolves without its publisher classification", async () => {
   const displayOnly = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: docketLocator("4 Tdo 7/2021"),
@@ -889,6 +933,7 @@ test("identity response work stays fixed as unrelated corpus rows grow from 10 t
   const measure = async () => {
     queryLog.length = 0;
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator("8 As 1/2019"),
@@ -911,7 +956,11 @@ test("identity response work stays fixed as unrelated corpus rows grow from 10 t
 const storedKindExamples = {
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]: {
     country: "CZE",
-    value: "ÚOHS-S0236/2016/KD-17418/2016/851/LŠt",
+    value: "ÚOHS-S0123/2024/VZ",
+  },
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]: {
+    country: "CZE",
+    value: "ÚOHS-S0123/2024/VZ-12345/2024/500/JNe",
   },
   [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: {
     country: "CZE",
@@ -947,12 +996,16 @@ const resolveStoredReference = async (country: string, identifier: string) => {
     return panic("Fixture law read was not admitted");
   }
   return await resolveDecision({
+    readingLanguages: ["en"],
     admission: admitted.value,
     country,
     identifier,
     dependencies: {
       lookup: async (options) =>
-        await lookupDecisionsByIdentity({ ...options, caseLawDb }),
+        await lookupDecisionsByIdentity({
+          ...options,
+          caseLawDb,
+        }),
       read: async (options) =>
         await readDecisionReaderSource({ ...options, caseLawDb }),
     },
@@ -1026,6 +1079,7 @@ test(
         docketFamilyKey: docketFamilyKeyOf(value, "CZE"),
       });
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator(value),
@@ -1078,6 +1132,7 @@ test(
       ),
     );
     const complete = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator(value),
@@ -1107,6 +1162,7 @@ test(
       }),
     );
     const truncated = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator(value),
@@ -1163,6 +1219,7 @@ test(
       }),
     );
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator(value),
@@ -1263,6 +1320,7 @@ test.each(
       );
     }
     const rows = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator(query),
@@ -1270,6 +1328,7 @@ test.each(
     expect(rows.map((row) => row.id)).toContain(id);
     expect(rows.map((row) => row.id)).not.toContain(positiveId);
     const anotherYear = await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: docketLocator(query.replace("2003", "2004")),
@@ -1277,6 +1336,7 @@ test.each(
     expect(anotherYear.map((row) => row.id)).not.toContain(id);
     if (mode === "family-key") {
       const selected = await lookupDecisionsByIdentity({
+        readingLanguages: ["en"],
         caseLawDb,
         country: "CZE",
         locator: {

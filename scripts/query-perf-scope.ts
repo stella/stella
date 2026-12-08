@@ -87,6 +87,9 @@ export const queryPerfRequired = (
         // to case-law search and the MCP tool that runs it.
         file.startsWith("apps/api/src/lib/legal-search/") ||
         file.startsWith("apps/api/src/handlers/case-law/") ||
+        // The citation resolution slice the case-law handlers build on.
+        file.startsWith("apps/api/src/lib/case-law/citation-") ||
+        file.startsWith("apps/api/src/lib/case-law/polarity/") ||
         file.startsWith("apps/api/src/mcp/stella-tools") ||
         file === "apps/api/src/mcp/case-law-search-input.ts" ||
         file.startsWith("scripts/query-perf") ||

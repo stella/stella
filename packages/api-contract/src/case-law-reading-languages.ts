@@ -2,19 +2,22 @@
  * Which language version of a multilingual decision a reader is shown.
  *
  * One order, owned here, for every surface that picks a version: the rows of
- * a list (their keywords and headnote), the link a row opens, the newest
- * decisions shelf, and the version an AI analysis is offered in. The reader's
- * UI language comes first, then the languages of the jurisdictions they
- * practise in, then French, the working language of the Court of Justice, in
- * which nearly every one of its decisions is published. A decision in none of
- * them is read in its own language, the language of the case, which is the
- * only authentic version of a CJEU decision.
+ * a list (their keywords and headnote), the link a row or a search hit opens,
+ * the newest decisions shelf, the version an AI analysis is offered in, the
+ * decision an identity lookup answers with, and the version an agent's search
+ * hit or resolved decision stands as. The caller's language comes first, then
+ * the languages of the jurisdictions they practise in, then English. A
+ * decision in none of them is read in its own language, the language of the
+ * case, which is the only authentic version of a CJEU decision.
  */
 
 import { normalizeCaseLawLanguageSegment } from "./case-law-decision-route";
 
-/** The CJEU's working language: its deliberations and drafts are in French. */
-export const CASE_LAW_WORKING_LANGUAGE = "fr";
+/**
+ * The version read when none of the caller's own languages is among a
+ * decision's versions: the one most readers of a multilingual corpus share.
+ */
+export const CASE_LAW_FALLBACK_READING_LANGUAGE = "en";
 
 /** The most reading languages a request carries; the order stops mattering. */
 export const CASE_LAW_READING_LANGUAGES_MAX = 8;
@@ -22,7 +25,7 @@ export const CASE_LAW_READING_LANGUAGES_MAX = 8;
 /**
  * The official languages of a jurisdiction, by ISO 3166-1 alpha-2 code, the
  * most widely used first. A country absent here contributes no language: the
- * reader's UI language and French still apply.
+ * caller's language and English still apply.
  */
 const OFFICIAL_LANGUAGES_BY_COUNTRY: Readonly<
   Record<string, readonly string[]>
@@ -75,44 +78,73 @@ const primaryLanguage = (language: string | null | undefined): string | null =>
 export const jurisdictionLanguages = (countryCode: string): readonly string[] =>
   OFFICIAL_LANGUAGES_BY_COUNTRY[countryCode.trim().toUpperCase()] ?? [];
 
+/**
+ * A caller's languages, each once, bounded, and ending in English unless
+ * they already name it: the fallback is part of every order, so the bound
+ * never cuts it.
+ */
+const withFallback = (languages: readonly string[]): readonly string[] => {
+  const bounded = [...new Set(languages)].slice(
+    0,
+    CASE_LAW_READING_LANGUAGES_MAX,
+  );
+  return bounded.includes(CASE_LAW_FALLBACK_READING_LANGUAGE)
+    ? bounded
+    : [
+        ...bounded.slice(0, CASE_LAW_READING_LANGUAGES_MAX - 1),
+        CASE_LAW_FALLBACK_READING_LANGUAGE,
+      ];
+};
+
 type CaseLawReadingLanguagesInput = {
-  /** The language the UI runs in. */
-  uiLocale: string;
-  /** The reader's practice jurisdictions, the primary one first. */
-  practiceCountries?: readonly string[] | undefined;
+  /**
+   * The caller's own language: the language the UI runs in, or the language
+   * an agent asked for. Absent when the caller states none.
+   */
+  callerLanguage?: string | null | undefined;
+  /** The caller's practice jurisdictions, as their organization stores them. */
+  practiceJurisdictions?:
+    readonly { countryCode: string; isPrimary: boolean }[] | undefined;
 };
 
 /**
- * The reader's languages, most preferred first, each once: the UI language,
- * the languages of their practice jurisdictions, then French. The language
- * of the case is not in it; it is the fallback for a decision in none of
- * them, which only the decision itself knows.
+ * The caller's languages, most preferred first, each once: their own
+ * language, the languages of their practice jurisdictions (the primary one
+ * first, the others in the order stored), then English. The
+ * language of the case is not in it; it is the fallback for a decision in
+ * none of them, which only the decision itself knows.
  */
 export const caseLawReadingLanguages = ({
-  uiLocale,
-  practiceCountries = [],
+  callerLanguage,
+  practiceJurisdictions = [],
 }: CaseLawReadingLanguagesInput): readonly string[] => {
+  const practised = [
+    ...practiceJurisdictions.filter(({ isPrimary }) => isPrimary),
+    ...practiceJurisdictions.filter(({ isPrimary }) => !isPrimary),
+  ];
   const ordered = [
-    primaryLanguage(uiLocale),
-    ...practiceCountries.flatMap(jurisdictionLanguages),
-    CASE_LAW_WORKING_LANGUAGE,
+    primaryLanguage(callerLanguage),
+    ...practised.flatMap(({ countryCode }) =>
+      jurisdictionLanguages(countryCode),
+    ),
   ].filter((language): language is string => language !== null);
-  return [...new Set(ordered)].slice(0, CASE_LAW_READING_LANGUAGES_MAX);
+  return withFallback(ordered);
 };
 
 /**
- * Reading languages as a request states them, normalized and bounded: an
- * unreadable entry is dropped, never an error, because the order only ranks
- * versions that all exist.
+ * Reading languages as a request states them, normalized, bounded and
+ * ending in English like every order: an unreadable entry is dropped, never
+ * an error, because the order only ranks versions that all exist.
  */
 export const parseCaseLawReadingLanguages = (
   value: readonly string[] | string | undefined,
 ): readonly string[] => {
   const entries = typeof value === "string" ? value.split(",") : (value ?? []);
-  const languages = entries
-    .map(primaryLanguage)
-    .filter((language): language is string => language !== null);
-  return [...new Set(languages)].slice(0, CASE_LAW_READING_LANGUAGES_MAX);
+  return withFallback(
+    entries
+      .map(primaryLanguage)
+      .filter((language): language is string => language !== null),
+  );
 };
 
 /**
@@ -164,4 +196,50 @@ export const pickCaseLawLanguageVersion = <
     }
   }
   return best;
+};
+
+type GroupedLanguageVersion = {
+  language: string;
+  languageGroupKey: string | null;
+  /** The language of the case, where the version's source states it. */
+  caseLanguage: string | null;
+};
+
+/**
+ * The rows with the version to read first in each language group in the
+ * position of the group's first row, every other row keeping its place: for
+ * a caller that folds a group into its first member, so the member that
+ * stands for a decision is the one this order picks, never merely the
+ * translation that sorted first. A row with no group is its own decision.
+ */
+export const caseLawLanguageVersionsFirst = <
+  TRow extends GroupedLanguageVersion,
+>(
+  rows: readonly TRow[],
+  { readingLanguages }: { readingLanguages: readonly string[] },
+): TRow[] => {
+  const groups = Map.groupBy(
+    rows.filter(
+      (row): row is TRow & { languageGroupKey: string } =>
+        row.languageGroupKey !== null,
+    ),
+    (row) => row.languageGroupKey,
+  );
+  const ordered = [...rows];
+  for (const members of groups.values()) {
+    const [first] = members;
+    const caseLanguage =
+      members.find((member) => member.caseLanguage !== null)?.caseLanguage ??
+      null;
+    const best = pickCaseLawLanguageVersion(members, {
+      readingLanguages,
+      caseLanguage,
+    });
+    if (first === undefined || best === null || best === first) {
+      continue;
+    }
+    ordered[rows.indexOf(first)] = best;
+    ordered[rows.indexOf(best)] = first;
+  }
+  return ordered;
 };

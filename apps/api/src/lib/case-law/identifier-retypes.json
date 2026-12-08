@@ -1,0 +1,9 @@
+[
+  {
+    "adapterKey": "cz-uohs",
+    "sinceParserVersion": 24,
+    "from": "authority-decision-number",
+    "to": "authority-reference-number",
+    "reason": "Reference numbers were stored as file numbers before."
+  }
+]

@@ -113,7 +113,7 @@ describe("what the run on the person's computer said about itself", () => {
     ).toBeUndefined();
   });
 
-  test("reads each notice as the web's message, with the retry's count only when the harness gave both", () => {
+  test("reads each notice as the web's message, with the retry's count only when the harness gave both and a sign-in's days to show", () => {
     const notices: readonly ChatLocalRunNotice[] = [
       retrying,
       { ...retrying, maxAttempts: null },
@@ -122,6 +122,11 @@ describe("what the run on the person's computer said about itself", () => {
       { kind: "agent_notice" },
       { kind: "capability_unavailable", capability: "browser" },
       { kind: "capability_unavailable", capability: "skills" },
+      {
+        kind: "sign_in_ending",
+        from: "2026-12-10T09:00:00Z",
+        until: "2026-12-13T09:00:00Z",
+      },
       { ...retrying, status: "ended" },
     ];
     expect(notices.map((notice) => localRunNoticeLine(notice))).toEqual([
@@ -141,6 +146,11 @@ describe("what the run on the person's computer said about itself", () => {
       {
         id: "capability_unavailable:skills",
         message: "localRun.notices.skillsUnavailable",
+      },
+      {
+        id: "sign_in_ending",
+        message: "localRun.notices.signInEnding",
+        days: { from: "2026-12-10T09:00:00Z", until: "2026-12-13T09:00:00Z" },
       },
       null,
     ]);

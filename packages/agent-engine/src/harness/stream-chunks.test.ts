@@ -604,6 +604,22 @@ describe("local harness chunks", () => {
     });
   });
 
+  test("full auto without its sandbox ends the run with the chat's code for a permission level the computer cannot run", async () => {
+    const chunks = await localChunks([
+      {
+        type: "turn.failed",
+        failure: {
+          type: "sandbox_unavailable",
+          message: "The harness did not turn on the sandbox.",
+        },
+      },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: EventType.RUN_ERROR,
+      code: AI_FAILURE_CODES.local_runner_approvals_unavailable,
+    });
+  });
+
   test("a usage limit says when it resets, and only a limit with a known reset", async () => {
     const limited = async (resetsAt: string | null) =>
       (

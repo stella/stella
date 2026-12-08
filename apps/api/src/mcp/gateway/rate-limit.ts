@@ -1,6 +1,8 @@
 import { TaggedError } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import type { ValkeySend } from "@stll/redis-config/commands";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { errorTag } from "@/api/lib/errors/utils";
@@ -9,10 +11,9 @@ import { MCP_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
 import { recordBudgetRejection } from "@/api/lib/rate-limit/budget-observability";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 
 type RedisLike = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type FallbackEntry = {

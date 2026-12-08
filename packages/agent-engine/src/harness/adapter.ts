@@ -10,7 +10,12 @@ import type {
 } from "@stll/api-contract/desktop-runner";
 
 import type { StellaSandboxMcpBinding } from "../sandbox";
-import type { HarnessBoundary, HarnessEvent, HarnessSessionId } from "./events";
+import type {
+  HarnessBoundary,
+  HarnessEvent,
+  HarnessSessionId,
+  HarnessSessionLoss,
+} from "./events";
 import type { HarnessTranscriptMessage } from "./transcript-handoff";
 
 /**
@@ -58,6 +63,12 @@ export type HarnessContinuationRequest =
    * retried start forks the same prefix again.
    */
   | { type: "fork"; sessionId: HarnessSessionId; boundary: HarnessBoundary }
+  /**
+   * The session the chat's last turn ran in cannot be resumed (`reason`, as
+   * an earlier turn's `sessionLost` reported it): the turn starts a new
+   * session from the transcript and reports `resume_unavailable` with it.
+   */
+  | { type: "lost"; reason: HarnessSessionLoss }
   /**
    * The next turn in the process a completed turn left running (see
    * `HarnessLiveSession`): the agent sees what it started in the background.
@@ -235,6 +246,13 @@ export type HarnessTurn = {
    */
   release: () => Promise<HarnessLiveSession | null>;
   /**
+   * Once `release` or `dispose` settled: why the native session the turn ran
+   * in cannot be resumed, which a harness may say only as its process exits,
+   * or `null` when nothing says so. A later turn must not resume or fork a
+   * lost session.
+   */
+  sessionLost: () => HarnessSessionLoss | null;
+  /**
    * Ends the harness process and everything it started, background work
    * included, unless `release` already handed it over; safe to call more
    * than once.
@@ -249,7 +267,11 @@ export class HarnessStartError extends TaggedError("HarnessStartError")<{
     | "harness_unavailable"
     | "protocol_violation"
     | "start_rejected"
-    /** The run's approval mode needs a sandbox the harness cannot start. */
+    /**
+     * The run's approval mode needs a sandbox the harness cannot start, or
+     * the harness did not put the turn's confining settings (the sandbox,
+     * the skill folders' rules) in effect.
+     */
     | "sandbox_unavailable";
   message: string;
 }> {}

@@ -1196,7 +1196,12 @@ describe("runIngestionPipeline — failure records", () => {
       ),
       fulltext: "Decision text",
     });
-    expect(fitsDecisionSearchCandidateRow(input)).toBe(false);
+    expect(
+      fitsDecisionSearchCandidateRow(
+        input,
+        ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_NS].languageIdentity,
+      ),
+    ).toBe(false);
     czNsAdapter.fetchPage = async () =>
       Result.ok({
         decisions: [input],

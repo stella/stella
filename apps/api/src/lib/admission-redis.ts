@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import type { ValkeySend } from "@stll/redis-config/commands";
+
 import type { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import type { RedisClientClosedError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -58,7 +60,7 @@ export const createAdmissionRedis = (
 
 export type AdmissionRedisClient =
   | {
-      send: (command: string, args: string[]) => Promise<unknown>;
+      send: ValkeySend;
       type?: never;
     }
   | NonEvictingRedisClient;

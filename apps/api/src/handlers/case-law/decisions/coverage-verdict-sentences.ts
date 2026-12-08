@@ -2,14 +2,16 @@ import { panic } from "better-result";
 
 import type { PublisherTotalStatement } from "@stll/case-law-ingestion-core/adapter-manifest";
 
-import {
-  CASE_LAW_COVERAGE_HEALTH,
-  type CaseLawCompletenessReason,
-  type CaseLawIngestionRun,
-  type CaseLawSourceCompleteness,
-  type CaseLawSourceHealth,
+import type {
+  CaseLawCompletenessReason,
+  CaseLawIngestionRun,
+  CaseLawSourceCompleteness,
+  CaseLawSourceHealth,
 } from "@/api/handlers/case-law/decisions/coverage-health";
-import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
+import {
+  CASE_LAW_COMPLETENESS_REASON,
+  CASE_LAW_COVERAGE_HEALTH,
+} from "@/api/lib/case-law/coverage-verdict-contract";
 
 /**
  * The English sentence for each coverage state and reason, for readers that

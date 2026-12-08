@@ -48,7 +48,7 @@ jobs:
           ref: ${{ inputs.heavy_only == true && inputs.sha || '' }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 

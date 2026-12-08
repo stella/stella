@@ -1164,7 +1164,7 @@ describe("AcpTurnSession child sessions", () => {
     ]);
   });
 
-  test("a message patched after its subagent went idle stays in the step it was in", async () => {
+  test("a message changed after its subagent went idle shows as it now reads in a step of its own, which ends completed", async () => {
     const { session, send } = childSession();
     session.begin("sess-main", { type: "fresh" });
     const collected = collectEvents(session.turn());
@@ -1197,8 +1197,208 @@ describe("AcpTurnSession child sessions", () => {
     const events = await collected;
     expect(started(events)).toEqual([
       { id: "child-a:subagent:1", parentCallId: undefined },
+      { id: "child-a:subagent:2", parentCallId: undefined },
     ]);
-    expect(completed(events)).toEqual([["child-a:subagent:1", "succeeded"]]);
+    // Nothing in the second step was cut short by the turn's end.
+    expect(completed(events)).toEqual([
+      ["child-a:subagent:1", "succeeded"],
+      ["child-a:subagent:2", "succeeded"],
+    ]);
+    // Each step keeps what it showed; the later one has the message whole.
+    expect(
+      events.flatMap((event) =>
+        event.type === "tool.completed" ? [event.result.localOutput] : [],
+      ),
+    ).toEqual([
+      {
+        type: "conversation",
+        entries: [{ role: "prompt", text: "Read the lease." }],
+        droppedBytes: 0,
+      },
+      {
+        type: "conversation",
+        entries: [
+          { role: "prompt", text: "Read the lease. Then summarise it." },
+        ],
+        droppedBytes: 0,
+      },
+    ]);
+  });
+
+  test("a change to an ended step's message that leaves its text shows nothing new", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      content: [{ type: "text", text: "Read the lease." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    // Only the sender is named, the same text is sent again, and an empty
+    // chunk adds nothing.
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "sess-main",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      content: [{ type: "text", text: "Read the lease." }],
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: "" },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "child-a:subagent:1", parentCallId: undefined },
+    ]);
+  });
+
+  test("a changed message's step that the subagent goes on working in ends as its work does", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      content: [{ type: "text", text: "Read the lease." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: " And the annex." },
+    });
+    // New work in the same step: the turn's end cuts it short.
+    send("child-a", {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Reading the annex." },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(completed(events)).toEqual([
+      ["child-a:subagent:1", "succeeded"],
+      ["child-a:subagent:2", "cancelled"],
+    ]);
+  });
+
+  test("a sender named after its message's step ended labels the message where it shows next", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      content: [{ type: "text", text: "Both leases end in 2027." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    // The subagent itself sent it: its report, not a prompt to it.
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: " The second renews." },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    // The ended step keeps what it showed; naming the sender opens nothing.
+    expect(
+      events.flatMap((event) =>
+        event.type === "tool.completed" ? [event.result.localOutput] : [],
+      ),
+    ).toEqual([
+      {
+        type: "conversation",
+        entries: [{ role: "prompt", text: "Both leases end in 2027." }],
+        droppedBytes: 0,
+      },
+      {
+        type: "conversation",
+        entries: [
+          {
+            role: "report",
+            text: "Both leases end in 2027. The second renews.",
+          },
+        ],
+        droppedBytes: 0,
+      },
+    ]);
+  });
+
+  test("an update that adds no text leaves a changed message's step ending completed", async () => {
+    const { session, send } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-1",
+      senderSessionId: "child-a",
+      content: [{ type: "text", text: "Both leases end in 2027." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-1",
+      content: { type: "text", text: " The second renews." },
+    });
+    // Messages not seen before, with nothing to show: no new work.
+    send("child-a", {
+      sessionUpdate: "session_message_chunk",
+      messageId: "m-2",
+      content: { type: "text", text: "" },
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "m-3",
+      senderSessionId: "sess-main",
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(completed(events)).toEqual([
+      ["child-a:subagent:1", "succeeded"],
+      ["child-a:subagent:2", "succeeded"],
+    ]);
   });
 
   test("a subagent that goes idle ends the calls it left running, and the turn stops waiting on them", async () => {
@@ -1231,6 +1431,124 @@ describe("AcpTurnSession child sessions", () => {
       ["child-a:subagent:1", "succeeded"],
     ]);
     expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  /**
+   * The agent starts `child-a` in the background and answers the prompt
+   * while the child still works, as ACP subagents allow.
+   */
+  const answerWhileSubagentWorks = async (
+    session: AcpTurnSession,
+    send: (sessionId: string, update: Record<string, unknown>) => void,
+  ) => {
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      description: "Reads the leases.",
+      state: { state: "running" },
+    });
+    send("sess-main", {
+      sessionUpdate: "tool_call",
+      toolCallId: "task-1",
+      title: "Task",
+      kind: "think",
+      status: "in_progress",
+      content: [{ type: "session", sessionId: "child-a" }],
+    });
+    send("sess-main", {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "task-1",
+      status: "completed",
+    });
+    send("sess-main", {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "A subagent reads the leases." },
+    });
+    const answer = Promise.resolve(Result.ok({ stopReason: "end_turn" }));
+    session.prompted(answer);
+    // The answer is read.
+    await answer;
+    await Promise.resolve();
+  };
+
+  test("a subagent still working when the prompt answers holds the turn: what it does next shows, and the turn completes once it is idle", async () => {
+    const { session, send, toolCall } = childSession({ backgroundSettleMs: 1 });
+    session.begin("sess-main", { type: "fresh" });
+    const { events, done } = watch(session.turn());
+    await answerWhileSubagentWorks(session, send);
+    expect(events.some((event) => event.type === "turn.completed")).toBe(false);
+    toolCall("child-a", "call-1");
+    send("child-a", {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call-1",
+      status: "completed",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "report-1",
+      senderSessionId: "child-a",
+      content: [{ type: "text", text: "Both leases end in 2027." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    await done;
+    expect(completed(events)).toEqual([
+      ["task-1", "succeeded"],
+      ["child-a:call-1", "succeeded"],
+      ["child-a:subagent:1", "succeeded"],
+    ]);
+    const step = events.find(
+      (event) =>
+        event.type === "tool.completed" &&
+        event.toolCall.id === "child-a:subagent:1",
+    );
+    expect(
+      step?.type === "tool.completed" ? step.result.localOutput : null,
+    ).toEqual({
+      type: "conversation",
+      entries: [{ role: "report", text: "Both leases end in 2027." }],
+      droppedBytes: 0,
+    });
+    expect(
+      events.some(
+        (event) =>
+          event.type === "text.completed" &&
+          event.text === "A subagent reads the leases.",
+      ),
+    ).toBe(true);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a turn held for a working subagent completes once the agent no longer says it works, and a stop ends it interrupted", async () => {
+    const unknown = childSession({ backgroundSettleMs: 1 });
+    unknown.session.begin("sess-main", { type: "fresh" });
+    const settled = watch(unknown.session.turn());
+    await answerWhileSubagentWorks(unknown.session, unknown.send);
+    unknown.send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "unknown" },
+    });
+    await settled.done;
+    expect(settled.events.at(-1)?.type).toBe("turn.completed");
+
+    const stopped = childSession({ backgroundSettleMs: 1 });
+    stopped.session.begin("sess-main", { type: "fresh" });
+    const turn = stopped.session.turn();
+    const { events, done } = watch(turn);
+    await answerWhileSubagentWorks(stopped.session, stopped.send);
+    stopped.toolCall("child-a", "call-1");
+    await turn.interrupt();
+    await done;
+    expect(completed(events)).toEqual([
+      ["task-1", "succeeded"],
+      ["child-a:call-1", "cancelled"],
+      ["child-a:subagent:1", "cancelled"],
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.interrupted");
   });
 
   test("a cancelled subagent's questions are answered cancelled, and other sessions' stay open", async () => {

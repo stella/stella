@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { expect, test } from "bun:test";
 
-import { REVIEWABLE_POLARITIES } from "@/api/handlers/case-law/polarity/consts";
+import { REVIEWABLE_POLARITIES } from "@/api/lib/case-law/polarity/consts";
 
 const MIGRATION =
   "../../drizzle/20260924140000_case_law_citation_reviews/migration.sql";

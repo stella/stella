@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type {
@@ -188,9 +189,12 @@ type ReadPublicDecisionLanguageAlternatesOptions = {
 };
 
 /**
- * The version of a decision to read instead of it, if any. A decision already
- * in the language stays itself, and one missing from its own group's public
- * list is left for the read gate to answer: it names no alternate.
+ * The version of a decision to read instead of it, if any: the reading order
+ * (`pickCaseLawLanguageVersion`) of a caller who asked for one language and
+ * nothing else, so only a version in that language replaces the decision. A
+ * decision already in the language stays itself, and one missing from its
+ * own group's public list is left for the read gate to answer: it names no
+ * alternate.
  */
 export const preferredLanguageVersionId = ({
   id,
@@ -202,14 +206,17 @@ export const preferredLanguageVersionId = ({
   language: string;
   alternates: readonly PublicDecisionLanguageAlternate[];
   preferred: string;
-}): string | undefined =>
-  normalizePublicDecisionLanguage(language) === preferred ||
-  !alternates.some((alternate) => alternate.id === id)
-    ? undefined
-    : alternates.find(
-        (alternate) =>
-          normalizePublicDecisionLanguage(alternate.language) === preferred,
-      )?.id;
+}): string | undefined => {
+  if (!alternates.some((alternate) => alternate.id === id)) {
+    return undefined;
+  }
+  const picked = pickCaseLawLanguageVersion([{ id, language }, ...alternates], {
+    // Versions are compared by language, never by region: of two regional
+    // versions of one language, the first listed stands.
+    readingLanguages: [preferred.split("-")[0] ?? preferred],
+  });
+  return picked === null || picked.id === id ? undefined : picked.id;
+};
 
 /**
  * For each decision that has a version in `language` other than itself, the

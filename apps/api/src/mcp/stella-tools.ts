@@ -2012,7 +2012,7 @@ const searchCaseLawWork = async ({
         ? mergedCursor
         : single.nextCursor,
     paginationOutcome: mergedCaseLawPaginationOutcome(pages),
-    results: caseLawSearchResults(merged, searchArgs),
+    results: await caseLawSearchResults(merged, searchArgs, context),
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });
   return toolDataResult(projectionPayload(SEARCH_CASE_LAW_PROJECTION, payload));
@@ -3409,6 +3409,9 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
           return {
             country: entry.country,
             availability: entry.availability,
+            health: entry.health,
+            latestSourceSyncAt: entry.latestSourceSyncAt,
+            sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
@@ -3420,6 +3423,9 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
           return {
             country: entry.country,
             availability: entry.availability,
+            health: entry.health,
+            latestSourceSyncAt: entry.latestSourceSyncAt,
+            sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,

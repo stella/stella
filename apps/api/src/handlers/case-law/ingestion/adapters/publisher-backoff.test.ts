@@ -164,8 +164,12 @@ describe("a publisher cooldown shared across workers", () => {
     "%s preserves its deployed gate key and colocates its cooldown",
     (publisher) => {
       const { key, cooldownKey, dispatchKey } = publisherGateKeys(publisher);
-      expect(key).toBe(`case-law:publisher-gate:${publisher}`);
-      expect(cooldownKey).toBe(`{${key}}:cooldown`);
+      // The layout as deployed, compared as the names Valkey sees.
+      const names: { key: string; cooldownKey: string } = { key, cooldownKey };
+      expect(names).toEqual({
+        key: `case-law:publisher-gate:${publisher}`,
+        cooldownKey: `{${key}}:cooldown`,
+      });
       expect(redisKeySlot(cooldownKey)).toBe(redisKeySlot(key));
       expect(redisKeySlot(dispatchKey)).toBe(redisKeySlot(key));
     },

@@ -4,16 +4,16 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
-  POLARITY,
-  POLARITY_RULE_KIND,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   compileRules,
   selectCitationPolarity,
 } from "@/api/handlers/case-law/polarity/rule-engine";
 import { isValidRuleKindPolarity } from "@/api/handlers/case-law/polarity/rule-kind";
 import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  POLARITY,
+  POLARITY_RULE_KIND,
+} from "@/api/lib/case-law/polarity/consts";
 
 const compiledRulesFor = (language: string) =>
   compileRules(

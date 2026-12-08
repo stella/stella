@@ -306,6 +306,7 @@ const identityReaders = (
       .toSorted();
   const rowsRead = async (intent: DecisionIdentifierIntent) =>
     await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb: caseLawDb(),
       country: jurisdiction,
       locator: decisionIdentityLocatorOf(intent),

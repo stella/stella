@@ -9,7 +9,10 @@ import {
   CHAT_LOCAL_RUN_STEP_CONTENT_KINDS,
   CHAT_LOCAL_RUN_STEP_CONTENT_ROW_OUTCOMES,
 } from "@stll/api-contract/chat-local-run-step-content";
-import { DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH } from "@stll/api-contract/desktop-runner-stored";
+import {
+  DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
+} from "@stll/api-contract/desktop-runner-stored";
 
 import {
   chatLocalRunStepContentPolicies,
@@ -198,6 +201,14 @@ export const desktopRunnerRuns = p.pgTable.withRLS(
       length: DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
     }),
     /**
+     * Why the session the run opened cannot be resumed, as its finish said;
+     * the run then names no session, and the chat's next turn on the
+     * computer starts from its messages and says why.
+     */
+    harnessSessionLost: p.text("harness_session_lost", {
+      enum: DESKTOP_RUNNER_SESSION_LOSS_REASONS,
+    }),
+    /**
      * No longer written or read: the output key a run once got for reading
      * its step outputs on the computer, encrypted for its organization.
      * Dropped in a later release, once no running API task selects it.
@@ -329,6 +340,10 @@ export const desktopRunnerRuns = p.pgTable.withRLS(
     p.check(
       "desktop_runner_runs_harness_boundary_check",
       sql`${table.harnessBoundary} IS NULL OR (${table.state} = 'finished' AND ${table.outcome} = 'completed' AND ${table.harnessSessionId} IS NOT NULL)`,
+    ),
+    p.check(
+      "desktop_runner_runs_harness_session_lost_check",
+      sql`${table.harnessSessionLost} IS NULL OR (${table.state} = 'finished' AND ${table.harnessSessionId} IS NULL AND ${table.harnessSessionLost} IN (${sqlValues(DESKTOP_RUNNER_SESSION_LOSS_REASONS)}))`,
     ),
     p.check(
       "desktop_runner_runs_ack_seq_check",

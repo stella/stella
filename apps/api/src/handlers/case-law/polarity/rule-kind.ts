@@ -4,12 +4,12 @@ import {
   isClassifiablePolarity,
   POLARITY,
   POLARITY_RULE_KIND,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 import type {
   ClassifiablePolarity,
   Polarity,
   PolarityRuleKind,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 
 type RuleKindPolarity = {
   kind: PolarityRuleKind;

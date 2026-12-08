@@ -322,6 +322,7 @@ fn ended(outcome: RunOutcome) -> SidecarRunOutput {
     outcome,
     harness_session_id: None,
     harness_boundary: None,
+    harness_session_lost: None,
   }
 }
 
@@ -359,6 +360,7 @@ fn a_run_streams_its_outputs_in_order_and_finishes() {
           outcome: RunOutcome::Completed,
           harness_session_id: Some("thread-a".to_owned()),
           harness_boundary: Some("turn-1".to_owned()),
+          harness_session_lost: None,
         },
       ]
     );
@@ -1714,6 +1716,7 @@ mod stand_in {
       "outcome": outcome,
       "harnessSessionId": session,
       "harnessBoundary": (outcome == "completed").then_some("turn-1"),
+      "harnessSessionLost": null,
     })
   }
 

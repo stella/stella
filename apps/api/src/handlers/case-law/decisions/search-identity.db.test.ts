@@ -391,6 +391,7 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   expect(
     (
       await lookupDecisionsByIdentity({
+        readingLanguages: ["en"],
         caseLawDb,
         country: "USA",
         locator: decisionIdentityLocatorOf(exact),

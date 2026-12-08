@@ -21,6 +21,7 @@ import {
 GlobalRegistrator.register();
 const { render, cleanup, fireEvent } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ReaderAnswerCard } = await import("./reader-answer-card");
 const messages = (await import("@/i18n/langs/en.json")).default;
 afterEach(cleanup);
@@ -75,38 +76,41 @@ const ReopenHarness = () => {
   );
   return (
     <IntlProvider locale="en" messages={messages}>
-      <div
-        onClick={(event) => {
-          const mark =
-            event.target instanceof Element
-              ? event.target.closest<HTMLElement>("[data-annotation-id]")
-              : null;
-          openReaderAnswerFromMark({
-            id: mark?.dataset["annotationId"] ?? null,
-            answers: [answer],
-            onOpen: () => setRevision((value) => value + 1),
-          });
-        }}
-      >
-        {anchors.at(0)?.render(answer.anchor.spans[0].quote, {
-          isRangeStart: true,
-        })}
-      </div>
-      <ReaderAnswerCard
-        answer={answer}
-        generationMode="enabled"
-        active
-        openRevision={revision}
-        busy={false}
-        citationTarget={() => ({ type: "unresolved" })}
-        language="en"
-        onOpen={() => undefined}
-        onFollowUp={() => undefined}
-        onRegenerate={() => undefined}
-        onDelete={() => undefined}
-        onVisibility={() => undefined}
-        onCitation={() => undefined}
-      />
+      <FormattingProvider locale="en" timeZone="UTC">
+        <div
+          onClick={(event) => {
+            const mark =
+              event.target instanceof Element
+                ? event.target.closest<HTMLElement>("[data-annotation-id]")
+                : null;
+            openReaderAnswerFromMark({
+              id: mark?.dataset["annotationId"] ?? null,
+              answers: [answer],
+              onOpen: () => setRevision((value) => value + 1),
+            });
+          }}
+        >
+          {anchors.at(0)?.render(answer.anchor.spans[0].quote, {
+            isRangeStart: true,
+          })}
+        </div>
+        <ReaderAnswerCard
+          answer={answer}
+          generationMode="enabled"
+          active
+          openRevision={revision}
+          busy={false}
+          citationTarget={() => ({ type: "unresolved" })}
+          language="en"
+          paragraphNumbers={new Map()}
+          onOpen={() => undefined}
+          onFollowUp={() => undefined}
+          onRegenerate={() => undefined}
+          onDelete={() => undefined}
+          onVisibility={() => undefined}
+          onCitation={() => undefined}
+        />
+      </FormattingProvider>
     </IntlProvider>
   );
 };
