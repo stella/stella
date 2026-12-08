@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { caseLawDecisionSlugSchema } from "@stll/api-contract/case-law-decision-route";
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 
 import readDecisionAnchorRedirectsRoute from "@/api/handlers/case-law/decisions/anchor-redirects";
@@ -315,9 +316,7 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
     },
     mcp: { type: "covered", by: "read_case_law_decision" },
     cache: { kind: "none" },
-    params: v.object({
-      slug: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
-    }),
+    params: v.object({ slug: caseLawDecisionSlugSchema }),
     response: withPublicCountryUnavailable(readDecisionResponseSchema),
     query: v.object({
       ...readDecisionQuerySchema.entries,

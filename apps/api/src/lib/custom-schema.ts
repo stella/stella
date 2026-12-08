@@ -7,6 +7,7 @@ import { uuidSchema } from "@stll/api-contract/uuid";
 
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { utf8ByteLength } from "@/api/lib/json-schema/utf8-byte-length";
+import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 
 type Utf8ByteBounds = { maxBytes: number; maxSegmentBytes?: number };
 
@@ -97,6 +98,15 @@ export const fileSchema = ({ maxBytes }: { maxBytes: number }) =>
   );
 
 export { userIdSchema } from "@stll/api-contract/safe-id";
+
+/**
+ * The id of a row the auth provider writes (a user, a member, an OAuth
+ * consent): base62 from its default generator, or a UUID.
+ */
+export const authProviderIdSchema = v.pipe(
+  v.string(),
+  v.regex(AUTH_PROVIDER_ID_PATTERN),
+);
 
 /** Every name a person gives something; see `display-name.ts` in api-contract. */
 export { displayNameSchema } from "@stll/api-contract/display-name";
