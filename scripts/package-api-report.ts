@@ -31,7 +31,7 @@ export const REPORT_FILE = "api-report.json";
 const REGENERATE = "bun run update:package-api";
 export const ROOT = path.resolve(import.meta.dirname, "..");
 
-class PackageApiError extends TaggedError("PackageApiError")<{
+export class PackageApiError extends TaggedError("PackageApiError")<{
   message: string;
 }> {}
 
@@ -441,7 +441,9 @@ export const generateApiReport = (packageDir: string): ApiReport => {
     }
     const matches = patternMatches(key, target);
     if (matches.length === 0) {
-      return fail(`Export pattern ${key} matches no files: ${target}`);
+      return fail(
+        `Export pattern ${key} matches no files: ${target}. Generate the package's derived files first (scripts/generated-files.ts names the generator), or name only the packages whose reports you write: bun scripts/package-api-report-write.ts packages/<name>`,
+      );
     }
     if (!/\.(?:tsx?|mts|cts|[cm]?js|jsx)$/u.test(target)) {
       return [{ key, target }];

@@ -1,0 +1,26 @@
+diff --git a/dist/index.js b/dist/index.js
+index bf024cfad4251b92929b0478d2212b7e0446ac53..e6e96e7475cb33b0041db6cff61ef69cee425cfc 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -9412,12 +9412,17 @@ class Mm extends Z {
+     })), this.measuredLayout = new Pl();
+     let i = -1, o = -1, r = -1, c = 0;
+     this._resizeObserver = new ResizeObserver(() => {
++      // Width classes change the content inset, so they apply in the observer
++      // callback itself: it runs after layout and before paint, so the first
++      // frame already has the final inset. Deferred to the next animation
++      // frame, every newly mounted editor painted once with the narrow inset
++      // and then jumped sideways.
++      const h = this.element.clientWidth / (this._appliedZoomPercent / 100);
++      this.element.classList.toggle("md-editor-narrow", h <= 320), this.element.classList.toggle("md-editor-medium-margins", h > 600);
++      const f = getComputedStyle(this._contentContainer), m = this._contentContainer.clientWidth - parseFloat(f.paddingLeft) - parseFloat(f.paddingRight);
++      this.element.classList.toggle("md-find-compact", m <= 400);
+       c || (c = requestAnimationFrame(() => {
+         c = 0;
+-        const h = this.element.clientWidth / (this._appliedZoomPercent / 100);
+-        this.element.classList.toggle("md-editor-narrow", h <= 320), this.element.classList.toggle("md-editor-medium-margins", h > 600);
+-        const f = getComputedStyle(this._contentContainer), m = this._contentContainer.clientWidth - parseFloat(f.paddingLeft) - parseFloat(f.paddingRight);
+-        this.element.classList.toggle("md-find-compact", m <= 400);
+         const p = this._document.get();
+         if (!p)
+           return;

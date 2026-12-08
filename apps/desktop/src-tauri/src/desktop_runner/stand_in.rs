@@ -40,6 +40,7 @@ use super::sidecar_host::{
 };
 use super::state::RunnerState;
 use crate::device_proof::DeviceKey;
+use crate::harness_release::{ManagedHarness, pinned_version};
 use crate::harness_sidecar::{
   ReconnectBackoff, SidecarLaunch, SidecarSettings, SkillFolderRef,
 };
@@ -53,10 +54,6 @@ compile_error!(
 );
 
 const LOG_TARGET: &str = "desktop_runner::stand_in";
-/// The versions the stand-in CLIs report, which the compatibility policy
-/// supports.
-const CODEX_VERSION: &str = "0.166.0";
-const CLAUDE_CODE_VERSION: &str = "2.1.309";
 /// The journal's namespace and key: a stand-in's journal holds only scripted
 /// runs on a development stack.
 const NAMESPACE: &str = "stand-in";
@@ -316,13 +313,16 @@ struct StandInHarnesses {
 
 impl LocalHarnesses for StandInHarnesses {
   fn installed(&self, harness: Harness) -> Option<InstalledHarness> {
-    let (executable, version, home) = match harness {
-      Harness::Codex => (&self.codex, CODEX_VERSION, "codex"),
-      Harness::ClaudeCode => (&self.claude_code, CLAUDE_CODE_VERSION, "claude-code"),
+    let (executable, managed, home) = match harness {
+      Harness::Codex => (&self.codex, ManagedHarness::Codex, "codex"),
+      Harness::ClaudeCode => {
+        (&self.claude_code, ManagedHarness::ClaudeCode, "claude-code")
+      }
       Harness::Opencode | Harness::Antigravity => return None,
     };
     Some(InstalledHarness {
-      version: version.to_owned(),
+      // The release the desktop installs, which the stand-in CLIs report too.
+      version: pinned_version(managed),
       executable: executable.clone(),
       config_dir: self.homes.join(home),
       tool_path: Vec::new(),

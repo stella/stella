@@ -61,6 +61,7 @@ import {
   HELD_DECISION_REVIEW,
 } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { WITHHELD_DESCRIPTOR } from "@/api/tests/helpers/controlled-source-row";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -454,6 +455,37 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
       expect(named.map(({ id }) => id)).toContain(before.id);
+    });
+
+    test("a source whose rows may not be redistributed declares nothing on its host", async () => {
+      const { host, collection, collectionContract } = await sources();
+      await db
+        .update(caseLawSources)
+        .set({ descriptor: WITHHELD_DESCRIPTOR })
+        .where(eq(caseLawSources.id, collection));
+      await store(host, heldDecision(), hostContract);
+      const before = await onlyRow(host);
+      const hostIdentifiers = await identifiersOf(before.id);
+
+      await store(collection, collectionEntry(), collectionContract, 10);
+
+      const attachment = await onlyAttachment(collection);
+      expect(attachment.hostDecisionId).toBe(before.id);
+      expect(attachment.declaredIdentifiers).toEqual([]);
+      expect(await identifiersOf(before.id)).toEqual(hostIdentifiers);
+      // The same record again, later: still a fixed point.
+      await store(collection, collectionEntry(), collectionContract, 11);
+      expect(await onlyAttachment(collection)).toEqual(attachment);
+      const named = await db.transaction(
+        async (tx) =>
+          await decisionIdsNamedBy({
+            country: "CZE",
+            familyKey: null,
+            locator: { kind: "reporter", value: REPORTER },
+            tx,
+          }),
+      );
+      expect(named.map(({ id }) => id)).not.toContain(before.id);
     });
 
     test("attaches across a register spelled with and without its diacritic", async () => {

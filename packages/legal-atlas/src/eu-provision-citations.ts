@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
+import { regExpEscape } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
 
 import { normalizeEuLegalIdentifier } from "./eu-legal-identity";
@@ -1221,7 +1222,7 @@ export const locateEuProvisionCitations = (
   );
 
 const EU_ANCHOR_SEPARATOR = EU_CITATION_ANCHORS.segmentSeparator;
-const EU_ANCHOR_STEP = RegExp.escape(EU_ANCHOR_SEPARATOR);
+const EU_ANCHOR_STEP = regExpEscape(EU_ANCHOR_SEPARATOR);
 const EU_PROVISION_ANCHOR = new RegExp(
   String.raw`^art_(?<article>[1-9]\d*[a-z]?)(?:${EU_ANCHOR_STEP}par_(?<wordParagraph>[1-9]\d*))?(?:${EU_ANCHOR_STEP}pt_(?<point>[a-z]))?(?:${EU_ANCHOR_STEP}num_(?<numericPoint>[1-9]\d*))?$`,
   "u",

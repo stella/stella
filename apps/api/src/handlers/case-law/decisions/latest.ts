@@ -122,8 +122,8 @@ type ReadLatestDecisionsByCourtOptions = {
   country: string;
   /** Shelf order; highest-ranked court first. */
   courts: readonly ShelfCourt[];
-  /** The reader's languages, most preferred first; empty reads none. */
-  readingLanguages?: readonly string[] | undefined;
+  /** The reader's languages, most preferred first (`caseLawReadingLanguages`). */
+  readingLanguages: readonly string[];
 };
 
 /**
@@ -138,7 +138,7 @@ export const readLatestDecisionsByCourt = async ({
   caseLawDb,
   country,
   courts,
-  readingLanguages = [],
+  readingLanguages,
 }: ReadLatestDecisionsByCourtOptions): Promise<LatestDecisionsByCourt[]> => {
   if (courts.length === 0) {
     return [];

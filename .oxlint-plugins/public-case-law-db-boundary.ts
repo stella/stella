@@ -440,13 +440,13 @@ export const REVIEWED_SQL_PRODUCERS: readonly {
     reason: "A predicate over the aliased source's descriptor column.",
   },
   {
-    modules: ["apps/api/src/handlers/case-law/citation-score"],
+    modules: ["apps/api/src/lib/case-law/citation-score"],
     name: "polarityWeightSql",
     sqlArguments: [0],
     reason: "A CASE over a citation's polarity column.",
   },
   {
-    modules: ["apps/api/src/handlers/case-law/citation-score"],
+    modules: ["apps/api/src/lib/case-law/citation-score"],
     name: "courtWeightSql",
     sqlArguments: [
       {
@@ -474,7 +474,7 @@ export const REVIEWED_SQL_CONSTANTS: readonly {
     reason: "Numeric limits.",
   },
   {
-    modules: ["apps/api/src/handlers/case-law/polarity/consts"],
+    modules: ["apps/api/src/lib/case-law/polarity/consts"],
     name: "POLARITY",
     reason: "Polarity labels, fixed lowercase words.",
   },

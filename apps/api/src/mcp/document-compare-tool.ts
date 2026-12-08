@@ -240,10 +240,7 @@ const createdComparisonSchema = v.strictObject({
   versionNumber: v.pipe(v.number(), v.integer()),
   openUrl: v.string(),
   download: v.variant("status", [
-    v.strictObject({
-      status: v.literal("available"),
-      ...fileDeliverySchema.entries,
-    }),
+    fileDeliveryOutputAliases.availableDownload.schema,
     v.strictObject({
       status: v.literal("unavailable"),
       message: v.string(),

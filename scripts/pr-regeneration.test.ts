@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { GENERATORS } from "./generated-files";
 import {
   assertGeneratedTree,
   assertOutputPaths,
@@ -140,7 +141,77 @@ describe("generator output boundary", () => {
     expect(Object.keys(PR_GENERATORS)).toEqual([
       "migration-restamp",
       "query-plan-contracts",
+      "chat-transcripts",
     ]);
+  });
+
+  test("a generator the registry owns runs its write command on its outputs", () => {
+    // The dispatch reads its allowlist from main's copy of this file alone, so
+    // the registry entry is the owner and this copy must stay equal to it.
+    const owned = Object.entries(PR_GENERATORS).flatMap(([id, definition]) => {
+      const owner = GENERATORS.find((entry) => entry.id === id);
+      return owner === undefined ? [] : [{ definition, owner }];
+    });
+    expect(owned.map(({ owner }) => owner.id)).toEqual(["chat-transcripts"]);
+    for (const { definition, owner } of owned) {
+      expect(owner.outputKind).toBe("committed");
+      // Each registry entry is a literal tuple; compare them as plain lists.
+      expect<readonly string[]>(definition.command).toEqual(owner.write);
+      expect<readonly string[]>(definition.outputs).toEqual(owner.outputs);
+      expect([...definition.prerequisites]).toEqual([]);
+    }
+  });
+
+  test("recording outputs admit recordings and nothing beside or below them", () => {
+    const directory =
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations";
+    expect(() =>
+      assertOutputPaths("chat-transcripts", [`${directory}/deny.gen.json`]),
+    ).not.toThrow();
+    for (const file of [
+      `${directory}/deny.json`,
+      `${directory}/nested/deny.gen.json`,
+      `${directory}.gen.json`,
+      "apps/web/src/components/chat/recorded-conversations.dom.test.tsx",
+    ]) {
+      expect(() => assertOutputPaths("chat-transcripts", [file])).toThrow(
+        `Changes outside generator outputs: ${file}`,
+      );
+    }
+  });
+
+  test("output names are case-sensitive", () => {
+    for (const file of [
+      "apps/web/src/components/chat/__fixtures__/Recorded-Conversations/deny.gen.json",
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations/deny.GEN.JSON",
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations/deny.gen.JSON",
+    ]) {
+      expect(() => assertOutputPaths("chat-transcripts", [file])).toThrow(
+        `Changes outside generator outputs: ${file}`,
+      );
+    }
+  });
+
+  const recordings =
+    "apps/web/src/components/chat/__fixtures__/recorded-conversations";
+  test.each([
+    [
+      "chat-transcripts",
+      `${recordings}/../recorded-conversations/deny.gen.json`,
+    ],
+    ["chat-transcripts", `${recordings}/./deny.gen.json`],
+    ["chat-transcripts", `${recordings}//deny.gen.json`],
+    ["chat-transcripts", `${recordings}/.gen.json`],
+    ["chat-transcripts", `${recordings}/.deny.gen.json`],
+    ["chat-transcripts", `${recordings}/deny\n.gen.json`],
+    ["chat-transcripts", `${recordings}/deny\\other.gen.json`],
+    ["chat-transcripts", `/${recordings}/deny.gen.json`],
+    ["migration-restamp", "apps/api/drizzle/../../../README.md"],
+    ["migration-restamp", "apps/api/drizzle/.hidden"],
+  ])("%s refuses the irregular path %j before matching", (id, file) => {
+    expect(() => assertOutputPaths(id, [file])).toThrow(
+      `Generated paths must be plain repository paths: ${JSON.stringify(file)}`,
+    );
   });
 
   test("required services are checked against the actual job", () => {
@@ -161,13 +232,19 @@ describe("generator output boundary", () => {
   });
   for (const [id, definition] of Object.entries(PR_GENERATORS)) {
     test(`${id} admits exactly its registered output paths`, () => {
-      expect(() => assertOutputPaths(id, definition.outputs)).not.toThrow();
-      expect(() =>
-        assertOutputPaths(id, [...definition.outputs, "README.md"]),
-      ).toThrow("Changes outside generator outputs: README.md");
+      // One concrete file per output, as the registry's own glob witness.
+      const files = definition.outputs.map((output) =>
+        output
+          .replaceAll("**", "example/generated.ts")
+          .replaceAll("*", "example"),
+      );
+      expect(() => assertOutputPaths(id, files)).not.toThrow();
+      expect(() => assertOutputPaths(id, [...files, "README.md"])).toThrow(
+        "Changes outside generator outputs: README.md",
+      );
       const tree = fixture();
       try {
-        for (const file of definition.outputs) {
+        for (const file of files) {
           tree.write(file);
         }
         expect(
@@ -176,7 +253,7 @@ describe("generator output boundary", () => {
             generator: id,
             head: tree.head,
           }).toSorted(),
-        ).toEqual([...definition.outputs].toSorted());
+        ).toEqual(files.toSorted());
       } finally {
         tree.cleanup();
       }
@@ -207,6 +284,100 @@ describe("generator output boundary", () => {
       }
     },
   );
+  test.each(["newline", "backslash"])(
+    "refuses a written recording whose name holds a %s",
+    (kind) => {
+      const tree = fixture();
+      const file = `${recordings}/deny${kind === "newline" ? "\n" : "\\"}x.gen.json`;
+      try {
+        tree.write(file);
+        expect(() =>
+          assertGeneratedTree({
+            root: tree.root,
+            generator: "chat-transcripts",
+            head: tree.head,
+          }),
+        ).toThrow("Generated paths must be plain repository paths");
+      } finally {
+        tree.cleanup();
+      }
+    },
+  );
+  test.each([
+    [
+      "migration-restamp",
+      "apps/api/drizzle/20260101000000_fixture/migration.sql",
+    ],
+    ["query-plan-contracts", "apps/api/src/tests/query-plans/contracts.json"],
+  ])("%s may not delete a tracked output", (id, output) => {
+    const tree = fixture();
+    try {
+      tree.write(output);
+      tree.git("add", output);
+      tree.git("commit", "--quiet", "-m", "fixture output");
+      const head = tree.git("rev-parse", "HEAD");
+      rmSync(path.join(tree.root, output));
+      expect(() =>
+        assertGeneratedTree({ root: tree.root, generator: id, head }),
+      ).toThrow(`Generator may not delete its outputs: ${output}`);
+    } finally {
+      tree.cleanup();
+    }
+  });
+  test("chat-transcripts may not delete a file that is not a recording", () => {
+    const tree = fixture();
+    try {
+      rmSync(path.join(tree.root, "README.md"));
+      expect(() =>
+        assertGeneratedTree({
+          root: tree.root,
+          generator: "chat-transcripts",
+          head: tree.head,
+        }),
+      ).toThrow("Changes outside generator outputs: README.md");
+    } finally {
+      tree.cleanup();
+    }
+  });
+  test("only chat-transcripts opts in to deleting outputs", () => {
+    expect(
+      Object.entries(PR_GENERATORS)
+        .filter(([, definition]) => definition.allowDeletions)
+        .map(([id]) => id),
+    ).toEqual(["chat-transcripts"]);
+  });
+  test("chat-transcripts admits a deleted recording but not a dangling link in its place", () => {
+    const tree = fixture();
+    const output =
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations/retired.gen.json";
+    try {
+      tree.write(output);
+      tree.git("add", output);
+      tree.git("commit", "--quiet", "-m", "fixture recording");
+      const head = tree.git("rev-parse", "HEAD");
+      rmSync(path.join(tree.root, output));
+      expect(
+        assertGeneratedTree({
+          root: tree.root,
+          generator: "chat-transcripts",
+          head,
+        }),
+      ).toEqual([output]);
+      symlinkSync(
+        path.join(tree.root, "missing.json"),
+        path.join(tree.root, output),
+      );
+      expect(() =>
+        assertGeneratedTree({
+          root: tree.root,
+          generator: "chat-transcripts",
+          head,
+        }),
+      ).toThrow("Generated output must be a regular file");
+    } finally {
+      tree.cleanup();
+    }
+  });
   test("refuses a generated symlink and a generator-created commit", () => {
     const tree = fixture();
     const output = PR_GENERATORS["query-plan-contracts"].outputs[0];

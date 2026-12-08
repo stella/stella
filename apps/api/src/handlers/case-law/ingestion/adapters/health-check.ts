@@ -16,7 +16,10 @@
 import { Result } from "better-result";
 import { inspect } from "node:util";
 
-import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  adapterSourceControls,
+  isOptInAdapterInactive,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import type {
   IngestionResult,
   SourceAdapter,
@@ -51,7 +54,13 @@ const loadAllAdapters = async ({
 }: Required<FleetHealthOptions>): Promise<LoadResult[]> =>
   await Promise.all(
     Object.keys(ADAPTER_MODULES)
-      .filter((key) => !isOptInAdapterInactive(key, activation))
+      // An adapter with declared source controls is read only through its
+      // controlled source row, never by a fleet probe.
+      .filter(
+        (key) =>
+          !isOptInAdapterInactive(key, activation) &&
+          adapterSourceControls(key) === undefined,
+      )
       .map(async (key): Promise<LoadResult> => {
         try {
           const adapter = await loadAdapter(key);
@@ -168,6 +177,23 @@ export const checkAdapterHealth = async (
       durationMs: Math.round(performance.now() - start),
       error: new ConfigurationError({
         message: `Adapter is inactive: ${adapter.key}`,
+      }),
+    };
+  }
+
+  // Its publisher is read only through a source row that carries the
+  // declared controls, which this check has none of.
+  if (adapterSourceControls(adapter.key) !== undefined) {
+    return {
+      key: adapter.key,
+      name: adapter.name,
+      status: "down",
+      decisionCount: 0,
+      hasNextCursor: false,
+      fields: [],
+      durationMs: Math.round(performance.now() - start),
+      error: new ConfigurationError({
+        message: `Adapter reads its publisher only through a controlled source cycle: ${adapter.key}`,
       }),
     };
   }

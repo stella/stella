@@ -123,4 +123,13 @@ describe("openRecording", () => {
     });
     expect(shorter.isErr() && shorter.error.refusal).toBe("unreadable");
   });
+
+  test("refuses a size its memory cannot hold instead of throwing", () => {
+    const opened = openRecording({
+      size: 0xff_ff_ff_ff,
+      chunks: [],
+      extension: "wav",
+    });
+    expect(opened.isErr() && opened.error.refusal).toBe("unreadable");
+  });
 });

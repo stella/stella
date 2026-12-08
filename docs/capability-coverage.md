@@ -585,6 +585,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `seller-profiles.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles default-update` |
 | `seller-profiles.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles get` |
 | `seller-profiles.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles list` |
+| `seller-profiles.logo.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-delete` |
+| `seller-profiles.logo.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-update` |
+| `seller-profiles.logo.uploads.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-uploads-create` |
 | `seller-profiles.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles update` |
 
 ## sharepoint

@@ -6,6 +6,7 @@ import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-
 import { assembleAtRisDecision } from "@stll/case-law-adapters/at-courts";
 import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
+import { markPublisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import {
   type DecisionSupplement,
   decodeSourceRawEnvelope,
@@ -65,6 +66,8 @@ import {
   setLogSinkForTesting,
 } from "../apps/api/src/lib/observability/logger";
 import { isRecord } from "../apps/api/src/lib/type-guards";
+import { deriveFixtureOutputs } from "./parser-output-derived-fixtures";
+import type { DerivationInput } from "./parser-output-derived-fixtures";
 import { collectPolishFixtures } from "./parser-output-polish-fixtures";
 
 const INGESTION = "apps/api/src/handlers/case-law/ingestion";
@@ -115,15 +118,19 @@ const storedInput = (seed: IngestionResult, raw: string) => ({
   metadata: seed.metadata,
 });
 
-/** Values derived without consulting the mutable database or allocating row IDs. */
-const persistedOutput = (adapter: string, raw: RawIngestionResult) => {
+/** The result as the writer is handed it: plain text, sanitized. */
+const persistedResult = (adapter: string, raw: RawIngestionResult) => {
   const schema = metadataUrlSchemaForAdapter(adapter);
-  const result = sanitizeResult(
+  return sanitizeResult(
     toPlainTextIngestionResult(raw, schema).unwrap(
       "A recorded fixture is a valid ingestion result",
     ),
     schema,
   ).unwrap("A recorded fixture has readable document content");
+};
+
+/** Values derived without consulting the mutable database or allocating row IDs. */
+const persistedOutput = (result: IngestionResult) => {
   const sections =
     result.sections ??
     (result.fulltext ? segmentDecision(result.fulltext) : []);
@@ -230,12 +237,16 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
       output: warnings.splice(0).map(stableDiagnostic),
     });
   }
+  // Every document a write would store, derived once all are parsed.
+  const derivations: DerivationInput[] = [];
   const add = ({ adapter, fixture, decision }: FixtureDecisionOptions) => {
+    const result = persistedResult(adapter, decision);
+    derivations.push({ adapter, fixture, result });
     addOutput({
       adapter,
       fixture,
       output: {
-        ...persistedOutput(adapter, decision),
+        ...persistedOutput(result),
         warnings: warnings.splice(0).map(stableDiagnostic),
       },
     });
@@ -246,13 +257,16 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     fixture,
     supplement,
   }: FixtureSupplementOptions) => {
+    // A supplement no judgment absorbs is written as a decision of its own.
+    const result = persistedResult(adapter, supplement.document);
+    derivations.push({ adapter, fixture, result });
     addOutput({
       adapter,
       fixture,
       output: {
         kind: supplement.kind,
         target: supplement.target,
-        document: persistedOutput(adapter, supplement.document),
+        document: persistedOutput(result),
         warnings: warnings.splice(0).map(stableDiagnostic),
       },
     });
@@ -277,6 +291,7 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     add,
     addSupplement,
     addOutput,
+    derivations,
     seeds,
   };
 };
@@ -1038,6 +1053,13 @@ const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
   await collectAustrianRisDocuments(context);
   await collectFindokDocuments(context);
   await collectPolishDocuments(context);
+  for (const { stream, fixture, output } of await deriveFixtureOutputs({
+    derivations: context.derivations,
+    diagnostic: stableDiagnostic,
+    drainWarnings: () => warnings.splice(0),
+  })) {
+    context.addOutput({ adapter: stream, fixture, output });
+  }
   return Object.fromEntries(
     [...context.outputs].map(([adapter, rows]) => [
       adapter,
@@ -1049,6 +1071,8 @@ const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
 export const collectParserOutputs = async (
   fixtureRoot: string,
 ): Promise<Record<string, Record<string, unknown>>> => {
+  // Adapter fixtures answer over HTTP without a corpus row, as under bun test.
+  markPublisherGateTestRunner();
   const warnings: LogRecord[] = [];
   setLogSinkForTesting((record) => {
     if (record.severityText === "WARN" || record.severityText === "ERROR") {

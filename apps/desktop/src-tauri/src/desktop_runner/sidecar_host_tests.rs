@@ -783,6 +783,10 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
     let mut sessionless_fork = run_start(&run_id(), "gpt-test");
     sessionless_fork["harnessForkBoundary"] =
       json!("019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b");
+    // A lost session names none, so one that names a session is no run.
+    let mut lost_with_session = run_start(&run_id(), "gpt-test");
+    lost_with_session["harnessSessionId"] = json!("thread-old");
+    lost_with_session["harnessSessionLost"] = json!("session_not_saved");
     let cases = [
       (run_start(&run_id(), "gpt-unknown"), "model_unavailable"),
       (unoffered_effort, "model_unavailable"),
@@ -793,6 +797,7 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
       (unlinked, "folder_unlinked"),
       (fork, "harness_unsupported"),
       (sessionless_fork, "unknown_run"),
+      (lost_with_session, "unknown_run"),
     ];
     for (start, reason) in cases {
       connection.send(start.clone()).await;

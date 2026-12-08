@@ -1,5 +1,11 @@
 import { panic, Result } from "better-result";
 
+import type {
+  ValkeySend,
+  ValkeySendCall,
+  ValkeySendOf,
+} from "@stll/redis-config/commands";
+
 import { detached } from "@/api/lib/analytics/capture";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { RedisClientClosedError } from "@/api/lib/errors/tagged-errors";
@@ -12,7 +18,7 @@ export const NON_EVICTING_STORE_MESSAGE =
   "Admission storage requires maxmemory-policy noeviction. Set maxmemory-policy noeviction in the Redis/Valkey server configuration.";
 
 type RedisCommands = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
   onReconnect?: (handler: () => void) => () => void;
 };
 
@@ -28,10 +34,9 @@ export type StorePolicyObservation =
 
 export type NonEvictingRedisClient = {
   type: "checked";
-  send: (
-    command: string,
-    args: string[],
-  ) => Promise<Result<unknown, ActionAdmissionError | RedisClientClosedError>>;
+  send: ValkeySendOf<
+    Result<unknown, ActionAdmissionError | RedisClientClosedError>
+  >;
 };
 
 type NonEvictingRedisOptions = {
@@ -155,7 +160,7 @@ export const nonEvictingRedis = ({
     }
     return Result.ok({
       type: "checked" as const,
-      send: async (command: string, args: string[]) => {
+      send: async (...call: ValkeySendCall) => {
         await state.checking;
         const currentConnection = checkCurrent(state);
         if (Result.isError(currentConnection)) {
@@ -172,7 +177,7 @@ export const nonEvictingRedis = ({
           case "allowed":
           case "unknown":
             return await Result.tryPromise({
-              try: async () => await client.send(command, args),
+              try: async () => await client.send(...call),
               catch: (cause) =>
                 new ActionAdmissionError({
                   message: "Admission storage is unavailable",

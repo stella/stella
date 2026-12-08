@@ -170,12 +170,12 @@ export const LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<Lis
 
 /**
  * search_across_matters: hits span multiple matters, each already carrying
- * its own `workspaceId` on the wire (P2 per-item attribution).
+ * its own `matterId` on the wire (P2 per-item attribution).
  */
 type SearchAcrossMattersHit = {
   headline: string | null;
   name: string;
-  workspaceId: string;
+  matterId: string;
   workspaceName: string | null;
 };
 type SearchAcrossMattersPayload = { hits: readonly SearchAcrossMattersHit[] };
@@ -185,7 +185,7 @@ export const SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<S
     defineTextFieldSpec({
       path: "hits[].name",
       items: (payload: SearchAcrossMattersPayload) => payload.hits,
-      scope: (hit: SearchAcrossMattersHit) => hit.workspaceId,
+      scope: (hit: SearchAcrossMattersHit) => hit.matterId,
       read: (hit: SearchAcrossMattersHit) => hit.name,
       apply: (hit: SearchAcrossMattersHit, value) => {
         hit.name = value;
@@ -194,7 +194,7 @@ export const SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<S
     defineTextFieldSpec({
       path: "hits[].headline",
       items: (payload: SearchAcrossMattersPayload) => payload.hits,
-      scope: (hit: SearchAcrossMattersHit) => hit.workspaceId,
+      scope: (hit: SearchAcrossMattersHit) => hit.matterId,
       read: (hit: SearchAcrossMattersHit) => hit.headline,
       apply: (hit: SearchAcrossMattersHit, value) => {
         hit.headline = value;
@@ -203,7 +203,7 @@ export const SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<S
     defineTextFieldSpec({
       path: "hits[].workspaceName",
       items: (payload: SearchAcrossMattersPayload) => payload.hits,
-      scope: (hit: SearchAcrossMattersHit) => hit.workspaceId,
+      scope: (hit: SearchAcrossMattersHit) => hit.matterId,
       read: (hit: SearchAcrossMattersHit) => hit.workspaceName,
       apply: (hit: SearchAcrossMattersHit, value) => {
         hit.workspaceName = value;
@@ -214,14 +214,14 @@ export const SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<S
 /**
  * read_content_across_matters: a single document, windowed after
  * anonymization (P8). The window co-declaration in the handler is untouched;
- * only the `name`/`text` textFields construction migrates here. `workspaceId`
+ * only the `name`/`text` textFields construction migrates here. `matterId`
  * already rides in the payload (stripped by nothing — this tool has no
  * compat-style field-stripping), so it is read straight off the item.
  */
 type ReadContentAcrossMattersPayload = {
   name: string;
   text: string;
-  workspaceId: string;
+  matterId: string;
 };
 
 export const READ_CONTENT_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<ReadContentAcrossMattersPayload>[] =
@@ -229,7 +229,7 @@ export const READ_CONTENT_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextField
     defineTextFieldSpec({
       path: "name",
       items: (payload: ReadContentAcrossMattersPayload) => [payload],
-      scope: (item: ReadContentAcrossMattersPayload) => item.workspaceId,
+      scope: (item: ReadContentAcrossMattersPayload) => item.matterId,
       read: (item: ReadContentAcrossMattersPayload) => item.name,
       apply: (item: ReadContentAcrossMattersPayload, value) => {
         item.name = value;
@@ -238,7 +238,7 @@ export const READ_CONTENT_ACROSS_MATTERS_TEXT_FIELD_SPECS: readonly McpTextField
     defineTextFieldSpec({
       path: "text",
       items: (payload: ReadContentAcrossMattersPayload) => [payload],
-      scope: (item: ReadContentAcrossMattersPayload) => item.workspaceId,
+      scope: (item: ReadContentAcrossMattersPayload) => item.matterId,
       read: (item: ReadContentAcrossMattersPayload) => item.text,
       apply: (item: ReadContentAcrossMattersPayload, value) => {
         item.text = value;

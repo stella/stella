@@ -109,6 +109,7 @@ import {
   isIsirProceedingStruckOffTx,
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
+import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
@@ -183,6 +184,12 @@ const settleRowWriteStatus = async ({
         status: PROCESS_DECISION_STATUS.RETRYABLE,
         inserted: false,
         reason: PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH,
+      };
+    case DECISION_ROW_WRITE_STATUS.NEWER_PARSER_VERSION:
+      return {
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        inserted: false,
+        reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
       };
     case DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER:
       // Only an update of a stored row reports this, and a row's owner
@@ -267,7 +274,11 @@ const provenanceDecisionId = (
  */
 const unresolvedFallbackIdentity = (
   observation: ObservedDecision,
-  { sourceId, inputProvenance }: ProcessDecisionAttemptOptions,
+  {
+    sourceId,
+    inputProvenance,
+    languageIdentity,
+  }: ProcessDecisionAttemptOptions,
 ): Result<ProcessResult, UnpersistableDecisionFieldError> | null => {
   if (observation.storageIdentity.type !== "unkeyable") {
     return null;
@@ -280,7 +291,7 @@ const unresolvedFallbackIdentity = (
     // An oversized field is the cause the ledger names, as the write plan
     // would have named it.
     return Result.err(
-      fitsDecisionSearchCandidateRow(observation.observed)
+      fitsDecisionSearchCandidateRow(observation.observed, languageIdentity)
         ? new UnpersistableDecisionFieldError({
             message: "Decision has no storable fallback identity",
             field: UNPERSISTABLE_DECISION_FIELDS.FALLBACK_IDENTITY,
@@ -627,6 +638,7 @@ const runDecisionAttempt = async (
     heldDecisionPayloadWriter,
     retention,
     statedEcliIdentity,
+    languageIdentity,
     inputProvenance,
     datePolicy,
     judges,
@@ -726,6 +738,7 @@ const runDecisionAttempt = async (
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
         adapterKey,
+        languageIdentity,
         metadataUrlSchema,
         result: prepared.result,
         existing,
@@ -968,6 +981,11 @@ const processDecisionAttempt = async (
     return observed;
   }
   const observation = observed.value;
+  // A new row is keyed by what its source declares groups language versions.
+  assertDecisionLanguageIdentity({
+    languageIdentity: options.languageIdentity,
+    sourceDocumentId: observation.observed.sourceDocumentId,
+  });
   const fallbackFailure = unresolvedFallbackIdentity(observation, options);
   if (fallbackFailure !== null) {
     return fallbackFailure;
@@ -1033,6 +1051,7 @@ const processDecisionFromInput = async (
     retention,
     sourceFingerprintVersion,
     statedEcliIdentity,
+    languageIdentity,
     heldDecisionAttachment,
     datePolicy,
   } = await resolveSourceContract(options.sourceId);
@@ -1044,6 +1063,7 @@ const processDecisionFromInput = async (
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw: readStoredFingerprint,
     statedEcliIdentity,
+    languageIdentity,
     heldDecisionAttachment,
     ...(datePolicy === undefined ? {} : { datePolicy }),
     contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,

@@ -8,6 +8,7 @@ import {
 } from "../harness-process";
 import type { HarnessSpawnError } from "../process-tree";
 import type { Detached, HarnessExit } from "../turn-lifecycle";
+import { type ClaudeArg, claudeArgv } from "./argv";
 import {
   type ClaudeHostControlRequest,
   ClaudeOutputEnvelopeSchema,
@@ -54,7 +55,8 @@ export type ClaudeCliLaunch = {
 type StartClaudeCliOptions = {
   launch: ClaudeCliLaunch;
   protocolLog: ProtocolLog;
-  args: readonly string[];
+  /** The adapter's flags; `claudeArgv` writes them. */
+  args: readonly ClaudeArg[];
   detached: Detached;
   deadlines: HarnessProcessDeadlines;
   cwd: string;
@@ -64,12 +66,13 @@ type StartClaudeCliOptions = {
 
 /**
  * Startup requests, which wait on the startup deadline: initialize covers
- * the CLI's first launch (an antivirus scan, a busy computer); registering
- * stella's MCP server waits on the CLI's own connect, itself up to 30
- * seconds a server.
+ * the CLI's first launch (an antivirus scan, a busy computer), and the
+ * settings check right after it the same start; registering stella's MCP
+ * server waits on the CLI's own connect, itself up to 30 seconds a server.
  */
 const STARTUP_REQUESTS: ReadonlySet<ClaudeHostControlRequest> = new Set([
   "initialize",
+  "get_settings",
   "mcp_set_servers",
 ]);
 
@@ -167,7 +170,7 @@ export const startClaudeCli = ({
   };
 
   const started = startHarnessProcess<string, ClaudeCliRequestError>({
-    command: [launch.executable, ...launch.args, ...args],
+    command: [launch.executable, ...launch.args, ...claudeArgv(args)],
     cwd,
     env,
     detached,

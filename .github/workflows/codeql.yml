@@ -67,7 +67,7 @@ jobs:
       required: ${{ steps.changes.outputs.required }}
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        uses: stella/.github/actions/partial-clone-checkout@192a7cefe4b5106b81f52b40ba70750847c36b68
         with:
           fetch-depth: 0
           persist-credentials: false

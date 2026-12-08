@@ -102,8 +102,6 @@ export const fillPreviewLogic = async ({
     // enforces. Everything else, AI drafting included, runs exactly as it does
     // on download, so the preview shows what a download would produce.
     requiredFields: "allow-partial",
-    // Rendering a preview is not a use of the template; nothing is recorded.
-    useRecording: "caller",
     ...buildTemplateFillAiWiring({
       organizationId,
       userId,

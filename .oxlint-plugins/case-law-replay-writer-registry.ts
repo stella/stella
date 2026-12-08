@@ -8,41 +8,6 @@ export type ReplayWriterOwner = {
 
 export const REPLAY_WRITER_REGISTRY = [
   {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 1253,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 1638,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2058,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2104,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2143,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2178,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2228,
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
     line: 764,
     kind: "pending",
@@ -164,7 +129,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 735,
+    line: 794,
     kind: "pending",
   },
   {
@@ -199,6 +164,36 @@ export const REPLAY_WRITER_REGISTRY = [
       file: "apps/api/src/handlers/invoice-links/invoice-links.integration.test.ts",
       test: "a revoked link opens nothing, and revoking keeps the first revocation",
     },
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    line: 1402,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    line: 1767,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    line: 2219,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    line: 2271,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    line: 2306,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    line: 2356,
+    kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/provision-state-backfill/backfill.ts",
@@ -237,47 +232,56 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 403,
+    line: 408,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 434,
+    line: 439,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 578,
+    line: 583,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 669,
+    line: 659,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
+      test: "a sampled scoped transition writes only rows that change state",
+    },
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    line: 765,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 1460,
+    line: 1586,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2032,
+    line: 2169,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2106,
+    line: 2243,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2172,
+    line: 2309,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2221,
+    line: 2358,
     kind: "pending",
   },
   {

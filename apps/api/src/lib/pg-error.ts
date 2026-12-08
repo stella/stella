@@ -92,6 +92,8 @@ export const PG_ERROR = {
   CHECK_VIOLATION: "23514",
   INSUFFICIENT_PRIVILEGE: "42501",
   READ_ONLY_SQL_TRANSACTION: "25006",
+  /** A statement that needs a transaction block, such as `SAVEPOINT`, ran outside one. */
+  NO_ACTIVE_SQL_TRANSACTION: "25P01",
   /** A value outran a fixed limit of the build, such as a `tsvector` over 1 MiB. */
   PROGRAM_LIMIT_EXCEEDED: "54000",
 } as const;

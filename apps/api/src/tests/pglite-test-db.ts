@@ -83,6 +83,7 @@ import {
   installPgliteFlowTransitions,
   installPgliteInvoiceAdvanceDeductions,
   installPgliteInvoiceLinks,
+  installPgliteInvoiceLinkSeller,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
   installPgliteLegislationExpressionIdentity,
@@ -697,6 +698,18 @@ export const ROLE_GRANT_STATEMENTS = [
       "sanctions_entry_payloads", "sanctions_edition_entries"
     TO stella_ingestion
   `,
+  // Official reference-rate series: readable by requests, written by the
+  // scheduled refresh under the ingestion role.
+  `
+    REVOKE INSERT, UPDATE, DELETE ON TABLE
+      "reference_rate_series", "reference_rate_changes"
+    FROM stella
+  `,
+  `
+    GRANT SELECT, INSERT, UPDATE ON TABLE
+      "reference_rate_series", "reference_rate_changes"
+    TO stella_ingestion
+  `,
   // Legislation corpus — same global model as case law.
   `
     GRANT SELECT ON TABLE
@@ -1073,6 +1086,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);
+  await installPgliteInvoiceLinkSeller(db);
   await installPgliteInvoiceAdvanceDeductions(db);
   await installPgliteDesktopPresenceRls(db);
   await installPgliteChatTurnRunIdLookup(db);

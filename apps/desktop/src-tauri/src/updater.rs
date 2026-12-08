@@ -48,7 +48,6 @@ use minisign_verify::Signature;
 use reqwest::header::{ACCEPT, HeaderValue};
 use tauri::{AppHandle, Emitter, async_runtime};
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::Mutex;
 
 use crate::http_client::{DesktopHttpClient, HttpClientOptions};
@@ -506,8 +505,7 @@ pub fn current() -> UpdaterSnapshot {
 
 fn build_updater(handle: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
   let exit_handle = handle.clone();
-  handle
-    .updater_builder()
+  crate::http_client::updater_builder(handle)
     .on_before_exit(move || {
       crate::desktop_crash::clean_exit(&exit_handle);
       exit_handle.cleanup_before_exit();

@@ -109,6 +109,19 @@ test("replay commands retain the owning runner and property preload", () => {
   }
 });
 
+test("a table test's replay matches each case's title", () => {
+  neutralEnv();
+  expect(() =>
+    runProperty({
+      file: "packages/conditions/src/example.property.test.ts",
+      id: "%s holds for $name at 100%% [cases]",
+      property: fc.property(fc.constant(1), () => false),
+      params: { numRuns: 1 },
+      pinned: [PIN],
+    }),
+  ).toThrow("-t '.* holds for .* at 100% \\[cases\\]'");
+});
+
 test("honors an environment replay path only for its matching explicit seed", () => {
   neutralEnv();
   state.setEnv("PROPERTY_TEST_SEED", "123");

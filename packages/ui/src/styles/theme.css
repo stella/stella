@@ -1397,8 +1397,10 @@
   html.dark {
     color-scheme: dark;
   }
+  /* `relative`: the containing block of a modal backdrop on iOS Safari,
+   * where it is `absolute` rather than `fixed` (MODAL_BACKDROP_CLASS_NAME). */
   body {
-    @apply bg-background text-foreground text-pretty;
+    @apply bg-background text-foreground relative text-pretty;
   }
 
   /* Letter-spacing breaks Arabic's cursive joins; never apply tracking

@@ -42,6 +42,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas", "calendarDeltas"],
   "system:corpus-projection-revision-sweep": ["deletedRevisions"],
+  "system:corpus-projection-requeue": ["requeuedCleanups"],
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:case-law-source-redistribution-mirror": [
     "rewrittenDecisions",
@@ -97,6 +98,8 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-publisher-refusal": ["updatedSources"],
   "system:case-law-parked-retry-deferral": ["deferredItems"],
   "system:case-law-canary-presence": ["stampedDecisions"],
+  "system:case-law-citation-reopen": ["reopenedCitations"],
+  "system:case-law-citation-rule-clear": ["clearedRules"],
   "system:case-law-isir-strike-off": [
     "fencedProceedings",
     "removedEvidence",

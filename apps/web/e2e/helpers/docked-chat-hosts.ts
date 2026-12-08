@@ -8,6 +8,7 @@ import {
   type JSXOpeningElement,
   type ModuleExportName,
   type Node,
+  type ObjectLiteralProperty,
   type ObjectProperty,
   type ParsedSource,
   parseSource,
@@ -43,7 +44,7 @@ const isStringLiteral = (
 
 /** The property name as written; a computed `[key]` never matches a name. */
 const propertyName = (
-  property: ObjectProperty,
+  property: Pick<ObjectProperty, "computed" | "key">,
   { sourceText }: ParsedSource,
 ): string | undefined =>
   property.computed
@@ -74,7 +75,7 @@ const topLevelDeclarations = (source: ParsedSource): Node[] =>
 /** Visits properties at their object-literal owner; readers judge the values. */
 const visitObjectProperties = (
   root: Node,
-  visit: (property: ObjectProperty) => void,
+  visit: (property: ObjectLiteralProperty) => void,
 ): void => {
   walk(root, (node, ancestors) => {
     if (isObjectLiteralProperty(node, ancestors.at(-1))) {

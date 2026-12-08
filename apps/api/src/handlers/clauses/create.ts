@@ -122,6 +122,7 @@ export const createClauseHandler = async function* ({
           metadata: normalizeClauseMetadata(body.metadata) ?? null,
           currentVersion: 1,
           createdBy: userId,
+          updatedBy: userId,
         })
         .returning({
           id: clauses.id,

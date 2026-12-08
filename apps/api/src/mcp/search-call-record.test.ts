@@ -96,6 +96,7 @@ const hitFor = (query: string) => ({
   ecli: null,
   headline: "hit",
   language: "cs",
+  languageAlternates: [],
   textWithheldReason: null,
   headnote: { type: "absent", reason: "not_published" },
   keywords: null,

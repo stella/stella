@@ -1305,9 +1305,9 @@ test("Czech five-digit court sheets preserve file identity and the exact target 
 });
 
 test("bare Czech dockets read unspaced zero-senate spellings", () => {
-  expect(decisionDocketFamilySpellings("Ts 42/2003", "CZE")).toContain(
-    "0Ts 42/2003",
-  );
+  expect(
+    decisionDocketFamilySpellings("Ts 42/2003", "CZE", "every_case"),
+  ).toContain("0Ts 42/2003");
 });
 
 test("Czech zero senate is absent", () => {
@@ -1345,9 +1345,11 @@ test("Czech zero senate is absent", () => {
         const key = docketFamilyKeyOf(bare, "CZE");
         expect(key).not.toBeNull();
         expect(docketFamilyKeyOf(zero, "CZE")).toBe(key);
-        expect(decisionDocketFamilySpellings(bare, "CZE")).toContain(zero);
-        expect(docketFamilyKeysToRead(zero, "CZE")).toEqual(
-          docketFamilyKeysToRead(bare, "CZE"),
+        expect(
+          decisionDocketFamilySpellings(bare, "CZE", "every_case"),
+        ).toContain(zero);
+        expect(docketFamilyKeysToRead(zero, "CZE", "every_case")).toEqual(
+          docketFamilyKeysToRead(bare, "CZE", "every_case"),
         );
         expect(docketFamilyKeyOf(`${senate} ${bare}`, "CZE")).not.toBe(key);
         expect(
@@ -1366,7 +1368,7 @@ test.each([
   "000000 Ts 42/2003",
   "00 00 Ts 42/2003",
 ])("legacy keys are reachable from %s", (value) => {
-  expect(docketFamilyKeysToRead(value, "CZE")).toEqual([
+  expect(docketFamilyKeysToRead(value, "CZE", "every_case")).toEqual([
     "ts42/2003",
     "0ts42/2003",
     "00ts42/2003",
@@ -1377,8 +1379,8 @@ test.each([
   ]);
   expect(
     new Set(
-      decisionDocketFamilySpellings(value, "CZE").map((spelling) =>
-        docketFamilyKeyOf(spelling, "CZE"),
+      decisionDocketFamilySpellings(value, "CZE", "every_case").map(
+        (spelling) => docketFamilyKeyOf(spelling, "CZE"),
       ),
     ),
   ).toEqual(new Set(["ts42/2003"]));
@@ -1387,7 +1389,9 @@ test.each([
 test.each(["1 Ts 42/2003", "01 Ts 42/2003", "IV. ÚS 42/03", "MZDR 42/2003"])(
   "zero-senate aliases are conditional: %s",
   (value) => {
-    expect(decisionDocketFamilySpellings(value, "CZE")).toHaveLength(1);
+    expect(
+      decisionDocketFamilySpellings(value, "CZE", "every_case"),
+    ).toHaveLength(1);
   },
 );
 
@@ -1401,9 +1405,9 @@ test("zero-senate aliases are scoped and retain sheet/year safeguards", () => {
       grammar: DECISION_DOCKET_GRAMMARS.CZE,
     }),
   ).toBeNull();
-  expect(decisionDocketFamilySpellings("Ts 42/2003", "SVK")).toEqual([
-    "Ts 42/2003",
-  ]);
+  expect(
+    decisionDocketFamilySpellings("Ts 42/2003", "SVK", "every_case"),
+  ).toEqual(["Ts 42/2003"]);
   const intent = parseDecisionQuery("0 Ts 42/2003", {
     grammar: DECISION_DOCKET_GRAMMARS.CZE,
   });
@@ -1448,7 +1452,44 @@ test("zero-senate policy is bounded by the grammar's numeric components", () => 
     DECISION_DOCKET_GRAMMARS.CZE.parse("000000 Ts 42/2003"),
   ).not.toBeNull();
   expect(DECISION_DOCKET_GRAMMARS.CZE.parse("0000000 Ts 42/2003")).toBeNull();
-  expect(docketFamilyKeysToRead("01 Ts 42/2003", "CZE")).toEqual([
+  expect(docketFamilyKeysToRead("01 Ts 42/2003", "CZE", "every_case")).toEqual([
     "01ts42/2003",
   ]);
+});
+
+test("an EU case numbered before 1989 is read under its bare and its C- key", () => {
+  for (const reach of ["same_case", "every_case"] as const) {
+    for (const docket of ["905/86", "C-905/86", "Case 905/86"]) {
+      expect(docketFamilyKeysToRead(docket, "EU", reach), docket).toEqual(
+        docket === "C-905/86" ? ["c-905/86", "905/86"] : ["905/86", "c-905/86"],
+      );
+      expect(
+        new Set(decisionDocketFamilySpellings(docket, "EU", reach)),
+        docket,
+      ).toEqual(new Set(["905/86", "C-905/86"]));
+    }
+  }
+  // The stored key keeps the spelling it was written with.
+  expect(docketFamilyKeyOf("905/86", "EU")).toBe("905/86");
+  expect(docketFamilyKeyOf("C-905/86", "EU")).toBe("c-905/86");
+  // From 1989 a bare number is read under each court's key when every case it
+  // can name is read, and under its own alone when only the case named is.
+  expect(docketFamilyKeysToRead("812/95", "EU", "every_case")).toEqual([
+    "812/95",
+    "c-812/95",
+    "t-812/95",
+  ]);
+  expect(docketFamilyKeysToRead("812/95", "EU", "same_case")).toEqual([
+    "812/95",
+  ]);
+  expect(decisionDocketFamilySpellings("812/95", "EU", "same_case")).toEqual([
+    "812/95",
+  ]);
+  // A lettered number is read under its own key only.
+  expect(docketFamilyKeysToRead("C-967/18", "EU", "every_case")).toEqual([
+    "c-967/18",
+  ]);
+  expect(decisionDocketFamilySpellings("T-913/99", "EU", "every_case")).toEqual(
+    ["T-913/99"],
+  );
 });

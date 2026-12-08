@@ -85,6 +85,20 @@ test("stacks the text over the controls on a second line, and only an empty draf
   await expect(message(page)).toBeFocused();
 });
 
+test("pressing send while typing keeps the caret in the text", async ({
+  page,
+}) => {
+  await openFixture(page);
+  await message(page).focus();
+  await page.keyboard.type("Clause 4");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Sends")).toHaveText("1");
+  // The keyboard stays with the text: typing continues where it was.
+  await expect(message(page)).toBeFocused();
+  await page.keyboard.type(" and 5");
+  await expect(message(page)).toHaveValue("Clause 4 and 5");
+});
+
 test("a line break stacks the frame too", async ({ page }) => {
   await openFixture(page);
   await message(page).focus();

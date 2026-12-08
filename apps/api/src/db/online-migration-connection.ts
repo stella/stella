@@ -125,6 +125,12 @@ export type OnlineRepair = {
   readCompletion: (
     connection: OnlineMigrationConnection,
   ) => Promise<OnlineRepairCompletion>;
+  /**
+   * Runs on the migrate entrypoint when `readCompletion` reads the repair
+   * complete, in place of `repair`: it records that observation (a watermark
+   * that keeps later reads cheap) and never changes data a reader serves.
+   */
+  recordComplete?: (connection: OnlineMigrationConnection) => Promise<void>;
   repair: (
     connection: OnlineMigrationConnection,
     tables: OnlineTableGate,

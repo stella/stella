@@ -37,7 +37,7 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     const name = yield* normalizeStyleSetName(body.name);
     const row = yield* Result.await(
       safeDb(async (tx) => {
@@ -62,6 +62,7 @@ export default createSafeRootHandler(
             name,
             fileName: styleSetExportFileName(name),
             updatedAt: new Date(),
+            updatedBy: user.id,
           })
           .where(
             and(

@@ -13,7 +13,11 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  HARNESS_FAILURE_KINDS,
+} from "@stll/api-contract/ai-errors";
 import {
   chatLocalRunNoticeSchema,
   DESKTOP_RUNNER_NOTICE_EVENT,
@@ -30,6 +34,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   approvalMessage,
+  HARNESS_FAILURE_OUTCOME,
   type HarnessApprovalRequest,
   type HarnessEvent,
   type HarnessFailure,
@@ -524,7 +529,7 @@ describe("local harness chunks", () => {
     );
   });
 
-  test("each failure kind ends the run with its own error code", async () => {
+  test("every harness failure ends the run with the code of a chat failure kind that names a next step", async () => {
     const failures = {
       auth_required: { type: "auth_required", message: "Sign in again." },
       usage_limit: {
@@ -574,7 +579,10 @@ describe("local harness chunks", () => {
     } as const satisfies {
       [Type in HarnessFailure["type"]]: Extract<HarnessFailure, { type: Type }>;
     };
-    const codes = new Set<string>();
+    // The full list of failure types, from the runner's own exhaustive
+    // record, not from the fixtures above.
+    const types = Object.keys(HARNESS_FAILURE_OUTCOME).toSorted();
+    expect(Object.keys(failures).toSorted()).toEqual(types);
     for (const failure of Object.values(failures)) {
       const chunks = await localChunks([{ type: "turn.failed", failure }]);
       const last = chunks.at(-1);
@@ -583,9 +591,16 @@ describe("local harness chunks", () => {
         continue;
       }
       expect(last.message).toBe(failure.message);
-      codes.add(String(last.code));
+      const kind = AI_ERROR_KINDS.find(
+        (candidate) => AI_FAILURE_CODES[candidate] === last.code,
+      );
+      // The API reads every kind on this list from its code
+      // (`apps/api` local-run-harness-failure.test.ts checks each one).
+      expect({
+        type: failure.type,
+        read: HARNESS_FAILURE_KINDS.some((listed) => listed === kind),
+      }).toEqual({ type: failure.type, read: true });
     }
-    expect(codes.size).toBe(Object.keys(failures).length);
   });
 
   test("a model at capacity ends the run with the chat's code for a provider outage", async () => {
@@ -601,6 +616,22 @@ describe("local harness chunks", () => {
     expect(chunks.at(-1)).toMatchObject({
       type: EventType.RUN_ERROR,
       code: AI_FAILURE_CODES.provider_unavailable,
+    });
+  });
+
+  test("full auto without its sandbox ends the run with the chat's code for a permission level the computer cannot run", async () => {
+    const chunks = await localChunks([
+      {
+        type: "turn.failed",
+        failure: {
+          type: "sandbox_unavailable",
+          message: "The harness did not turn on the sandbox.",
+        },
+      },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: EventType.RUN_ERROR,
+      code: AI_FAILURE_CODES.local_runner_approvals_unavailable,
     });
   });
 
@@ -621,7 +652,7 @@ describe("local harness chunks", () => {
     const known = await limited("2026-10-28T14:00:00.000Z");
     expect(known).toMatchObject({
       type: EventType.RUN_ERROR,
-      code: "harness.usage_limit",
+      code: AI_FAILURE_CODES.local_runner_limit_reached,
       metadata: {
         [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: {
           resetsAt: "2026-10-28T14:00:00.000Z",
@@ -675,7 +706,7 @@ describe("local harness chunks", () => {
     ]);
     expect(chunks.at(-1)).toMatchObject({
       type: EventType.RUN_ERROR,
-      code: "harness.protocol_violation",
+      code: AI_FAILURE_CODES.local_runner_failed,
     });
   });
 });
@@ -1089,6 +1120,22 @@ describe("what the run says about itself", () => {
       { kind: "config_warning" },
       { kind: "capability_unavailable", capability: "browser" },
     ]);
+  });
+
+  test("an agent's own notice is its own line beside a config warning, said once", async () => {
+    const agentNotice: HarnessEvent = {
+      type: "notice",
+      notice: { kind: "agent_notice" },
+    };
+    expect(
+      await reports([
+        started,
+        agentNotice,
+        warning,
+        agentNotice,
+        { type: "turn.completed", usage: null, boundary: null },
+      ]),
+    ).toEqual([{ kind: "agent_notice" }, { kind: "config_warning" }]);
   });
 
   test("a count the chat cannot show is reported without it", async () => {

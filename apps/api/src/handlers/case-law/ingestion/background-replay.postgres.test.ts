@@ -53,6 +53,10 @@ import {
   REPLAY_ROW_OUTCOME,
   type ReplayRunReport,
 } from "@/api/handlers/case-law/ingestion/replay";
+import {
+  emptyCitationTotals,
+  emptyLawLinkTotals,
+} from "@/api/handlers/case-law/ingestion/replay-citations";
 import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -113,6 +117,8 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
     rejected: 0,
     "missing-payload": 0,
     retryable: 0,
+    failed: 0,
+    "held-lost-citations": 0,
     withdrawn: 0,
     "withdraw-incomplete": 0,
     "would-withdraw": 0,
@@ -129,6 +135,8 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
   omittedProblems: 0,
   resumeAfter: batch.decisionId,
   haltReason: null,
+  citations: emptyCitationTotals(),
+  lawLinks: emptyLawLinkTotals(),
 });
 
 /** How long the deadline test waits for a server-side state to appear. */

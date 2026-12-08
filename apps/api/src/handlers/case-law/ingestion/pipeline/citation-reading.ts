@@ -1,11 +1,11 @@
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import type { DecisionReference } from "@/api/handlers/case-law/citations/decision-references";
 import { classifyCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
-import { POLARITY_CLASSIFIER_VERSION } from "@/api/handlers/case-law/polarity/consts";
 import { selectCitationPolarity } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { CitationPolarityVerdict } from "@/api/handlers/case-law/polarity/rule-engine";
 import { CITED_PART } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitedPart } from "@/api/lib/case-law/citation-vocabulary";
+import { POLARITY_CLASSIFIER_VERSION } from "@/api/lib/case-law/polarity/consts";
 
 /** One reference and the rule tier's reading of its treatment. */
 export type ReadReference = {

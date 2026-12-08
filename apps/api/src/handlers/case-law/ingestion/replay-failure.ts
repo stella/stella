@@ -20,6 +20,7 @@ export const REPLAY_FAILURE_CODES = [
   "stored-raw-too-large",
   "stored-raw-read",
   "adapter-exception",
+  "lost-citations",
   "writer-retryable",
   "receipt-write",
   "tick-deadline",
@@ -35,6 +36,7 @@ export type ReplayFailure = {
     | "payload-budget"
     | "read"
     | "adapter"
+    | "citation-loss"
     | "write"
     | "receipt"
     | "deadline"
@@ -47,6 +49,7 @@ const failureScopes = {
   "stored-raw-too-large": "row",
   "stored-raw-read": "systemic",
   "adapter-exception": "row",
+  "lost-citations": "row",
   "writer-retryable": "systemic",
   "receipt-write": "systemic",
   "tick-deadline": "systemic",
@@ -60,11 +63,22 @@ export class ReplayStageError extends TaggedError("ReplayStageError")<{
   cause?: unknown;
 }> {}
 
+/**
+ * A failure of the row's write. It ends a replay walk, whatever its class: the
+ * write may have queued what the page's pack still settles. The class is its
+ * cause's, which classifying reads through this wrapper.
+ */
+export class ReplayWriteError extends TaggedError("ReplayWriteError")<{
+  message: string;
+  cause: unknown;
+}> {}
+
 const failureClasses = {
   "stored-raw-timeout": "timeout",
   "stored-raw-too-large": "payload-budget",
   "stored-raw-read": "read",
   "adapter-exception": "adapter",
+  "lost-citations": "citation-loss",
   "writer-retryable": "write",
   "receipt-write": "receipt",
   "tick-deadline": "deadline",
@@ -81,6 +95,35 @@ export const replayFailure = (code: ReplayFailure["code"]): ReplayFailure => ({
   messageClass: failureClasses[code],
 });
 
+const tagOf = (value: Record<string, unknown>) =>
+  value["_tag"] ?? value["name"];
+
+/**
+ * The class of a storage read in the cause chain that got no answer: a
+ * timeout, or a read error the store did not mark permanent. An object past
+ * the payload ceiling did answer, under whichever wrapper reports it: that is
+ * a fact about the row. A timeout is read as the store's here, so a per-row
+ * budget elsewhere must not be raised as one.
+ */
+const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
+  let unanswered: ReplayFailure | null = null;
+  let current = cause;
+  for (let depth = 0; depth < 6 && isRecord(current); depth++) {
+    const tag = tagOf(current);
+    if (tag === "S3ObjectBudgetError") {
+      return null;
+    }
+    if (tag === "TimeoutError") {
+      return replayFailure("stored-raw-timeout");
+    }
+    if (tag === "StoredRawReadError" && current["permanent"] === false) {
+      unanswered ??= replayFailure("stored-raw-read");
+    }
+    current = current["cause"];
+  }
+  return unanswered;
+};
+
 /** Persist classes, never object keys, decision text or exception messages. */
 export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   // Adapter re-parsing may read metadata: a driver failure is an outage,
@@ -91,7 +134,17 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   ) {
     return replayFailure("unexpected");
   }
-  let current = cause;
+  // The write wrapper only marks where the failure arose; its cause is
+  // classified, with the whole depth below to read.
+  const subject = cause instanceof ReplayWriteError ? cause.cause : cause;
+  // A store that did not answer is an outage wherever the read was made: an
+  // adapter that reads a document object of its own reports it as an
+  // adapter exception, and the row is not at fault.
+  const unanswered = unansweredStoreRead(subject);
+  if (unanswered !== null) {
+    return unanswered;
+  }
+  let current = subject;
   for (let depth = 0; depth < 6; depth++) {
     if (current instanceof ReplayStageError) {
       return current.failure;
@@ -129,6 +182,17 @@ export const REPLAY_ROW_OUTCOME = {
   MISSING_PAYLOAD: "missing-payload",
   /** The pipeline reported a retryable failure; the walk holds here. */
   RETRYABLE: "retryable",
+  /**
+   * A failure that is the row's own (its payload, its adapter result): the
+   * row is recorded with the failure's class and the walk goes on.
+   */
+  FAILED: "failed",
+  /**
+   * The write would drop a reference the row's stored citations hold, and
+   * the run did not accept the loss: the row is not written, keeps its
+   * parser version, and the walk goes on.
+   */
+  HELD_LOST_CITATIONS: "held-lost-citations",
   /** The row held a document the re-parse says is not one; it is gone. */
   WITHDRAWN: "withdrawn",
   /** A corpus object outlived its delete, so the row kept its document. */

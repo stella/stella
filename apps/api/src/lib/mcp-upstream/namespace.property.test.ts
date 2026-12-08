@@ -7,9 +7,9 @@ import {
 } from "@stll/api-contract/mcp-tool-name";
 import { assertProperty } from "@stll/property-testing";
 import { listSkillMetadata } from "@stll/skills";
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import { SKILL_SLUG_MAX_LENGTH } from "@/api/handlers/skills/slug";
-import { DEFAULT_SKILL_BODY_BY_SLUG } from "@/api/lib/agent-skills/default-skills";
 import {
   collisionSafeToolName,
   namespaceMcpToolName,
@@ -58,7 +58,7 @@ const exposeAll = (
 describe("exposed tool names", () => {
   test("every seeded and shipped skill is exposed inside the contract", () => {
     const slugs = [
-      ...DEFAULT_SKILL_BODY_BY_SLUG.keys(),
+      ...STARTER_SKILLS.map(({ slug }) => slug),
       ...listSkillMetadata().map(({ name }) => name),
     ];
     expect(slugs.length).toBeGreaterThan(0);

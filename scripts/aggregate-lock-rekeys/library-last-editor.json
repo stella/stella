@@ -1,0 +1,38 @@
+[
+  {
+    "file": "apps/api/scripts/seed-dev.ts",
+    "from": "0a40a7f4f3dd78b309c6b5692b814b8337598f057bda3f86d061c6dc0b43ba4d",
+    "to": "847fa62570e6d0be2816d6a2b4fb42471558b2a6dd374194036de8269cf7dd33",
+    "reason": "The general due diligence playbook seed inserts the same row, built by an exported builder the seed test validates, with its seeding member as the last editor."
+  },
+  {
+    "file": "apps/api/scripts/seed-dev.ts",
+    "from": "50efad9df54010f4c637b1529c6538656a8e97e81495de144cd349cdbebd33d9",
+    "to": "c6450f43e908419f8dab760f1da256069c639d9eb384be80564c36b37685c548",
+    "reason": "The Czech commercial playbook seed inserts the same row, built by an exported builder the seed test validates, with its seeding member as the last editor."
+  },
+  {
+    "file": "apps/api/scripts/seed-templates.ts",
+    "from": "fd4162922e93a331f728a0cebb86836d387d0324c19d0285fa1a803312d55fdf",
+    "to": "0aca6921a40018fe2bcfe044bf987d7b8901e8c1affc9c125c54fac051d42db6",
+    "reason": "Existing seed template insert transaction; it now also records each seeded clause's and template's author as its last editor, with the same transaction boundary."
+  },
+  {
+    "file": "apps/api/scripts/seed-templates.ts",
+    "from": "6f8c56856cf6faddd27896a2bee44976f60188b743ab819257ce2e0f51b99df0",
+    "to": "b0fc02774ac582499f698c3a425a3704f82d768216f6798b7b35da9e9f8c9449",
+    "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module. Its inserts now name each seeded item's author as its last editor; no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/db/migration-runner.ts",
+    "from": "3a246ee5e2905dfb05ad059d85c62d13efcc33803c66f50861cb4af1f23331c8",
+    "to": "6d448128bfd999fecc73552bfb6e6440f6723109b6a07aa352349d3b597297c5",
+    "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition. A line comment above the ledger write marks it as no library edit."
+  },
+  {
+    "file": "apps/api/src/handlers/skills/resources/update.ts",
+    "from": "07a25acf766baa7c2d674cce6a23b8b4b2d512d6ad2f1c4050ac4a95746782b8",
+    "to": "d03272de8dee93374670abe532dd5a91ef27e8fed1db0dd138a3ec873b03262b",
+    "reason": "transaction-boundary in apps/api/src/handlers/skills/resources/update.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained. The content hash refresh now records the editing member as the skill's last editor; no additional acquisition."
+  }
+]
