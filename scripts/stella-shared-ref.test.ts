@@ -21,6 +21,7 @@ import {
 import {
   stellaSharedBumpSteps,
   stellaSharedCallPattern,
+  stellaSharedCommit,
   stellaSharedRef,
   stellaSharedShift,
 } from "./stella-shared-ref";
@@ -164,6 +165,32 @@ describe("the stella/.github pin read from the workflow YAML", () => {
     expect(() => stellaSharedRef(ACTION, root)).toThrow(
       ".github/workflows/broken.yml is not valid YAML",
     );
+  });
+});
+
+describe("the one stella/.github commit the repository calls", () => {
+  // The stella-shared group moves every call together; a second commit is a
+  // call added at a pin from before the last bump.
+  test("every workflow and action calls stella/.github at one commit", () => {
+    expect(stellaSharedCommit()).toMatch(/^[0-9a-f]{40}$/u);
+  });
+
+  test("names each commit and its files when two shared calls disagree", () => {
+    const root = repository({
+      ".github/workflows/publish.yml": caller(OLD),
+      ".github/workflows/unrelated.yml": `jobs:\n  y:\n    uses: stella/.github/.github/workflows/other.yml@${NEW}\n`,
+    });
+    expect(() => stellaSharedCommit(root)).toThrow(
+      `Every stella/.github call must pin the same full commit SHA, found ${OLD} (.github/workflows/publish.yml); ${NEW} (.github/workflows/unrelated.yml)`,
+    );
+  });
+
+  test("fails when nothing calls stella/.github", () => {
+    const root = repository({
+      ".github/workflows/publish.yml":
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n",
+    });
+    expect(() => stellaSharedCommit(root)).toThrow("found none");
   });
 });
 
