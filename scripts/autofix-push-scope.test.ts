@@ -173,19 +173,19 @@ describe("push-scoped autofix plan", () => {
     ).toBe(true);
   });
 
-  test("a package changelog writes the modules the Valkey ACL scan reads before it runs", () => {
+  test("a package file writes the modules the Valkey ACL scan reads before it runs", () => {
     // `packages/**` inputs select the capability generators, which pull in
     // the manifest; its import graph needs their outputs on a clean checkout.
     const files = [
       "docs/changelog/v0.9.110.md",
-      "packages/cli/CHANGELOG.md",
-      "packages/text-normalize/CHANGELOG.md",
+      "packages/cli/package.json",
+      "packages/text-normalize/src/index.ts",
     ];
     for (const plan of [
       planAutofix({ pullRequestFiles: files, pushFiles: null }),
       planAutofix({
         pullRequestFiles: files,
-        pushFiles: ["packages/cli/CHANGELOG.md"],
+        pushFiles: ["packages/cli/package.json"],
       }),
       planAutofix({ pullRequestFiles: files, pushFiles: null, all: true }),
     ]) {
