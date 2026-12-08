@@ -188,7 +188,7 @@ test("a copied citation's words start after the citation before it, its lead-in 
   ]);
 });
 
-test("a copied citation's lead-in keeps bracketed words and drops pending markers as the card does", () => {
+test("a copied citation's lead-in keeps bracketed words and leaves dropped pending markers out", () => {
   const { seen } = copiedWith(
     `Podle NS ${marker} viz [[pozn]] a [[00000000-0000-4000-8000-000000000009#p-1]] dále ${marker}.`,
     "[3]",

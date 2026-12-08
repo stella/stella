@@ -399,8 +399,9 @@ export const readerAnswerCopyText = (
   // the words the card's lead-in pass reads (`rehypeCitationLeadIn`).
   let words = "";
   let cursor = 0;
-  // Where the text the last citation drew ends: the card reads a citation's
-  // own words from there, or from its line's start, as one text node.
+  // Where the text the last citation drew ends: a citation's own words are
+  // read from there, or from its line's start, as the card reads its text
+  // node (emphasis on the line splits the card's node, never the words).
   let cited = 0;
   for (const match of text.matchAll(/\[\[[^[\]\n]+\]\]/gu)) {
     const before = text.slice(cursor, match.index);
