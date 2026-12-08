@@ -18,6 +18,7 @@ import {
 } from "@stll/case-law-parsers/pdf-bands";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
+import { createTestClock } from "@stll/test-kit";
 
 import {
   CZ_UOHS_SYNTHETIC_LISTING,
@@ -1053,7 +1054,7 @@ describe("ÚOHS JSON-LD", () => {
     `V Brně${" ".repeat(1494)}`,
     `S1${"1".repeat(1498)}`,
     `Č. j.: ${"S1/2001-".repeat(186)}`,
-    `${"V Brně dne ".repeat(136)}`,
+    "V Brně dne ".repeat(136),
   ])("reads a hostile letterhead without backtracking: %#", (text) => {
     // A pattern that backtracks over these heads runs for seconds and trips
     // the test timeout; the linear reading answers at once.
@@ -1465,7 +1466,9 @@ describe("ÚOHS JSON-LD", () => {
       ),
     ).toEqual(rozhodnutí.map(({ iri }) => iri));
     expect(
-      rozhodnutí.map(() => czUohsAdapter.reconciliation.sliceOf(new Date())),
+      rozhodnutí.map(() =>
+        czUohsAdapter.reconciliation.sliceOf(new Date(createTestClock().now())),
+      ),
     ).toEqual(["all", "all", "all", "all", "all"]);
   });
 

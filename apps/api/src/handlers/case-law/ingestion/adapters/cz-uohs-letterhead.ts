@@ -78,7 +78,12 @@ const STATED_SERIAL = new RegExp(
   String.raw`^(?<serial>(?:\d${H}?)?[A-Z]?${H}?${SERIAL_NUMBERS})`,
   "u",
 );
-const SERIAL_PARTS = /^(?<register>\dR|[A-Z]?)0*(?<number>\d+)(?<rest>.*)$/u;
+/** The digits run to the first non-digit, so no two parts compete for one. */
+const SERIAL_PARTS =
+  /^(?<register>\dR|[A-Z]?)(?<digits>\d+)(?<rest>(?!\d).*)$/u;
+const ZERO_PADDING = /^0+(?=\d)/u;
+/** Separators after a reference, matched from the first of the run only. */
+const TRAILING_SEPARATORS = /(?<![,;])[,;]+$/u;
 
 const LABEL = String.raw`(?:Č\.?${H}?j\.?|Čj\.?|Číslo${H}jednací|Spisová${H}značka|sp\.${H}?zn\.)`;
 /** The opening of a file reference: optional agenda, register and serial. */
@@ -112,12 +117,13 @@ const cleaned = (value: string) =>
 const serialPartsOf = (serial: string) => {
   const first = serial.replaceAll(GAPS, "").toUpperCase().split(",")[0] ?? "";
   const parts = SERIAL_PARTS.exec(first)?.groups;
+  const digits = parts?.["digits"];
   return {
     register: parts?.["register"] ?? "",
     number:
-      parts === undefined
+      digits === undefined
         ? first
-        : `${parts["number"]}${(parts["rest"] ?? "").toLowerCase()}`,
+        : `${digits.replace(ZERO_PADDING, "")}${(parts?.["rest"] ?? "").toLowerCase()}`,
   };
 };
 
@@ -215,7 +221,7 @@ const letterheadReferences = (
     .flatMap((line) => {
       const reference = LETTERHEAD_REFERENCE.exec(
         line.replaceAll(ZERO_WIDTH, ""),
-      )?.groups?.["reference"]?.replace(/[,;]+$/u, "");
+      )?.groups?.["reference"]?.replace(TRAILING_SEPARATORS, "");
       const head = reference === undefined ? undefined : fileHeadOf(reference);
       return reference === undefined || head === undefined
         ? []
@@ -449,7 +455,7 @@ const ISO_DATE = String.raw`(?<isoYear>(?:19|20)\d\d)-(?<isoMonth>\d\d)-(?<isoDa
  */
 const DATE = String.raw`(?:${NUMERIC_DATE}(?!${H}+\d)|${WORDED_DATE}|${ISO_DATE})(?![\p{L}\p{N}/]|\.\d)`;
 /** Letter-spaced type opens gaps inside a word ("VBrně d ne"). */
-const spaced = (word: string) => [...word].join(`${H}?`);
+const spaced = (word: string) => Array.from(word).join(`${H}?`);
 const DNE = spaced("dne");
 const CITY = `(?:${spaced("Brně")}|${spaced("Praze")})`;
 /**
