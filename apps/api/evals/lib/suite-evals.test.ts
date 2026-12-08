@@ -4,7 +4,6 @@ import nodePath from "node:path";
 import * as v from "valibot";
 
 import {
-  SUITE_EVAL_ENV,
   SUITE_EVAL_IDS,
   SUITE_EVAL_TYPE,
   SUITE_EVALS,
@@ -60,10 +59,11 @@ describe("the list of suite evals", () => {
         readFileSync(nodePath.join(EVALS_DIR, "..", "package.json"), "utf-8"),
       ),
     );
-    const env = Object.entries(SUITE_EVAL_ENV)
-      .map(([name, value]) => `${name}=${value}`)
-      .join(" ");
+    const env = "NODE_ENV=development STELLA_LOCAL_DEV=1";
 
+    expect(scripts["eval:suite"]).toBe(
+      `${env} ${suiteEvalCommand("suite.ts").join(" ")}`,
+    );
     for (const id of SUITE_EVAL_IDS) {
       const { file, before } = SUITE_EVALS[id];
       expect(scripts[`eval:${id}`]).toBe(

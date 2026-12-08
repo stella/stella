@@ -22,13 +22,9 @@ type SuiteEval = {
   type: SuiteEvalType;
 };
 
-/** The environment every eval script sets for itself. */
-export const SUITE_EVAL_ENV = {
-  NODE_ENV: "development",
-  STELLA_LOCAL_DEV: "1",
-} as const;
-
-/** How an eval file is started from `apps/api`, before its own flags. */
+/** How an eval file is started from `apps/api`, before its own flags. The
+ *  evals inherit the environment the suite's own script sets, which is the
+ *  one every eval script sets for itself. */
 export const suiteEvalCommand = (file: string): string[] => [
   "bun",
   "--env-file=.env",

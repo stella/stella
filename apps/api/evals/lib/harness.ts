@@ -940,6 +940,40 @@ export const renderEvalSpend = ({
 // Every run is a paid request; keep a typo from turning into a bill.
 const MAX_RUNS = 20;
 
+export const parseRunCount = (
+  given: string | undefined,
+  fallback: number,
+): Result<number, EvalUsageError> => {
+  const runCount = given === undefined ? fallback : Number(given);
+  return Number.isSafeInteger(runCount) && runCount >= 1 && runCount <= MAX_RUNS
+    ? Result.ok(runCount)
+    : Result.err(
+        new EvalUsageError({
+          message: `--runs takes a whole number from 1 to ${String(MAX_RUNS)}, got "${String(given)}"`,
+        }),
+      );
+};
+
+/** Null when no limit was given. */
+export const parseMaxUsd = (
+  given: string | undefined,
+): Result<number | null, EvalUsageError> => {
+  const maxUsd = given === undefined ? null : Number(given);
+  return maxUsd === null || (Number.isFinite(maxUsd) && maxUsd > 0)
+    ? Result.ok(maxUsd)
+    : Result.err(
+        new EvalUsageError({
+          message: `--max-usd takes a positive number of US dollars, got "${String(given)}"`,
+        }),
+      );
+};
+
+export const parseCommaList = (given: string): string[] =>
+  given
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+
 export type EvalCliOptions<TFlag extends string> = {
   jsonPath: string | null;
 } & (
@@ -1020,31 +1054,16 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
         );
   }
   const models = value("models");
-  const runs = value("runs");
-  const runCount = runs === undefined ? 1 : Number(runs);
-  if (!Number.isSafeInteger(runCount) || runCount < 1 || runCount > MAX_RUNS) {
-    return Result.err(
-      new EvalUsageError({
-        message: `--runs takes a whole number from 1 to ${String(MAX_RUNS)}, got "${String(runs)}"`,
-      }),
-    );
+  const runCount = parseRunCount(value("runs"), 1);
+  if (Result.isError(runCount)) {
+    return Result.err(runCount.error);
   }
-  const maxUsdGiven = value("max-usd");
-  const maxUsd = maxUsdGiven === undefined ? null : Number(maxUsdGiven);
-  if (maxUsd !== null && !(Number.isFinite(maxUsd) && maxUsd > 0)) {
-    return Result.err(
-      new EvalUsageError({
-        message: `--max-usd takes a positive number of US dollars, got "${String(maxUsdGiven)}"`,
-      }),
-    );
+  const maxUsd = parseMaxUsd(value("max-usd"));
+  if (Result.isError(maxUsd)) {
+    return Result.err(maxUsd.error);
   }
   const modelSpecs =
-    models === undefined
-      ? defaultModels
-      : models
-          .split(",")
-          .map((spec) => spec.trim())
-          .filter((spec) => spec !== "");
+    models === undefined ? defaultModels : parseCommaList(models);
   if (modelSpecs.length === 0) {
     return Result.err(
       new EvalUsageError({ message: "--models needs at least one model id" }),
@@ -1053,9 +1072,9 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   return Result.ok({
     type: "run",
     models: modelSpecs,
-    runs: runCount,
+    runs: runCount.value,
     scenarioFilter,
-    maxUsd,
+    maxUsd: maxUsd.value,
     jsonPath,
     judgeModel: value(JUDGE_MODEL_FLAG) ?? null,
     flags: new Map(flags.map((flag) => [flag, value(flag) ?? null])),
