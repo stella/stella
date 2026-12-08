@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
@@ -7,10 +7,10 @@ import { repoRelativePath } from "@stll/portable-path";
 /**
  * The migration entrypoints never import an application env module eagerly.
  *
- * `env-base.ts` and `env.ts` validate the whole application environment when
- * they are evaluated, and the migrate task runs with the database settings
- * only, so a static import chain from a migration entrypoint to either of them
- * fails every migration. `migrate-environment.test.ts` proves the entrypoints
+ * Every env module (`env-base.ts`, `env.ts`, each worker's) validates its
+ * settings when it is evaluated, and the migrate task runs with the database
+ * settings only, so a static import chain from a migration entrypoint to any
+ * env module other than the database's own fails every migration. `migrate-environment.test.ts` proves the entrypoints
  * load; this rule names the chain, so a module the migrations import (an
  * aggregate locker, a registered repair's helpers) cannot pull in the logger
  * or a storage client without the failure saying through which imports.
@@ -26,7 +26,20 @@ const MIGRATION_ENTRYPOINTS = [
   "db/online-migrations.ts",
 ] as const;
 
-const APPLICATION_ENV_MODULES = ["env-base.ts", "env.ts"] as const;
+/** The env modules the migrate task's settings satisfy: the database's own. */
+const DATABASE_ENV_MODULES = ["env-db-load-gate.ts", "env-db-timeouts.ts"];
+
+/** Every top-level env module that validates its settings on evaluation. */
+const VALIDATING_ENV_MODULES = readdirSync(SRC)
+  .filter((file) => /^env[\w-]*\.ts$/u.test(file) && !file.endsWith(".test.ts"))
+  .filter((file) =>
+    readFileSync(nodePath.join(SRC, file), "utf-8").includes("createEnv("),
+  )
+  .toSorted();
+
+const APPLICATION_ENV_MODULES = VALIDATING_ENV_MODULES.filter(
+  (file) => !DATABASE_ENV_MODULES.includes(file),
+);
 
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 
@@ -101,6 +114,18 @@ test.each(
   ),
 )("%s imports %s through no static chain", (entry, envModule) => {
   expect(staticChain(entry, envModule)).toBeNull();
+});
+
+test("the rule covers every validating env module but the database's own", () => {
+  // A database env module that stops validating, or is renamed, must leave
+  // this list rather than silently exempt nothing; the application ones must
+  // include the two that hold the whole environment.
+  for (const file of DATABASE_ENV_MODULES) {
+    expect(VALIDATING_ENV_MODULES).toContain(file);
+  }
+  expect(APPLICATION_ENV_MODULES).toEqual(
+    expect.arrayContaining(["env-base.ts", "env.ts"]),
+  );
 });
 
 test("the walk follows static chains to an application env module", () => {
