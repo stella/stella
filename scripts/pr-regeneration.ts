@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -45,6 +45,18 @@ export const PR_GENERATORS = {
     outputs: [
       "apps/api/src/tests/query-plans/contracts.json",
       "apps/api/src/tests/query-plans/workspace-rls-plan.fixture.json",
+    ],
+  },
+  // The recorded-conversation suites run on the embedded PGlite fixture, as
+  // the API test shards that replay these recordings do, so the recordings
+  // need no external services. A recording whose scenario is gone is deleted.
+  "chat-transcripts": {
+    command: ["bun", "--cwd=apps/api", "run", "gen:chat-transcripts"],
+    environment: {},
+    services: [],
+    prerequisites: [],
+    outputs: [
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations/*.gen.json",
     ],
   },
 } as const satisfies Record<string, GeneratorDefinition>;
@@ -133,14 +145,10 @@ export const assertOutputPaths = (
   files: readonly string[],
 ) => {
   const selected = selectedGenerator(generator);
-  const matchesOutput = (file: string, output: string) => {
-    if (output.endsWith("**")) {
-      return file.startsWith(output.slice(0, -2));
-    }
-    return file === output;
-  };
+  // The same matcher as the generated-file registry, which owns these globs.
+  const globs = selected.outputs.map((output) => new Bun.Glob(output));
   const unexpected = files.filter(
-    (file) => !selected.outputs.some((output) => matchesOutput(file, output)),
+    (file) => !globs.some((glob) => glob.match(file)),
   );
   if (unexpected.length > 0) {
     throw new PrRegenerationRefusalError(
@@ -237,11 +245,13 @@ export const assertGeneratedTree = ({
   const physicalRoot = realpathSync(root);
   for (const file of changed) {
     const full = path.join(physicalRoot, file);
-    if (
-      !existsSync(full) ||
-      !lstatSync(full).isFile() ||
-      realpathSync(full) !== full
-    ) {
+    const entry = lstatSync(full, { throwIfNoEntry: false });
+    // Every listed path is tracked at the head or untracked on disk, so an
+    // absent one is a deleted output; a dangling link still has an entry.
+    if (entry === undefined) {
+      continue;
+    }
+    if (!entry.isFile() || realpathSync(full) !== full) {
       throw new PrRegenerationRefusalError(
         `Generated output must be a regular file: ${file}`,
       );

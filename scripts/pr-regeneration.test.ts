@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { GENERATORS } from "./generated-files";
 import {
   assertGeneratedTree,
   assertOutputPaths,
@@ -140,7 +141,42 @@ describe("generator output boundary", () => {
     expect(Object.keys(PR_GENERATORS)).toEqual([
       "migration-restamp",
       "query-plan-contracts",
+      "chat-transcripts",
     ]);
+  });
+
+  test("a generator the registry owns runs its write command on its outputs", () => {
+    // The dispatch reads its allowlist from main's copy of this file alone, so
+    // the registry entry is the owner and this copy must stay equal to it.
+    const owned = Object.entries(PR_GENERATORS).flatMap(([id, definition]) => {
+      const owner = GENERATORS.find((entry) => entry.id === id);
+      return owner === undefined ? [] : [{ definition, owner }];
+    });
+    expect(owned.map(({ owner }) => owner.id)).toEqual(["chat-transcripts"]);
+    for (const { definition, owner } of owned) {
+      expect(owner.outputKind).toBe("committed");
+      expect([...definition.command]).toEqual([...owner.write]);
+      expect([...definition.outputs]).toEqual([...owner.outputs]);
+      expect([...definition.prerequisites]).toEqual([]);
+    }
+  });
+
+  test("recording outputs admit recordings and nothing beside or below them", () => {
+    const directory =
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations";
+    expect(() =>
+      assertOutputPaths("chat-transcripts", [`${directory}/deny.gen.json`]),
+    ).not.toThrow();
+    for (const file of [
+      `${directory}/deny.json`,
+      `${directory}/nested/deny.gen.json`,
+      `${directory}.gen.json`,
+      "apps/web/src/components/chat/recorded-conversations.dom.test.tsx",
+    ]) {
+      expect(() => assertOutputPaths("chat-transcripts", [file])).toThrow(
+        `Changes outside generator outputs: ${file}`,
+      );
+    }
   });
 
   test("required services are checked against the actual job", () => {
@@ -207,6 +243,38 @@ describe("generator output boundary", () => {
       }
     },
   );
+  test("admits a deleted tracked output but not a dangling link in its place", () => {
+    const tree = fixture();
+    const output =
+      "apps/web/src/components/chat/__fixtures__/recorded-conversations/retired.gen.json";
+    try {
+      tree.write(output);
+      tree.git("add", output);
+      tree.git("commit", "--quiet", "-m", "fixture recording");
+      const head = tree.git("rev-parse", "HEAD");
+      rmSync(path.join(tree.root, output));
+      expect(
+        assertGeneratedTree({
+          root: tree.root,
+          generator: "chat-transcripts",
+          head,
+        }),
+      ).toEqual([output]);
+      symlinkSync(
+        path.join(tree.root, "missing.json"),
+        path.join(tree.root, output),
+      );
+      expect(() =>
+        assertGeneratedTree({
+          root: tree.root,
+          generator: "chat-transcripts",
+          head,
+        }),
+      ).toThrow("Generated output must be a regular file");
+    } finally {
+      tree.cleanup();
+    }
+  });
   test("refuses a generated symlink and a generator-created commit", () => {
     const tree = fixture();
     const output = PR_GENERATORS["query-plan-contracts"].outputs[0];

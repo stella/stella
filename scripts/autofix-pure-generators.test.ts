@@ -20,6 +20,7 @@ import {
   generatorsForFiles,
   matchesGeneratedGlob,
 } from "./generated-files";
+import { PR_GENERATORS } from "./pr-regeneration";
 
 // Generators that autofix may run because their output is a pure function of
 // committed source: no network, secrets, clock, randomness, or untracked
@@ -160,7 +161,10 @@ const EXCLUDED_AUTOFIX = {
     "Requires canonical Linux Rust host and external WASM toolchain",
   "recording-wasm":
     "Requires canonical Linux Rust host and external WASM toolchain",
-  "chat-transcripts": "Runs service-backed chat recording suites",
+  // Recording rewrites happen only on request, through the pull request
+  // regeneration dispatch (scripts/pr-regeneration.ts).
+  "chat-transcripts":
+    "Rewrites the committed chat recordings, which only a request may do",
   "case-law-publication-migration":
     "Migration SQL requires review rather than automatic rewriting",
   "package-api-reports":
@@ -178,6 +182,17 @@ test("every committed generator has an explicit autofix purity decision", () => 
   ).toEqual(committed.map(({ id }) => id).toSorted());
   for (const id of Object.keys(EXCLUDED_AUTOFIX)) {
     expect(generator(id).autofix, id).toBe(false);
+  }
+});
+
+test("a requestable generator stays out of automatic autofix", () => {
+  const requestable = GENERATORS.filter(({ id }) =>
+    Object.hasOwn(PR_GENERATORS, id),
+  );
+  expect(requestable.map(({ id }) => id)).toEqual(["chat-transcripts"]);
+  for (const { id, autofix } of requestable) {
+    expect(autofix, id).toBe(false);
+    expect(Object.keys(EXCLUDED_AUTOFIX), id).toContain(id);
   }
 });
 
