@@ -131,14 +131,16 @@ const deriveOne = async ({
   });
   const citationWarnings = [...projection, ...drainWarnings().map(diagnostic)];
   if (derived.isErr()) {
-    const rejected = { rejected: diagnostic(derived.error) };
+    // Only the citation plan fails here. The write then stores no reviews;
+    // the citation stream carries why, so the review stream does not
+    // change with the citation error's wording.
     return {
       [DERIVED_OUTPUT_STREAM.CITATIONS]: {
-        derived: rejected,
+        derived: { rejected: diagnostic(derived.error) },
         warnings: citationWarnings,
       },
       [DERIVED_OUTPUT_STREAM.REVIEWS]: {
-        derived: rejected,
+        derived: { writeRejected: true },
         warnings: projection,
       },
     };
