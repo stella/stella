@@ -643,14 +643,16 @@ export const selectApiTestImpact = ({
           const reach = graph.reaches.get(file);
           // "all" is a text match (`process.cwd()` in a stack trace counts),
           // so it counts only where a path is plausibly read: in a reader or
-          // scanner, or in what one of them imports directly. App names
-          // count anywhere in the closure.
+          // scanner, in what one of them imports directly, or in a module
+          // that imports one directly (and hands it a path it built). App
+          // names count anywhere in the closure.
           return (
             (reach === "all" &&
               (isFileReader(file) ||
                 (importingReaders.get(file) ?? []).some((reader) =>
                   closure.has(reader),
-                ))) ||
+                ) ||
+                graph.dependencies(file).some(isFileReader))) ||
             (reach !== undefined &&
               reach !== "all" &&
               [...apps].some((app) => reach.has(app)))

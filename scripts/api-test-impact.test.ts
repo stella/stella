@@ -349,6 +349,23 @@ test("a helper that runs a process in another app reaches that app", () => {
   });
 });
 
+test("a root path built by a caller and handed to a reader it imports reaches another app", () => {
+  withRepository((root, write) => {
+    write(
+      "apps/api/src/read-text.ts",
+      'import { readFileSync } from "node:fs"; export const readText = (target: string) => readFileSync(target, "utf-8");',
+    );
+    write(
+      "apps/api/src/root-caller.ts",
+      'import path from "node:path"; import { readText } from "./read-text"; export const text = () => readText(path.join(process.cwd(), "x.tsx"));',
+    );
+    write("apps/api/src/root-caller.test.ts", 'import "./root-caller";');
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/x.tsx"] }).files,
+    ).toEqual(["src/root-caller.test.ts"]);
+  });
+});
+
 test("an import of another app that cannot be resolved reaches every app", () => {
   withRepository((root, write) => {
     write(
