@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, count, eq, gt, ilike, or } from "drizzle-orm";
 
 import type { ContactType } from "@stll/api-contract";
+import { sha256Base64Url } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -83,22 +84,40 @@ type ListContactsQuery = {
 };
 
 /**
- * A page boundary is the last listed contact's id. The list is ordered by
- * display name, which can be 512 characters long, so the cursor carries only
- * the id and the read takes the boundary's name from the row itself: a
+ * A page boundary is the last listed contact's id and a digest of its display
+ * name. The list is ordered by display name, which can be 512 characters
+ * long, so the cursor does not carry the name: the read takes it from the row
+ * itself, and the digest proves the row still sorts where the page ended. A
  * cursor stays a few dozen characters however long the names are.
  */
-const decodeCursor = (cursor: string): SafeId<"contact"> | null => {
+const NAME_DIGEST_CHARS = 22;
+
+const nameDigest = (displayName: string): string =>
+  sha256Base64Url(displayName).slice(0, NAME_DIGEST_CHARS);
+
+const NAME_DIGEST_PATTERN = new RegExp(
+  `^[A-Za-z0-9_-]{${NAME_DIGEST_CHARS}}$`,
+  "u",
+);
+
+const decodeCursor = (
+  cursor: string,
+): { id: SafeId<"contact">; nameDigest: string } | null => {
   const parts = decodePaginationCursor(cursor);
-  const id = parts?.length === 1 ? parts[0] : undefined;
-  return isUuidPaginationCursorPart(id) ? brandPersistedContactId(id) : null;
+  const [id, digest] = parts?.length === 2 ? parts : [];
+  return isUuidPaginationCursorPart(id) &&
+    typeof digest === "string" &&
+    NAME_DIGEST_PATTERN.test(digest)
+    ? { id: brandPersistedContactId(id), nameDigest: digest }
+    : null;
 };
 
-const encodeCursor = (id: string): string => encodePaginationCursor([id]);
+const encodeCursor = (item: { id: string; displayName: string }): string =>
+  encodePaginationCursor([item.id, nameDigest(item.displayName)]);
 
-/** The boundary contact is gone, so the page after it has no position. */
+/** The boundary contact is gone or renamed, so the next page has no position. */
 const CONTACT_CURSOR_BOUNDARY_GONE =
-  "The contact this page continued from was deleted. Load the list again from the first page.";
+  "The contact this page continued from was deleted or renamed. Load the list again from the first page.";
 
 // The exact `.select({...})` passed to the query below. Hoisted so the
 // selection and the derived `ContactListItem` type can never drift apart:
@@ -194,8 +213,9 @@ export const listContactsPage = async ({
       conditions.push(ilike(contacts.displayName, `%${escapeLike(query.q)}%`));
     }
     if (query.cursor) {
-      const boundaryId = decodeCursor(query.cursor);
-      if (boundaryId) {
+      const decoded = decodeCursor(query.cursor);
+      if (decoded) {
+        const boundaryId = decoded.id;
         const [boundary] = await tx
           .select({ displayName: contacts.displayName })
           .from(contacts)
@@ -206,7 +226,10 @@ export const listContactsPage = async ({
             ),
           )
           .limit(1);
-        if (boundary === undefined) {
+        if (
+          boundary === undefined ||
+          nameDigest(boundary.displayName) !== decoded.nameDigest
+        ) {
           return { type: "boundary-gone" } as const;
         }
         const cursorCondition = or(
@@ -233,7 +256,7 @@ export const listContactsPage = async ({
       page: createCursorPage({
         rows,
         limit,
-        cursorForItem: (item) => encodeCursor(item.id),
+        cursorForItem: encodeCursor,
       }),
     } as const;
   });

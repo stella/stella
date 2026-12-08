@@ -89,4 +89,20 @@ describe("contact list cursor", () => {
     const error = next.isErr() ? next.error : null;
     expect(HandlerError.is(error) ? error.status : null).toBe(409);
   });
+
+  test("refuses to continue after the boundary was renamed instead of skipping or repeating rows", async () => {
+    const first = (await page()).unwrap();
+    const boundary = first.items.at(-1);
+    expect(boundary).toBeDefined();
+    expect(first.nextCursor).not.toBeNull();
+    await db
+      .update(contacts)
+      .set({ displayName: LONG_NAME("y") })
+      .where(eq(contacts.id, boundary?.id ?? toSafeId<"contact">("none")));
+
+    const next = await page(first.nextCursor ?? undefined);
+    expect(Result.isError(next)).toBe(true);
+    const error = next.isErr() ? next.error : null;
+    expect(HandlerError.is(error) ? error.status : null).toBe(409);
+  });
 });
