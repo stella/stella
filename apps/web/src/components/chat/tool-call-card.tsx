@@ -6,7 +6,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { approvedCallEndingOf } from "@stll/api-contract/chat";
+import {
+  approvedCallEndingOf,
+  isEndedApprovedCallOutput,
+  toolReturnOf,
+} from "@stll/api-contract/chat";
 import type { ApprovedCallStart } from "@stll/api-contract/chat";
 import {
   getCodeToolSource,
@@ -605,7 +609,10 @@ const ToolCallCardComponent = ({
           unitDisplay: "narrow",
         })
       : null;
-  const output: unknown = part.output;
+  // An approved call that ended without its result returned nothing: its
+  // output holds words for the model, which the page never shows raw; it
+  // shows its own text for the ending (`toolFailureLabelKey`).
+  const output = toolReturnOf(part.output);
   const hasOutput = output !== undefined;
   // Raw tool errors are written for the model (they drive its retry policy),
   // not for people: the status mark names the failure and the raw text stays
@@ -995,7 +1002,8 @@ const ToolCallTechnicalDetails = ({
 }) => {
   const t = useTranslations();
   const toolInput = getToolInput(part);
-  const hasOutput = part.output !== undefined;
+  const output = toolReturnOf(part.output);
+  const hasOutput = output !== undefined;
   const codeToolLogs =
     isCodeToolName(part.name) && hasOutput ? getCodeToolLogs(part) : [];
   return (
@@ -1037,7 +1045,7 @@ const ToolCallTechnicalDetails = ({
       )}
       {hasOutput && (
         <ToolCallCodeBlock
-          code={JSON.stringify(withoutChatStepLedger(part.output), null, 2)}
+          code={JSON.stringify(withoutChatStepLedger(output), null, 2)}
           label={t("chat.toolCall.output")}
           language="json"
           tone="result"
@@ -1121,7 +1129,7 @@ export const ToolCallRawError = ({
 };
 
 export const getToolOutputError = (output: unknown): string | undefined => {
-  if (typeof output === "string") {
+  if (typeof output === "string" || isEndedApprovedCallOutput(output)) {
     return undefined;
   }
   if (typeof output !== "object" || output === null || !("error" in output)) {
