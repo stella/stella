@@ -69,6 +69,7 @@ import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { getIngestionDiagnosticsSink } from "./ingestion-diagnostics-sink";
 import { getIngestionUserAgent } from "./ingestion-user-agent-hook";
 import { withPublisherReadIo } from "./public-read-io-hook";
+import { publisherGatePaceLimit } from "./publisher-gates";
 import { PublisherPageError } from "./publisher-page";
 import {
   ADAPTER_PUBLISHER_GATES,
@@ -306,9 +307,11 @@ const sendPacedPublisherRequest = async (
     isRateLimitRedirect,
   );
   // A retry's failure belongs to the request whose first attempt already
-  // counted, so one failing request steps the gate at most once.
+  // counted, so one failing request steps the gate at most once. A gate
+  // without an adaptive pace records nothing, so its send path stays as it was.
   if (
     evidence !== undefined &&
+    publisherGatePaceLimit(gateId) !== undefined &&
     (evidence.outcome === "answer" || (attempt ?? 0) === 0)
   ) {
     await recordPublisherPace(gateId, evidence, requestOptions.signal);
