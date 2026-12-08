@@ -11,6 +11,7 @@ import {
 import { matchesValkeyGlob } from "@stll/redis-config/valkey-glob.test-support";
 
 import {
+  assertChannelUse,
   renderValkeyAclManifest,
   VALKEY_ACL_MANIFEST_PATH,
 } from "./valkey-acl-manifest.ts";
@@ -79,6 +80,39 @@ test("each identity's commands are sorted, unique ACL command names", () => {
     for (const command of commands) {
       expect(command).toMatch(/^[A-Z][A-Z-]*(?:\|[A-Z][A-Z-]*)?$/u);
     }
+  }
+});
+
+test("only publishing and subscribing need a channel grant", () => {
+  // Introspection and unsubscribing name no channel Valkey checks.
+  for (const command of [
+    "PUBSUB|NUMSUB",
+    "PUBSUB|CHANNELS",
+    "PUBSUB|SHARDNUMSUB",
+    "UNSUBSCRIBE",
+    "PUNSUBSCRIBE",
+    "SUNSUBSCRIBE",
+  ]) {
+    expect(() => assertChannelUse("api", ["GET", command], [])).not.toThrow();
+    expect(() => assertChannelUse("api", ["GET", command], ["sse:*"])).toThrow(
+      'Valkey identity "api" sends no command that needs a channel grant but is granted 1 channels',
+    );
+  }
+  for (const command of [
+    "PUBLISH",
+    "SPUBLISH",
+    "SUBSCRIBE",
+    "PSUBSCRIBE",
+    "SSUBSCRIBE",
+  ]) {
+    expect(() =>
+      assertChannelUse("api", ["PUBSUB|NUMSUB", command], ["sse:*"]),
+    ).not.toThrow();
+    expect(() =>
+      assertChannelUse("api", ["PUBSUB|NUMSUB", command], []),
+    ).toThrow(
+      `Valkey identity "api" sends ${command} but is granted 0 channels`,
+    );
   }
 });
 

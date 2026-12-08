@@ -38,8 +38,30 @@ type ValkeyAclEntry = {
 // mean `*`, so anything else would grant more than they declare.
 const UNSUPPORTED_GLOB = /[?[\]\\\s]/u;
 
-// The commands that publish to or subscribe to a channel.
-const PUB_SUB_COMMAND = /^(?:S?PUBLISH|[PS]?(?:UN)?SUBSCRIBE|PUBSUB\|.*)$/u;
+// The commands Valkey checks against an identity's channel grants: publish
+// and subscribe. Unsubscribing and the PUBSUB introspection subcommands, such
+// as PUBSUB|NUMSUB, need no channel grant.
+const CHANNEL_COMMAND = /^(?:S?PUBLISH|[PS]?SUBSCRIBE)$/u;
+
+/**
+ * Fails unless an identity that sends a command needing a channel grant is
+ * granted a channel, and one granted a channel sends such a command. Both
+ * come from the identity's code, so a mismatch means one of them is misread.
+ */
+export const assertChannelUse = (
+  identity: ValkeyIdentity,
+  commands: readonly string[],
+  channelPatterns: readonly string[],
+): void => {
+  const channelCommands = commands.filter((command) =>
+    CHANNEL_COMMAND.test(command),
+  );
+  if (channelCommands.length > 0 !== channelPatterns.length > 0) {
+    panic(
+      `Valkey identity "${identity}" sends ${channelCommands.join(", ") || "no command that needs a channel grant"} but is granted ${channelPatterns.length} channels`,
+    );
+  }
+};
 
 const patternsFor = (
   grants: readonly ValkeyAclGrant[],
@@ -67,16 +89,7 @@ export const valkeyAclManifest = (): Record<ValkeyIdentity, ValkeyAclEntry> => {
       panic(`Valkey identity "${identity}" is granted no key`);
     }
     const channelPatterns = patternsFor(channels, identity);
-    const pubSub = commands[identity].filter((command) =>
-      PUB_SUB_COMMAND.test(command),
-    );
-    // Both come from the identity's code: a pub/sub call without a registry
-    // channel, or a channel no call uses, means one of them is misread.
-    if (pubSub.length > 0 !== channelPatterns.length > 0) {
-      panic(
-        `Valkey identity "${identity}" sends ${pubSub.join(", ") || "no pub/sub command"} but is granted ${channelPatterns.length} channels`,
-      );
-    }
+    assertChannelUse(identity, commands[identity], channelPatterns);
     return {
       keys: keyPatterns,
       channels: channelPatterns,
