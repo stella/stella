@@ -168,10 +168,30 @@ const attributeValue = (opening: AstNode, wanted: string): unknown => {
 };
 
 /** The JSX elements an expression can evaluate to: every branch of a
- *  conditional, the right side of `&&`, both sides of `??` and `||`. */
+ *  conditional, the right side of `&&`, both sides of `??` and `||`, and
+ *  what a function returns from its body (a `render` function). */
 const jsxElementsOf = (expression: unknown): AstNode[] => {
   if (!isAstNode(expression)) {
     return [];
+  }
+  if (
+    expression.type === "ArrowFunctionExpression" ||
+    expression.type === "FunctionExpression"
+  ) {
+    const { body } = expression;
+    if (!isAstNode(body) || body.type !== "BlockStatement") {
+      return jsxElementsOf(body);
+    }
+    return Array.isArray(body.body)
+      ? body.body.flatMap((statement: unknown) =>
+          isAstNode(statement) && statement.type === "ReturnStatement"
+            ? jsxElementsOf(statement.argument)
+            : [],
+        )
+      : [];
+  }
+  if (expression.type === "JSXExpressionContainer") {
+    return jsxElementsOf(expression.expression);
   }
   if (
     expression.type === "JSXElement" &&
@@ -196,12 +216,32 @@ const jsxElementsOf = (expression: unknown): AstNode[] => {
   return [];
 };
 
-/** The JSX elements a `render` prop can hand its owner. */
+const hasFlag = (opening: AstNode, flag: string): boolean => {
+  const value = attributeValue(opening, flag);
+  return (
+    value === null ||
+    (value !== undefined && literalValuesOf(value).includes(true))
+  );
+};
+
+/** The JSX elements an owner merges into: its `render` element or what its
+ *  `render` function returns, and each branch of an `asChild` owner's child.
+ *  The same shapes `isOwnersControl` exempts as the owner's own control. */
 const renderedElements = (opening: AstNode): AstNode[] => {
   const value = attributeValue(opening, "render");
-  return isAstNode(value) && value.type === "JSXExpressionContainer"
-    ? jsxElementsOf(value.expression)
-    : [];
+  const rendered = jsxElementsOf(value);
+  const element = opening.parent;
+  if (
+    !hasFlag(opening, "asChild") ||
+    !isAstNode(element) ||
+    !Array.isArray(element.children)
+  ) {
+    return rendered;
+  }
+  return [
+    ...rendered,
+    ...element.children.flatMap((child: unknown) => jsxElementsOf(child)),
+  ];
 };
 
 const hasSpread = (opening: AstNode): boolean =>
@@ -246,8 +286,8 @@ const controlName = (opening: AstNode): string | null => {
     return name;
   }
   // Any other owner is the element it renders: a control when any branch
-  // of its `render` is one, and a hover trigger with no `render` is its
-  // default button or link.
+  // of its `render` or `asChild` child is one, and a hover trigger with
+  // neither is its default button or link.
   const rendered = renderedElements(opening);
   if (rendered.length === 0) {
     return RENDER_DECIDES_TRIGGERS.has(name) ? name : null;
@@ -268,14 +308,6 @@ const isNestedTarget = (opening: AstNode): boolean => {
     (hasSpread(opening) &&
       attributeValue(opening, "role") === undefined &&
       hasActivationHandler(opening))
-  );
-};
-
-const hasFlag = (opening: AstNode, flag: string): boolean => {
-  const value = attributeValue(opening, flag);
-  return (
-    value === null ||
-    (value !== undefined && literalValuesOf(value).includes(true))
   );
 };
 
@@ -362,10 +394,29 @@ const enclosingControl = (element: AstNode): AstNode | null => {
   return null;
 };
 
+/** Every role a value can take, or null when a branch is not a literal. */
+const staticRoles = (value: unknown): unknown[] | null => {
+  if (!isAstNode(value)) {
+    return null;
+  }
+  if (value.type === "JSXExpressionContainer") {
+    return staticRoles(value.expression);
+  }
+  if (value.type === "ConditionalExpression") {
+    const consequent = staticRoles(value.consequent);
+    const alternate = staticRoles(value.alternate);
+    return consequent === null || alternate === null
+      ? null
+      : [...consequent, ...alternate];
+  }
+  const literal = literalValuesOf(value);
+  return literal.length === 0 ? null : literal;
+};
+
 /** Whether every role the element can take is `treeitem`. */
 const isTreeItem = (opening: AstNode): boolean => {
-  const roles = literalValuesOf(attributeValue(opening, "role"));
-  return roles.length > 0 && roles.every((role) => role === "treeitem");
+  const roles = staticRoles(attributeValue(opening, "role"));
+  return roles !== null && roles.every((role) => role === "treeitem");
 };
 
 export default eslintCompatPlugin({

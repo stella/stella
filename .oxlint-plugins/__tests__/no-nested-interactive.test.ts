@@ -171,9 +171,38 @@ describe("no-nested-interactive", () => {
           '<div role={tree ? "treeitem" : "button"}>',
           '  <div role="treeitem" />',
           "</div>;",
+          '<div role={tree ? "treeitem" : other}>',
+          '  <div role="treeitem" />',
+          "</div>;",
         ].join("\n"),
       ),
-    ).toEqual([2]);
+    ).toEqual([2, 5]);
+  });
+
+  test("an owner is the control its render function or asChild child is", async () => {
+    expect(
+      await lint(
+        [
+          "const fn = <Button>",
+          '  <Foo render={(p) => <a {...p} href="/x" />} />',
+          "</Button>;",
+          "const block = <Button>",
+          "  <Foo",
+          "    render={(p) => {",
+          '      return <a {...p} href="/x" />;',
+          "    }}",
+          "  />",
+          "</Button>;",
+          "const child = <Button>",
+          '  <Foo asChild>{c ? <a href="/x" /> : <span />}</Foo>',
+          "</Button>;",
+          "const plain = <Button>",
+          "  <Foo render={(p) => <span {...p} />} />",
+          "  <Foo asChild><span /></Foo>",
+          "</Button>;",
+        ].join("\n"),
+      ),
+    ).toEqual([2, 5, 12]);
   });
 
   test("a render or asChild owner holds everything inside its merged element", async () => {
