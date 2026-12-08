@@ -229,14 +229,16 @@ const COMMUTING: readonly [string, Migration, Migration][] = [
     ]),
   ],
   [
-    "views and indexes over one table",
+    "indexes, a comment and a policy over one table",
     fixture("20990102000000_v", [
-      "CREATE VIEW open_u AS SELECT id FROM u WHERE state = 'open';",
-      "CREATE INDEX u_state_idx ON u (state);",
+      "CREATE INDEX u_state_idx ON u (state) WHERE state = 'open';",
+      "COMMENT ON INDEX u_state_idx IS 'open rows';",
     ]),
     fixture("20990103000000_w", [
-      "CREATE VIEW closed_u AS SELECT id FROM u WHERE state = 'closed';",
       "CREATE INDEX u_id_state_idx ON u (id, state);",
+      "CREATE TABLE w (id int REFERENCES u (id));",
+      "ALTER TABLE w ENABLE ROW LEVEL SECURITY;",
+      "CREATE POLICY w_rows ON w USING (id IN (SELECT id FROM u WHERE state = 'closed'));",
     ]),
   ],
 ];

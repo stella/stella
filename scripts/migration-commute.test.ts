@@ -18,7 +18,63 @@ const refusal = (earlier: string, later: string) =>
     laterName: "20990101000001_later",
   });
 
-describe("a migration this reader cannot follow commutes with nothing", () => {
+describe("the reader follows each statement shape it models", () => {
+  test.each([
+    [
+      "timeout settings",
+      "SET LOCAL lock_timeout = '1s';\nRESET statement_timeout;",
+    ],
+    [
+      "a table with column and table constraints",
+      'CREATE TABLE "x" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL, "n" varchar(32)[] NOT NULL DEFAULT \'{a}\'::varchar(32)[], "u" int REFERENCES "u" ("id") ON DELETE CASCADE, CONSTRAINT "x_n_check" CHECK (cardinality("n") <= 3));',
+    ],
+    [
+      "an index with a method, expressions and a predicate",
+      'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "x_u_idx" ON "x" USING btree ("u", lower("n"::text)) WHERE "u" IS NOT NULL;',
+    ],
+    [
+      "added columns",
+      'ALTER TABLE "x" ADD COLUMN IF NOT EXISTS "c" smallint DEFAULT 0 NOT NULL, ADD COLUMN "d" text;',
+    ],
+    [
+      "an added check over an array literal",
+      'ALTER TABLE "x" ADD CONSTRAINT "x_c" CHECK ("c" >= 0 AND "d" <@ ARRAY[\'a\', \'b\']::text[] AND ("d" IS NULL OR "d" IN (\'a\'))) NOT VALID;',
+    ],
+    [
+      "defaults, NOT NULL and row security",
+      'ALTER TABLE "x" ALTER COLUMN "d" SET DEFAULT \'a\', ALTER COLUMN "c" DROP NOT NULL;\nALTER TABLE "x" ENABLE ROW LEVEL SECURITY;\nALTER TABLE "x" FORCE ROW LEVEL SECURITY;',
+    ],
+    [
+      "a dropped and a renamed constraint",
+      'ALTER TABLE "x" DROP CONSTRAINT IF EXISTS "x_old";\nALTER TABLE "x" RENAME CONSTRAINT "x_a" TO "x_b";',
+    ],
+    [
+      "a policy whose expressions run later",
+      'CREATE POLICY "p" ON "x" AS RESTRICTIVE FOR SELECT TO stella USING (org_id = app.current_org() AND EXISTS (SELECT 1 FROM members m WHERE m.x = x.id)) WITH CHECK (true);',
+    ],
+    [
+      "grants and revokes",
+      'REVOKE ALL ON TABLE "x" FROM PUBLIC;\nGRANT SELECT, INSERT, UPDATE (d) ON TABLE "x" TO stella;\nGRANT EXECUTE ON FUNCTION f(text) TO stella;\nGRANT stella_gate TO stella;',
+    ],
+    ["a column comment", 'COMMENT ON COLUMN "x"."c" IS \'count\';'],
+    [
+      "an enum type and a new label",
+      "CREATE TYPE \"e\" AS ENUM ('a', 'b');\nALTER TYPE \"e\" ADD VALUE IF NOT EXISTS 'c' AFTER 'b';",
+    ],
+    [
+      "rows written into a table the migration created",
+      "CREATE TABLE fresh (id int, n int);\nINSERT INTO fresh (id) VALUES (1), (2) ON CONFLICT DO NOTHING;\nINSERT INTO fresh (id, n) SELECT u.id, count(*) FROM u JOIN v ON v.id = u.id WHERE u.id > 1 GROUP BY u.id;",
+    ],
+    [
+      "statements split at breakpoints",
+      'SET lock_timeout = \'1s\';--> statement-breakpoint\nCREATE INDEX "i" ON "x" ("c");',
+    ],
+  ])("%s", (_kind, sql) => {
+    expect(migrationReach(sql)).toMatchObject({ known: true });
+  });
+});
+
+describe("any other statement, clause or call commutes with nothing", () => {
   test.each([
     ["a DO block", "DO $$ BEGIN PERFORM 1; END $$;"],
     [
@@ -29,56 +85,107 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
       "a trigger",
       "CREATE TRIGGER g AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();",
     ],
-    ["a call to a function it cannot see", "SELECT refresh_everything();"],
-    ["a schema-qualified call", "SELECT public.backfill_rows(10);"],
-    ["DROP ... CASCADE", "DROP VIEW v CASCADE;"],
-    ["DROP TABLE, which drops its indexes by catalog", "DROP TABLE t;"],
+    ["a query", "SELECT refresh_everything();"],
+    ["a view", "CREATE VIEW v AS SELECT id FROM u;"],
+    [
+      "a replaced function",
+      "CREATE OR REPLACE FUNCTION f() RETURNS int AS 'select 1' LANGUAGE sql;",
+    ],
+    ["a dropped table", "DROP TABLE t;"],
+    ["a dropped index", "DROP INDEX i;"],
     ["a dropped column", "ALTER TABLE t DROP COLUMN c;"],
     ["a dropped column without COLUMN", "ALTER TABLE t DROP c;"],
-    ["a materialized view refresh", "REFRESH MATERIALIZED VIEW m;"],
+    ["a column type change", "ALTER TABLE t ALTER COLUMN c TYPE bigint;"],
+    ["a dropped identity", "ALTER TABLE t ALTER COLUMN c DROP IDENTITY;"],
+    ["a validated constraint", "ALTER TABLE t VALIDATE CONSTRAINT c;"],
+    ["a moved table", "ALTER TABLE t SET SCHEMA s2;"],
+    ["an owner change", "ALTER TABLE t OWNER TO r;"],
     ["a partition", "CREATE TABLE p1 PARTITION OF p FOR VALUES IN (1);"],
-    [
-      "an attached partition",
-      "ALTER TABLE p ATTACH PARTITION p2 FOR VALUES IN (2);",
-    ],
     ["an inheritance child", "CREATE TABLE c (a int) INHERITS (p);"],
+    ["a table copied from a query", "CREATE TABLE snap AS SELECT * FROM t;"],
+    ["a temporary table", "CREATE TEMP TABLE u (id int);"],
     [
-      "a name at the identifier length limit",
-      `ALTER TABLE t RENAME CONSTRAINT ${"a".repeat(63)} TO b;`,
+      "a dropped constraint with CASCADE",
+      "ALTER TABLE t DROP CONSTRAINT c CASCADE;",
     ],
-    ["a row write to an existing table", "UPDATE t SET a = 1;"],
-    ["a delete from an existing table", "DELETE FROM t WHERE a = 1;"],
+    ["a row update", "UPDATE t SET a = 1;"],
+    ["a row delete", "DELETE FROM t WHERE a = 1;"],
     ["an insert into an existing table", "INSERT INTO t (a) VALUES (1);"],
-    ["session state", "SET search_path = other;"],
+    [
+      "an insert into a table created IF NOT EXISTS",
+      "CREATE TABLE IF NOT EXISTS u (id int);\nINSERT INTO u (id) VALUES (1);",
+    ],
+    [
+      "an insert into a same-named table in another schema",
+      "CREATE TABLE scratch.u (id int);\nINSERT INTO public.u (id) VALUES (1);",
+    ],
+    [
+      "an insert into a created table whose default calls a function",
+      "CREATE TABLE fresh (id int DEFAULT next_id(), name text);\nINSERT INTO fresh (name) VALUES ('a');",
+    ],
+    [
+      "an insert into a created table under row security",
+      "CREATE TABLE fresh (id int);\nALTER TABLE fresh FORCE ROW LEVEL SECURITY;\nINSERT INTO fresh (id) VALUES (1);",
+    ],
+    [
+      "an insert ... select with a data-changing CTE",
+      "CREATE TABLE fresh (id int);\nINSERT INTO fresh SELECT id FROM (WITH d AS (DELETE FROM t RETURNING id) SELECT id FROM d) q;",
+    ],
+    ["a search path", "SET search_path = other;"],
+    ["a role switch", "SET LOCAL ROLE stella_owner;"],
+    ["a role reset", "RESET ROLE;"],
     [
       "default privileges",
       "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO r;",
     ],
     ["a grant over all tables", "GRANT SELECT ON ALL TABLES IN SCHEMA s TO r;"],
-    ["an unknown verb", "COPY t FROM STDIN;"],
-    ["an unknown object kind", "CREATE EXTENSION pg_trgm;"],
+    ["a grant on a shared schema", "GRANT USAGE ON SCHEMA public TO r;"],
+    ["an unlisted privilege", "GRANT CREATE ON SCHEMA s TO r;"],
+    ["a revoke with CASCADE", "REVOKE SELECT ON t FROM r CASCADE;"],
+    ["a role setting", "ALTER ROLE postgres SET search_path = s1;"],
+    ["an extension", "CREATE EXTENSION pg_trgm;"],
+    ["a comment on an extension", "COMMENT ON EXTENSION pg_trgm IS 'a';"],
+    ["a copy", "COPY t FROM STDIN;"],
+    ["a lock", "LOCK TABLE t IN SHARE MODE;"],
+    [
+      "a default that calls a function on an existing table",
+      "ALTER TABLE t ADD COLUMN c int DEFAULT next_id();",
+    ],
+    [
+      "a default that queries on an existing table",
+      "ALTER TABLE t ADD COLUMN c int DEFAULT (SELECT max(id) FROM u);",
+    ],
+    [
+      "a check that calls a function",
+      "ALTER TABLE t ADD CONSTRAINT c CHECK (is_valid(a));",
+    ],
+    [
+      "a check with an operator outside the builtin list",
+      "ALTER TABLE t ADD CONSTRAINT c CHECK (a +++ b);",
+    ],
+    [
+      "an index expression that calls a function",
+      "CREATE INDEX i ON t (f(a));",
+    ],
+    ["a builtin name in another schema", "CREATE INDEX i ON t (app.lower(a));"],
+    [
+      "a call hidden behind an operator",
+      "ALTER TABLE t ADD CONSTRAINT c CHECK (view + setval('s', 100) > 0);",
+    ],
     [
       "a statement after a breakpoint without a semicolon",
-      "SELECT 1\n--> statement-breakpoint\nCREATE EXTENSION pg_trgm;",
-    ],
-    ["a call in a join condition", "SELECT 1 FROM u JOIN v ON f(u.id);"],
-    ["a builtin name in another schema", "SELECT app.now();"],
-    ["a sequence function", "SELECT setval(('s'), 100);"],
-    [
-      "a row write after CREATE TABLE IF NOT EXISTS",
-      "CREATE TABLE IF NOT EXISTS u (id int);\nDELETE FROM u;",
+      "SET lock_timeout = '1s'\n--> statement-breakpoint\nCREATE EXTENSION pg_trgm;",
     ],
     [
-      "a row write to a same-named table in another schema",
-      "CREATE TABLE scratch.u (id int);\nDELETE FROM public.u;",
-    ],
-    ["a call after SIMILAR TO", "SELECT '' SIMILAR TO setval('s', 100)::text;"],
-    [
-      "a row write after CREATE TEMP TABLE of that name",
-      "CREATE TEMP TABLE u (id int);\nDELETE FROM public.u;",
+      "a statement after a breakpoint inside a comment",
+      "-- note --> statement-breakpoint CREATE EXTENSION pg_trgm;",
     ],
     [
-      "names whose implicit name reaches the length limit",
+      "a name at the identifier length limit",
+      `ALTER TABLE t RENAME CONSTRAINT ${"a".repeat(63)} TO b;`,
+    ],
+    [
+      "a serial column whose implicit name reaches the length limit",
       `CREATE TABLE ${"a".repeat(30)} (${"b".repeat(30)} serial);`,
     ],
     [
@@ -86,37 +193,16 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
       `CREATE INDEX ON ${"t".repeat(20)} (${"a".repeat(20)}, ${"b".repeat(20)});`,
     ],
     [
-      "a statement after a breakpoint inside a comment",
-      "-- note --> statement-breakpoint CREATE EXTENSION pg_trgm;",
-    ],
-    ["a renamed shared schema", 'ALTER SCHEMA "public" RENAME TO s1;'],
-    ["a grant on a shared schema", "GRANT USAGE ON SCHEMA public TO r;"],
-    ["a role setting", "ALTER ROLE postgres SET search_path = s1;"],
-    ["a moved table", "ALTER TABLE t SET SCHEMA s2;"],
-    ["a dropped column with a keyword name", 'ALTER TABLE t DROP "default";'],
-    ["a dropped identity", "ALTER TABLE t ALTER COLUMN c DROP IDENTITY;"],
-    ["a written name spelled like SQL", "ALTER TABLE t RENAME TO count;"],
-    [
-      "a call behind an operator after a keyword-named column",
-      "SELECT view + setval('s', 100) FROM (SELECT 1 AS view) q;",
-    ],
-    ["a dropped view", "DROP VIEW v1;"],
-    ["a dropped role", "DROP ROLE r;"],
-    ["a column type change", "ALTER TABLE t ALTER COLUMN c TYPE bigint;"],
-    ["CASCADE after a quoted name", 'DROP SCHEMA "update" CASCADE;'],
-    ["a dropped column named expression", "ALTER TABLE t DROP expression;"],
-    ["SELECT INTO", "SELECT 1 AS id INTO UNLOGGED TABLE new_table;"],
-    [
       "an unnamed index with a method over long names",
       `CREATE INDEX ON ${"a".repeat(30)} USING btree (${"b".repeat(30)});`,
     ],
     [
-      "a serial column quoted as constraint on a long table",
-      `ALTER TABLE ${"a".repeat(55)} ADD COLUMN "constraint" serial;`,
-    ],
-    [
       "an unnamed expression index on a long table",
       `CREATE INDEX ON ${"a".repeat(55)} ((1));`,
+    ],
+    [
+      "a serial column quoted as constraint on a long table",
+      `ALTER TABLE ${"a".repeat(55)} ADD COLUMN "constraint" serial;`,
     ],
   ])("%s", (_kind, sql) => {
     expect(migrationReach(sql).known).toBe(false);
@@ -126,31 +212,6 @@ describe("a migration this reader cannot follow commutes with nothing", () => {
     expect(refusal("CREATE TABLE unrelated (id int);", sql)).toContain(
       "20990101000001_later holds",
     );
-  });
-
-  test("a write to a table the migration creates is followed", () => {
-    const reach = migrationReach(
-      "CREATE TABLE fresh (id int);\nINSERT INTO fresh (id) VALUES (1);\nUPDATE fresh SET id = 2;",
-    );
-    expect(reach.known).toBe(true);
-    expect(
-      migrationReach(
-        "CREATE TABLE scratch.u (id int);\nDELETE FROM scratch.u;\nCREATE INDEX i ON scratch.u (id);",
-      ).known,
-    ).toBe(true);
-  });
-
-  test("operators and keyword lists are no calls", () => {
-    expect(
-      migrationReach(
-        [
-          "GRANT SELECT, UPDATE (a, b) ON t TO r;",
-          "CREATE POLICY p ON t USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.t'::regclass));",
-          "ALTER TABLE t ADD CONSTRAINT t_c CHECK (CASE WHEN a > 0 THEN (b IS NOT NULL) ELSE true END);",
-          'CREATE TABLE IF NOT EXISTS "u" ("id" uuid DEFAULT gen_random_uuid(), "n" varchar(10));',
-        ].join("\n"),
-      ).known,
-    ).toBe(true);
   });
 });
 
@@ -167,14 +228,19 @@ describe("two known migrations commute only when neither writes what the other n
       "CREATE TABLE b (u int REFERENCES u (id));",
     ],
     [
-      "two views over one table",
-      "CREATE VIEW va AS SELECT id FROM u;",
-      "CREATE VIEW vb AS SELECT id FROM u;",
-    ],
-    [
-      "two indexes on one table",
+      "two named indexes on one table",
       "CREATE INDEX a_idx ON u (a);",
       "CREATE INDEX b_idx ON u (b);",
+    ],
+    [
+      "two policies on different tables reading one table",
+      "CREATE POLICY p ON a USING (EXISTS (SELECT 1 FROM u WHERE u.id = a.u));",
+      "CREATE POLICY q ON b USING (EXISTS (SELECT 1 FROM u WHERE u.id = b.u));",
+    ],
+    [
+      "grants on different tables to one role",
+      "GRANT SELECT ON a TO reader;",
+      "GRANT SELECT ON b TO reader;",
     ],
     [
       "bounding settings",
@@ -193,8 +259,8 @@ describe("two known migrations commute only when neither writes what the other n
       "ALTER TABLE u RENAME COLUMN id TO uid;",
     ],
     [
-      "a view over a table the other alters",
-      "CREATE VIEW v AS SELECT a.id FROM a JOIN u ON u.id = a.id;",
+      "a policy reading a table the other renames",
+      "CREATE POLICY p ON a USING (a.u IN (SELECT id FROM u));",
       "ALTER TABLE u RENAME TO w;",
     ],
     [
@@ -203,24 +269,39 @@ describe("two known migrations commute only when neither writes what the other n
       "ALTER TABLE members ADD COLUMN role text;",
     ],
     [
-      "an insert ... select from a table the other drops",
+      "an insert ... select from a table the other renames",
       "CREATE TABLE copy (id int);\nINSERT INTO copy (id) SELECT id FROM source;",
       "ALTER TABLE source RENAME TO origin;",
     ],
     [
-      "a sequence the other restarts",
-      "ALTER SEQUENCE s RESTART WITH 10;",
-      "ALTER SEQUENCE s RESTART WITH 100;",
+      "a policy on a table the other copies",
+      "CREATE POLICY p ON t FOR SELECT USING (true);",
+      "CREATE TABLE snap (id int);\nINSERT INTO snap SELECT id FROM t;",
+    ],
+    [
+      "a grant and a revoke on one sequence",
+      "GRANT USAGE ON SEQUENCE s TO r;",
+      "REVOKE USAGE ON SEQUENCE s FROM r;",
+    ],
+    [
+      "a grant and a revoke on one type",
+      "GRANT USAGE ON TYPE e TO r;",
+      "REVOKE USAGE ON TYPE e FROM r;",
     ],
     [
       "an implicit sequence name",
       "CREATE TABLE t (id serial);",
-      "ALTER SEQUENCE t_id_seq OWNED BY NONE;",
+      "COMMENT ON SEQUENCE t_id_seq IS 'ids';",
     ],
     [
       "an implicit index name",
       "CREATE INDEX ON t (a);",
-      "ALTER INDEX t_a_idx RENAME TO t_a_index;",
+      "COMMENT ON INDEX t_a_idx IS 'a';",
+    ],
+    [
+      "a table's array type",
+      "CREATE TABLE t (id int);",
+      "COMMENT ON TYPE _t IS 'rows';",
     ],
     [
       "an enum label the other compares with",
@@ -233,9 +314,14 @@ describe("two known migrations commute only when neither writes what the other n
       'ALTER TABLE "user" ADD COLUMN "b" text;',
     ],
     [
-      "a grant on a view the other renames",
+      "a table renamed to a word SQL also uses",
+      "ALTER TABLE t RENAME TO count;",
+      "CREATE POLICY p ON a USING (EXISTS (SELECT 1 FROM count));",
+    ],
+    [
+      "a grant on a table the other renames",
       "GRANT SELECT ON t TO reader;",
-      "ALTER VIEW t RENAME TO t2;",
+      "ALTER TABLE t RENAME TO t2;",
     ],
     [
       "a role membership the other revokes",
@@ -243,14 +329,9 @@ describe("two known migrations commute only when neither writes what the other n
       "REVOKE stella_reader FROM stella_app;",
     ],
     [
-      "a role the other renames",
+      "a role the other is granted",
       "GRANT SELECT ON a TO reader;",
-      "ALTER ROLE reader RENAME TO viewer;",
-    ],
-    [
-      "a policy on a table the other copies",
-      "CREATE POLICY p ON t FOR SELECT USING (true);",
-      "CREATE TABLE snap AS SELECT * FROM t;",
+      "GRANT stella_gate TO reader;",
     ],
     [
       "a comment on a column the other renames",
@@ -258,29 +339,19 @@ describe("two known migrations commute only when neither writes what the other n
       "ALTER TABLE t RENAME COLUMN a TO b;",
     ],
     [
+      "two comments on one table",
+      "COMMENT ON TABLE t IS 'a';",
+      "COMMENT ON TABLE t IS 'b';",
+    ],
+    [
       "two columns added after semicolon-less breakpoints",
-      "SELECT 1\n--> statement-breakpoint\nALTER TABLE u ADD COLUMN a text;",
-      "SELECT 1\n--> statement-breakpoint\nALTER TABLE u ADD COLUMN b text;",
-    ],
-    [
-      "two comments on one extension",
-      "COMMENT ON EXTENSION pg_trgm IS 'a';",
-      "COMMENT ON EXTENSION pg_trgm IS 'b';",
-    ],
-    [
-      "two comments on one domain",
-      "COMMENT ON DOMAIN d IS 'a';",
-      "COMMENT ON DOMAIN d IS 'b';",
-    ],
-    [
-      "a grant and a revoke on one domain",
-      "GRANT USAGE ON DOMAIN d TO r;",
-      "REVOKE USAGE ON DOMAIN d FROM r;",
+      "SET lock_timeout = '1s'\n--> statement-breakpoint\nALTER TABLE u ADD COLUMN a text;",
+      "SET lock_timeout = '1s'\n--> statement-breakpoint\nALTER TABLE u ADD COLUMN b text;",
     ],
     [
       "a quoted table named in a literal",
       'CREATE TABLE "my table" (id int);',
-      "CREATE VIEW v AS SELECT 'public.\"my table\"'::regclass AS t;",
+      "CREATE POLICY p ON x USING ('public.\"my table\"'::regclass IS NOT NULL);",
     ],
   ])("%s does not commute", (_kind, earlier, later) => {
     expect(refusal(earlier, later)).toStartWith("one writes");
@@ -404,8 +475,8 @@ test("every committed migration is read or refused with a reason", () => {
     );
     if (reach.known) {
       known++;
-      // Every name the reader takes as touched also counts as mentioned.
-      for (const name of [...reach.writes, ...reach.reads]) {
+      // Every name the reader takes as written also counts as mentioned.
+      for (const name of reach.writes) {
         expect(reach.mentions.has(name)).toBe(true);
       }
     } else {

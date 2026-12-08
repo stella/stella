@@ -3,28 +3,29 @@
 // deployed ones in merge order, so a pull request's migration may sort before
 // newer base migrations only when it commutes with each of them.
 //
-// The judgement is conservative by construction. Every write names its target
-// in a position read here (the object a DDL statement creates, alters or
-// drops, a constraint or rename target, a grant or comment target, a row
-// write target, and every identifier-like literal), and any statement this
-// reader cannot follow makes the migration opaque, which commutes with
-// nothing: a routine or DO body, a call to a function outside
-// BUILTIN_FUNCTIONS, an unknown verb or object kind, CASCADE, session or
-// default-privilege state, a grant over all objects of a kind, and a row
-// write to a table it did not create (existing triggers and referential
-// actions write tables the statement never names). Two known migrations
-// commute when neither writes an object the other mentions anywhere; objects
-// both only read do not order them.
+// The reader follows an allow-list of statement shapes it models clause by
+// clause: timeout settings, CREATE TABLE, CREATE INDEX, ALTER TABLE adding
+// columns and constraints or changing defaults, NOT NULL, row security and
+// names, policies, grants and revokes, comments, enum types, and rows written
+// into a table the same migration created. Any other statement, clause or
+// word makes the migration opaque, and an opaque migration commutes with
+// nothing. Expressions that run while migrating (column defaults and checks
+// on existing tables, index expressions, inserted values) may call only pure
+// builtins; expressions that are only stored (policies, defaults set for
+// later rows) may name anything, which counts as a mention.
+//
+// Each known migration writes the objects its statements create or change
+// and mentions every name and name-like literal it contains. Two known
+// migrations commute when neither writes a name the other mentions.
 
 import { FUNCTION_REPLACEMENT_GUARD_FROM_REVISION } from "../apps/api/src/db/function-dependent-index-reindex";
 import { parseRequiresHeader } from "../apps/api/src/lib/db/migration-ledger";
 import {
-  migrationStatementTokens,
   parseMigrationStatements,
   UNIQUE_CONTRACT_MIGRATION_CUTOFF,
 } from "./check-migration-safety";
 
-type Token = ReturnType<typeof migrationStatementTokens>[number];
+type Statement = ReturnType<typeof parseMigrationStatements>[number];
 
 /**
  * Stamps at which a check starts or stops applying to migrations. A migration
@@ -39,37 +40,13 @@ export const MIGRATION_STAMP_CUTOFFS = [
 type MigrationReach =
   | {
       known: true;
-      /** Objects the migration creates, changes or drops. */
+      /** Objects the migration creates or changes. */
       writes: ReadonlySet<string>;
-      /** Objects it reads by name (FROM, JOIN, REFERENCES, ON, ...). */
-      reads: ReadonlySet<string>;
-      /** Every identifier and identifier-like literal it contains. */
+      /** Every name and name-like literal it contains, with prefixes. */
       mentions: ReadonlySet<string>;
       requires: readonly string[];
     }
   | { known: false; reason: string };
-
-// Verbs whose statements this reader follows. Anything else is opaque.
-const KNOWN_VERBS = new Set([
-  "alter",
-  "analyze",
-  "comment",
-  "create",
-  "delete",
-  "drop",
-  "grant",
-  "insert",
-  "lock",
-  // REFRESH MATERIALIZED VIEW reads tables it never names: not listed.
-  "reindex",
-  "revoke",
-  "select",
-  "set",
-  "truncate",
-  "update",
-  "vacuum",
-  "with",
-]);
 
 // Session settings that bound a migration without changing what it touches.
 const NEUTRAL_SETTINGS = new Set([
@@ -78,149 +55,22 @@ const NEUTRAL_SETTINGS = new Set([
   "statement_timeout",
 ]);
 
-// Objects whose CREATE, ALTER or DROP this reader follows. Any other kind
-// (functions, triggers, rules, extensions, ...) may run code or change state
-// beyond the objects a statement names, so it is opaque.
-const DDL_OBJECTS = new Set([
-  "collation",
-  "domain",
-  "index",
-  "policy",
-  "publication",
-  "role",
-  "schema",
-  "sequence",
-  "statistics",
-  "table",
-  "type",
-  "user",
-  "view",
-]);
-
-// Words between a DDL verb and its object kind (CREATE OR REPLACE VIEW).
-const DDL_MODIFIERS = new Set([
-  "materialized",
-  "or",
-  "replace",
-  "temp",
-  "temporary",
-  "unique",
-  "unlogged",
-]);
-
-// A word after one of these is an object the statement touches.
-const OBJECT_KEYWORDS = new Set([
-  "analyze",
-  "cluster",
-  "collation",
-  "constraint",
-  "domain",
-  "from",
-  "index",
-  "into",
-  "join",
-  "lock",
-  "on",
-  "owned",
-  "policy",
-  "publication",
-  "references",
-  "reindex",
-  "role",
-  "schema",
-  "sequence",
-  "table",
-  "to",
-  "truncate",
-  "type",
-  "update",
-  "user",
-  "using",
-  "vacuum",
-  "view",
-]);
-
-// Words between an object keyword and the object (ON TABLE t, OWNED BY t).
-const OBJECT_PREFIXES = new Set([
-  "by",
-  "collation",
-  "column",
-  "concurrently",
-  "constraint",
-  "domain",
-  "exists",
-  "if",
-  "index",
-  "materialized",
-  "not",
-  "only",
-  "policy",
-  "publication",
-  "role",
-  "schema",
-  "sequence",
-  "statistics",
-  "table",
-  "type",
-  "view",
-]);
-
-// Words that are never object names here: reading one after an object
-// keyword (ON CONFLICT, ON DELETE, USING btree, TO PUBLIC) adds nothing.
-const NOT_NAMES = new Set([
-  "all",
-  "and",
-  "as",
-  "brin",
-  "btree",
-  "cascade",
-  "check",
-  "commit",
-  "conflict",
-  "current_user",
-  "default",
-  "delete",
-  "do",
-  "drop",
-  "each",
-  "foreign",
-  "gin",
-  "gist",
-  "hash",
-  "insert",
-  "key",
-  "nothing",
-  "null",
-  "or",
-  "primary",
-  "public",
-  "restrict",
-  "row",
-  "select",
-  "session_user",
-  "set",
-  "spgist",
-  "statement",
-  "unique",
-  "values",
-  "where",
-]);
-
 // Calls that read no relation and keep no state of their own, when
-// unqualified or qualified by pg_catalog. A call to any other function,
-// sequence functions included, may read or write anything, so it makes the
-// statement opaque.
+// unqualified or qualified by pg_catalog.
 const BUILTIN_FUNCTIONS = new Set([
   "abs",
   "array_agg",
   "array_length",
   "avg",
   "btrim",
+  "cardinality",
   "ceil",
   "char_length",
+  "clock_timestamp",
   "coalesce",
   "concat",
   "count",
+  "current_setting",
   "date_trunc",
   "decode",
   "encode",
@@ -231,6 +81,8 @@ const BUILTIN_FUNCTIONS = new Set([
   "jsonb_array_length",
   "jsonb_build_array",
   "jsonb_build_object",
+  "jsonb_extract_path_text",
+  "jsonb_path_exists",
   "jsonb_typeof",
   "least",
   "left",
@@ -241,6 +93,8 @@ const BUILTIN_FUNCTIONS = new Set([
   "min",
   "now",
   "nullif",
+  "num_nonnulls",
+  "octet_length",
   "position",
   "regexp_replace",
   "replace",
@@ -248,6 +102,7 @@ const BUILTIN_FUNCTIONS = new Set([
   "round",
   "split_part",
   "string_agg",
+  "string_to_array",
   "substring",
   "sum",
   "to_char",
@@ -256,113 +111,157 @@ const BUILTIN_FUNCTIONS = new Set([
   "trim",
   "unnest",
   "upper",
-  // pg_catalog reads that see no user rows.
-  "cardinality",
-  "clock_timestamp",
-  "current_setting",
-  "jsonb_extract_path_text",
-  "jsonb_path_exists",
-  "num_nonnulls",
-  "octet_length",
-  "pg_get_userbyid",
-  "string_to_array",
 ]);
 
-// Words before "(" that open a column list, a type modifier, a value list or
-// a clause rather than calling a function. An unlisted one is refused, which
-// is only strict.
+// Words before "(" that open a list, a clause or a type modifier rather than
+// calling a function.
 const NON_CALL_WORDS = new Set([
   "all",
   "and",
   "any",
   "array",
   "as",
+  "between",
   "bit",
-  "brin",
-  "btree",
   "char",
   "character",
-  "check",
   "decimal",
-  "default",
   "distinct",
   "else",
-  "enum",
   "exists",
   "filter",
   "from",
-  "generated",
-  "gin",
-  "gist",
-  "hash",
-  "identity",
   "in",
-  "include",
-  "insert",
   "interval",
-  "key",
-  "list",
+  "is",
+  "like",
   "not",
   "numeric",
   "on",
   "or",
   "over",
-  "range",
-  "references",
-  "returning",
   "row",
-  "select",
+  "some",
   "then",
   "time",
   "timestamp",
-  "to",
-  "unique",
-  "update",
-  "using",
-  "values",
   "varbit",
   "varchar",
   "when",
   "where",
-  "with",
   "within",
 ]);
 
-// Words whose "(" follows an object name rather than a callee.
-const NAME_BEFORE_PAREN = new Set([
-  "as",
-  "exists",
-  "index",
-  "into",
-  "on",
-  "only",
-  "references",
-  "table",
-  "view",
+// Operators whose builtin meaning is pure. No migration defines operators.
+const STANDARD_OPERATORS = new Set([
+  "!=",
+  "!~",
+  "!~*",
+  "#>",
+  "#>>",
+  "%",
+  "&&",
+  "*",
+  "+",
+  "-",
+  "->",
+  "->>",
+  "/",
+  "::",
+  "<",
+  "<=",
+  "<>",
+  "<@",
+  "=",
+  ">",
+  ">=",
+  "?",
+  "?&",
+  "?|",
+  "@>",
+  "@@",
+  "^",
+  "||",
+  "~",
+  "~*",
 ]);
 
-/** The first token of the dotted name ending at `index` (s.t -> s). */
-const nameStart = (tokens: readonly Token[], index: number) => {
-  let start = index;
-  while (
-    tokens[start - 1]?.value === "." &&
-    tokens[start - 2] !== undefined &&
-    tokens[start - 2]?.kind !== "punctuation"
-  ) {
-    start -= 2;
-  }
-  return start;
-};
+// Words that make a query write or read beyond its own clauses.
+const QUERY_REFUSALS = new Set([
+  "delete",
+  "insert",
+  "into",
+  "merge",
+  "update",
+  "with",
+]);
 
-// Row writes: verbs and the keyword that precedes each target.
-const ROW_WRITES = new Map([
-  ["delete", "from"],
-  ["insert", "into"],
-  ["truncate", "truncate"],
-  ["update", "update"],
+// The public and catalog schemas qualify names and never order migrations,
+// so a write to one is refused.
+const SHARED_SCHEMAS = new Set(["pg_catalog", "public"]);
+
+// PostgreSQL cuts longer names, and two names cut at the limit may collide.
+const NAME_LIMIT = 63;
+
+// The longest suffix of an implicit name (t_c_check) plus its separators.
+const IMPLICIT_NAME_EXTRA = "_check".length + 1;
+
+// The `expr_` an expression index column adds to its implicit name.
+const EXPRESSION_NAME_WIDTH = "expr_".length;
+
+const SERIAL_TYPES = new Set([
+  "bigserial",
+  "serial",
+  "serial2",
+  "serial4",
+  "serial8",
+  "smallserial",
+]);
+
+// Words that end a column's type and start one of its constraints.
+const COLUMN_CONSTRAINT_WORDS = new Set([
+  "check",
+  "collate",
+  "constraint",
+  "default",
+  "generated",
+  "not",
+  "null",
+  "primary",
+  "references",
+  "unique",
+]);
+
+const PRIVILEGES = new Set([
+  "all",
+  "delete",
+  "execute",
+  "insert",
+  "references",
+  "select",
+  "trigger",
+  "truncate",
+  "update",
+  "usage",
 ]);
 
 const BREAKPOINT = "--> statement-breakpoint";
+
+const byteLength = (value: string) => new TextEncoder().encode(value).length;
+
+/**
+ * A name plus each prefix ending at an underscore, and the name without
+ * leading underscores: an implicit name such as `t_c_seq` or `t_pkey`, or a
+ * table's array type `_t`, then also mentions `t`.
+ */
+const withPrefixes = (name: string) => {
+  const forms = [name, name.replace(/^_+/u, "")];
+  for (let index = name.indexOf("_"); index > 0;) {
+    forms.push(name.slice(0, index));
+    index = name.indexOf("_", index + 1);
+  }
+  return forms.filter((form) => form !== "");
+};
 
 /**
  * The names a literal may hold: the whole value and each dotted segment,
@@ -376,801 +275,1195 @@ const literalNames = (value: string) => {
   ].filter((name) => name !== "" && !SHARED_SCHEMAS.has(name));
 };
 
-/**
- * A name plus each prefix ending at an underscore: an implicit name such as
- * `t_c_seq` or `t_pkey` then also mentions its table `t`.
- */
-const withPrefixes = (name: string) => {
-  const forms = [name];
-  for (let index = name.indexOf("_"); index > 0;) {
-    forms.push(name.slice(0, index));
-    index = name.indexOf("_", index + 1);
-  }
-  return forms;
+type Lexeme = {
+  kind:
+    "word" | "identifier" | "literal" | "number" | "operator" | "punctuation";
+  /** Lowercased for words and identifiers; the literal's value. */
+  value: string;
+  /** A quoted identifier's own spelling, a word's lowercased one. */
+  exact: string;
 };
 
-const SHARED_SCHEMAS = new Set(["pg_catalog", "public"]);
+const LEXEME =
+  /\s+|[A-Za-z_][A-Za-z0-9_$]*|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?|[(),;[\].]|[+\-*/<>=~!@#%^&|?:]+|./gu;
 
-const ALTER_ACTIONS = new Set([
-  "add",
-  "alter",
-  "attach",
-  "detach",
-  "disable",
-  "drop",
-  "enable",
-  "force",
-  "inherit",
-  "no",
-  "owner",
-  "rename",
-  "replica",
-  "reset",
-  "set",
-  "validate",
-]);
-
-/** Reads the object list after `start` (a, b; s.t) into names. */
-const readObjects = (
-  tokens: readonly Token[],
-  start: number,
-  names: Set<string>,
-) => {
-  let cursor = start;
-  while (
-    tokens[cursor]?.kind === "word" &&
-    OBJECT_PREFIXES.has(tokens[cursor]?.value ?? "")
-  ) {
-    cursor++;
+/** The statement's lexemes, or why one is outside what this reader reads. */
+const lex = (statement: Statement): Lexeme[] | string => {
+  const placed: { index: number; lexeme: Lexeme }[] = [];
+  for (const { index, name } of statement.identifiers) {
+    placed.push({
+      index,
+      lexeme: { kind: "identifier", value: name.toLowerCase(), exact: name },
+    });
   }
-  const read: string[] = [];
-  for (;;) {
-    const first = tokens[cursor];
-    if (first === undefined || first.kind === "punctuation") {
-      break;
-    }
-    const parts = [first];
-    cursor++;
-    for (
-      let part = tokens[cursor + 1];
-      tokens[cursor]?.value === "." &&
-      part !== undefined &&
-      part.kind !== "punctuation";
-      part = tokens[cursor + 1]
-    ) {
-      parts.push(part);
-      cursor += 2;
-    }
-    for (const [position, part] of parts.entries()) {
-      const name = part.value.toLowerCase();
-      // A quoted name ("user") is always a name; a bare word is one unless
-      // it is SQL. The public and catalog schemas qualify, never conflict.
-      const isName =
-        SHARED_SCHEMAS.has(name) && position < parts.length - 1
-          ? false
-          : part.kind === "identifier" ||
-            (!NOT_NAMES.has(name) &&
-              !OBJECT_KEYWORDS.has(name) &&
-              !OBJECT_PREFIXES.has(name) &&
-              !BUILTIN_FUNCTIONS.has(name));
-      if (isName) {
-        names.add(name);
-        read.push(name);
-      }
-    }
-    const after = tokens[cursor + 1];
-    if (
-      tokens[cursor]?.value !== "," ||
-      // ALTER TABLE t DROP CONSTRAINT c, ADD ... starts the next action.
-      (after?.kind === "word" && ALTER_ACTIONS.has(after.value))
-    ) {
-      break;
-    }
-    cursor++;
+  for (const { index, value } of statement.literals) {
+    placed.push({ index, lexeme: { kind: "literal", value, exact: value } });
   }
-  return read;
+  for (const match of statement.text.matchAll(LEXEME)) {
+    const [text] = match;
+    if (/^\s+$/u.test(text)) {
+      continue;
+    }
+    const lexeme = lexemeOf(text);
+    if (lexeme === null) {
+      return `the character ${text}`;
+    }
+    placed.push({ index: match.index, lexeme });
+  }
+  return placed
+    .toSorted((left, right) => left.index - right.index)
+    .map(({ lexeme }) => lexeme);
 };
 
-// Verbs whose every named object is written.
-const WRITE_VERBS = new Set(["reindex", "truncate"]);
-
-// ALTER TABLE ... DROP <these> removes only the named part; any other DROP
-// (a column, with or without COLUMN, or an identity and its sequence) also
-// drops what depends on it by catalog.
-const NARROW_TABLE_DROPS = new Set([
-  "constraint",
-  "default",
-  "expression",
-  "not",
-]);
-
-// PostgreSQL truncates longer names, and an implicit name truncated at the
-// limit no longer starts with its table's name.
-const NAME_LIMIT = 63;
-
-// The longest suffix of an implicit name (t_c_check) plus its two separators.
-const IMPLICIT_NAME_EXTRA = "_check".length + 1;
-
-// The `expr_` an expression index column adds to its implicit name.
-const EXPRESSION_NAME_WIDTH = "expr_".length;
-
-const byteLength = (value: string) => new TextEncoder().encode(value).length;
-
-// Words that give a column or table constraint an implicit name, or a
-// sequence (serial, identity) one.
-const IMPLICIT_NAMING = new Set([
-  "bigserial",
-  "check",
-  "exclude",
-  "foreign",
-  "identity",
-  "primary",
-  "references",
-  "serial",
-  "serial2",
-  "serial4",
-  "serial8",
-  "smallserial",
-  "unique",
-]);
-
-// Words that open a table constraint rather than a column.
-const TABLE_CONSTRAINTS = new Set([
-  "check",
-  "exclude",
-  "foreign",
-  "primary",
-  "unique",
-]);
-
-// Words before the column an ALTER TABLE action names.
-const ACTION_WORDS = new Set(["add", "alter", "column", "exists", "if", "not"]);
-
-/** The index after the parenthesized group opening at `open`. */
-const groupEnd = (tokens: readonly Token[], open: number) => {
-  let depth = 0;
-  for (let cursor = open; cursor < tokens.length; cursor++) {
-    const value = tokens[cursor]?.value;
-    depth += value === "(" ? 1 : 0;
-    depth -= value === ")" ? 1 : 0;
-    if (depth === 0) {
-      return cursor + 1;
-    }
+const lexemeOf = (text: string): Lexeme | null => {
+  if (/^[A-Za-z_]/u.test(text)) {
+    const value = text.toLowerCase();
+    return { kind: "word", value, exact: value };
   }
-  return tokens.length;
+  if (/^[0-9.]/u.test(text) && text !== ".") {
+    return { kind: "number", value: text, exact: text };
+  }
+  if (/^[(),;[\].]$/u.test(text)) {
+    return { kind: "punctuation", value: text, exact: text };
+  }
+  if (/^[+\-*/<>=~!@#%^&|?:]+$/u.test(text)) {
+    return { kind: "operator", value: text, exact: text };
+  }
+  return null;
 };
 
-/** Bytes of the names in `tokens`, each with a separator. */
-const namesWidth = (tokens: readonly Token[]) =>
-  tokens
-    .filter(({ kind }) => kind !== "punctuation")
-    .reduce((width, { value }) => width + byteLength(value) + 1, 0);
-
-/**
- * Bytes an implicit name adds to its table's for one column definition,
- * table constraint or ALTER TABLE action, or 0 when it builds none.
- */
-const itemWidth = (item: readonly Token[]) => {
-  let first = 0;
-  while (ACTION_WORDS.has(item[first]?.value ?? "")) {
-    first++;
-  }
-  const head = item[first]?.value ?? "";
-  if (head === "like") {
-    // LIKE ... INCLUDING copies indexes under names built here.
-    return NAME_LIMIT;
-  }
-  if (
-    (head === "constraint" && item[first]?.kind === "word") ||
-    !item.some(({ value }) => IMPLICIT_NAMING.has(value))
-  ) {
+/** How a lexeme changes the parenthesis and bracket depth. */
+const nesting = ({ kind, value }: Lexeme) => {
+  if (kind !== "punctuation") {
     return 0;
   }
-  if (!TABLE_CONSTRAINTS.has(head)) {
-    // A column: t_c_seq, t_c_key, t_c_fkey, t_c_check.
-    return byteLength(head) + 1;
+  if (value === "(" || value === "[") {
+    return 1;
   }
-  // A table constraint: its column list, or every name its check reads.
-  const open = item.findIndex(({ value }) => value === "(");
-  return open === -1
-    ? NAME_LIMIT
-    : namesWidth(item.slice(open + 1, groupEnd(item, open) - 1));
+  return value === ")" || value === "]" ? -1 : 0;
 };
 
-/** Splits `tokens` at commas outside parentheses. */
-const splitItems = (tokens: readonly Token[]) => {
-  const items: Token[][] = [[]];
-  let depth = 0;
-  for (const token of tokens) {
-    depth += token.value === "(" ? 1 : 0;
-    depth -= token.value === ")" ? 1 : 0;
-    if (token.value === "," && depth === 0) {
-      items.push([]);
+type Name = {
+  /** The object's own name, lowercased. */
+  last: string;
+  /** Schema-qualified and exact, `public` filled in. */
+  key: string;
+};
+
+type Context = "executed" | "query" | "stored";
+
+/** Reads one statement's lexemes into a migration's writes and mentions. */
+class StatementReader {
+  private at = 0;
+  refusal: string | null = null;
+  private readonly implicitNames: number[] = [];
+  private readonly lexemes: readonly Lexeme[];
+  private readonly migration: MigrationState;
+  // A stored expression here would call or query beyond pure builtins when
+  // it runs, so rows written into its table later run more than they name.
+  private storedImpure = false;
+  // The table the statement defines or changes, if any.
+  private subject: Name | undefined;
+
+  constructor(lexemes: readonly Lexeme[], migration: MigrationState) {
+    this.lexemes = lexemes;
+    this.migration = migration;
+  }
+
+  private peek(offset = 0) {
+    return this.lexemes[this.at + offset];
+  }
+
+  private isWord(value: string, offset = 0) {
+    const lexeme = this.peek(offset);
+    return lexeme?.kind === "word" && lexeme.value === value;
+  }
+
+  private isPunctuation(value: string, offset = 0) {
+    const lexeme = this.peek(offset);
+    return lexeme?.kind === "punctuation" && lexeme.value === value;
+  }
+
+  private acceptWord(...values: string[]) {
+    const lexeme = this.peek();
+    if (lexeme?.kind === "word" && values.includes(lexeme.value)) {
+      this.at++;
+      return true;
+    }
+    return false;
+  }
+
+  private expectWord(...values: string[]) {
+    if (!this.acceptWord(...values)) {
+      this.unexpected();
+    }
+  }
+
+  private expectPunctuation(value: string) {
+    if (this.isPunctuation(value)) {
+      this.at++;
     } else {
-      items.at(-1)?.push(token);
+      this.unexpected();
     }
   }
-  return items;
-};
 
-/** The index just past the possibly qualified name starting at `start`. */
-const nameEnd = (tokens: readonly Token[], start: number) => {
-  let cursor = start;
-  while (tokens[cursor + 1]?.value === ".") {
-    cursor += 2;
-  }
-  return cursor + 1;
-};
-
-/**
- * The longest implicit name the statement may build, in bytes: its table's
- * name plus the columns of each unnamed constraint, serial or identity
- * column and unnamed index, plus a suffix. Names over the limit are cut, so
- * two may collide whichever migration runs first.
- */
-const implicitNameBound = (tokens: readonly Token[]) => {
-  const verb = tokens[0]?.value ?? "";
-  let at = 1;
-  while (DDL_MODIFIERS.has(tokens[at]?.value ?? "")) {
-    at++;
-  }
-  const kind = tokens[at]?.value ?? "";
-  const skip = (from: number) => {
-    let cursor = from;
-    while (
-      /^(?:concurrently|exists|if|not|only)$/u.test(tokens[cursor]?.value ?? "")
-    ) {
-      cursor++;
+  private acceptIfExists() {
+    if (this.acceptWord("if")) {
+      this.acceptWord("not");
+      this.expectWord("exists");
+      return true;
     }
-    return cursor;
-  };
-  if (verb === "create" && kind === "index") {
-    const named = tokens[skip(at + 1)]?.value !== "on";
-    const on = tokens.findIndex(({ value }) => value === "on");
-    if (named || on === -1) {
-      return 0;
-    }
-    const table = skip(on + 1);
-    const after = nameEnd(tokens, table);
-    // USING <method> may stand between the table and its column list.
-    const open = tokens.findIndex(
-      ({ value }, index) => index >= after && value === "(",
-    );
-    // An expression column is named `expr`, so every index counts it too.
-    return (
-      byteLength(tokens[after - 1]?.value ?? "") +
-      (open === -1
-        ? NAME_LIMIT
-        : namesWidth(tokens.slice(open + 1, groupEnd(tokens, open) - 1))) +
-      EXPRESSION_NAME_WIDTH +
-      IMPLICIT_NAME_EXTRA
-    );
-  }
-  if ((verb !== "create" && verb !== "alter") || kind !== "table") {
-    return 0;
-  }
-  const table = skip(at + 1);
-  const after = nameEnd(tokens, table);
-  const tableWidth = byteLength(tokens[after - 1]?.value ?? "");
-  const body =
-    verb === "create" && tokens[after]?.value === "("
-      ? tokens.slice(after + 1, groupEnd(tokens, after) - 1)
-      : tokens.slice(after);
-  const widest = Math.max(0, ...splitItems(body).map(itemWidth));
-  return widest === 0 ? 0 : tableWidth + widest + IMPLICIT_NAME_EXTRA;
-};
-
-type Touched = { reads: Set<string>; writes: Set<string> };
-
-/** Why a CREATE, ALTER or DROP head is opaque, after writing its object. */
-const ddlHeadRefusal = (
-  tokens: readonly Token[],
-  verb: string,
-  writes: Set<string>,
-): string | null => {
-  let at = 1;
-  while (DDL_MODIFIERS.has(tokens[at]?.value ?? "")) {
-    at++;
-  }
-  const kind = tokens[at]?.value ?? "";
-  if (!DDL_OBJECTS.has(kind)) {
-    return `${verb.toUpperCase()} ${kind.toUpperCase()}`;
-  }
-  if (verb === "drop") {
-    // A dropped object's dependents (views over it, constraints on its
-    // index, objects a role owns) fail or go by catalog, not by name.
-    return `DROP ${kind.toUpperCase()}`;
-  }
-  // The object the statement writes is always a name, so a shared one is
-  // always seen. CREATE INDEX may leave it out; its implicit name then starts
-  // with the table's, which the index is written as.
-  if (readObjects(tokens, at + 1, writes).length > 0) {
-    return null;
-  }
-  const on = tokens.findIndex(({ value }) => value === "on");
-  const unnamedIndex =
-    verb === "create" &&
-    kind === "index" &&
-    on !== -1 &&
-    readObjects(tokens, on + 1, writes).length > 0;
-  return unnamedIndex
-    ? null
-    : `${verb.toUpperCase()} ${kind.toUpperCase()} without a name read here`;
-};
-
-/** Whether the token at `index` calls a function this reader cannot see. */
-const isOpaqueCall = (
-  tokens: readonly Token[],
-  text: string,
-  index: number,
-) => {
-  const token = tokens[index];
-  const next = tokens[index + 1];
-  if (
-    token === undefined ||
-    token.kind === "punctuation" ||
-    next?.value !== "(" ||
-    // Operators are no tokens: x = (SELECT ...) calls nothing.
-    text.slice(token.index + token.value.length, next.index).trim() !== "" ||
-    (token.kind === "word" && NON_CALL_WORDS.has(token.value))
-  ) {
     return false;
   }
-  const start = nameStart(tokens, index);
-  const qualifier = start < index ? tokens[start]?.value : undefined;
-  // A builtin name in another schema (app.now()) is that schema's function.
-  if (
-    BUILTIN_FUNCTIONS.has(token.value) &&
-    (qualifier === undefined || qualifier === "pg_catalog")
-  ) {
-    return false;
-  }
-  // ON names a table only in CREATE INDEX ... ON t (...); after JOIN or in a
-  // policy it starts an expression. The keyword must be a bare word right
-  // before the name: operators are no tokens, so `view + f(` hides one.
-  const keyword = tokens[start - 1];
-  const first = tokens[start];
-  const adjacent =
-    keyword?.kind === "word" &&
-    first !== undefined &&
-    text.slice(keyword.index + keyword.value.length, first.index).trim() === "";
-  const createsIndex =
-    tokens[0]?.value === "create" &&
-    tokens.slice(1, 3).some(({ value }) => value === "index");
-  const before = keyword?.value ?? "";
-  return !(
-    adjacent &&
-    NAME_BEFORE_PAREN.has(before) &&
-    (before !== "on" || createsIndex)
-  );
-};
 
-/**
- * The objects listed after `start` as schema-qualified names, `public`
- * filled in, so a table created in one schema never stands for a same-named
- * table in another.
- */
-const qualifiedObjects = (tokens: readonly Token[], start: number) => {
-  let cursor = start;
-  while (
-    tokens[cursor]?.kind === "word" &&
-    OBJECT_PREFIXES.has(tokens[cursor]?.value ?? "")
-  ) {
-    cursor++;
+  fail(reason: string) {
+    this.refusal ??= reason;
+    this.at = this.lexemes.length;
   }
-  const objects: string[] = [];
-  for (;;) {
-    const parts: string[] = [];
-    for (
-      let part = tokens[cursor];
-      part !== undefined && part.kind !== "punctuation";
-      part = tokens[cursor]
-    ) {
-      // Words arrive lowercased; a quoted name keeps its case, as PostgreSQL
-      // does, so "User" never stands for user.
-      parts.push(part.value);
-      cursor++;
-      if (tokens[cursor]?.value !== ".") {
+
+  private unexpected() {
+    const lexeme = this.peek();
+    this.fail(
+      lexeme === undefined
+        ? "a statement that ends early"
+        : `${lexeme.exact.toUpperCase()} where this reader expects another clause`,
+    );
+  }
+
+  private done() {
+    return this.at >= this.lexemes.length;
+  }
+
+  /** A possibly qualified name; every part is mentioned. */
+  private name(): Name {
+    const parts: Lexeme[] = [];
+    for (;;) {
+      const lexeme = this.peek();
+      if (lexeme?.kind !== "word" && lexeme?.kind !== "identifier") {
+        this.unexpected();
+        return { last: "", key: "" };
+      }
+      parts.push(lexeme);
+      this.migration.mention(lexeme.value);
+      this.at++;
+      if (!this.isPunctuation(".")) {
         break;
       }
-      cursor++;
+      this.at++;
     }
-    if (parts.length === 0) {
-      return objects;
+    const spelled = parts.map((part) => part.exact);
+    return {
+      last: parts.at(-1)?.value ?? "",
+      key: (spelled.length === 1 ? ["public", ...spelled] : spelled).join("."),
+    };
+  }
+
+  private names() {
+    const read = [this.name()];
+    while (this.isPunctuation(",")) {
+      this.at++;
+      read.push(this.name());
     }
-    objects.push((parts.length === 1 ? ["public", ...parts] : parts).join("."));
-    if (tokens[cursor]?.value !== ",") {
-      return objects;
+    return read;
+  }
+
+  private write(name: Name) {
+    if (SHARED_SCHEMAS.has(name.last)) {
+      this.fail(`a write to the shared schema ${name.last}`);
+      return;
     }
-    cursor++;
+    this.migration.writes.add(name.last);
   }
-};
 
-/** The first target of the row write whose verb is at `index`, or -1. */
-const rowWriteTarget = (tokens: readonly Token[], index: number) => {
-  const verb = tokens[index]?.value ?? "";
-  const keyword = ROW_WRITES.get(verb);
-  if (keyword === verb) {
-    return index + 1;
-  }
-  return tokens[index + 1]?.value === keyword ? index + 2 : -1;
-};
-
-/**
- * Why the row write at `index` is opaque: a target the migration did not
- * create may fire triggers or referential actions the statement never names.
- */
-const rowWriteRefusal = (
-  tokens: readonly Token[],
-  index: number,
-  writes: Set<string>,
-  created: ReadonlySet<string>,
-): string | null => {
-  const at = rowWriteTarget(tokens, index);
-  if (at > 0) {
-    readObjects(tokens, at, writes);
-  }
-  const targets = at > 0 ? qualifiedObjects(tokens, at) : [];
-  const foreign = targets.filter((target) => !created.has(target));
-  return targets.length > 0 && foreign.length === 0
-    ? null
-    : `a row write to ${foreign.join(", ") || "an unread target"}, which may fire triggers or referential actions`;
-};
-
-/** Whether the object after keyword `keyword` is written, not only read. */
-const writesObjectAfter = (verb: string, keyword: string) =>
-  WRITE_VERBS.has(verb) ||
-  keyword === "into" ||
-  (keyword === "constraint" && (verb === "create" || verb === "alter")) ||
-  (keyword === "to" && verb === "alter") ||
-  (keyword === "on" &&
-    (verb === "grant" || verb === "revoke" || verb === "comment"));
-
-type StructuralCheck = (
-  tokens: readonly Token[],
-  index: number,
-) => string | null;
-
-const altersTable = (tokens: readonly Token[]) =>
-  tokens[0]?.value === "alter" && tokens[1]?.value === "table";
-
-// DROP CONSTRAINT c, or ALTER [COLUMN] c DROP DEFAULT / EXPRESSION / NOT
-// NULL; a bare DROP <word> elsewhere drops a column named like a keyword.
-const droppedColumn: StructuralCheck = (tokens, index) => {
-  const next = tokens[index + 1];
-  const ofColumn =
-    tokens[index - 2]?.value === "alter" ||
-    (tokens[index - 2]?.value === "column" &&
-      tokens[index - 3]?.value === "alter");
-  const narrow =
-    next?.kind === "word" &&
-    NARROW_TABLE_DROPS.has(next.value) &&
-    (next.value === "constraint" || ofColumn);
-  return altersTable(tokens) && tokens[index]?.value === "drop" && !narrow
-    ? "ALTER TABLE ... DROP COLUMN"
-    : null;
-};
-
-// A new column type must fit every view, rule and index that reads it.
-const retypedColumn: StructuralCheck = (tokens, index) =>
-  altersTable(tokens) && tokens[index]?.value === "type"
-    ? "ALTER TABLE ... ALTER COLUMN ... TYPE"
-    : null;
-
-// SELECT ... INTO creates a table the reader does not name.
-const selectInto: StructuralCheck = (tokens, index) =>
-  tokens[index]?.value === "into" &&
-  (tokens[0]?.value === "select" || tokens[0]?.value === "with")
-    ? "SELECT ... INTO"
-    : null;
-
-// SET SCHEMA moves indexes, sequences and array types by catalog, and a
-// role or database setting changes every later session's defaults.
-const movedOrSet: StructuralCheck = (tokens, index) => {
-  const word = tokens[index]?.value ?? "";
-  if (word === "set" && tokens[index + 1]?.value === "schema") {
-    return "SET SCHEMA";
-  }
-  const kind = tokens[1]?.value ?? "";
-  return (word === "set" || word === "reset") &&
-    tokens[0]?.value === "alter" &&
-    /^(?:database|role|user)$/u.test(kind)
-    ? `ALTER ${kind.toUpperCase()} ... ${word.toUpperCase()}`
-    : null;
-};
-
-// A partition or an inheritance child changes a parent it only names.
-const partitionOrChild: StructuralCheck = (tokens, index) => {
-  const word = tokens[index]?.value ?? "";
-  const next = tokens[index + 1]?.value ?? "";
-  const partition =
-    word === "partition" &&
-    (next === "of" ||
-      /^(?:attach|detach)$/u.test(tokens[index - 1]?.value ?? ""));
-  return partition || /^(?:inherit|inherits)$/u.test(word)
-    ? `${word.toUpperCase()} ${next.toUpperCase()}`
-    : null;
-};
-
-const STRUCTURAL_CHECKS: readonly StructuralCheck[] = [
-  droppedColumn,
-  retypedColumn,
-  selectInto,
-  movedOrSet,
-  partitionOrChild,
-];
-
-/**
- * Why the word at `index` changes objects by catalog rather than by name.
- */
-const structuralRefusal = (
-  tokens: readonly Token[],
-  index: number,
-): string | null => {
-  if (tokens[index]?.kind !== "word") {
-    return null;
-  }
-  for (const check of STRUCTURAL_CHECKS) {
-    const refusal = check(tokens, index);
-    if (refusal !== null) {
-      return refusal;
+  /** A parenthesized name list; the bytes its names add to an implicit name. */
+  private columnList() {
+    this.expectPunctuation("(");
+    let width = 0;
+    for (const name of this.names()) {
+      width += byteLength(name.last) + 1;
     }
+    this.expectPunctuation(")");
+    return width;
   }
-  return null;
-};
 
-/** Why the token at `index` makes its statement opaque, or null. */
-const tokenRefusal = (
-  { tokens, text }: { tokens: readonly Token[]; text: string },
-  index: number,
-  touched: Touched,
-  created: ReadonlySet<string>,
-): string | null => {
-  const verb = tokens[0]?.value ?? "";
-  const token = tokens[index];
-  const previous = tokens[index - 1]?.value ?? "";
-  const next = tokens[index + 1]?.value ?? "";
-  const grants = verb === "grant" || verb === "revoke";
-  if (token?.kind !== "word") {
-    return isOpaqueCall(tokens, text, index)
-      ? `a call to ${token?.value ?? ""}()`
-      : null;
-  }
-  // ON DELETE CASCADE and ON UPDATE CASCADE name a referential action; a
-  // quoted object named "update" before CASCADE is no such action.
-  const referentialAction =
-    tokens[index - 1]?.kind === "word" &&
-    /^(?:delete|update)$/u.test(previous) &&
-    tokens[index - 2]?.value === "on";
-  if (token.value === "cascade" && !referentialAction) {
-    // DROP ... CASCADE and TRUNCATE ... CASCADE reach dependents by catalog,
-    // not by name.
-    return `${verb.toUpperCase()} ... CASCADE`;
-  }
-  if (
-    grants &&
-    token.value === "all" &&
-    /^(?:tables|sequences|functions|routines|procedures)$/u.test(next)
-  ) {
-    return `${verb.toUpperCase()} ON ALL ${next.toUpperCase()}`;
-  }
-  if (isOpaqueCall(tokens, text, index)) {
-    return `a call to ${token.value}()`;
-  }
-  const structural = structuralRefusal(tokens, index);
-  if (structural !== null) {
-    return structural;
-  }
-  // ON DELETE, FOR UPDATE, DO UPDATE and INSTEAD OF INSERT write nothing.
-  const writesRows =
-    ROW_WRITES.has(token.value) &&
-    !grants &&
-    !/^(?:after|before|do|for|instead|key|of|on|or|,)$/u.test(previous);
-  return writesRows
-    ? rowWriteRefusal(tokens, index, touched.writes, created)
-    : null;
-};
-
-/** Reads the object after the keyword at `index` into reads or writes. */
-const readKeywordObject = (
-  tokens: readonly Token[],
-  index: number,
-  touched: Touched,
-  created: Set<string>,
-): string | null => {
-  const verb = tokens[0]?.value ?? "";
-  const token = tokens[index];
-  const previous = tokens[index - 1]?.value ?? "";
-  if (
-    token === undefined ||
-    token.kind === "punctuation" ||
-    !OBJECT_KEYWORDS.has(token.value) ||
-    (token.value === "update" && /^(?:on|for|do|key)$/u.test(previous))
-  ) {
-    return null;
-  }
-  // A policy changes which rows its table shows.
-  const written =
-    writesObjectAfter(verb, token.value) ||
-    (token.value === "on" && tokens[1]?.value === "policy");
-  const read = readObjects(
-    tokens,
-    index + 1,
-    written ? touched.writes : touched.reads,
-  );
-  // A written name spelled like SQL (RENAME TO count) is one this reader
-  // skips, so it cannot say what the statement writes.
-  if (written && read.length === 0 && tokens[index + 1]?.kind === "word") {
-    return `${token.value.toUpperCase()} ${(tokens[index + 1]?.value ?? "").toUpperCase()}, a written name this reader does not read`;
-  }
-  // CREATE TABLE IF NOT EXISTS may find the table already there, with its
-  // triggers and references, and a temporary table is no table in public,
-  // so neither creates anything the reader can rely on.
-  const temporary = tokens
-    .slice(1, index)
-    .some(({ value }) => value === "temp" || value === "temporary");
-  if (
-    verb === "create" &&
-    token.value === "table" &&
-    index <= 3 &&
-    !temporary &&
-    tokens[index + 1]?.value !== "if"
-  ) {
-    for (const name of qualifiedObjects(tokens, index + 1)) {
-      created.add(name);
-    }
-  }
-  return null;
-};
-
-/** Why one statement is opaque, or null after adding the objects it names. */
-const statementReach = (
-  tokens: readonly Token[],
-  text: string,
-  touched: Touched,
-  created: Set<string>,
-): string | null => {
-  const verb = tokens.at(0)?.value ?? "";
-  if (!KNOWN_VERBS.has(verb)) {
-    return `a statement starting with ${verb.toUpperCase() || "nothing"}`;
-  }
-  if (verb === "set") {
-    const setting =
-      tokens.at(1)?.value === "local" ? tokens.at(2) : tokens.at(1);
-    return NEUTRAL_SETTINGS.has(setting?.value ?? "")
-      ? null
-      : `SET ${(setting?.value ?? "").toUpperCase()}`;
-  }
-  const head =
-    verb === "create" || verb === "alter" || verb === "drop"
-      ? ddlHeadRefusal(tokens, verb, touched.writes)
-      : null;
-  if (head !== null) {
-    return head;
-  }
-  if (
-    (verb === "grant" || verb === "revoke") &&
-    !tokens.some(({ value }) => value === "on")
-  ) {
-    // A role membership grant changes both roles.
-    readObjects(tokens, 1, touched.writes);
-    const grantee = tokens.findIndex(({ value }) =>
-      /^(?:to|from)$/u.test(value),
+  /** Records an implicit name built from `table` plus `width` bytes. */
+  private implicitName(table: Name, width: number) {
+    this.implicitNames.push(
+      byteLength(table.last) + width + IMPLICIT_NAME_EXTRA,
     );
-    if (grantee !== -1) {
-      readObjects(tokens, grantee + 1, touched.writes);
+  }
+
+  /** Why a call at the cursor is one this context may not make, or null. */
+  private callRefusal(context: Context, previous: Lexeme | undefined) {
+    const callee = this.peek();
+    if (callee === undefined || context === "stored") {
+      return null;
+    }
+    const typeModifier =
+      previous?.value === "::" ||
+      (previous?.kind === "word" && previous.value === "as");
+    if (
+      typeModifier ||
+      (callee.kind === "word" && NON_CALL_WORDS.has(callee.value))
+    ) {
+      return null;
+    }
+    const qualifier = this.isPunctuation(".", -1)
+      ? this.peek(-2)?.value
+      : undefined;
+    return BUILTIN_FUNCTIONS.has(callee.value) &&
+      callee.kind === "word" &&
+      (qualifier === undefined || qualifier === "pg_catalog")
+      ? null
+      : `a call to ${callee.exact}()`;
+  }
+
+  /** Why the lexeme at the cursor may not stand in `context`, or null. */
+  private expressionRefusal(context: Context, previous: Lexeme | undefined) {
+    const lexeme = this.peek();
+    if (lexeme === undefined) {
+      return null;
+    }
+    if (lexeme.kind === "punctuation" && lexeme.value === ";") {
+      return "a second statement";
+    }
+    if (lexeme.kind === "operator") {
+      return context === "stored" || STANDARD_OPERATORS.has(lexeme.value)
+        ? null
+        : `the operator ${lexeme.value}`;
+    }
+    if (lexeme.kind !== "word" && lexeme.kind !== "identifier") {
+      return null;
+    }
+    if (
+      lexeme.kind === "word" &&
+      ((context === "executed" && /^(?:select|values)$/u.test(lexeme.value)) ||
+        (context !== "stored" && QUERY_REFUSALS.has(lexeme.value)))
+    ) {
+      return `${lexeme.value.toUpperCase()} in an expression run while migrating`;
+    }
+    return this.isPunctuation("(", 1)
+      ? this.callRefusal(context, previous)
+      : null;
+  }
+
+  /**
+   * An expression up to a comma or closing parenthesis at its own depth, or
+   * a word `stop` accepts there. Returns the longest name it holds in bytes.
+   */
+  private expression(
+    context: Context,
+    stop: (lexeme: Lexeme) => boolean = () => false,
+  ) {
+    let depth = 0;
+    let longest = 0;
+    let previous: Lexeme | undefined;
+    for (let lexeme = this.peek(); lexeme !== undefined; lexeme = this.peek()) {
+      // A query runs to the end of its statement, select list included.
+      const ends =
+        lexeme.kind === "punctuation" &&
+        depth === 0 &&
+        ((lexeme.value === "," && context !== "query") || lexeme.value === ")");
+      if (ends) {
+        break;
+      }
+      if (depth === 0 && lexeme.kind === "word" && stop(lexeme)) {
+        break;
+      }
+      const refusal = this.expressionRefusal(context, previous);
+      if (refusal !== null) {
+        this.fail(refusal);
+        return longest;
+      }
+      if (
+        context === "stored" &&
+        this.expressionRefusal("executed", previous) !== null
+      ) {
+        this.storedImpure = true;
+      }
+      depth += nesting(lexeme);
+      this.migration.mentionLexeme(lexeme);
+      if (lexeme.kind === "word" || lexeme.kind === "identifier") {
+        longest = Math.max(longest, byteLength(lexeme.value));
+      }
+      previous = lexeme;
+      this.at++;
+    }
+    return longest;
+  }
+
+  /** `( expression )` in `context`. */
+  private group(context: Context) {
+    this.expectPunctuation("(");
+    const longest = this.expression(context);
+    this.expectPunctuation(")");
+    return longest;
+  }
+
+  read() {
+    const verb = this.peek();
+    if (verb?.kind !== "word") {
+      this.unexpected();
+      return;
+    }
+    this.at++;
+    const readers: Record<string, () => void> = {
+      alter: () => this.alter(),
+      comment: () => this.comment(),
+      create: () => this.create(),
+      drop: () => this.dropPolicy(),
+      grant: () => this.grant("grant"),
+      insert: () => this.insert(),
+      reset: () => this.setting("reset"),
+      revoke: () => this.grant("revoke"),
+      set: () => this.setting("set"),
+    };
+    const reader = Object.hasOwn(readers, verb.value)
+      ? readers[verb.value]
+      : undefined;
+    if (reader === undefined) {
+      this.fail(`a statement starting with ${verb.value.toUpperCase()}`);
+      return;
+    }
+    reader();
+    if (!this.done()) {
+      this.unexpected();
+    }
+    if (this.storedImpure && this.subject !== undefined) {
+      this.migration.created.delete(this.subject.key);
+    }
+    if (this.implicitNames.some((bytes) => bytes >= NAME_LIMIT)) {
+      this.fail("an implicit name that may reach the identifier length limit");
     }
   }
-  for (const index of tokens.keys()) {
-    const refusal = tokenRefusal({ tokens, text }, index, touched, created);
-    if (refusal !== null) {
-      return refusal;
+
+  private setting(verb: "reset" | "set") {
+    if (verb === "set") {
+      this.acceptWord("local", "session");
     }
-    const unread = readKeywordObject(tokens, index, touched, created);
-    if (unread !== null) {
-      return unread;
+    const setting = this.peek();
+    if (setting?.kind !== "word" || !NEUTRAL_SETTINGS.has(setting.value)) {
+      this.fail(
+        `${verb.toUpperCase()} ${(setting?.exact ?? "").toUpperCase()}`,
+      );
+      return;
+    }
+    this.at++;
+    if (verb === "reset") {
+      return;
+    }
+    if (this.peek()?.value === "=" || this.isWord("to")) {
+      this.at++;
+    } else {
+      this.unexpected();
+    }
+    const value = this.peek();
+    if (
+      value?.kind === "literal" ||
+      value?.kind === "number" ||
+      value?.kind === "word"
+    ) {
+      this.at++;
+    } else {
+      this.unexpected();
     }
   }
-  // The shared schemas never order two migrations, so one that writes them
-  // (a grant on public, a renamed "public") is one this reader cannot judge.
-  const shared = [...touched.writes].find((name) => SHARED_SCHEMAS.has(name));
-  if (shared !== undefined) {
-    return `a write to the shared schema ${shared}`;
+
+  private create() {
+    if (this.acceptWord("unique")) {
+      this.expectWord("index");
+      this.createIndex();
+      return;
+    }
+    const kind = this.peek()?.value ?? "";
+    const readers: Record<string, () => void> = {
+      index: () => this.createIndex(),
+      policy: () => this.policy("create"),
+      table: () => this.createTable(),
+      type: () => this.createType(),
+      unlogged: () => {
+        this.expectWord("table");
+        this.createTable();
+      },
+    };
+    const reader = Object.hasOwn(readers, kind) ? readers[kind] : undefined;
+    if (reader === undefined) {
+      this.fail(`CREATE ${kind.toUpperCase()}`);
+      return;
+    }
+    this.at++;
+    reader();
   }
-  // A grant, revoke or comment always changes something; one whose target
-  // this reader did not take as written is one it does not follow.
-  const changesObject =
-    verb === "grant" || verb === "revoke" || verb === "comment";
-  return changesObject && touched.writes.size === 0
-    ? `${verb.toUpperCase()} on an object kind this reader does not follow`
-    : null;
+
+  private createTable() {
+    // CREATE TABLE IF NOT EXISTS may find the table already there, with its
+    // triggers and references, so it creates nothing the reader relies on.
+    const mayExist = this.acceptIfExists();
+    const table = this.name();
+    this.subject = table;
+    this.write(table);
+    if (!mayExist) {
+      this.migration.created.add(table.key);
+    }
+    this.expectPunctuation("(");
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      this.tableItem(table, "stored");
+    } while (this.isPunctuation(",") && this.refusal === null);
+    this.expectPunctuation(")");
+  }
+
+  private tableItem(table: Name, context: Context) {
+    const head = this.peek();
+    const constraint =
+      head?.kind === "word" &&
+      /^(?:check|constraint|exclude|foreign|like|primary|unique)$/u.test(
+        head.value,
+      );
+    if (constraint) {
+      this.tableConstraint(table, context);
+    } else {
+      this.column(table, context);
+    }
+  }
+
+  /** A column definition; `context` says whether its expressions run now. */
+  private column(table: Name, context: Context) {
+    const column = this.name();
+    const width = byteLength(column.last) + 1;
+    this.columnType(table, width);
+    let named = false;
+    while (!this.done() && this.refusal === null) {
+      if (this.acceptWord("constraint")) {
+        this.write(this.name());
+        named = true;
+        continue;
+      }
+      if (!this.columnConstraint({ table, width, context, named })) {
+        return;
+      }
+      named = false;
+    }
+  }
+
+  /** A column's type, up to its first constraint, comma or parenthesis. */
+  private columnType(table: Name, width: number) {
+    let depth = 0;
+    for (let lexeme = this.peek(); lexeme !== undefined; lexeme = this.peek()) {
+      if (depth === 0) {
+        const ends =
+          (lexeme.kind === "punctuation" &&
+            (lexeme.value === "," || lexeme.value === ")")) ||
+          (lexeme.kind === "word" && COLUMN_CONSTRAINT_WORDS.has(lexeme.value));
+        if (ends) {
+          return;
+        }
+      }
+      if (lexeme.kind === "literal" || lexeme.kind === "operator") {
+        this.unexpected();
+        return;
+      }
+      if (lexeme.kind === "word" && SERIAL_TYPES.has(lexeme.value)) {
+        this.implicitName(table, width);
+      }
+      depth += nesting(lexeme);
+      this.migration.mentionLexeme(lexeme);
+      this.at++;
+    }
+  }
+
+  /** One column constraint; false when the cursor holds none. */
+  private columnConstraint({
+    table,
+    width,
+    context,
+    named,
+  }: {
+    table: Name;
+    width: number;
+    context: Context;
+    named: boolean;
+  }) {
+    const implicit = () => {
+      if (!named) {
+        this.implicitName(table, width);
+      }
+    };
+    if (this.acceptWord("not")) {
+      this.expectWord("null");
+    } else if (this.acceptWord("null")) {
+      // Nullable is the default.
+    } else if (this.acceptWord("default")) {
+      this.expression(context, (lexeme) =>
+        COLUMN_CONSTRAINT_WORDS.has(lexeme.value),
+      );
+    } else if (this.acceptWord("check")) {
+      this.group(context);
+      implicit();
+    } else if (this.acceptWord("references")) {
+      this.references();
+      implicit();
+    } else if (this.acceptWord("primary")) {
+      this.expectWord("key");
+      implicit();
+    } else if (this.acceptWord("unique")) {
+      this.nullsDistinct();
+      implicit();
+    } else if (this.acceptWord("generated")) {
+      this.generated(context, implicit);
+    } else if (this.acceptWord("collate")) {
+      this.name();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  private generated(context: Context, implicit: () => void) {
+    if (!this.acceptWord("always")) {
+      this.expectWord("by");
+      this.expectWord("default");
+    }
+    this.expectWord("as");
+    if (this.acceptWord("identity")) {
+      implicit();
+      if (this.isPunctuation("(")) {
+        this.group("executed");
+      }
+      return;
+    }
+    this.group(context);
+    this.expectWord("stored");
+  }
+
+  private nullsDistinct() {
+    if (this.acceptWord("nulls")) {
+      this.acceptWord("not");
+      this.expectWord("distinct");
+    }
+  }
+
+  /** REFERENCES t [(cols)] [MATCH ...] [ON DELETE / UPDATE ...] [DEFERRABLE ...]. */
+  private references() {
+    this.name();
+    if (this.isPunctuation("(")) {
+      this.columnList();
+    }
+    if (this.acceptWord("match")) {
+      this.expectWord("full", "simple");
+    }
+    while (this.acceptWord("on")) {
+      this.expectWord("delete", "update");
+      this.referentialAction();
+    }
+    this.deferrable();
+  }
+
+  private referentialAction() {
+    if (this.acceptWord("no")) {
+      this.expectWord("action");
+    } else if (this.acceptWord("set")) {
+      this.expectWord("null", "default");
+      if (this.isPunctuation("(")) {
+        this.columnList();
+      }
+    } else {
+      this.expectWord("cascade", "restrict");
+    }
+  }
+
+  private deferrable() {
+    for (;;) {
+      if (this.isWord("not") && this.isWord("deferrable", 1)) {
+        this.at += 2;
+      } else if (this.acceptWord("deferrable")) {
+        // Deferrable checks run at commit, as the statements before.
+      } else if (this.acceptWord("initially")) {
+        this.expectWord("deferred", "immediate");
+      } else {
+        return;
+      }
+    }
+  }
+
+  /** A table constraint, named or not. */
+  private tableConstraint(table: Name, context: Context) {
+    let named = false;
+    if (this.acceptWord("constraint")) {
+      this.write(this.name());
+      named = true;
+    }
+    const kind = this.peek()?.value ?? "";
+    this.at++;
+    let width = 0;
+    if (kind === "primary" || kind === "unique") {
+      if (kind === "primary") {
+        this.expectWord("key");
+      } else {
+        this.nullsDistinct();
+      }
+      if (this.acceptWord("using")) {
+        // ADD CONSTRAINT c UNIQUE USING INDEX i renames i to c.
+        this.expectWord("index");
+        this.write(this.name());
+      } else {
+        width = this.columnList();
+        if (this.acceptWord("include")) {
+          this.columnList();
+        }
+      }
+    } else if (kind === "foreign") {
+      this.expectWord("key");
+      width = this.columnList();
+      this.expectWord("references");
+      this.references();
+    } else if (kind === "check") {
+      width = this.group(context) + 1;
+      if (this.acceptWord("no")) {
+        this.expectWord("inherit");
+      }
+    } else {
+      this.fail(`a ${kind.toUpperCase()} table item`);
+      return;
+    }
+    this.deferrable();
+    if (this.isWord("not") && this.isWord("valid", 1)) {
+      this.at += 2;
+    }
+    if (!named) {
+      this.implicitName(table, width);
+    }
+  }
+
+  private createIndex() {
+    this.acceptWord("concurrently");
+    this.acceptIfExists();
+    const named = !this.isWord("on");
+    if (named) {
+      this.write(this.name());
+    }
+    this.expectWord("on");
+    this.acceptWord("only");
+    const table = this.name();
+    if (this.acceptWord("using")) {
+      this.name();
+    }
+    this.expectPunctuation("(");
+    let width = 0;
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      width += this.expression("executed") + 1;
+    } while (this.isPunctuation(",") && this.refusal === null);
+    this.expectPunctuation(")");
+    this.indexTail();
+    if (!named) {
+      // An unnamed index takes a name from its table and columns.
+      this.write(table);
+      this.implicitName(table, width + EXPRESSION_NAME_WIDTH);
+    }
+  }
+
+  private indexTail() {
+    if (this.acceptWord("include")) {
+      this.columnList();
+    }
+    this.nullsDistinct();
+    if (this.acceptWord("with")) {
+      this.group("executed");
+    }
+    if (this.acceptWord("where")) {
+      this.expression("executed");
+    }
+  }
+
+  private alter() {
+    const kind = this.peek()?.value ?? "";
+    const readers: Record<string, () => void> = {
+      policy: () => this.policy("alter"),
+      table: () => this.alterTable(),
+      type: () => this.alterType(),
+    };
+    const reader = Object.hasOwn(readers, kind) ? readers[kind] : undefined;
+    if (reader === undefined) {
+      this.fail(`ALTER ${kind.toUpperCase()}`);
+      return;
+    }
+    this.at++;
+    reader();
+  }
+
+  private alterTable() {
+    this.acceptIfExists();
+    this.acceptWord("only");
+    const table = this.name();
+    this.subject = table;
+    this.write(table);
+    if (this.acceptWord("rename")) {
+      this.rename();
+      return;
+    }
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      this.alterAction(table);
+    } while (this.isPunctuation(",") && this.refusal === null);
+  }
+
+  /** RENAME [COLUMN] a TO b, RENAME CONSTRAINT a TO b or RENAME TO b. */
+  private rename() {
+    if (this.acceptWord("to")) {
+      this.write(this.name());
+      return;
+    }
+    const constraint = this.acceptWord("constraint");
+    if (!constraint) {
+      this.acceptWord("column");
+    }
+    const from = this.name();
+    this.expectWord("to");
+    const to = this.name();
+    if (constraint) {
+      // A constraint's index is renamed with it.
+      this.write(from);
+      this.write(to);
+    }
+  }
+
+  private alterAction(table: Name) {
+    const action = this.peek()?.value ?? "";
+    this.at++;
+    if (action === "add") {
+      const head = this.peek();
+      const constraint =
+        head?.kind === "word" &&
+        /^(?:check|constraint|exclude|foreign|primary|unique)$/u.test(
+          head.value,
+        );
+      if (constraint) {
+        this.tableConstraint(table, "executed");
+        return;
+      }
+      this.acceptWord("column");
+      this.acceptIfExists();
+      this.column(table, "executed");
+    } else if (action === "drop") {
+      // Only a constraint: a column takes its indexes and constraints by
+      // catalog, which no statement here names.
+      this.expectWord("constraint");
+      this.acceptIfExists();
+      this.write(this.name());
+      if (this.acceptWord("cascade")) {
+        this.fail("DROP CONSTRAINT ... CASCADE");
+      }
+      this.acceptWord("restrict");
+    } else if (action === "alter") {
+      this.alterColumn();
+    } else if (
+      action === "enable" ||
+      action === "disable" ||
+      action === "force"
+    ) {
+      this.rowSecurity(table);
+    } else if (action === "no") {
+      this.expectWord("force");
+      this.rowSecurity(table);
+    } else {
+      this.fail(`ALTER TABLE ... ${action.toUpperCase()}`);
+    }
+  }
+
+  /** Row security makes later row writes into the table run its policies. */
+  private rowSecurity(table: Name) {
+    this.expectWord("row");
+    this.expectWord("level");
+    this.expectWord("security");
+    this.migration.created.delete(table.key);
+  }
+
+  /** ALTER [COLUMN] c SET / DROP DEFAULT or NOT NULL. */
+  private alterColumn() {
+    this.acceptWord("column");
+    this.name();
+    const verb = this.peek()?.value ?? "";
+    this.expectWord("set", "drop");
+    if (this.acceptWord("default")) {
+      if (verb === "set") {
+        // Only later rows take it.
+        this.expression("stored");
+      }
+      return;
+    }
+    if (this.acceptWord("not")) {
+      this.expectWord("null");
+      return;
+    }
+    this.fail(
+      `ALTER COLUMN ... ${verb.toUpperCase()} ${(this.peek()?.exact ?? "").toUpperCase()}`,
+    );
+  }
+
+  /** CREATE, ALTER or DROP POLICY p ON t ...: a policy changes its table. */
+  private policy(verb: "alter" | "create" | "drop") {
+    if (verb === "drop") {
+      this.acceptIfExists();
+    }
+    this.name();
+    this.expectWord("on");
+    const table = this.name();
+    this.write(table);
+    // Its expressions run for rows written into the table later.
+    this.migration.created.delete(table.key);
+    if (verb === "drop") {
+      if (this.acceptWord("cascade")) {
+        this.fail("DROP POLICY ... CASCADE");
+      }
+      this.acceptWord("restrict");
+      return;
+    }
+    if (verb === "alter" && this.acceptWord("rename")) {
+      this.expectWord("to");
+      this.name();
+      return;
+    }
+    this.policyClauses(verb);
+  }
+
+  private policyClauses(verb: "alter" | "create") {
+    if (verb === "create" && this.acceptWord("as")) {
+      this.expectWord("permissive", "restrictive");
+    }
+    if (verb === "create" && this.acceptWord("for")) {
+      this.expectWord("all", "select", "insert", "update", "delete");
+    }
+    if (this.acceptWord("to")) {
+      this.names();
+    }
+    // Policy expressions run when rows are read or written later.
+    if (this.acceptWord("using")) {
+      this.group("stored");
+    }
+    if (this.acceptWord("with")) {
+      this.expectWord("check");
+      this.group("stored");
+    }
+  }
+
+  private dropPolicy() {
+    if (this.acceptWord("policy")) {
+      this.policy("drop");
+      return;
+    }
+    // A dropped object's dependents fail or go by catalog, not by name.
+    this.fail(`DROP ${(this.peek()?.exact ?? "").toUpperCase()}`);
+  }
+
+  private grant(verb: "grant" | "revoke") {
+    if (verb === "revoke" && this.acceptWord("grant", "admin")) {
+      this.expectWord("option");
+      this.expectWord("for");
+    }
+    let depth = 0;
+    let on = false;
+    for (const lexeme of this.lexemes.slice(this.at)) {
+      depth += lexeme.value === "(" ? 1 : 0;
+      depth -= lexeme.value === ")" ? 1 : 0;
+      on ||= depth === 0 && lexeme.kind === "word" && lexeme.value === "on";
+    }
+    if (on) {
+      this.privileges(verb);
+      return;
+    }
+    // A role membership changes both roles.
+    for (const role of this.names()) {
+      this.write(role);
+    }
+    this.expectWord(verb === "grant" ? "to" : "from");
+    for (const role of this.names()) {
+      this.write(role);
+    }
+    this.grantTail(verb);
+  }
+
+  private privileges(verb: "grant" | "revoke") {
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      const privilege = this.peek()?.value ?? "";
+      if (!PRIVILEGES.has(privilege)) {
+        this.fail(`the privilege ${privilege.toUpperCase()}`);
+        return;
+      }
+      this.at++;
+      if (privilege === "all") {
+        this.acceptWord("privileges");
+      }
+      if (this.isPunctuation("(")) {
+        this.columnList();
+      }
+    } while (this.isPunctuation(","));
+    this.expectWord("on");
+    this.grantTargets();
+    this.expectWord(verb === "grant" ? "to" : "from");
+    this.names();
+    this.grantTail(verb);
+  }
+
+  private grantTargets() {
+    if (this.isWord("all")) {
+      this.fail("a grant over all objects of a kind");
+      return;
+    }
+    const routine = this.acceptWord("function", "procedure", "routine");
+    if (!routine) {
+      this.acceptWord("table", "sequence", "schema", "type");
+    }
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      this.write(this.name());
+      if (routine && this.isPunctuation("(")) {
+        this.group("stored");
+      }
+    } while (this.isPunctuation(",") && this.refusal === null);
+  }
+
+  private grantTail(verb: "grant" | "revoke") {
+    if (verb === "grant" && this.acceptWord("with")) {
+      this.expectWord("grant", "admin");
+      this.expectWord("option");
+    }
+    if (this.acceptWord("granted")) {
+      this.expectWord("by");
+      this.name();
+    }
+    if (verb === "revoke") {
+      if (this.acceptWord("cascade")) {
+        this.fail("REVOKE ... CASCADE");
+      }
+      this.acceptWord("restrict");
+    }
+  }
+
+  /** COMMENT ON <kind> object IS 'text': the comment changes its object. */
+  private comment() {
+    this.expectWord("on");
+    const kind = this.peek()?.value ?? "";
+    this.at++;
+    if (kind === "constraint" || kind === "policy") {
+      this.write(this.name());
+      this.expectWord("on");
+      this.write(this.name());
+    } else if (kind === "column") {
+      const parts = this.qualifiedParts();
+      // t.c or s.t.c: the table is the part before the column.
+      const table = parts.at(-2);
+      if (table === undefined) {
+        this.unexpected();
+        return;
+      }
+      this.write({ last: table, key: table });
+    } else if (/^(?:index|sequence|table|type|view)$/u.test(kind)) {
+      this.write(this.name());
+    } else {
+      this.fail(`COMMENT ON ${kind.toUpperCase()}`);
+      return;
+    }
+    this.expectWord("is");
+    const text = this.peek();
+    if (text?.kind === "literal" || this.isWord("null")) {
+      this.at++;
+    } else {
+      this.unexpected();
+    }
+  }
+
+  private qualifiedParts() {
+    const parts: string[] = [];
+    for (;;) {
+      const lexeme = this.peek();
+      if (lexeme?.kind !== "word" && lexeme?.kind !== "identifier") {
+        return parts;
+      }
+      parts.push(lexeme.value);
+      this.migration.mention(lexeme.value);
+      this.at++;
+      if (!this.isPunctuation(".")) {
+        return parts;
+      }
+      this.at++;
+    }
+  }
+
+  /** CREATE TYPE t AS ENUM ('a', ...): the labels are written with it. */
+  private createType() {
+    this.write(this.name());
+    this.expectWord("as");
+    this.expectWord("enum");
+    this.expectPunctuation("(");
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      this.label(true);
+    } while (this.isPunctuation(",") && this.refusal === null);
+    this.expectPunctuation(")");
+  }
+
+  /** ALTER TYPE t ADD VALUE [IF NOT EXISTS] 'x' [BEFORE | AFTER 'y']. */
+  private alterType() {
+    this.write(this.name());
+    this.expectWord("add");
+    this.expectWord("value");
+    this.acceptIfExists();
+    this.label(true);
+    if (this.acceptWord("before", "after")) {
+      this.label(false);
+    }
+  }
+
+  private label(written: boolean) {
+    const lexeme = this.peek();
+    if (lexeme?.kind !== "literal") {
+      this.unexpected();
+      return;
+    }
+    this.at++;
+    for (const name of literalNames(lexeme.value)) {
+      this.migration.mention(name);
+      if (written) {
+        this.migration.writes.add(name);
+      }
+    }
+  }
+
+  /**
+   * INSERT INTO t [(cols)] VALUES (...) or SELECT ... [ON CONFLICT DO
+   * NOTHING] into a table this migration created: an existing table's
+   * triggers and referential actions write tables no statement names.
+   */
+  private insert() {
+    this.expectWord("into");
+    const table = this.name();
+    if (!this.migration.created.has(table.key)) {
+      this.fail(
+        `a row write to ${table.key}, which may fire triggers or referential actions`,
+      );
+      return;
+    }
+    this.write(table);
+    if (this.isPunctuation("(")) {
+      this.columnList();
+    }
+    if (this.acceptWord("values")) {
+      do {
+        if (this.isPunctuation(",")) {
+          this.at++;
+        }
+        this.group("executed");
+      } while (this.isPunctuation(",") && this.refusal === null);
+    } else if (this.isWord("select")) {
+      this.expression(
+        "query",
+        (lexeme) => lexeme.value === "on" && this.isWord("conflict", 1),
+      );
+    } else {
+      this.unexpected();
+      return;
+    }
+    if (this.acceptWord("on")) {
+      this.expectWord("conflict");
+      this.expectWord("do");
+      this.expectWord("nothing");
+    }
+  }
+}
+
+type MigrationState = {
+  writes: Set<string>;
+  mentions: Set<string>;
+  /** Tables this migration created, schema-qualified and exact. */
+  created: Set<string>;
+  mention: (name: string) => void;
+  mentionLexeme: (lexeme: Lexeme) => void;
+};
+
+const migrationState = (): MigrationState => {
+  const mentions = new Set<string>();
+  const mention = (name: string) => {
+    for (const form of withPrefixes(name)) {
+      mentions.add(form);
+    }
+  };
+  return {
+    writes: new Set(),
+    mentions,
+    created: new Set(),
+    mention,
+    mentionLexeme: (lexeme) => {
+      if (lexeme.kind === "word" || lexeme.kind === "identifier") {
+        mention(lexeme.value);
+      } else if (lexeme.kind === "literal") {
+        for (const name of literalNames(lexeme.value)) {
+          mention(name);
+        }
+      }
+    },
+  };
 };
 
 /** What one migration's SQL touches, or why it cannot be judged. */
 export const migrationReach = (sql: string): MigrationReach => {
-  const reads = new Set<string>();
-  const writes = new Set<string>();
-  const mentions = new Set<string>();
-  const created = new Set<string>();
+  const state = migrationState();
   // The migrator splits on the breakpoint marker wherever it stands, even in
   // a comment or a string, so each part is parsed on its own.
   let partLine = 0;
-  const statements = sql.split(BREAKPOINT).flatMap((part) => {
+  for (const part of sql.split(BREAKPOINT)) {
     const offset = partLine;
     partLine += part.split("\n").length - 1;
-    return parseMigrationStatements(part).map((statement) => ({
-      statement,
-      line: statement.line + offset,
-      enclosingLine:
-        statement.enclosingLine === undefined
-          ? undefined
-          : statement.enclosingLine + offset,
-    }));
-  });
-  for (const { statement, line, enclosingLine } of statements) {
-    if (enclosingLine !== undefined) {
-      return {
-        known: false,
-        reason: `the routine or DO body at line ${enclosingLine}`,
-      };
-    }
-    const tokens = migrationStatementTokens(statement);
-    if (tokens.length === 0) {
-      continue;
-    }
-    // Each statement's writes start empty, so a statement that writes
-    // nothing shows even when an earlier one wrote the same object.
-    const statementWrites = new Set<string>();
-    const opaque = statementReach(
-      tokens,
-      statement.text,
-      { reads, writes: statementWrites },
-      created,
-    );
-    if (opaque !== null) {
-      return { known: false, reason: `${opaque} at line ${line}` };
-    }
-    for (const name of statementWrites) {
-      writes.add(name);
-    }
-    if (
-      implicitNameBound(tokens) >= NAME_LIMIT ||
-      tokens.some(({ value }) => byteLength(value) >= NAME_LIMIT)
-    ) {
-      return {
-        known: false,
-        reason: `names that may reach the identifier length limit at line ${line}`,
-      };
-    }
-    for (const token of tokens) {
-      if (token.kind !== "punctuation") {
-        for (const form of withPrefixes(token.value.toLowerCase())) {
-          mentions.add(form);
-        }
+    for (const statement of parseMigrationStatements(part)) {
+      const line = statement.line + offset;
+      if (statement.enclosingLine !== undefined) {
+        return {
+          known: false,
+          reason: `the routine or DO body at line ${statement.enclosingLine + offset}`,
+        };
       }
-    }
-    // A literal writes when it defines a label (CREATE or ALTER TYPE);
-    // elsewhere ('s'::regclass, a label a CHECK compares with) it is read, so
-    // a migration adding that label still orders it.
-    const definesLabels =
-      (tokens[0]?.value === "create" || tokens[0]?.value === "alter") &&
-      tokens[1]?.value === "type";
-    for (const literal of statement.literals) {
-      for (const name of literalNames(literal.value)) {
-        (definesLabels ? writes : reads).add(name);
+      const lexemes = lex(statement);
+      if (typeof lexemes === "string") {
+        return { known: false, reason: `${lexemes} at line ${line}` };
+      }
+      if (lexemes.length === 0) {
+        continue;
+      }
+      const reader = new StatementReader(lexemes, state);
+      reader.read();
+      const tooLong = lexemes.find(
+        ({ kind, value }) =>
+          (kind === "word" || kind === "identifier") &&
+          byteLength(value) >= NAME_LIMIT,
+      );
+      if (tooLong !== undefined) {
+        reader.fail(`the name ${tooLong.exact} at the identifier length limit`);
+      }
+      if (reader.refusal !== null) {
+        return { known: false, reason: `${reader.refusal} at line ${line}` };
       }
     }
   }
-  for (const name of [...reads, ...writes]) {
-    for (const form of withPrefixes(name)) {
-      mentions.add(form);
-    }
+  for (const name of state.writes) {
+    state.mention(name);
   }
   return {
     known: true,
-    writes,
-    reads,
-    mentions,
+    writes: state.writes,
+    mentions: state.mentions,
     requires: parseRequiresHeader(sql).dependencies,
   };
 };
