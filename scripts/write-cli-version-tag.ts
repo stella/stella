@@ -21,8 +21,8 @@
 // step, so its CLI version is never tagged on its commit.
 //
 // Every outcome is logged: created, already present (and where), refused
-// with the API's message, not written because a read failed, or skipped
-// with the reason. The step never fails the release: a tag that is not
+// with the HTTP status (the retry owner keeps gh's own messages private),
+// not written because a read failed, or skipped with the reason. The step never fails the release: a tag that is not
 // written here is left to the publish, as before.
 //
 //   bun scripts/write-cli-version-tag.ts --repo <owner/name> \
@@ -30,7 +30,10 @@
 //
 // Exit codes: 0 every outcome, 2 bad arguments.
 
-import { appendFileSync } from "node:fs";
+import { panic } from "better-result";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   selectPromotedReleaseBelow,
@@ -42,18 +45,21 @@ const PLAIN_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 const PACKAGE_NAME = /^@[a-z0-9-]+\/[a-z0-9-]+$/u;
 const COMMIT_SHA = /^[0-9a-f]{40}$/u;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
-const NOT_FOUND = /\(HTTP 404\)\s*$/mu;
-const ALREADY_EXISTS = /Reference already exists|\(HTTP 422\)\s*$/mu;
+const HTTP_NOT_FOUND = 404;
+// A ref that already exists: another writer created the tag in between.
+const HTTP_UNPROCESSABLE = 422;
 // Annotated tags can name other tag objects; the publish follows four.
 const TAG_PEEL_LIMIT = 4;
-const GH_TIMEOUT_MS = 60_000;
+const GH_TIMEOUT_MS = 120_000;
 
-export type GhResult = { ok: boolean; stdout: string; stderr: string };
-/** One gh call; `retry` marks a read that may repeat on a transient error. */
-export type Gh = (
-  args: readonly string[],
-  options: { retry: boolean },
-) => GhResult;
+/**
+ * One GitHub command through the retry owner (scripts/gh-retry.sh), which
+ * repeats only safe reads and never forwards gh's own messages: a failure
+ * carries the HTTP status, 0 when no response came.
+ */
+export type GhResult =
+  { ok: true; stdout: string } | { ok: false; httpStatus: number };
+export type Gh = (args: readonly string[]) => GhResult;
 
 export type CliTagOutcome =
   | { kind: "skipped"; reason: string }
@@ -62,9 +68,8 @@ export type CliTagOutcome =
   | { kind: "present"; tag: string; sha: string; target: string }
   | { kind: "refused"; tag: string; sha: string; message: string };
 
-// gh prints the API's message on its last stderr line.
-const lastLine = (text: string) =>
-  text.trim().split("\n").at(-1)?.trim() || "gh printed no message";
+const httpFailure = (httpStatus: number) =>
+  httpStatus === 0 ? "no response" : `HTTP ${String(httpStatus)}`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86,11 +91,11 @@ const failure = (read: { status: "absent" } | { message: string }) =>
   "message" in read ? read.message : "not found";
 
 const readJson = (gh: Gh, args: readonly string[]): Read<unknown> => {
-  const result = gh(args, { retry: true });
+  const result = gh(args);
   if (!result.ok) {
-    return NOT_FOUND.test(result.stderr)
+    return result.httpStatus === HTTP_NOT_FOUND
       ? { status: "absent" }
-      : { status: "unreadable", message: lastLine(result.stderr) };
+      : { status: "unreadable", message: httpFailure(result.httpStatus) };
   }
   try {
     return { status: "found", value: JSON.parse(result.stdout) };
@@ -286,31 +291,29 @@ export const writeCliVersionTag = ({
       reason: `reading ${tag} failed: ${existing.message}`,
     };
   }
-  const created = gh(
-    [
-      "api",
-      "--method",
-      "POST",
-      `repos/${repo}/git/refs`,
-      "-f",
-      `ref=refs/tags/${tag}`,
-      "-f",
-      `sha=${releaseSha}`,
-    ],
-    { retry: false },
-  );
+  // A write: the retry owner sends it once.
+  const created = gh([
+    "api",
+    "--method",
+    "POST",
+    `repos/${repo}/git/refs`,
+    "-f",
+    `ref=refs/tags/${tag}`,
+    "-f",
+    `sha=${releaseSha}`,
+  ]);
   if (created.ok) {
     return { kind: "created", tag, sha: releaseSha };
   }
   // Another writer created it in between: report where it points.
-  if (ALREADY_EXISTS.test(created.stderr)) {
+  if (created.httpStatus === HTTP_UNPROCESSABLE) {
     return reportExisting(gh, repo, tag, releaseSha);
   }
   return {
     kind: "refused",
     tag,
     sha: releaseSha,
-    message: lastLine(created.stderr),
+    message: httpFailure(created.httpStatus),
   };
 };
 
@@ -345,24 +348,34 @@ export const describeOutcome = (
         line: `refused: ${outcome.tag} at ${outcome.sha}: ${outcome.message}; the CLI publish creates the tag`,
         warning: true,
       };
+    default:
+      outcome satisfies never;
+      return panic("Unhandled CLI version tag outcome");
   }
 };
 
-// Reads go through the job's gh retry wrapper when it is staged; the write
-// runs once.
-const ghCommand: Gh = (args, { retry }) => {
-  const retryScript = process.env["GH_RETRY_SCRIPT"];
-  const command =
-    retry && retryScript ? ["bash", retryScript, ...args] : ["gh", ...args];
-  const result = Bun.spawnSync(command, {
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: GH_TIMEOUT_MS,
-  });
-  return {
-    ok: result.exitCode === 0,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
+const ghCommand = (): Gh => {
+  const retryScript =
+    process.env["GH_RETRY_SCRIPT"] ?? path.join(import.meta.dir, "gh-retry.sh");
+  const statusDirectory = mkdtempSync(path.join(tmpdir(), "cli-version-tag-"));
+  let calls = 0;
+  return (args) => {
+    calls += 1;
+    const statusFile = path.join(statusDirectory, `status-${String(calls)}`);
+    const result = Bun.spawnSync(["bash", retryScript, ...args], {
+      stdout: "pipe",
+      stderr: "inherit",
+      timeout: GH_TIMEOUT_MS,
+      env: { ...process.env, GH_RETRY_STATUS_FILE: statusFile },
+    });
+    if (result.exitCode === 0) {
+      return { ok: true, stdout: result.stdout.toString() };
+    }
+    // "<HTTP status> <Retry-After>", written by the retry owner on failure.
+    const recorded = existsSync(statusFile)
+      ? Number.parseInt(readFileSync(statusFile, "utf-8"), 10)
+      : 0;
+    return { ok: false, httpStatus: Number.isNaN(recorded) ? 0 : recorded };
   };
 };
 
@@ -389,7 +402,7 @@ if (import.meta.main) {
     process.exit(2);
   }
   const { line, warning } = describeOutcome(
-    writeCliVersionTag({ repo, releaseRef, releaseSha, gh: ghCommand }),
+    writeCliVersionTag({ repo, releaseRef, releaseSha, gh: ghCommand() }),
   );
   console.log(
     warning ? `::warning::CLI version tag ${line}` : `CLI version tag ${line}`,

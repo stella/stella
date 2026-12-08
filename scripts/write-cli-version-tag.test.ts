@@ -8,6 +8,7 @@ import {
   type CliTagOutcome,
   describeOutcome,
   type Gh,
+  type GhResult,
   writeCliVersionTag,
 } from "./write-cli-version-tag";
 
@@ -18,7 +19,6 @@ const TAG_OBJECT = "c".repeat(40);
 const INNER_TAG_OBJECT = "d".repeat(40);
 const TAG = "@stll/cli@8.17.0";
 const TAG_REF_PATH = `repos/${REPO}/git/ref/tags/%40stll%2Fcli%408.17.0`;
-const NOT_FOUND = "gh: Not Found (HTTP 404)";
 
 type GitObject = { type: string; sha: string };
 
@@ -37,30 +37,25 @@ type World = {
   failing?: readonly string[];
 };
 
-const answer = (value: unknown) =>
+const answer = (value: unknown): GhResult =>
   value === undefined
-    ? { ok: false, stdout: "", stderr: NOT_FOUND }
+    ? { ok: false, httpStatus: 404 }
     : {
         ok: true,
         stdout: typeof value === "string" ? value : JSON.stringify(value),
-        stderr: "",
       };
 
 const fakeGh = (world: World) => {
-  const calls: { args: string[]; retry: boolean }[] = [];
+  const calls: string[][] = [];
   let tag = world.tag;
-  const gh: Gh = (args, { retry }) => {
-    calls.push({ args: [...args], retry });
+  const gh: Gh = (args) => {
+    calls.push([...args]);
     const target = args.find((arg) => arg.startsWith("repos/")) ?? "";
     if (
       world.failing?.includes(target) ||
       (target === TAG_REF_PATH && tag === "unreadable")
     ) {
-      return {
-        ok: false,
-        stdout: "",
-        stderr: "gh: Server Error (HTTP 502)\n",
-      };
+      return { ok: false, httpStatus: 502 };
     }
     const contents =
       /^repos\/[^/]+\/[^/]+\/contents\/packages\/cli\/package\.json\?ref=(.+)$/u.exec(
@@ -87,23 +82,15 @@ const fakeGh = (world: World) => {
     }
     if (target === `repos/${REPO}/git/refs` && args.includes("POST")) {
       if (world.create === "refused") {
-        return {
-          ok: false,
-          stdout: "",
-          stderr: "gh: Resource not accessible by integration (HTTP 403)\n",
-        };
+        return { ok: false, httpStatus: 403 };
       }
       if (world.create === "exists") {
         tag = { type: "commit", sha: OTHER_SHA };
-        return {
-          ok: false,
-          stdout: "",
-          stderr: "gh: Reference already exists (HTTP 422)\n",
-        };
+        return { ok: false, httpStatus: 422 };
       }
-      return { ok: true, stdout: "{}", stderr: "" };
+      return { ok: true, stdout: "{}" };
     }
-    return { ok: false, stdout: "", stderr: `unexpected call ${target}` };
+    throw new Error(`unexpected gh call: ${args.join(" ")}`);
   };
   return { gh, calls };
 };
@@ -145,7 +132,7 @@ const run = (setup: World, releaseRef = "v1.2.4") => {
   return {
     outcome,
     calls,
-    created: calls.filter((call) => call.args.includes("POST")),
+    created: calls.filter((call) => call.includes("POST")),
   };
 };
 
@@ -153,23 +140,19 @@ test("a release that introduces the CLI version creates its tag on the release c
   const { outcome, calls, created } = run(world());
   expect(outcome).toEqual({ kind: "created", tag: TAG, sha: RELEASE_SHA });
   expect(created).toEqual([
-    {
-      args: [
-        "api",
-        "--method",
-        "POST",
-        `repos/${REPO}/git/refs`,
-        "-f",
-        `ref=refs/tags/${TAG}`,
-        "-f",
-        `sha=${RELEASE_SHA}`,
-      ],
-      retry: false,
-    },
+    [
+      "api",
+      "--method",
+      "POST",
+      `repos/${REPO}/git/refs`,
+      "-f",
+      `ref=refs/tags/${TAG}`,
+      "-f",
+      `sha=${RELEASE_SHA}`,
+    ],
   ]);
-  const reads = calls.filter((call) => !call.args.includes("POST"));
-  expect(reads.every((call) => call.retry)).toBe(true);
-  expect(reads.map((call) => call.args.at(-1))).toEqual([
+  const reads = calls.filter((call) => !call.includes("POST"));
+  expect(reads.map((call) => call.at(-1))).toEqual([
     `repos/${REPO}/contents/packages/cli/package.json?ref=${RELEASE_SHA}`,
     `repos/${REPO}/releases?per_page=100`,
     `repos/${REPO}/contents/packages/cli/package.json?ref=refs%2Ftags%2Fv1.2.2`,
@@ -267,10 +250,10 @@ test("a refused write reports the API's message and warns", () => {
     kind: "refused",
     tag: TAG,
     sha: RELEASE_SHA,
-    message: "gh: Resource not accessible by integration (HTTP 403)",
+    message: "HTTP 403",
   });
   expect(describeOutcome(outcome)).toEqual({
-    line: `refused: ${TAG} at ${RELEASE_SHA}: gh: Resource not accessible by integration (HTTP 403); the CLI publish creates the tag`,
+    line: `refused: ${TAG} at ${RELEASE_SHA}: HTTP 403; the CLI publish creates the tag`,
     warning: true,
   });
 });
@@ -279,7 +262,7 @@ const failedCases: readonly [string, World, string][] = [
   [
     "an unreadable tag",
     { tag: "unreadable" },
-    `reading ${TAG} failed: gh: Server Error (HTTP 502)`,
+    `reading ${TAG} failed: HTTP 502`,
   ],
   [
     "a missing tag object",
@@ -294,11 +277,11 @@ const failedCases: readonly [string, World, string][] = [
   [
     "an unreadable release listing",
     { failing: [`repos/${REPO}/releases?per_page=100`] },
-    "reading the GitHub Releases failed: gh: Server Error (HTTP 502)",
+    "reading the GitHub Releases failed: HTTP 502",
   ],
   [
     "a release listing that is not a list",
-    { releases: { message: "nope" }, cli: undefined },
+    { releases: { message: "nope" } },
     "reading the GitHub Releases failed: the listing is not a list",
   ],
   [
@@ -308,7 +291,7 @@ const failedCases: readonly [string, World, string][] = [
         `repos/${REPO}/contents/packages/cli/package.json?ref=${RELEASE_SHA}`,
       ],
     },
-    `reading packages/cli/package.json at ${RELEASE_SHA} failed: gh: Server Error (HTTP 502)`,
+    `reading packages/cli/package.json at ${RELEASE_SHA} failed: HTTP 502`,
   ],
   [
     "a CLI manifest that is not JSON",
@@ -322,15 +305,12 @@ const failedCases: readonly [string, World, string][] = [
         `repos/${REPO}/contents/packages/cli/package.json?ref=refs%2Ftags%2Fv1.2.2`,
       ],
     },
-    "reading packages/cli/package.json at v1.2.2 failed: gh: Server Error (HTTP 502)",
+    "reading packages/cli/package.json at v1.2.2 failed: HTTP 502",
   ],
 ];
 for (const [name, overrides, reason] of failedCases) {
   test(`${name} writes no tag and warns`, () => {
-    const setup = world(overrides);
-    // A listing that is not a list still needs the release's CLI manifest.
-    setup.cli ??= { [RELEASE_SHA]: cliManifest("8.17.0") };
-    const { outcome, created } = run(setup);
+    const { outcome, created } = run(world(overrides));
     expect(outcome).toEqual({ kind: "failed", reason });
     expect(created).toEqual([]);
     expect(describeOutcome(outcome)).toEqual({
