@@ -547,6 +547,18 @@ const desiredIndexOf = async (entityId: string) =>
       .where(eq(corpusIndexProjectionStates.entityId, entityId))
   ).at(0)?.indexId ?? panic("Seeded entity has no index");
 
+/**
+ * A changed desired state restarts its work, as the desired writer does and
+ * the database guard requires.
+ */
+const FRESH_WORK = {
+  workStatus: "eligible",
+  retryNotBefore: null,
+  failureAttempts: 0,
+  lastFailureKind: null,
+  lastFailureMessage: null,
+} as const;
+
 const applyCommand = async (run: ModelRun, next: Command) => {
   const { harness } = run;
   switch (next.type) {
@@ -665,6 +677,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           desiredEpoch: sql`${corpusIndexProjectionStates.desiredEpoch} + 1`,
           desiredFingerprint: "c".repeat(64),
           desiredIndexId: run.indexId,
+          ...FRESH_WORK,
         })
         .where(
           eq(
@@ -682,6 +695,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           desiredEpoch: sql`${corpusIndexProjectionStates.desiredEpoch} + 1`,
           desiredFingerprint: null,
           desiredIndexId: null,
+          ...FRESH_WORK,
         })
         .where(eq(corpusIndexProjectionStates.entityId, entityId));
       const erasedAt = await now(run);

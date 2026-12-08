@@ -163,27 +163,29 @@ export const createSkillExport = (
             }),
         ),
       );
-      const download = await deliverFile({
-        bytes: archive,
-        contentType: SKILL_PACKAGE_FILE_TYPES[format].mediaType,
-        downloadUrl,
-        owner: {
-          organizationId,
-          userId: user.id,
-          source: {
-            type: "stored",
-            workspaceId: null,
-            key,
-            keyspace: "exports",
+      const download = yield* Result.await(
+        deliverFile({
+          bytes: archive,
+          contentType: SKILL_PACKAGE_FILE_TYPES[format].mediaType,
+          downloadUrl,
+          owner: {
+            organizationId,
+            userId: user.id,
+            source: {
+              type: "stored",
+              workspaceId: null,
+              key,
+              keyspace: "exports",
+            },
           },
-        },
-        expiresAt: Temporal.Now.instant()
-          .add({ seconds: SKILL_EXPORT_URL_TTL_SECONDS })
-          .toString(),
-        fileName,
-        includeText,
-        textCursor,
-      });
+          expiresAt: Temporal.Now.instant()
+            .add({ seconds: SKILL_EXPORT_URL_TTL_SECONDS })
+            .toString(),
+          fileName,
+          includeText,
+          textCursor,
+        }),
+      );
       return Result.ok({
         download,
         ...fileDeliveryOutputAliases.flatDownload.project(download),

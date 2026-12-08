@@ -18,6 +18,8 @@ import {
   supersedableUnreadDetailTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  type DerivedOutputVersions,
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -216,6 +218,48 @@ export const partialObservationMetadata = (result: IngestionResult) => {
     : recordReadOutcome(unreadOutcome);
 };
 
+const METADATA_COLUMN = sql.identifier(caseLawDecisions.metadata.name);
+
+/**
+ * What a watermark update reports of the row it advanced: whether it
+ * changed the row's metadata, read from the update's own old and new row,
+ * so no write is reported as changing what it did not, and the versions of
+ * the derivations the row holds, which the update leaves as they are.
+ */
+const watermarkAdvance = {
+  id: caseLawDecisions.id,
+  metadataChanged: sql<boolean>`old.${METADATA_COLUMN} IS DISTINCT FROM new.${METADATA_COLUMN}`,
+  citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+  reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+};
+
+/**
+ * What a watermark advance completes as: the observation moved, and with
+ * it the metadata or not. One whose retained evidence claim was lost wrote
+ * nothing, and the row stands.
+ */
+const observationKept = (
+  advanced: ({ metadataChanged: boolean } & DerivedOutputVersions) | null,
+): AttemptStep =>
+  advanced === null
+    ? {
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.NOTHING,
+        searchVectorFailed: false,
+      }
+    : {
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed: advanced.metadataChanged,
+        derived: {
+          citationExtractionVersion: advanced.citationExtractionVersion,
+          reviewExtractionVersion: advanced.reviewExtractionVersion,
+        },
+        searchVectorFailed: false,
+      };
+
 /**
  * Advance only the observation watermark of a row a partial observation
  * reached, while the row's corpus mirror is settled. An observation of an
@@ -269,7 +313,7 @@ const advancePartialObservationWatermark = async ({
             ),
           ),
         )
-        .returning({ id: caseLawDecisions.id })
+        .returning(watermarkAdvance)
     ).at(0);
     if (advanced !== undefined && projectionActive !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
@@ -364,7 +408,7 @@ const advanceUnchangedObservationWatermark = async ({
                 ]),
           ),
         )
-        .returning({ id: caseLawDecisions.id })
+        .returning(watermarkAdvance)
     ).at(0);
     if (advanced === undefined) {
       return undefined;
@@ -423,6 +467,7 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       searchVectorFailed: false,
     };
   }
@@ -444,6 +489,10 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept:
+        current === undefined
+          ? PROCESS_DECISION_KEPT.TAKEN_DOWN
+          : PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     };
   }
@@ -551,11 +600,7 @@ export const resolveExistingDecisionPolicy = async ({
         observationOrder,
       });
     }
-    return {
-      status: PROCESS_DECISION_STATUS.COMPLETE,
-      inserted: false,
-      searchVectorFailed: false,
-    };
+    return observationKept(watermarkAdvanced);
   }
 
   const couldSkip =
@@ -623,11 +668,7 @@ export const resolveExistingDecisionPolicy = async ({
         observationOrder,
       });
     }
-    return {
-      status: PROCESS_DECISION_STATUS.COMPLETE,
-      inserted: false,
-      searchVectorFailed: false,
-    };
+    return observationKept(watermarkAdvanced);
   }
 
   return null;

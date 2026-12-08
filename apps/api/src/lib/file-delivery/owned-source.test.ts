@@ -31,18 +31,20 @@ test("reads only the caller's live delivery directly from scoped storage", async
     const key = fileComparisonObjectKey({ organizationId, uploadId });
     const bytes = new TextEncoder().encode("abc");
     const fileName = sanitizeFilenamePreservingExtension("artifact.txt");
-    const delivery = await deliverFile({
-      bytes,
-      contentType: "text/plain",
-      fileName,
-      downloadUrl: "https://storage.example.test/file",
-      expiresAt: "2026-12-02T09:10:00.000Z",
-      owner: {
-        organizationId,
-        userId,
-        source: { type: "temporary", uploadId, workspaceId },
-      },
-    });
+    const delivery = (
+      await deliverFile({
+        bytes,
+        contentType: "text/plain",
+        fileName,
+        downloadUrl: "https://storage.example.test/file",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        owner: {
+          organizationId,
+          userId,
+          source: { type: "temporary", uploadId, workspaceId },
+        },
+      })
+    ).unwrap();
     const scopedDb: ScopedDb = async (run) =>
       await run(
         asTestRaw<Transaction>({

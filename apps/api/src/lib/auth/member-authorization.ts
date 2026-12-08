@@ -10,10 +10,16 @@ import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
  * is held to it through the provider that created the session. Every other
  * credential (an app's access token, a machine key, work the server
  * started) is not evaluated against it yet. The two-factor requirement is
- * evaluated for both; the kind decides only what counts as single sign-on.
+ * evaluated for every kind; the kind decides only what counts as single
+ * sign-on: the live browser session itself; for an app's token, the session
+ * that granted it (`app_grant`, its row live or expired, as when the token
+ * was issued or refreshed); for any other credential, an identity the
+ * account holds from the organization's provider.
  */
 export type MemberAuthentication =
-  { kind: "browser_session"; sessionId: string } | { kind: "credential" };
+  | { kind: "browser_session"; sessionId: string }
+  | { kind: "app_grant"; sessionId: string | null }
+  | { kind: "credential" };
 
 /**
  * Resolve the user's organization role and, when the route already carries a
@@ -31,7 +37,10 @@ export type MemberAuthorizationLookup = {
 export type CredentialMemberAuthorizationLookup = Omit<
   MemberAuthorizationLookup,
   "authentication"
->;
+> & {
+  /** Present for an app's token: the session that granted it, if any is named. */
+  appGrant?: { readonly sessionId: string | null } | undefined;
+};
 
 export type MemberAuthorization = {
   memberId: string;

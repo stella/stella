@@ -25,7 +25,8 @@
  *     none (still running, or the gate passed), one built from the jobs API
  *     and the failed jobs' logs through `gh`.
  *
- * Needs no dependency install: node builtins only.
+ * Needs no dependency install: node builtins and one import-free leaf, which
+ * every sparse checkout of this script lists beside it.
  */
 
 import {
@@ -38,6 +39,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { TRUNCATED_BATCH_OUTPUT } from "../packages/scripts/src/test-batch-output-markers";
 
 // The digest is read instead of the job logs, so a record carries enough of
 // the cause to act on; an annotation shows only its first lines.
@@ -317,6 +320,38 @@ const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
+// Bun's closing list of a run's failures, after its last file: each name
+// listed under it repeats a failure the run already printed.
+const BUN_FAILED_SUMMARY = /^[1-9]\d* tests? failed:$/u;
+const BUN_GROUP_OPEN = /^(?:::group::|##\[group\])/u;
+const BUN_FILE_END =
+  /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
+
+/**
+ * A line that starts a Bun run's output: its banner, or the API runner's
+ * marker for a batch output cut at the head, which can drop the banner and
+ * the first file header.
+ */
+const isBunRunStart = (trimmed: string): boolean =>
+  trimmed.startsWith("bun test v") || trimmed === TRUNCATED_BATCH_OUTPUT;
+
+/**
+ * The file a line opens, `null` when it closes one, else `undefined`. A
+ * file's group end or a Bun run's start or end closes its header, so results
+ * printed without their own header belong to no file, never the one before.
+ */
+const bunFileChange = (text: string): string | null | undefined => {
+  const trimmed = text.trim();
+  const header = BUN_FILE_HEADER.exec(trimmed);
+  if (header?.[1] !== undefined) {
+    return header[1];
+  }
+  return BUN_FILE_END.test(trimmed) ||
+    BUN_FAILED_SUMMARY.test(trimmed) ||
+    isBunRunStart(trimmed)
+    ? null
+    : undefined;
+};
 const ERROR_HEADLINE =
   /^\s*(?:error:|(?:\w*Error|AssertionError)(?:\s*\[\w+\])?:|Expected|Received|expect\()/u;
 const PLAYWRIGHT_HEAD = /^\s*(?:\d+\)|[✘x]\s+\d+) \[([^\]]+)\] › /u;
@@ -484,15 +519,56 @@ const cleanDetail = (lines: readonly string[]): string[] =>
 /** Failing bun and Playwright tests, in log order and deduplicated. */
 export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const lines = logLines(rawLines);
-  const failures: TestFailure[] = [];
+  const failures: PrintedFailure[] = [];
   // Turbo interleaves packages, so each scope keeps its own pending block.
   const pending = new Map<string, string[]>();
   const currentFile = new Map<string, string>();
+  const runs = new Map<string, number>();
+  // Scopes whose current run is printing Bun's closing failure list.
+  const summarizing = new Set<string>();
+  // Scopes whose open file came from a GitHub group. Bun prints its closing
+  // list after the last group ends, so a matching line inside one is output.
+  const grouped = new Set<string>();
+  const push = (failure: TestFailure) =>
+    failures.push({
+      failure,
+      run: runs.get(failure.scope) ?? 0,
+      repeat: summarizing.has(failure.scope),
+    });
+  /** Applies a line that opens or closes a file; false for any other. */
+  const readFileChange = (scope: string, text: string): boolean => {
+    const change = bunFileChange(text);
+    const trimmed = text.trim();
+    const summary = BUN_FAILED_SUMMARY.test(trimmed);
+    if (change === undefined || (summary && grouped.has(scope))) {
+      return false;
+    }
+    if (change === null) {
+      currentFile.delete(scope);
+      grouped.delete(scope);
+    } else {
+      currentFile.set(scope, change);
+      if (BUN_GROUP_OPEN.test(trimmed)) {
+        grouped.add(scope);
+      } else {
+        grouped.delete(scope);
+      }
+    }
+    if (summary) {
+      summarizing.add(scope);
+    } else {
+      // A file header, a group end or a run's start or end ends the list,
+      // so a matching line a test prints marks no later result a repeat.
+      summarizing.delete(scope);
+    }
+    if (isBunRunStart(trimmed)) {
+      runs.set(scope, (runs.get(scope) ?? 0) + 1);
+    }
+    pending.set(scope, []);
+    return true;
+  };
   for (const [index, { text, scope }] of lines.entries()) {
-    const header = BUN_FILE_HEADER.exec(text);
-    if (header?.[1] !== undefined) {
-      currentFile.set(scope, header[1]);
-      pending.set(scope, []);
+    if (readFileChange(scope, text)) {
       continue;
     }
     const result = BUN_RESULT.exec(text);
@@ -502,7 +578,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
         const frame = firstFrame(block);
         const source = currentFile.get(scope);
         const file = frame?.path ?? source;
-        failures.push({
+        push({
           scope,
           name: result[2] ?? "",
           ...(source === undefined ? {} : { source }),
@@ -519,7 +595,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
         lines.slice(index + 1, index + 1 + MAX_TAIL_DETAIL).map((l) => l.text),
       );
       const frame = firstFrame(block);
-      failures.push({
+      push({
         scope,
         name: text.replace(/^#\s*/u, ""),
         ...(frame === undefined
@@ -537,7 +613,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
       const end = following.findIndex(
         (next) => playwrightEntry(next) !== undefined,
       );
-      failures.push({
+      push({
         scope,
         name: `[${playwright.project}] ${playwright.title}`,
         file: shortPath(playwright.path),
@@ -557,25 +633,96 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
       }
     }
   }
-  // A failure listed again in the run's closing summary has no detail there.
-  const best = new Map<string, TestFailure>();
-  for (const failure of failures) {
-    const key = `${failure.scope}\u0000${failure.name}`;
-    const known = best.get(key);
-    const hasError = failure.detail.some((text) => ERROR_HEADLINE.test(text));
-    const knownHasError = known?.detail.some((text) =>
-      ERROR_HEADLINE.test(text),
-    );
-    if (
-      known === undefined ||
-      (hasError && !knownHasError) ||
-      (hasError === knownHasError &&
-        known.detail.length < failure.detail.length)
-    ) {
-      best.set(key, failure);
+  return mergeRepeats(failures);
+};
+
+/** A failure as its line was read: the Bun run it belongs to, and whether
+ * it was listed in that run's closing failure list. */
+type PrintedFailure = {
+  readonly failure: TestFailure;
+  readonly run: number;
+  readonly repeat: boolean;
+};
+
+/**
+ * One entry per failing test. A record printed under a file header is keyed
+ * by its scope, run, file and name, so same-named tests of two files stay two
+ * entries. A repeat from the closing list merges into the one record of its
+ * name in its run; with several it is already counted and adds nothing, and
+ * with none it stands without a file. Other unheaded records merge only with
+ * each other, so none takes a file it was not printed under.
+ */
+const mergeRepeats = (failures: readonly PrintedFailure[]): TestFailure[] => {
+  const merged: TestFailure[] = [];
+  const slots = new Map<string, number>();
+  const grouped = new Map<string, number[]>();
+  const absorb = (slot: number, failure: TestFailure) => {
+    const known = merged[slot];
+    merged[slot] =
+      known === undefined ? failure : betterFailure(known, failure);
+  };
+  for (const { failure, run, repeat } of failures) {
+    const named = `${failure.scope}\u0000${run}\u0000${failure.name}`;
+    if (failure.source !== undefined) {
+      const key = `${named}\u0000${failure.source}`;
+      const slot = slots.get(key);
+      if (slot === undefined) {
+        const added = merged.push(failure) - 1;
+        slots.set(key, added);
+        grouped.set(named, [...(grouped.get(named) ?? []), added]);
+      } else {
+        absorb(slot, failure);
+      }
+      continue;
+    }
+    const candidates = repeat ? (grouped.get(named) ?? []) : [];
+    const [only] = candidates;
+    if (candidates.length === 1 && only !== undefined) {
+      absorb(only, failure);
+      continue;
+    }
+    if (candidates.length > 1) {
+      continue;
+    }
+    const slot = slots.get(named);
+    if (slot === undefined) {
+      slots.set(named, merged.push(failure) - 1);
+    } else {
+      absorb(slot, failure);
     }
   }
-  return [...best.values()];
+  return merged;
+};
+
+/**
+ * The record with the error, else the longer detail. Only a grouped record
+ * lends its file, to the closing-summary repeat that follows it.
+ */
+const betterFailure = (
+  known: TestFailure,
+  failure: TestFailure,
+): TestFailure => {
+  const hasError = failure.detail.some((text) => ERROR_HEADLINE.test(text));
+  const knownHasError = known.detail.some((text) => ERROR_HEADLINE.test(text));
+  const [kept, other] =
+    (hasError && !knownHasError) ||
+    (hasError === knownHasError && known.detail.length < failure.detail.length)
+      ? [failure, known]
+      : [known, failure];
+  if (kept.source !== undefined || other.source === undefined) {
+    return kept;
+  }
+  // A repeat outside the file's group keeps the file its result named.
+  return {
+    ...kept,
+    source: other.source,
+    ...(kept.file === undefined && other.file !== undefined
+      ? {
+          file: other.file,
+          ...(other.line === undefined ? {} : { line: other.line }),
+        }
+      : {}),
+  };
 };
 
 // The kill line of the Bun test event-loop watchdog
@@ -599,9 +746,13 @@ const eventLoopBlockLines = (lines: readonly LogLine[]): FailureLine[] => {
   const currentFile = new Map<string, string>();
   return lines.flatMap(({ text, scope }) => {
     const trimmed = text.trim();
-    const header = BUN_FILE_HEADER.exec(trimmed);
-    if (header?.[1] !== undefined) {
-      currentFile.set(scope, header[1]);
+    const change = bunFileChange(trimmed);
+    if (change === null) {
+      currentFile.delete(scope);
+      return [];
+    }
+    if (change !== undefined) {
+      currentFile.set(scope, change);
       return [];
     }
     if (!trimmed.startsWith(EVENT_LOOP_BLOCKED_MARKER)) {
@@ -658,9 +809,9 @@ const interruptedTasks = (lines: readonly LogLine[]): InterruptedTask[] => {
     if (known === undefined || trimmed === "") {
       continue;
     }
-    const header = BUN_FILE_HEADER.exec(trimmed);
-    if (header?.[1] !== undefined) {
-      known.file = header[1];
+    const change = bunFileChange(trimmed);
+    if (change !== undefined) {
+      known.file = change ?? undefined;
     }
     known.open =
       !TEST_TASK_CLOSED.test(trimmed) &&

@@ -588,6 +588,7 @@
     "duplicateWithContent": "Dublēt ar saturu",
     "duplicatingRow": "Rinda tiek dublēta…",
     "duplicatingWorkspace": "Dublē lietu",
+    "emptyArchivedMatters": "Nav arhivētu lietu",
     "emptyDocuments": {
       "description": "Augšupielādējiet dokumentus, lai iespējotu tabulu izguvi, dokumentu kārtošanu, rediģēšanu pārlūkā un meklēšanu šajā lietā.",
       "title": "Augšupielādējiet pirmos dokumentus"
@@ -919,6 +920,7 @@
     },
     "newFolder": "Jauna mape",
     "noDocuments": "Dokumentu vēl nav",
+    "noDocxOrPdfFiles": "Šajā lietā nav DOCX vai PDF failu",
     "noGrouping": "Negrupēt",
     "noItems": "Vienumu vēl nav",
     "overview": {
@@ -1390,7 +1392,6 @@
       "newView": "{layoutType, select, table {Jauna {layout}} timeline {Jauna {layout}} other {Jauns {layout}}}",
       "noFilterResults": "Neviena vienība neatbilst šiem filtriem",
       "noFilterResultsHint": "Pēc dažu filtru noņemšanas tie tiktu parādīti šeit.",
-      "noFindResults": "Nekas neatbilst vaicājumam “{term}”",
       "noFindResultsHint": "Mēģiniet īsāku vaicājumu vai meklējiet vairākās kolonnās.",
       "removeAdvancedFilter": "Noņemt paplašināto filtru",
       "reportExport": {

@@ -23,6 +23,7 @@ import {
   readLockedChatInteractionTurn,
 } from "@/api/handlers/chat/chat-interaction-submission";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
+import { toolCallIdParam } from "@/api/handlers/chat/tool-call-id-param";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -39,7 +40,7 @@ const config = {
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: v.object({
     threadId: resourceIdSchema("chatThread"),
-    toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+    toolCallId: toolCallIdParam,
   }),
   body: v.unknown(),
   aggregateMutation: {

@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "أعد تحميل الصفحة. إذا تكرر ذلك، فافتح stella في متصفح آخر محدَّث أو تواصل معنا.",
+    "title": "حدث خطأ أثناء تحميل stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "بعد التحديث، أعد تحميل هذه الصفحة.",
+    "details": "تفاصيل لفريق الدعم",
+    "minimums": "المتصفحات المدعومة: Chrome {chrome}+ وEdge {edge}+ وFirefox {firefox}+ وSafari {safari}+.",
+    "missingFeatures": "الميزات الناقصة: {features}",
+    "otherBrowser": "أو افتح stella في متصفح آخر محدَّث.",
+    "pdfReason": "تنقصه ميزات يحتاج إليها stella لعرض ملفات PDF.",
+    "pdfTitle": "متصفحك قديم جدًا لعرض ملفات PDF في stella",
+    "pdfTitleNamed": "متصفحك ({browser}) قديم جدًا لعرض ملفات PDF في stella",
+    "reason": "تنقصه ميزات يحتاج إليها stella.",
+    "reload": "إعادة تحميل الصفحة",
+    "title": "متصفحك قديم جدًا لتشغيل stella",
+    "titleNamed": "متصفحك ({browser}) قديم جدًا لتشغيل stella",
+    "updateBrowser": "كيفية تحديث {browser}",
+    "updateIos": "كيفية تحديث iOS أو iPadOS (يُحدَّث Safari معه)",
+    "updateMacos": "كيفية تحديث macOS (يُحدَّث Safari معه)"
+  },
   "common": {
     "accept": "قبول",
     "accepting": "جارٍ القبول…",
@@ -104,6 +125,7 @@
     "connecting": "جارٍ الاتصال…",
     "connectionLost": "انقطع الاتصال",
     "connectionLostDescription": "فقدنا الاتصال بالخادم. جارٍ إعادة المحاولة تلقائيًا.",
+    "contactUs": "تواصل معنا",
     "convertTo": "تحويل إلى",
     "copied": "تم النسخ",
     "copy": "نسخ",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "هناك أعمال أخرى قيد التنفيذ. يُرجى المحاولة مجددًا بعد قليل.",
       "configurationIncomplete": "لم يكتمل إعداد هذا الإجراء. يُرجى التواصل مع المسؤول.",
-      "contact": "تواصل معنا",
       "featureDisabled": "هذه الميزة متوقفة مؤقتًا.",
       "leaseLost": "انتهت صلاحية حجز الإجراء. يُرجى المحاولة مجددًا.",
       "notEnabled": "هذا الإجراء غير مفعّل لمؤسستك.",

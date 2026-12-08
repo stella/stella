@@ -690,6 +690,11 @@ const admitMcpMember = async ({
   const authorization = await resolveAuthorization({
     organizationId,
     userId,
+    // An app's token is covered by single sign-on only through the session
+    // that granted it; a key, which has none, through the owner's identity.
+    ...(session.credential?.type === "oauth_client"
+      ? { appGrant: { sessionId: session.credential.grantSessionId ?? null } }
+      : {}),
   });
   if (!authorization || authorization.userDeleted) {
     return Result.err(
@@ -711,6 +716,7 @@ const admitMcpMember = async ({
     return Result.err(
       new McpOrganizationAccessError({
         message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+        refusal: "two_factor_setup_required",
       }),
     );
   }
@@ -743,6 +749,32 @@ const admitMcpMember = async ({
     );
   }
   return Result.ok(authorization);
+};
+
+/**
+ * Whether an open stream's credential still acts as an admitted member: the
+ * membership, account and two-factor decision each new request gets
+ * (`admitMcpMember`), without building the request's resources. A refusal is
+ * `false`; a read that fails rejects, so the caller can tell an outage apart.
+ */
+export const admitMcpStreamMember = async (
+  session: AdmittedMcpSession,
+  request: Request,
+): Promise<boolean> => {
+  const { organizationId, userId } = brandActorSessionIdentity({
+    organizationId: session.organizationId,
+    userId: session.userId,
+  });
+  const admitted = await admitMcpMember({
+    session,
+    organizationId,
+    userId,
+    resolveAuthorization: resolveCredentialMemberAdmission,
+    checkAccountOperation: checkDemoAccountOperation,
+    checkAccountOrganization: checkReviewAccountOrganization,
+    request,
+  });
+  return Result.isOk(admitted);
 };
 
 /**

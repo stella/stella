@@ -74,5 +74,7 @@ export type UpdateOrganizationTwoFactorPolicyBody = v.InferOutput<
 >;
 
 export const resetMemberTwoFactorParamsSchema = /* @__PURE__ */ v.strictObject({
-  memberId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+  // Member ids are 32 to 36 characters; the bound keeps the worst-case
+  // encoded path within the edge's limit.
+  memberId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
 });

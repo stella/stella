@@ -168,386 +168,386 @@ An organization's two-factor policy; no row means two-factor is optional.
 
 ```text
 organization_two_factor_policy.organization_id  text         pk,fk,not null    auth-schema.ts:564
-organization_two_factor_policy.requirement      text         not null          auth-schema.ts:572  `required`: a member reaches the organization only with a verified authenticator app, or through a session the organization's own identity provider created.
-organization_two_factor_policy.created_at       timestamptz  default,not null  auth-schema.ts:575
-organization_two_factor_policy.updated_at       timestamptz  default,not null  auth-schema.ts:576
+organization_two_factor_policy.requirement      text         not null          auth-schema.ts:570  `required`: a member reaches the organization only with a verified authenticator app, or through a session the organization's own identity provider created.
+organization_two_factor_policy.created_at       timestamptz  default,not null  auth-schema.ts:573
+organization_two_factor_policy.updated_at       timestamptz  default,not null  auth-schema.ts:574
 ```
 
-## organization_sso_domain · `organizationSsoDomain` · auth-schema.ts:600 · rls
+## organization_sso_domain · `organizationSsoDomain` · auth-schema.ts:603 · rls
 
 Verified email domains owned by an organization for SSO sign-in discovery.
 
 ```text
-organization_sso_domain.id                  text         pk,not null       auth-schema.ts:603
-organization_sso_domain.organization_id     text         fk,not null       auth-schema.ts:604
-organization_sso_domain.domain              text         not null          auth-schema.ts:608  Normalized lowercase hostname (e.g. `acme.example.com`).
-organization_sso_domain.verification_token  text         not null          auth-schema.ts:610  Token expected in the DNS TXT record (`stella-sso-verify=...`).
-organization_sso_domain.verified_at         timestamptz  null              auth-schema.ts:611
-organization_sso_domain.last_checked_at     timestamptz  null              auth-schema.ts:612
-organization_sso_domain.created_by          text         fk,null           auth-schema.ts:613
-organization_sso_domain.created_at          timestamptz  default,not null  auth-schema.ts:616
-organization_sso_domain.updated_at          timestamptz  default,not null  auth-schema.ts:617
+organization_sso_domain.id                  text         pk,not null       auth-schema.ts:606
+organization_sso_domain.organization_id     text         fk,not null       auth-schema.ts:607
+organization_sso_domain.domain              text         not null          auth-schema.ts:611  Normalized lowercase hostname (e.g. `acme.example.com`).
+organization_sso_domain.verification_token  text         not null          auth-schema.ts:613  Token expected in the DNS TXT record (`stella-sso-verify=...`).
+organization_sso_domain.verified_at         timestamptz  null              auth-schema.ts:614
+organization_sso_domain.last_checked_at     timestamptz  null              auth-schema.ts:615
+organization_sso_domain.created_by          text         fk,null           auth-schema.ts:616
+organization_sso_domain.created_at          timestamptz  default,not null  auth-schema.ts:619
+organization_sso_domain.updated_at          timestamptz  default,not null  auth-schema.ts:620
 ```
 
-## organization_sso_pending_member · `organizationSsoPendingMember` · auth-schema.ts:648 · rls
+## organization_sso_pending_member · `organizationSsoPendingMember` · auth-schema.ts:651 · rls
 
 Pending SSO membership requests awaiting admin approval or an open seat.
 
 ```text
-organization_sso_pending_member.id               text         pk,not null       auth-schema.ts:651
-organization_sso_pending_member.organization_id  text         fk,not null       auth-schema.ts:652
-organization_sso_pending_member.user_id          text         fk,not null       auth-schema.ts:653
-organization_sso_pending_member.email            text         not null          auth-schema.ts:656
-organization_sso_pending_member.name             text         null              auth-schema.ts:657
-organization_sso_pending_member.sso_provider_id  text         fk,null           auth-schema.ts:658
-organization_sso_pending_member.reason           text         not null          auth-schema.ts:659
-organization_sso_pending_member.status           text         default,not null  auth-schema.ts:662
-organization_sso_pending_member.reviewed_by      text         fk,null           auth-schema.ts:667
-organization_sso_pending_member.reviewed_at      timestamptz  null              auth-schema.ts:670
-organization_sso_pending_member.created_at       timestamptz  default,not null  auth-schema.ts:671
-organization_sso_pending_member.updated_at       timestamptz  default,not null  auth-schema.ts:672
+organization_sso_pending_member.id               text         pk,not null       auth-schema.ts:654
+organization_sso_pending_member.organization_id  text         fk,not null       auth-schema.ts:655
+organization_sso_pending_member.user_id          text         fk,not null       auth-schema.ts:656
+organization_sso_pending_member.email            text         not null          auth-schema.ts:659
+organization_sso_pending_member.name             text         null              auth-schema.ts:660
+organization_sso_pending_member.sso_provider_id  text         fk,null           auth-schema.ts:661
+organization_sso_pending_member.reason           text         not null          auth-schema.ts:662
+organization_sso_pending_member.status           text         default,not null  auth-schema.ts:665
+organization_sso_pending_member.reviewed_by      text         fk,null           auth-schema.ts:670
+organization_sso_pending_member.reviewed_at      timestamptz  null              auth-schema.ts:673
+organization_sso_pending_member.created_at       timestamptz  default,not null  auth-schema.ts:674
+organization_sso_pending_member.updated_at       timestamptz  default,not null  auth-schema.ts:675
 ```
 
-## jwks · `jwks` · auth-schema.ts:714 · rls
+## jwks · `jwks` · auth-schema.ts:717 · rls
 
 ```text
-jwks.id           text         pk,not null  auth-schema.ts:717
-jwks.alg          text         null         auth-schema.ts:718
-jwks.crv          text         null         auth-schema.ts:719
-jwks.public_key   text         not null     auth-schema.ts:720
-jwks.private_key  text         not null     auth-schema.ts:721
-jwks.created_at   timestamptz  not null     auth-schema.ts:722
-jwks.expires_at   timestamptz  null         auth-schema.ts:723
+jwks.id           text         pk,not null  auth-schema.ts:720
+jwks.alg          text         null         auth-schema.ts:721
+jwks.crv          text         null         auth-schema.ts:722
+jwks.public_key   text         not null     auth-schema.ts:723
+jwks.private_key  text         not null     auth-schema.ts:724
+jwks.created_at   timestamptz  not null     auth-schema.ts:725
+jwks.expires_at   timestamptz  null         auth-schema.ts:726
 ```
 
-## apikey · `apikey` · auth-schema.ts:747 · rls
+## apikey · `apikey` · auth-schema.ts:750 · rls
 
 Storage for `@better-auth/api-key`.
 
 ```text
-apikey.id                      text         pk,not null       auth-schema.ts:750
-apikey.config_id               text         default,not null  auth-schema.ts:751
-apikey.name                    text         null              auth-schema.ts:752
-apikey.start                   text         null              auth-schema.ts:753
-apikey.prefix                  text         null              auth-schema.ts:754
-apikey.key                     text         not null          auth-schema.ts:755
-apikey.reference_id            text         fk,not null       auth-schema.ts:756
-apikey.refill_interval         integer      null              auth-schema.ts:759
-apikey.refill_amount           integer      null              auth-schema.ts:760
-apikey.last_refill_at          timestamptz  null              auth-schema.ts:761
-apikey.enabled                 boolean      default,not null  auth-schema.ts:762
-apikey.rate_limit_enabled      boolean      default,not null  auth-schema.ts:763
-apikey.rate_limit_time_window  integer      null              auth-schema.ts:764
-apikey.rate_limit_max          integer      null              auth-schema.ts:765
-apikey.request_count           integer      default,not null  auth-schema.ts:766
-apikey.remaining               integer      null              auth-schema.ts:767
-apikey.last_request            timestamptz  null              auth-schema.ts:768
-apikey.expires_at              timestamptz  null              auth-schema.ts:769
-apikey.created_at              timestamptz  default,not null  auth-schema.ts:770
-apikey.updated_at              timestamptz  default,not null  auth-schema.ts:771
-apikey.permissions             text         null              auth-schema.ts:772
-apikey.metadata                text         null              auth-schema.ts:773
+apikey.id                      text         pk,not null       auth-schema.ts:753
+apikey.config_id               text         default,not null  auth-schema.ts:754
+apikey.name                    text         null              auth-schema.ts:755
+apikey.start                   text         null              auth-schema.ts:756
+apikey.prefix                  text         null              auth-schema.ts:757
+apikey.key                     text         not null          auth-schema.ts:758
+apikey.reference_id            text         fk,not null       auth-schema.ts:759
+apikey.refill_interval         integer      null              auth-schema.ts:762
+apikey.refill_amount           integer      null              auth-schema.ts:763
+apikey.last_refill_at          timestamptz  null              auth-schema.ts:764
+apikey.enabled                 boolean      default,not null  auth-schema.ts:765
+apikey.rate_limit_enabled      boolean      default,not null  auth-schema.ts:766
+apikey.rate_limit_time_window  integer      null              auth-schema.ts:767
+apikey.rate_limit_max          integer      null              auth-schema.ts:768
+apikey.request_count           integer      default,not null  auth-schema.ts:769
+apikey.remaining               integer      null              auth-schema.ts:770
+apikey.last_request            timestamptz  null              auth-schema.ts:771
+apikey.expires_at              timestamptz  null              auth-schema.ts:772
+apikey.created_at              timestamptz  default,not null  auth-schema.ts:773
+apikey.updated_at              timestamptz  default,not null  auth-schema.ts:774
+apikey.permissions             text         null              auth-schema.ts:775
+apikey.metadata                text         null              auth-schema.ts:776
 ```
 
-## oauth_client · `oauthClient` · auth-schema.ts:819 · rls
+## oauth_client · `oauthClient` · auth-schema.ts:822 · rls
 
 ```text
-oauth_client.id                                   text         pk,not null             auth-schema.ts:822
-oauth_client.client_id                            text         unique,not null         auth-schema.ts:823
-oauth_client.client_secret                        text         null                    auth-schema.ts:824
-oauth_client.client_discovery_id                  text         null                    auth-schema.ts:825
-oauth_client.metadata_validated_at                timestamptz  null                    auth-schema.ts:829  When this discovery-owned client's metadata document last passed a fetch and validation.
-oauth_client.registration_origin                  text         default,not null        auth-schema.ts:830
-oauth_client.disabled                             boolean      default,not null        auth-schema.ts:835
-oauth_client.skip_consent                         boolean      null                    auth-schema.ts:836
-oauth_client.enable_end_session                   boolean      null                    auth-schema.ts:837
-oauth_client.subject_type                         text         null                    auth-schema.ts:838
-oauth_client.scopes                               text         array,null              auth-schema.ts:839
-oauth_client.client_credentials_scopes            text         array,default,not null  auth-schema.ts:840
-oauth_client.user_id                              text         fk,null                 auth-schema.ts:844
-oauth_client.created_at                           timestamptz  default,not null        auth-schema.ts:847
-oauth_client.updated_at                           timestamptz  default,not null        auth-schema.ts:848
-oauth_client.name                                 text         null                    auth-schema.ts:852
-oauth_client.uri                                  text         null                    auth-schema.ts:853
-oauth_client.icon                                 text         null                    auth-schema.ts:854
-oauth_client.contacts                             text         array,null              auth-schema.ts:855
-oauth_client.tos                                  text         null                    auth-schema.ts:856
-oauth_client.policy                               text         null                    auth-schema.ts:857
-oauth_client.software_id                          text         null                    auth-schema.ts:858
-oauth_client.software_version                     text         null                    auth-schema.ts:859
-oauth_client.software_statement                   text         null                    auth-schema.ts:860
-oauth_client.redirect_uris                        text         array,not null          auth-schema.ts:861
-oauth_client.post_logout_redirect_uris            text         array,null              auth-schema.ts:862
-oauth_client.backchannel_logout_uri               text         null                    auth-schema.ts:863
-oauth_client.backchannel_logout_session_required  boolean      null                    auth-schema.ts:864
-oauth_client.token_endpoint_auth_method           text         null                    auth-schema.ts:867
-oauth_client.application_type                     text         null                    auth-schema.ts:868
-oauth_client.jwks                                 text         null                    auth-schema.ts:869
-oauth_client.jwks_uri                             text         null                    auth-schema.ts:870
-oauth_client.grant_types                          text         array,null              auth-schema.ts:871
-oauth_client.response_types                       text         array,null              auth-schema.ts:872
-oauth_client.public                               boolean      null                    auth-schema.ts:873
-oauth_client.type                                 text         null                    auth-schema.ts:874
-oauth_client.require_pkce                         boolean      null                    auth-schema.ts:875
-oauth_client.dpop_bound_access_tokens             boolean      default,not null        auth-schema.ts:876
-oauth_client.reference_id                         text         null                    auth-schema.ts:879
-oauth_client.metadata                             jsonb        null                    auth-schema.ts:880
+oauth_client.id                                   text         pk,not null             auth-schema.ts:825
+oauth_client.client_id                            text         unique,not null         auth-schema.ts:826
+oauth_client.client_secret                        text         null                    auth-schema.ts:827
+oauth_client.client_discovery_id                  text         null                    auth-schema.ts:828
+oauth_client.metadata_validated_at                timestamptz  null                    auth-schema.ts:832  When this discovery-owned client's metadata document last passed a fetch and validation.
+oauth_client.registration_origin                  text         default,not null        auth-schema.ts:833
+oauth_client.disabled                             boolean      default,not null        auth-schema.ts:838
+oauth_client.skip_consent                         boolean      null                    auth-schema.ts:839
+oauth_client.enable_end_session                   boolean      null                    auth-schema.ts:840
+oauth_client.subject_type                         text         null                    auth-schema.ts:841
+oauth_client.scopes                               text         array,null              auth-schema.ts:842
+oauth_client.client_credentials_scopes            text         array,default,not null  auth-schema.ts:843
+oauth_client.user_id                              text         fk,null                 auth-schema.ts:847
+oauth_client.created_at                           timestamptz  default,not null        auth-schema.ts:850
+oauth_client.updated_at                           timestamptz  default,not null        auth-schema.ts:851
+oauth_client.name                                 text         null                    auth-schema.ts:855
+oauth_client.uri                                  text         null                    auth-schema.ts:856
+oauth_client.icon                                 text         null                    auth-schema.ts:857
+oauth_client.contacts                             text         array,null              auth-schema.ts:858
+oauth_client.tos                                  text         null                    auth-schema.ts:859
+oauth_client.policy                               text         null                    auth-schema.ts:860
+oauth_client.software_id                          text         null                    auth-schema.ts:861
+oauth_client.software_version                     text         null                    auth-schema.ts:862
+oauth_client.software_statement                   text         null                    auth-schema.ts:863
+oauth_client.redirect_uris                        text         array,not null          auth-schema.ts:864
+oauth_client.post_logout_redirect_uris            text         array,null              auth-schema.ts:865
+oauth_client.backchannel_logout_uri               text         null                    auth-schema.ts:866
+oauth_client.backchannel_logout_session_required  boolean      null                    auth-schema.ts:867
+oauth_client.token_endpoint_auth_method           text         null                    auth-schema.ts:870
+oauth_client.application_type                     text         null                    auth-schema.ts:871
+oauth_client.jwks                                 text         null                    auth-schema.ts:872
+oauth_client.jwks_uri                             text         null                    auth-schema.ts:873
+oauth_client.grant_types                          text         array,null              auth-schema.ts:874
+oauth_client.response_types                       text         array,null              auth-schema.ts:875
+oauth_client.public                               boolean      null                    auth-schema.ts:876
+oauth_client.type                                 text         null                    auth-schema.ts:877
+oauth_client.require_pkce                         boolean      null                    auth-schema.ts:878
+oauth_client.dpop_bound_access_tokens             boolean      default,not null        auth-schema.ts:879
+oauth_client.reference_id                         text         null                    auth-schema.ts:882
+oauth_client.metadata                             jsonb        null                    auth-schema.ts:883
 ```
 
-## oauth_resource · `oauthResource` · auth-schema.ts:904 · rls
+## oauth_resource · `oauthResource` · auth-schema.ts:907 · rls
 
 ```text
-oauth_resource.id                                 text         pk,not null       auth-schema.ts:907
-oauth_resource.identifier                         text         unique,not null   auth-schema.ts:908
-oauth_resource.name                               text         not null          auth-schema.ts:909
-oauth_resource.access_token_ttl                   integer      null              auth-schema.ts:910
-oauth_resource.refresh_token_ttl                  integer      null              auth-schema.ts:911
-oauth_resource.signing_algorithm                  text         null              auth-schema.ts:912
-oauth_resource.signing_key_id                     text         null              auth-schema.ts:913
-oauth_resource.allowed_scopes                     text         array,null        auth-schema.ts:914
-oauth_resource.custom_claims                      jsonb        null              auth-schema.ts:915
-oauth_resource.dpop_bound_access_tokens_required  boolean      default,not null  auth-schema.ts:916
-oauth_resource.disabled                           boolean      default,not null  auth-schema.ts:919
-oauth_resource.created_at                         timestamptz  default,not null  auth-schema.ts:920
-oauth_resource.updated_at                         timestamptz  default,not null  auth-schema.ts:921
-oauth_resource.policy_version                     integer      default,not null  auth-schema.ts:925
-oauth_resource.metadata                           jsonb        null              auth-schema.ts:926
+oauth_resource.id                                 text         pk,not null       auth-schema.ts:910
+oauth_resource.identifier                         text         unique,not null   auth-schema.ts:911
+oauth_resource.name                               text         not null          auth-schema.ts:912
+oauth_resource.access_token_ttl                   integer      null              auth-schema.ts:913
+oauth_resource.refresh_token_ttl                  integer      null              auth-schema.ts:914
+oauth_resource.signing_algorithm                  text         null              auth-schema.ts:915
+oauth_resource.signing_key_id                     text         null              auth-schema.ts:916
+oauth_resource.allowed_scopes                     text         array,null        auth-schema.ts:917
+oauth_resource.custom_claims                      jsonb        null              auth-schema.ts:918
+oauth_resource.dpop_bound_access_tokens_required  boolean      default,not null  auth-schema.ts:919
+oauth_resource.disabled                           boolean      default,not null  auth-schema.ts:922
+oauth_resource.created_at                         timestamptz  default,not null  auth-schema.ts:923
+oauth_resource.updated_at                         timestamptz  default,not null  auth-schema.ts:924
+oauth_resource.policy_version                     integer      default,not null  auth-schema.ts:928
+oauth_resource.metadata                           jsonb        null              auth-schema.ts:929
 ```
 
-## oauth_client_resource · `oauthClientResource` · auth-schema.ts:931 · rls
+## oauth_client_resource · `oauthClientResource` · auth-schema.ts:934 · rls
 
 ```text
-oauth_client_resource.id           text         pk,not null       auth-schema.ts:934
-oauth_client_resource.client_id    text         fk,not null       auth-schema.ts:935
-oauth_client_resource.resource_id  text         fk,not null       auth-schema.ts:938
-oauth_client_resource.metadata     jsonb        null              auth-schema.ts:941
-oauth_client_resource.created_at   timestamptz  default,not null  auth-schema.ts:942
+oauth_client_resource.id           text         pk,not null       auth-schema.ts:937
+oauth_client_resource.client_id    text         fk,not null       auth-schema.ts:938
+oauth_client_resource.resource_id  text         fk,not null       auth-schema.ts:941
+oauth_client_resource.metadata     jsonb        null              auth-schema.ts:944
+oauth_client_resource.created_at   timestamptz  default,not null  auth-schema.ts:945
 ```
 
-## oauth_client_assertion · `oauthClientAssertion` · auth-schema.ts:955 · rls
+## oauth_client_assertion · `oauthClientAssertion` · auth-schema.ts:958 · rls
 
 ```text
-oauth_client_assertion.id          text         pk,not null  auth-schema.ts:958
-oauth_client_assertion.expires_at  timestamptz  not null     auth-schema.ts:959
+oauth_client_assertion.id          text         pk,not null  auth-schema.ts:961
+oauth_client_assertion.expires_at  timestamptz  not null     auth-schema.ts:962
 ```
 
-## oauth_refresh_token · `oauthRefreshToken` · auth-schema.ts:967 · rls
+## oauth_refresh_token · `oauthRefreshToken` · auth-schema.ts:970 · rls
 
 ```text
-oauth_refresh_token.id                          text         pk,not null       auth-schema.ts:970
-oauth_refresh_token.token                       text         unique,not null   auth-schema.ts:971
-oauth_refresh_token.client_id                   text         fk,not null       auth-schema.ts:972
-oauth_refresh_token.session_id                  text         fk,null           auth-schema.ts:977
-oauth_refresh_token.user_id                     text         fk,not null       auth-schema.ts:980
-oauth_refresh_token.reference_id                text         null              auth-schema.ts:985
-oauth_refresh_token.authorization_code_id       text         null              auth-schema.ts:986
-oauth_refresh_token.resources                   text         array,null        auth-schema.ts:987
-oauth_refresh_token.requested_user_info_claims  text         array,null        auth-schema.ts:988
-oauth_refresh_token.expires_at                  timestamptz  not null          auth-schema.ts:989
-oauth_refresh_token.created_at                  timestamptz  default,not null  auth-schema.ts:990
-oauth_refresh_token.revoked                     timestamptz  null              auth-schema.ts:991
-oauth_refresh_token.rotated_at                  timestamptz  null              auth-schema.ts:992
-oauth_refresh_token.rotation_replay_response    text         null              auth-schema.ts:993
-oauth_refresh_token.rotation_replay_expires_at  timestamptz  null              auth-schema.ts:994
-oauth_refresh_token.auth_time                   timestamptz  null              auth-schema.ts:995
-oauth_refresh_token.confirmation                jsonb        null              auth-schema.ts:996
-oauth_refresh_token.scopes                      text         array,not null    auth-schema.ts:997
+oauth_refresh_token.id                          text         pk,not null       auth-schema.ts:973
+oauth_refresh_token.token                       text         unique,not null   auth-schema.ts:974
+oauth_refresh_token.client_id                   text         fk,not null       auth-schema.ts:975
+oauth_refresh_token.session_id                  text         fk,null           auth-schema.ts:980
+oauth_refresh_token.user_id                     text         fk,not null       auth-schema.ts:983
+oauth_refresh_token.reference_id                text         null              auth-schema.ts:988
+oauth_refresh_token.authorization_code_id       text         null              auth-schema.ts:989
+oauth_refresh_token.resources                   text         array,null        auth-schema.ts:990
+oauth_refresh_token.requested_user_info_claims  text         array,null        auth-schema.ts:991
+oauth_refresh_token.expires_at                  timestamptz  not null          auth-schema.ts:992
+oauth_refresh_token.created_at                  timestamptz  default,not null  auth-schema.ts:993
+oauth_refresh_token.revoked                     timestamptz  null              auth-schema.ts:994
+oauth_refresh_token.rotated_at                  timestamptz  null              auth-schema.ts:995
+oauth_refresh_token.rotation_replay_response    text         null              auth-schema.ts:996
+oauth_refresh_token.rotation_replay_expires_at  timestamptz  null              auth-schema.ts:997
+oauth_refresh_token.auth_time                   timestamptz  null              auth-schema.ts:998
+oauth_refresh_token.confirmation                jsonb        null              auth-schema.ts:999
+oauth_refresh_token.scopes                      text         array,not null    auth-schema.ts:1000
 ```
 
-## oauth_access_token · `oauthAccessToken` · auth-schema.ts:1025 · rls
+## oauth_access_token · `oauthAccessToken` · auth-schema.ts:1028 · rls
 
 ```text
-oauth_access_token.id                          text         pk,not null       auth-schema.ts:1028
-oauth_access_token.token                       text         unique,not null   auth-schema.ts:1029
-oauth_access_token.client_id                   text         fk,not null       auth-schema.ts:1030
-oauth_access_token.session_id                  text         fk,null           auth-schema.ts:1035
-oauth_access_token.user_id                     text         fk,null           auth-schema.ts:1038
-oauth_access_token.reference_id                text         null              auth-schema.ts:1041
-oauth_access_token.authorization_code_id       text         null              auth-schema.ts:1042
-oauth_access_token.resources                   text         array,null        auth-schema.ts:1043
-oauth_access_token.requested_user_info_claims  text         array,null        auth-schema.ts:1044
-oauth_access_token.refresh_id                  text         fk,null           auth-schema.ts:1045
-oauth_access_token.expires_at                  timestamptz  not null          auth-schema.ts:1048
-oauth_access_token.created_at                  timestamptz  default,not null  auth-schema.ts:1049
-oauth_access_token.revoked                     timestamptz  null              auth-schema.ts:1050
-oauth_access_token.confirmation                jsonb        null              auth-schema.ts:1051
-oauth_access_token.scopes                      text         array,not null    auth-schema.ts:1052
+oauth_access_token.id                          text         pk,not null       auth-schema.ts:1031
+oauth_access_token.token                       text         unique,not null   auth-schema.ts:1032
+oauth_access_token.client_id                   text         fk,not null       auth-schema.ts:1033
+oauth_access_token.session_id                  text         fk,null           auth-schema.ts:1038
+oauth_access_token.user_id                     text         fk,null           auth-schema.ts:1041
+oauth_access_token.reference_id                text         null              auth-schema.ts:1044
+oauth_access_token.authorization_code_id       text         null              auth-schema.ts:1045
+oauth_access_token.resources                   text         array,null        auth-schema.ts:1046
+oauth_access_token.requested_user_info_claims  text         array,null        auth-schema.ts:1047
+oauth_access_token.refresh_id                  text         fk,null           auth-schema.ts:1048
+oauth_access_token.expires_at                  timestamptz  not null          auth-schema.ts:1051
+oauth_access_token.created_at                  timestamptz  default,not null  auth-schema.ts:1052
+oauth_access_token.revoked                     timestamptz  null              auth-schema.ts:1053
+oauth_access_token.confirmation                jsonb        null              auth-schema.ts:1054
+oauth_access_token.scopes                      text         array,not null    auth-schema.ts:1055
 ```
 
-## oauth_consent · `oauthConsent` · auth-schema.ts:1067 · rls
+## oauth_consent · `oauthConsent` · auth-schema.ts:1070 · rls
 
 ```text
-oauth_consent.id                          text         pk,not null       auth-schema.ts:1070
-oauth_consent.client_id                   text         fk,not null       auth-schema.ts:1071
-oauth_consent.user_id                     text         fk,null           auth-schema.ts:1076
-oauth_consent.reference_id                text         null              auth-schema.ts:1079
-oauth_consent.resources                   text         array,null        auth-schema.ts:1080
-oauth_consent.requested_user_info_claims  text         array,null        auth-schema.ts:1081
-oauth_consent.scopes                      text         array,not null    auth-schema.ts:1082
-oauth_consent.created_at                  timestamptz  default,not null  auth-schema.ts:1083
-oauth_consent.updated_at                  timestamptz  default,not null  auth-schema.ts:1084
+oauth_consent.id                          text         pk,not null       auth-schema.ts:1073
+oauth_consent.client_id                   text         fk,not null       auth-schema.ts:1074
+oauth_consent.user_id                     text         fk,null           auth-schema.ts:1079
+oauth_consent.reference_id                text         null              auth-schema.ts:1082
+oauth_consent.resources                   text         array,null        auth-schema.ts:1083
+oauth_consent.requested_user_info_claims  text         array,null        auth-schema.ts:1084
+oauth_consent.scopes                      text         array,not null    auth-schema.ts:1085
+oauth_consent.created_at                  timestamptz  default,not null  auth-schema.ts:1086
+oauth_consent.updated_at                  timestamptz  default,not null  auth-schema.ts:1087
 ```
 
-## scim_managed_connection · `scimManagedConnection` · auth-schema.ts:1120 · rls
+## scim_managed_connection · `scimManagedConnection` · auth-schema.ts:1123 · rls
 
 ```text
-scim_managed_connection.id                       text         pk,not null  auth-schema.ts:1123
-scim_managed_connection.creation_request_id      text         not null     auth-schema.ts:1124
-scim_managed_connection.connection_id            text         not null     auth-schema.ts:1125
-scim_managed_connection.provisioning_domain_id   text         fk,not null  auth-schema.ts:1126
-scim_managed_connection.status                   text         not null     auth-schema.ts:1127
-scim_managed_connection.revision                 integer      not null     auth-schema.ts:1130
-scim_managed_connection.created_at               timestamptz  not null     auth-schema.ts:1131
-scim_managed_connection.created_by               text         not null     auth-schema.ts:1132
-scim_managed_connection.decommission_started_at  timestamptz  null         auth-schema.ts:1133
-scim_managed_connection.decommission_started_by  text         null         auth-schema.ts:1134
-scim_managed_connection.decommissioned_at        timestamptz  null         auth-schema.ts:1135
-scim_managed_connection.decommissioned_by        text         null         auth-schema.ts:1136
+scim_managed_connection.id                       text         pk,not null  auth-schema.ts:1126
+scim_managed_connection.creation_request_id      text         not null     auth-schema.ts:1127
+scim_managed_connection.connection_id            text         not null     auth-schema.ts:1128
+scim_managed_connection.provisioning_domain_id   text         fk,not null  auth-schema.ts:1129
+scim_managed_connection.status                   text         not null     auth-schema.ts:1130
+scim_managed_connection.revision                 integer      not null     auth-schema.ts:1133
+scim_managed_connection.created_at               timestamptz  not null     auth-schema.ts:1134
+scim_managed_connection.created_by               text         not null     auth-schema.ts:1135
+scim_managed_connection.decommission_started_at  timestamptz  null         auth-schema.ts:1136
+scim_managed_connection.decommission_started_by  text         null         auth-schema.ts:1137
+scim_managed_connection.decommissioned_at        timestamptz  null         auth-schema.ts:1138
+scim_managed_connection.decommissioned_by        text         null         auth-schema.ts:1139
 ```
 
-## scim_managed_credential · `scimManagedCredential` · auth-schema.ts:1164 · rls
+## scim_managed_credential · `scimManagedCredential` · auth-schema.ts:1167 · rls
 
 ```text
-scim_managed_credential.id                    text         pk,not null  auth-schema.ts:1167
-scim_managed_credential.connection_record_id  text         fk,not null  auth-schema.ts:1168
-scim_managed_credential.credential_id         text         not null     auth-schema.ts:1169
-scim_managed_credential.token_digest          text         not null     auth-schema.ts:1170
-scim_managed_credential.hash_version          text         not null     auth-schema.ts:1171
-scim_managed_credential.active_slot_key       text         not null     auth-schema.ts:1172
-scim_managed_credential.status                text         not null     auth-schema.ts:1173
-scim_managed_credential.serialized_scopes     text         not null     auth-schema.ts:1176
-scim_managed_credential.expires_at            timestamptz  not null     auth-schema.ts:1177
-scim_managed_credential.created_at            timestamptz  not null     auth-schema.ts:1178
-scim_managed_credential.created_by            text         not null     auth-schema.ts:1179
-scim_managed_credential.last_used_at          timestamptz  null         auth-schema.ts:1180
-scim_managed_credential.revoked_at            timestamptz  null         auth-schema.ts:1181
-scim_managed_credential.revoked_by            text         null         auth-schema.ts:1182
-scim_managed_credential.decommissioned_at     timestamptz  null         auth-schema.ts:1183
+scim_managed_credential.id                    text         pk,not null  auth-schema.ts:1170
+scim_managed_credential.connection_record_id  text         fk,not null  auth-schema.ts:1171
+scim_managed_credential.credential_id         text         not null     auth-schema.ts:1172
+scim_managed_credential.token_digest          text         not null     auth-schema.ts:1173
+scim_managed_credential.hash_version          text         not null     auth-schema.ts:1174
+scim_managed_credential.active_slot_key       text         not null     auth-schema.ts:1175
+scim_managed_credential.status                text         not null     auth-schema.ts:1176
+scim_managed_credential.serialized_scopes     text         not null     auth-schema.ts:1179
+scim_managed_credential.expires_at            timestamptz  not null     auth-schema.ts:1180
+scim_managed_credential.created_at            timestamptz  not null     auth-schema.ts:1181
+scim_managed_credential.created_by            text         not null     auth-schema.ts:1182
+scim_managed_credential.last_used_at          timestamptz  null         auth-schema.ts:1183
+scim_managed_credential.revoked_at            timestamptz  null         auth-schema.ts:1184
+scim_managed_credential.revoked_by            text         null         auth-schema.ts:1185
+scim_managed_credential.decommissioned_at     timestamptz  null         auth-schema.ts:1186
 ```
 
-## scim_managed_connection_event · `scimManagedConnectionEvent` · auth-schema.ts:1206 · rls
+## scim_managed_connection_event · `scimManagedConnectionEvent` · auth-schema.ts:1209 · rls
 
 ```text
-scim_managed_connection_event.id                    text         pk,not null  auth-schema.ts:1209
-scim_managed_connection_event.connection_record_id  text         fk,not null  auth-schema.ts:1210
-scim_managed_connection_event.event_key             text         not null     auth-schema.ts:1211
-scim_managed_connection_event.sequence              integer      not null     auth-schema.ts:1212
-scim_managed_connection_event.type                  text         not null     auth-schema.ts:1213
-scim_managed_connection_event.actor_id              text         not null     auth-schema.ts:1214
-scim_managed_connection_event.credential_id         text         null         auth-schema.ts:1215
-scim_managed_connection_event.created_at            timestamptz  not null     auth-schema.ts:1216
+scim_managed_connection_event.id                    text         pk,not null  auth-schema.ts:1212
+scim_managed_connection_event.connection_record_id  text         fk,not null  auth-schema.ts:1213
+scim_managed_connection_event.event_key             text         not null     auth-schema.ts:1214
+scim_managed_connection_event.sequence              integer      not null     auth-schema.ts:1215
+scim_managed_connection_event.type                  text         not null     auth-schema.ts:1216
+scim_managed_connection_event.actor_id              text         not null     auth-schema.ts:1217
+scim_managed_connection_event.credential_id         text         null         auth-schema.ts:1218
+scim_managed_connection_event.created_at            timestamptz  not null     auth-schema.ts:1219
 ```
 
-## scim_connection_binding · `scimConnectionBinding` · auth-schema.ts:1230 · rls
+## scim_connection_binding · `scimConnectionBinding` · auth-schema.ts:1233 · rls
 
 ```text
-scim_connection_binding.id                                  text         pk,not null       auth-schema.ts:1233
-scim_connection_binding.connection_id                       text         not null          auth-schema.ts:1234
-scim_connection_binding.connection_key                      text         not null          auth-schema.ts:1235
-scim_connection_binding.provisioning_domain_id              text         fk,not null       auth-schema.ts:1236
-scim_connection_binding.created_at                          timestamptz  not null          auth-schema.ts:1237
-scim_connection_binding.decommissioned_at                   timestamptz  null              auth-schema.ts:1238
-scim_connection_binding.decommission_status                 text         default,not null  auth-schema.ts:1239
-scim_connection_binding.decommission_cursor_user_id         text         null              auth-schema.ts:1244
-scim_connection_binding.decommission_reconciled_user_count  integer      default,not null  auth-schema.ts:1245
-scim_connection_binding.decommission_batch_count            integer      default,not null  auth-schema.ts:1250
-scim_connection_binding.decommission_revision               integer      default,not null  auth-schema.ts:1253
-scim_connection_binding.decommission_completed_at           timestamptz  null              auth-schema.ts:1254
-scim_connection_binding.decommission_lease_id               text         null              auth-schema.ts:1255
-scim_connection_binding.decommission_lease_expires_at       timestamptz  null              auth-schema.ts:1256
+scim_connection_binding.id                                  text         pk,not null       auth-schema.ts:1236
+scim_connection_binding.connection_id                       text         not null          auth-schema.ts:1237
+scim_connection_binding.connection_key                      text         not null          auth-schema.ts:1238
+scim_connection_binding.provisioning_domain_id              text         fk,not null       auth-schema.ts:1239
+scim_connection_binding.created_at                          timestamptz  not null          auth-schema.ts:1240
+scim_connection_binding.decommissioned_at                   timestamptz  null              auth-schema.ts:1241
+scim_connection_binding.decommission_status                 text         default,not null  auth-schema.ts:1242
+scim_connection_binding.decommission_cursor_user_id         text         null              auth-schema.ts:1247
+scim_connection_binding.decommission_reconciled_user_count  integer      default,not null  auth-schema.ts:1248
+scim_connection_binding.decommission_batch_count            integer      default,not null  auth-schema.ts:1253
+scim_connection_binding.decommission_revision               integer      default,not null  auth-schema.ts:1256
+scim_connection_binding.decommission_completed_at           timestamptz  null              auth-schema.ts:1257
+scim_connection_binding.decommission_lease_id               text         null              auth-schema.ts:1258
+scim_connection_binding.decommission_lease_expires_at       timestamptz  null              auth-schema.ts:1259
 ```
 
-## scim_identity_tombstone · `scimIdentityTombstone` · auth-schema.ts:1278 · rls
+## scim_identity_tombstone · `scimIdentityTombstone` · auth-schema.ts:1281 · rls
 
 ```text
-scim_identity_tombstone.id                      text         pk,not null  auth-schema.ts:1281
-scim_identity_tombstone.connection_id           text         not null     auth-schema.ts:1282
-scim_identity_tombstone.provisioning_domain_id  text         fk,not null  auth-schema.ts:1283
-scim_identity_tombstone.external_id             text         not null     auth-schema.ts:1284
-scim_identity_tombstone.external_id_key         text         not null     auth-schema.ts:1285
-scim_identity_tombstone.user_id                 text         fk,not null  auth-schema.ts:1286
-scim_identity_tombstone.profile                 text         not null     auth-schema.ts:1289
-scim_identity_tombstone.deleted_at              timestamptz  not null     auth-schema.ts:1290
+scim_identity_tombstone.id                      text         pk,not null  auth-schema.ts:1284
+scim_identity_tombstone.connection_id           text         not null     auth-schema.ts:1285
+scim_identity_tombstone.provisioning_domain_id  text         fk,not null  auth-schema.ts:1286
+scim_identity_tombstone.external_id             text         not null     auth-schema.ts:1287
+scim_identity_tombstone.external_id_key         text         not null     auth-schema.ts:1288
+scim_identity_tombstone.user_id                 text         fk,not null  auth-schema.ts:1289
+scim_identity_tombstone.profile                 text         not null     auth-schema.ts:1292
+scim_identity_tombstone.deleted_at              timestamptz  not null     auth-schema.ts:1293
 ```
 
-## scim_subject · `scimSubject` · auth-schema.ts:1306 · rls
+## scim_subject · `scimSubject` · auth-schema.ts:1309 · rls
 
 ```text
-scim_subject.id                 text         pk,not null  auth-schema.ts:1309
-scim_subject.user_id            text         fk,not null  auth-schema.ts:1310
-scim_subject.profile_source_id  text         null         auth-schema.ts:1313
-scim_subject.revision           integer      not null     auth-schema.ts:1314
-scim_subject.created_at         timestamptz  not null     auth-schema.ts:1315
-scim_subject.updated_at         timestamptz  not null     auth-schema.ts:1316
+scim_subject.id                 text         pk,not null  auth-schema.ts:1312
+scim_subject.user_id            text         fk,not null  auth-schema.ts:1313
+scim_subject.profile_source_id  text         null         auth-schema.ts:1316
+scim_subject.revision           integer      not null     auth-schema.ts:1317
+scim_subject.created_at         timestamptz  not null     auth-schema.ts:1318
+scim_subject.updated_at         timestamptz  not null     auth-schema.ts:1319
 ```
 
-## scim_user · `scimUser` · auth-schema.ts:1325 · rls
+## scim_user · `scimUser` · auth-schema.ts:1328 · rls
 
 ```text
-scim_user.id                      text         pk,not null  auth-schema.ts:1328
-scim_user.connection_id           text         not null     auth-schema.ts:1329
-scim_user.provisioning_domain_id  text         fk,not null  auth-schema.ts:1330
-scim_user.user_id                 text         fk,not null  auth-schema.ts:1333
-scim_user.connection_user_key     text         not null     auth-schema.ts:1336
-scim_user.user_name               text         not null     auth-schema.ts:1337
-scim_user.user_name_key           text         not null     auth-schema.ts:1338
-scim_user.primary_email           text         not null     auth-schema.ts:1339
-scim_user.work_email_value_index  text         not null     auth-schema.ts:1340
-scim_user.email_value_index       text         not null     auth-schema.ts:1341
-scim_user.display_name            text         not null     auth-schema.ts:1342
-scim_user.formatted_name          text         not null     auth-schema.ts:1343
-scim_user.given_name              text         null         auth-schema.ts:1344
-scim_user.family_name             text         null         auth-schema.ts:1345
-scim_user.serialized_emails       text         not null     auth-schema.ts:1346
-scim_user.serialized_attributes   text         null         auth-schema.ts:1347
-scim_user.external_id             text         null         auth-schema.ts:1348
-scim_user.external_id_key         text         null         auth-schema.ts:1349
-scim_user.active                  boolean      not null     auth-schema.ts:1350
-scim_user.order_key               text         not null     auth-schema.ts:1351
-scim_user.created_at              timestamptz  not null     auth-schema.ts:1352
-scim_user.updated_at              timestamptz  not null     auth-schema.ts:1353
+scim_user.id                      text         pk,not null  auth-schema.ts:1331
+scim_user.connection_id           text         not null     auth-schema.ts:1332
+scim_user.provisioning_domain_id  text         fk,not null  auth-schema.ts:1333
+scim_user.user_id                 text         fk,not null  auth-schema.ts:1336
+scim_user.connection_user_key     text         not null     auth-schema.ts:1339
+scim_user.user_name               text         not null     auth-schema.ts:1340
+scim_user.user_name_key           text         not null     auth-schema.ts:1341
+scim_user.primary_email           text         not null     auth-schema.ts:1342
+scim_user.work_email_value_index  text         not null     auth-schema.ts:1343
+scim_user.email_value_index       text         not null     auth-schema.ts:1344
+scim_user.display_name            text         not null     auth-schema.ts:1345
+scim_user.formatted_name          text         not null     auth-schema.ts:1346
+scim_user.given_name              text         null         auth-schema.ts:1347
+scim_user.family_name             text         null         auth-schema.ts:1348
+scim_user.serialized_emails       text         not null     auth-schema.ts:1349
+scim_user.serialized_attributes   text         null         auth-schema.ts:1350
+scim_user.external_id             text         null         auth-schema.ts:1351
+scim_user.external_id_key         text         null         auth-schema.ts:1352
+scim_user.active                  boolean      not null     auth-schema.ts:1353
+scim_user.order_key               text         not null     auth-schema.ts:1354
+scim_user.created_at              timestamptz  not null     auth-schema.ts:1355
+scim_user.updated_at              timestamptz  not null     auth-schema.ts:1356
 ```
 
-## scim_projection_grant · `scimProjectionGrant` · auth-schema.ts:1367 · rls
+## scim_projection_grant · `scimProjectionGrant` · auth-schema.ts:1370 · rls
 
 ```text
-scim_projection_grant.id                      text         pk,not null  auth-schema.ts:1370
-scim_projection_grant.connection_id           text         not null     auth-schema.ts:1371
-scim_projection_grant.provisioning_domain_id  text         fk,not null  auth-schema.ts:1372
-scim_projection_grant.scim_user_id            text         fk,not null  auth-schema.ts:1373
-scim_projection_grant.user_id                 text         fk,not null  auth-schema.ts:1376
-scim_projection_grant.source_kind             text         not null     auth-schema.ts:1379
-scim_projection_grant.source_id               text         not null     auth-schema.ts:1380
-scim_projection_grant.source_value            text         null         auth-schema.ts:1381
-scim_projection_grant.role                    text         not null     auth-schema.ts:1382
-scim_projection_grant.grant_key               text         not null     auth-schema.ts:1383
-scim_projection_grant.created_at              timestamptz  not null     auth-schema.ts:1384
-scim_projection_grant.updated_at              timestamptz  not null     auth-schema.ts:1385
+scim_projection_grant.id                      text         pk,not null  auth-schema.ts:1373
+scim_projection_grant.connection_id           text         not null     auth-schema.ts:1374
+scim_projection_grant.provisioning_domain_id  text         fk,not null  auth-schema.ts:1375
+scim_projection_grant.scim_user_id            text         fk,not null  auth-schema.ts:1376
+scim_projection_grant.user_id                 text         fk,not null  auth-schema.ts:1379
+scim_projection_grant.source_kind             text         not null     auth-schema.ts:1382
+scim_projection_grant.source_id               text         not null     auth-schema.ts:1383
+scim_projection_grant.source_value            text         null         auth-schema.ts:1384
+scim_projection_grant.role                    text         not null     auth-schema.ts:1385
+scim_projection_grant.grant_key               text         not null     auth-schema.ts:1386
+scim_projection_grant.created_at              timestamptz  not null     auth-schema.ts:1387
+scim_projection_grant.updated_at              timestamptz  not null     auth-schema.ts:1388
 ```
 
-## scim_group · `scimGroup` · auth-schema.ts:1402 · rls
+## scim_group · `scimGroup` · auth-schema.ts:1405 · rls
 
 ```text
-scim_group.id                      text         pk,not null       auth-schema.ts:1405
-scim_group.connection_id           text         not null          auth-schema.ts:1406
-scim_group.provisioning_domain_id  text         fk,not null       auth-schema.ts:1407
-scim_group.revision                integer      default,not null  auth-schema.ts:1410
-scim_group.display_name            text         not null          auth-schema.ts:1411
-scim_group.display_name_key        text         not null          auth-schema.ts:1412
-scim_group.external_id             text         null              auth-schema.ts:1413
-scim_group.external_id_key         text         null              auth-schema.ts:1414
-scim_group.order_key               text         not null          auth-schema.ts:1415
-scim_group.created_at              timestamptz  not null          auth-schema.ts:1416
-scim_group.updated_at              timestamptz  not null          auth-schema.ts:1417
+scim_group.id                      text         pk,not null       auth-schema.ts:1408
+scim_group.connection_id           text         not null          auth-schema.ts:1409
+scim_group.provisioning_domain_id  text         fk,not null       auth-schema.ts:1410
+scim_group.revision                integer      default,not null  auth-schema.ts:1413
+scim_group.display_name            text         not null          auth-schema.ts:1414
+scim_group.display_name_key        text         not null          auth-schema.ts:1415
+scim_group.external_id             text         null              auth-schema.ts:1416
+scim_group.external_id_key         text         null              auth-schema.ts:1417
+scim_group.order_key               text         not null          auth-schema.ts:1418
+scim_group.created_at              timestamptz  not null          auth-schema.ts:1419
+scim_group.updated_at              timestamptz  not null          auth-schema.ts:1420
 ```
 
-## scim_group_member · `scimGroupMember` · auth-schema.ts:1429 · rls
+## scim_group_member · `scimGroupMember` · auth-schema.ts:1432 · rls
 
 ```text
-scim_group_member.id              text         pk,not null  auth-schema.ts:1432
-scim_group_member.connection_id   text         not null     auth-schema.ts:1433
-scim_group_member.group_id        text         fk,not null  auth-schema.ts:1434
-scim_group_member.scim_user_id    text         fk,not null  auth-schema.ts:1437
-scim_group_member.membership_key  text         not null     auth-schema.ts:1440
-scim_group_member.created_at      timestamptz  not null     auth-schema.ts:1441
+scim_group_member.id              text         pk,not null  auth-schema.ts:1435
+scim_group_member.connection_id   text         not null     auth-schema.ts:1436
+scim_group_member.group_id        text         fk,not null  auth-schema.ts:1437
+scim_group_member.scim_user_id    text         fk,not null  auth-schema.ts:1440
+scim_group_member.membership_key  text         not null     auth-schema.ts:1443
+scim_group_member.created_at      timestamptz  not null     auth-schema.ts:1444
 ```

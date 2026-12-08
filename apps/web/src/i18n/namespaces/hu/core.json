@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Töltse be újra az oldalt. Ha ismét előfordul, nyissa meg a stella alkalmazást egy másik naprakész böngészőben, vagy lépjen kapcsolatba velünk.",
+    "title": "Hiba történt a stella betöltése közben"
+  },
+  "browserUpdate": {
+    "afterUpdate": "A frissítés után töltse be újra ezt az oldalt.",
+    "details": "Részletek az ügyfélszolgálatnak",
+    "minimums": "Támogatott: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Hiányzik: {features}",
+    "otherBrowser": "Vagy nyissa meg a stella alkalmazást egy másik naprakész böngészőben.",
+    "pdfReason": "Hiányoznak belőle a PDF-ek megjelenítéséhez szükséges funkciók.",
+    "pdfTitle": "A böngészője túl régi a PDF-ek megjelenítéséhez a stella alkalmazásban",
+    "pdfTitleNamed": "A böngészője ({browser}) túl régi a PDF-ek megjelenítéséhez a stella alkalmazásban",
+    "reason": "Hiányoznak belőle a stella által igényelt funkciók.",
+    "reload": "Oldal újratöltése",
+    "title": "A böngészője túl régi a stella alkalmazáshoz",
+    "titleNamed": "A böngészője ({browser}) túl régi a stella alkalmazáshoz",
+    "updateBrowser": "A(z) {browser} frissítése",
+    "updateIos": "Az iOS vagy iPadOS frissítése (a Safari vele együtt frissül)",
+    "updateMacos": "A macOS frissítése (a Safari vele együtt frissül)"
+  },
   "common": {
     "accept": "Elfogadás",
     "accepting": "Elfogadás folyamatban…",
@@ -104,6 +125,7 @@
     "connecting": "Csatlakozás folyamatban…",
     "connectionLost": "Kapcsolat megszakadt",
     "connectionLostDescription": "Megszakadt a kapcsolat a szerverrel. Automatikus újrapróbálkozás.",
+    "contactUs": "Lépjen kapcsolatba velünk",
     "convertTo": "Konvertálás",
     "copied": "Másolva",
     "copy": "Másolás",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Más műveletek folyamatban vannak. Kérjük, próbálja újra hamarosan.",
       "configurationIncomplete": "Ez a művelet nincs teljesen beállítva. Forduljon a rendszergazdához.",
-      "contact": "Lépjen kapcsolatba velünk",
       "featureDisabled": "Ez a funkció átmenetileg ki van kapcsolva.",
       "leaseLost": "A művelet foglalása lejárt. Kérjük, próbálja újra.",
       "notEnabled": "Ez a művelet nincs engedélyezve az Ön szervezete számára.",

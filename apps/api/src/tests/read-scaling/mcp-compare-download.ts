@@ -104,13 +104,15 @@ export const measureCompareDocumentsDownload = async ({
     readFileHandler: () => panic("A download must not read a saved redline"),
     deliverTemporaryRedline: async (options) =>
       Result.ok(
-        await deliverFile({
-          bytes: options.bytes,
-          fileName: options.fileName,
-          contentType: DOCX_MIME_TYPE,
-          downloadUrl: "https://files.example.org/scaling/Agreement.docx",
-          expiresAt: REDLINE_FIXTURE_EXPIRY,
-        }),
+        (
+          await deliverFile({
+            bytes: options.bytes,
+            fileName: options.fileName,
+            contentType: DOCX_MIME_TYPE,
+            downloadUrl: "https://files.example.org/scaling/Agreement.docx",
+            expiresAt: REDLINE_FIXTURE_EXPIRY,
+          })
+        ).unwrap(),
       ),
     resolveDocxEditAuthorName,
     withTimeout,

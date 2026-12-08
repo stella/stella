@@ -11,6 +11,15 @@ const INSTALLED_BY_TEST_DATABASE_BUILD = [
   "projection_state_insert_order",
 ] as const;
 
+/**
+ * Functions and triggers of other projection migrations that the test
+ * database build installs already (`installPgliteCorpusProjectionWorkGuard`).
+ */
+const OBJECTS_INSTALLED_BY_TEST_DATABASE_BUILD = [
+  '"guard_corpus_index_projection_work_state"',
+  '"corpus_index_projection_states_work_guard"',
+] as const;
+
 type CorpusProjectionMigrationDdlOptions = {
   /** Only migrations whose directory sorts before this one. */
   before?: string;
@@ -51,6 +60,12 @@ export const corpusProjectionMigrationDdl = async ({
         (ddl) =>
           /(?:^|\n)\s*CREATE (?:OR REPLACE )?FUNCTION\b/u.test(ddl) ||
           /(?:^|\n)\s*CREATE TRIGGER\b/u.test(ddl),
+      )
+      .filter(
+        (ddl) =>
+          !OBJECTS_INSTALLED_BY_TEST_DATABASE_BUILD.some((installed) =>
+            ddl.includes(installed),
+          ),
       ),
   );
 };

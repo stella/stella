@@ -104,6 +104,7 @@ export { default as indexes_case_law_decisions_source_arrivals_published_idx } f
 export { default as indexes_case_law_decisions_source_content_changed_idx } from "./online-migration-entries/indexes-case-law-decisions-source-content-changed-idx";
 export { default as indexes_case_law_decisions_source_withheld_idx } from "./online-migration-entries/indexes-case-law-decisions-source-withheld-idx";
 export { default as indexes_case_law_failure_evidence_retry_due_idx } from "./online-migration-entries/indexes-case-law-failure-evidence-retry-due-idx";
+export { default as indexes_case_law_held_decision_attachments_declaring_idx } from "./online-migration-entries/indexes-case-law-held-decision-attachments-declaring-idx";
 export { default as indexes_case_law_ingestion_events_source_attempt_idx } from "./online-migration-entries/indexes-case-law-ingestion-events-source-attempt-idx";
 export { default as indexes_case_law_ingestion_events_source_completed_idx } from "./online-migration-entries/indexes-case-law-ingestion-events-source-completed-idx";
 export { default as indexes_case_law_ingestion_failures_source_record_uidx } from "./online-migration-entries/indexes-case-law-ingestion-failures-source-record-uidx";

@@ -1,4 +1,3 @@
-import "@/lib/pdf/uint8array-to-hex-polyfill";
 import "pdfjs-dist/build/pdf.worker.mjs";
 
 // PDF.js dynamically imports workerSrc when a real worker cannot start. Vite

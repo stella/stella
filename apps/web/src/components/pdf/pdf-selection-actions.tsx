@@ -120,7 +120,7 @@ export const PdfSelectionActions = ({
   const pages = usePDFStore((state) => state.pages);
   const setScrollTo = usePDFStore((state) => state.setScrollTo);
   const pageSource = usePDFStore((state) => state.document?.pageSource);
-  const pageIds = pages.keys().toArray();
+  const pageIds = Array.from(pages.keys());
   const pageNumberOf = (pageId: string): number | null => {
     const index = pageIds.indexOf(pageId);
     return index === -1 ? null : index + 1;

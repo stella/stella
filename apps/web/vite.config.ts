@@ -33,6 +33,7 @@ import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
+import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
 
 export { REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE } from "@stll/scripts/src/react-compiler-options";
 
@@ -347,9 +348,12 @@ const implementation = nativeTemporal
 
 const Temporal = nativeTemporal || implementation.Temporal;
 const IntlExport = nativeTemporal ? globalThis.Intl : implementation.Intl;
-const toTemporalInstant = nativeTemporal
-  ? Date.prototype.toTemporalInstant
-  : implementation.toTemporalInstant;
+// A native Temporal without Date#toTemporalInstant yields undefined, as the
+// package does; the typeof check also shows the guard to the built-API check.
+const toTemporalInstant =
+  nativeTemporal && typeof Date.prototype.toTemporalInstant === "function"
+    ? Date.prototype.toTemporalInstant
+    : implementation?.toTemporalInstant;
 
 export { IntlExport as Intl, Temporal, toTemporalInstant };
 `,
@@ -559,8 +563,8 @@ export default defineConfig(({ mode, command }) => {
     // The @stll/*-wasm packages we own emit a loader with top-level
     // `await fetch(__wasmUrl)`, so any Web Worker importing them fails
     // `vite build` with [UNSUPPORTED_FEATURE]. Switch to ES module
-    // workers, which support top-level await and match the modern
-    // browser target the rest of the build already assumes (es2025).
+    // workers, which support top-level await in every supported browser.
+    // Workers inherit `build.target`.
     worker: {
       format: "es",
       // Worker builds have their own Vite plugin pipeline. Reuse the runtime
@@ -572,7 +576,11 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     build: {
-      target: "es2025",
+      // The supported browsers, pinned in
+      // src/lib/browser-support/browser-floor.gen.json. This lowers syntax
+      // only; the repository's scripts/web-browser-api-check.ts checks
+      // built-in APIs.
+      target: [...WEB_BUILD_TARGET],
       // Maps are emitted for the image build to publish to the error tracker
       // and are removed before the runtime stage; `hidden` keeps the served
       // chunks free of a `sourceMappingURL` that browsers would request.

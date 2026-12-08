@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Vuelve a cargar la página. Si vuelve a pasar, abre stella en otro navegador actualizado o contáctanos.",
+    "title": "Algo salió mal al cargar stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Después de actualizar, vuelve a cargar esta página.",
+    "details": "Detalles para soporte",
+    "minimums": "Compatibles: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Falta: {features}",
+    "otherBrowser": "O abre stella en otro navegador actualizado.",
+    "pdfReason": "Le faltan funciones que stella necesita para mostrar PDF.",
+    "pdfTitle": "Tu navegador es demasiado antiguo para ver PDF en stella",
+    "pdfTitleNamed": "Tu navegador ({browser}) es demasiado antiguo para ver PDF en stella",
+    "reason": "Le faltan funciones que stella necesita.",
+    "reload": "Volver a cargar la página",
+    "title": "Tu navegador es demasiado antiguo para stella",
+    "titleNamed": "Tu navegador ({browser}) es demasiado antiguo para stella",
+    "updateBrowser": "Cómo actualizar {browser}",
+    "updateIos": "Cómo actualizar iOS o iPadOS (Safari se actualiza con él)",
+    "updateMacos": "Cómo actualizar macOS (Safari se actualiza con él)"
+  },
   "common": {
     "accept": "Aceptar",
     "accepting": "Aceptando…",
@@ -104,6 +125,7 @@
     "connecting": "Conectando…",
     "connectionLost": "Conexión perdida",
     "connectionLostDescription": "Se perdió la conexión con el servidor. Reintentando automáticamente.",
+    "contactUs": "Contáctenos",
     "convertTo": "Convertir a",
     "copied": "Copiado",
     "copy": "Copiar",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Hay otras tareas en curso. Inténtelo de nuevo en unos momentos.",
       "configurationIncomplete": "Esta acción no está completamente configurada. Contacte con su administrador.",
-      "contact": "Contáctenos",
       "featureDisabled": "Esta función está desactivada temporalmente.",
       "leaseLost": "La reserva de la acción ha caducado. Inténtelo de nuevo.",
       "notEnabled": "Esta acción no está habilitada para su organización.",

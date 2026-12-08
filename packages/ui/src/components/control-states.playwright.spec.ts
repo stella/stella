@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { TOUCH_TARGET_REACH_PX } from "../lib/touch-target";
 
@@ -166,4 +166,41 @@ test("inspector actions retain the fixed row and explain why duplication is disa
   const tooltip = page.locator('[data-slot="tooltip-popup"]');
   await expect(tooltip).toBeVisible();
   await expect(tooltip).toHaveText(reason);
+});
+
+const dayColor = async (
+  page: Page,
+  triggerId: string,
+  dates: readonly string[],
+) => {
+  await page.locator(`#${triggerId}`).click();
+  const popup = page.locator('[data-slot="date-picker-popup"]');
+  await expect(popup).toBeVisible();
+  const colors = [];
+  for (const date of dates) {
+    const day = popup.locator(`[data-date="${date}"]`);
+    colors.push({
+      disabled: await day.getAttribute("aria-disabled"),
+      color: await day.evaluate((element) => getComputedStyle(element).color),
+    });
+  }
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  return colors;
+};
+
+test("a selected day out of range keeps the selected day's text colour", async ({
+  page,
+}) => {
+  const [inRange] = await dayColor(page, "selected-in-range", ["2026-03-05"]);
+  const [selected, unavailable] = await dayColor(
+    page,
+    "selected-out-of-range",
+    ["2026-03-05", "2026-03-06"],
+  );
+
+  expect(selected?.disabled).toBe("true");
+  expect(unavailable?.disabled).toBe("true");
+  expect(selected?.color).toBe(inRange?.color);
+  expect(unavailable?.color).not.toBe(inRange?.color);
 });

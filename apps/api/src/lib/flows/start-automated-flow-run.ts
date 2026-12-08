@@ -9,7 +9,10 @@ import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member
 import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
-import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
+import {
+  readCredentialTwoFactorAccess,
+  twoFactorRefuses,
+} from "@/api/lib/db/two-factor-access";
 import { errorTag } from "@/api/lib/errors/utils";
 import { insertAutomatedFlowRunWithinCap } from "@/api/lib/flows/automated-run-cap";
 import type {
@@ -206,21 +209,7 @@ export const startAutomatedFlowRun = async (
     return;
   }
   const currentAuthority = authorization.value;
-  if (
-    currentAuthority !== null &&
-    twoFactorRefuses(currentAuthority.twoFactorAccess)
-  ) {
-    logger.warn("flow.automated_run_actor_two_factor_required", logContext);
-    await recordTwoFactorRefusal({
-      organizationId,
-      userId: brandPersistedUserId(createdByUserId),
-      surface: "credential_lookup",
-      credential: "server",
-      request: null,
-      server: null,
-    });
-    return;
-  }
+  const actorId = brandPersistedUserId(createdByUserId);
   if (
     !workspaceAcceptsWrites(currentAuthority?.workspace?.status) ||
     !isMemberRole(currentAuthority.role) ||
@@ -249,6 +238,16 @@ export const startAutomatedFlowRun = async (
       try: async () =>
         await insertWithinCap({
           definitionId,
+          organizationId,
+          // Decided in the insert's transaction, under the organization's
+          // row, so a requirement that commits first refuses the run.
+          admitActor: async (tx) =>
+            !twoFactorRefuses(
+              await readCredentialTwoFactorAccess(tx, {
+                organizationId,
+                userId: actorId,
+              }),
+            ),
           rows,
           ...(reservePeriod && { reservePeriod }),
         }),
@@ -265,6 +264,18 @@ export const startAutomatedFlowRun = async (
       logger.error("flow.automated_run_start_failed", {
         ...logContext,
         "error.type": errorTag(insertResult.error),
+      });
+      return;
+    }
+    if (insertResult.value.outcome === "actor_refused") {
+      logger.warn("flow.automated_run_actor_two_factor_required", logContext);
+      await recordTwoFactorRefusal({
+        organizationId,
+        userId: actorId,
+        surface: "credential_lookup",
+        credential: "server",
+        request: null,
+        server: null,
       });
       return;
     }
@@ -313,7 +324,7 @@ export const startAutomatedFlowRun = async (
     try: async () =>
       await kickoff({
         organizationId,
-        userId: brandPersistedUserId(createdByUserId),
+        userId: actorId,
         actionKind: QUEUED_ACTION_KIND.flow,
         logicalPhaseId: runId,
         periodReservation: "on-acceptance",

@@ -89,6 +89,7 @@ export const ssoAccessColumn = (
   authentication: MemberAuthentication,
 ): SQL<SsoAccess["status"]> => {
   switch (authentication.kind) {
+    case "app_grant":
     case "credential":
       return constantStatus(SSO_ACCESS_STATUS.notEvaluated);
     case "browser_session":

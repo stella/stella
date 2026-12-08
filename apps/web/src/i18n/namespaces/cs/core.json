@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Načtěte stránku znovu. Pokud se to stane znovu, otevřete aplikaci stella v jiném aktuálním prohlížeči nebo nám napište.",
+    "title": "Při načítání aplikace stella se něco pokazilo"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Po aktualizaci tuto stránku načtěte znovu.",
+    "details": "Podrobnosti pro podporu",
+    "minimums": "Podporováno: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Chybí: {features}",
+    "otherBrowser": "Nebo otevřete aplikaci stella v jiném aktuálním prohlížeči.",
+    "pdfReason": "Chybí mu funkce, které stella potřebuje k zobrazení PDF.",
+    "pdfTitle": "Váš prohlížeč je na zobrazení PDF v aplikaci stella příliš starý",
+    "pdfTitleNamed": "Váš prohlížeč ({browser}) je na zobrazení PDF v aplikaci stella příliš starý",
+    "reason": "Chybí mu funkce, které stella potřebuje.",
+    "reload": "Načíst stránku znovu",
+    "title": "Váš prohlížeč je pro aplikaci stella příliš starý",
+    "titleNamed": "Váš prohlížeč ({browser}) je pro aplikaci stella příliš starý",
+    "updateBrowser": "Jak aktualizovat {browser}",
+    "updateIos": "Jak aktualizovat iOS nebo iPadOS (Safari se aktualizuje s ním)",
+    "updateMacos": "Jak aktualizovat macOS (Safari se aktualizuje s ním)"
+  },
   "common": {
     "accept": "Přijmout",
     "accepting": "Přijímání…",
@@ -104,6 +125,7 @@
     "connecting": "Připojování…",
     "connectionLost": "Spojení ztraceno",
     "connectionLostDescription": "Ztratili jsme spojení se serverem. Automaticky opakujeme.",
+    "contactUs": "Kontaktujte nás",
     "convertTo": "Převést na",
     "copied": "Zkopírováno",
     "copy": "Kopírovat",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Probíhá jiná práce. Zkuste to prosím za chvíli.",
       "configurationIncomplete": "Tato akce není plně nastavena. Obraťte se na správce.",
-      "contact": "Kontaktujte nás",
       "featureDisabled": "Tato funkce je dočasně vypnutá.",
       "leaseLost": "Platnost rezervace akce vypršela. Zkuste to prosím znovu.",
       "notEnabled": "Tato akce není pro vaši organizaci povolena.",

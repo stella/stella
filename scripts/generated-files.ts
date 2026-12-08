@@ -66,6 +66,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -184,6 +185,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "bun-toolchain": ["packages/portable-path/src/index.ts"],
   "mobile-ui-theme": ["packages/portable-path/src/index.ts"],
+  "extension-popup-theme": ["packages/portable-path/src/index.ts"],
   "mobile-icons": ["packages/portable-path/src/index.ts"],
   "outcome-page": [
     "packages/portable-path/src/index.ts",
@@ -334,6 +336,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/push/apns-config.ts",
     "apps/api/src/lib/push/push-delivery-queue.ts",
     "apps/api/src/lib/push/timer-activity-queue.ts",
+    "apps/api/src/lib/reference-rates/*",
     "apps/api/src/lib/review-organization/*",
     "apps/api/src/lib/scheduler/*",
     "apps/api/src/lib/scheduler/tasks/*",
@@ -870,6 +873,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -996,6 +1000,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -1479,14 +1484,25 @@ const GENERATOR_DECLARATIONS = [
     id: "valkey-acl-manifest",
     outputKind: "committed",
     outputs: ["packages/redis-config/valkey-acl.gen.json"],
+    // The commands come from every module an identity's entrypoints load,
+    // and from the client libraries the lockfile pins.
     inputs: [
-      "apps/api/src/bullmq-queue-hosts.ts",
-      "apps/api/src/bullmq-queue-identities.ts",
-      "packages/collation/src/*",
-      "packages/redis-config/src/*",
-      "packages/scripts/src/offline-check-startup.ts",
+      "bun.lock",
+      "apps/api/package.json",
+      "apps/api/src/**",
+      "apps/api/scripts/**",
+      "apps/collab/package.json",
+      "apps/collab/src/**",
+      "packages/*/package.json",
+      "packages/*/src/**",
+      "scripts/api-test-impact.ts",
+      // The import graph's module loads these with it.
+      "scripts/api-test-shard-plan.ts",
+      "scripts/plan-output-codec.ts",
       "scripts/offline-check-startup.ts",
       "scripts/valkey-acl-manifest.ts",
+      "scripts/valkey-commands.ts",
+      "scripts/valkey-identity-entrypoints.ts",
     ],
     checkInputs: ["scripts/offline-network-preload.ts"],
     write: ["bun", "scripts/valkey-acl-manifest.ts", "--write"],
@@ -1498,7 +1514,10 @@ const GENERATOR_DECLARATIONS = [
       "--check",
     ],
     autofix: true,
-    after: [],
+    // The import graph follows API modules into the generated capability
+    // runtime and MCP app bundles, which a clean checkout lacks until their
+    // generators write them.
+    after: ["capability-runtime", "mcp-app-bundles"],
   },
   {
     id: "mobile-ui-theme",
@@ -1525,6 +1544,32 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-mobile-ui-theme.ts", "--write"],
     check: ["bun", "scripts/generate-mobile-ui-theme.ts"],
+    autofix: true,
+    after: [],
+  },
+  {
+    id: "extension-popup-theme",
+    outputKind: "committed",
+    outputs: ["apps/extension/src/entrypoints/popup/theme.gen.css"],
+    inputs: [
+      "packages/ui/src/styles/theme.css",
+      "scripts/generate-extension-popup-theme.ts",
+      // The token resolution it shares with the mobile theme.
+      "scripts/generate-mobile-ui-theme.ts",
+      "packages/ui/src/lib/auth-sky.logic.ts",
+      "scripts/generated-artifacts.ts",
+      "packages/scripts/src/generated-artifact-format.ts",
+      // Tailwind's palette, which the web theme's colours are mixed from.
+      "package.json",
+      "bun.lock",
+    ],
+    checkInputs: [
+      "bunfig.toml",
+      ".prettierrc.yml",
+      ...TRANSITIVE_GENERATOR_INPUTS["extension-popup-theme"],
+    ],
+    write: ["bun", "scripts/generate-extension-popup-theme.ts", "--write"],
+    check: ["bun", "scripts/generate-extension-popup-theme.ts"],
     autofix: true,
     after: [],
   },
@@ -1804,7 +1849,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "capability-catalog",
     outputKind: "derived",
-    outputs: ["packages/cli/capabilities/**"],
+    outputs: [
+      "packages/cli/capabilities/**",
+      ...CI_GENERATED_OUTPUTS.capabilityCatalog,
+    ],
     inputs: [
       "apps/api/src/**",
       "apps/api/src/handlers/**",
@@ -1815,6 +1863,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/src/**",
       "packages/**",
       "bunfig.toml",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
     write: ["bun", "--cwd=packages/cli", "run", "generate:capabilities"],
@@ -1945,6 +1994,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/codegen.ts",
       "packages/cli/package.json",
       "packages/cli/capabilities/**",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [
       "apps/api/src/lib/write-contract/write-contract.ts",
@@ -2652,6 +2702,54 @@ const GENERATOR_DECLARATIONS = [
     after: [],
   },
   {
+    id: "web-browser-floor",
+    outputKind: "committed",
+    outputs: ["apps/web/src/lib/browser-support/browser-floor.gen.json"],
+    inputs: [
+      "apps/web/scripts/browser-range.ts",
+      "apps/web/scripts/compat-release.ts",
+      "apps/web/src/lib/browser-support/browser-floor.ts",
+      "apps/web/src/lib/browser-support/browser-floor.gen.json",
+      "apps/web/src/lib/browser-support/required-browser-features.ts",
+      "apps/web/package.json",
+    ],
+    write: ["bun", "apps/web/scripts/browser-range.ts", "--write"],
+    check: null,
+    unchecked:
+      "The floor is pinned on purpose: its Baseline part moves with the date, so a drift is a note to review, not a failure; the supported browser API check fails a PDF floor below its required features",
+    autofix: false,
+    after: [],
+  },
+  {
+    id: "web-browser-api-probes",
+    outputKind: "committed",
+    outputs: [
+      "apps/web/src/lib/browser-support/floor-probes.gen.json",
+      "apps/web/src/lib/browser-support/newer-builtins.gen.json",
+    ],
+    inputs: [
+      "scripts/web-browser-api-check.ts",
+      "scripts/bundle-startup-sourcemap.ts",
+      "apps/web/scripts/browser-gate.ts",
+      "apps/web/scripts/browser-range.ts",
+      "apps/web/scripts/compat-release.ts",
+      "apps/web/src/lib/browser-support/browser-floor.gen.json",
+      "apps/web/src/lib/browser-support/browser-floor.ts",
+      "apps/web/src/lib/browser-support/browser-update.ts",
+      "apps/web/src/lib/browser-support/required-browser-features.ts",
+      "apps/web/src/lib/platform/contact.ts",
+      "apps/web/package.json",
+      "packages/portable-path/src/index.ts",
+      "packages/scripts/src/syntax-tree.ts",
+    ],
+    write: ["bun", "scripts/web-browser-api-check.ts", "--write"],
+    check: null,
+    checkedBy: "Supported browser API check",
+    checkedWith: ["bun", "scripts/web-browser-api-check.ts"],
+    autofix: false,
+    after: ["web-browser-floor"],
+  },
+  {
     id: "i18n-messages-web",
     outputKind: "derived",
     outputs: CI_GENERATED_OUTPUTS.webMessages,
@@ -2660,6 +2758,14 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/src/i18n/namespaces.json",
       "packages/scripts/src/i18n-namespaces.ts",
       "packages/scripts/src/i18n-typegen.ts",
+      "apps/web/scripts/browser-gate.ts",
+      "apps/web/src/lib/browser-support/browser-floor.ts",
+      "apps/web/src/lib/browser-support/browser-floor.gen.json",
+      "apps/web/src/lib/browser-support/browser-update.ts",
+      "apps/web/src/lib/browser-support/required-browser-features.ts",
+      "apps/web/src/lib/browser-support/floor-probes.gen.json",
+      "apps/web/src/lib/browser-support/newer-builtins.gen.json",
+      "apps/web/src/lib/platform/contact.ts",
       "apps/web/package.json",
     ],
     write: ["bun", "--filter", "@stll/web", "generate:messages"],

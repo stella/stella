@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Recarregue a página. Se acontecer de novo, abra o stella em outro navegador atualizado ou fale conosco.",
+    "title": "Algo deu errado ao carregar o stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Depois de atualizar, recarregue esta página.",
+    "details": "Detalhes para o suporte",
+    "minimums": "Compatíveis: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Faltando: {features}",
+    "otherBrowser": "Ou abra o stella em outro navegador atualizado.",
+    "pdfReason": "Faltam recursos de que o stella precisa para mostrar PDFs.",
+    "pdfTitle": "Seu navegador é antigo demais para ver PDFs no stella",
+    "pdfTitleNamed": "Seu navegador ({browser}) é antigo demais para ver PDFs no stella",
+    "reason": "Faltam recursos de que o stella precisa.",
+    "reload": "Recarregar página",
+    "title": "Seu navegador é antigo demais para o stella",
+    "titleNamed": "Seu navegador ({browser}) é antigo demais para o stella",
+    "updateBrowser": "Como atualizar o {browser}",
+    "updateIos": "Como atualizar o iOS ou iPadOS (o Safari é atualizado com ele)",
+    "updateMacos": "Como atualizar o macOS (o Safari é atualizado com ele)"
+  },
   "common": {
     "accept": "Aceitar",
     "accepting": "Aceitando…",
@@ -104,6 +125,7 @@
     "connecting": "Conectando…",
     "connectionLost": "Conexão perdida",
     "connectionLostDescription": "Perdemos a conexão com o servidor. Tentando novamente automaticamente.",
+    "contactUs": "Entre em contato",
     "convertTo": "Converter para",
     "copied": "Copiado",
     "copy": "Copiar",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Há outras tarefas em andamento. Tente novamente em instantes.",
       "configurationIncomplete": "Esta ação não está totalmente configurada. Entre em contato com seu administrador.",
-      "contact": "Entre em contato",
       "featureDisabled": "Este recurso está temporariamente desativado.",
       "leaseLost": "A reserva da ação expirou. Tente novamente.",
       "notEnabled": "Esta ação não está habilitada para sua organização.",

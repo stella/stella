@@ -561,9 +561,7 @@ export const organizationSsoPolicy = pgTable(
 export const organizationTwoFactorPolicy = pgTable(
   "organization_two_factor_policy",
   {
-    organizationId: text("organization_id")
-      .primaryKey()
-      .references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").primaryKey(),
     /**
      * `required`: a member reaches the organization only with a verified
      * authenticator app, or through a session the organization's own
@@ -579,6 +577,11 @@ export const organizationTwoFactorPolicy = pgTable(
       .notNull(),
   },
   (table) => [
+    foreignKey({
+      name: "org_two_factor_policy_org_fk",
+      columns: [table.organizationId],
+      foreignColumns: [organization.id],
+    }).onDelete("cascade"),
     check(
       "organization_two_factor_policy_requirement_check",
       inArray(table.requirement, ORGANIZATION_TWO_FACTOR_REQUIREMENTS),

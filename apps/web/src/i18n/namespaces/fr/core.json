@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Rechargez la page. Si le problème se reproduit, ouvrez stella dans un autre navigateur à jour ou contactez-nous.",
+    "title": "Un problème est survenu lors du chargement de stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Après la mise à jour, rechargez cette page.",
+    "details": "Détails pour l’assistance",
+    "minimums": "Pris en charge : Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Manquant : {features}",
+    "otherBrowser": "Ou ouvrez stella dans un autre navigateur à jour.",
+    "pdfReason": "Il lui manque des fonctionnalités dont stella a besoin pour afficher les PDF.",
+    "pdfTitle": "Votre navigateur est trop ancien pour afficher les PDF dans stella",
+    "pdfTitleNamed": "Votre navigateur ({browser}) est trop ancien pour afficher les PDF dans stella",
+    "reason": "Il lui manque des fonctionnalités dont stella a besoin.",
+    "reload": "Recharger la page",
+    "title": "Votre navigateur est trop ancien pour stella",
+    "titleNamed": "Votre navigateur ({browser}) est trop ancien pour stella",
+    "updateBrowser": "Comment mettre à jour {browser}",
+    "updateIos": "Comment mettre à jour iOS ou iPadOS (Safari se met à jour avec)",
+    "updateMacos": "Comment mettre à jour macOS (Safari se met à jour avec)"
+  },
   "common": {
     "accept": "Accepter",
     "accepting": "Acceptation en cours…",
@@ -104,6 +125,7 @@
     "connecting": "Connexion en cours…",
     "connectionLost": "Connexion perdue",
     "connectionLostDescription": "La connexion au serveur a été perdue. Nouvelle tentative automatique.",
+    "contactUs": "Contactez-nous",
     "convertTo": "Convertir en",
     "copied": "Copié",
     "copy": "Copier",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "D’autres opérations sont en cours. Veuillez réessayer dans un instant.",
       "configurationIncomplete": "Cette action n’est pas entièrement configurée. Contactez votre administrateur.",
-      "contact": "Contactez-nous",
       "featureDisabled": "Cette fonctionnalité est temporairement désactivée.",
       "leaseLost": "La réservation de l’action a expiré. Veuillez réessayer.",
       "notEnabled": "Cette action n’est pas activée pour votre organisation.",
