@@ -66,7 +66,7 @@ export const PROCESS_DECISION_KEPT = {
   NOTHING: "nothing",
 } as const;
 
-export type ProcessDecisionKept =
+type ProcessDecisionKept =
   (typeof PROCESS_DECISION_KEPT)[keyof typeof PROCESS_DECISION_KEPT];
 
 /**

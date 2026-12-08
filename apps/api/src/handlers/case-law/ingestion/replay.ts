@@ -159,6 +159,7 @@ import {
   assertDecisionLanguageIdentity,
   decisionReplayIdentity,
 } from "@/api/lib/legal-search/decision-language-identity";
+import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
@@ -2167,7 +2168,7 @@ const readDocumentKeptChange = async ({
             incomingCarriesDocument: shape.incomingCarriesDocument,
           }),
           reviews: writeRestatesReviews(composed, {
-            sections: canonical.value.sections ?? [],
+            sections: decisionSections(composed),
           }),
         };
   return Result.ok({

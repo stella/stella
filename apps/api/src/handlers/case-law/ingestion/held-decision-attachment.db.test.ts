@@ -407,8 +407,8 @@ if (!databaseUrl || !runPostgresTests) {
         kept: PROCESS_DECISION_KEPT.OBSERVATION,
         changed: false,
         derived: {
-          citationExtractionVersion: null,
-          reviewExtractionVersion: null,
+          citationExtractionVersion: existing.citationExtractionVersion,
+          reviewExtractionVersion: existing.reviewExtractionVersion,
         },
         searchVectorFailed: false,
       });

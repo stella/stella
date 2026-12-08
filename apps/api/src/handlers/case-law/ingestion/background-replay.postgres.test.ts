@@ -48,6 +48,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import { createBackgroundReplayRunner } from "@/api/handlers/case-law/ingestion/background-replay-runner";
 import { createBackgroundReplayStore } from "@/api/handlers/case-law/ingestion/background-replay-store";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import {
   REPLAY_NOT_COMPARED,
   REPLAY_ROW_OUTCOME,
@@ -58,6 +59,7 @@ import {
   emptyLawLinkTotals,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
 import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -519,6 +521,15 @@ if (!databaseUrl || !enabled) {
 
     test("canonical watermark-only work stays retryable without a terminal row receipt", async () => {
       const state = await fixture(10);
+      // Derivations current, so the kept observation holds nothing back:
+      // only the parser stamp the watermark write cannot move is behind.
+      await db
+        .update(caseLawDecisions)
+        .set({
+          citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+          reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+        })
+        .where(eq(caseLawDecisions.sourceId, state.source.id));
       const fake = startReplayFixtureStorage();
       try {
         await withSlots({
@@ -558,6 +569,62 @@ if (!databaseUrl || !enabled) {
                 .from(caseLawReplayBlocked)
                 .where(eq(caseLawReplayBlocked.sourceId, state.source.id)),
             ).toHaveLength(0);
+            const decisions = await db
+              .select()
+              .from(caseLawDecisions)
+              .where(eq(caseLawDecisions.sourceId, state.source.id));
+            expect(
+              decisions.every(({ parserVersion }) => parserVersion === 1),
+            ).toBe(true);
+            expect(
+              fake.requests.filter(({ method }) => method === "PUT"),
+            ).toHaveLength(0);
+          },
+        });
+      } finally {
+        fake.stop();
+      }
+    });
+
+    test("canonical watermark-only work over derivations a complete write would redo ends held, not retried", async () => {
+      const state = await fixture(10);
+      const [heldId] = state.ids;
+      if (heldId === undefined) {
+        panic("Expected first fixture decision");
+      }
+      const fake = startReplayFixtureStorage();
+      try {
+        await withSlots({
+          run: async ([slot]) => {
+            expect(
+              await tick({
+                fixture: state,
+                slot,
+                canonical: canonicalReplay(true),
+                maxRows: 1,
+              }),
+            ).toMatchObject({
+              attempted: 1,
+              applied: 0,
+              blocked: 1,
+              errors: 0,
+            });
+            expect(
+              (
+                await db
+                  .select()
+                  .from(caseLawReplayBatches)
+                  .where(eq(caseLawReplayBatches.firstDecisionId, heldId))
+              ).at(0),
+            ).toMatchObject({
+              status: "blocked",
+              outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+              blocked: 1,
+              failed: 0,
+              retryAt: null,
+              failureCode: null,
+            });
+            expect((await state.checkpoint())?.cursor).toBe(heldId);
             const decisions = await db
               .select()
               .from(caseLawDecisions)
