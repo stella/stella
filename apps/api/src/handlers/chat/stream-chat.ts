@@ -375,11 +375,12 @@ const STELLA_ANON_RESTORATIONS_EVENT = "stella.anon-restorations";
 export const INTERRUPTS_COMMITTED_EVENT = "interrupts:committed";
 
 /**
- * Tells the page that the answers a continuation resumed with are kept. The
- * turn was stored answered when it was accepted; once production starts, the
- * run can no longer return to its awaiting checkpoint
- * (`ChatTurnRun.restorableCheckpoint`), so every later end, a failed one
- * included, reloads with these answers.
+ * Tells the page that the answers a continuation resumed with are kept.
+ * Accepting the turn stored them (`persistClaimedReplayMessage`); only a lost
+ * admission before production returns the turn to its awaiting checkpoint
+ * (`ChatTurnRun.restorableCheckpoint`). From production start every end, a
+ * failed one included, reloads with these answers, so the streamed response
+ * says so first.
  */
 export const interruptsCommittedChunk = (
   resume: readonly RunAgentResumeItem[] | undefined,
