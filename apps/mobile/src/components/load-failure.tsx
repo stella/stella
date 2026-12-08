@@ -4,7 +4,6 @@ import * as WebBrowser from "expo-web-browser";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
@@ -14,6 +13,7 @@ import { accountSecurityPageUrl } from "@/connection/account-page";
 import { useSession } from "@/connection/session-provider";
 import { needsConsent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import { needsTwoFactorSetup } from "@/state/two-factor-required";
 
 /**
  * Why a screen's data did not load, as far as the app can tell: no answer
@@ -61,9 +61,7 @@ const loadFailure = (error: ApiError): LoadFailure => {
   if (error.status >= 500) {
     return { kind: "server", status: error.status };
   }
-  // The organization requires two-factor and this account has not set it
-  // up; the web app's account security is where it is done.
-  if (error.code === TWO_FACTOR_SETUP_REQUIRED_CODE) {
+  if (needsTwoFactorSetup(error)) {
     return { kind: "twoFactor" };
   }
   return { kind: "refused", status: error.status, detail: error.detail };
