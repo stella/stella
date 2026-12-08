@@ -13,7 +13,7 @@
 // parser-output-unchanged: the ÚOHS adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: completion admission uses typed Results and job-boundary rejection; parsing and stored output are unchanged.
 // parser-output-unchanged: gate definitions share their owner and immediate request-boundary checks share publisher pacing; response parsing and stored output are unchanged.
-// parser-output-unchanged: case-law gates pace adaptively from request outcomes; response parsing and stored output are unchanged.
+// parser-output-unchanged: gates that opt in pace adaptively from request outcomes; response parsing and stored output are unchanged.
 /**
  * What each publisher costs, declared once, and the only fetch that spends it.
  *
@@ -38,7 +38,11 @@ import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagno
 import { DAY_IN_MS } from "@stll/time";
 
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
-import { PUBLISHER_GATES, type PublisherGateId } from "./publisher-gates";
+import {
+  PUBLISHER_GATES,
+  type PublisherGateId,
+  publisherGatePaceLimit,
+} from "./publisher-gates";
 import {
   getPublisherRequestGate,
   type PublisherPaceOutcome,
@@ -159,6 +163,7 @@ const createPublisherGateSlotAtInterval = ({
   dependencies,
 }: CreatePublisherGateSlotWithIntervalOptions): PublisherRequestSlot => {
   const { publisher } = PUBLISHER_GATES[gateId];
+  const pace = publisherGatePaceLimit(gateId);
   return getPublisherRequestGate().createPublisherRequestSlot(
     {
       intervalMs: Math.max(PUBLISHER_GATES[gateId].intervalMs, intervalMs),
@@ -166,7 +171,12 @@ const createPublisherGateSlotAtInterval = ({
       publisherCode: gateId,
       publisher,
       ...(CHECKED_CASE_LAW_GATES.has(gateId)
-        ? { cooldown: "shared", pace: "adaptive" }
+        ? {
+            cooldown: "shared",
+            ...(pace === undefined
+              ? {}
+              : { pace: { maxIntervalMs: pace.maxIntervalMs } }),
+          }
         : {}),
     },
     dependencies,
@@ -366,19 +376,20 @@ export const deferPublisherGate = async (
 export const observePublisherGate = async (
   gateId: PublisherGateId,
   outcome: PublisherPaceOutcome,
+  signal?: AbortSignal,
 ): Promise<PublisherPaceStep | null> => {
   const immediate = immediateRequestGate.getStore();
   if (immediate?.gateId === gateId) {
-    return await immediate.slot.observe(outcome);
+    return await immediate.slot.observe(outcome, signal);
   }
   const runLimit = runPublisherLimit.getStore();
   if (runLimit?.gateId === gateId) {
-    return await runLimit.gateSlot.observe(outcome);
+    return await runLimit.gateSlot.observe(outcome, signal);
   }
   if (!getPublisherRequestGate().publisherGateReserves()) {
     return null;
   }
-  return await getPublisherGateSlot(gateId).observe(outcome);
+  return await getPublisherGateSlot(gateId).observe(outcome, signal);
 };
 
 /** Shared deadline in epoch milliseconds, based on Redis TIME, not the caller clock. */

@@ -154,6 +154,12 @@ export type PublisherFetchInit = FetchWithTimeoutInit & {
   refusalMode?: PublisherRefusalMode | undefined;
   /** Publisher-defined redirect target; use manual redirects to inspect it. */
   isRateLimitRedirect?: (response: Response) => boolean;
+  /**
+   * Which attempt of one logical request this send is, from 0. Only a first
+   * attempt's failure paces the gate, so a request's own retries never
+   * widen it; an answer on any attempt narrows it.
+   */
+  attempt?: number | undefined;
   /** Stops a batch's queued sends without cancelling requests already dispatched. */
   dispatchFence?:
     | {
@@ -214,6 +220,15 @@ const PUBLISHER_PACE_FAILURE_STATUSES = new Set([408, 429, 502, 503, 504]);
 /** Stable name for every adaptive interval change, so dashboards can follow it. */
 const PUBLISHER_PACE_EVENT = "case_law.ingestion.publisher_pace_changed";
 
+/** An outcome the gate's pace store did not take; the request itself stands. */
+const PUBLISHER_PACE_UNRECORDED_EVENT =
+  "case_law.ingestion.publisher_pace_unrecorded";
+
+/** At most one unrecorded-pace warning per gate in this window. */
+const PUBLISHER_PACE_UNRECORDED_WARN_INTERVAL_MS = 10 * 60_000;
+
+const paceUnrecordedWarnedAt = new Map<PublisherGateId, number>();
+
 type PublisherPaceEvidence =
   | { outcome: "answer"; httpStatus: number }
   | {
@@ -270,9 +285,11 @@ const sendPacedPublisherRequest = async (
   {
     dispatchFence,
     isRateLimitRedirect,
+    attempt,
   }: {
     dispatchFence: PublisherFetchInit["dispatchFence"] | undefined;
     isRateLimitRedirect: PublisherFetchInit["isRateLimitRedirect"] | undefined;
+    attempt: number | undefined;
   },
 ): Promise<Response> => {
   const sent = await Result.tryPromise({
@@ -288,8 +305,13 @@ const sendPacedPublisherRequest = async (
     [requestOptions.signal ?? undefined, dispatchFence?.signal],
     isRateLimitRedirect,
   );
-  if (evidence !== undefined) {
-    await recordPublisherPace(gateId, evidence);
+  // A retry's failure belongs to the request whose first attempt already
+  // counted, so one failing request steps the gate at most once.
+  if (
+    evidence !== undefined &&
+    (evidence.outcome === "answer" || (attempt ?? 0) === 0)
+  ) {
+    await recordPublisherPace(gateId, evidence, requestOptions.signal);
   }
   if (sent.isErr()) {
     throw sent.error;
@@ -298,19 +320,48 @@ const sendPacedPublisherRequest = async (
 };
 
 /**
- * Feed one send's outcome to the gate and log the interval it leaves. A store
- * failure here is not the request's failure: the next reservation reports an
- * unavailable store through its own typed path.
+ * A store failure while recording is not the request's failure, so the
+ * request stands; the warning, at most one per gate per window, keeps a pace
+ * that stopped recording visible.
  */
+const warnPublisherPaceUnrecorded = (
+  gateId: PublisherGateId,
+  evidence: PublisherPaceEvidence,
+  cause: unknown,
+): void => {
+  const now = Temporal.Now.instant().epochMilliseconds;
+  const warnedAt = paceUnrecordedWarnedAt.get(gateId);
+  if (
+    warnedAt !== undefined &&
+    now - warnedAt < PUBLISHER_PACE_UNRECORDED_WARN_INTERVAL_MS
+  ) {
+    return;
+  }
+  paceUnrecordedWarnedAt.set(gateId, now);
+  getIngestionDiagnosticsSink().warn(PUBLISHER_PACE_UNRECORDED_EVENT, {
+    gateId,
+    publisher: PUBLISHER_GATES[gateId].publisher,
+    outcome: evidence.outcome,
+    "error.type": cause instanceof Error ? cause.name : typeof cause,
+  });
+};
+
+/** Feed one send's outcome to the gate and log the interval it leaves. */
 const recordPublisherPace = async (
   gateId: PublisherGateId,
   evidence: PublisherPaceEvidence,
+  signal: AbortSignal | null | undefined,
 ): Promise<void> => {
   const observed = await Result.tryPromise({
-    try: async () => await observePublisherGate(gateId, evidence.outcome),
+    try: async () =>
+      await observePublisherGate(gateId, evidence.outcome, signal ?? undefined),
     catch: (cause) => cause,
   });
-  const step = observed.unwrapOr(null);
+  if (observed.isErr()) {
+    warnPublisherPaceUnrecorded(gateId, evidence, observed.error);
+    return;
+  }
+  const step = observed.value;
   if (step === null || step.intervalMs === step.previousIntervalMs) {
     return;
   }
@@ -359,6 +410,7 @@ const fetchPublisherRequest = async (
     expectedContentType,
     isRateLimitRedirect: _isRateLimitRedirect,
     dispatchFence,
+    attempt,
     ...requestInit
   } = init;
   const gateSignal =
@@ -373,12 +425,13 @@ const fetchPublisherRequest = async (
     target: string | URL,
     requestOptions: FetchWithTimeoutInit,
   ) => {
-    // Each request, including a redirect or backoff attempt, is observed,
-    // and its outcome paces the gate's next reservation.
+    // Each send, a redirect hop included, is observed, and its outcome paces
+    // the gate's next reservation.
     const sendRequest = async () =>
       await sendPacedPublisherRequest(gateId, target, requestOptions, {
         dispatchFence,
         isRateLimitRedirect: _isRateLimitRedirect,
+        attempt,
       });
     if (fetchStage === "listing") {
       return await sendRequest();
@@ -639,6 +692,7 @@ export const fetchWithRetry = async (
         headers,
         timeoutMs,
         signal,
+        attempt,
       });
 
       if (
@@ -774,7 +828,7 @@ export const retryPublisherRequest = async (
     init.signal?.throwIfAborted();
     init.dispatchFence?.signal.throwIfAborted();
     const fetched = await Result.tryPromise({
-      try: async () => await runtime.request(url, requestInit),
+      try: async () => await runtime.request(url, { ...requestInit, attempt }),
       catch: (cause) =>
         cause instanceof AdapterFetchError
           ? cause

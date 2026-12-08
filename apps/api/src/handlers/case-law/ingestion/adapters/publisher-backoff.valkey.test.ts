@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -35,6 +36,9 @@ import {
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const COOLDOWN_MS = 1000;
 const INTERVAL_MS = 100;
+/** The widest interval an adaptive test gate paces at. */
+const PACE_MAX_MS = 2000;
+const PACE_BOUNDS = { floorMs: INTERVAL_MS, maxIntervalMs: PACE_MAX_MS };
 
 type GateOptions = {
   client: PublisherGateClient;
@@ -80,7 +84,9 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
             publisherCode: "cellar-eu",
             publisher: "ECJ backoff test",
             cooldown: "shared",
-            ...(pace === undefined ? {} : { pace }),
+            ...(pace === undefined
+              ? {}
+              : { pace: { maxIntervalMs: PACE_MAX_MS } }),
           },
           { redis: () => client, sleep },
         ),
@@ -140,6 +146,55 @@ const positiveTtl = async (
   expect(ttl).toBeGreaterThan(0);
   return ttl;
 };
+
+const PACE_VALUE = /^(\d+):(\d+):(\d+):(\d+):(\d*)$/u;
+
+/** The pace an adaptive gate stores, read as its scripts read it. */
+const readPace = async (
+  client: PublisherStore["first"],
+  key: CoordinationKey,
+): Promise<PublisherPaceState | undefined> => {
+  const value = await client.send("GET", [key]);
+  const match = typeof value === "string" ? PACE_VALUE.exec(value) : null;
+  if (match === null) {
+    return undefined;
+  }
+  const [, intervalMs, failures, admissions, countedAdmissions, admittedAt] =
+    match.map(Number);
+  return {
+    intervalMs: intervalMs ?? 0,
+    failures: failures ?? 0,
+    admissions: admissions ?? 0,
+    countedAdmissions: countedAdmissions ?? 0,
+    admittedAt: match[5] === "" ? undefined : admittedAt,
+  };
+};
+
+/** Store a pace the way the scripts write one. */
+const writePace = async (
+  client: PublisherStore["first"],
+  key: CoordinationKey,
+  pace: PublisherPaceState,
+) => {
+  await client.send("SET", [
+    key,
+    [
+      pace.intervalMs,
+      pace.failures,
+      pace.admissions,
+      pace.countedAdmissions,
+      pace.admittedAt ?? "",
+    ].join(":"),
+    "PX",
+    String(PUBLISHER_PACE.ttlMs),
+  ]);
+};
+
+const storedPace = async (
+  client: PublisherStore["first"],
+  key: CoordinationKey,
+): Promise<PublisherPaceState> =>
+  (await readPace(client, key)) ?? panic("The adaptive gate stored no pace");
 
 /**
  * The gate admits once Redis time reaches the cooldown deadline, compared at
@@ -852,20 +907,15 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const admit = async () => {
           model = admitPublisherPace(model, 0);
           if (model !== undefined) {
-            await first.send("HSET", [
-              paceKey,
-              "admissions",
-              String(model.admissions),
-            ]);
+            await writePace(first, paceKey, model);
           }
         };
+        // The script returns the rule's step and stores the rule's state.
         const observe = async (outcome: PublisherPaceOutcome) => {
-          const expected = stepPublisherPace(model, outcome, INTERVAL_MS);
+          const expected = stepPublisherPace(model, outcome, PACE_BOUNDS);
           model = expected.state;
           expect(await adaptive.observe(outcome)).toEqual(expected.step);
-          expect(await first.send("EXISTS", [paceKey])).toBe(
-            model === undefined ? 0 : 1,
-          );
+          expect(await readPace(first, paceKey)).toEqual(model);
           return model;
         };
         await observe("failure");
@@ -874,12 +924,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           await admit();
           await observe("failure");
         }
-        expect(Number(await first.send("HGET", [paceKey, "intervalMs"]))).toBe(
-          PUBLISHER_PACE.capMs,
-        );
+        expect((await storedPace(first, paceKey)).intervalMs).toBe(PACE_MAX_MS);
         const ttl = await positiveTtl(first, paceKey);
         expect(ttl).toBeLessThanOrEqual(PUBLISHER_PACE.ttlMs);
-        // From the cap to a 100 ms floor is about 125 answers.
+        // From the limit to the floor, a twentieth at a time, is about sixty answers.
         let answers = 0;
         let left: PublisherPaceState | undefined = model;
         while (left !== undefined && answers < 200) {
@@ -887,8 +935,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           answers += 1;
         }
         expect(left).toBeUndefined();
-        expect(answers).toBeGreaterThan(100);
-        expect(await first.send("EXISTS", [paceKey])).toBe(0);
+        expect(answers).toBeGreaterThan(50);
+        expect(await readPace(first, paceKey)).toBeUndefined();
       });
     });
 
@@ -902,17 +950,17 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         await workers[0]?.observe("failure");
         // A real reservation records the admission that opens the next window.
         await workers[1]?.();
-        expect(await first.send("HGET", [paceKey, "admissions"])).toBe("1");
+        expect((await storedPace(first, paceKey)).admissions).toBe(1);
         await Promise.all(
           Array.from(
             { length: 10 },
             async (_, index) => await workers[index % 2]?.observe("failure"),
           ),
         );
-        expect([
-          await first.send("HGET", [paceKey, "intervalMs"]),
-          await first.send("HGET", [paceKey, "failures"]),
-        ]).toEqual([String(INTERVAL_MS * 2), "2"]);
+        expect(await storedPace(first, paceKey)).toMatchObject({
+          intervalMs: INTERVAL_MS * 2,
+          failures: 2,
+        });
       });
     });
 
@@ -923,13 +971,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           await failing();
           await failing.observe("failure");
         }
-        const intervalMs = Number(
-          await first.send("HGET", [paceKey, "intervalMs"]),
-        );
+        const { intervalMs, admittedAt = 0 } = await storedPace(first, paceKey);
         expect(intervalMs).toBe(INTERVAL_MS * 4);
-        const admittedAt = Number(
-          await first.send("HGET", [paceKey, "admittedAt"]),
-        );
+        expect(admittedAt).toBeGreaterThan(0);
         const restarted = gate({
           client: gateClient(second),
           pace: "adaptive",
@@ -939,6 +983,53 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         }
         await waitForValkeyTime(second, admittedAt + intervalMs);
         expect(await restarted.tryReserve()).toBe(true);
+      });
+    });
+
+    test("a sleeper booked at the floor is held again when the interval widens while it sleeps", async () => {
+      await withStore(async ({ first, second, paceKey, gate }) => {
+        // A floor long enough that the sleeper's booking always waits.
+        const floorMs = 1000;
+        const holder = gate({
+          client: gateClient(first),
+          intervalMs: floorMs,
+          pace: "adaptive",
+        });
+        // The pace exists once an outcome is observed; the next admission
+        // records itself in it.
+        await holder();
+        await holder.observe("failure");
+        await holder();
+        const held = await storedPace(first, paceKey);
+        const admittedAt = held.admittedAt ?? 0;
+        expect(admittedAt).toBeGreaterThan(0);
+        let widened = false;
+        const sleeper = gate({
+          client: gateClient(second),
+          intervalMs: floorMs,
+          pace: "adaptive",
+          // The sleeper booked its slot at the floor; the interval widens
+          // before it wakes, as another worker's failures would widen it.
+          sleep: async (durationMs, signal) => {
+            if (!widened) {
+              widened = true;
+              await writePace(first, paceKey, {
+                ...(await storedPace(first, paceKey)),
+                intervalMs: PACE_MAX_MS,
+              });
+            }
+            await waitForValkeyTime(
+              second,
+              (await redisNow(second)) + durationMs,
+              signal,
+            );
+          },
+        });
+        await sleeper();
+        expect(widened).toBe(true);
+        expect(await redisNow(second)).toBeGreaterThanOrEqual(
+          admittedAt + PACE_MAX_MS,
+        );
       });
     });
   });

@@ -21,13 +21,26 @@ export type PublisherRequestGateConfig = {
       cooldown: "shared";
       /**
        * The configured interval is a floor the gate widens while the
-       * publisher stops answering, and narrows again while it answers. Only
-       * a shared gate paces adaptively: the widened interval lives beside its
-       * cooldown in the shared store.
+       * publisher stops answering, up to this limit, and narrows again while
+       * it answers. Only a shared gate paces adaptively: the widened interval
+       * lives beside its cooldown in the shared store.
        */
-      pace?: "adaptive";
+      pace?: PublisherPaceLimit;
     }
 );
+
+/** How far a gate that paces adaptively may widen its interval. */
+export type PublisherPaceLimit = {
+  /** The widest interval; a page of the gate's adapters must still fit its timeout. */
+  maxIntervalMs: number;
+};
+
+/** The interval range one gate paces within. */
+export type PublisherPaceBounds = {
+  /** The configured interval. */
+  floorMs: number;
+  maxIntervalMs: number;
+};
 
 /**
  * How one request to the publisher ended, as the pacing reads it: a failure is
@@ -52,16 +65,15 @@ export type PublisherPaceStep = {
  *
  * - A failure counts once per admission window: only when the gate admitted a
  *   request after the last counted failure. A burst of parallel requests that
- *   fail together is one failure, not one per request.
+ *   fail together is one failure, not one per request. Only the first attempt
+ *   of a request reports a failure, so its own retries never step the gate.
  * - From the second consecutive counted failure on, each one doubles the
- *   interval, up to {@link PUBLISHER_PACE.capMs}. A single unanswered request
- *   is left to the per-request retry backoff; a publisher that stops
- *   answering reaches the cap within five more requests.
- * - Each answer resets the failure run and narrows the interval by 5 %, never
- *   below the configured floor. From the cap back to the floor takes about
- *   sixty answers, and the gate stops narrowing while failures keep pairing
- *   up: with independent losses it holds the floor below about one request
- *   in four going unanswered.
+ *   interval, up to the gate's {@link PublisherPaceLimit.maxIntervalMs}. A
+ *   single unanswered request is left to the per-request retry backoff.
+ * - Each answer, on any attempt, resets the failure run and narrows the
+ *   interval by 5 %, never below the configured floor. The gate stops
+ *   narrowing while failures keep pairing up: with independent losses it
+ *   holds the floor below about one request in four going unanswered.
  * - The state expires a week after its last change, so a publisher parked for
  *   days resumes at the interval it was left at.
  */
@@ -70,7 +82,6 @@ export const PUBLISHER_PACE = {
   narrowFactor: 0.95,
   /** Failures in a row before the interval starts to grow. */
   failuresBeforeGrowth: 2,
-  capMs: 60_000,
   ttlMs: 7 * DAY_IN_MS,
 } as const;
 
@@ -87,8 +98,10 @@ export type PublisherPaceState = {
 };
 
 /** The widest interval a gate paces at, never narrower than its floor. */
-export const publisherPaceCapMs = (floorMs: number): number =>
-  Math.max(PUBLISHER_PACE.capMs, floorMs);
+export const publisherPaceCapMs = ({
+  floorMs,
+  maxIntervalMs,
+}: PublisherPaceBounds): number => Math.max(maxIntervalMs, floorMs);
 
 /** Record one admission in the stored state, as the reservation script does. */
 export const admitPublisherPace = (
@@ -103,8 +116,9 @@ export const admitPublisherPace = (
 export const stepPublisherPace = (
   state: PublisherPaceState | undefined,
   outcome: PublisherPaceOutcome,
-  floorMs: number,
+  bounds: PublisherPaceBounds,
 ): { state: PublisherPaceState | undefined; step: PublisherPaceStep } => {
+  const { floorMs } = bounds;
   const previousIntervalMs = Math.max(floorMs, state?.intervalMs ?? floorMs);
   const failures = state?.failures ?? 0;
   const to = (
@@ -131,7 +145,9 @@ export const stepPublisherPace = (
         : { ...state, intervalMs: narrowed, failures: 0 },
     );
   }
-  // A failure counts once per admission window.
+  // A failure counts once per admission window. Failures of requests admitted
+  // before a newer admission can each count, so growth is bounded by one step
+  // per new admission.
   if (state !== undefined && state.admissions <= state.countedAdmissions) {
     return to(state);
   }
@@ -141,7 +157,7 @@ export const stepPublisherPace = (
     intervalMs:
       counted >= PUBLISHER_PACE.failuresBeforeGrowth
         ? Math.min(
-            publisherPaceCapMs(floorMs),
+            publisherPaceCapMs(bounds),
             Math.floor(previousIntervalMs * PUBLISHER_PACE.growthFactor),
           )
         : previousIntervalMs,
@@ -171,7 +187,10 @@ export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
   readCooldown: () => Promise<number | null>;
   defer: (durationMs: number, signal?: AbortSignal) => Promise<number | null>;
   /** Null when the gate does not pace adaptively. */
-  observe: (outcome: PublisherPaceOutcome) => Promise<PublisherPaceStep | null>;
+  observe: (
+    outcome: PublisherPaceOutcome,
+    signal?: AbortSignal,
+  ) => Promise<PublisherPaceStep | null>;
 };
 
 export type PublisherRequestGateImplementation = {
@@ -199,8 +218,10 @@ const createPassthroughSlot = (): PublisherRequestSlot =>
         _durationMs: number,
         _signal?: AbortSignal,
       ): Promise<null> => await Promise.resolve(null),
-      observe: async (_outcome: PublisherPaceOutcome): Promise<null> =>
-        await Promise.resolve(null),
+      observe: async (
+        _outcome: PublisherPaceOutcome,
+        _signal?: AbortSignal,
+      ): Promise<null> => await Promise.resolve(null),
     },
   );
 

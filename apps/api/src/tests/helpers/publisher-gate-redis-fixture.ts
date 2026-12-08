@@ -37,11 +37,10 @@ export const publisherGateRedisFixture = (
         if (outcome !== "failure" && outcome !== "answer") {
           return panic("Expected a publisher pace outcome");
         }
-        const { state, step } = stepPublisherPace(
-          paces.get(key),
-          outcome,
-          integer(args[4]),
-        );
+        const { state, step } = stepPublisherPace(paces.get(key), outcome, {
+          floorMs: integer(args[4]),
+          maxIntervalMs: integer(args[5]),
+        });
         if (state === undefined) {
           paces.delete(key);
         } else {
