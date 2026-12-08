@@ -5,7 +5,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { AUDIT_PERFORMER_FILTER } from "@stll/api-contract/audit-log";
-import type { AuditResource } from "@stll/api-contract/audit-log";
+import type { AuditAction, AuditResource } from "@stll/api-contract/audit-log";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -190,7 +190,7 @@ export function AuditLogsPage() {
   const user = useAuthenticatedUser();
   const [cursors, setCursors] = useState<readonly string[]>([]);
   const cursor = cursors.at(-1);
-  const [filterAction, setFilterAction] = useState<string>("");
+  const [filterAction, setFilterAction] = useState<AuditAction | null>(null);
   const [filterResourceType, setFilterResourceType] = useState<string>("");
   const [filterPerson, setFilterPerson] = useState<MemberOption | null>(null);
   const [filterPerformer, setFilterPerformer] = useState<PerformerChoice>(
@@ -206,10 +206,14 @@ export function AuditLogsPage() {
   });
   const performer =
     filterPerformer === ALL_PERFORMERS ? undefined : filterPerformer;
-  const resolvedResourceType = resolveAuditResourceTypeFilter(
+  const resourceTypeFilter = resolveAuditResourceTypeFilter(
     filterResourceType,
     (resourceType) => t(AUDIT_RESOURCE_PROJECTIONS[resourceType]),
   );
+  // Text that names no resource type matches no entry, so nothing is fetched.
+  const matchesNothing = resourceTypeFilter.type === "unmatched";
+  const filteredResourceType =
+    resourceTypeFilter.type === "kind" ? resourceTypeFilter.kind : undefined;
 
   const handleFilterChange = <T,>(setter: (val: T) => void, val: T) => {
     setter(val);
@@ -219,8 +223,8 @@ export function AuditLogsPage() {
   const queryParams: AuditLogsPageKey = {
     limit: AUDIT_LOG_PAGE_LIMIT,
     cursor,
-    action: filterAction || undefined,
-    resourceType: resolvedResourceType,
+    action: filterAction ?? undefined,
+    resourceType: filteredResourceType,
     userId: filterPerson?.userId,
     performer,
     from: dateRange.from,
@@ -240,6 +244,7 @@ export function AuditLogsPage() {
       viewer: { userId: user.id, organizationId: user.activeOrganizationId },
       key: queryParams,
     }),
+    enabled: !matchesNothing,
   });
 
   const phase = routeRowsPhase({
@@ -251,22 +256,26 @@ export function AuditLogsPage() {
   const pagingDisabled = isFetching || isPlaceholderData;
 
   let tableRows: AuditTableRows;
-  switch (status) {
-    case "pending":
-      tableRows = { type: "pending", previousPageEmpty: false };
-      break;
-    case "error":
-      tableRows = { type: "error", error: queryError, retry: refetch };
-      break;
-    case "success":
-      tableRows =
-        phase === "skeleton"
-          ? { type: "pending", previousPageEmpty: true }
-          : { type: "rows", items: data.items };
-      break;
-    default:
-      status satisfies never;
-      return panic("Unknown audit log query status");
+  if (matchesNothing) {
+    tableRows = { type: "rows", items: [] };
+  } else {
+    switch (status) {
+      case "pending":
+        tableRows = { type: "pending", previousPageEmpty: false };
+        break;
+      case "error":
+        tableRows = { type: "error", error: queryError, retry: refetch };
+        break;
+      case "success":
+        tableRows =
+          phase === "skeleton"
+            ? { type: "pending", previousPageEmpty: true }
+            : { type: "rows", items: data.items };
+        break;
+      default:
+        status satisfies never;
+        return panic("Unknown audit log query status");
+    }
   }
 
   const handleNextPage = () => {
@@ -285,11 +294,11 @@ export function AuditLogsPage() {
     const result = await Result.tryPromise({
       try: async () => {
         const cleanParams: Record<string, string> = {};
-        if (filterAction) {
+        if (filterAction !== null) {
           cleanParams["action"] = filterAction;
         }
-        if (resolvedResourceType) {
-          cleanParams["resourceType"] = resolvedResourceType;
+        if (filteredResourceType !== undefined) {
+          cleanParams["resourceType"] = filteredResourceType;
         }
         if (filterPerson) {
           cleanParams["userId"] = filterPerson.userId;
@@ -356,8 +365,12 @@ export function AuditLogsPage() {
     <AuditLogShell
       exportAction={
         <Button
-          disabled={exporting}
-          disabledReason={t("settings.organization.auditLogsExporting")}
+          disabled={exporting || matchesNothing}
+          disabledReason={
+            exporting
+              ? t("settings.organization.auditLogsExporting")
+              : t("settings.organization.auditLogsEmpty")
+          }
           loading={exporting}
           onClick={handleExportClick}
           variant="outline"
@@ -390,11 +403,11 @@ export function AuditLogsPage() {
             </Label>
             <Select
               id="action-select"
-              value={filterAction || "all"}
+              value={filterAction ?? "all"}
               onValueChange={(val) =>
                 handleFilterChange(
                   setFilterAction,
-                  !val || val === "all" ? "" : val,
+                  val !== null && isAuditAction(val) ? val : null,
                 )
               }
             >

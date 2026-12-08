@@ -87,22 +87,29 @@ test("a deleted resource without a name says deleted once", () => {
 });
 
 test("resource type filter translates matter and localized labels to internal resource types", () => {
-  expect(resolveAuditResourceTypeFilter("matter")).toBe(
-    AUDIT_RESOURCE_TYPE.WORKSPACE,
-  );
-  expect(resolveAuditResourceTypeFilter("  Matter  ")).toBe(
-    AUDIT_RESOURCE_TYPE.WORKSPACE,
-  );
+  expect(resolveAuditResourceTypeFilter("matter")).toEqual({
+    type: "kind",
+    kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+  });
+  expect(resolveAuditResourceTypeFilter("  Matter  ")).toEqual({
+    type: "kind",
+    kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+  });
   expect(
     resolveAuditResourceTypeFilter("spis", (resourceType) =>
       resourceType === AUDIT_RESOURCE_TYPE.WORKSPACE ? "spis" : resourceType,
     ),
-  ).toBe(AUDIT_RESOURCE_TYPE.WORKSPACE);
-  expect(resolveAuditResourceTypeFilter("workspace")).toBe(
-    AUDIT_RESOURCE_TYPE.WORKSPACE,
-  );
-  expect(resolveAuditResourceTypeFilter("contact")).toBe(
-    AUDIT_RESOURCE_TYPE.CONTACT,
-  );
-  expect(resolveAuditResourceTypeFilter("   ")).toBeUndefined();
+  ).toEqual({ type: "kind", kind: AUDIT_RESOURCE_TYPE.WORKSPACE });
+  expect(resolveAuditResourceTypeFilter("workspace")).toEqual({
+    type: "kind",
+    kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
+  });
+  expect(resolveAuditResourceTypeFilter("contact")).toEqual({
+    type: "kind",
+    kind: AUDIT_RESOURCE_TYPE.CONTACT,
+  });
+  expect(resolveAuditResourceTypeFilter("   ")).toEqual({ type: "any" });
+  expect(resolveAuditResourceTypeFilter("no such kind")).toEqual({
+    type: "unmatched",
+  });
 });

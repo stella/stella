@@ -167,16 +167,6 @@ export const SEARCH_QUERY_MAX_LENGTH = 500;
  */
 export const SEARCH_QUERY_PARAM_MAX_BYTES = 400;
 
-const utf8ByteLengthOf = (codePoint: number): number => {
-  if (codePoint < 0x80) {
-    return 1;
-  }
-  if (codePoint < 0x8_00) {
-    return 2;
-  }
-  return codePoint < 0x1_00_00 ? 3 : 4;
-};
-
 /**
  * A statute list's title filter, in UTF-8 bytes: the list's other filters and
  * its cursor take the rest of what a query string carries. A title matches a
@@ -195,18 +185,17 @@ export const clampSearchQueryParam = (
   text: string,
   maxBytes: number = SEARCH_QUERY_PARAM_MAX_BYTES,
 ): string => {
-  let units = 0;
-  let bytes = 0;
-  for (const character of text) {
-    const nextBytes = bytes + utf8ByteLengthOf(character.codePointAt(0) ?? 0);
-    const nextUnits = units + character.length;
-    if (nextUnits > SEARCH_QUERY_MAX_LENGTH || nextBytes > maxBytes) {
-      break;
-    }
-    units = nextUnits;
-    bytes = nextBytes;
+  let units = Math.min(text.length, SEARCH_QUERY_MAX_LENGTH);
+  // A code point above U+FFFF here is a surrogate pair the unit bound cuts.
+  if ((text.codePointAt(units - 1) ?? 0) > 0xff_ff) {
+    units -= 1;
   }
-  return text.slice(0, units);
+  // The encoder writes whole characters only, and `read` counts their units.
+  const { read } = new TextEncoder().encodeInto(
+    text.slice(0, units),
+    new Uint8Array(maxBytes),
+  );
+  return text.slice(0, read);
 };
 
 /** Display title of a saved law-history document, shared with its writer. */

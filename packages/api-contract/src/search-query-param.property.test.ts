@@ -41,9 +41,10 @@ describe("clampSearchQueryParam", () => {
         const clamped = clampSearchQueryParam(input);
         expect(input.startsWith(clamped)).toBe(true);
         expect(v.is(searchQueryParam, clamped)).toBe(true);
-        const rest = [...input.slice(clamped.length)];
-        const next = rest.at(0);
-        if (next !== undefined) {
+        // The next whole character after the clamp, a lone surrogate included.
+        const nextCodePoint = input.codePointAt(clamped.length);
+        if (nextCodePoint !== undefined) {
+          const next = String.fromCodePoint(nextCodePoint);
           expect(v.is(searchQueryParam, clamped + next)).toBe(false);
         }
       }),
