@@ -2270,34 +2270,7 @@ describe("a conversation's live view", () => {
   );
 
   test(
-    "keeps an approved call's result when the model fails before answering",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"], text: true }]],
-          "Draft the NDA",
-        ).run(model, real);
-        expect(real.ledger.pending).toHaveLength(1);
-
-        await new ResolveCards(["approve"], ["fail"]).run(model, real);
-        // The fixture must reach the fault: the tool ran and the turn failed.
-        expect({
-          executed: real.harness.executions,
-          latest: real.ledger.latest,
-        }).toEqual({ executed: real.ledger.effects, latest: "failed" });
-
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "keeps every answer of a batch when the model fails after the server kept them",
+    "keeps every answer of a batch, and the approved call's result, when the model fails before answering",
     async () => {
       const conversation = await openConversation();
       const { model, real } = conversation;
@@ -2310,10 +2283,14 @@ describe("a conversation's live view", () => {
         expect(real.ledger.pending).toHaveLength(2);
 
         // One answer runs its call and one refuses it; the continuation that
-        // carries both then fails. The server kept both answers when it
-        // started producing, so the page shows them as a reload does.
+        // carries both then fails. The server kept both answers, so the page
+        // shows them, and the approved call's result, as a reload does.
         await new ResolveCards(["approve", "deny"], ["fail"]).run(model, real);
-        expect(real.ledger.latest).toBe("failed");
+        // The fixture must reach the fault: the tool ran and the turn failed.
+        expect({
+          executed: real.harness.executions,
+          latest: real.ledger.latest,
+        }).toEqual({ executed: real.ledger.effects, latest: "failed" });
 
         await new ReloadPage().run(model, real);
       } finally {
