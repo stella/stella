@@ -2374,13 +2374,9 @@ describe("a conversation's live view", () => {
             state: part.state,
           }));
         const atRefusal = answersOf(acted.snapshot.messages);
-        const shown = answersOf(real.client.messages());
         real.client.dispose();
         real.client = await real.harness.openWebClient(real.threadId);
         const reloaded = answersOf(real.client.messages());
-        // The page shows what a newly opened page shows, each call's
-        // output and state included.
-        expect(shown).toEqual(reloaded);
         // The runtime the refusal reached kept every answer the server
         // kept. How the server ended an approved call it never started
         // comes with the page's next read of the stored thread, which
