@@ -44,10 +44,12 @@ test("finds a missing global, static and prototype member without throwing", () 
 });
 
 test("presence decides, as in the boot gate, and no accessor runs", () => {
+  let accessorReads = 0;
   const prototype = {};
   Object.defineProperty(prototype, "value", {
     get: () => {
-      throw new Error("accessor ran");
+      accessorReads += 1;
+      return 1;
     },
   });
   expect(
@@ -56,6 +58,7 @@ test("presence decides, as in the boot gate, and no accessor runs", () => {
       { Math: { sumPrecise: 1 }, Probe: Object.assign(noop, { prototype }) },
     ),
   ).toEqual([]);
+  expect(accessorReads).toBe(0);
 });
 
 test("every entry is an MDN path, once", () => {
