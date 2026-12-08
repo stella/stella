@@ -22,6 +22,9 @@ import type { Context, Ranged } from "@oxlint/plugins";
 //   aria-disabled:text-foreground-disabled
 //   data-disabled:text-foreground-disabled
 //   group-data-[disabled]:text-foreground-disabled
+//   [&:disabled]:text-foreground-disabled
+//   [&[aria-disabled=true]]:text-foreground-disabled
+//   group-[:disabled]:text-foreground-disabled
 //
 // `foreground-subtle` (50%) and `foreground-disabled` (40%) attenuate the
 // foreground. Composited on the light page they stand near 3.4:1 and 2.6:1,
@@ -29,8 +32,9 @@ import type { Context, Ranged } from "@oxlint/plugins";
 // `bg-foreground-subtle`, a `border-foreground-disabled` rule) but never
 // colour text. The one exception WCAG makes is a disabled control, so
 // `text-foreground-disabled` is allowed only behind a disabled-state variant
-// (`disabled:`, `aria-disabled:`, `data-disabled:`, `data-[disabled]:`, and
-// their `group-`, `peer-` and `in-` forms).
+// (`disabled:`, `aria-disabled:`, `data-disabled:`, `data-[disabled]:`, the
+// arbitrary `[&:disabled]:`, `[&[disabled]]:`, `[&[aria-disabled=true]]:` and
+// `[&[data-disabled]]:`, and their `group-`, `peer-` and `in-` forms).
 // Secondary text is `text-muted-foreground` or `text-foreground-muted`, which
 // `scripts/theme-text-contrast.test.ts` holds to 4.5:1 in every palette.
 
@@ -47,6 +51,12 @@ const ATTENUATED_TEXT_UTILITY =
 // `group-not-disabled:` (which apply while enabled) never qualify.
 const DISABLED_VARIANT =
   /^(?:(?:group|peer|in)-)?(?:disabled|aria-disabled|data-disabled|data-\[disabled(?:=true)?\]|aria-\[disabled=true\])(?:\/[\w-]+)?$/u;
+// The same states as an arbitrary variant: `[&…]` on the element itself, or
+// `group-[…]`, `peer-[…]` and `in-[…]` on a relative. Anchored whole, so a
+// negation (`[&:not(:disabled)]`) or a descendant (`[&_:disabled]`) never
+// qualifies.
+const ARBITRARY_DISABLED_VARIANT =
+  /^(?:\[&|(?:group|peer|in)-\[)(?::disabled|\[(?:disabled|data-disabled(?:=["']?true["']?)?|aria-disabled=["']?true["']?)\])\](?:\/[\w-]+)?$/u;
 
 /** A class's variants and utility, split on the colons outside brackets. */
 const splitVariants = (token: string): string[] => {
@@ -78,7 +88,13 @@ const attenuatedTextOf = (token: string) => {
   const attenuation = groups?.named ?? groups?.short ?? groups?.arbitrary;
   if (
     attenuation === "disabled" &&
-    parts.slice(0, -1).some((variant) => DISABLED_VARIANT.test(variant))
+    parts
+      .slice(0, -1)
+      .some(
+        (variant) =>
+          DISABLED_VARIANT.test(variant) ||
+          ARBITRARY_DISABLED_VARIANT.test(variant),
+      )
   ) {
     return undefined;
   }
@@ -124,7 +140,8 @@ export default eslintCompatPlugin({
             "'{{match}}' colours text below the 4.5:1 contrast text needs: " +
             "foreground-subtle and foreground-disabled are attenuations for " +
             "fills, and foreground-disabled colours text only behind a " +
-            "disabled-state variant (aria-disabled:, data-[disabled]:). Use " +
+            "disabled-state variant (aria-disabled:, data-[disabled]:, " +
+            "[&:disabled]:). Use " +
             "text-muted-foreground or text-foreground-muted for secondary text.",
         },
       },

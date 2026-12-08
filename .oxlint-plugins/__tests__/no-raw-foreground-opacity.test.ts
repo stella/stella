@@ -127,3 +127,35 @@ test("accepts the disabled attenuation behind bracketed and important disabled v
     ),
   ).toEqual([]);
 });
+
+test("accepts the disabled attenuation behind an arbitrary disabled-state variant", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        'const self = "[&:disabled]:text-foreground-disabled";',
+        'const attribute = "[&[disabled]]:text-foreground-disabled";',
+        'const aria = "[&[aria-disabled=true]]:text-foreground-disabled";',
+        "const quoted = \"[&[aria-disabled='true']]:text-foreground-disabled\";",
+        'const data = "[&[data-disabled]]:text-(--foreground-disabled)";',
+        'const grouped = "group-[:disabled]:text-foreground-disabled";',
+        'const peered = "peer-[[data-disabled]]/field:text-foreground-disabled";',
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
+test("rejects arbitrary variants that apply while the element is enabled", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-foreground-opacity",
+      [
+        'const negated = "[&:not(:disabled)]:text-foreground-disabled";',
+        'const descendant = "[&_:disabled]:text-foreground-disabled";',
+        'const falsy = "[&[aria-disabled=false]]:text-foreground-disabled";',
+        'const hovered = "[&:hover]:text-foreground-disabled";',
+        'const subtle = "[&:disabled]:text-foreground-subtle";',
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3, 4, 5]);
+});
