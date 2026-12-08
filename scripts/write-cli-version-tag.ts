@@ -30,7 +30,6 @@
 //
 // Exit codes: 0 every outcome, 2 bad arguments.
 
-import { panic } from "better-result";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -320,38 +319,38 @@ export const writeCliVersionTag = ({
 export const describeOutcome = (
   outcome: CliTagOutcome,
 ): { line: string; warning: boolean } => {
-  switch (outcome.kind) {
-    case "skipped":
-      return { line: `skipped: ${outcome.reason}`, warning: false };
-    case "failed":
-      return {
-        line: `not written: ${outcome.reason}; the CLI publish creates the tag`,
-        warning: true,
-      };
-    case "created":
-      return {
-        line: `created ${outcome.tag} at ${outcome.sha}`,
-        warning: false,
-      };
-    case "present":
-      return outcome.target === outcome.sha
-        ? {
-            line: `already present: ${outcome.tag} at ${outcome.sha}`,
-            warning: false,
-          }
-        : {
-            line: `already present on another commit: ${outcome.tag} at ${outcome.target}, not ${outcome.sha}; the CLI publish refuses it while the version is unpublished`,
-            warning: true,
-          };
-    case "refused":
-      return {
-        line: `refused: ${outcome.tag} at ${outcome.sha}: ${outcome.message}; the CLI publish creates the tag`,
-        warning: true,
-      };
-    default:
-      outcome satisfies never;
-      return panic("Unhandled CLI version tag outcome");
+  // The step runs without installed dependencies, so the outcomes narrow by
+  // hand; the last one is what the type leaves.
+  if (outcome.kind === "skipped") {
+    return { line: `skipped: ${outcome.reason}`, warning: false };
   }
+  if (outcome.kind === "failed") {
+    return {
+      line: `not written: ${outcome.reason}; the CLI publish creates the tag`,
+      warning: true,
+    };
+  }
+  if (outcome.kind === "created") {
+    return {
+      line: `created ${outcome.tag} at ${outcome.sha}`,
+      warning: false,
+    };
+  }
+  if (outcome.kind === "present") {
+    return outcome.target === outcome.sha
+      ? {
+          line: `already present: ${outcome.tag} at ${outcome.sha}`,
+          warning: false,
+        }
+      : {
+          line: `already present on another commit: ${outcome.tag} at ${outcome.target}, not ${outcome.sha}; the CLI publish refuses it while the version is unpublished`,
+          warning: true,
+        };
+  }
+  return {
+    line: `refused: ${outcome.tag} at ${outcome.sha}: ${outcome.message}; the CLI publish creates the tag`,
+    warning: true,
+  };
 };
 
 const ghCommand = (): Gh => {
