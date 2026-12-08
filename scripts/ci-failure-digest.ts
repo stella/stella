@@ -317,6 +317,20 @@ const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
+// A file's group end or a new Bun run closes its header: a runner that cuts
+// a batch's output can drop the next file's header, and its results then
+// belong to no printed file rather than to the one before.
+const BUN_FILE_END = /^(?:::endgroup::|##\[endgroup\]|bun test v)/u;
+
+/** The file a line opens, `null` when it closes one, else `undefined`. */
+const bunFileChange = (text: string): string | null | undefined => {
+  const trimmed = text.trim();
+  const header = BUN_FILE_HEADER.exec(trimmed);
+  if (header?.[1] !== undefined) {
+    return header[1];
+  }
+  return BUN_FILE_END.test(trimmed) ? null : undefined;
+};
 const ERROR_HEADLINE =
   /^\s*(?:error:|(?:\w*Error|AssertionError)(?:\s*\[\w+\])?:|Expected|Received|expect\()/u;
 const PLAYWRIGHT_HEAD = /^\s*(?:\d+\)|[✘x]\s+\d+) \[([^\]]+)\] › /u;
@@ -489,9 +503,11 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const pending = new Map<string, string[]>();
   const currentFile = new Map<string, string>();
   for (const [index, { text, scope }] of lines.entries()) {
-    const header = BUN_FILE_HEADER.exec(text);
-    if (header?.[1] !== undefined) {
-      currentFile.set(scope, header[1]);
+    const change = bunFileChange(text);
+    if (change === null) {
+      currentFile.delete(scope);
+    } else if (change !== undefined) {
+      currentFile.set(scope, change);
       pending.set(scope, []);
       continue;
     }
@@ -561,21 +577,40 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const best = new Map<string, TestFailure>();
   for (const failure of failures) {
     const key = `${failure.scope}\u0000${failure.name}`;
-    const known = best.get(key);
-    const hasError = failure.detail.some((text) => ERROR_HEADLINE.test(text));
-    const knownHasError = known?.detail.some((text) =>
-      ERROR_HEADLINE.test(text),
-    );
-    if (
-      known === undefined ||
-      (hasError && !knownHasError) ||
-      (hasError === knownHasError &&
-        known.detail.length < failure.detail.length)
-    ) {
-      best.set(key, failure);
-    }
+    best.set(key, betterFailure(best.get(key), failure));
   }
   return [...best.values()];
+};
+
+/** The record with the error, else the longer detail, keeping any file. */
+const betterFailure = (
+  known: TestFailure | undefined,
+  failure: TestFailure,
+): TestFailure => {
+  if (known === undefined) {
+    return failure;
+  }
+  const hasError = failure.detail.some((text) => ERROR_HEADLINE.test(text));
+  const knownHasError = known.detail.some((text) => ERROR_HEADLINE.test(text));
+  const replaces =
+    (hasError && !knownHasError) ||
+    (hasError === knownHasError && known.detail.length < failure.detail.length);
+  if (!replaces) {
+    return known;
+  }
+  // A repeat outside the file's group keeps the file its result named.
+  return {
+    ...failure,
+    ...(failure.source === undefined && known.source !== undefined
+      ? { source: known.source }
+      : {}),
+    ...(failure.file === undefined && known.file !== undefined
+      ? {
+          file: known.file,
+          ...(known.line === undefined ? {} : { line: known.line }),
+        }
+      : {}),
+  };
 };
 
 // The kill line of the Bun test event-loop watchdog
@@ -599,9 +634,13 @@ const eventLoopBlockLines = (lines: readonly LogLine[]): FailureLine[] => {
   const currentFile = new Map<string, string>();
   return lines.flatMap(({ text, scope }) => {
     const trimmed = text.trim();
-    const header = BUN_FILE_HEADER.exec(trimmed);
-    if (header?.[1] !== undefined) {
-      currentFile.set(scope, header[1]);
+    const change = bunFileChange(trimmed);
+    if (change === null) {
+      currentFile.delete(scope);
+      return [];
+    }
+    if (change !== undefined) {
+      currentFile.set(scope, change);
       return [];
     }
     if (!trimmed.startsWith(EVENT_LOOP_BLOCKED_MARKER)) {
@@ -658,9 +697,9 @@ const interruptedTasks = (lines: readonly LogLine[]): InterruptedTask[] => {
     if (known === undefined || trimmed === "") {
       continue;
     }
-    const header = BUN_FILE_HEADER.exec(trimmed);
-    if (header?.[1] !== undefined) {
-      known.file = header[1];
+    const change = bunFileChange(trimmed);
+    if (change !== undefined) {
+      known.file = change ?? undefined;
     }
     known.open =
       !TEST_TASK_CLOSED.test(trimmed) &&

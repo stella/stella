@@ -2045,6 +2045,70 @@ test("a Bun file header inside a GitHub group names the plain file", () => {
   ]);
 });
 
+// Two API batches as the runner replays them: the first closes its files, the
+// second's output was cut before its first file header, so its timeout is
+// printed under no header of its own.
+const CUT_BATCH_RUN = [
+  "@stll/api:test: Running 1 shared-process API test files (db batch 15/74)",
+  "@stll/api:test: bun test v1.4.5 (a7733435c)",
+  "@stll/api:test: ::group::src/quotes/check.db.test.ts:",
+  "@stll/api:test: (pass) quote check > matches [1.00ms]",
+  "@stll/api:test: ::endgroup::",
+  "@stll/api:test: Ran 1 test across 1 file. [8.80s]",
+  "@stll/api:test: Running 2 shared-process API test files (regular batch 10/39)",
+  "@stll/api:test: [API batch output truncated; see rolling raw logs]",
+  "@stll/api:test: {",
+  '@stll/api:test:   paramName: "continuation_token",',
+  "@stll/api:test: }",
+  '@stll/api:test: ::error title=error: Test "exposes every tool" timed out after 30000ms::',
+  "@stll/api:test: (fail) tool set > exposes every tool [30461.98ms]",
+  "@stll/api:test:   ^ this test timed out after 30000ms.",
+  "@stll/api:test: (pass) tool set > offers checks [26.10ms]",
+  "@stll/api:test: ::endgroup::",
+  "@stll/api:test: ::group::src/chat/verification-reads.test.ts:",
+  "@stll/api:test: (pass) verification reads > resolve [32.05ms]",
+  "@stll/api:test: ::endgroup::",
+  "@stll/api:test:  1 fail",
+  "@stll/api:test: Ran 3 tests across 2 files. [36.49s]",
+];
+
+test("a failure printed after another file's group closed is not credited to that file", () => {
+  const [failure] = testFailures(CUT_BATCH_RUN);
+  expect(failure?.name).toBe("tool set > exposes every tool");
+  expect(failure?.source).toBeUndefined();
+  expect(failure?.file).toBeUndefined();
+  expect(failedTests(CUT_BATCH_RUN)).toEqual([]);
+  const tail = renderTail(CUT_BATCH_RUN);
+  expect(tail).toContain(
+    "@stll/api (1 failure)\n  (unknown file)\n    (fail) tool set > exposes every tool",
+  );
+  expect(tail).not.toContain("check.db.test.ts");
+});
+
+test("a failure repeated after its file's group keeps that file", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/tools.test.ts:",
+    '@stll/api:test: ::error title=error: Test "exposes every tool" timed out after 5000ms::',
+    "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test:",
+    "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
+    "@stll/api:test:  1 fail",
+  ];
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/tools.test.ts",
+      name: "tool set > exposes every tool",
+    },
+  ]);
+  expect(renderTail(log)).toContain(
+    "@stll/api (1 failure)\n  src/tools.test.ts",
+  );
+});
+
 test("the digest reads the event-loop watchdog's own kill line under its file", () => {
   expect(EVENT_LOOP_BLOCKED_MARKER).toBe(WATCHDOG_MARKER);
   const kill = eventLoopBlockedMessage({
