@@ -14,13 +14,17 @@ import type { DecisionCitationMetadata } from "@/components/references/decision-
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register();
-const { cleanup, render, fireEvent, act, waitFor } =
+const { cleanup, render, renderHook, fireEvent, act, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
-const { ReaderAnswerCard } = await import("./reader-answer-card");
+const {
+  ReaderAnswerCard,
+  readerAnswerCopyTextOf,
+  useReaderAnswerCitationWordsFormat,
+} = await import("./reader-answer-card");
 // Load the real lazy renderer before assertions use its parsed Markdown.
 await import("@/components/ai-elements/message-response");
 const { resolveReaderAnswerCitation } =
@@ -260,6 +264,96 @@ test("citations preserve both decision and paragraph identity and each action ca
 const withAssistantContent = (content: string): ReaderAnswer => ({
   ...answer,
   messages: answer.messages.map((message) => ({ ...message, content })),
+});
+
+test("Copy gives the answer as the card shows it, citations in words", () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (anchor === undefined || cited === undefined) {
+    throw new Error("Expected two fixture citations");
+  }
+  const copied = readerAnswerCopyTextOf(
+    withAssistantContent(
+      `**The holding** rests on [[${anchor.decisionId}#${anchor.paragraphId}]].\n\nThe SYN in SYN 12/2026 [[${cited.decisionId}#${cited.paragraphId}]] agreed; see also [[${cited.decisionId}#${cited.paragraphId}]].`,
+    ).messages,
+    citationTarget,
+    {
+      paragraphMark: (paragraph) =>
+        messages.caseLaw.citation.paragraphMark.replace(
+          "{paragraph}",
+          () => paragraph,
+        ),
+      formatNumber: String,
+    },
+  );
+  // No marker and no Markdown reach the clipboard; each citation reads as
+  // its chip does, and the case the prose names is not said twice.
+  expect(copied).not.toContain("[[");
+  expect(copied).not.toContain("**");
+  expect(copied).toMatch(
+    /^The holding rests on \[5\]\.\n\nThe SYN in SYN 12\/2026 ¶\s6 agreed; see also SYN SYN 12\/2026 ¶\s6\.$/u,
+  );
+});
+
+test("Copy reads each citation as the card draws it", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a cited decision in the fixture");
+  }
+  const marker = `[[${cited.decisionId}#${cited.paragraphId}]]`;
+  // The court named once in the sentence holds for both of its citations.
+  const content = `Podle Synthetic Supreme Court ${marker} a také ${marker}.`;
+  const view = mount({ answer: withAssistantContent(content) });
+  await waitFor(() =>
+    expect(
+      view.queryAllByRole("link", {
+        name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+      }).length,
+    ).toBe(2),
+  );
+  const copied = readerAnswerCopyTextOf(
+    withAssistantContent(content).messages,
+    citationTarget,
+    {
+      paragraphMark: (paragraph) =>
+        messages.caseLaw.citation.paragraphMark.replace(
+          "{paragraph}",
+          () => paragraph,
+        ),
+      formatNumber: String,
+    },
+  );
+  expect(copied).toMatch(
+    /^Podle Synthetic Supreme Court SYN 12\/2026 ¶\s6 a také SYN 12\/2026 ¶\s6\.$/u,
+  );
+  // Spacing aside, the card shows the same characters.
+  const shown = view.container.querySelector("p")?.textContent ?? "";
+  expect(shown.replaceAll(/\s/gu, "")).toBe(copied.replaceAll(/\s/gu, ""));
+});
+
+test("the card's Copy words a paragraph through the locale's messages and numbers", () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a cited decision in the fixture");
+  }
+  const { result } = renderHook(useReaderAnswerCitationWordsFormat, {
+    wrapper: ({ children }) => (
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          {children}
+        </FormattingProvider>
+      </IntlProvider>
+    ),
+  });
+  expect(
+    readerAnswerCopyTextOf(
+      withAssistantContent(
+        `**Agreed** in [[${cited.decisionId}#${cited.paragraphId}]].`,
+      ).messages,
+      citationTarget,
+      result.current,
+    ),
+  ).toMatch(/^Agreed in SYN SYN 12\/2026 ¶\s6\.$/u);
 });
 
 test("a citation the open text cannot show leaves no space before the next word", () => {

@@ -372,6 +372,69 @@ export const readerAnswerPreviewText = (
   return line;
 };
 
+/**
+ * What copying an answer gives: the words the card shows, block by block,
+ * read with the same grammar as the preview. The markers stay in the
+ * Markdown while it is read, as the card's parser sees them, so emphasis
+ * beside a marker reads as it does on the card. Each verified citation then
+ * replaces its citing words (`prose.citingText`, split as the card splits
+ * them) with what `citationText` gives; a marker not yet verified draws
+ * nothing and takes the space before it along. Other bracketed text stays.
+ */
+export const readerAnswerCopyText = (
+  { content, citations }: ReaderAnswerSource,
+  citationText: (
+    citation: ReaderAnswerCitation,
+    prose: ReaderAnswerCitationProse,
+  ) => string,
+): string => {
+  const byMarker = new Map(
+    citations.map((citation) => [citationMarker(citation), citation]),
+  );
+  const text = messageFallbackSegments(content)
+    .map((segment) => (segment.type === "text" ? segment.text : segment.label))
+    .join("");
+  let copied = "";
+  // The same text with each citation's own words in place of what it drew:
+  // the words the card's lead-in pass reads (`rehypeCitationLeadIn`).
+  let words = "";
+  let cursor = 0;
+  // Where the text the last citation drew ends: a citation's own words are
+  // read from there, or from its line's start, as the card reads its text
+  // node (emphasis on the line splits the card's node, never the words).
+  let cited = 0;
+  for (const match of text.matchAll(/\[\[[^[\]\n]+\]\]/gu)) {
+    const before = text.slice(cursor, match.index);
+    const written = `${copied}${before}`;
+    const citation = byMarker.get(match[0]);
+    if (citation !== undefined) {
+      const start = Math.max(cited, written.lastIndexOf("\n") + 1);
+      const { prose, citingText } = citingTextSplit(written.slice(start));
+      // Since the last citation both texts hold the same characters, so the
+      // citing text ends the line's words too; the lead-in is what precedes
+      // it, an earlier citation's words included.
+      words = `${words}${before}`;
+      const line = words.slice(words.lastIndexOf("\n") + 1);
+      const leadIn = line
+        .slice(0, line.length - citingText.length)
+        .slice(-LEAD_IN_MAX_LENGTH);
+      copied = `${written.slice(0, start)}${prose}${citationText(citation, {
+        leadIn,
+        citingText,
+      })}`;
+      cited = copied.length;
+    } else if (hidePendingReaderMarkers(match[0]) === "") {
+      copied = `${copied}${withoutTrailingBlanks(before)}`;
+      words = `${words}${withoutTrailingBlanks(before)}`;
+    } else {
+      copied = `${written}${match[0]}`;
+      words = `${words}${before}${match[0]}`;
+    }
+    cursor = match.index + match[0].length;
+  }
+  return hidePendingReaderMarkers(`${copied}${text.slice(cursor)}`).trim();
+};
+
 type ReaderAnswerMarkdownProps = ReaderAnswerMarkdownOptions & {
   content: string;
   status: ReaderAnswerMessage["status"];
