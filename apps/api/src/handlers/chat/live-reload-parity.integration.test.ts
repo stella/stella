@@ -6,7 +6,10 @@ import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";
-import { endedApprovedCallOutput } from "@stll/api-contract/chat";
+import {
+  approvedCallEndingOf,
+  endedApprovedCallOutput,
+} from "@stll/api-contract/chat";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -2326,6 +2329,11 @@ describe("a conversation's live view", () => {
         real.harness.refuseNextStream(real.threadId);
         const batch = decideBatch(real.ledger, ["approve", "deny"]);
         await answerBatch(real.client, real.threadId, batch);
+        // The runtime the batch's last answer ran on, as the page last
+        // showed it: it showed the refusal, so this is after the runtime's
+        // error transition, when the SDK has settled what it keeps.
+        const acted = real.client.actedRuntime();
+        expect(acted.snapshot.error).toBeDefined();
         await approveCardsOnScreen(real);
         // The fixture must reach the fault: the route refused the
         // continuation, nothing ran, and the stored turn failed.
@@ -2362,14 +2370,29 @@ describe("a conversation's live view", () => {
           callsOf(messages).map((part) => ({
             approved: part.approval?.approved,
             id: part.id,
+            output: part.output,
+            state: part.state,
           }));
-        // What the page's own runtime held once the refusal settled, before
-        // a read of the stored thread replaced it, is what a newly opened
-        // page shows: the SDK kept the answers the server kept.
-        const atRefusal = answersOf(real.client.runtimeMessages());
+        const atRefusal = answersOf(acted.snapshot.messages);
+        const shown = answersOf(real.client.messages());
         real.client.dispose();
         real.client = await real.harness.openWebClient(real.threadId);
-        expect(atRefusal).toEqual(answersOf(real.client.messages()));
+        const reloaded = answersOf(real.client.messages());
+        // The page shows what a newly opened page shows, each call's
+        // output and state included.
+        expect(shown).toEqual(reloaded);
+        // The runtime the refusal reached kept every answer the server
+        // kept. How the server ended an approved call it never started
+        // comes with the page's next read of the stored thread, which
+        // replaced that runtime: until then it holds the call as answered.
+        expect(acted.replaced).toBe(true);
+        expect(atRefusal).toEqual(
+          reloaded.map((call) =>
+            approvedCallEndingOf(call.output) === undefined
+              ? call
+              : { ...call, output: undefined, state: "approval-responded" },
+          ),
+        );
         const calls = callsOf(real.client.messages());
         expect(
           calls.map((part) => ({

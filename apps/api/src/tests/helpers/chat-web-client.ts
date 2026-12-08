@@ -73,6 +73,14 @@ type WebChatSnapshot = {
   stop: { status: "failed" | "idle" | "pending" };
 };
 
+/** The runtime an action ran on, as the page last showed it. */
+export type ActedRuntime = {
+  snapshot: WebChatSnapshot;
+  /** Whether a newer read of the stored thread replaced it during the
+   *  action. */
+  replaced: boolean;
+};
+
 type WebChatRuntime = {
   subscribe: (listener: () => void) => () => void;
   addToolResult: (result: {
@@ -352,12 +360,12 @@ export type WebChatClient = {
   dispose: () => void;
   messages: () => UIMessage[];
   /**
-   * What the page's own runtime held at the end of the last action: as it
-   * held it when a newer read of the stored thread replaced it, or as it
-   * holds it now when none did. What the SDK made of the action, which a
-   * rebuild from the read would otherwise hide.
+   * The runtime the last action ran on, as the page last showed it: when a
+   * newer read of the stored thread replaced it during the action, as it
+   * stood then; otherwise as it stands now. What the SDK made of the action,
+   * which a rebuild from the read would otherwise hide.
    */
-  runtimeMessages: () => UIMessage[];
+  actedRuntime: () => ActedRuntime;
   /** Retry on the latest answer (the web app's resend). */
   resend: () => Promise<void>;
   /** Whether the runtime reports an error, has a request open, and where
@@ -490,16 +498,20 @@ export const createWebChatClient = async ({
   };
   /** The error the page last showed, so each one it shows counts once. */
   let shownError: Error | undefined;
-  /** What the runtime the page first replaced during the current action
-   *  held when it was replaced. */
-  let replacedInAction: UIMessage[] | undefined;
+  /** The runtime the current action runs on, and its snapshot from when
+   *  the page stopped showing it, if it has. */
+  let acting:
+    | { runtime: WebChatRuntime; replacedAt: WebChatSnapshot | undefined }
+    | undefined;
   const render = (): void => {
     if (disposed) {
       return;
     }
     const next = acquire();
     if (next !== undefined && next !== shown) {
-      replacedInAction ??= shown?.getSnapshot().messages;
+      if (acting !== undefined && acting.runtime === shown) {
+        acting.replacedAt = shown.getSnapshot();
+      }
       releaseRuntime();
       shown = next;
       releaseRuntime = next.subscribe(render);
@@ -608,7 +620,7 @@ export const createWebChatClient = async ({
       if (disposed) {
         panic("The page was closed");
       }
-      replacedInAction = undefined;
+      acting = { replacedAt: undefined, runtime: runtime() };
       void action().catch((error: unknown) => {
         errors.push(error instanceof Error ? error : new Error(String(error)));
       });
@@ -677,7 +689,12 @@ export const createWebChatClient = async ({
       releaseInFlightSubscription();
     },
     messages,
-    runtimeMessages: () => replacedInAction ?? messages(),
+    actedRuntime: () => {
+      const acted = acting ?? panic("The page has run no action");
+      return acted.replacedAt === undefined
+        ? { replaced: false, snapshot: acted.runtime.getSnapshot() }
+        : { replaced: true, snapshot: acted.replacedAt };
+    },
     resend: async () => {
       await act(async () => await runtime().reload());
     },
