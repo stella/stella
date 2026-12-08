@@ -99,7 +99,7 @@ const LUA_ALIAS =
 // The command argument, a quoted name or anything up to the next separator,
 // and a quoted subcommand after it.
 const LUA_FIRST_ARGUMENT =
-  /^\s*\(\s*(?:(?<quote>["'])(?<literal>[A-Za-z]+)\k<quote>|(?<expression>[^,)]*))(?:\s*,\s*(?<subquote>["'])(?<subcommand>[A-Za-z-]+)\k<subquote>)?/u;
+  /^\s*\(\s*(?:(?<quote>["'])(?<literal>[A-Za-z]+)\k<quote>\s*|(?<expression>[^\s,)][^,)]*)?)(?:,\s*(?<subquote>["'])(?<subcommand>[A-Za-z-]+)\k<subquote>)?/u;
 
 /**
  * The commands the Lua in a file calls through `redis.call`, `redis.pcall`
