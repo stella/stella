@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Vanim saadaolev redaktsioon",
     "publisherWindowInconsistent": "Sellel kuupäeval kehtivat redaktsiooni ei saa kindlaks teha: väljaandja andmed on vastuolulised.",
     "resolvedAlias": "Tuvastatud kui {label}",
+    "restFailed": "Õigusakti ülejäänud osa ei õnnestunud laadida.",
+    "restLoading": "Õigusakti ülejäänud osa laaditakse…",
     "searchLabel": "Otsi õigusaktidest",
     "searchPlaceholder": "Number, lühinimi või pealkiri, nt 89/2012 Sb.",
     "showCitedPartOnly": "Näita ainult viidatud osa",

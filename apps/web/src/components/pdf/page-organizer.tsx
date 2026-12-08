@@ -93,6 +93,7 @@ import {
   MAX_PAGE_EDITOR_SOURCES,
 } from "@/lib/pdf/page-editor/page-editor-protocol";
 import { transformPDFInWorker } from "@/lib/pdf/page-editor/page-editor-worker-client";
+import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import type { PageInfo } from "@/lib/pdf/pdf-context";
@@ -1796,6 +1797,13 @@ export const PDFPageOrganizer = ({
     key: { fileId: fieldId, pageSource: "portfolio" },
     context: { buffer: originalFile.buffer },
   });
+  if (
+    providerDocument === null &&
+    Result.isError(sourceDocumentResult) &&
+    sourceDocumentResult.error.code === "BROWSER_UNSUPPORTED"
+  ) {
+    return <PDFBrowserUnsupported />;
+  }
   const sourceDocument = resolveOrganizerSourceDocument({
     providerDocument,
     sourceDocumentResult,

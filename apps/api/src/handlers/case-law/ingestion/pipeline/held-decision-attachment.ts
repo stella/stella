@@ -59,7 +59,10 @@ import {
 } from "@/api/lib/case-law/held-decision-candidate-query";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  shareCaseLawSourcePolicy,
+} from "@/api/lib/db/aggregate-lock";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -534,19 +537,26 @@ type AttachmentPlan =
 /**
  * A source whose rows may not be served declares nothing on its host: the
  * host's identifiers resolve and index publicly under the host. A missing
- * source row declares nothing either.
+ * source row declares nothing either. A write reads it under a share lock on
+ * the source row, so a policy change waits for the write to commit and the
+ * redistribution mirror, which walks after the change, sees what it
+ * declared; a write after the change reads the new policy.
  */
 const sourceDeclaresIdentifiersTx = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
+  read: "plan" | "write",
 ): Promise<boolean> => {
-  const source = (
-    await tx
-      .select({ descriptor: caseLawSources.descriptor })
-      .from(caseLawSources)
-      .where(eq(caseLawSources.id, sourceId))
-      .limit(1)
-  ).at(0);
+  const source =
+    read === "write"
+      ? await shareCaseLawSourcePolicy({ tx, sourceId })
+      : (
+          await tx
+            .select({ descriptor: caseLawSources.descriptor })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId))
+            .limit(1)
+        ).at(0);
   return source !== undefined && isRedistributable(source.descriptor);
 };
 
@@ -912,7 +922,11 @@ const planAttachmentTx = async (
         host: match.host,
         basis: match.basis,
         stored,
-        declaresIdentifiers: await sourceDeclaresIdentifiersTx(tx, sourceId),
+        declaresIdentifiers: await sourceDeclaresIdentifiersTx(
+          tx,
+          sourceId,
+          "plan",
+        ),
       };
     }
     default:
@@ -1036,7 +1050,7 @@ const writeAttachmentTx = async (
   }
   // Read again under the write, which decides what is stored: callers pass
   // every identifier the record declares.
-  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId))
+  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, "write"))
     ? declared
     : [];
   const previous = current === undefined ? [] : current.declaredIdentifiers;

@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import {
+// The catalog module loads the API schema, which resolves the runtime mode
+// once per process, so the API test defaults are seeded first.
+await import("../apps/api/src/tests/setup-env");
+const {
   compareCatalogs,
   digestColumnNames,
   ledgerPairs,
@@ -11,7 +14,7 @@ import {
   rowsByKey,
   seedFootprint,
   snapshotCatalog,
-} from "./migration-catalog";
+} = await import("./migration-catalog");
 
 describe("migration catalog", () => {
   test("query rows convert bigints at every nesting level without changing other values", async () => {

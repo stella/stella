@@ -587,6 +587,7 @@
     "scripts/oxlint-rule-ids.test.ts": "Exercises plugin aliases and canonicalization with in-memory rule fixtures; does not invoke the filesystem-backed rule catalog.",
     "scripts/parser-output-derived-proof.test.ts": "Compares in-memory derived stream outputs through the real verdict path; reads no files.",
     "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure.",
+    "scripts/web-browser-api-check.test.ts": "Scans chunks held in memory or written to a temporary fixture; uses only its static import closure.",
     "scripts/workflow-test-inputs.test.ts": "Evaluates in-memory workflow fixtures and a composite action written to a temporary fixture; uses only its static import closure."
   }
 }

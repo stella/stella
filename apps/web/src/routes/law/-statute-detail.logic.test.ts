@@ -8,6 +8,7 @@ import type {
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
 import {
   publicStatuteOptions,
@@ -67,6 +68,7 @@ const statute = ({
   documentAst: null,
   documentType: "act",
   documentUrl: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   effectiveDate: versionValidFrom,
   eli: "/eli/cz/sb/2012/89",
   fulltext: null,
@@ -90,6 +92,7 @@ const version = (
   const {
     citationCaseCount: _citationCaseCount,
     documentAst: _documentAst,
+    documentWindow: _documentWindow,
     fulltext: _fulltext,
     sections: _sections,
     createdAt: _createdAt,

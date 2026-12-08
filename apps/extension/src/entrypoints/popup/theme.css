@@ -24,8 +24,8 @@
     --background: color-mix(in srgb, oklch(14.5% 0 0) 95%, #fff);
     /* --foreground: neutral-100. */
     --foreground: oklch(97% 0 0);
-    /* --muted-foreground: neutral-400. */
-    --muted-foreground: oklch(70.8% 0 0);
+    /* --muted-foreground: neutral-400 lifted with 10% white. */
+    --muted-foreground: color-mix(in srgb, oklch(70.8% 0 0) 90%, #fff);
     /* --primary and --primary-foreground: neutral-100 on neutral-800. */
     --primary: oklch(97% 0 0);
     --primary-foreground: oklch(26.9% 0 0);

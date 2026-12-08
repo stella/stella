@@ -76,9 +76,18 @@
         "src/i18n/namespaces.json",
         "$TURBO_ROOT$/packages/scripts/src/i18n-namespaces.ts",
         "$TURBO_ROOT$/packages/scripts/src/i18n-typegen.ts",
+        "scripts/browser-gate.ts",
+        "src/lib/browser-support/browser-floor.ts",
+        "src/lib/browser-support/browser-floor.gen.json",
+        "src/lib/browser-support/browser-update.ts",
+        "src/lib/browser-support/required-browser-features.ts",
+        "src/lib/browser-support/floor-probes.gen.json",
+        "src/lib/browser-support/newer-builtins.gen.json",
+        "src/lib/platform/contact.ts",
         "package.json"
       ],
       "outputs": [
+        "src/boot/browser-gate.gen.ts",
         "src/i18n/langs/messages.gen.ts",
         "src/i18n/langs/loaders.gen.ts",
         "src/i18n/langs/ar.json",

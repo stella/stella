@@ -22,6 +22,10 @@ import {
   withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
+import {
+  normalizeWordHyphens,
+  normalizeWordHyphensInDecision,
+} from "@stll/legal-ast/word-hyphens";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
 import { fitsCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
@@ -317,11 +321,16 @@ const isPreparedDocumentAst = (
  * Whether the source can identify the decision is not asked here but where
  * a decision is observed (`readObservedDecision`), which every path that
  * keys a row goes through; the direct callers refresh a row already stored.
+ *
+ * Word's hyphen codes are read before the controls are stripped, for a
+ * direct caller's text and for the stored raw alike, so a replay of the
+ * stored raw reads the same text the first read stored.
  */
 export const sanitizeResult = (
-  result: RawIngestionResult,
+  input: RawIngestionResult,
   metadataUrlSchema?: unknown,
 ): Result<IngestionResult, StoredCorpusValidationError> => {
+  const result = normalizeWordHyphensInDecision(input);
   const strip = (value: string | undefined): string | undefined =>
     value ? stripDangerousChars(value) : undefined;
 
@@ -337,7 +346,7 @@ export const sanitizeResult = (
 
   const deepSanitize = (value: unknown): unknown => {
     if (typeof value === "string") {
-      return value.replace(DANGEROUS_CHARS, "").replace(/\u00A0/gu, " ");
+      return stripDangerousChars(value);
     }
     if (Array.isArray(value)) {
       return value.map((item) => deepSanitize(item));
@@ -528,7 +537,11 @@ export const sanitizeResult = (
         documentAst,
         citationScopes:
           preparedAst.type === "text-only" ? undefined : result.citationScopes,
-        sourceRaw: strip(result.sourceRaw),
+        sourceRaw: strip(
+          result.sourceRaw === undefined
+            ? undefined
+            : normalizeWordHyphens(result.sourceRaw),
+        ),
       },
       metadataUrlSchema,
     ),

@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 8.17.0
+
+### Minor Changes
+
+- [#10362](https://github.com/stella/stella/pull/10362) [`c2746ba`](https://github.com/stella/stella/commit/c2746ba98b1fc61a153f29fa4d3600b3f05f4f4c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella seller-profile set-logo` sets an issuer profile's invoice logo (SVG, PNG or JPEG), and the `seller-profiles.logo.*` capabilities upload, store and remove it.
+
+### Patch Changes
+
+- [#10467](https://github.com/stella/stella/pull/10467) [`d3edb37`](https://github.com/stella/stella/commit/d3edb376da483541cd8d5dd06cb2cc78b9437ed7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Path parameters and numeric inputs declare the longest values the API accepts.
+
 ## 8.16.1
 
 ### Patch Changes

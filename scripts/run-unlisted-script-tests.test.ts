@@ -16,6 +16,8 @@ import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { comparisonBase } from "./ci-comparison-base";
 import {
+  API_TEST_ENVIRONMENT_PATH,
+  apiEnvironmentTests,
   balanceTestFiles,
   changedDeclarations,
   decodeTraceString,
@@ -39,6 +41,56 @@ import {
   unlistedTests,
 } from "./run-unlisted-script-tests";
 import scriptTestInputs from "./script-test-inputs.json" with { type: "json" };
+
+describe("apiEnvironmentTests", () => {
+  test("isolates every test that reaches the API test environment, however indirectly", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "api-environment-tests-"));
+    try {
+      const write = (file: string, text: string) => {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      };
+      write(API_TEST_ENVIRONMENT_PATH, "export {};\n");
+      write("apps/api/src/runtime-mode.ts", "export const mode = 1;\n");
+      write(
+        "scripts/helper.ts",
+        'export const load = () => import("../apps/api/src/tests/setup-env");\n',
+      );
+      write(
+        "scripts/direct.test.ts",
+        'await import("../apps/api/src/tests/setup-env");\n',
+      );
+      write(
+        "scripts/indirect.test.ts",
+        'import { load } from "./helper";\nvoid load;\n',
+      );
+      write(
+        "scripts/api-module.test.ts",
+        'import { mode } from "../apps/api/src/runtime-mode";\nvoid mode;\n',
+      );
+      write("scripts/plain.test.ts", "export {};\n");
+      write("scripts/plain.sh", "true\n");
+      const files = [
+        "scripts/direct.test.ts",
+        "scripts/indirect.test.ts",
+        "scripts/api-module.test.ts",
+        "scripts/plain.test.ts",
+        "scripts/plain.sh",
+      ];
+      const graph = buildImportGraph(
+        root,
+        files.filter((file) => file.endsWith(".ts")),
+      );
+      // A test that only loads an API module shares a process safely; the
+      // tests that seed the environment for the API modules cannot.
+      expect([...apiEnvironmentTests(files, graph.closure)].toSorted()).toEqual(
+        ["scripts/direct.test.ts", "scripts/indirect.test.ts"],
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("balanceTestFiles", () => {
   const weights: Record<string, number> = {

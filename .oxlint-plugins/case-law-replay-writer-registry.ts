@@ -172,27 +172,27 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 1767,
+    line: 1771,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2219,
+    line: 2223,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2271,
+    line: 2275,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2306,
+    line: 2310,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2356,
+    line: 2360,
     kind: "pending",
   },
   {

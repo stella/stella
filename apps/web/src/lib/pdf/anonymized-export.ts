@@ -46,10 +46,14 @@ export const rasterizeAnonymizedPdf = async ({
 }: RasterizeAnonymizedPdfOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const [{ PDF }, pdfjs] = await Promise.all([
+      const [{ PDF }, loaded] = await Promise.all([
         import("@libpdf/core"),
         loadPdfjs(),
       ]);
+      if (loaded.isErr()) {
+        return Result.err(loaded.error);
+      }
+      const pdfjs = loaded.value;
       const loadingTask = pdfjs.getDocument({ data: buffer.slice(0) });
       try {
         const pdfDocument = await loadingTask.promise;

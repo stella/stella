@@ -2,6 +2,7 @@ import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-sour
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import {
   currentStatuteViewerFixture,
   historicalStatuteViewerFixture,
@@ -111,11 +112,13 @@ const statute = {
   ...currentStatuteViewerFixture,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000105"),
   pendingChanges: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 const olderStatute = {
   ...historicalStatuteViewerFixture,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000107"),
   pendingChanges: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 
 const noProvisions = {
@@ -155,6 +158,7 @@ const citationSummary = {
 const {
   citationCaseCount: _citationCaseCount,
   documentAst: _documentAst,
+  documentWindow: _documentWindow,
   fulltext: _fulltext,
   sections: _sections,
   createdAt: _createdAt,
