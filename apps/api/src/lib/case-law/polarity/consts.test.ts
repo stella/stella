@@ -10,8 +10,8 @@ import {
   CITATION_REVIEW_ORIGINS,
   citationReviewMayReplace,
   citationReviewOutranks,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { CitationReviewStanding } from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
+import type { CitationReviewStanding } from "@/api/lib/case-law/polarity/consts";
 
 const EPOCH = Temporal.Instant.from("2026-10-07T08:00:00Z");
 

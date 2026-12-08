@@ -9,7 +9,7 @@ import {
   arrivingRowsOf,
   reopenForArrivalsSql,
   UNKEYED_CITATIONS_REMAIN_SQL,
-} from "@/api/handlers/case-law/citation-resolution";
+} from "@/api/lib/case-law/citation-resolution";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";

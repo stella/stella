@@ -95,6 +95,59 @@ export type ClaudeUsageWindows = NonNullable<
   v.InferOutput<typeof GetUsageResponseSchema>["rate_limits"]
 >;
 
+/** A list of paths or rules in the CLI's settings; absent reads as empty. */
+const SettingsListSchema = v.optional(v.array(v.string()), []);
+
+/**
+ * `get_settings` (public since 2.1.309): `effective` is the settings merged
+ * from every source the CLI loaded, `--settings` (`flagSettings`) and the
+ * organization's managed settings (`policySettings`) among them, lists
+ * joined. A source that failed validation is skipped, so none of its
+ * settings appear. `withheld`: the answer was cut down to permission lists,
+ * as on a connection that stores its answers; a local stdio connection is
+ * not one. `sources` and `applied` are not read.
+ */
+export const GetSettingsResponseSchema = v.object({
+  effective: v.record(v.string(), v.unknown()),
+  withheld: v.optional(v.boolean()),
+});
+
+/**
+ * The parts of `effective` that decide whether full auto's sandbox and the
+ * skill-folder rules (at every permission level) are in effect. The CLI runs the sandbox only where
+ * `sandbox.enabled` is on and the managed `sandbox.enabledPlatforms`, when
+ * set, names its platform; under the managed
+ * `allowManagedPermissionRulesOnly` it ignores every rule from another
+ * source.
+ */
+export const EffectiveSettingsSchema = v.object({
+  sandbox: v.optional(
+    v.object({
+      enabled: v.optional(v.boolean()),
+      failIfUnavailable: v.optional(v.boolean()),
+      enabledPlatforms: v.optional(v.array(v.string())),
+      filesystem: v.optional(
+        v.object({
+          denyWrite: SettingsListSchema,
+          denyRead: SettingsListSchema,
+        }),
+        {},
+      ),
+    }),
+  ),
+  permissions: v.optional(v.object({ deny: SettingsListSchema }), {}),
+  allowManagedPermissionRulesOnly: v.optional(v.boolean()),
+});
+
+/** The CLI's own name for each platform, as `enabledPlatforms` lists it. */
+export const CLAUDE_PLATFORM_NAMES: Readonly<
+  Partial<Record<NodeJS.Platform, string>>
+> = {
+  darwin: "macos",
+  linux: "linux",
+  win32: "windows",
+};
+
 /**
  * Every top-level message type the pinned CLI writes besides the control
  * channel. What Stella does with each is decided in `items.ts`; a type not
@@ -417,15 +470,6 @@ export const SessionWritesLostSchema = v.object({
   subtype: v.literal("session_writes_lost"),
 });
 
-/**
- * A notice the CLI writes for its host. `settings_not_in_effect`: settings it
- * was given failed validation and were dropped, so they do not apply.
- */
-export const InformationalMessageSchema = v.object({
-  tag: v.optional(v.string()),
-});
-export const CLAUDE_SETTINGS_NOT_IN_EFFECT = "settings_not_in_effect";
-
 export const ApiRetryMessageSchema = v.object({
   attempt: v.number(),
   max_retries: v.number(),
@@ -626,6 +670,7 @@ export type ClaudeHostControlRequest =
   | "initialize"
   | "interrupt"
   | "get_usage"
+  | "get_settings"
   | "mcp_set_servers"
   | "set_permission_mode"
   | "set_model"

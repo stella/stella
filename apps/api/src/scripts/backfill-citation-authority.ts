@@ -26,7 +26,7 @@ import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import {
   loadCitationCourtWeightEntries,
   recomputeCitationAuthorityBatch,
-} from "@/api/handlers/case-law/citation-authority";
+} from "@/api/lib/case-law/citation-authority";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { backfillEntrypoints } from "@/api/scripts/backfill-entrypoint";
 

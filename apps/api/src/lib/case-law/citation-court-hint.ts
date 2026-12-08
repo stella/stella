@@ -1,3 +1,4 @@
+// parser-output-unchanged: moved unchanged from handlers/case-law to lib/case-law.
 import { sql } from "drizzle-orm";
 /**
  * The court a citation names, read from the citing sentence.
@@ -17,12 +18,12 @@ import { sql } from "drizzle-orm";
  */
 import type { SQL } from "drizzle-orm";
 
-import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import {
   CITATION_MARKER_SOURCE,
   DECISION_DATE_SOURCE,
-} from "@/api/handlers/case-law/citation-decision-date";
+} from "@/api/lib/case-law/citation-decision-date";
 import { fitsCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 
 /**

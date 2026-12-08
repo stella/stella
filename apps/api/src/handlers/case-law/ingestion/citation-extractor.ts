@@ -56,16 +56,6 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import {
-  detectCitationCourtCountry,
-  detectCitationCourtHint,
-} from "@/api/handlers/case-law/citation-court-hint";
-import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
-import {
-  type CitationDecisionTypeHint,
-  detectCitationDecisionTypeHint,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
 import { detectCitationSheetNumber } from "@/api/handlers/case-law/citation-sheet-number";
 import { readCjeuCitationGroups } from "@/api/handlers/case-law/ingestion/cjeu-citation-groups";
 import { extractUsCitations } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
@@ -75,6 +65,16 @@ import type {
   UsCitationRejection,
   UsCitedDecision,
 } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import {
+  detectCitationCourtCountry,
+  detectCitationCourtHint,
+} from "@/api/lib/case-law/citation-court-hint";
+import { detectCitationDecisionDate } from "@/api/lib/case-law/citation-decision-date";
+import {
+  type CitationDecisionTypeHint,
+  detectCitationDecisionTypeHint,
+} from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   boundedCitationKey,
   fitsCitationStorageField,

@@ -66,7 +66,6 @@ import {
   CLAUDE_AUTONOMOUS_ORIGINS,
   CLAUDE_CONTROL_REQUESTS,
   CLAUDE_DROPPED_COMMAND_STATES,
-  CLAUDE_SETTINGS_NOT_IN_EFFECT,
   CLAUDE_STEER_PRIORITY,
   CLAUDE_STOPPED_TOOL_KINDS,
   type ClaudeControlRequestSubtype,
@@ -75,7 +74,6 @@ import {
   type ClaudeToolUse,
   CommandLifecycleSchema,
   ContentBlockSchema,
-  InformationalMessageSchema,
   InitMessageSchema,
   inlinePluginName,
   isClaudeContentBlockType,
@@ -109,10 +107,6 @@ import { SKILL_PLUGIN_NAME } from "./skill-plugin";
  * carry the tool call that started it, and of them only its tool calls are
  * this turn's output, as steps of that call.
  */
-
-/** What the member reads when the CLI dropped the settings it was given. */
-const SETTINGS_NOT_IN_EFFECT_MESSAGE =
-  "The coding agent did not apply the settings stella started it with (its sandbox and the rules for skill folders), so the turn did not run. Try again; if this keeps happening, update stella.";
 
 /** Native permission replies, as the runner protocol's decisions. */
 const CLAUDE_APPROVAL_OPTIONS = [
@@ -857,23 +851,6 @@ export class ClaudeCodeTurnSession {
         this.retract(fallback.retracted_message_uuids ?? [], []);
         if (fallback.scope !== "local") {
           this.emit({ type: "model.rerouted", model: fallback.fallback_model });
-        }
-        return;
-      }
-      case "informational": {
-        const notice = this.parse(InformationalMessageSchema, raw, "notice");
-        // The turn's sandbox and skill-folder rules travel in `--settings`:
-        // a CLI that dropped them never runs the turn without them. This
-        // ends it as a refused start does.
-        if (notice?.tag === CLAUDE_SETTINGS_NOT_IN_EFFECT) {
-          this.emit({
-            type: "turn.failed",
-            failure: {
-              type: "provider_error",
-              code: "start_rejected",
-              message: SETTINGS_NOT_IN_EFFECT_MESSAGE,
-            },
-          });
         }
         return;
       }

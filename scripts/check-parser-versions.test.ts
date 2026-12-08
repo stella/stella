@@ -12,6 +12,7 @@ import path from "node:path";
 import {
   checkParserVersions,
   comparisonBase,
+  IDENTIFIER_RETYPES_PATH,
   NO_STORED_ROW_EFFECT_REASONS,
   PARSER_REPLAY_DECLARATIONS_PATH,
   type ParserReplayDeclaration,
@@ -2539,4 +2540,112 @@ test("shared rule versions cannot regress or disappear", () => {
   expect(checkParserVersions({ base, head: sharedRuleFixture() })).toContain(
     "Shared text rule registry entry rtf-residue cannot be removed",
   );
+});
+
+const withRetypes = (
+  files: Map<string, string>,
+  sinceParserVersions: readonly number[],
+): Map<string, string> => {
+  files.set(
+    IDENTIFIER_RETYPES_PATH,
+    JSON.stringify(
+      sinceParserVersions.map((sinceParserVersion) => ({
+        adapterKey: "test-a",
+        sinceParserVersion,
+        from: "case-number",
+        to: "authority-reference-number",
+        reason: "fixture",
+      })),
+    ),
+  );
+  return files;
+};
+const RETYPE_NAME = "test-a:case-number->authority-reference-number";
+
+test("a retype added with its source's bump starts at the bumped version", () => {
+  const base = fixture({ versions: { A: 40 } });
+  const head = withRetypes(fixture({ versions: { A: 41 } }), [41]);
+  expect(changed(base, head)).toEqual([]);
+});
+
+test("a retype left behind by a later version bump fails", () => {
+  const base = fixture({ versions: { A: 40 } });
+  const head = withRetypes(fixture({ versions: { A: 41 } }), [40]);
+  expect(changed(base, head)).toEqual([
+    `test-a: identifier retype ${RETYPE_NAME} since parser version 40 must equal parser version 41 and exceed base 40`,
+  ]);
+});
+
+test("a retype added or moved without a bump fails", () => {
+  const base = fixture({ versions: { A: 40 } });
+  expect(
+    changed(base, withRetypes(fixture({ versions: { A: 40 } }), [40])),
+  ).toEqual([
+    `test-a: identifier retype ${RETYPE_NAME} since parser version 40 must equal parser version 40 and exceed base 40`,
+  ]);
+  expect(
+    changed(
+      withRetypes(fixture({ versions: { A: 40 } }), [39]),
+      withRetypes(fixture({ versions: { A: 40 } }), [40]),
+    ),
+  ).toEqual([
+    `test-a: identifier retype ${RETYPE_NAME} since parser version 40 must equal parser version 40 and exceed base 40`,
+  ]);
+});
+
+test("an unchanged retype keeps its version through later bumps", () => {
+  const base = withRetypes(fixture({ versions: { A: 40 } }), [40]);
+  const head = withRetypes(fixture({ versions: { A: 41 } }), [40]);
+  expect(changed(base, head)).toEqual([]);
+});
+
+test("the retype module and the guard read one retype file", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const module = path.join(
+    root,
+    "apps/api/src/lib/case-law/identifier-retypes.ts",
+  );
+  const jsonImports = new Bun.Transpiler({ loader: "ts" })
+    .scanImports(readFileSync(module, "utf-8"))
+    .map(({ path: specifier }) => specifier)
+    .filter((specifier) => specifier.endsWith(".json"))
+    .map((specifier) => path.resolve(path.dirname(module), specifier));
+  expect(jsonImports).toEqual([path.join(root, IDENTIFIER_RETYPES_PATH)]);
+
+  const contents = readFileSync(
+    path.join(root, IDENTIFIER_RETYPES_PATH),
+    "utf-8",
+  );
+  const repository = mkdtempSync(path.join(tmpdir(), "parser-guard-retypes-"));
+  try {
+    const run = (...args: string[]) => {
+      const result = Bun.spawnSync(
+        [
+          "git",
+          "-c",
+          "user.name=guard",
+          "-c",
+          "user.email=guard@example.com",
+          ...args,
+        ],
+        { cwd: repository, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+    };
+    run("init", "-q");
+    mkdirSync(path.dirname(path.join(repository, IDENTIFIER_RETYPES_PATH)), {
+      recursive: true,
+    });
+    writeFileSync(path.join(repository, IDENTIFIER_RETYPES_PATH), contents);
+    run("add", IDENTIFIER_RETYPES_PATH);
+    run("commit", "-q", "-m", "retypes");
+    const tree = readGitTree("HEAD", { repository });
+    expect(tree.type).toBe("ok");
+    if (tree.type === "ok") {
+      // Decoded, not an object identity: the guard compares its entries.
+      expect(tree.files.get(IDENTIFIER_RETYPES_PATH)).toBe(contents);
+    }
+  } finally {
+    rmSync(repository, { force: true, recursive: true });
+  }
 });

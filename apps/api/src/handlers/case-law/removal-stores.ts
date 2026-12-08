@@ -16,8 +16,8 @@ import {
   caseLawStatuteCitationMemberships,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { invalidateRemovedCitationAuthorityTx } from "@/api/handlers/case-law/citation-authority";
 import type { SafeId } from "@/api/lib/branded-types";
+import { invalidateRemovedCitationAuthorityTx } from "@/api/lib/case-law/citation-authority";
 
 /** Retained records refer to the fenced identity; they cannot republish it. */
 

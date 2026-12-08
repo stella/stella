@@ -74,6 +74,7 @@ import {
   McpSetServersResponseSchema,
   StartupResultSchema,
 } from "./protocol";
+import { confines, settingsNotInEffect } from "./settings-in-effect";
 import {
   openSkillPlugin,
   removeSkillPlugin,
@@ -320,21 +321,29 @@ const approvalModes = (
  * The turn's `--settings`, which load even with an empty `--setting-sources`:
  * the sandbox in full auto and the rules for its skill folders. They stay on
  * the command line: the CLI reads settings from `initialize` only behind an
- * internal launch flag, and applies them exactly as `--settings`.
+ * internal launch flag, and applies them exactly as `--settings`. A turn
+ * that sends any checks they are in effect before it runs (see
+ * `openSession`).
  */
+const turnSettings = (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: HarnessTurnInput,
+  skills: SkillPlugin | null,
+) => ({
+  ...(input.policy.approvals === "full_auto"
+    ? sandboxSettings(options, input, skills)
+    : {}),
+  ...(skills === null
+    ? {}
+    : { permissions: skillPluginPermissions(skills, options.platform) }),
+});
+
 const settingsArgs = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
 ): ClaudeArg[] => {
-  const settings = {
-    ...(input.policy.approvals === "full_auto"
-      ? sandboxSettings(options, input, skills)
-      : {}),
-    ...(skills === null
-      ? {}
-      : { permissions: skillPluginPermissions(skills, options.platform) }),
-  };
+  const settings = turnSettings(options, input, skills);
   return Object.keys(settings).length === 0
     ? []
     : [{ flag: CLAUDE_SETTINGS_FLAG, settings }];
@@ -926,6 +935,28 @@ const openSession = async (
         message: "The harness is not signed in to a Claude subscription.",
       }),
     );
+  }
+  // A turn runs only with what confines it in effect (full auto's sandbox,
+  // the skill folders' rules at every level): the CLI says which settings
+  // it applied before anything is sent that could run a tool.
+  const { sandbox, permissions } = turnSettings(options, input, skills);
+  const sent = { sandbox, permissions };
+  if (confines(sent)) {
+    const applied = await client.request("get_settings");
+    const notInEffect = settingsNotInEffect(
+      sent,
+      Result.isOk(applied) ? applied.value : undefined,
+      options.platform,
+    );
+    if (notInEffect !== null) {
+      return fail(
+        new HarnessStartError({
+          reason: "sandbox_unavailable",
+          message: notInEffect,
+        }),
+        Result.isError(applied) && applied.error.reason === "timed_out",
+      );
+    }
   }
   // Only stella's servers are registered; the run's secrets travel over
   // stdio, never on the command line or in a file. A browser step the

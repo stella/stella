@@ -46,12 +46,12 @@ import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import { caseLawCitationAuthoritySweep } from "@/api/db/schema";
-import { CITATION_AUTHORITY_SWEEP_SCOPE } from "@/api/handlers/case-law/citation-authority-sweep-scope";
+import type { SafeId } from "@/api/lib/branded-types";
+import { CITATION_AUTHORITY_SWEEP_SCOPE } from "@/api/lib/case-law/citation-authority-sweep-scope";
 import {
   courtWeightSql,
   polarityWeightSql,
-} from "@/api/handlers/case-law/citation-score";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-score";
 import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
 import {

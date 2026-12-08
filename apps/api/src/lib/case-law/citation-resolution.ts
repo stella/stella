@@ -120,21 +120,33 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
 } from "@/api/db/schema";
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import { courtNameKeySql } from "@/api/handlers/case-law/citation-court-hint";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  caseNumberKeyAmongSql,
+  caseNumberKeysMatchSql,
+  caseNumberMatchKeySql,
+  wholeDocumentNumberSql,
+} from "@/api/lib/case-law/case-number-match-key";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import { courtNameKeySql } from "@/api/lib/case-law/citation-court-hint";
 import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
+} from "@/api/lib/case-law/citation-decision-type-hint";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+  tryCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   citationIdentifierMatchKeyPendingSql,
   citationIdentifierMatchKeySql,
-} from "@/api/handlers/case-law/citation-identifier-match-key";
+} from "@/api/lib/case-law/citation-identifier-match-key";
 import {
   citationCourtCountryReachRows,
   citationResolutionPolicyRows,
   heldWithin,
-} from "@/api/handlers/case-law/citation-jurisdiction-policy";
+} from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
   CITATION_RESOLUTION_RULE,
@@ -151,19 +163,7 @@ import {
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
   unsettledCitationSql,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { SafeId } from "@/api/lib/branded-types";
-import {
-  caseNumberKeyAmongSql,
-  caseNumberKeysMatchSql,
-  caseNumberMatchKeySql,
-  wholeDocumentNumberSql,
-} from "@/api/lib/case-law/case-number-match-key";
-import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-  tryCitationGraphTransaction,
-} from "@/api/lib/case-law/citation-graph-transaction";
+} from "@/api/lib/case-law/citation-resolution-status";
 import {
   CITATION_ARRIVAL_SETTLE_CAP,
   type ReopenedCitations,

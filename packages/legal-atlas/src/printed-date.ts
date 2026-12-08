@@ -2,6 +2,7 @@
 import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { regExpEscape } from "@stll/text-normalize";
 
 /**
  * Calendar dates as courts and authorities print them: "1. listopadu 2018",
@@ -12,7 +13,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 const escapedAlternatives = (words: readonly string[]): string =>
   words
     .toSorted((a, b) => b.length - a.length)
-    .map((word) => RegExp.escape(word))
+    .map((word) => regExpEscape(word))
     .join("|");
 
 /** Month words in the genitive a date prints, mapped to their number. */
