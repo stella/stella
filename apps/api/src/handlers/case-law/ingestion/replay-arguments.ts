@@ -56,6 +56,9 @@ export const REPLAY_USAGE = `Usage: bun run src/scripts/replay-case-law-source.t
                     (metadata.celex).
   --parser-version <n>
                     Replay only the decisions this parser version wrote.
+  --decision <id>[,<id>...]
+                    Replay only these decisions, each of the --adapter
+                    source.
   --after <id>      Resume strictly after this decision id.
   --page-size <n>   Rows read per query (default ${DEFAULT_PAGE_SIZE}).
   --lease-wait <minutes>
@@ -205,6 +208,34 @@ const readVisitBound = (
   } as const satisfies ReplayVisitBound);
 };
 
+const DECISION_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/**
+ * `--decision <id>[,<id>...]`: decision ids, each a UUID, at least one, none
+ * named twice. Whether each belongs to the replayed source is the run's to
+ * answer: it holds the database.
+ */
+const readDecisionScope = (
+  value: string,
+): Result<CaseLawReplayScope, ReplayArgumentsError> => {
+  const ids = value.split(",").map((id) => id.trim().toLowerCase());
+  const [first, ...rest] = ids;
+  if (first === undefined || ids.some((id) => !DECISION_ID.test(id))) {
+    return invalid("--decision takes decision ids (UUIDs), comma-separated");
+  }
+  if (new Set(ids).size !== ids.length) {
+    return invalid("--decision names a decision more than once");
+  }
+  return Result.ok({
+    type: "decisions",
+    decisionIds: [
+      brandPersistedCaseLawDecisionId(first),
+      ...rest.map((id) => brandPersistedCaseLawDecisionId(id)),
+    ],
+  } as const satisfies CaseLawReplayScope);
+};
+
 const readScope = (
   argv: readonly string[],
 ): Result<CaseLawReplayScope, ReplayArgumentsError> => {
@@ -226,13 +257,23 @@ const readScope = (
   if (Result.isError(parserVersion)) {
     return parserVersion;
   }
-  const named = [celex.value, court.value, parserVersion.value].filter(
-    (value) => value !== undefined,
-  );
+  const decisions = readValue(argv, "decision");
+  if (Result.isError(decisions)) {
+    return decisions;
+  }
+  const named = [
+    celex.value,
+    court.value,
+    parserVersion.value,
+    decisions.value,
+  ].filter((value) => value !== undefined);
   if (named.length > 1) {
     return invalid(
-      "--celex, --court and --parser-version are mutually exclusive replay scopes",
+      "--celex, --court, --parser-version and --decision are mutually exclusive replay scopes",
     );
+  }
+  if (decisions.value !== undefined) {
+    return readDecisionScope(decisions.value);
   }
   if (parserVersion.value !== undefined) {
     const version = boundedInteger(

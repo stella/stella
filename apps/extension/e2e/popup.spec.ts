@@ -12,26 +12,25 @@ type ColorScheme = "dark" | "light";
 const UI_PACKAGE = path.join(import.meta.dirname, "../../../packages/ui");
 
 /**
- * Each popup token and the web app token it takes its value from: all of
- * them in dark, where the popup follows the app; the page background in
- * light too.
+ * Each popup token and the web app token it takes its value from, in both
+ * schemes (scripts/generate-extension-popup-theme.ts writes them).
  */
 const APP_TOKENS = {
-  dark: {
-    "--background": "--background",
-    "--foreground": "--foreground",
-    "--muted-foreground": "--muted-foreground",
-    "--primary": "--primary",
-    "--primary-foreground": "--primary-foreground",
-    "--border": "--border",
-    "--secondary": "--input",
-    "--secondary-foreground": "--secondary-foreground",
-    "--status-connected": "--success-foreground",
-    "--status-idle": "--ring",
-    "--status-warning": "--warning-foreground",
-  },
-  light: { "--background": "--background" },
-} as const satisfies Record<ColorScheme, Record<string, string>>;
+  "--background": "--background",
+  "--foreground": "--foreground",
+  "--muted-foreground": "--muted-foreground",
+  "--primary": "--primary",
+  "--primary-foreground": "--primary-foreground",
+  "--border": "--border",
+  "--secondary": "--input",
+  "--secondary-foreground": "--secondary-foreground",
+  "--status-connected": "--success-foreground",
+  "--status-idle": "--muted-foreground",
+  "--status-warning": "--warning-foreground",
+} as const;
+
+/** Status dots the flow below does not show; each must still read at 3:1. */
+const UNSHOWN_STATUS_DOTS = ["--status-idle", "--status-warning"] as const;
 
 /** The declarations of the first `selector` rule that sets the page background. */
 const themeRule = (css: string, selector: string): Map<string, string> => {
@@ -88,7 +87,7 @@ const appTokens = async (
         resolve(rule.get("--background") ?? panic("No app background")),
       );
   return new Map(
-    Object.entries(APP_TOKENS[colorScheme]).map(([popupToken, appToken]) => [
+    Object.entries(APP_TOKENS).map(([popupToken, appToken]) => [
       popupToken,
       resolve(rule.get(appToken) ?? panic(`No app token ${appToken}`)),
     ]),
@@ -223,6 +222,22 @@ for (const colorScheme of ["light", "dark"] as const) {
           ) ?? "",
         ),
       );
+      // A status dot is a graphic: 3:1 against the page, in every tone.
+      const page = await paintedColour(
+        popup,
+        await computed(body, "background-color"),
+      );
+      for (const token of UNSHOWN_STATUS_DOTS) {
+        const dot = await popup.evaluate(
+          (name) =>
+            getComputedStyle(document.documentElement).getPropertyValue(name),
+          token,
+        );
+        expect(
+          contrast(await paintedColour(popup, dot, appBackground), page),
+          token,
+        ).toBeGreaterThanOrEqual(3);
+      }
 
       // Until stella desktop is allowed, its line is the Connect button
       // alone.
