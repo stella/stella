@@ -603,21 +603,34 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
     }
   }
   // A failure listed again in the run's closing summary has no detail there.
-  const best = new Map<string, TestFailure>();
+  // A repeat follows its grouped record, so a grouped failure after an
+  // unheaded one of the same name is another test: it starts its own entry.
+  const merged: TestFailure[] = [];
+  const slots = new Map<string, number>();
   for (const { key, failure } of failures) {
-    best.set(key, betterFailure(best.get(key), failure));
+    const slot = slots.get(key);
+    const known = slot === undefined ? undefined : merged[slot];
+    if (
+      slot === undefined ||
+      known === undefined ||
+      (known.source === undefined && failure.source !== undefined)
+    ) {
+      slots.set(key, merged.push(failure) - 1);
+    } else {
+      merged[slot] = betterFailure(known, failure);
+    }
   }
-  return [...best.values()];
+  return merged;
 };
 
-/** The record with the error, else the longer detail, keeping any file. */
+/**
+ * The record with the error, else the longer detail. Only a grouped record
+ * lends its file, to the closing-summary repeat that follows it.
+ */
 const betterFailure = (
-  known: TestFailure | undefined,
+  known: TestFailure,
   failure: TestFailure,
 ): TestFailure => {
-  if (known === undefined) {
-    return failure;
-  }
   const hasError = failure.detail.some((text) => ERROR_HEADLINE.test(text));
   const knownHasError = known.detail.some((text) => ERROR_HEADLINE.test(text));
   const [kept, other] =
@@ -625,12 +638,13 @@ const betterFailure = (
     (hasError === knownHasError && known.detail.length < failure.detail.length)
       ? [failure, known]
       : [known, failure];
+  if (kept.source !== undefined || other.source === undefined) {
+    return kept;
+  }
   // A repeat outside the file's group keeps the file its result named.
   return {
     ...kept,
-    ...(kept.source === undefined && other.source !== undefined
-      ? { source: other.source }
-      : {}),
+    source: other.source,
     ...(kept.file === undefined && other.file !== undefined
       ? {
           file: other.file,

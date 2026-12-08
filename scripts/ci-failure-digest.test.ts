@@ -2142,6 +2142,33 @@ test("a failure repeated after its file's group keeps that file", () => {
   expect(tail).not.toContain("::endgroup::");
 });
 
+test("an unheaded failure never takes the file of a later same-named one", () => {
+  // One Bun run: a failure printed before any file header, then a file whose
+  // test shares its name.
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: Expected: 1",
+    "@stll/api:test: (fail) tool set > exposes every tool [1.00ms]",
+    "@stll/api:test: ::group::src/tools.test.ts:",
+    "@stll/api:test: (fail) tool set > exposes every tool [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+  ];
+  const failures = testFailures(log);
+  expect(failures.map(({ source, file }) => ({ source, file }))).toEqual([
+    { source: undefined, file: undefined },
+    { source: "src/tools.test.ts", file: "src/tools.test.ts" },
+  ]);
+  expect(failures[0]?.detail).toContain("Expected: 1");
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/tools.test.ts",
+      name: "tool set > exposes every tool",
+    },
+  ]);
+});
+
 test("the digest reads the event-loop watchdog's own kill line under its file", () => {
   expect(EVENT_LOOP_BLOCKED_MARKER).toBe(WATCHDOG_MARKER);
   const kill = eventLoopBlockedMessage({
