@@ -105,7 +105,9 @@ const isPropertyAssignment = (node: Node): node is Property =>
   !node.shorthand &&
   node.kind === "init";
 /** A plain `key: value` or shorthand `key` property, never a method or accessor. */
-const isInitProperty = (node: Node): node is Property =>
+const isInitProperty = (
+  node: ObjectExpression["properties"][number],
+): node is Property =>
   node.type === "Property" && !node.method && node.kind === "init";
 const isStringLiteral = (
   node: Node | null | undefined,
