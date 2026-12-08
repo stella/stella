@@ -102,7 +102,10 @@ const FAILURE_CODE = {
   provider_error: "harness.provider_error",
   harness_exited: "harness.exited",
   protocol_violation: "harness.protocol_violation",
-  sandbox_unavailable: "harness.sandbox_unavailable",
+  // Full auto's sandbox cannot start or is not in effect: the chat's code
+  // for a permission level the computer cannot run, so the member reads
+  // "choose another option under Permissions".
+  sandbox_unavailable: AI_FAILURE_CODES.local_runner_approvals_unavailable,
   retry_stalled: "harness.retry_stalled",
   request_unanswered: "harness.request_unanswered",
   tools_unavailable: "harness.tools_unavailable",

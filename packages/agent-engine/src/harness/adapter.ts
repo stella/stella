@@ -267,7 +267,10 @@ export class HarnessStartError extends TaggedError("HarnessStartError")<{
     | "harness_unavailable"
     | "protocol_violation"
     | "start_rejected"
-    /** The run's approval mode needs a sandbox the harness cannot start. */
+    /**
+     * The run's approval mode needs a sandbox the harness cannot start, or
+     * did not put in effect.
+     */
     | "sandbox_unavailable";
   message: string;
 }> {}
