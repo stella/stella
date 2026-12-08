@@ -7,7 +7,9 @@ description: Seed the app on the CI runner and either compare or rewrite the com
 # regenerates" have to meet here instead of in two drifting job bodies.
 #
 # The checkout stays with the caller: check captures the triggering ref,
-# update captures the branch it was told to regenerate.
+# update captures the branch it was told to regenerate. So does Bun setup:
+# stella/.github calls live only in workflows, where the stella-shared
+# Dependabot group moves them together.
 #
 # The web app is served from a production build, the same way the e2e shards
 # serve it, never from the Vite dev server: a cold dev start on a busy runner
@@ -50,11 +52,6 @@ runs:
             exit 1
             ;;
         esac
-
-    - name: Setup Bun
-      uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
-      with:
-        save: ${{ github.ref == 'refs/heads/main' }}
 
     - name: Install dependencies
       shell: bash

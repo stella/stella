@@ -22,6 +22,7 @@ import {
   stellaSharedBumpSteps,
   stellaSharedCallPattern,
   stellaSharedCommit,
+  stellaSharedCommitIn,
   stellaSharedRef,
   stellaSharedShift,
 } from "./stella-shared-ref";
@@ -173,6 +174,27 @@ describe("the one stella/.github commit the repository calls", () => {
   // call added at a pin from before the last bump.
   test("every workflow and action calls stella/.github at one commit", () => {
     expect(stellaSharedCommit()).toMatch(/^[0-9a-f]{40}$/u);
+  });
+
+  // Dependabot updates a list of directories with one pull request per
+  // directory, so a shared pin inside .github/actions would move apart from
+  // the workflows' pins. Only "/" (.github/workflows) may call stella/.github;
+  // a composite action leaves that setup to the workflow that calls it.
+  test("no composite action calls stella/.github", () => {
+    const actions = [
+      ...new Bun.Glob(".github/actions/**/*.{yml,yaml}").scanSync({
+        cwd: ROOT,
+      }),
+    ].toSorted();
+    expect(actions).toContain(".github/actions/marketing-capture/action.yml");
+    expect(() =>
+      stellaSharedCommitIn(
+        actions.map((file) => ({
+          file,
+          text: readFileSync(path.join(ROOT, file), "utf-8"),
+        })),
+      ),
+    ).toThrow("found none");
   });
 
   test("names each commit and its files when two shared calls disagree", () => {
