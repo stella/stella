@@ -2117,6 +2117,7 @@ test("a failure repeated after its file's group keeps that file", () => {
     "@stll/api:test: ::endgroup::",
     "@stll/api:test:",
     "@stll/api:test: 1 tests failed:",
+    "@stll/api:test: warn: a lingering handle closed",
     "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
     "@stll/api:test:  1 fail",
   ];
@@ -2127,7 +2128,7 @@ test("a failure repeated after its file's group keeps that file", () => {
       name: "tool set > exposes every tool",
       source: "src/tools.test.ts",
       file: "src/tools.test.ts",
-      detail: ["1 tests failed:"],
+      detail: ["warn: a lingering handle closed"],
     },
   ]);
   expect(failedTests(log)).toEqual([
@@ -2140,6 +2141,41 @@ test("a failure repeated after its file's group keeps that file", () => {
   const tail = renderTail(log);
   expect(tail).toContain("@stll/api (1 failure)\n  src/tools.test.ts");
   expect(tail).not.toContain("::endgroup::");
+});
+
+test("same-named failures of two files in one run stay two entries", () => {
+  const log = [
+    "@stll/api:test: bun test v1.4.5 (a7733435c)",
+    "@stll/api:test: ::group::src/first.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test: ::group::src/second.test.ts:",
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test: ::endgroup::",
+    "@stll/api:test:",
+    "@stll/api:test: 2 tests failed:",
+    "@stll/api:test: (fail) ids > rejects a foreign id [1.00ms]",
+    "@stll/api:test: (fail) ids > rejects a foreign id [2.00ms]",
+    "@stll/api:test:  2 fail",
+  ];
+  // Neither closing repeat can name its file, so neither adds an entry.
+  expect(failedTests(log)).toEqual([
+    {
+      scope: "@stll/api",
+      file: "src/first.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+    {
+      scope: "@stll/api",
+      file: "src/second.test.ts",
+      name: "ids > rejects a foreign id",
+    },
+  ]);
+  const tail = renderTail(log);
+  expect(tail).toContain("@stll/api (2 failures)");
+  expect(tail).not.toContain("(unknown file)");
 });
 
 test("an unheaded failure never takes the file of a later same-named one", () => {

@@ -320,8 +320,11 @@ const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
+// Bun's closing list of a run's failures, after its last file: each name
+// listed under it repeats a failure the run already printed.
+const BUN_FAILED_SUMMARY = /^\d+ tests? failed:$/u;
 const BUN_FILE_END =
-  /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
+  /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.|\d+ tests? failed:$)/u;
 
 /**
  * A line that starts a Bun run's output: its banner, or the API runner's
@@ -513,29 +516,33 @@ const cleanDetail = (lines: readonly string[]): string[] =>
 /** Failing bun and Playwright tests, in log order and deduplicated. */
 export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const lines = logLines(rawLines);
-  // Keyed by scope, Bun run and name: a closing-summary repeat merges with
-  // its run's own record, never with a same-named test of another run.
-  const failures: { readonly key: string; readonly failure: TestFailure }[] =
-    [];
+  const failures: PrintedFailure[] = [];
   // Turbo interleaves packages, so each scope keeps its own pending block.
   const pending = new Map<string, string[]>();
   const currentFile = new Map<string, string>();
   const runs = new Map<string, number>();
+  // Scopes whose current run is printing Bun's closing failure list.
+  const summarizing = new Set<string>();
   const push = (failure: TestFailure) =>
     failures.push({
-      key: `${failure.scope}\u0000${runs.get(failure.scope) ?? 0}\u0000${failure.name}`,
       failure,
+      run: runs.get(failure.scope) ?? 0,
+      repeat: summarizing.has(failure.scope),
     });
   for (const [index, { text, scope }] of lines.entries()) {
     const change = bunFileChange(text);
     if (change !== undefined) {
+      const trimmed = text.trim();
       if (change === null) {
         currentFile.delete(scope);
       } else {
         currentFile.set(scope, change);
       }
-      if (isBunRunStart(text.trim())) {
+      if (isBunRunStart(trimmed)) {
         runs.set(scope, (runs.get(scope) ?? 0) + 1);
+        summarizing.delete(scope);
+      } else if (BUN_FAILED_SUMMARY.test(trimmed)) {
+        summarizing.add(scope);
       }
       pending.set(scope, []);
       continue;
@@ -602,22 +609,62 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
       }
     }
   }
-  // A failure listed again in the run's closing summary has no detail there.
-  // A repeat follows its grouped record, so a grouped failure after an
-  // unheaded one of the same name is another test: it starts its own entry.
+  return mergeRepeats(failures);
+};
+
+/** A failure as its line was read: the Bun run it belongs to, and whether
+ * it was listed in that run's closing failure list. */
+type PrintedFailure = {
+  readonly failure: TestFailure;
+  readonly run: number;
+  readonly repeat: boolean;
+};
+
+/**
+ * One entry per failing test. A record printed under a file header is keyed
+ * by its scope, run, file and name, so same-named tests of two files stay two
+ * entries. A repeat from the closing list merges into the one record of its
+ * name in its run; with several it is already counted and adds nothing, and
+ * with none it stands without a file. Other unheaded records merge only with
+ * each other, so none takes a file it was not printed under.
+ */
+const mergeRepeats = (failures: readonly PrintedFailure[]): TestFailure[] => {
   const merged: TestFailure[] = [];
   const slots = new Map<string, number>();
-  for (const { key, failure } of failures) {
-    const slot = slots.get(key);
-    const known = slot === undefined ? undefined : merged[slot];
-    if (
-      slot === undefined ||
-      known === undefined ||
-      (known.source === undefined && failure.source !== undefined)
-    ) {
-      slots.set(key, merged.push(failure) - 1);
+  const grouped = new Map<string, number[]>();
+  const absorb = (slot: number, failure: TestFailure) => {
+    const known = merged[slot];
+    merged[slot] =
+      known === undefined ? failure : betterFailure(known, failure);
+  };
+  for (const { failure, run, repeat } of failures) {
+    const named = `${failure.scope}\u0000${run}\u0000${failure.name}`;
+    if (failure.source !== undefined) {
+      const key = `${named}\u0000${failure.source}`;
+      const slot = slots.get(key);
+      if (slot === undefined) {
+        const added = merged.push(failure) - 1;
+        slots.set(key, added);
+        grouped.set(named, [...(grouped.get(named) ?? []), added]);
+      } else {
+        absorb(slot, failure);
+      }
+      continue;
+    }
+    const candidates = repeat ? (grouped.get(named) ?? []) : [];
+    const [only] = candidates;
+    if (candidates.length === 1 && only !== undefined) {
+      absorb(only, failure);
+      continue;
+    }
+    if (candidates.length > 1) {
+      continue;
+    }
+    const slot = slots.get(named);
+    if (slot === undefined) {
+      slots.set(named, merged.push(failure) - 1);
     } else {
-      merged[slot] = betterFailure(known, failure);
+      absorb(slot, failure);
     }
   }
   return merged;
