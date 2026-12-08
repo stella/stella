@@ -334,35 +334,6 @@ test("registered versions cannot decrease, including unchanged and exempted outp
   }
 });
 
-test("the guard loads without installed packages, as the pre-install gate runs it", () => {
-  // Only node and bun builtins and repository files may be loaded statically;
-  // the fixture proof loads its packages lazily, after installation.
-  const transpiler = new Bun.Transpiler({ loader: "ts" });
-  const visited = new Set<string>();
-  const packages: string[] = [];
-  const visit = (file: string) => {
-    if (visited.has(file)) {
-      return;
-    }
-    visited.add(file);
-    for (const { path: specifier, kind } of transpiler.scanImports(
-      readFileSync(file, "utf-8").replace(/^#!.*\n/u, ""),
-    )) {
-      if (kind === "dynamic-import") {
-        continue;
-      }
-      if (specifier.startsWith(".")) {
-        visit(Bun.resolveSync(specifier, path.dirname(file)));
-      } else if (!/^(?:node|bun)(?::|$)/u.test(specifier)) {
-        packages.push(`${path.basename(file)}: ${specifier}`);
-      }
-    }
-  };
-  visit(path.join(import.meta.dirname, "check-parser-versions.ts"));
-  expect(visited.size).toBeGreaterThan(1);
-  expect(packages).toEqual([]);
-});
-
 test("an accepted unchanged marker names every source it must prove, and a bump none", () => {
   const base = fixture();
   const marked = readParserVersionCheck({
