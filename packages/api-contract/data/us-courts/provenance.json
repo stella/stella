@@ -26,15 +26,15 @@
   },
   "courtsDb": {
     "repository": "https://github.com/freelawproject/courts-db",
-    "commit": "97b60845aa2558b71f3b8dcc7bd67f30188d0a03",
+    "commit": "152dd09f55a920c8a176d2c092765521698a228a",
     "file": "courts_db/data/courts.json",
-    "sha256": "61a26db4e4c17d9b97613739da20f3cb27cf64a447df0449d9c12d49974a84bf",
+    "sha256": "d4162eb506b460bda8ba20e11912bf22f23120b1352ff3f042a15289c0095bf9",
     "license": "BSD-2-Clause",
     "notice": "courts-db.LICENSE",
     "projection": {
       "file": "courts-db-locations.tsv",
       "columns": ["id", "location"],
-      "sha256": "9395e6ac7b14952f900e90f05639a0ee6c52aba98a7b9c1b1c0558678e782f76"
+      "sha256": "f7f36905f920b40c7d41530b7de39c2e4fb82af9991e4c5a04e88541a178ae1d"
     }
   },
   "overrides": {

@@ -54,7 +54,7 @@ import { panic } from "better-result";
  * into what a stemmed generation fingerprints, so a release upgrade
  * re-projects the stems it changes.
  */
-export const SNOWBALL_RELEASE = "v3.1.1";
+export const SNOWBALL_RELEASE = "v3.2.1";
 
 /**
  * SHA-256 of upstream `javascript/base-stemmer.js` at the pinned tag. The

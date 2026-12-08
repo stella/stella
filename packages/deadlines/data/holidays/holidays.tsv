@@ -2692,6 +2692,81 @@ S+	AU	ACT	2030	2030-05-27	Reconciliation Day
 S+	AU	ACT	2030	2030-06-10	King's Birthday
 S+	AU	ACT	2030	2030-10-07	Labor Day
 S-	AU	ACT	2030	2030-01-26	
+S+	AU	Brisbane	2020	2020-01-27	Australia Day
+S+	AU	Brisbane	2020	2020-04-11	Easter Saturday
+S+	AU	Brisbane	2020	2020-04-12	Easter Sunday
+S+	AU	Brisbane	2020	2020-05-04	Labor Day
+S+	AU	Brisbane	2020	2020-08-14	The Royal Queensland Show
+S+	AU	Brisbane	2020	2020-10-05	Queen's Birthday
+S+	AU	Brisbane	2020	2020-12-28	Boxing Day (observed)
+S-	AU	Brisbane	2020	2020-01-26	
+S+	AU	Brisbane	2021	2021-04-03	Easter Saturday
+S+	AU	Brisbane	2021	2021-04-04	Easter Sunday
+S+	AU	Brisbane	2021	2021-04-26	ANZAC Day
+S+	AU	Brisbane	2021	2021-05-03	Labor Day
+S+	AU	Brisbane	2021	2021-10-04	Queen's Birthday
+S+	AU	Brisbane	2021	2021-10-29	The Royal Queensland Show
+S+	AU	Brisbane	2021	2021-12-27	Christmas Day (observed)
+S+	AU	Brisbane	2021	2021-12-28	Boxing Day (observed)
+S-	AU	Brisbane	2021	2021-04-25	
+S+	AU	Brisbane	2022	2022-01-03	New Year's Day (observed)
+S+	AU	Brisbane	2022	2022-04-16	Easter Saturday
+S+	AU	Brisbane	2022	2022-04-17	Easter Sunday
+S+	AU	Brisbane	2022	2022-05-02	Labor Day
+S+	AU	Brisbane	2022	2022-08-10	The Royal Queensland Show
+S+	AU	Brisbane	2022	2022-10-03	Queen's Birthday
+S+	AU	Brisbane	2022	2022-12-27	Christmas Day (observed)
+S+	AU	Brisbane	2023	2023-01-02	New Year's Day (observed)
+S+	AU	Brisbane	2023	2023-04-08	Easter Saturday
+S+	AU	Brisbane	2023	2023-04-09	Easter Sunday
+S+	AU	Brisbane	2023	2023-05-01	Labor Day
+S+	AU	Brisbane	2023	2023-08-16	The Royal Queensland Show
+S+	AU	Brisbane	2023	2023-10-02	King's Birthday
+S+	AU	Brisbane	2024	2024-03-30	Easter Saturday
+S+	AU	Brisbane	2024	2024-03-31	Easter Sunday
+S+	AU	Brisbane	2024	2024-05-06	Labor Day
+S+	AU	Brisbane	2024	2024-08-14	The Royal Queensland Show
+S+	AU	Brisbane	2024	2024-10-07	King's Birthday
+S+	AU	Brisbane	2025	2025-01-27	Australia Day
+S+	AU	Brisbane	2025	2025-04-19	Easter Saturday
+S+	AU	Brisbane	2025	2025-04-20	Easter Sunday
+S+	AU	Brisbane	2025	2025-05-05	Labor Day
+S+	AU	Brisbane	2025	2025-08-13	The Royal Queensland Show
+S+	AU	Brisbane	2025	2025-10-06	King's Birthday
+S-	AU	Brisbane	2025	2025-01-26	
+S+	AU	Brisbane	2026	2026-04-04	Easter Saturday
+S+	AU	Brisbane	2026	2026-04-05	Easter Sunday
+S+	AU	Brisbane	2026	2026-05-04	Labor Day
+S+	AU	Brisbane	2026	2026-08-12	The Royal Queensland Show
+S+	AU	Brisbane	2026	2026-10-05	King's Birthday
+S+	AU	Brisbane	2026	2026-12-28	Boxing Day (observed)
+S+	AU	Brisbane	2027	2027-03-27	Easter Saturday
+S+	AU	Brisbane	2027	2027-03-28	Easter Sunday
+S+	AU	Brisbane	2027	2027-04-26	ANZAC Day
+S+	AU	Brisbane	2027	2027-05-03	Labor Day
+S+	AU	Brisbane	2027	2027-08-11	The Royal Queensland Show
+S+	AU	Brisbane	2027	2027-10-04	King's Birthday
+S+	AU	Brisbane	2027	2027-12-27	Christmas Day (observed)
+S+	AU	Brisbane	2027	2027-12-28	Boxing Day (observed)
+S-	AU	Brisbane	2027	2027-04-25	
+S+	AU	Brisbane	2028	2028-01-03	New Year's Day (observed)
+S+	AU	Brisbane	2028	2028-04-15	Easter Saturday
+S+	AU	Brisbane	2028	2028-04-16	Easter Sunday
+S+	AU	Brisbane	2028	2028-05-01	Labor Day
+S+	AU	Brisbane	2028	2028-08-16	The Royal Queensland Show
+S+	AU	Brisbane	2028	2028-10-02	King's Birthday
+S+	AU	Brisbane	2029	2029-03-31	Easter Saturday
+S+	AU	Brisbane	2029	2029-04-01	Easter Sunday
+S+	AU	Brisbane	2029	2029-05-07	Labor Day
+S+	AU	Brisbane	2029	2029-08-15	The Royal Queensland Show
+S+	AU	Brisbane	2029	2029-10-01	King's Birthday
+S+	AU	Brisbane	2030	2030-01-28	Australia Day
+S+	AU	Brisbane	2030	2030-04-20	Easter Saturday
+S+	AU	Brisbane	2030	2030-04-21	Easter Sunday
+S+	AU	Brisbane	2030	2030-05-06	Labor Day
+S+	AU	Brisbane	2030	2030-08-14	The Royal Queensland Show
+S+	AU	Brisbane	2030	2030-10-07	King's Birthday
+S-	AU	Brisbane	2030	2030-01-26	
 S+	AU	NSW	2020	2020-01-27	Australia Day
 S+	AU	NSW	2020	2020-04-11	Easter Saturday
 S+	AU	NSW	2020	2020-04-12	Easter Sunday
@@ -2894,7 +2969,6 @@ S+	AU	QLD	2020	2020-01-27	Australia Day
 S+	AU	QLD	2020	2020-04-11	Easter Saturday
 S+	AU	QLD	2020	2020-04-12	Easter Sunday
 S+	AU	QLD	2020	2020-05-04	Labor Day
-S+	AU	QLD	2020	2020-08-14	The Royal Queensland Show
 S+	AU	QLD	2020	2020-10-05	Queen's Birthday
 S+	AU	QLD	2020	2020-12-28	Boxing Day (observed)
 S-	AU	QLD	2020	2020-01-26	
@@ -2903,7 +2977,6 @@ S+	AU	QLD	2021	2021-04-04	Easter Sunday
 S+	AU	QLD	2021	2021-04-26	ANZAC Day
 S+	AU	QLD	2021	2021-05-03	Labor Day
 S+	AU	QLD	2021	2021-10-04	Queen's Birthday
-S+	AU	QLD	2021	2021-10-29	The Royal Queensland Show
 S+	AU	QLD	2021	2021-12-27	Christmas Day (observed)
 S+	AU	QLD	2021	2021-12-28	Boxing Day (observed)
 S-	AU	QLD	2021	2021-04-25	
@@ -2911,38 +2984,32 @@ S+	AU	QLD	2022	2022-01-03	New Year's Day (observed)
 S+	AU	QLD	2022	2022-04-16	Easter Saturday
 S+	AU	QLD	2022	2022-04-17	Easter Sunday
 S+	AU	QLD	2022	2022-05-02	Labor Day
-S+	AU	QLD	2022	2022-08-10	The Royal Queensland Show
 S+	AU	QLD	2022	2022-10-03	Queen's Birthday
 S+	AU	QLD	2022	2022-12-27	Christmas Day (observed)
 S+	AU	QLD	2023	2023-01-02	New Year's Day (observed)
 S+	AU	QLD	2023	2023-04-08	Easter Saturday
 S+	AU	QLD	2023	2023-04-09	Easter Sunday
 S+	AU	QLD	2023	2023-05-01	Labor Day
-S+	AU	QLD	2023	2023-08-16	The Royal Queensland Show
 S+	AU	QLD	2023	2023-10-02	King's Birthday
 S+	AU	QLD	2024	2024-03-30	Easter Saturday
 S+	AU	QLD	2024	2024-03-31	Easter Sunday
 S+	AU	QLD	2024	2024-05-06	Labor Day
-S+	AU	QLD	2024	2024-08-14	The Royal Queensland Show
 S+	AU	QLD	2024	2024-10-07	King's Birthday
 S+	AU	QLD	2025	2025-01-27	Australia Day
 S+	AU	QLD	2025	2025-04-19	Easter Saturday
 S+	AU	QLD	2025	2025-04-20	Easter Sunday
 S+	AU	QLD	2025	2025-05-05	Labor Day
-S+	AU	QLD	2025	2025-08-13	The Royal Queensland Show
 S+	AU	QLD	2025	2025-10-06	King's Birthday
 S-	AU	QLD	2025	2025-01-26	
 S+	AU	QLD	2026	2026-04-04	Easter Saturday
 S+	AU	QLD	2026	2026-04-05	Easter Sunday
 S+	AU	QLD	2026	2026-05-04	Labor Day
-S+	AU	QLD	2026	2026-08-12	The Royal Queensland Show
 S+	AU	QLD	2026	2026-10-05	King's Birthday
 S+	AU	QLD	2026	2026-12-28	Boxing Day (observed)
 S+	AU	QLD	2027	2027-03-27	Easter Saturday
 S+	AU	QLD	2027	2027-03-28	Easter Sunday
 S+	AU	QLD	2027	2027-04-26	ANZAC Day
 S+	AU	QLD	2027	2027-05-03	Labor Day
-S+	AU	QLD	2027	2027-08-11	The Royal Queensland Show
 S+	AU	QLD	2027	2027-10-04	King's Birthday
 S+	AU	QLD	2027	2027-12-27	Christmas Day (observed)
 S+	AU	QLD	2027	2027-12-28	Boxing Day (observed)
@@ -2951,18 +3018,15 @@ S+	AU	QLD	2028	2028-01-03	New Year's Day (observed)
 S+	AU	QLD	2028	2028-04-15	Easter Saturday
 S+	AU	QLD	2028	2028-04-16	Easter Sunday
 S+	AU	QLD	2028	2028-05-01	Labor Day
-S+	AU	QLD	2028	2028-08-16	The Royal Queensland Show
 S+	AU	QLD	2028	2028-10-02	King's Birthday
 S+	AU	QLD	2029	2029-03-31	Easter Saturday
 S+	AU	QLD	2029	2029-04-01	Easter Sunday
 S+	AU	QLD	2029	2029-05-07	Labor Day
-S+	AU	QLD	2029	2029-08-15	The Royal Queensland Show
 S+	AU	QLD	2029	2029-10-01	King's Birthday
 S+	AU	QLD	2030	2030-01-28	Australia Day
 S+	AU	QLD	2030	2030-04-20	Easter Saturday
 S+	AU	QLD	2030	2030-04-21	Easter Sunday
 S+	AU	QLD	2030	2030-05-06	Labor Day
-S+	AU	QLD	2030	2030-08-14	The Royal Queensland Show
 S+	AU	QLD	2030	2030-10-07	King's Birthday
 S-	AU	QLD	2030	2030-01-26	
 S+	AU	SA	2020	2020-01-27	Australia Day (observed)
@@ -4215,7 +4279,7 @@ N	BB		2020	2020-04-10	Good Friday
 N	BB		2020	2020-04-13	Easter Monday
 N	BB		2020	2020-04-28	National Heroes Day
 N	BB		2020	2020-05-01	May Day
-N	BB		2020	2020-06-01	Whit Monday
+N	BB		2020	2020-06-01	Pentecost Monday
 N	BB		2020	2020-08-01	Emancipation Day
 N	BB		2020	2020-08-03	Kadooment Day
 N	BB		2020	2020-11-30	Independence Day
@@ -4229,7 +4293,7 @@ N	BB		2021	2021-04-02	Good Friday
 N	BB		2021	2021-04-05	Easter Monday
 N	BB		2021	2021-04-28	National Heroes Day
 N	BB		2021	2021-05-01	May Day
-N	BB		2021	2021-05-24	Whit Monday
+N	BB		2021	2021-05-24	Pentecost Monday
 N	BB		2021	2021-08-01	Emancipation Day
 N	BB		2021	2021-08-02	Kadooment Day
 N	BB		2021	2021-08-03	Emancipation Day (observed)
@@ -4244,7 +4308,7 @@ N	BB		2022	2022-04-18	Easter Monday
 N	BB		2022	2022-04-28	National Heroes Day
 N	BB		2022	2022-05-01	May Day
 N	BB		2022	2022-05-02	May Day (observed)
-N	BB		2022	2022-06-06	Whit Monday
+N	BB		2022	2022-06-06	Pentecost Monday
 N	BB		2022	2022-08-01	Emancipation Day|Kadooment Day
 N	BB		2022	2022-08-02	Emancipation Day (observed)
 N	BB		2022	2022-11-30	Independence Day
@@ -4258,7 +4322,7 @@ N	BB		2023	2023-04-07	Good Friday
 N	BB		2023	2023-04-10	Easter Monday
 N	BB		2023	2023-04-28	National Heroes Day
 N	BB		2023	2023-05-01	May Day
-N	BB		2023	2023-05-29	Whit Monday
+N	BB		2023	2023-05-29	Pentecost Monday
 N	BB		2023	2023-07-31	50th Anniversary of CARICOM Holiday
 N	BB		2023	2023-08-01	Emancipation Day
 N	BB		2023	2023-08-07	Kadooment Day
@@ -4273,7 +4337,7 @@ N	BB		2024	2024-04-01	Easter Monday
 N	BB		2024	2024-04-28	National Heroes Day
 N	BB		2024	2024-04-29	National Heroes Day (observed)
 N	BB		2024	2024-05-01	May Day
-N	BB		2024	2024-05-20	Whit Monday
+N	BB		2024	2024-05-20	Pentecost Monday
 N	BB		2024	2024-08-01	Emancipation Day
 N	BB		2024	2024-08-05	Kadooment Day
 N	BB		2024	2024-11-30	Independence Day
@@ -4285,7 +4349,7 @@ N	BB		2025	2025-04-18	Good Friday
 N	BB		2025	2025-04-21	Easter Monday
 N	BB		2025	2025-04-28	National Heroes Day
 N	BB		2025	2025-05-01	May Day
-N	BB		2025	2025-06-09	Whit Monday
+N	BB		2025	2025-06-09	Pentecost Monday
 N	BB		2025	2025-08-01	Emancipation Day
 N	BB		2025	2025-08-04	Kadooment Day
 N	BB		2025	2025-11-30	Independence Day
@@ -4298,7 +4362,7 @@ N	BB		2026	2026-04-03	Good Friday
 N	BB		2026	2026-04-06	Easter Monday
 N	BB		2026	2026-04-28	National Heroes Day
 N	BB		2026	2026-05-01	May Day
-N	BB		2026	2026-05-25	Whit Monday
+N	BB		2026	2026-05-25	Pentecost Monday
 N	BB		2026	2026-08-01	Emancipation Day
 N	BB		2026	2026-08-03	Kadooment Day
 N	BB		2026	2026-11-30	Independence Day
@@ -4310,7 +4374,7 @@ N	BB		2027	2027-03-26	Good Friday
 N	BB		2027	2027-03-29	Easter Monday
 N	BB		2027	2027-04-28	National Heroes Day
 N	BB		2027	2027-05-01	May Day
-N	BB		2027	2027-05-17	Whit Monday
+N	BB		2027	2027-05-17	Pentecost Monday
 N	BB		2027	2027-08-01	Emancipation Day
 N	BB		2027	2027-08-02	Kadooment Day
 N	BB		2027	2027-08-03	Emancipation Day (observed)
@@ -4324,7 +4388,7 @@ N	BB		2028	2028-04-14	Good Friday
 N	BB		2028	2028-04-17	Easter Monday
 N	BB		2028	2028-04-28	National Heroes Day
 N	BB		2028	2028-05-01	May Day
-N	BB		2028	2028-06-05	Whit Monday
+N	BB		2028	2028-06-05	Pentecost Monday
 N	BB		2028	2028-08-01	Emancipation Day
 N	BB		2028	2028-08-07	Kadooment Day
 N	BB		2028	2028-11-30	Independence Day
@@ -4337,7 +4401,7 @@ N	BB		2029	2029-03-30	Good Friday
 N	BB		2029	2029-04-02	Easter Monday
 N	BB		2029	2029-04-28	National Heroes Day
 N	BB		2029	2029-05-01	May Day
-N	BB		2029	2029-05-21	Whit Monday
+N	BB		2029	2029-05-21	Pentecost Monday
 N	BB		2029	2029-08-01	Emancipation Day
 N	BB		2029	2029-08-06	Kadooment Day
 N	BB		2029	2029-11-30	Independence Day
@@ -4350,7 +4414,7 @@ N	BB		2030	2030-04-22	Easter Monday
 N	BB		2030	2030-04-28	National Heroes Day
 N	BB		2030	2030-04-29	National Heroes Day (observed)
 N	BB		2030	2030-05-01	May Day
-N	BB		2030	2030-06-10	Whit Monday
+N	BB		2030	2030-06-10	Pentecost Monday
 N	BB		2030	2030-08-01	Emancipation Day
 N	BB		2030	2030-08-05	Kadooment Day
 N	BB		2030	2030-11-30	Independence Day
@@ -4487,24 +4551,26 @@ N	BD		2026	2026-05-30	Eid al-Adha
 N	BD		2026	2026-06-26	Ashura
 N	BD		2026	2026-08-05	July Mass Uprising Day
 N	BD		2026	2026-08-26	Prophet's Birthday
+N	BD		2026	2026-11-07	National Revolution and Solidarity Day
 N	BD		2026	2026-12-16	Victory Day
 N	BD		2026	2026-12-25	Christmas Day
-N	BD		2027	2027-01-24	Mid-Sha'ban (estimated)
+N	BD		2027	2027-01-24	Mid-Sha'ban
 N	BD		2027	2027-02-21	Martyrs' Day and International Mother Language Day
-N	BD		2027	2027-03-05	Jumu'atul-Wida (estimated)
-N	BD		2027	2027-03-07	Laylat al-Qadr (estimated)
-N	BD		2027	2027-03-10	Eid al-Fitr (estimated)
-N	BD		2027	2027-03-11	Eid al-Fitr (estimated)
-N	BD		2027	2027-03-12	Eid al-Fitr (estimated)
+N	BD		2027	2027-03-05	Jumu'atul-Wida
+N	BD		2027	2027-03-07	Laylat al-Qadr
+N	BD		2027	2027-03-10	Eid al-Fitr
+N	BD		2027	2027-03-11	Eid al-Fitr
+N	BD		2027	2027-03-12	Eid al-Fitr
 N	BD		2027	2027-03-26	Independence Day
 N	BD		2027	2027-04-14	Bengali New Year's Day
 N	BD		2027	2027-05-01	May Day
-N	BD		2027	2027-05-17	Eid al-Adha (estimated)
-N	BD		2027	2027-05-18	Eid al-Adha (estimated)
-N	BD		2027	2027-05-19	Eid al-Adha (estimated)
-N	BD		2027	2027-06-16	Ashura (estimated)
+N	BD		2027	2027-05-17	Eid al-Adha
+N	BD		2027	2027-05-18	Eid al-Adha
+N	BD		2027	2027-05-19	Eid al-Adha
+N	BD		2027	2027-06-16	Ashura
 N	BD		2027	2027-08-05	July Mass Uprising Day
-N	BD		2027	2027-08-15	Prophet's Birthday (estimated)
+N	BD		2027	2027-08-15	Prophet's Birthday
+N	BD		2027	2027-11-07	National Revolution and Solidarity Day
 N	BD		2027	2027-12-16	Victory Day
 N	BD		2027	2027-12-25	Christmas Day
 N	BD		2028	2028-01-13	Mid-Sha'ban (estimated)
@@ -4523,6 +4589,7 @@ N	BD		2028	2028-05-08	Eid al-Adha (estimated)
 N	BD		2028	2028-06-04	Ashura (estimated)
 N	BD		2028	2028-08-04	Prophet's Birthday (estimated)
 N	BD		2028	2028-08-05	July Mass Uprising Day
+N	BD		2028	2028-11-07	National Revolution and Solidarity Day
 N	BD		2028	2028-12-16	Victory Day
 N	BD		2028	2028-12-25	Christmas Day
 N	BD		2029	2029-01-01	Mid-Sha'ban (estimated)
@@ -4541,6 +4608,7 @@ N	BD		2029	2029-05-01	May Day
 N	BD		2029	2029-05-24	Ashura (estimated)
 N	BD		2029	2029-07-25	Prophet's Birthday (estimated)
 N	BD		2029	2029-08-05	July Mass Uprising Day
+N	BD		2029	2029-11-07	National Revolution and Solidarity Day
 N	BD		2029	2029-12-16	Victory Day
 N	BD		2029	2029-12-22	Mid-Sha'ban (estimated)
 N	BD		2029	2029-12-25	Christmas Day
@@ -4557,6 +4625,7 @@ N	BD		2030	2030-05-01	May Day
 N	BD		2030	2030-05-13	Ashura (estimated)
 N	BD		2030	2030-07-14	Prophet's Birthday (estimated)
 N	BD		2030	2030-08-05	July Mass Uprising Day
+N	BD		2030	2030-11-07	National Revolution and Solidarity Day
 N	BD		2030	2030-12-11	Mid-Sha'ban (estimated)
 N	BD		2030	2030-12-16	Victory Day
 N	BD		2030	2030-12-25	Christmas Day
@@ -7071,8 +7140,8 @@ N	BS		2020	2020-01-01	New Year's Day
 N	BS		2020	2020-01-10	Majority Rule Day
 N	BS		2020	2020-04-10	Good Friday
 N	BS		2020	2020-04-13	Easter Monday
-N	BS		2020	2020-06-01	Whit Monday
-N	BS		2020	2020-06-05	Randol Fawkes Labour Day
+N	BS		2020	2020-06-01	Pentecost Monday
+N	BS		2020	2020-06-05	Randol Fawkes Labor Day
 N	BS		2020	2020-07-10	Independence Day
 N	BS		2020	2020-08-03	Emancipation Day
 N	BS		2020	2020-10-12	National Heroes Day
@@ -7084,8 +7153,8 @@ N	BS		2021	2021-01-10	Majority Rule Day
 N	BS		2021	2021-01-11	Majority Rule Day (observed)
 N	BS		2021	2021-04-02	Good Friday
 N	BS		2021	2021-04-05	Easter Monday
-N	BS		2021	2021-05-24	Whit Monday
-N	BS		2021	2021-06-04	Randol Fawkes Labour Day
+N	BS		2021	2021-05-24	Pentecost Monday
+N	BS		2021	2021-06-04	Randol Fawkes Labor Day
 N	BS		2021	2021-07-10	Independence Day
 N	BS		2021	2021-07-12	Independence Day (observed)
 N	BS		2021	2021-08-02	Emancipation Day
@@ -7097,8 +7166,8 @@ N	BS		2022	2022-01-01	New Year's Day
 N	BS		2022	2022-01-10	Majority Rule Day
 N	BS		2022	2022-04-15	Good Friday
 N	BS		2022	2022-04-18	Easter Monday
-N	BS		2022	2022-06-03	Randol Fawkes Labour Day
-N	BS		2022	2022-06-06	Whit Monday
+N	BS		2022	2022-06-03	Randol Fawkes Labor Day
+N	BS		2022	2022-06-06	Pentecost Monday
 N	BS		2022	2022-07-10	Independence Day
 N	BS		2022	2022-07-11	Independence Day (observed)
 N	BS		2022	2022-08-01	Emancipation Day
@@ -7112,8 +7181,8 @@ N	BS		2023	2023-01-02	New Year's Day (observed)
 N	BS		2023	2023-01-10	Majority Rule Day
 N	BS		2023	2023-04-07	Good Friday
 N	BS		2023	2023-04-10	Easter Monday
-N	BS		2023	2023-05-29	Whit Monday
-N	BS		2023	2023-06-02	Randol Fawkes Labour Day
+N	BS		2023	2023-05-29	Pentecost Monday
+N	BS		2023	2023-06-02	Randol Fawkes Labor Day
 N	BS		2023	2023-07-10	Independence Day
 N	BS		2023	2023-08-07	Emancipation Day
 N	BS		2023	2023-10-09	National Heroes Day
@@ -7123,8 +7192,8 @@ N	BS		2024	2024-01-01	New Year's Day
 N	BS		2024	2024-01-10	Majority Rule Day
 N	BS		2024	2024-03-29	Good Friday
 N	BS		2024	2024-04-01	Easter Monday
-N	BS		2024	2024-05-20	Whit Monday
-N	BS		2024	2024-06-07	Randol Fawkes Labour Day
+N	BS		2024	2024-05-20	Pentecost Monday
+N	BS		2024	2024-06-07	Randol Fawkes Labor Day
 N	BS		2024	2024-07-10	Independence Day
 N	BS		2024	2024-08-05	Emancipation Day
 N	BS		2024	2024-10-14	National Heroes Day
@@ -7134,8 +7203,8 @@ N	BS		2025	2025-01-01	New Year's Day
 N	BS		2025	2025-01-10	Majority Rule Day
 N	BS		2025	2025-04-18	Good Friday
 N	BS		2025	2025-04-21	Easter Monday
-N	BS		2025	2025-06-06	Randol Fawkes Labour Day
-N	BS		2025	2025-06-09	Whit Monday
+N	BS		2025	2025-06-06	Randol Fawkes Labor Day
+N	BS		2025	2025-06-09	Pentecost Monday
 N	BS		2025	2025-07-10	Independence Day
 N	BS		2025	2025-08-04	Emancipation Day
 N	BS		2025	2025-10-13	National Heroes Day
@@ -7146,8 +7215,8 @@ N	BS		2026	2026-01-10	Majority Rule Day
 N	BS		2026	2026-01-12	Majority Rule Day (observed)
 N	BS		2026	2026-04-03	Good Friday
 N	BS		2026	2026-04-06	Easter Monday
-N	BS		2026	2026-05-25	Whit Monday
-N	BS		2026	2026-06-05	Randol Fawkes Labour Day
+N	BS		2026	2026-05-25	Pentecost Monday
+N	BS		2026	2026-06-05	Randol Fawkes Labor Day
 N	BS		2026	2026-07-10	Independence Day
 N	BS		2026	2026-08-03	Emancipation Day
 N	BS		2026	2026-10-12	National Heroes Day
@@ -7159,8 +7228,8 @@ N	BS		2027	2027-01-10	Majority Rule Day
 N	BS		2027	2027-01-11	Majority Rule Day (observed)
 N	BS		2027	2027-03-26	Good Friday
 N	BS		2027	2027-03-29	Easter Monday
-N	BS		2027	2027-05-17	Whit Monday
-N	BS		2027	2027-06-04	Randol Fawkes Labour Day
+N	BS		2027	2027-05-17	Pentecost Monday
+N	BS		2027	2027-06-04	Randol Fawkes Labor Day
 N	BS		2027	2027-07-10	Independence Day
 N	BS		2027	2027-07-12	Independence Day (observed)
 N	BS		2027	2027-08-02	Emancipation Day
@@ -7172,8 +7241,8 @@ N	BS		2028	2028-01-01	New Year's Day
 N	BS		2028	2028-01-10	Majority Rule Day
 N	BS		2028	2028-04-14	Good Friday
 N	BS		2028	2028-04-17	Easter Monday
-N	BS		2028	2028-06-02	Randol Fawkes Labour Day
-N	BS		2028	2028-06-05	Whit Monday
+N	BS		2028	2028-06-02	Randol Fawkes Labor Day
+N	BS		2028	2028-06-05	Pentecost Monday
 N	BS		2028	2028-07-10	Independence Day
 N	BS		2028	2028-08-07	Emancipation Day
 N	BS		2028	2028-10-09	National Heroes Day
@@ -7183,8 +7252,8 @@ N	BS		2029	2029-01-01	New Year's Day
 N	BS		2029	2029-01-10	Majority Rule Day
 N	BS		2029	2029-03-30	Good Friday
 N	BS		2029	2029-04-02	Easter Monday
-N	BS		2029	2029-05-21	Whit Monday
-N	BS		2029	2029-06-01	Randol Fawkes Labour Day
+N	BS		2029	2029-05-21	Pentecost Monday
+N	BS		2029	2029-06-01	Randol Fawkes Labor Day
 N	BS		2029	2029-07-10	Independence Day
 N	BS		2029	2029-08-06	Emancipation Day
 N	BS		2029	2029-10-08	National Heroes Day
@@ -7194,8 +7263,8 @@ N	BS		2030	2030-01-01	New Year's Day
 N	BS		2030	2030-01-10	Majority Rule Day
 N	BS		2030	2030-04-19	Good Friday
 N	BS		2030	2030-04-22	Easter Monday
-N	BS		2030	2030-06-07	Randol Fawkes Labour Day
-N	BS		2030	2030-06-10	Whit Monday
+N	BS		2030	2030-06-07	Randol Fawkes Labor Day
+N	BS		2030	2030-06-10	Pentecost Monday
 N	BS		2030	2030-07-10	Independence Day
 N	BS		2030	2030-08-05	Emancipation Day
 N	BS		2030	2030-10-14	National Heroes Day
@@ -7462,7 +7531,7 @@ N	BW		2020	2020-01-02	New Year's Day Holiday
 N	BW		2020	2020-04-10	Good Friday
 N	BW		2020	2020-04-11	Holy Saturday
 N	BW		2020	2020-04-13	Easter Monday
-N	BW		2020	2020-05-01	Labour Day
+N	BW		2020	2020-05-01	Labor Day
 N	BW		2020	2020-05-21	Ascension Day
 N	BW		2020	2020-07-01	Sir Seretse Khama Day
 N	BW		2020	2020-07-20	President's Day
@@ -7477,8 +7546,8 @@ N	BW		2021	2021-01-02	New Year's Day Holiday
 N	BW		2021	2021-04-02	Good Friday
 N	BW		2021	2021-04-03	Holy Saturday
 N	BW		2021	2021-04-05	Easter Monday
-N	BW		2021	2021-05-01	Labour Day
-N	BW		2021	2021-05-03	Labour Day Holiday
+N	BW		2021	2021-05-01	Labor Day
+N	BW		2021	2021-05-03	Labor Day Holiday
 N	BW		2021	2021-05-13	Ascension Day
 N	BW		2021	2021-07-01	Sir Seretse Khama Day
 N	BW		2021	2021-07-19	President's Day
@@ -7494,8 +7563,8 @@ N	BW		2022	2022-01-03	New Year's Day Holiday (observed)
 N	BW		2022	2022-04-15	Good Friday
 N	BW		2022	2022-04-16	Holy Saturday
 N	BW		2022	2022-04-18	Easter Monday
-N	BW		2022	2022-05-01	Labour Day
-N	BW		2022	2022-05-02	Labour Day (observed)
+N	BW		2022	2022-05-01	Labor Day
+N	BW		2022	2022-05-02	Labor Day (observed)
 N	BW		2022	2022-05-26	Ascension Day
 N	BW		2022	2022-07-01	Sir Seretse Khama Day
 N	BW		2022	2022-07-18	President's Day
@@ -7511,7 +7580,7 @@ N	BW		2023	2023-01-03	New Year's Day (observed)
 N	BW		2023	2023-04-07	Good Friday
 N	BW		2023	2023-04-08	Holy Saturday
 N	BW		2023	2023-04-10	Easter Monday
-N	BW		2023	2023-05-01	Labour Day
+N	BW		2023	2023-05-01	Labor Day
 N	BW		2023	2023-05-18	Ascension Day
 N	BW		2023	2023-07-01	Sir Seretse Khama Day
 N	BW		2023	2023-07-17	President's Day
@@ -7526,7 +7595,7 @@ N	BW		2024	2024-01-02	New Year's Day Holiday
 N	BW		2024	2024-03-29	Good Friday
 N	BW		2024	2024-03-30	Holy Saturday
 N	BW		2024	2024-04-01	Easter Monday
-N	BW		2024	2024-05-01	Labour Day
+N	BW		2024	2024-05-01	Labor Day
 N	BW		2024	2024-05-09	Ascension Day
 N	BW		2024	2024-07-01	Sir Seretse Khama Day
 N	BW		2024	2024-07-15	President's Day
@@ -7542,11 +7611,12 @@ N	BW		2025	2025-01-02	New Year's Day Holiday
 N	BW		2025	2025-04-18	Good Friday
 N	BW		2025	2025-04-19	Holy Saturday
 N	BW		2025	2025-04-21	Easter Monday
-N	BW		2025	2025-05-01	Labour Day
+N	BW		2025	2025-05-01	Labor Day
 N	BW		2025	2025-05-29	Ascension Day
 N	BW		2025	2025-07-01	Sir Seretse Khama Day
 N	BW		2025	2025-07-21	President's Day
 N	BW		2025	2025-07-22	President's Day Holiday
+N	BW		2025	2025-09-29	Public Holiday
 N	BW		2025	2025-09-30	Botswana Day
 N	BW		2025	2025-10-01	Botswana Day Holiday
 N	BW		2025	2025-12-25	Christmas Day
@@ -7556,7 +7626,7 @@ N	BW		2026	2026-01-02	New Year's Day Holiday
 N	BW		2026	2026-04-03	Good Friday
 N	BW		2026	2026-04-04	Holy Saturday
 N	BW		2026	2026-04-06	Easter Monday
-N	BW		2026	2026-05-01	Labour Day
+N	BW		2026	2026-05-01	Labor Day
 N	BW		2026	2026-05-14	Ascension Day
 N	BW		2026	2026-05-15	Public Holiday
 N	BW		2026	2026-07-01	Sir Seretse Khama Day
@@ -7572,8 +7642,8 @@ N	BW		2027	2027-01-02	New Year's Day Holiday
 N	BW		2027	2027-03-26	Good Friday
 N	BW		2027	2027-03-27	Holy Saturday
 N	BW		2027	2027-03-29	Easter Monday
-N	BW		2027	2027-05-01	Labour Day
-N	BW		2027	2027-05-03	Labour Day Holiday
+N	BW		2027	2027-05-01	Labor Day
+N	BW		2027	2027-05-03	Labor Day Holiday
 N	BW		2027	2027-05-06	Ascension Day
 N	BW		2027	2027-07-01	Sir Seretse Khama Day
 N	BW		2027	2027-07-19	President's Day
@@ -7589,7 +7659,7 @@ N	BW		2028	2028-01-03	New Year's Day Holiday (observed)
 N	BW		2028	2028-04-14	Good Friday
 N	BW		2028	2028-04-15	Holy Saturday
 N	BW		2028	2028-04-17	Easter Monday
-N	BW		2028	2028-05-01	Labour Day
+N	BW		2028	2028-05-01	Labor Day
 N	BW		2028	2028-05-25	Ascension Day
 N	BW		2028	2028-07-01	Sir Seretse Khama Day
 N	BW		2028	2028-07-17	President's Day
@@ -7604,7 +7674,7 @@ N	BW		2029	2029-01-02	New Year's Day Holiday
 N	BW		2029	2029-03-30	Good Friday
 N	BW		2029	2029-03-31	Holy Saturday
 N	BW		2029	2029-04-02	Easter Monday
-N	BW		2029	2029-05-01	Labour Day
+N	BW		2029	2029-05-01	Labor Day
 N	BW		2029	2029-05-10	Ascension Day
 N	BW		2029	2029-07-01	Sir Seretse Khama Day
 N	BW		2029	2029-07-02	Sir Seretse Khama Day (observed)
@@ -7620,7 +7690,7 @@ N	BW		2030	2030-01-02	New Year's Day Holiday
 N	BW		2030	2030-04-19	Good Friday
 N	BW		2030	2030-04-20	Holy Saturday
 N	BW		2030	2030-04-22	Easter Monday
-N	BW		2030	2030-05-01	Labour Day
+N	BW		2030	2030-05-01	Labor Day
 N	BW		2030	2030-05-30	Ascension Day
 N	BW		2030	2030-07-01	Sir Seretse Khama Day
 N	BW		2030	2030-07-15	President's Day
@@ -7780,7 +7850,7 @@ N	BZ		2020	2020-03-09	National Heroes and Benefactors Day
 N	BZ		2020	2020-04-10	Good Friday
 N	BZ		2020	2020-04-11	Holy Saturday
 N	BZ		2020	2020-04-13	Easter Monday
-N	BZ		2020	2020-05-01	Labour Day
+N	BZ		2020	2020-05-01	Labor Day
 N	BZ		2020	2020-05-25	Commonwealth Day (observed)
 N	BZ		2020	2020-09-10	Saint George's Caye Day
 N	BZ		2020	2020-09-21	Independence Day
@@ -7794,7 +7864,7 @@ N	BZ		2021	2021-03-08	National Heroes and Benefactors Day (observed)
 N	BZ		2021	2021-04-02	Good Friday
 N	BZ		2021	2021-04-03	Holy Saturday
 N	BZ		2021	2021-04-05	Easter Monday
-N	BZ		2021	2021-05-01	Labour Day
+N	BZ		2021	2021-05-01	Labor Day
 N	BZ		2021	2021-05-24	Commonwealth Day
 N	BZ		2021	2021-08-02	Emancipation Day (observed)
 N	BZ		2021	2021-09-10	Saint George's Caye Day
@@ -7809,7 +7879,7 @@ N	BZ		2022	2022-03-07	National Heroes and Benefactors Day (observed)
 N	BZ		2022	2022-04-15	Good Friday
 N	BZ		2022	2022-04-16	Holy Saturday
 N	BZ		2022	2022-04-18	Easter Monday
-N	BZ		2022	2022-05-02	Labour Day (observed)
+N	BZ		2022	2022-05-02	Labor Day (observed)
 N	BZ		2022	2022-08-01	Emancipation Day
 N	BZ		2022	2022-09-10	Saint George's Caye Day
 N	BZ		2022	2022-09-21	Independence Day
@@ -7823,7 +7893,7 @@ N	BZ		2023	2023-03-06	National Heroes and Benefactors Day (observed)
 N	BZ		2023	2023-04-07	Good Friday
 N	BZ		2023	2023-04-08	Holy Saturday
 N	BZ		2023	2023-04-10	Easter Monday
-N	BZ		2023	2023-05-01	Labour Day
+N	BZ		2023	2023-05-01	Labor Day
 N	BZ		2023	2023-07-31	Emancipation Day (observed)
 N	BZ		2023	2023-09-11	Saint George's Caye Day (observed)
 N	BZ		2023	2023-09-21	Independence Day
@@ -7837,7 +7907,7 @@ N	BZ		2024	2024-03-09	National Heroes and Benefactors Day
 N	BZ		2024	2024-03-29	Good Friday
 N	BZ		2024	2024-03-30	Holy Saturday
 N	BZ		2024	2024-04-01	Easter Monday
-N	BZ		2024	2024-05-01	Labour Day
+N	BZ		2024	2024-05-01	Labor Day
 N	BZ		2024	2024-07-29	Emancipation Day (observed)
 N	BZ		2024	2024-09-10	Saint George's Caye Day
 N	BZ		2024	2024-09-21	Independence Day
@@ -7851,7 +7921,7 @@ N	BZ		2025	2025-03-10	National Heroes and Benefactors Day (observed)
 N	BZ		2025	2025-04-18	Good Friday
 N	BZ		2025	2025-04-19	Holy Saturday
 N	BZ		2025	2025-04-21	Easter Monday
-N	BZ		2025	2025-05-01	Labour Day
+N	BZ		2025	2025-05-01	Labor Day
 N	BZ		2025	2025-08-04	Emancipation Day (observed)
 N	BZ		2025	2025-09-10	Saint George's Caye Day
 N	BZ		2025	2025-09-22	Independence Day (observed)
@@ -7865,7 +7935,7 @@ N	BZ		2026	2026-03-09	National Heroes and Benefactors Day
 N	BZ		2026	2026-04-03	Good Friday
 N	BZ		2026	2026-04-04	Holy Saturday
 N	BZ		2026	2026-04-06	Easter Monday
-N	BZ		2026	2026-05-01	Labour Day
+N	BZ		2026	2026-05-01	Labor Day
 N	BZ		2026	2026-08-01	Emancipation Day
 N	BZ		2026	2026-09-10	Saint George's Caye Day
 N	BZ		2026	2026-09-21	Independence Day
@@ -7879,7 +7949,7 @@ N	BZ		2027	2027-03-08	National Heroes and Benefactors Day (observed)
 N	BZ		2027	2027-03-26	Good Friday
 N	BZ		2027	2027-03-27	Holy Saturday
 N	BZ		2027	2027-03-29	Easter Monday
-N	BZ		2027	2027-05-01	Labour Day
+N	BZ		2027	2027-05-01	Labor Day
 N	BZ		2027	2027-08-02	Emancipation Day (observed)
 N	BZ		2027	2027-09-10	Saint George's Caye Day
 N	BZ		2027	2027-09-21	Independence Day
@@ -7893,7 +7963,7 @@ N	BZ		2028	2028-03-06	National Heroes and Benefactors Day (observed)
 N	BZ		2028	2028-04-14	Good Friday
 N	BZ		2028	2028-04-15	Holy Saturday
 N	BZ		2028	2028-04-17	Easter Monday
-N	BZ		2028	2028-05-01	Labour Day
+N	BZ		2028	2028-05-01	Labor Day
 N	BZ		2028	2028-07-31	Emancipation Day (observed)
 N	BZ		2028	2028-09-11	Saint George's Caye Day (observed)
 N	BZ		2028	2028-09-21	Independence Day
@@ -7907,7 +7977,7 @@ N	BZ		2029	2029-03-12	National Heroes and Benefactors Day (observed)
 N	BZ		2029	2029-03-30	Good Friday
 N	BZ		2029	2029-03-31	Holy Saturday
 N	BZ		2029	2029-04-02	Easter Monday
-N	BZ		2029	2029-05-01	Labour Day
+N	BZ		2029	2029-05-01	Labor Day
 N	BZ		2029	2029-07-30	Emancipation Day (observed)
 N	BZ		2029	2029-09-10	Saint George's Caye Day
 N	BZ		2029	2029-09-21	Independence Day
@@ -7921,7 +7991,7 @@ N	BZ		2030	2030-03-09	National Heroes and Benefactors Day
 N	BZ		2030	2030-04-19	Good Friday
 N	BZ		2030	2030-04-20	Holy Saturday
 N	BZ		2030	2030-04-22	Easter Monday
-N	BZ		2030	2030-05-01	Labour Day
+N	BZ		2030	2030-05-01	Labor Day
 N	BZ		2030	2030-07-29	Emancipation Day (observed)
 N	BZ		2030	2030-09-10	Saint George's Caye Day
 N	BZ		2030	2030-09-21	Independence Day
@@ -11503,19 +11573,19 @@ S=	CL	VS
 N	CM		2020	2020-01-01	New Year's Day
 N	CM		2020	2020-02-11	Youth Day
 N	CM		2020	2020-04-10	Good Friday
-N	CM		2020	2020-05-01	Labour Day
+N	CM		2020	2020-05-01	Labor Day
 N	CM		2020	2020-05-20	National Day
 N	CM		2020	2020-05-21	Ascension Day
 N	CM		2020	2020-05-24	Eid al-Fitr
 N	CM		2020	2020-05-25	Eid al-Fitr (observed)
 N	CM		2020	2020-07-31	Eid al-Adha
 N	CM		2020	2020-08-15	Assumption Day
-N	CM		2020	2020-10-29	Mawlid
+N	CM		2020	2020-10-29	Prophet's Birthday
 N	CM		2020	2020-12-25	Christmas Day
 N	CM		2021	2021-01-01	New Year's Day
 N	CM		2021	2021-02-11	Youth Day
 N	CM		2021	2021-04-02	Good Friday
-N	CM		2021	2021-05-01	Labour Day
+N	CM		2021	2021-05-01	Labor Day
 N	CM		2021	2021-05-13	Ascension Day|Eid al-Fitr
 N	CM		2021	2021-05-14	Public Holiday
 N	CM		2021	2021-05-20	National Day
@@ -11523,19 +11593,19 @@ N	CM		2021	2021-07-19	Public Holiday
 N	CM		2021	2021-07-20	Eid al-Adha
 N	CM		2021	2021-08-15	Assumption Day
 N	CM		2021	2021-08-16	Assumption Day (observed)
-N	CM		2021	2021-10-19	Mawlid
+N	CM		2021	2021-10-19	Prophet's Birthday
 N	CM		2021	2021-12-25	Christmas Day
 N	CM		2022	2022-01-01	New Year's Day
 N	CM		2022	2022-02-11	Youth Day
 N	CM		2022	2022-04-15	Good Friday
-N	CM		2022	2022-05-01	Labour Day
+N	CM		2022	2022-05-01	Labor Day
 N	CM		2022	2022-05-02	Eid al-Fitr
-N	CM		2022	2022-05-03	Labour Day (observed)
+N	CM		2022	2022-05-03	Labor Day (observed)
 N	CM		2022	2022-05-20	National Day
 N	CM		2022	2022-05-26	Ascension Day
 N	CM		2022	2022-07-09	Eid al-Adha
 N	CM		2022	2022-08-15	Assumption Day
-N	CM		2022	2022-10-08	Mawlid
+N	CM		2022	2022-10-08	Prophet's Birthday
 N	CM		2022	2022-12-25	Christmas Day
 N	CM		2022	2022-12-26	Christmas Day (observed)
 N	CM		2023	2023-01-01	New Year's Day
@@ -11543,60 +11613,59 @@ N	CM		2023	2023-01-02	New Year's Day (observed)
 N	CM		2023	2023-02-11	Youth Day
 N	CM		2023	2023-04-07	Good Friday
 N	CM		2023	2023-04-21	Eid al-Fitr
-N	CM		2023	2023-05-01	Labour Day
+N	CM		2023	2023-05-01	Labor Day
 N	CM		2023	2023-05-18	Ascension Day
 N	CM		2023	2023-05-20	National Day
 N	CM		2023	2023-06-28	Eid al-Adha
 N	CM		2023	2023-08-15	Assumption Day
-N	CM		2023	2023-09-27	Mawlid (estimated)
+N	CM		2023	2023-09-27	Prophet's Birthday (estimated)
 N	CM		2023	2023-12-25	Christmas Day
 N	CM		2024	2024-01-01	New Year's Day
 N	CM		2024	2024-02-11	Youth Day
 N	CM		2024	2024-02-12	Youth Day (observed)
 N	CM		2024	2024-03-29	Good Friday
 N	CM		2024	2024-04-10	Eid al-Fitr
-N	CM		2024	2024-05-01	Labour Day
+N	CM		2024	2024-05-01	Labor Day
 N	CM		2024	2024-05-09	Ascension Day
 N	CM		2024	2024-05-20	National Day
-N	CM		2024	2024-06-16	Eid al-Adha (estimated)
-N	CM		2024	2024-06-17	Eid al-Adha (observed, estimated)
+N	CM		2024	2024-06-16	Eid al-Adha
+N	CM		2024	2024-06-17	Eid al-Adha (observed)
 N	CM		2024	2024-08-15	Assumption Day
-N	CM		2024	2024-09-15	Mawlid (estimated)
-N	CM		2024	2024-09-16	Mawlid (observed, estimated)
+N	CM		2024	2024-09-15	Prophet's Birthday (estimated)
+N	CM		2024	2024-09-16	Prophet's Birthday (observed, estimated)
 N	CM		2024	2024-12-25	Christmas Day
 N	CM		2025	2025-01-01	New Year's Day
 N	CM		2025	2025-02-11	Youth Day
-N	CM		2025	2025-03-30	Eid al-Fitr (estimated)
-N	CM		2025	2025-03-31	Eid al-Fitr (observed, estimated)
+N	CM		2025	2025-03-31	Eid al-Fitr
 N	CM		2025	2025-04-18	Good Friday
-N	CM		2025	2025-05-01	Labour Day
+N	CM		2025	2025-05-01	Labor Day
 N	CM		2025	2025-05-20	National Day
 N	CM		2025	2025-05-29	Ascension Day
-N	CM		2025	2025-06-06	Eid al-Adha (estimated)
+N	CM		2025	2025-06-06	Eid al-Adha
 N	CM		2025	2025-08-15	Assumption Day
-N	CM		2025	2025-09-04	Mawlid (estimated)
+N	CM		2025	2025-09-04	Prophet's Birthday (estimated)
 N	CM		2025	2025-12-25	Christmas Day
 N	CM		2026	2026-01-01	New Year's Day
 N	CM		2026	2026-02-11	Youth Day
-N	CM		2026	2026-03-20	Eid al-Fitr (estimated)
+N	CM		2026	2026-03-20	Eid al-Fitr
 N	CM		2026	2026-04-03	Good Friday
-N	CM		2026	2026-05-01	Labour Day
+N	CM		2026	2026-05-01	Labor Day
 N	CM		2026	2026-05-14	Ascension Day
 N	CM		2026	2026-05-20	National Day
-N	CM		2026	2026-05-27	Eid al-Adha (estimated)
+N	CM		2026	2026-05-27	Eid al-Adha
 N	CM		2026	2026-08-15	Assumption Day
-N	CM		2026	2026-08-25	Mawlid (estimated)
+N	CM		2026	2026-08-25	Prophet's Birthday (estimated)
 N	CM		2026	2026-12-25	Christmas Day
 N	CM		2027	2027-01-01	New Year's Day
 N	CM		2027	2027-02-11	Youth Day
 N	CM		2027	2027-03-09	Eid al-Fitr (estimated)
 N	CM		2027	2027-03-26	Good Friday
-N	CM		2027	2027-05-01	Labour Day
+N	CM		2027	2027-05-01	Labor Day
 N	CM		2027	2027-05-06	Ascension Day
 N	CM		2027	2027-05-16	Eid al-Adha (estimated)
 N	CM		2027	2027-05-17	Eid al-Adha (observed, estimated)
 N	CM		2027	2027-05-20	National Day
-N	CM		2027	2027-08-14	Mawlid (estimated)
+N	CM		2027	2027-08-14	Prophet's Birthday (estimated)
 N	CM		2027	2027-08-15	Assumption Day
 N	CM		2027	2027-08-16	Assumption Day (observed)
 N	CM		2027	2027-12-25	Christmas Day
@@ -11604,11 +11673,11 @@ N	CM		2028	2028-01-01	New Year's Day
 N	CM		2028	2028-02-11	Youth Day
 N	CM		2028	2028-02-26	Eid al-Fitr (estimated)
 N	CM		2028	2028-04-14	Good Friday
-N	CM		2028	2028-05-01	Labour Day
+N	CM		2028	2028-05-01	Labor Day
 N	CM		2028	2028-05-05	Eid al-Adha (estimated)
 N	CM		2028	2028-05-20	National Day
 N	CM		2028	2028-05-25	Ascension Day
-N	CM		2028	2028-08-03	Mawlid (estimated)
+N	CM		2028	2028-08-03	Prophet's Birthday (estimated)
 N	CM		2028	2028-08-15	Assumption Day
 N	CM		2028	2028-12-25	Christmas Day
 N	CM		2029	2029-01-01	New Year's Day
@@ -11617,11 +11686,11 @@ N	CM		2029	2029-02-12	Youth Day (observed)
 N	CM		2029	2029-02-14	Eid al-Fitr (estimated)
 N	CM		2029	2029-03-30	Good Friday
 N	CM		2029	2029-04-24	Eid al-Adha (estimated)
-N	CM		2029	2029-05-01	Labour Day
+N	CM		2029	2029-05-01	Labor Day
 N	CM		2029	2029-05-10	Ascension Day
 N	CM		2029	2029-05-20	National Day
 N	CM		2029	2029-05-21	National Day (observed)
-N	CM		2029	2029-07-24	Mawlid (estimated)
+N	CM		2029	2029-07-24	Prophet's Birthday (estimated)
 N	CM		2029	2029-08-15	Assumption Day
 N	CM		2029	2029-12-25	Christmas Day
 N	CM		2030	2030-01-01	New Year's Day
@@ -11629,10 +11698,10 @@ N	CM		2030	2030-02-04	Eid al-Fitr (estimated)
 N	CM		2030	2030-02-11	Youth Day
 N	CM		2030	2030-04-13	Eid al-Adha (estimated)
 N	CM		2030	2030-04-19	Good Friday
-N	CM		2030	2030-05-01	Labour Day
+N	CM		2030	2030-05-01	Labor Day
 N	CM		2030	2030-05-20	National Day
 N	CM		2030	2030-05-30	Ascension Day
-N	CM		2030	2030-07-13	Mawlid (estimated)
+N	CM		2030	2030-07-13	Prophet's Birthday (estimated)
 N	CM		2030	2030-08-15	Assumption Day
 N	CM		2030	2030-12-25	Christmas Day
 N	CN		2020	2020-01-01	New Year's Day
@@ -14081,8 +14150,8 @@ N	DM		2020	2020-02-24	Carnival Monday
 N	DM		2020	2020-02-25	Carnival Tuesday
 N	DM		2020	2020-04-10	Good Friday
 N	DM		2020	2020-04-13	Easter Monday
-N	DM		2020	2020-05-04	Labour Day
-N	DM		2020	2020-06-01	Whit Monday
+N	DM		2020	2020-05-04	Labor Day
+N	DM		2020	2020-06-01	Pentecost Monday
 N	DM		2020	2020-08-03	Emancipation Day
 N	DM		2020	2020-11-03	Independence Day
 N	DM		2020	2020-11-04	National Day of Community Service
@@ -14093,8 +14162,8 @@ N	DM		2021	2021-02-15	Carnival Monday
 N	DM		2021	2021-02-16	Carnival Tuesday
 N	DM		2021	2021-04-02	Good Friday
 N	DM		2021	2021-04-05	Easter Monday
-N	DM		2021	2021-05-03	Labour Day
-N	DM		2021	2021-05-24	Whit Monday
+N	DM		2021	2021-05-03	Labor Day
+N	DM		2021	2021-05-24	Pentecost Monday
 N	DM		2021	2021-08-02	Emancipation Day
 N	DM		2021	2021-11-03	Independence Day
 N	DM		2021	2021-11-04	National Day of Community Service
@@ -14106,8 +14175,8 @@ N	DM		2022	2022-02-28	Carnival Monday
 N	DM		2022	2022-03-01	Carnival Tuesday
 N	DM		2022	2022-04-15	Good Friday
 N	DM		2022	2022-04-18	Easter Monday
-N	DM		2022	2022-05-02	Labour Day
-N	DM		2022	2022-06-06	Whit Monday
+N	DM		2022	2022-05-02	Labor Day
+N	DM		2022	2022-06-06	Pentecost Monday
 N	DM		2022	2022-08-01	Emancipation Day
 N	DM		2022	2022-11-03	Independence Day
 N	DM		2022	2022-11-04	National Day of Community Service
@@ -14120,8 +14189,8 @@ N	DM		2023	2023-02-20	Carnival Monday
 N	DM		2023	2023-02-21	Carnival Tuesday
 N	DM		2023	2023-04-07	Good Friday
 N	DM		2023	2023-04-10	Easter Monday
-N	DM		2023	2023-05-01	Labour Day
-N	DM		2023	2023-05-29	Whit Monday
+N	DM		2023	2023-05-01	Labor Day
+N	DM		2023	2023-05-29	Pentecost Monday
 N	DM		2023	2023-08-07	Emancipation Day
 N	DM		2023	2023-11-03	Independence Day
 N	DM		2023	2023-11-04	National Day of Community Service
@@ -14132,8 +14201,8 @@ N	DM		2024	2024-02-12	Carnival Monday
 N	DM		2024	2024-02-13	Carnival Tuesday
 N	DM		2024	2024-03-29	Good Friday
 N	DM		2024	2024-04-01	Easter Monday
-N	DM		2024	2024-05-06	Labour Day
-N	DM		2024	2024-05-20	Whit Monday
+N	DM		2024	2024-05-06	Labor Day
+N	DM		2024	2024-05-20	Pentecost Monday
 N	DM		2024	2024-08-05	Emancipation Day
 N	DM		2024	2024-11-03	Independence Day
 N	DM		2024	2024-11-04	National Day of Community Service
@@ -14145,8 +14214,8 @@ N	DM		2025	2025-03-03	Carnival Monday
 N	DM		2025	2025-03-04	Carnival Tuesday
 N	DM		2025	2025-04-18	Good Friday
 N	DM		2025	2025-04-21	Easter Monday
-N	DM		2025	2025-05-05	Labour Day
-N	DM		2025	2025-06-09	Whit Monday
+N	DM		2025	2025-05-05	Labor Day
+N	DM		2025	2025-06-09	Pentecost Monday
 N	DM		2025	2025-08-04	Emancipation Day
 N	DM		2025	2025-11-03	Independence Day
 N	DM		2025	2025-11-04	National Day of Community Service
@@ -14157,8 +14226,8 @@ N	DM		2026	2026-02-16	Carnival Monday
 N	DM		2026	2026-02-17	Carnival Tuesday
 N	DM		2026	2026-04-03	Good Friday
 N	DM		2026	2026-04-06	Easter Monday
-N	DM		2026	2026-05-04	Labour Day
-N	DM		2026	2026-05-25	Whit Monday
+N	DM		2026	2026-05-04	Labor Day
+N	DM		2026	2026-05-25	Pentecost Monday
 N	DM		2026	2026-08-03	Emancipation Day
 N	DM		2026	2026-11-03	Independence Day
 N	DM		2026	2026-11-04	National Day of Community Service
@@ -14169,8 +14238,8 @@ N	DM		2027	2027-02-08	Carnival Monday
 N	DM		2027	2027-02-09	Carnival Tuesday
 N	DM		2027	2027-03-26	Good Friday
 N	DM		2027	2027-03-29	Easter Monday
-N	DM		2027	2027-05-03	Labour Day
-N	DM		2027	2027-05-17	Whit Monday
+N	DM		2027	2027-05-03	Labor Day
+N	DM		2027	2027-05-17	Pentecost Monday
 N	DM		2027	2027-08-02	Emancipation Day
 N	DM		2027	2027-11-03	Independence Day
 N	DM		2027	2027-11-04	National Day of Community Service
@@ -14182,8 +14251,8 @@ N	DM		2028	2028-02-28	Carnival Monday
 N	DM		2028	2028-02-29	Carnival Tuesday
 N	DM		2028	2028-04-14	Good Friday
 N	DM		2028	2028-04-17	Easter Monday
-N	DM		2028	2028-05-01	Labour Day
-N	DM		2028	2028-06-05	Whit Monday
+N	DM		2028	2028-05-01	Labor Day
+N	DM		2028	2028-06-05	Pentecost Monday
 N	DM		2028	2028-08-07	Emancipation Day
 N	DM		2028	2028-11-03	Independence Day
 N	DM		2028	2028-11-04	National Day of Community Service
@@ -14194,8 +14263,8 @@ N	DM		2029	2029-02-12	Carnival Monday
 N	DM		2029	2029-02-13	Carnival Tuesday
 N	DM		2029	2029-03-30	Good Friday
 N	DM		2029	2029-04-02	Easter Monday
-N	DM		2029	2029-05-07	Labour Day
-N	DM		2029	2029-05-21	Whit Monday
+N	DM		2029	2029-05-07	Labor Day
+N	DM		2029	2029-05-21	Pentecost Monday
 N	DM		2029	2029-08-06	Emancipation Day
 N	DM		2029	2029-11-03	Independence Day
 N	DM		2029	2029-11-04	National Day of Community Service
@@ -14207,8 +14276,8 @@ N	DM		2030	2030-03-04	Carnival Monday
 N	DM		2030	2030-03-05	Carnival Tuesday
 N	DM		2030	2030-04-19	Good Friday
 N	DM		2030	2030-04-22	Easter Monday
-N	DM		2030	2030-05-06	Labour Day
-N	DM		2030	2030-06-10	Whit Monday
+N	DM		2030	2030-05-06	Labor Day
+N	DM		2030	2030-06-10	Pentecost Monday
 N	DM		2030	2030-08-05	Emancipation Day
 N	DM		2030	2030-11-03	Independence Day
 N	DM		2030	2030-11-04	National Day of Community Service
@@ -14516,7 +14585,7 @@ N	EC		2021	2021-08-09	Declaration of Independence of Quito (observed)
 N	EC		2021	2021-08-10	Declaration of Independence of Quito
 N	EC		2021	2021-10-08	Independence of Guayaquil (observed)
 N	EC		2021	2021-10-09	Independence of Guayaquil
-N	EC		2021	2021-11-01	All Souls' Day (observed)
+N	EC		2021	2021-11-01	Independence of Cuenca (observed)
 N	EC		2021	2021-11-02	All Souls' Day
 N	EC		2021	2021-11-03	Independence of Cuenca
 N	EC		2021	2021-12-24	Christmas Day (observed)
@@ -14608,7 +14677,7 @@ N	EC		2027	2027-08-09	Declaration of Independence of Quito (observed)
 N	EC		2027	2027-08-10	Declaration of Independence of Quito
 N	EC		2027	2027-10-08	Independence of Guayaquil (observed)
 N	EC		2027	2027-10-09	Independence of Guayaquil
-N	EC		2027	2027-11-01	All Souls' Day (observed)
+N	EC		2027	2027-11-01	Independence of Cuenca (observed)
 N	EC		2027	2027-11-02	All Souls' Day
 N	EC		2027	2027-11-03	Independence of Cuenca
 N	EC		2027	2027-12-24	Christmas Day (observed)
@@ -14638,6 +14707,7 @@ N	EC		2029	2029-05-25	The Battle of Pichincha (observed)
 N	EC		2029	2029-08-10	Declaration of Independence of Quito
 N	EC		2029	2029-10-08	Independence of Guayaquil (observed)
 N	EC		2029	2029-10-09	Independence of Guayaquil
+N	EC		2029	2029-11-01	Independence of Cuenca (observed)
 N	EC		2029	2029-11-02	All Souls' Day
 N	EC		2029	2029-11-03	Independence of Cuenca
 N	EC		2029	2029-12-25	Christmas Day
@@ -18574,9 +18644,9 @@ N	GH		2020	2020-03-06	Independence Day
 N	GH		2020	2020-04-10	Good Friday
 N	GH		2020	2020-04-13	Easter Monday
 N	GH		2020	2020-05-01	Workers' Day
-N	GH		2020	2020-05-24	Eid-ul-Fitr
+N	GH		2020	2020-05-24	Eid al-Fitr
 N	GH		2020	2020-05-25	Public Holiday
-N	GH		2020	2020-07-31	Eid-ul-Adha
+N	GH		2020	2020-07-31	Eid al-Adha
 N	GH		2020	2020-08-04	Founders' Day
 N	GH		2020	2020-09-21	Kwame Nkrumah Memorial Day
 N	GH		2020	2020-12-07	Farmers' Day
@@ -18591,8 +18661,8 @@ N	GH		2021	2021-04-02	Good Friday
 N	GH		2021	2021-04-05	Easter Monday
 N	GH		2021	2021-05-01	Workers' Day
 N	GH		2021	2021-05-03	Public Holiday
-N	GH		2021	2021-05-13	Eid-ul-Fitr
-N	GH		2021	2021-07-20	Eid-ul-Adha
+N	GH		2021	2021-05-13	Eid al-Fitr
+N	GH		2021	2021-07-20	Eid al-Adha
 N	GH		2021	2021-08-04	Founders' Day
 N	GH		2021	2021-09-21	Kwame Nkrumah Memorial Day
 N	GH		2021	2021-12-03	Farmers' Day
@@ -18609,8 +18679,8 @@ N	GH		2022	2022-04-15	Good Friday
 N	GH		2022	2022-04-18	Easter Monday
 N	GH		2022	2022-05-01	Workers' Day
 N	GH		2022	2022-05-02	Public Holiday
-N	GH		2022	2022-05-03	Eid-ul-Fitr
-N	GH		2022	2022-07-09	Eid-ul-Adha
+N	GH		2022	2022-05-03	Eid al-Fitr
+N	GH		2022	2022-07-09	Eid al-Adha
 N	GH		2022	2022-07-11	Public Holiday
 N	GH		2022	2022-08-04	Founders' Day
 N	GH		2022	2022-09-21	Kwame Nkrumah Memorial Day
@@ -18625,10 +18695,10 @@ N	GH		2023	2023-01-09	Public Holiday
 N	GH		2023	2023-03-06	Independence Day
 N	GH		2023	2023-04-07	Good Friday
 N	GH		2023	2023-04-10	Easter Monday
-N	GH		2023	2023-04-22	Eid-ul-Fitr
+N	GH		2023	2023-04-22	Eid al-Fitr
 N	GH		2023	2023-04-24	Public Holiday
 N	GH		2023	2023-05-01	Workers' Day
-N	GH		2023	2023-06-28	Eid-ul-Adha
+N	GH		2023	2023-06-28	Eid al-Adha
 N	GH		2023	2023-08-04	Founders' Day
 N	GH		2023	2023-09-21	Kwame Nkrumah Memorial Day
 N	GH		2023	2023-12-01	Farmers' Day
@@ -18640,9 +18710,9 @@ N	GH		2024	2024-01-08	Public Holiday
 N	GH		2024	2024-03-06	Independence Day
 N	GH		2024	2024-03-29	Good Friday
 N	GH		2024	2024-04-01	Easter Monday
-N	GH		2024	2024-04-11	Eid-ul-Fitr
+N	GH		2024	2024-04-11	Eid al-Fitr
 N	GH		2024	2024-05-01	Workers' Day
-N	GH		2024	2024-06-16	Eid-ul-Adha
+N	GH		2024	2024-06-16	Eid al-Adha
 N	GH		2024	2024-06-17	Public Holiday
 N	GH		2024	2024-08-04	Founders' Day
 N	GH		2024	2024-08-05	Public Holiday
@@ -18654,13 +18724,13 @@ N	GH		2024	2024-12-26	Boxing Day
 N	GH		2025	2025-01-01	New Year's Day
 N	GH		2025	2025-01-07	Constitution Day
 N	GH		2025	2025-03-06	Independence Day
-N	GH		2025	2025-03-30	Eid-ul-Fitr
+N	GH		2025	2025-03-30	Eid al-Fitr
 N	GH		2025	2025-03-31	Public Holiday
 N	GH		2025	2025-04-01	Public Holiday
 N	GH		2025	2025-04-18	Good Friday
 N	GH		2025	2025-04-21	Easter Monday
 N	GH		2025	2025-05-01	Workers' Day
-N	GH		2025	2025-06-06	Eid-ul-Adha
+N	GH		2025	2025-06-06	Eid al-Adha
 N	GH		2025	2025-07-01	Republic Day
 N	GH		2025	2025-07-04	Public Holiday
 N	GH		2025	2025-09-21	Founder's Day
@@ -18672,12 +18742,12 @@ N	GH		2026	2026-01-01	New Year's Day
 N	GH		2026	2026-01-07	Constitution Day
 N	GH		2026	2026-01-09	Public Holiday
 N	GH		2026	2026-03-06	Independence Day
-N	GH		2026	2026-03-20	Eid-ul-Fitr
+N	GH		2026	2026-03-20	Eid al-Fitr
 N	GH		2026	2026-03-21	Shaqq Day
 N	GH		2026	2026-04-03	Good Friday
 N	GH		2026	2026-04-06	Easter Monday
-N	GH		2026	2026-05-01	Labour Day
-N	GH		2026	2026-05-27	Eid-ul-Adha
+N	GH		2026	2026-05-01	Labor Day
+N	GH		2026	2026-05-27	Eid al-Adha
 N	GH		2026	2026-07-01	Republic Day
 N	GH		2026	2026-07-03	Public Holiday
 N	GH		2026	2026-09-21	Founder's Day
@@ -18687,12 +18757,12 @@ N	GH		2026	2026-12-26	Boxing Day
 N	GH		2027	2027-01-01	New Year's Day
 N	GH		2027	2027-01-07	Constitution Day
 N	GH		2027	2027-03-06	Independence Day
-N	GH		2027	2027-03-09	Eid-ul-Fitr (estimated)
+N	GH		2027	2027-03-09	Eid al-Fitr (estimated)
 N	GH		2027	2027-03-10	Shaqq Day (estimated)
 N	GH		2027	2027-03-26	Good Friday
 N	GH		2027	2027-03-29	Easter Monday
-N	GH		2027	2027-05-01	Labour Day
-N	GH		2027	2027-05-16	Eid-ul-Adha (estimated)
+N	GH		2027	2027-05-01	Labor Day
+N	GH		2027	2027-05-16	Eid al-Adha (estimated)
 N	GH		2027	2027-07-01	Republic Day
 N	GH		2027	2027-09-21	Founder's Day
 N	GH		2027	2027-12-03	Farmers' Day
@@ -18700,13 +18770,13 @@ N	GH		2027	2027-12-25	Christmas Day
 N	GH		2027	2027-12-26	Boxing Day
 N	GH		2028	2028-01-01	New Year's Day
 N	GH		2028	2028-01-07	Constitution Day
-N	GH		2028	2028-02-26	Eid-ul-Fitr (estimated)
+N	GH		2028	2028-02-26	Eid al-Fitr (estimated)
 N	GH		2028	2028-02-27	Shaqq Day (estimated)
 N	GH		2028	2028-03-06	Independence Day
 N	GH		2028	2028-04-14	Good Friday
 N	GH		2028	2028-04-17	Easter Monday
-N	GH		2028	2028-05-01	Labour Day
-N	GH		2028	2028-05-05	Eid-ul-Adha (estimated)
+N	GH		2028	2028-05-01	Labor Day
+N	GH		2028	2028-05-05	Eid al-Adha (estimated)
 N	GH		2028	2028-07-01	Republic Day
 N	GH		2028	2028-09-21	Founder's Day
 N	GH		2028	2028-12-01	Farmers' Day
@@ -18714,13 +18784,13 @@ N	GH		2028	2028-12-25	Christmas Day
 N	GH		2028	2028-12-26	Boxing Day
 N	GH		2029	2029-01-01	New Year's Day
 N	GH		2029	2029-01-07	Constitution Day
-N	GH		2029	2029-02-14	Eid-ul-Fitr (estimated)
+N	GH		2029	2029-02-14	Eid al-Fitr (estimated)
 N	GH		2029	2029-02-15	Shaqq Day (estimated)
 N	GH		2029	2029-03-06	Independence Day
 N	GH		2029	2029-03-30	Good Friday
 N	GH		2029	2029-04-02	Easter Monday
-N	GH		2029	2029-04-24	Eid-ul-Adha (estimated)
-N	GH		2029	2029-05-01	Labour Day
+N	GH		2029	2029-04-24	Eid al-Adha (estimated)
+N	GH		2029	2029-05-01	Labor Day
 N	GH		2029	2029-07-01	Republic Day
 N	GH		2029	2029-09-21	Founder's Day
 N	GH		2029	2029-12-07	Farmers' Day
@@ -18728,13 +18798,13 @@ N	GH		2029	2029-12-25	Christmas Day
 N	GH		2029	2029-12-26	Boxing Day
 N	GH		2030	2030-01-01	New Year's Day
 N	GH		2030	2030-01-07	Constitution Day
-N	GH		2030	2030-02-04	Eid-ul-Fitr (estimated)
+N	GH		2030	2030-02-04	Eid al-Fitr (estimated)
 N	GH		2030	2030-02-05	Shaqq Day (estimated)
 N	GH		2030	2030-03-06	Independence Day
-N	GH		2030	2030-04-13	Eid-ul-Adha (estimated)
+N	GH		2030	2030-04-13	Eid al-Adha (estimated)
 N	GH		2030	2030-04-19	Good Friday
 N	GH		2030	2030-04-22	Easter Monday
-N	GH		2030	2030-05-01	Labour Day
+N	GH		2030	2030-05-01	Labor Day
 N	GH		2030	2030-07-01	Republic Day
 N	GH		2030	2030-09-21	Founder's Day
 N	GH		2030	2030-12-06	Farmers' Day
@@ -21470,13 +21540,13 @@ N	ID		2027	2027-01-01	New Year's Day
 N	ID		2027	2027-01-05	Isra' and Mi'raj
 N	ID		2027	2027-02-06	Lunar New Year
 N	ID		2027	2027-03-08	Day of Silence
-N	ID		2027	2027-03-10	Eid al-Fitr (estimated)
-N	ID		2027	2027-03-11	Eid al-Fitr Second Day (estimated)
+N	ID		2027	2027-03-10	Eid al-Fitr
+N	ID		2027	2027-03-11	Eid al-Fitr Second Day
 N	ID		2027	2027-03-26	Good Friday
 N	ID		2027	2027-03-28	Easter Sunday
 N	ID		2027	2027-05-01	International Labor Day
 N	ID		2027	2027-05-06	Ascension Day
-N	ID		2027	2027-05-17	Eid al-Adha (estimated)
+N	ID		2027	2027-05-17	Eid al-Adha
 N	ID		2027	2027-05-20	Vesak Day
 N	ID		2027	2027-06-01	Pancasila Day
 N	ID		2027	2027-06-06	Islamic New Year
@@ -21990,16 +22060,16 @@ N	IN		2026	2026-11-24	Guru Nanak's Birthday
 N	IN		2026	2026-12-25	Christmas
 N	IN		2027	2027-01-26	Republic Day
 N	IN		2027	2027-03-06	Maha Shivaratri
-N	IN		2027	2027-03-10	Eid al-Fitr (estimated)
+N	IN		2027	2027-03-10	Eid al-Fitr
 N	IN		2027	2027-03-22	Holi
 N	IN		2027	2027-03-26	Good Friday
 N	IN		2027	2027-04-14	Dr. B. R. Ambedkar's Birthday
 N	IN		2027	2027-04-15	Ram Navami
 N	IN		2027	2027-04-18	Mahavira's Birthday
-N	IN		2027	2027-05-17	Eid al-Adha (estimated)
+N	IN		2027	2027-05-17	Eid al-Adha
 N	IN		2027	2027-05-20	Buddha Purnima
-N	IN		2027	2027-06-16	Ashura (estimated)
-N	IN		2027	2027-08-15	Independence Day|Prophet's Birthday (estimated)
+N	IN		2027	2027-06-16	Ashura
+N	IN		2027	2027-08-15	Independence Day|Prophet's Birthday
 N	IN		2027	2027-08-25	Janmashtami (Vaishnava)
 N	IN		2027	2027-10-02	Mahatma Gandhi's Birthday
 N	IN		2027	2027-10-09	Dussehra
@@ -22073,116 +22143,160 @@ S+	IN	AN	2029	2029-08-22	Onam
 S+	IN	AN	2030	2030-09-09	Onam
 S=	IN	AP			
 S+	IN	AR	2020	2020-02-20	Statehood Day
-S+	IN	AR	2020	2020-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AR	2020	2020-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
 S+	IN	AR	2020	2020-10-23	Mahashtami
 S+	IN	AR	2020	2020-12-01	Indigenous Faith Day
 S+	IN	AR	2021	2021-02-20	Statehood Day
-S+	IN	AR	2021	2021-04-15	Bahag Bihu
+S+	IN	AR	2021	2021-04-15	Bohag Bihu
 S+	IN	AR	2021	2021-10-13	Mahashtami
 S+	IN	AR	2021	2021-12-01	Indigenous Faith Day
 S+	IN	AR	2022	2022-02-20	Statehood Day
-S+	IN	AR	2022	2022-04-15	Bahag Bihu|Good Friday
+S+	IN	AR	2022	2022-04-15	Bohag Bihu|Good Friday
 S+	IN	AR	2022	2022-10-03	Mahashtami
 S+	IN	AR	2022	2022-12-01	Indigenous Faith Day
 S+	IN	AR	2023	2023-02-20	Statehood Day
-S+	IN	AR	2023	2023-04-15	Bahag Bihu
+S+	IN	AR	2023	2023-04-15	Bohag Bihu
 S+	IN	AR	2023	2023-10-22	Mahashtami
 S+	IN	AR	2023	2023-12-01	Indigenous Faith Day
 S+	IN	AR	2024	2024-02-20	Statehood Day
-S+	IN	AR	2024	2024-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AR	2024	2024-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
 S+	IN	AR	2024	2024-10-11	Mahashtami
 S+	IN	AR	2024	2024-12-01	Indigenous Faith Day
 S+	IN	AR	2025	2025-02-20	Statehood Day
-S+	IN	AR	2025	2025-04-15	Bahag Bihu
+S+	IN	AR	2025	2025-04-15	Bohag Bihu
 S+	IN	AR	2025	2025-09-30	Mahashtami
 S+	IN	AR	2025	2025-12-01	Indigenous Faith Day
 S+	IN	AR	2026	2026-02-20	Statehood Day
-S+	IN	AR	2026	2026-04-15	Bahag Bihu
+S+	IN	AR	2026	2026-04-15	Bohag Bihu
 S+	IN	AR	2026	2026-10-19	Mahashtami
 S+	IN	AR	2026	2026-12-01	Indigenous Faith Day
 S+	IN	AR	2027	2027-02-20	Statehood Day
-S+	IN	AR	2027	2027-04-15	Bahag Bihu|Ram Navami
+S+	IN	AR	2027	2027-04-15	Bohag Bihu|Ram Navami
 S+	IN	AR	2027	2027-10-07	Mahashtami
 S+	IN	AR	2027	2027-12-01	Indigenous Faith Day
 S+	IN	AR	2028	2028-02-20	Statehood Day
-S+	IN	AR	2028	2028-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday|Good Friday
+S+	IN	AR	2028	2028-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday|Good Friday
 S+	IN	AR	2028	2028-09-26	Mahashtami
 S+	IN	AR	2028	2028-12-01	Indigenous Faith Day
 S+	IN	AR	2029	2029-02-20	Statehood Day
-S+	IN	AR	2029	2029-04-15	Bahag Bihu
+S+	IN	AR	2029	2029-04-15	Bohag Bihu
 S+	IN	AR	2029	2029-10-14	Mahashtami
 S+	IN	AR	2029	2029-12-01	Indigenous Faith Day
 S+	IN	AR	2030	2030-02-20	Statehood Day
-S+	IN	AR	2030	2030-04-15	Bahag Bihu
+S+	IN	AR	2030	2030-04-15	Bohag Bihu
 S+	IN	AR	2030	2030-10-04	Mahashtami
 S+	IN	AR	2030	2030-12-01	Indigenous Faith Day
 S+	IN	AS	2020	2020-01-15	Magh Bihu
 S+	IN	AS	2020	2020-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2020	2020-04-13	Bahag Bihu
-S+	IN	AS	2020	2020-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2020	2020-04-15	Bahag Bihu
+S+	IN	AS	2020	2020-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2020	2020-04-13	Bohag Bihu
+S+	IN	AS	2020	2020-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2020	2020-04-15	Bohag Bihu
+S+	IN	AS	2020	2020-04-20	Sati Sadhani Day
 S+	IN	AS	2020	2020-05-01	May Day
+S+	IN	AS	2020	2020-11-24	Lachit Day
+S+	IN	AS	2020	2020-12-02	Assam Day
 S+	IN	AS	2021	2021-01-14	Magh Bihu
 S+	IN	AS	2021	2021-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2021	2021-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2021	2021-04-15	Bahag Bihu
-S+	IN	AS	2021	2021-04-16	Bahag Bihu
+S+	IN	AS	2021	2021-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2021	2021-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2021	2021-04-15	Bohag Bihu
+S+	IN	AS	2021	2021-04-16	Bohag Bihu
+S+	IN	AS	2021	2021-04-21	Ram Navami|Sati Sadhani Day
 S+	IN	AS	2021	2021-05-01	May Day
+S+	IN	AS	2021	2021-11-24	Lachit Day
+S+	IN	AS	2021	2021-12-02	Assam Day
 S+	IN	AS	2022	2022-01-14	Magh Bihu
 S+	IN	AS	2022	2022-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2022	2022-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday|Mahavira's Birthday
-S+	IN	AS	2022	2022-04-15	Bahag Bihu|Good Friday
-S+	IN	AS	2022	2022-04-16	Bahag Bihu
+S+	IN	AS	2022	2022-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2022	2022-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday|Mahavira's Birthday
+S+	IN	AS	2022	2022-04-15	Bohag Bihu|Good Friday
+S+	IN	AS	2022	2022-04-16	Bohag Bihu
+S+	IN	AS	2022	2022-04-21	Sati Sadhani Day
 S+	IN	AS	2022	2022-05-01	May Day
+S+	IN	AS	2022	2022-11-24	Lachit Day
+S+	IN	AS	2022	2022-12-02	Assam Day
 S+	IN	AS	2023	2023-01-15	Magh Bihu
 S+	IN	AS	2023	2023-01-16	Magh Bihu
 S+	IN	AS	2023	2023-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2023	2023-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2023	2023-04-15	Bahag Bihu
-S+	IN	AS	2023	2023-04-16	Bahag Bihu
+S+	IN	AS	2023	2023-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2023	2023-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2023	2023-04-15	Bohag Bihu
+S+	IN	AS	2023	2023-04-16	Bohag Bihu
+S+	IN	AS	2023	2023-04-21	Sati Sadhani Day
 S+	IN	AS	2023	2023-05-01	May Day
+S+	IN	AS	2023	2023-11-24	Lachit Day
+S+	IN	AS	2023	2023-12-02	Assam Day
 S+	IN	AS	2024	2024-01-15	Magh Bihu
 S+	IN	AS	2024	2024-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2024	2024-04-13	Bahag Bihu
-S+	IN	AS	2024	2024-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2024	2024-04-15	Bahag Bihu
+S+	IN	AS	2024	2024-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2024	2024-04-13	Bohag Bihu
+S+	IN	AS	2024	2024-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2024	2024-04-15	Bohag Bihu
+S+	IN	AS	2024	2024-04-20	Sati Sadhani Day
 S+	IN	AS	2024	2024-05-01	May Day
+S+	IN	AS	2024	2024-11-24	Lachit Day
+S+	IN	AS	2024	2024-12-02	Assam Day
 S+	IN	AS	2025	2025-01-14	Magh Bihu
 S+	IN	AS	2025	2025-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2025	2025-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2025	2025-04-15	Bahag Bihu
-S+	IN	AS	2025	2025-04-16	Bahag Bihu
+S+	IN	AS	2025	2025-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2025	2025-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2025	2025-04-15	Bohag Bihu
+S+	IN	AS	2025	2025-04-16	Bohag Bihu
+S+	IN	AS	2025	2025-04-21	Sati Sadhani Day
 S+	IN	AS	2025	2025-05-01	May Day
+S+	IN	AS	2025	2025-11-24	Lachit Day
+S+	IN	AS	2025	2025-12-02	Assam Day
 S+	IN	AS	2026	2026-01-14	Magh Bihu
 S+	IN	AS	2026	2026-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2026	2026-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2026	2026-04-15	Bahag Bihu
-S+	IN	AS	2026	2026-04-16	Bahag Bihu
+S+	IN	AS	2026	2026-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2026	2026-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2026	2026-04-15	Bohag Bihu
+S+	IN	AS	2026	2026-04-16	Bohag Bihu
+S+	IN	AS	2026	2026-04-21	Sati Sadhani Day
 S+	IN	AS	2026	2026-05-01	Buddha Purnima|May Day
+S+	IN	AS	2026	2026-11-24	Guru Nanak's Birthday|Lachit Day
+S+	IN	AS	2026	2026-12-02	Assam Day
 S+	IN	AS	2027	2027-01-15	Magh Bihu
 S+	IN	AS	2027	2027-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2027	2027-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2027	2027-04-15	Bahag Bihu|Ram Navami
-S+	IN	AS	2027	2027-04-16	Bahag Bihu
+S+	IN	AS	2027	2027-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2027	2027-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2027	2027-04-15	Bohag Bihu|Ram Navami
+S+	IN	AS	2027	2027-04-16	Bohag Bihu
+S+	IN	AS	2027	2027-04-21	Sati Sadhani Day
 S+	IN	AS	2027	2027-05-01	May Day
+S+	IN	AS	2027	2027-11-24	Lachit Day
+S+	IN	AS	2027	2027-12-02	Assam Day
 S+	IN	AS	2028	2028-01-15	Magh Bihu
 S+	IN	AS	2028	2028-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2028	2028-04-13	Bahag Bihu
-S+	IN	AS	2028	2028-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday|Good Friday
-S+	IN	AS	2028	2028-04-15	Bahag Bihu
+S+	IN	AS	2028	2028-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2028	2028-04-13	Bohag Bihu
+S+	IN	AS	2028	2028-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday|Good Friday
+S+	IN	AS	2028	2028-04-15	Bohag Bihu
+S+	IN	AS	2028	2028-04-20	Sati Sadhani Day
 S+	IN	AS	2028	2028-05-01	May Day
+S+	IN	AS	2028	2028-11-24	Lachit Day
+S+	IN	AS	2028	2028-12-02	Assam Day
 S+	IN	AS	2029	2029-01-14	Magh Bihu
 S+	IN	AS	2029	2029-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2029	2029-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday
-S+	IN	AS	2029	2029-04-15	Bahag Bihu
-S+	IN	AS	2029	2029-04-16	Bahag Bihu
+S+	IN	AS	2029	2029-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2029	2029-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday
+S+	IN	AS	2029	2029-04-15	Bohag Bihu
+S+	IN	AS	2029	2029-04-16	Bohag Bihu
+S+	IN	AS	2029	2029-04-21	Sati Sadhani Day
 S+	IN	AS	2029	2029-05-01	May Day
+S+	IN	AS	2029	2029-11-24	Lachit Day
+S+	IN	AS	2029	2029-12-02	Assam Day
 S+	IN	AS	2030	2030-01-14	Magh Bihu
 S+	IN	AS	2030	2030-01-23	Netaji Subhas Chandra Bose's Birthday
-S+	IN	AS	2030	2030-04-14	Bahag Bihu|Dr. B. R. Ambedkar's Birthday|Eid al-Adha (estimated)
-S+	IN	AS	2030	2030-04-15	Bahag Bihu
-S+	IN	AS	2030	2030-04-16	Bahag Bihu|Mahavira's Birthday
+S+	IN	AS	2030	2030-01-31	Me-Dam-Me-Phi
+S+	IN	AS	2030	2030-04-14	Bohag Bihu|Dr. B. R. Ambedkar's Birthday|Eid al-Adha (estimated)
+S+	IN	AS	2030	2030-04-15	Bohag Bihu
+S+	IN	AS	2030	2030-04-16	Bohag Bihu|Mahavira's Birthday
+S+	IN	AS	2030	2030-04-21	Sati Sadhani Day
 S+	IN	AS	2030	2030-05-01	May Day
+S+	IN	AS	2030	2030-11-24	Lachit Day
+S+	IN	AS	2030	2030-12-02	Assam Day
 S=	IN	BR			
 S=	IN	CG			
 S+	IN	CH	2020	2020-01-02	Guru Gobind Singh's Birthday
@@ -22261,7 +22375,7 @@ S+	IN	DH	2026	2026-11-10	Govardhan Puja
 S+	IN	DH	2026	2026-11-15	Pratihar Shashthi or Surya Shashthi (Chhath Puja)
 S+	IN	DH	2027	2027-01-15	Magh Bihu|Makar Sankranti|Pongal
 S+	IN	DH	2027	2027-04-07	Chaitra Sukladi|Cheti Chand|Gudi Padwa|Ugadi
-S+	IN	DH	2027	2027-08-15	Independence Day|Parsi New Year (Shahenshahi)|Prophet's Birthday (estimated)
+S+	IN	DH	2027	2027-08-15	Independence Day|Parsi New Year (Shahenshahi)|Prophet's Birthday
 S+	IN	DH	2027	2027-08-17	Raksha Bandhan
 S+	IN	DH	2027	2027-09-04	Ganesh Chaturthi / Vinayak Chaturthi
 S+	IN	DH	2027	2027-10-30	Govardhan Puja
@@ -22406,7 +22520,7 @@ S+	IN	GJ	2026	2026-11-11	Bhai Duj
 S+	IN	GJ	2027	2027-01-15	Uttarayan
 S+	IN	GJ	2027	2027-04-07	Cheti Chand
 S+	IN	GJ	2027	2027-05-08	Lord Shri Parshuram's Birthday
-S+	IN	GJ	2027	2027-08-15	Independence Day|Parsi New Year (Shahenshahi)|Prophet's Birthday (estimated)
+S+	IN	GJ	2027	2027-08-15	Independence Day|Parsi New Year (Shahenshahi)|Prophet's Birthday
 S+	IN	GJ	2027	2027-08-17	Raksha Bandhan
 S+	IN	GJ	2027	2027-09-04	Samvatsari Day
 S+	IN	GJ	2027	2027-10-30	Gujarati New Year
@@ -23036,6 +23150,7 @@ S+	IN	MH	2023	2023-05-01	Maharashtra Day
 S+	IN	MH	2023	2023-08-16	Parsi New Year (Shahenshahi)
 S+	IN	MH	2023	2023-09-19	Ganesh Chaturthi
 S+	IN	MH	2023	2023-11-13	Diwali (Bali Pratipada)
+S+	IN	MH	2024	2024-01-22	Ram Mandir Pran Pratishtha
 S+	IN	MH	2024	2024-02-19	Chhatrapati Shivaji Maharaj's Birthday
 S+	IN	MH	2024	2024-04-09	Gudi Padwa
 S+	IN	MH	2024	2024-05-01	Maharashtra Day
@@ -23059,7 +23174,7 @@ S-	IN	MH	2026	2026-03-04
 S+	IN	MH	2027	2027-02-19	Chhatrapati Shivaji Maharaj's Birthday
 S+	IN	MH	2027	2027-04-07	Gudi Padwa
 S+	IN	MH	2027	2027-05-01	Maharashtra Day
-S+	IN	MH	2027	2027-08-15	Independence Day|Parsi New Year (Shahenshahi)|Prophet's Birthday (estimated)
+S+	IN	MH	2027	2027-08-15	Independence Day|Parsi New Year (Shahenshahi)|Prophet's Birthday
 S+	IN	MH	2027	2027-09-04	Ganesh Chaturthi
 S+	IN	MH	2027	2027-10-30	Diwali (Bali Pratipada)
 S+	IN	MH	2028	2028-02-19	Chhatrapati Shivaji Maharaj's Birthday
@@ -23115,88 +23230,121 @@ S+	IN	MP	2029	2029-11-06	Govardhan Puja
 S+	IN	MP	2030	2030-03-20	Holi|Veerangana Avantibai's Martyrdom Day
 S+	IN	MP	2030	2030-08-13	Raksha Bandhan
 S+	IN	MP	2030	2030-10-27	Govardhan Puja
+S+	IN	MZ	2020	2020-01-01	New Year's Day
 S+	IN	MZ	2020	2020-01-02	Post New Year
 S+	IN	MZ	2020	2020-01-11	Missionary Day
+S+	IN	MZ	2020	2020-02-20	Statehood Day
+S+	IN	MZ	2020	2020-03-06	Chapchar Kut
 S+	IN	MZ	2020	2020-06-15	Young Mizo Association's Day
 S+	IN	MZ	2020	2020-06-30	Peace Accord Day
 S+	IN	MZ	2020	2020-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2020	2020-12-24	Christmas Eve
 S+	IN	MZ	2020	2020-12-26	Post Christmas
 S+	IN	MZ	2020	2020-12-31	New Year's Eve
+S+	IN	MZ	2021	2021-01-01	New Year's Day
 S+	IN	MZ	2021	2021-01-02	Post New Year
 S+	IN	MZ	2021	2021-01-11	Missionary Day
+S+	IN	MZ	2021	2021-02-20	Statehood Day
+S+	IN	MZ	2021	2021-03-05	Chapchar Kut
 S+	IN	MZ	2021	2021-06-15	Young Mizo Association's Day
 S+	IN	MZ	2021	2021-06-30	Peace Accord Day
 S+	IN	MZ	2021	2021-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2021	2021-12-24	Christmas Eve
 S+	IN	MZ	2021	2021-12-26	Post Christmas
 S+	IN	MZ	2021	2021-12-31	New Year's Eve
+S+	IN	MZ	2022	2022-01-01	New Year's Day
 S+	IN	MZ	2022	2022-01-02	Post New Year
 S+	IN	MZ	2022	2022-01-11	Missionary Day
+S+	IN	MZ	2022	2022-02-20	Statehood Day
+S+	IN	MZ	2022	2022-03-04	Chapchar Kut
 S+	IN	MZ	2022	2022-06-15	Young Mizo Association's Day
 S+	IN	MZ	2022	2022-06-30	Peace Accord Day
 S+	IN	MZ	2022	2022-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2022	2022-12-24	Christmas Eve
 S+	IN	MZ	2022	2022-12-26	Post Christmas
 S+	IN	MZ	2022	2022-12-31	New Year's Eve
+S+	IN	MZ	2023	2023-01-01	New Year's Day
 S+	IN	MZ	2023	2023-01-02	Post New Year
 S+	IN	MZ	2023	2023-01-11	Missionary Day
+S+	IN	MZ	2023	2023-02-20	Statehood Day
+S+	IN	MZ	2023	2023-03-03	Chapchar Kut
 S+	IN	MZ	2023	2023-06-15	Young Mizo Association's Day
 S+	IN	MZ	2023	2023-06-30	Peace Accord Day
 S+	IN	MZ	2023	2023-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2023	2023-12-24	Christmas Eve
 S+	IN	MZ	2023	2023-12-26	Post Christmas
 S+	IN	MZ	2023	2023-12-31	New Year's Eve
+S+	IN	MZ	2024	2024-01-01	New Year's Day
 S+	IN	MZ	2024	2024-01-02	Post New Year
 S+	IN	MZ	2024	2024-01-11	Missionary Day
+S+	IN	MZ	2024	2024-02-20	Statehood Day
+S+	IN	MZ	2024	2024-03-01	Chapchar Kut
 S+	IN	MZ	2024	2024-06-15	Young Mizo Association's Day
 S+	IN	MZ	2024	2024-06-30	Peace Accord Day
 S+	IN	MZ	2024	2024-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2024	2024-12-24	Christmas Eve
 S+	IN	MZ	2024	2024-12-26	Post Christmas
 S+	IN	MZ	2024	2024-12-31	New Year's Eve
+S+	IN	MZ	2025	2025-01-01	New Year's Day
 S+	IN	MZ	2025	2025-01-02	Post New Year
 S+	IN	MZ	2025	2025-01-11	Missionary Day
+S+	IN	MZ	2025	2025-02-20	Statehood Day
+S+	IN	MZ	2025	2025-03-07	Chapchar Kut
 S+	IN	MZ	2025	2025-06-15	Young Mizo Association's Day
 S+	IN	MZ	2025	2025-06-30	Peace Accord Day
 S+	IN	MZ	2025	2025-07-06	Ashura|Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2025	2025-12-24	Christmas Eve
 S+	IN	MZ	2025	2025-12-26	Post Christmas
 S+	IN	MZ	2025	2025-12-31	New Year's Eve
+S+	IN	MZ	2026	2026-01-01	New Year's Day
 S+	IN	MZ	2026	2026-01-02	Post New Year
 S+	IN	MZ	2026	2026-01-11	Missionary Day
+S+	IN	MZ	2026	2026-02-20	Statehood Day
+S+	IN	MZ	2026	2026-03-13	Chapchar Kut
 S+	IN	MZ	2026	2026-06-15	Young Mizo Association's Day
 S+	IN	MZ	2026	2026-06-30	Peace Accord Day
 S+	IN	MZ	2026	2026-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2026	2026-12-24	Christmas Eve
 S+	IN	MZ	2026	2026-12-26	Post Christmas
 S+	IN	MZ	2026	2026-12-31	New Year's Eve
+S+	IN	MZ	2027	2027-01-01	New Year's Day
 S+	IN	MZ	2027	2027-01-02	Post New Year
 S+	IN	MZ	2027	2027-01-11	Missionary Day
+S+	IN	MZ	2027	2027-02-20	Statehood Day
+S+	IN	MZ	2027	2027-03-05	Chapchar Kut
 S+	IN	MZ	2027	2027-06-15	Young Mizo Association's Day
 S+	IN	MZ	2027	2027-06-30	Peace Accord Day
 S+	IN	MZ	2027	2027-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2027	2027-12-24	Christmas Eve
 S+	IN	MZ	2027	2027-12-26	Post Christmas
 S+	IN	MZ	2027	2027-12-31	New Year's Eve
+S+	IN	MZ	2028	2028-01-01	New Year's Day
 S+	IN	MZ	2028	2028-01-02	Post New Year
 S+	IN	MZ	2028	2028-01-11	Missionary Day
+S+	IN	MZ	2028	2028-02-20	Statehood Day
+S+	IN	MZ	2028	2028-03-03	Chapchar Kut
 S+	IN	MZ	2028	2028-06-15	Young Mizo Association's Day
 S+	IN	MZ	2028	2028-06-30	Peace Accord Day
 S+	IN	MZ	2028	2028-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2028	2028-12-24	Christmas Eve
 S+	IN	MZ	2028	2028-12-26	Post Christmas
 S+	IN	MZ	2028	2028-12-31	New Year's Eve
+S+	IN	MZ	2029	2029-01-01	New Year's Day
 S+	IN	MZ	2029	2029-01-02	Post New Year
 S+	IN	MZ	2029	2029-01-11	Missionary Day
+S+	IN	MZ	2029	2029-02-20	Statehood Day
+S+	IN	MZ	2029	2029-03-02	Chapchar Kut
 S+	IN	MZ	2029	2029-06-15	Young Mizo Association's Day
 S+	IN	MZ	2029	2029-06-30	Peace Accord Day
 S+	IN	MZ	2029	2029-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
 S+	IN	MZ	2029	2029-12-24	Christmas Eve
 S+	IN	MZ	2029	2029-12-26	Post Christmas
 S+	IN	MZ	2029	2029-12-31	New Year's Eve
+S+	IN	MZ	2030	2030-01-01	New Year's Day
 S+	IN	MZ	2030	2030-01-02	Post New Year
 S+	IN	MZ	2030	2030-01-11	Missionary Day
+S+	IN	MZ	2030	2030-02-20	Statehood Day
+S+	IN	MZ	2030	2030-03-01	Chapchar Kut
 S+	IN	MZ	2030	2030-06-15	Young Mizo Association's Day
 S+	IN	MZ	2030	2030-06-30	Peace Accord Day
 S+	IN	MZ	2030	2030-07-06	Mizo Hmeichhe Insuihkhawm Pawl's Day
@@ -23758,9 +23906,9 @@ S+	IN	TN	2025	2025-04-14	Dr. B. R. Ambedkar's Birthday|Tamil New Year
 S+	IN	TN	2025	2025-05-01	May Day
 S+	IN	TN	2025	2025-08-27	Ganesh Chaturthi
 S+	IN	TN	2025	2025-10-01	Ayudha Puja
-S+	IN	TN	2026	2026-01-14	Pongal
-S+	IN	TN	2026	2026-01-15	Thiruvalluvar Day
-S+	IN	TN	2026	2026-01-16	Uzhavar Thirunal
+S+	IN	TN	2026	2026-01-15	Pongal
+S+	IN	TN	2026	2026-01-16	Thiruvalluvar Day
+S+	IN	TN	2026	2026-01-17	Uzhavar Thirunal
 S+	IN	TN	2026	2026-04-14	Dr. B. R. Ambedkar's Birthday|Tamil New Year
 S+	IN	TN	2026	2026-05-01	Buddha Purnima|May Day
 S+	IN	TN	2026	2026-09-14	Ganesh Chaturthi
@@ -26386,8 +26534,8 @@ N	JM		2020	2020-01-01	New Year's Day
 N	JM		2020	2020-02-26	Ash Wednesday
 N	JM		2020	2020-04-10	Good Friday
 N	JM		2020	2020-04-13	Easter Monday
-N	JM		2020	2020-05-23	National Labour Day
-N	JM		2020	2020-05-25	National Labour Day (observed)
+N	JM		2020	2020-05-23	National Labor Day
+N	JM		2020	2020-05-25	National Labor Day (observed)
 N	JM		2020	2020-08-01	Emancipation Day
 N	JM		2020	2020-08-06	Independence Day
 N	JM		2020	2020-10-19	National Heroes Day
@@ -26397,8 +26545,8 @@ N	JM		2021	2021-01-01	New Year's Day
 N	JM		2021	2021-02-17	Ash Wednesday
 N	JM		2021	2021-04-02	Good Friday
 N	JM		2021	2021-04-05	Easter Monday
-N	JM		2021	2021-05-23	National Labour Day
-N	JM		2021	2021-05-24	National Labour Day (observed)
+N	JM		2021	2021-05-23	National Labor Day
+N	JM		2021	2021-05-24	National Labor Day (observed)
 N	JM		2021	2021-08-01	Emancipation Day
 N	JM		2021	2021-08-02	Emancipation Day (observed)
 N	JM		2021	2021-08-06	Independence Day
@@ -26410,7 +26558,7 @@ N	JM		2022	2022-01-01	New Year's Day
 N	JM		2022	2022-03-02	Ash Wednesday
 N	JM		2022	2022-04-15	Good Friday
 N	JM		2022	2022-04-18	Easter Monday
-N	JM		2022	2022-05-23	National Labour Day
+N	JM		2022	2022-05-23	National Labor Day
 N	JM		2022	2022-08-01	Emancipation Day
 N	JM		2022	2022-08-06	Independence Day
 N	JM		2022	2022-10-17	National Heroes Day
@@ -26422,7 +26570,7 @@ N	JM		2023	2023-01-02	New Year's Day (observed)
 N	JM		2023	2023-02-22	Ash Wednesday
 N	JM		2023	2023-04-07	Good Friday
 N	JM		2023	2023-04-10	Easter Monday
-N	JM		2023	2023-05-23	National Labour Day
+N	JM		2023	2023-05-23	National Labor Day
 N	JM		2023	2023-08-01	Emancipation Day
 N	JM		2023	2023-08-06	Independence Day
 N	JM		2023	2023-08-07	Independence Day (observed)
@@ -26433,7 +26581,7 @@ N	JM		2024	2024-01-01	New Year's Day
 N	JM		2024	2024-02-14	Ash Wednesday
 N	JM		2024	2024-03-29	Good Friday
 N	JM		2024	2024-04-01	Easter Monday
-N	JM		2024	2024-05-23	National Labour Day
+N	JM		2024	2024-05-23	National Labor Day
 N	JM		2024	2024-08-01	Emancipation Day
 N	JM		2024	2024-08-06	Independence Day
 N	JM		2024	2024-10-21	National Heroes Day
@@ -26443,7 +26591,7 @@ N	JM		2025	2025-01-01	New Year's Day
 N	JM		2025	2025-03-05	Ash Wednesday
 N	JM		2025	2025-04-18	Good Friday
 N	JM		2025	2025-04-21	Easter Monday
-N	JM		2025	2025-05-23	National Labour Day
+N	JM		2025	2025-05-23	National Labor Day
 N	JM		2025	2025-08-01	Emancipation Day
 N	JM		2025	2025-08-06	Independence Day
 N	JM		2025	2025-10-20	National Heroes Day
@@ -26453,8 +26601,8 @@ N	JM		2026	2026-01-01	New Year's Day
 N	JM		2026	2026-02-18	Ash Wednesday
 N	JM		2026	2026-04-03	Good Friday
 N	JM		2026	2026-04-06	Easter Monday
-N	JM		2026	2026-05-23	National Labour Day
-N	JM		2026	2026-05-25	National Labour Day (observed)
+N	JM		2026	2026-05-23	National Labor Day
+N	JM		2026	2026-05-25	National Labor Day (observed)
 N	JM		2026	2026-08-01	Emancipation Day
 N	JM		2026	2026-08-06	Independence Day
 N	JM		2026	2026-10-19	National Heroes Day
@@ -26464,8 +26612,8 @@ N	JM		2027	2027-01-01	New Year's Day
 N	JM		2027	2027-02-10	Ash Wednesday
 N	JM		2027	2027-03-26	Good Friday
 N	JM		2027	2027-03-29	Easter Monday
-N	JM		2027	2027-05-23	National Labour Day
-N	JM		2027	2027-05-24	National Labour Day (observed)
+N	JM		2027	2027-05-23	National Labor Day
+N	JM		2027	2027-05-24	National Labor Day (observed)
 N	JM		2027	2027-08-01	Emancipation Day
 N	JM		2027	2027-08-02	Emancipation Day (observed)
 N	JM		2027	2027-08-06	Independence Day
@@ -26476,7 +26624,7 @@ N	JM		2028	2028-01-01	New Year's Day
 N	JM		2028	2028-03-01	Ash Wednesday
 N	JM		2028	2028-04-14	Good Friday
 N	JM		2028	2028-04-17	Easter Monday
-N	JM		2028	2028-05-23	National Labour Day
+N	JM		2028	2028-05-23	National Labor Day
 N	JM		2028	2028-08-01	Emancipation Day
 N	JM		2028	2028-08-06	Independence Day
 N	JM		2028	2028-08-07	Independence Day (observed)
@@ -26487,7 +26635,7 @@ N	JM		2029	2029-01-01	New Year's Day
 N	JM		2029	2029-02-14	Ash Wednesday
 N	JM		2029	2029-03-30	Good Friday
 N	JM		2029	2029-04-02	Easter Monday
-N	JM		2029	2029-05-23	National Labour Day
+N	JM		2029	2029-05-23	National Labor Day
 N	JM		2029	2029-08-01	Emancipation Day
 N	JM		2029	2029-08-06	Independence Day
 N	JM		2029	2029-10-15	National Heroes Day
@@ -26497,7 +26645,7 @@ N	JM		2030	2030-01-01	New Year's Day
 N	JM		2030	2030-03-06	Ash Wednesday
 N	JM		2030	2030-04-19	Good Friday
 N	JM		2030	2030-04-22	Easter Monday
-N	JM		2030	2030-05-23	National Labour Day
+N	JM		2030	2030-05-23	National Labor Day
 N	JM		2030	2030-08-01	Emancipation Day
 N	JM		2030	2030-08-06	Independence Day
 N	JM		2030	2030-10-21	National Heroes Day
@@ -27632,74 +27780,68 @@ N	KI		2030	2030-12-26	Boxing Day
 N	KM		2020	2020-01-01	New Year's Day
 N	KM		2020	2020-03-18	Cheikh al Maarouf Day
 N	KM		2020	2020-03-22	Isra' and Mi'raj (estimated)
-N	KM		2020	2020-05-01	Labour Day
+N	KM		2020	2020-05-01	International Labor Day
+N	KM		2020	2020-05-23	Eid al-Fitr (estimated)
 N	KM		2020	2020-05-24	Eid al-Fitr (estimated)
 N	KM		2020	2020-05-25	Eid al-Fitr (estimated)
-N	KM		2020	2020-05-26	Eid al-Fitr (estimated)
-N	KM		2020	2020-07-06	National Day
+N	KM		2020	2020-07-06	Independence Day
 N	KM		2020	2020-07-31	Eid al-Adha (estimated)
 N	KM		2020	2020-08-01	Eid al-Adha (estimated)
 N	KM		2020	2020-08-20	Islamic New Year (estimated)
 N	KM		2020	2020-10-29	Prophet's Birthday (estimated)
 N	KM		2020	2020-11-12	Maore Day
-N	KM		2020	2020-12-25	Christmas Day
 N	KM		2021	2021-01-01	New Year's Day
 N	KM		2021	2021-03-11	Isra' and Mi'raj (estimated)
 N	KM		2021	2021-03-18	Cheikh al Maarouf Day
-N	KM		2021	2021-05-01	Labour Day
+N	KM		2021	2021-05-01	International Labor Day
+N	KM		2021	2021-05-12	Eid al-Fitr (estimated)
 N	KM		2021	2021-05-13	Eid al-Fitr (estimated)
 N	KM		2021	2021-05-14	Eid al-Fitr (estimated)
-N	KM		2021	2021-05-15	Eid al-Fitr (estimated)
-N	KM		2021	2021-07-06	National Day
+N	KM		2021	2021-07-06	Independence Day
 N	KM		2021	2021-07-20	Eid al-Adha (estimated)
 N	KM		2021	2021-07-21	Eid al-Adha (estimated)
 N	KM		2021	2021-08-09	Islamic New Year (estimated)
 N	KM		2021	2021-10-19	Prophet's Birthday
 N	KM		2021	2021-11-12	Maore Day
-N	KM		2021	2021-12-25	Christmas Day
 N	KM		2022	2022-01-01	New Year's Day
 N	KM		2022	2022-02-28	Isra' and Mi'raj (estimated)
 N	KM		2022	2022-03-18	Cheikh al Maarouf Day
-N	KM		2022	2022-05-01	Labour Day
+N	KM		2022	2022-05-01	Eid al-Fitr (estimated)|International Labor Day
 N	KM		2022	2022-05-02	Eid al-Fitr (estimated)
 N	KM		2022	2022-05-03	Eid al-Fitr (estimated)
-N	KM		2022	2022-05-04	Eid al-Fitr (estimated)
-N	KM		2022	2022-07-06	National Day
+N	KM		2022	2022-07-06	Independence Day
 N	KM		2022	2022-07-09	Eid al-Adha (estimated)
 N	KM		2022	2022-07-10	Eid al-Adha (estimated)
 N	KM		2022	2022-07-30	Islamic New Year (estimated)
 N	KM		2022	2022-10-08	Prophet's Birthday (estimated)
 N	KM		2022	2022-11-12	Maore Day
-N	KM		2022	2022-12-25	Christmas Day
 N	KM		2023	2023-01-01	New Year's Day
 N	KM		2023	2023-02-18	Isra' and Mi'raj (estimated)
 N	KM		2023	2023-03-18	Cheikh al Maarouf Day
 N	KM		2023	2023-04-21	Eid al-Fitr (estimated)
 N	KM		2023	2023-04-22	Eid al-Fitr (estimated)
 N	KM		2023	2023-04-23	Eid al-Fitr (estimated)
-N	KM		2023	2023-05-01	Labour Day
+N	KM		2023	2023-05-01	International Labor Day
 N	KM		2023	2023-06-28	Eid al-Adha (estimated)
 N	KM		2023	2023-06-29	Eid al-Adha (estimated)
-N	KM		2023	2023-07-06	National Day
+N	KM		2023	2023-07-06	Independence Day
 N	KM		2023	2023-07-19	Islamic New Year (estimated)
 N	KM		2023	2023-09-27	Prophet's Birthday (estimated)
 N	KM		2023	2023-11-12	Maore Day
-N	KM		2023	2023-12-25	Christmas Day
 N	KM		2024	2024-01-01	New Year's Day
 N	KM		2024	2024-02-08	Isra' and Mi'raj (estimated)
 N	KM		2024	2024-03-18	Cheikh al Maarouf Day
+N	KM		2024	2024-04-09	Eid al-Fitr (estimated)
 N	KM		2024	2024-04-10	Eid al-Fitr (estimated)
 N	KM		2024	2024-04-11	Eid al-Fitr (estimated)
-N	KM		2024	2024-04-12	Eid al-Fitr (estimated)
 N	KM		2024	2024-04-13	National Holiday
-N	KM		2024	2024-05-01	Labour Day
+N	KM		2024	2024-05-01	International Labor Day
 N	KM		2024	2024-06-16	Eid al-Adha (estimated)
 N	KM		2024	2024-06-17	Eid al-Adha (estimated)
-N	KM		2024	2024-07-06	National Day
+N	KM		2024	2024-07-06	Independence Day
 N	KM		2024	2024-07-07	Islamic New Year (estimated)
 N	KM		2024	2024-09-15	Prophet's Birthday (estimated)
 N	KM		2024	2024-11-12	Maore Day
-N	KM		2024	2024-12-25	Christmas Day
 N	KM		2025	2025-01-01	New Year's Day
 N	KM		2025	2025-01-27	Isra' and Mi'raj (estimated)
 N	KM		2025	2025-01-30	Election Partial Day Holiday
@@ -27707,84 +27849,78 @@ N	KM		2025	2025-03-18	Cheikh al Maarouf Day
 N	KM		2025	2025-03-30	Eid al-Fitr (estimated)
 N	KM		2025	2025-03-31	Eid al-Fitr (estimated)
 N	KM		2025	2025-04-01	Eid al-Fitr (estimated)
-N	KM		2025	2025-05-01	Labour Day
+N	KM		2025	2025-05-01	International Labor Day
 N	KM		2025	2025-06-06	Eid al-Adha (estimated)
 N	KM		2025	2025-06-07	Eid al-Adha (estimated)
 N	KM		2025	2025-06-26	Islamic New Year (estimated)
-N	KM		2025	2025-07-06	National Day
+N	KM		2025	2025-07-06	Independence Day
 N	KM		2025	2025-09-04	Prophet's Birthday (estimated)
 N	KM		2025	2025-11-12	Maore Day
-N	KM		2025	2025-12-25	Christmas Day
 N	KM		2026	2026-01-01	New Year's Day
-N	KM		2026	2026-01-16	Isra' and Mi'raj (estimated)
-N	KM		2026	2026-03-18	Cheikh al Maarouf Day
+N	KM		2026	2026-02-17	National Reconciliation Day
+N	KM		2026	2026-03-19	Eid al-Fitr (estimated)
 N	KM		2026	2026-03-20	Eid al-Fitr (estimated)
 N	KM		2026	2026-03-21	Eid al-Fitr (estimated)
-N	KM		2026	2026-03-22	Eid al-Fitr (estimated)
-N	KM		2026	2026-05-01	Labour Day
+N	KM		2026	2026-05-01	International Labor Day
 N	KM		2026	2026-05-27	Eid al-Adha (estimated)
 N	KM		2026	2026-05-28	Eid al-Adha (estimated)
 N	KM		2026	2026-06-16	Islamic New Year (estimated)
-N	KM		2026	2026-07-06	National Day
+N	KM		2026	2026-07-06	Independence Day
+N	KM		2026	2026-07-07	Day after Independence Day
 N	KM		2026	2026-08-25	Prophet's Birthday (estimated)
-N	KM		2026	2026-11-12	Maore Day
-N	KM		2026	2026-12-25	Christmas Day
+N	KM		2026	2026-11-12	Day of the Admission of the Comoros to the United Nations
 N	KM		2027	2027-01-01	New Year's Day
-N	KM		2027	2027-01-05	Isra' and Mi'raj (estimated)
+N	KM		2027	2027-02-17	National Reconciliation Day
 N	KM		2027	2027-03-09	Eid al-Fitr (estimated)
 N	KM		2027	2027-03-10	Eid al-Fitr (estimated)
 N	KM		2027	2027-03-11	Eid al-Fitr (estimated)
-N	KM		2027	2027-03-18	Cheikh al Maarouf Day
-N	KM		2027	2027-05-01	Labour Day
+N	KM		2027	2027-05-01	International Labor Day
 N	KM		2027	2027-05-16	Eid al-Adha (estimated)
 N	KM		2027	2027-05-17	Eid al-Adha (estimated)
 N	KM		2027	2027-06-06	Islamic New Year (estimated)
-N	KM		2027	2027-07-06	National Day
+N	KM		2027	2027-07-06	Independence Day
+N	KM		2027	2027-07-07	Day after Independence Day
 N	KM		2027	2027-08-14	Prophet's Birthday (estimated)
-N	KM		2027	2027-11-12	Maore Day
-N	KM		2027	2027-12-25	Christmas Day|Isra' and Mi'raj (estimated)
+N	KM		2027	2027-11-12	Day of the Admission of the Comoros to the United Nations
 N	KM		2028	2028-01-01	New Year's Day
+N	KM		2028	2028-02-17	National Reconciliation Day
 N	KM		2028	2028-02-26	Eid al-Fitr (estimated)
 N	KM		2028	2028-02-27	Eid al-Fitr (estimated)
 N	KM		2028	2028-02-28	Eid al-Fitr (estimated)
-N	KM		2028	2028-03-18	Cheikh al Maarouf Day
-N	KM		2028	2028-05-01	Labour Day
+N	KM		2028	2028-05-01	International Labor Day
 N	KM		2028	2028-05-05	Eid al-Adha (estimated)
 N	KM		2028	2028-05-06	Eid al-Adha (estimated)
 N	KM		2028	2028-05-25	Islamic New Year (estimated)
-N	KM		2028	2028-07-06	National Day
+N	KM		2028	2028-07-06	Independence Day
+N	KM		2028	2028-07-07	Day after Independence Day
 N	KM		2028	2028-08-03	Prophet's Birthday (estimated)
-N	KM		2028	2028-11-12	Maore Day
-N	KM		2028	2028-12-14	Isra' and Mi'raj (estimated)
-N	KM		2028	2028-12-25	Christmas Day
+N	KM		2028	2028-11-12	Day of the Admission of the Comoros to the United Nations
 N	KM		2029	2029-01-01	New Year's Day
 N	KM		2029	2029-02-14	Eid al-Fitr (estimated)
 N	KM		2029	2029-02-15	Eid al-Fitr (estimated)
 N	KM		2029	2029-02-16	Eid al-Fitr (estimated)
-N	KM		2029	2029-03-18	Cheikh al Maarouf Day
+N	KM		2029	2029-02-17	National Reconciliation Day
 N	KM		2029	2029-04-24	Eid al-Adha (estimated)
 N	KM		2029	2029-04-25	Eid al-Adha (estimated)
-N	KM		2029	2029-05-01	Labour Day
+N	KM		2029	2029-05-01	International Labor Day
 N	KM		2029	2029-05-14	Islamic New Year (estimated)
-N	KM		2029	2029-07-06	National Day
+N	KM		2029	2029-07-06	Independence Day
+N	KM		2029	2029-07-07	Day after Independence Day
 N	KM		2029	2029-07-24	Prophet's Birthday (estimated)
-N	KM		2029	2029-11-12	Maore Day
-N	KM		2029	2029-12-03	Isra' and Mi'raj (estimated)
-N	KM		2029	2029-12-25	Christmas Day
+N	KM		2029	2029-11-12	Day of the Admission of the Comoros to the United Nations
 N	KM		2030	2030-01-01	New Year's Day
+N	KM		2030	2030-02-03	Eid al-Fitr (estimated)
 N	KM		2030	2030-02-04	Eid al-Fitr (estimated)
 N	KM		2030	2030-02-05	Eid al-Fitr (estimated)
-N	KM		2030	2030-02-06	Eid al-Fitr (estimated)
-N	KM		2030	2030-03-18	Cheikh al Maarouf Day
+N	KM		2030	2030-02-17	National Reconciliation Day
 N	KM		2030	2030-04-13	Eid al-Adha (estimated)
 N	KM		2030	2030-04-14	Eid al-Adha (estimated)
-N	KM		2030	2030-05-01	Labour Day
+N	KM		2030	2030-05-01	International Labor Day
 N	KM		2030	2030-05-03	Islamic New Year (estimated)
-N	KM		2030	2030-07-06	National Day
+N	KM		2030	2030-07-06	Independence Day
+N	KM		2030	2030-07-07	Day after Independence Day
 N	KM		2030	2030-07-13	Prophet's Birthday (estimated)
-N	KM		2030	2030-11-12	Maore Day
-N	KM		2030	2030-11-23	Isra' and Mi'raj (estimated)
-N	KM		2030	2030-12-25	Christmas Day
+N	KM		2030	2030-11-12	Day of the Admission of the Comoros to the United Nations
 N	KN		2020	2020-01-01	Carnival Day
 N	KN		2020	2020-01-02	Carnival Day - Last Lap
 N	KN		2020	2020-04-10	Good Friday
@@ -28384,96 +28520,128 @@ N	KR		2030	2030-10-03	National Foundation Day
 N	KR		2030	2030-10-09	Hangul Day
 N	KR		2030	2030-12-25	Christmas Day
 N	KW		2020	2020-01-01	New Year's Day
+N	KW		2020	2020-01-02	New Year's Day
 N	KW		2020	2020-02-25	National Day
 N	KW		2020	2020-02-26	Liberation Day
+N	KW		2020	2020-02-27	National Day
 N	KW		2020	2020-03-22	Isra' and Mi'raj (estimated)
 N	KW		2020	2020-05-24	Eid al-Fitr (estimated)
 N	KW		2020	2020-05-25	Eid al-Fitr Holiday (estimated)
 N	KW		2020	2020-05-26	Eid al-Fitr Holiday (estimated)
-N	KW		2020	2020-07-30	Day of Arafah (estimated)
-N	KW		2020	2020-07-31	Eid al-Adha (estimated)
-N	KW		2020	2020-08-01	Eid al-Adha Holiday (estimated)
-N	KW		2020	2020-08-02	Eid al-Adha Holiday (estimated)
-N	KW		2020	2020-08-20	Islamic New Year (estimated)
-N	KW		2020	2020-10-29	Prophet's Birthday (estimated)
+N	KW		2020	2020-07-30	Day of Arafah
+N	KW		2020	2020-07-31	Eid al-Adha
+N	KW		2020	2020-08-01	Eid al-Adha Holiday
+N	KW		2020	2020-08-02	Eid al-Adha Holiday
+N	KW		2020	2020-08-03	Eid al-Adha Holiday
+N	KW		2020	2020-08-20	Islamic New Year
+N	KW		2020	2020-10-29	Prophet's Birthday
 N	KW		2021	2021-01-01	New Year's Day
+N	KW		2021	2021-01-03	New Year's Day
 N	KW		2021	2021-02-25	National Day
 N	KW		2021	2021-02-26	Liberation Day
+N	KW		2021	2021-02-28	National Day
 N	KW		2021	2021-03-11	Isra' and Mi'raj (estimated)
-N	KW		2021	2021-05-13	Eid al-Fitr (estimated)
-N	KW		2021	2021-05-14	Eid al-Fitr Holiday (estimated)
-N	KW		2021	2021-05-15	Eid al-Fitr Holiday (estimated)
-N	KW		2021	2021-07-19	Day of Arafah (estimated)
-N	KW		2021	2021-07-20	Eid al-Adha (estimated)
-N	KW		2021	2021-07-21	Eid al-Adha Holiday (estimated)
-N	KW		2021	2021-07-22	Eid al-Adha Holiday (estimated)
-N	KW		2021	2021-08-09	Islamic New Year (estimated)
-N	KW		2021	2021-10-18	Prophet's Birthday (estimated)
+N	KW		2021	2021-05-12	Eid al-Fitr Holiday
+N	KW		2021	2021-05-13	Eid al-Fitr
+N	KW		2021	2021-05-14	Eid al-Fitr Holiday
+N	KW		2021	2021-05-15	Eid al-Fitr Holiday
+N	KW		2021	2021-05-16	Eid al-Fitr Holiday
+N	KW		2021	2021-07-18	Eid al-Adha Holiday
+N	KW		2021	2021-07-19	Day of Arafah
+N	KW		2021	2021-07-20	Eid al-Adha
+N	KW		2021	2021-07-21	Eid al-Adha Holiday
+N	KW		2021	2021-07-22	Eid al-Adha Holiday
+N	KW		2021	2021-08-08	Islamic New Year
+N	KW		2021	2021-08-09	Islamic New Year
+N	KW		2021	2021-10-21	Prophet's Birthday
 N	KW		2022	2022-01-01	New Year's Day
+N	KW		2022	2022-01-02	New Year's Day
 N	KW		2022	2022-02-25	National Day
 N	KW		2022	2022-02-26	Liberation Day
+N	KW		2022	2022-02-27	National Day
 N	KW		2022	2022-02-28	Isra' and Mi'raj (estimated)
-N	KW		2022	2022-05-02	Eid al-Fitr (estimated)
-N	KW		2022	2022-05-03	Eid al-Fitr Holiday (estimated)
-N	KW		2022	2022-05-04	Eid al-Fitr Holiday (estimated)
-N	KW		2022	2022-07-08	Day of Arafah (estimated)
-N	KW		2022	2022-07-09	Eid al-Adha (estimated)
-N	KW		2022	2022-07-10	Eid al-Adha Holiday (estimated)
-N	KW		2022	2022-07-11	Eid al-Adha Holiday (estimated)
-N	KW		2022	2022-07-30	Islamic New Year (estimated)
-N	KW		2022	2022-10-08	Prophet's Birthday (estimated)
+N	KW		2022	2022-03-01	National Day
+N	KW		2022	2022-03-02	National Day
+N	KW		2022	2022-03-03	National Day
+N	KW		2022	2022-05-01	Eid al-Fitr Holiday
+N	KW		2022	2022-05-02	Eid al-Fitr
+N	KW		2022	2022-05-03	Eid al-Fitr Holiday
+N	KW		2022	2022-05-04	Eid al-Fitr Holiday
+N	KW		2022	2022-05-05	Eid al-Fitr Holiday
+N	KW		2022	2022-07-08	Day of Arafah
+N	KW		2022	2022-07-09	Eid al-Adha
+N	KW		2022	2022-07-10	Eid al-Adha Holiday
+N	KW		2022	2022-07-11	Eid al-Adha Holiday
+N	KW		2022	2022-07-12	Eid al-Adha Holiday
+N	KW		2022	2022-07-13	Eid al-Adha Holiday
+N	KW		2022	2022-07-14	Eid al-Adha Holiday
+N	KW		2022	2022-07-31	Islamic New Year
+N	KW		2022	2022-10-09	Prophet's Birthday
 N	KW		2023	2023-01-01	New Year's Day
-N	KW		2023	2023-02-18	Isra' and Mi'raj (estimated)
+N	KW		2023	2023-02-19	Isra' and Mi'raj
 N	KW		2023	2023-02-25	National Day
 N	KW		2023	2023-02-26	Liberation Day
-N	KW		2023	2023-04-21	Eid al-Fitr (estimated)
-N	KW		2023	2023-04-22	Eid al-Fitr Holiday (estimated)
-N	KW		2023	2023-04-23	Eid al-Fitr Holiday (estimated)
-N	KW		2023	2023-06-27	Day of Arafah (estimated)
-N	KW		2023	2023-06-28	Eid al-Adha (estimated)
-N	KW		2023	2023-06-29	Eid al-Adha Holiday (estimated)
-N	KW		2023	2023-06-30	Eid al-Adha Holiday (estimated)
-N	KW		2023	2023-07-19	Islamic New Year (estimated)
-N	KW		2023	2023-09-27	Prophet's Birthday (estimated)
+N	KW		2023	2023-02-27	National Day
+N	KW		2023	2023-04-21	Eid al-Fitr
+N	KW		2023	2023-04-22	Eid al-Fitr Holiday
+N	KW		2023	2023-04-23	Eid al-Fitr Holiday
+N	KW		2023	2023-04-24	Eid al-Fitr Holiday
+N	KW		2023	2023-04-25	Eid al-Fitr Holiday
+N	KW		2023	2023-06-27	Day of Arafah
+N	KW		2023	2023-06-28	Eid al-Adha
+N	KW		2023	2023-06-29	Eid al-Adha Holiday
+N	KW		2023	2023-06-30	Eid al-Adha Holiday
+N	KW		2023	2023-07-02	Eid al-Adha Holiday
+N	KW		2023	2023-07-19	Islamic New Year
+N	KW		2023	2023-07-20	Islamic New Year
+N	KW		2023	2023-09-28	Prophet's Birthday
+N	KW		2023	2023-12-31	New Year's Day
 N	KW		2024	2024-01-01	New Year's Day
-N	KW		2024	2024-02-08	Isra' and Mi'raj (estimated)
+N	KW		2024	2024-02-08	Isra' and Mi'raj
 N	KW		2024	2024-02-25	National Day
 N	KW		2024	2024-02-26	Liberation Day
-N	KW		2024	2024-04-10	Eid al-Fitr (estimated)
-N	KW		2024	2024-04-11	Eid al-Fitr Holiday (estimated)
-N	KW		2024	2024-04-12	Eid al-Fitr Holiday (estimated)
-N	KW		2024	2024-06-15	Day of Arafah (estimated)
-N	KW		2024	2024-06-16	Eid al-Adha (estimated)
-N	KW		2024	2024-06-17	Eid al-Adha Holiday (estimated)
-N	KW		2024	2024-06-18	Eid al-Adha Holiday (estimated)
-N	KW		2024	2024-07-07	Islamic New Year (estimated)
-N	KW		2024	2024-09-15	Prophet's Birthday (estimated)
+N	KW		2024	2024-04-09	Eid al-Fitr Holiday
+N	KW		2024	2024-04-10	Eid al-Fitr
+N	KW		2024	2024-04-11	Eid al-Fitr Holiday
+N	KW		2024	2024-04-12	Eid al-Fitr Holiday
+N	KW		2024	2024-06-15	Day of Arafah
+N	KW		2024	2024-06-16	Eid al-Adha
+N	KW		2024	2024-06-17	Eid al-Adha Holiday
+N	KW		2024	2024-06-18	Eid al-Adha Holiday
+N	KW		2024	2024-07-07	Islamic New Year
+N	KW		2024	2024-09-15	Prophet's Birthday
 N	KW		2025	2025-01-01	New Year's Day
-N	KW		2025	2025-01-27	Isra' and Mi'raj (estimated)
+N	KW		2025	2025-01-02	New Year's Day
+N	KW		2025	2025-01-30	Isra' and Mi'raj
 N	KW		2025	2025-02-25	National Day
 N	KW		2025	2025-02-26	Liberation Day
-N	KW		2025	2025-03-30	Eid al-Fitr (estimated)
-N	KW		2025	2025-03-31	Eid al-Fitr Holiday (estimated)
-N	KW		2025	2025-04-01	Eid al-Fitr Holiday (estimated)
-N	KW		2025	2025-06-05	Day of Arafah (estimated)
-N	KW		2025	2025-06-06	Eid al-Adha (estimated)
-N	KW		2025	2025-06-07	Eid al-Adha Holiday (estimated)
-N	KW		2025	2025-06-08	Eid al-Adha Holiday (estimated)
-N	KW		2025	2025-06-26	Islamic New Year (estimated)
-N	KW		2025	2025-09-04	Prophet's Birthday (estimated)
+N	KW		2025	2025-02-27	National Day
+N	KW		2025	2025-03-30	Eid al-Fitr
+N	KW		2025	2025-03-31	Eid al-Fitr Holiday
+N	KW		2025	2025-04-01	Eid al-Fitr Holiday
+N	KW		2025	2025-06-05	Day of Arafah
+N	KW		2025	2025-06-06	Eid al-Adha
+N	KW		2025	2025-06-07	Eid al-Adha Holiday
+N	KW		2025	2025-06-08	Eid al-Adha Holiday
+N	KW		2025	2025-06-09	Eid al-Adha Holiday
+N	KW		2025	2025-06-26	Islamic New Year
+N	KW		2025	2025-09-04	Prophet's Birthday
 N	KW		2026	2026-01-01	New Year's Day
-N	KW		2026	2026-01-16	Isra' and Mi'raj (estimated)
+N	KW		2026	2026-01-18	Isra' and Mi'raj
 N	KW		2026	2026-02-25	National Day
 N	KW		2026	2026-02-26	Liberation Day
-N	KW		2026	2026-03-20	Eid al-Fitr (estimated)
-N	KW		2026	2026-03-21	Eid al-Fitr Holiday (estimated)
-N	KW		2026	2026-03-22	Eid al-Fitr Holiday (estimated)
-N	KW		2026	2026-05-26	Day of Arafah (estimated)
-N	KW		2026	2026-05-27	Eid al-Adha (estimated)
-N	KW		2026	2026-05-28	Eid al-Adha Holiday (estimated)
-N	KW		2026	2026-05-29	Eid al-Adha Holiday (estimated)
-N	KW		2026	2026-06-16	Islamic New Year (estimated)
-N	KW		2026	2026-08-25	Prophet's Birthday (estimated)
+N	KW		2026	2026-03-19	Eid al-Fitr Holiday
+N	KW		2026	2026-03-20	Eid al-Fitr
+N	KW		2026	2026-03-21	Eid al-Fitr Holiday
+N	KW		2026	2026-03-22	Eid al-Fitr Holiday
+N	KW		2026	2026-03-23	Eid al-Fitr Holiday
+N	KW		2026	2026-05-26	Day of Arafah
+N	KW		2026	2026-05-27	Eid al-Adha
+N	KW		2026	2026-05-28	Eid al-Adha Holiday
+N	KW		2026	2026-05-29	Eid al-Adha Holiday
+N	KW		2026	2026-05-31	Eid al-Adha Holiday
+N	KW		2026	2026-06-16	Islamic New Year
+N	KW		2026	2026-08-27	Prophet's Birthday
 N	KW		2027	2027-01-01	New Year's Day
 N	KW		2027	2027-01-05	Isra' and Mi'raj (estimated)
 N	KW		2027	2027-02-25	National Day
@@ -29718,6 +29886,31 @@ N	LK		2026	2026-11-08	Diwali
 N	LK		2026	2026-11-24	Il Full Moon Poya Day
 N	LK		2026	2026-12-23	Unduvap Full Moon Poya Day
 N	LK		2026	2026-12-25	Christmas Day
+N	LK		2027	2027-01-15	Tamil Thai Pongal Day
+N	LK		2027	2027-01-22	Duruthu Full Moon Poya Day
+N	LK		2027	2027-02-04	Independence Day
+N	LK		2027	2027-02-20	Nawam Full Moon Poya Day
+N	LK		2027	2027-03-06	Maha Sivarathri Day
+N	LK		2027	2027-03-10	Eid al-Fitr
+N	LK		2027	2027-03-22	Medin Full Moon Poya Day
+N	LK		2027	2027-03-26	Good Friday
+N	LK		2027	2027-04-13	Day Before Sinhala and Tamil New Year
+N	LK		2027	2027-04-14	Sinhala and Tamil New Year
+N	LK		2027	2027-04-20	Bak Full Moon Poya Day
+N	LK		2027	2027-05-01	International Workers' Day
+N	LK		2027	2027-05-17	Eid al-Adha
+N	LK		2027	2027-05-19	Vesak Full Moon Poya Day
+N	LK		2027	2027-05-20	Day Following Vesak Full Moon Poya Day
+N	LK		2027	2027-06-18	Poson Full Moon Poya Day
+N	LK		2027	2027-07-18	Esala Full Moon Poya Day
+N	LK		2027	2027-08-15	Prophet's Birthday
+N	LK		2027	2027-08-16	Nikini Full Moon Poya Day
+N	LK		2027	2027-09-15	Binara Full Moon Poya Day
+N	LK		2027	2027-10-15	Vap Full Moon Poya Day
+N	LK		2027	2027-10-28	Diwali
+N	LK		2027	2027-11-13	Il Full Moon Poya Day
+N	LK		2027	2027-12-13	Unduvap Full Moon Poya Day
+N	LK		2027	2027-12-25	Christmas Day
 N	LR		2020	2020-01-01	New Year's Day
 N	LR		2020	2020-02-11	Armed Forces Day
 N	LR		2020	2020-03-11	Decoration Day
@@ -32529,6 +32722,7 @@ N	MP		2022	2022-11-04	Citizenship Day
 N	MP		2022	2022-11-08	Election Day
 N	MP		2022	2022-11-11	Veterans Day
 N	MP		2022	2022-11-24	Thanksgiving Day
+N	MP		2022	2022-11-25	Election Day
 N	MP		2022	2022-12-08	Constitution Day
 N	MP		2022	2022-12-25	Christmas Day
 N	MP		2022	2022-12-26	Christmas Day (observed)
@@ -33596,10 +33790,10 @@ N	MV		2030	2030-11-11	Republic Day
 N	MV		2030	2030-12-26	First Day of Ramadan (estimated)
 N	MW		2020	2020-01-01	New Year's Day
 N	MW		2020	2020-01-15	John Chilembwe Day
-N	MW		2020	2020-03-03	Martyrs Day
+N	MW		2020	2020-03-03	Martyrs' Day
 N	MW		2020	2020-04-10	Good Friday
 N	MW		2020	2020-04-13	Easter Monday
-N	MW		2020	2020-05-01	Labour Day
+N	MW		2020	2020-05-01	Labor Day
 N	MW		2020	2020-05-14	Kamuzu Day
 N	MW		2020	2020-07-06	Independence Day
 N	MW		2020	2020-10-15	Mother's Day
@@ -33608,11 +33802,11 @@ N	MW		2020	2020-12-26	Boxing Day
 N	MW		2020	2020-12-28	Boxing Day (observed)
 N	MW		2021	2021-01-01	New Year's Day
 N	MW		2021	2021-01-15	John Chilembwe Day
-N	MW		2021	2021-03-03	Martyrs Day
+N	MW		2021	2021-03-03	Martyrs' Day
 N	MW		2021	2021-04-02	Good Friday
 N	MW		2021	2021-04-05	Easter Monday
-N	MW		2021	2021-05-01	Labour Day
-N	MW		2021	2021-05-03	Labour Day (observed)
+N	MW		2021	2021-05-01	Labor Day
+N	MW		2021	2021-05-03	Labor Day (observed)
 N	MW		2021	2021-05-14	Kamuzu Day
 N	MW		2021	2021-07-06	Independence Day
 N	MW		2021	2021-10-15	Mother's Day
@@ -33624,11 +33818,11 @@ N	MW		2022	2022-01-01	New Year's Day
 N	MW		2022	2022-01-03	New Year's Day (observed)
 N	MW		2022	2022-01-15	John Chilembwe Day
 N	MW		2022	2022-01-17	John Chilembwe Day (observed)
-N	MW		2022	2022-03-03	Martyrs Day
+N	MW		2022	2022-03-03	Martyrs' Day
 N	MW		2022	2022-04-15	Good Friday
 N	MW		2022	2022-04-18	Easter Monday
-N	MW		2022	2022-05-01	Labour Day
-N	MW		2022	2022-05-02	Labour Day (observed)
+N	MW		2022	2022-05-01	Labor Day
+N	MW		2022	2022-05-02	Labor Day (observed)
 N	MW		2022	2022-05-14	Kamuzu Day
 N	MW		2022	2022-05-16	Kamuzu Day (observed)
 N	MW		2022	2022-07-06	Independence Day
@@ -33641,10 +33835,10 @@ N	MW		2023	2023-01-01	New Year's Day
 N	MW		2023	2023-01-02	New Year's Day (observed)
 N	MW		2023	2023-01-15	John Chilembwe Day
 N	MW		2023	2023-01-16	John Chilembwe Day (observed)
-N	MW		2023	2023-03-03	Martyrs Day
+N	MW		2023	2023-03-03	Martyrs' Day
 N	MW		2023	2023-04-07	Good Friday
 N	MW		2023	2023-04-10	Easter Monday
-N	MW		2023	2023-05-01	Labour Day
+N	MW		2023	2023-05-01	Labor Day
 N	MW		2023	2023-05-14	Kamuzu Day
 N	MW		2023	2023-05-15	Kamuzu Day (observed)
 N	MW		2023	2023-07-06	Independence Day
@@ -33654,11 +33848,11 @@ N	MW		2023	2023-12-25	Christmas Day
 N	MW		2023	2023-12-26	Boxing Day
 N	MW		2024	2024-01-01	New Year's Day
 N	MW		2024	2024-01-15	John Chilembwe Day
-N	MW		2024	2024-03-03	Martyrs Day
-N	MW		2024	2024-03-04	Martyrs Day (observed)
+N	MW		2024	2024-03-03	Martyrs' Day
+N	MW		2024	2024-03-04	Martyrs' Day (observed)
 N	MW		2024	2024-03-29	Good Friday
 N	MW		2024	2024-04-01	Easter Monday
-N	MW		2024	2024-05-01	Labour Day
+N	MW		2024	2024-05-01	Labor Day
 N	MW		2024	2024-05-14	Kamuzu Day
 N	MW		2024	2024-07-06	Independence Day
 N	MW		2024	2024-07-08	Independence Day (observed)
@@ -33667,22 +33861,23 @@ N	MW		2024	2024-12-25	Christmas Day
 N	MW		2024	2024-12-26	Boxing Day
 N	MW		2025	2025-01-01	New Year's Day
 N	MW		2025	2025-01-15	John Chilembwe Day
-N	MW		2025	2025-03-03	Martyrs Day
+N	MW		2025	2025-03-03	Martyrs' Day
 N	MW		2025	2025-04-18	Good Friday
 N	MW		2025	2025-04-21	Easter Monday
-N	MW		2025	2025-05-01	Labour Day
+N	MW		2025	2025-05-01	Labor Day
 N	MW		2025	2025-05-14	Kamuzu Day
 N	MW		2025	2025-07-06	Independence Day
 N	MW		2025	2025-07-07	Independence Day (observed)
+N	MW		2025	2025-09-16	General Election Day
 N	MW		2025	2025-10-15	Mother's Day
 N	MW		2025	2025-12-25	Christmas Day
 N	MW		2025	2025-12-26	Boxing Day
 N	MW		2026	2026-01-01	New Year's Day
 N	MW		2026	2026-01-15	John Chilembwe Day
-N	MW		2026	2026-03-03	Martyrs Day
+N	MW		2026	2026-03-03	Martyrs' Day
 N	MW		2026	2026-04-03	Good Friday
 N	MW		2026	2026-04-06	Easter Monday
-N	MW		2026	2026-05-01	Labour Day
+N	MW		2026	2026-05-01	Labor Day
 N	MW		2026	2026-05-14	Kamuzu Day
 N	MW		2026	2026-07-06	Independence Day
 N	MW		2026	2026-10-15	Mother's Day
@@ -33691,11 +33886,11 @@ N	MW		2026	2026-12-26	Boxing Day
 N	MW		2026	2026-12-28	Boxing Day (observed)
 N	MW		2027	2027-01-01	New Year's Day
 N	MW		2027	2027-01-15	John Chilembwe Day
-N	MW		2027	2027-03-03	Martyrs Day
+N	MW		2027	2027-03-03	Martyrs' Day
 N	MW		2027	2027-03-26	Good Friday
 N	MW		2027	2027-03-29	Easter Monday
-N	MW		2027	2027-05-01	Labour Day
-N	MW		2027	2027-05-03	Labour Day (observed)
+N	MW		2027	2027-05-01	Labor Day
+N	MW		2027	2027-05-03	Labor Day (observed)
 N	MW		2027	2027-05-14	Kamuzu Day
 N	MW		2027	2027-07-06	Independence Day
 N	MW		2027	2027-10-15	Mother's Day
@@ -33707,10 +33902,10 @@ N	MW		2028	2028-01-01	New Year's Day
 N	MW		2028	2028-01-03	New Year's Day (observed)
 N	MW		2028	2028-01-15	John Chilembwe Day
 N	MW		2028	2028-01-17	John Chilembwe Day (observed)
-N	MW		2028	2028-03-03	Martyrs Day
+N	MW		2028	2028-03-03	Martyrs' Day
 N	MW		2028	2028-04-14	Good Friday
 N	MW		2028	2028-04-17	Easter Monday
-N	MW		2028	2028-05-01	Labour Day
+N	MW		2028	2028-05-01	Labor Day
 N	MW		2028	2028-05-14	Kamuzu Day
 N	MW		2028	2028-05-15	Kamuzu Day (observed)
 N	MW		2028	2028-07-06	Independence Day
@@ -33720,11 +33915,11 @@ N	MW		2028	2028-12-25	Christmas Day
 N	MW		2028	2028-12-26	Boxing Day
 N	MW		2029	2029-01-01	New Year's Day
 N	MW		2029	2029-01-15	John Chilembwe Day
-N	MW		2029	2029-03-03	Martyrs Day
-N	MW		2029	2029-03-05	Martyrs Day (observed)
+N	MW		2029	2029-03-03	Martyrs' Day
+N	MW		2029	2029-03-05	Martyrs' Day (observed)
 N	MW		2029	2029-03-30	Good Friday
 N	MW		2029	2029-04-02	Easter Monday
-N	MW		2029	2029-05-01	Labour Day
+N	MW		2029	2029-05-01	Labor Day
 N	MW		2029	2029-05-14	Kamuzu Day
 N	MW		2029	2029-07-06	Independence Day
 N	MW		2029	2029-10-15	Mother's Day
@@ -33732,11 +33927,11 @@ N	MW		2029	2029-12-25	Christmas Day
 N	MW		2029	2029-12-26	Boxing Day
 N	MW		2030	2030-01-01	New Year's Day
 N	MW		2030	2030-01-15	John Chilembwe Day
-N	MW		2030	2030-03-03	Martyrs Day
-N	MW		2030	2030-03-04	Martyrs Day (observed)
+N	MW		2030	2030-03-03	Martyrs' Day
+N	MW		2030	2030-03-04	Martyrs' Day (observed)
 N	MW		2030	2030-04-19	Good Friday
 N	MW		2030	2030-04-22	Easter Monday
-N	MW		2030	2030-05-01	Labour Day
+N	MW		2030	2030-05-01	Labor Day
 N	MW		2030	2030-05-14	Kamuzu Day
 N	MW		2030	2030-07-06	Independence Day
 N	MW		2030	2030-07-08	Independence Day (observed)
@@ -36678,11 +36873,11 @@ N	NP		2026	2026-02-19	National Democracy Day
 N	NP		2026	2026-03-02	Fagu Poornima
 N	NP		2026	2026-03-03	Fagu Poornima (Terai)
 N	NP		2026	2026-03-08	International Women's Day
-N	NP		2026	2026-03-21	Eid al-Fitr (estimated)
+N	NP		2026	2026-03-21	Eid al-Fitr
 N	NP		2026	2026-03-27	Ram Navami
 N	NP		2026	2026-04-14	Nepali New Year
 N	NP		2026	2026-05-01	Buddha Jayanti|International Labor Day
-N	NP		2026	2026-05-28	Eid al-Adha (estimated)
+N	NP		2026	2026-05-28	Eid al-Adha
 N	NP		2026	2026-05-29	Republic Day
 N	NP		2026	2026-08-28	Janai Poornima
 N	NP		2026	2026-09-04	Shree Krishna Janmashtami
@@ -37166,10 +37361,10 @@ N	NZ		2020	2020-01-02	Day after New Year's Day
 N	NZ		2020	2020-02-06	Waitangi Day
 N	NZ		2020	2020-04-10	Good Friday
 N	NZ		2020	2020-04-13	Easter Monday
-N	NZ		2020	2020-04-25	Anzac Day
-N	NZ		2020	2020-04-27	Anzac Day (observed)
+N	NZ		2020	2020-04-25	ANZAC Day
+N	NZ		2020	2020-04-27	ANZAC Day (observed)
 N	NZ		2020	2020-06-01	Queen's Birthday
-N	NZ		2020	2020-10-26	Labour Day
+N	NZ		2020	2020-10-26	Labor Day
 N	NZ		2020	2020-12-25	Christmas Day
 N	NZ		2020	2020-12-26	Boxing Day
 N	NZ		2020	2020-12-28	Boxing Day (observed)
@@ -37180,10 +37375,10 @@ N	NZ		2021	2021-02-06	Waitangi Day
 N	NZ		2021	2021-02-08	Waitangi Day (observed)
 N	NZ		2021	2021-04-02	Good Friday
 N	NZ		2021	2021-04-05	Easter Monday
-N	NZ		2021	2021-04-25	Anzac Day
-N	NZ		2021	2021-04-26	Anzac Day (observed)
+N	NZ		2021	2021-04-25	ANZAC Day
+N	NZ		2021	2021-04-26	ANZAC Day (observed)
 N	NZ		2021	2021-06-07	Queen's Birthday
-N	NZ		2021	2021-10-25	Labour Day
+N	NZ		2021	2021-10-25	Labor Day
 N	NZ		2021	2021-12-25	Christmas Day
 N	NZ		2021	2021-12-26	Boxing Day
 N	NZ		2021	2021-12-27	Christmas Day (observed)
@@ -37196,11 +37391,11 @@ N	NZ		2022	2022-02-06	Waitangi Day
 N	NZ		2022	2022-02-07	Waitangi Day (observed)
 N	NZ		2022	2022-04-15	Good Friday
 N	NZ		2022	2022-04-18	Easter Monday
-N	NZ		2022	2022-04-25	Anzac Day
+N	NZ		2022	2022-04-25	ANZAC Day
 N	NZ		2022	2022-06-06	Queen's Birthday
 N	NZ		2022	2022-06-24	Matariki
 N	NZ		2022	2022-09-26	Queen Elizabeth II Memorial Day
-N	NZ		2022	2022-10-24	Labour Day
+N	NZ		2022	2022-10-24	Labor Day
 N	NZ		2022	2022-12-25	Christmas Day
 N	NZ		2022	2022-12-26	Boxing Day
 N	NZ		2022	2022-12-27	Christmas Day (observed)
@@ -37210,10 +37405,10 @@ N	NZ		2023	2023-01-03	New Year's Day (observed)
 N	NZ		2023	2023-02-06	Waitangi Day
 N	NZ		2023	2023-04-07	Good Friday
 N	NZ		2023	2023-04-10	Easter Monday
-N	NZ		2023	2023-04-25	Anzac Day
+N	NZ		2023	2023-04-25	ANZAC Day
 N	NZ		2023	2023-06-05	King's Birthday
 N	NZ		2023	2023-07-14	Matariki
-N	NZ		2023	2023-10-23	Labour Day
+N	NZ		2023	2023-10-23	Labor Day
 N	NZ		2023	2023-12-25	Christmas Day
 N	NZ		2023	2023-12-26	Boxing Day
 N	NZ		2024	2024-01-01	New Year's Day
@@ -37221,10 +37416,10 @@ N	NZ		2024	2024-01-02	Day after New Year's Day
 N	NZ		2024	2024-02-06	Waitangi Day
 N	NZ		2024	2024-03-29	Good Friday
 N	NZ		2024	2024-04-01	Easter Monday
-N	NZ		2024	2024-04-25	Anzac Day
+N	NZ		2024	2024-04-25	ANZAC Day
 N	NZ		2024	2024-06-03	King's Birthday
 N	NZ		2024	2024-06-28	Matariki
-N	NZ		2024	2024-10-28	Labour Day
+N	NZ		2024	2024-10-28	Labor Day
 N	NZ		2024	2024-12-25	Christmas Day
 N	NZ		2024	2024-12-26	Boxing Day
 N	NZ		2025	2025-01-01	New Year's Day
@@ -37232,10 +37427,10 @@ N	NZ		2025	2025-01-02	Day after New Year's Day
 N	NZ		2025	2025-02-06	Waitangi Day
 N	NZ		2025	2025-04-18	Good Friday
 N	NZ		2025	2025-04-21	Easter Monday
-N	NZ		2025	2025-04-25	Anzac Day
+N	NZ		2025	2025-04-25	ANZAC Day
 N	NZ		2025	2025-06-02	King's Birthday
 N	NZ		2025	2025-06-20	Matariki
-N	NZ		2025	2025-10-27	Labour Day
+N	NZ		2025	2025-10-27	Labor Day
 N	NZ		2025	2025-12-25	Christmas Day
 N	NZ		2025	2025-12-26	Boxing Day
 N	NZ		2026	2026-01-01	New Year's Day
@@ -37243,11 +37438,11 @@ N	NZ		2026	2026-01-02	Day after New Year's Day
 N	NZ		2026	2026-02-06	Waitangi Day
 N	NZ		2026	2026-04-03	Good Friday
 N	NZ		2026	2026-04-06	Easter Monday
-N	NZ		2026	2026-04-25	Anzac Day
-N	NZ		2026	2026-04-27	Anzac Day (observed)
+N	NZ		2026	2026-04-25	ANZAC Day
+N	NZ		2026	2026-04-27	ANZAC Day (observed)
 N	NZ		2026	2026-06-01	King's Birthday
 N	NZ		2026	2026-07-10	Matariki
-N	NZ		2026	2026-10-26	Labour Day
+N	NZ		2026	2026-10-26	Labor Day
 N	NZ		2026	2026-12-25	Christmas Day
 N	NZ		2026	2026-12-26	Boxing Day
 N	NZ		2026	2026-12-28	Boxing Day (observed)
@@ -37258,11 +37453,11 @@ N	NZ		2027	2027-02-06	Waitangi Day
 N	NZ		2027	2027-02-08	Waitangi Day (observed)
 N	NZ		2027	2027-03-26	Good Friday
 N	NZ		2027	2027-03-29	Easter Monday
-N	NZ		2027	2027-04-25	Anzac Day
-N	NZ		2027	2027-04-26	Anzac Day (observed)
+N	NZ		2027	2027-04-25	ANZAC Day
+N	NZ		2027	2027-04-26	ANZAC Day (observed)
 N	NZ		2027	2027-06-07	King's Birthday
 N	NZ		2027	2027-06-25	Matariki
-N	NZ		2027	2027-10-25	Labour Day
+N	NZ		2027	2027-10-25	Labor Day
 N	NZ		2027	2027-12-25	Christmas Day
 N	NZ		2027	2027-12-26	Boxing Day
 N	NZ		2027	2027-12-27	Christmas Day (observed)
@@ -37275,10 +37470,10 @@ N	NZ		2028	2028-02-06	Waitangi Day
 N	NZ		2028	2028-02-07	Waitangi Day (observed)
 N	NZ		2028	2028-04-14	Good Friday
 N	NZ		2028	2028-04-17	Easter Monday
-N	NZ		2028	2028-04-25	Anzac Day
+N	NZ		2028	2028-04-25	ANZAC Day
 N	NZ		2028	2028-06-05	King's Birthday
 N	NZ		2028	2028-07-14	Matariki
-N	NZ		2028	2028-10-23	Labour Day
+N	NZ		2028	2028-10-23	Labor Day
 N	NZ		2028	2028-12-25	Christmas Day
 N	NZ		2028	2028-12-26	Boxing Day
 N	NZ		2029	2029-01-01	New Year's Day
@@ -37286,10 +37481,10 @@ N	NZ		2029	2029-01-02	Day after New Year's Day
 N	NZ		2029	2029-02-06	Waitangi Day
 N	NZ		2029	2029-03-30	Good Friday
 N	NZ		2029	2029-04-02	Easter Monday
-N	NZ		2029	2029-04-25	Anzac Day
+N	NZ		2029	2029-04-25	ANZAC Day
 N	NZ		2029	2029-06-04	King's Birthday
 N	NZ		2029	2029-07-06	Matariki
-N	NZ		2029	2029-10-22	Labour Day
+N	NZ		2029	2029-10-22	Labor Day
 N	NZ		2029	2029-12-25	Christmas Day
 N	NZ		2029	2029-12-26	Boxing Day
 N	NZ		2030	2030-01-01	New Year's Day
@@ -37297,10 +37492,10 @@ N	NZ		2030	2030-01-02	Day after New Year's Day
 N	NZ		2030	2030-02-06	Waitangi Day
 N	NZ		2030	2030-04-19	Good Friday
 N	NZ		2030	2030-04-22	Easter Monday
-N	NZ		2030	2030-04-25	Anzac Day
+N	NZ		2030	2030-04-25	ANZAC Day
 N	NZ		2030	2030-06-03	King's Birthday
 N	NZ		2030	2030-06-21	Matariki
-N	NZ		2030	2030-10-28	Labour Day
+N	NZ		2030	2030-10-28	Labor Day
 N	NZ		2030	2030-12-25	Christmas Day
 N	NZ		2030	2030-12-26	Boxing Day
 S+	NZ	AUK	2020	2020-01-27	Auckland Anniversary Day
@@ -38161,17 +38356,21 @@ N	PG		2024	2024-12-26	Boxing Day
 N	PG		2025	2025-01-01	New Year's Day
 N	PG		2025	2025-02-26	Grand Chief Sir Michael Somare Remembrance Day
 N	PG		2025	2025-04-18	Good Friday
+N	PG		2025	2025-04-19	Easter Saturday
 N	PG		2025	2025-04-20	Easter Sunday
 N	PG		2025	2025-04-21	Easter Monday
 N	PG		2025	2025-06-17	King's Birthday
 N	PG		2025	2025-07-23	Papua New Guinea Remembrance Day
 N	PG		2025	2025-08-26	National Repentance Day
+N	PG		2025	2025-09-15	Independence Day Celebrations
 N	PG		2025	2025-09-16	Independence Day
+N	PG		2025	2025-09-17	Independence Day Celebrations
 N	PG		2025	2025-12-25	Christmas Day
 N	PG		2025	2025-12-26	Boxing Day
 N	PG		2026	2026-01-01	New Year's Day
 N	PG		2026	2026-02-26	Grand Chief Sir Michael Somare Remembrance Day
 N	PG		2026	2026-04-03	Good Friday
+N	PG		2026	2026-04-04	Easter Saturday
 N	PG		2026	2026-04-05	Easter Sunday
 N	PG		2026	2026-04-06	Easter Monday
 N	PG		2026	2026-06-17	King's Birthday
@@ -38183,6 +38382,7 @@ N	PG		2026	2026-12-26	Boxing Day
 N	PG		2027	2027-01-01	New Year's Day
 N	PG		2027	2027-02-26	Grand Chief Sir Michael Somare Remembrance Day
 N	PG		2027	2027-03-26	Good Friday
+N	PG		2027	2027-03-27	Easter Saturday
 N	PG		2027	2027-03-28	Easter Sunday
 N	PG		2027	2027-03-29	Easter Monday
 N	PG		2027	2027-06-17	King's Birthday
@@ -38195,6 +38395,7 @@ N	PG		2027	2027-12-27	Boxing Day (observed)
 N	PG		2028	2028-01-01	New Year's Day
 N	PG		2028	2028-02-26	Grand Chief Sir Michael Somare Remembrance Day
 N	PG		2028	2028-04-14	Good Friday
+N	PG		2028	2028-04-15	Easter Saturday
 N	PG		2028	2028-04-16	Easter Sunday
 N	PG		2028	2028-04-17	Easter Monday
 N	PG		2028	2028-06-17	King's Birthday
@@ -38207,6 +38408,7 @@ N	PG		2028	2028-12-26	Boxing Day
 N	PG		2029	2029-01-01	New Year's Day
 N	PG		2029	2029-02-26	Grand Chief Sir Michael Somare Remembrance Day
 N	PG		2029	2029-03-30	Good Friday
+N	PG		2029	2029-03-31	Easter Saturday
 N	PG		2029	2029-04-01	Easter Sunday
 N	PG		2029	2029-04-02	Easter Monday
 N	PG		2029	2029-06-17	King's Birthday
@@ -38220,6 +38422,7 @@ N	PG		2029	2029-12-26	Boxing Day
 N	PG		2030	2030-01-01	New Year's Day
 N	PG		2030	2030-02-26	Grand Chief Sir Michael Somare Remembrance Day
 N	PG		2030	2030-04-19	Good Friday
+N	PG		2030	2030-04-20	Easter Saturday
 N	PG		2030	2030-04-21	Easter Sunday
 N	PG		2030	2030-04-22	Easter Monday
 N	PG		2030	2030-06-17	King's Birthday
@@ -39831,6 +40034,7 @@ N	PW		2024	2024-07-09	Constitution Day
 N	PW		2024	2024-09-02	Labor Day
 N	PW		2024	2024-10-01	Independence Day
 N	PW		2024	2024-10-24	United Nations Day
+N	PW		2024	2024-11-05	National Day of Democracy
 N	PW		2024	2024-11-22	Family Day
 N	PW		2024	2024-11-28	Thanksgiving Day
 N	PW		2024	2024-12-25	Christmas Day
@@ -39884,6 +40088,7 @@ N	PW		2028	2028-09-04	Labor Day
 N	PW		2028	2028-10-01	Independence Day
 N	PW		2028	2028-10-02	Independence Day (observed)
 N	PW		2028	2028-10-24	United Nations Day
+N	PW		2028	2028-11-07	National Day of Democracy
 N	PW		2028	2028-11-23	Thanksgiving Day
 N	PW		2028	2028-11-24	Family Day
 N	PW		2028	2028-12-25	Christmas Day
@@ -42562,6 +42767,14 @@ N	SK		2030	2030-11-01	All Saints' Day
 N	SK		2030	2030-12-24	Christmas Eve
 N	SK		2030	2030-12-25	Christmas Day
 N	SK		2030	2030-12-26	Second Day of Christmas
+S=	SK	BC			
+S=	SK	BL			
+S=	SK	KI			
+S=	SK	NI			
+S=	SK	PV			
+S=	SK	TA			
+S=	SK	TC			
+S=	SK	ZI			
 N	SL		2020	2020-01-01	New Year's Day
 N	SL		2020	2020-02-18	Armed Forces Day
 N	SL		2020	2020-03-08	International Women's Day
@@ -43361,7 +43574,7 @@ N	SS		2020	2020-04-10	Good Friday
 N	SS		2020	2020-04-11	Holy Saturday
 N	SS		2020	2020-04-12	Easter Sunday
 N	SS		2020	2020-04-13	Easter Monday
-N	SS		2020	2020-05-01	International Labour Day
+N	SS		2020	2020-05-01	International Labor Day
 N	SS		2020	2020-05-16	SPLA Day
 N	SS		2020	2020-05-22	Eid al-Fitr
 N	SS		2020	2020-07-09	Independence Day
@@ -43376,7 +43589,7 @@ N	SS		2021	2021-04-02	Good Friday
 N	SS		2021	2021-04-03	Holy Saturday
 N	SS		2021	2021-04-04	Easter Sunday
 N	SS		2021	2021-04-05	Easter Monday
-N	SS		2021	2021-05-01	International Labour Day
+N	SS		2021	2021-05-01	International Labor Day
 N	SS		2021	2021-05-13	Eid al-Fitr
 N	SS		2021	2021-05-16	SPLA Day
 N	SS		2021	2021-07-09	Independence Day
@@ -43391,8 +43604,8 @@ N	SS		2022	2022-04-15	Good Friday
 N	SS		2022	2022-04-16	Holy Saturday
 N	SS		2022	2022-04-17	Easter Sunday
 N	SS		2022	2022-04-18	Easter Monday
-N	SS		2022	2022-05-01	International Labour Day
-N	SS		2022	2022-05-03	Eid al-Fitr
+N	SS		2022	2022-05-01	International Labor Day
+N	SS		2022	2022-05-02	Eid al-Fitr
 N	SS		2022	2022-05-16	SPLA Day
 N	SS		2022	2022-07-09	Eid al-Adha|Independence Day
 N	SS		2022	2022-07-30	Martyrs' Day
@@ -43406,9 +43619,9 @@ N	SS		2023	2023-04-08	Holy Saturday
 N	SS		2023	2023-04-09	Easter Sunday
 N	SS		2023	2023-04-10	Easter Monday
 N	SS		2023	2023-04-21	Eid al-Fitr (estimated)
-N	SS		2023	2023-05-01	International Labour Day
+N	SS		2023	2023-05-01	International Labor Day
 N	SS		2023	2023-05-16	SPLA Day
-N	SS		2023	2023-06-28	Eid al-Adha (estimated)
+N	SS		2023	2023-06-28	Eid al-Adha
 N	SS		2023	2023-07-09	Independence Day
 N	SS		2023	2023-07-30	Martyrs' Day
 N	SS		2023	2023-12-24	Christmas Eve
@@ -43420,10 +43633,10 @@ N	SS		2024	2024-03-29	Good Friday
 N	SS		2024	2024-03-30	Holy Saturday
 N	SS		2024	2024-03-31	Easter Sunday
 N	SS		2024	2024-04-01	Easter Monday
-N	SS		2024	2024-04-10	Eid al-Fitr (estimated)
-N	SS		2024	2024-05-01	International Labour Day
+N	SS		2024	2024-04-10	Eid al-Fitr
+N	SS		2024	2024-05-01	International Labor Day
 N	SS		2024	2024-05-16	SPLA Day
-N	SS		2024	2024-06-16	Eid al-Adha (estimated)
+N	SS		2024	2024-06-16	Eid al-Adha
 N	SS		2024	2024-07-09	Independence Day
 N	SS		2024	2024-07-30	Martyrs' Day
 N	SS		2024	2024-12-24	Christmas Eve
@@ -43436,7 +43649,7 @@ N	SS		2025	2025-04-18	Good Friday
 N	SS		2025	2025-04-19	Holy Saturday
 N	SS		2025	2025-04-20	Easter Sunday
 N	SS		2025	2025-04-21	Easter Monday
-N	SS		2025	2025-05-01	International Labour Day
+N	SS		2025	2025-05-01	International Labor Day
 N	SS		2025	2025-05-16	SPLA Day
 N	SS		2025	2025-06-06	Eid al-Adha
 N	SS		2025	2025-07-09	Independence Day
@@ -43451,7 +43664,7 @@ N	SS		2026	2026-04-03	Good Friday
 N	SS		2026	2026-04-04	Holy Saturday
 N	SS		2026	2026-04-05	Easter Sunday
 N	SS		2026	2026-04-06	Easter Monday
-N	SS		2026	2026-05-01	International Labour Day
+N	SS		2026	2026-05-01	International Labor Day
 N	SS		2026	2026-05-16	SPLA Day
 N	SS		2026	2026-05-27	Eid al-Adha (estimated)
 N	SS		2026	2026-07-09	Independence Day
@@ -43466,7 +43679,7 @@ N	SS		2027	2027-03-26	Good Friday
 N	SS		2027	2027-03-27	Holy Saturday
 N	SS		2027	2027-03-28	Easter Sunday
 N	SS		2027	2027-03-29	Easter Monday
-N	SS		2027	2027-05-01	International Labour Day
+N	SS		2027	2027-05-01	International Labor Day
 N	SS		2027	2027-05-16	Eid al-Adha (estimated)|SPLA Day
 N	SS		2027	2027-07-09	Independence Day
 N	SS		2027	2027-07-30	Martyrs' Day
@@ -43480,7 +43693,7 @@ N	SS		2028	2028-04-14	Good Friday
 N	SS		2028	2028-04-15	Holy Saturday
 N	SS		2028	2028-04-16	Easter Sunday
 N	SS		2028	2028-04-17	Easter Monday
-N	SS		2028	2028-05-01	International Labour Day
+N	SS		2028	2028-05-01	International Labor Day
 N	SS		2028	2028-05-05	Eid al-Adha (estimated)
 N	SS		2028	2028-05-16	SPLA Day
 N	SS		2028	2028-07-09	Independence Day
@@ -43496,7 +43709,7 @@ N	SS		2029	2029-03-31	Holy Saturday
 N	SS		2029	2029-04-01	Easter Sunday
 N	SS		2029	2029-04-02	Easter Monday
 N	SS		2029	2029-04-24	Eid al-Adha (estimated)
-N	SS		2029	2029-05-01	International Labour Day
+N	SS		2029	2029-05-01	International Labor Day
 N	SS		2029	2029-05-16	SPLA Day
 N	SS		2029	2029-07-09	Independence Day
 N	SS		2029	2029-07-30	Martyrs' Day
@@ -43511,7 +43724,7 @@ N	SS		2030	2030-04-19	Good Friday
 N	SS		2030	2030-04-20	Holy Saturday
 N	SS		2030	2030-04-21	Easter Sunday
 N	SS		2030	2030-04-22	Easter Monday
-N	SS		2030	2030-05-01	International Labour Day
+N	SS		2030	2030-05-01	International Labor Day
 N	SS		2030	2030-05-16	SPLA Day
 N	SS		2030	2030-07-09	Independence Day
 N	SS		2030	2030-07-30	Martyrs' Day
@@ -44221,7 +44434,7 @@ N	SZ		2020	2020-04-10	Good Friday
 N	SZ		2020	2020-04-13	Easter Monday
 N	SZ		2020	2020-04-19	King's Birthday
 N	SZ		2020	2020-04-25	National Flag Day
-N	SZ		2020	2020-05-01	Worker's Day
+N	SZ		2020	2020-05-01	Workers' Day
 N	SZ		2020	2020-05-21	Ascension Day
 N	SZ		2020	2020-07-22	Birthday of Late King Sobhuza
 N	SZ		2020	2020-09-06	Independence Day
@@ -44233,7 +44446,7 @@ N	SZ		2021	2021-04-05	Easter Monday
 N	SZ		2021	2021-04-19	King's Birthday
 N	SZ		2021	2021-04-25	National Flag Day
 N	SZ		2021	2021-04-26	National Flag Day (observed)
-N	SZ		2021	2021-05-01	Worker's Day
+N	SZ		2021	2021-05-01	Workers' Day
 N	SZ		2021	2021-05-13	Ascension Day
 N	SZ		2021	2021-07-22	Birthday of Late King Sobhuza
 N	SZ		2021	2021-09-06	Independence Day
@@ -44245,8 +44458,8 @@ N	SZ		2022	2022-04-15	Good Friday
 N	SZ		2022	2022-04-18	Easter Monday
 N	SZ		2022	2022-04-19	King's Birthday
 N	SZ		2022	2022-04-25	National Flag Day
-N	SZ		2022	2022-05-01	Worker's Day
-N	SZ		2022	2022-05-02	Worker's Day (observed)
+N	SZ		2022	2022-05-01	Workers' Day
+N	SZ		2022	2022-05-02	Workers' Day (observed)
 N	SZ		2022	2022-05-26	Ascension Day
 N	SZ		2022	2022-07-22	Birthday of Late King Sobhuza
 N	SZ		2022	2022-09-06	Independence Day
@@ -44259,7 +44472,7 @@ N	SZ		2023	2023-04-07	Good Friday
 N	SZ		2023	2023-04-10	Easter Monday
 N	SZ		2023	2023-04-19	King's Birthday
 N	SZ		2023	2023-04-25	National Flag Day
-N	SZ		2023	2023-05-01	Worker's Day
+N	SZ		2023	2023-05-01	Workers' Day
 N	SZ		2023	2023-05-18	Ascension Day
 N	SZ		2023	2023-07-22	Birthday of Late King Sobhuza
 N	SZ		2023	2023-09-06	Independence Day
@@ -44270,7 +44483,7 @@ N	SZ		2024	2024-03-29	Good Friday
 N	SZ		2024	2024-04-01	Easter Monday
 N	SZ		2024	2024-04-19	King's Birthday
 N	SZ		2024	2024-04-25	National Flag Day
-N	SZ		2024	2024-05-01	Worker's Day
+N	SZ		2024	2024-05-01	Workers' Day
 N	SZ		2024	2024-05-09	Ascension Day
 N	SZ		2024	2024-07-22	Birthday of Late King Sobhuza
 N	SZ		2024	2024-09-06	Independence Day
@@ -44281,7 +44494,7 @@ N	SZ		2025	2025-04-18	Good Friday
 N	SZ		2025	2025-04-19	King's Birthday
 N	SZ		2025	2025-04-21	Easter Monday
 N	SZ		2025	2025-04-25	National Flag Day
-N	SZ		2025	2025-05-01	Worker's Day
+N	SZ		2025	2025-05-01	Workers' Day
 N	SZ		2025	2025-05-29	Ascension Day
 N	SZ		2025	2025-07-22	Birthday of Late King Sobhuza
 N	SZ		2025	2025-09-06	Independence Day
@@ -44293,7 +44506,7 @@ N	SZ		2026	2026-04-06	Easter Monday
 N	SZ		2026	2026-04-19	King's Birthday
 N	SZ		2026	2026-04-20	King's Birthday (observed)
 N	SZ		2026	2026-04-25	National Flag Day
-N	SZ		2026	2026-05-01	Worker's Day
+N	SZ		2026	2026-05-01	Workers' Day
 N	SZ		2026	2026-05-14	Ascension Day
 N	SZ		2026	2026-07-22	Birthday of Late King Sobhuza
 N	SZ		2026	2026-09-06	Independence Day
@@ -44306,7 +44519,7 @@ N	SZ		2027	2027-03-29	Easter Monday
 N	SZ		2027	2027-04-19	King's Birthday
 N	SZ		2027	2027-04-25	National Flag Day
 N	SZ		2027	2027-04-26	National Flag Day (observed)
-N	SZ		2027	2027-05-01	Worker's Day
+N	SZ		2027	2027-05-01	Workers' Day
 N	SZ		2027	2027-05-06	Ascension Day
 N	SZ		2027	2027-07-22	Birthday of Late King Sobhuza
 N	SZ		2027	2027-09-06	Independence Day
@@ -44318,7 +44531,7 @@ N	SZ		2028	2028-04-14	Good Friday
 N	SZ		2028	2028-04-17	Easter Monday
 N	SZ		2028	2028-04-19	King's Birthday
 N	SZ		2028	2028-04-25	National Flag Day
-N	SZ		2028	2028-05-01	Worker's Day
+N	SZ		2028	2028-05-01	Workers' Day
 N	SZ		2028	2028-05-25	Ascension Day
 N	SZ		2028	2028-07-22	Birthday of Late King Sobhuza
 N	SZ		2028	2028-09-06	Independence Day
@@ -44329,7 +44542,7 @@ N	SZ		2029	2029-03-30	Good Friday
 N	SZ		2029	2029-04-02	Easter Monday
 N	SZ		2029	2029-04-19	King's Birthday
 N	SZ		2029	2029-04-25	National Flag Day
-N	SZ		2029	2029-05-01	Worker's Day
+N	SZ		2029	2029-05-01	Workers' Day
 N	SZ		2029	2029-05-10	Ascension Day
 N	SZ		2029	2029-07-22	Birthday of Late King Sobhuza
 N	SZ		2029	2029-07-23	Birthday of Late King Sobhuza (observed)
@@ -44340,7 +44553,7 @@ N	SZ		2030	2030-01-01	New Year's Day
 N	SZ		2030	2030-04-19	Good Friday|King's Birthday
 N	SZ		2030	2030-04-22	Easter Monday
 N	SZ		2030	2030-04-25	National Flag Day
-N	SZ		2030	2030-05-01	Worker's Day
+N	SZ		2030	2030-05-01	Workers' Day
 N	SZ		2030	2030-05-30	Ascension Day
 N	SZ		2030	2030-07-22	Birthday of Late King Sobhuza
 N	SZ		2030	2030-09-06	Independence Day
@@ -45754,8 +45967,8 @@ N	TN		2021	2021-08-09	Islamic New Year (estimated)
 N	TN		2021	2021-08-13	Women's Day
 N	TN		2021	2021-10-15	Evacuation Day
 N	TN		2021	2021-10-18	Prophet's Birthday (estimated)
+N	TN		2021	2021-12-17	Revolution Day
 N	TN		2022	2022-01-01	New Year's Day
-N	TN		2022	2022-01-14	Revolution and Youth Day
 N	TN		2022	2022-03-20	Independence Day
 N	TN		2022	2022-04-09	Martyrs' Day
 N	TN		2022	2022-05-01	Labor Day
@@ -45771,8 +45984,8 @@ N	TN		2022	2022-07-30	Islamic New Year (estimated)
 N	TN		2022	2022-08-13	Women's Day
 N	TN		2022	2022-10-08	Prophet's Birthday (estimated)
 N	TN		2022	2022-10-15	Evacuation Day
+N	TN		2022	2022-12-17	Revolution Day
 N	TN		2023	2023-01-01	New Year's Day
-N	TN		2023	2023-01-14	Revolution and Youth Day
 N	TN		2023	2023-03-20	Independence Day
 N	TN		2023	2023-04-09	Martyrs' Day
 N	TN		2023	2023-04-21	Eid al-Fitr (estimated)
@@ -45788,8 +46001,8 @@ N	TN		2023	2023-07-25	Republic Day
 N	TN		2023	2023-08-13	Women's Day
 N	TN		2023	2023-09-27	Prophet's Birthday (estimated)
 N	TN		2023	2023-10-15	Evacuation Day
+N	TN		2023	2023-12-17	Revolution Day
 N	TN		2024	2024-01-01	New Year's Day
-N	TN		2024	2024-01-14	Revolution and Youth Day
 N	TN		2024	2024-03-20	Independence Day
 N	TN		2024	2024-04-09	Martyrs' Day
 N	TN		2024	2024-04-10	Eid al-Fitr (estimated)
@@ -45805,8 +46018,8 @@ N	TN		2024	2024-07-25	Republic Day
 N	TN		2024	2024-08-13	Women's Day
 N	TN		2024	2024-09-15	Prophet's Birthday (estimated)
 N	TN		2024	2024-10-15	Evacuation Day
+N	TN		2024	2024-12-17	Revolution Day
 N	TN		2025	2025-01-01	New Year's Day
-N	TN		2025	2025-01-14	Revolution and Youth Day
 N	TN		2025	2025-03-20	Independence Day
 N	TN		2025	2025-03-30	Eid al-Fitr (estimated)
 N	TN		2025	2025-03-31	Eid al-Fitr Holiday (estimated)
@@ -45822,8 +46035,8 @@ N	TN		2025	2025-07-25	Republic Day
 N	TN		2025	2025-08-13	Women's Day
 N	TN		2025	2025-09-04	Prophet's Birthday (estimated)
 N	TN		2025	2025-10-15	Evacuation Day
+N	TN		2025	2025-12-17	Revolution Day
 N	TN		2026	2026-01-01	New Year's Day
-N	TN		2026	2026-01-14	Revolution and Youth Day
 N	TN		2026	2026-03-20	Eid al-Fitr (estimated)|Independence Day
 N	TN		2026	2026-03-21	Eid al-Fitr Holiday (estimated)
 N	TN		2026	2026-03-22	Eid al-Fitr Holiday (estimated)
@@ -45838,8 +46051,8 @@ N	TN		2026	2026-07-25	Republic Day
 N	TN		2026	2026-08-13	Women's Day
 N	TN		2026	2026-08-25	Prophet's Birthday (estimated)
 N	TN		2026	2026-10-15	Evacuation Day
+N	TN		2026	2026-12-17	Revolution Day
 N	TN		2027	2027-01-01	New Year's Day
-N	TN		2027	2027-01-14	Revolution and Youth Day
 N	TN		2027	2027-03-09	Eid al-Fitr (estimated)
 N	TN		2027	2027-03-10	Eid al-Fitr Holiday (estimated)
 N	TN		2027	2027-03-11	Eid al-Fitr Holiday (estimated)
@@ -45855,8 +46068,8 @@ N	TN		2027	2027-07-25	Republic Day
 N	TN		2027	2027-08-13	Women's Day
 N	TN		2027	2027-08-14	Prophet's Birthday (estimated)
 N	TN		2027	2027-10-15	Evacuation Day
+N	TN		2027	2027-12-17	Revolution Day
 N	TN		2028	2028-01-01	New Year's Day
-N	TN		2028	2028-01-14	Revolution and Youth Day
 N	TN		2028	2028-02-26	Eid al-Fitr (estimated)
 N	TN		2028	2028-02-27	Eid al-Fitr Holiday (estimated)
 N	TN		2028	2028-02-28	Eid al-Fitr Holiday (estimated)
@@ -45872,8 +46085,8 @@ N	TN		2028	2028-07-25	Republic Day
 N	TN		2028	2028-08-03	Prophet's Birthday (estimated)
 N	TN		2028	2028-08-13	Women's Day
 N	TN		2028	2028-10-15	Evacuation Day
+N	TN		2028	2028-12-17	Revolution Day
 N	TN		2029	2029-01-01	New Year's Day
-N	TN		2029	2029-01-14	Revolution and Youth Day
 N	TN		2029	2029-02-14	Eid al-Fitr (estimated)
 N	TN		2029	2029-02-15	Eid al-Fitr Holiday (estimated)
 N	TN		2029	2029-02-16	Eid al-Fitr Holiday (estimated)
@@ -45889,8 +46102,8 @@ N	TN		2029	2029-07-24	Prophet's Birthday (estimated)
 N	TN		2029	2029-07-25	Republic Day
 N	TN		2029	2029-08-13	Women's Day
 N	TN		2029	2029-10-15	Evacuation Day
+N	TN		2029	2029-12-17	Revolution Day
 N	TN		2030	2030-01-01	New Year's Day
-N	TN		2030	2030-01-14	Revolution and Youth Day
 N	TN		2030	2030-02-04	Eid al-Fitr (estimated)
 N	TN		2030	2030-02-05	Eid al-Fitr Holiday (estimated)
 N	TN		2030	2030-02-06	Eid al-Fitr Holiday (estimated)
@@ -45906,6 +46119,7 @@ N	TN		2030	2030-07-13	Prophet's Birthday (estimated)
 N	TN		2030	2030-07-25	Republic Day
 N	TN		2030	2030-08-13	Women's Day
 N	TN		2030	2030-10-15	Evacuation Day
+N	TN		2030	2030-12-17	Revolution Day
 N	TO		2020	2020-01-01	New Year's Day
 N	TO		2020	2020-04-10	Good Friday
 N	TO		2020	2020-04-13	Easter Monday
@@ -47055,7 +47269,7 @@ N	UG		2020	2020-02-16	Archbishop Janani Luwum Day
 N	UG		2020	2020-03-08	Women's Day
 N	UG		2020	2020-04-10	Good Friday
 N	UG		2020	2020-04-13	Easter Monday
-N	UG		2020	2020-05-01	Labour Day
+N	UG		2020	2020-05-01	Labor Day
 N	UG		2020	2020-05-24	Eid al-Fitr (estimated)
 N	UG		2020	2020-06-03	Uganda Martyrs' Day
 N	UG		2020	2020-06-09	National Heroes' Day
@@ -47069,7 +47283,7 @@ N	UG		2021	2021-02-16	Archbishop Janani Luwum Day
 N	UG		2021	2021-03-08	Women's Day
 N	UG		2021	2021-04-02	Good Friday
 N	UG		2021	2021-04-05	Easter Monday
-N	UG		2021	2021-05-01	Labour Day
+N	UG		2021	2021-05-01	Labor Day
 N	UG		2021	2021-05-13	Eid al-Fitr (estimated)
 N	UG		2021	2021-06-03	Uganda Martyrs' Day
 N	UG		2021	2021-06-09	National Heroes' Day
@@ -47083,7 +47297,7 @@ N	UG		2022	2022-02-16	Archbishop Janani Luwum Day
 N	UG		2022	2022-03-08	Women's Day
 N	UG		2022	2022-04-15	Good Friday
 N	UG		2022	2022-04-18	Easter Monday
-N	UG		2022	2022-05-01	Labour Day
+N	UG		2022	2022-05-01	Labor Day
 N	UG		2022	2022-05-02	Eid al-Fitr (estimated)
 N	UG		2022	2022-06-03	Uganda Martyrs' Day
 N	UG		2022	2022-06-09	National Heroes' Day
@@ -47098,7 +47312,7 @@ N	UG		2023	2023-03-08	Women's Day
 N	UG		2023	2023-04-07	Good Friday
 N	UG		2023	2023-04-10	Easter Monday
 N	UG		2023	2023-04-21	Eid al-Fitr (estimated)
-N	UG		2023	2023-05-01	Labour Day
+N	UG		2023	2023-05-01	Labor Day
 N	UG		2023	2023-06-03	Uganda Martyrs' Day
 N	UG		2023	2023-06-09	National Heroes' Day
 N	UG		2023	2023-06-28	Eid al-Adha (estimated)
@@ -47112,7 +47326,7 @@ N	UG		2024	2024-03-08	Women's Day
 N	UG		2024	2024-03-29	Good Friday
 N	UG		2024	2024-04-01	Easter Monday
 N	UG		2024	2024-04-10	Eid al-Fitr (estimated)
-N	UG		2024	2024-05-01	Labour Day
+N	UG		2024	2024-05-01	Labor Day
 N	UG		2024	2024-06-03	Uganda Martyrs' Day
 N	UG		2024	2024-06-09	National Heroes' Day
 N	UG		2024	2024-06-16	Eid al-Adha (estimated)
@@ -47126,7 +47340,7 @@ N	UG		2025	2025-03-08	Women's Day
 N	UG		2025	2025-03-30	Eid al-Fitr (estimated)
 N	UG		2025	2025-04-18	Good Friday
 N	UG		2025	2025-04-21	Easter Monday
-N	UG		2025	2025-05-01	Labour Day
+N	UG		2025	2025-05-01	Labor Day
 N	UG		2025	2025-06-03	Uganda Martyrs' Day
 N	UG		2025	2025-06-06	Eid al-Adha (estimated)
 N	UG		2025	2025-06-09	National Heroes' Day
@@ -47142,7 +47356,7 @@ N	UG		2026	2026-03-08	Women's Day
 N	UG		2026	2026-03-20	Eid al-Fitr (estimated)
 N	UG		2026	2026-04-03	Good Friday
 N	UG		2026	2026-04-06	Easter Monday
-N	UG		2026	2026-05-01	Labour Day
+N	UG		2026	2026-05-01	Labor Day
 N	UG		2026	2026-05-27	Eid al-Adha (estimated)
 N	UG		2026	2026-06-03	Uganda Martyrs' Day
 N	UG		2026	2026-06-09	National Heroes' Day
@@ -47156,7 +47370,7 @@ N	UG		2027	2027-03-08	Women's Day
 N	UG		2027	2027-03-09	Eid al-Fitr (estimated)
 N	UG		2027	2027-03-26	Good Friday
 N	UG		2027	2027-03-29	Easter Monday
-N	UG		2027	2027-05-01	Labour Day
+N	UG		2027	2027-05-01	Labor Day
 N	UG		2027	2027-05-16	Eid al-Adha (estimated)
 N	UG		2027	2027-06-03	Uganda Martyrs' Day
 N	UG		2027	2027-06-09	National Heroes' Day
@@ -47170,7 +47384,7 @@ N	UG		2028	2028-02-26	Eid al-Fitr (estimated)
 N	UG		2028	2028-03-08	Women's Day
 N	UG		2028	2028-04-14	Good Friday
 N	UG		2028	2028-04-17	Easter Monday
-N	UG		2028	2028-05-01	Labour Day
+N	UG		2028	2028-05-01	Labor Day
 N	UG		2028	2028-05-05	Eid al-Adha (estimated)
 N	UG		2028	2028-06-03	Uganda Martyrs' Day
 N	UG		2028	2028-06-09	National Heroes' Day
@@ -47185,7 +47399,7 @@ N	UG		2029	2029-03-08	Women's Day
 N	UG		2029	2029-03-30	Good Friday
 N	UG		2029	2029-04-02	Easter Monday
 N	UG		2029	2029-04-24	Eid al-Adha (estimated)
-N	UG		2029	2029-05-01	Labour Day
+N	UG		2029	2029-05-01	Labor Day
 N	UG		2029	2029-06-03	Uganda Martyrs' Day
 N	UG		2029	2029-06-09	National Heroes' Day
 N	UG		2029	2029-10-09	Independence Day
@@ -47199,7 +47413,7 @@ N	UG		2030	2030-03-08	Women's Day
 N	UG		2030	2030-04-13	Eid al-Adha (estimated)
 N	UG		2030	2030-04-19	Good Friday
 N	UG		2030	2030-04-22	Easter Monday
-N	UG		2030	2030-05-01	Labour Day
+N	UG		2030	2030-05-01	Labor Day
 N	UG		2030	2030-06-03	Uganda Martyrs' Day
 N	UG		2030	2030-06-09	National Heroes' Day
 N	UG		2030	2030-10-09	Independence Day
@@ -48508,6 +48722,7 @@ S+	US	MP	2022	2022-04-15	Good Friday
 S+	US	MP	2022	2022-10-10	Commonwealth Cultural Day
 S+	US	MP	2022	2022-11-04	Citizenship Day
 S+	US	MP	2022	2022-11-08	Election Day
+S+	US	MP	2022	2022-11-25	Election Day
 S+	US	MP	2022	2022-12-08	Constitution Day
 S+	US	MP	2023	2023-03-24	Commonwealth Covenant Day
 S+	US	MP	2023	2023-04-07	Good Friday
@@ -51077,7 +51292,7 @@ N	VU		2020	2020-02-21	Father Lini Day
 N	VU		2020	2020-03-05	Custom Chief's Day
 N	VU		2020	2020-04-10	Good Friday
 N	VU		2020	2020-04-13	Easter Monday
-N	VU		2020	2020-05-01	Labour Day
+N	VU		2020	2020-05-01	Labor Day
 N	VU		2020	2020-05-21	Ascension Day
 N	VU		2020	2020-07-23	40th Independence Anniversary
 N	VU		2020	2020-07-24	Children's Day
@@ -51098,7 +51313,7 @@ N	VU		2021	2021-02-22	Father Lini Day (observed)
 N	VU		2021	2021-03-05	Custom Chief's Day
 N	VU		2021	2021-04-02	Good Friday
 N	VU		2021	2021-04-05	Easter Monday
-N	VU		2021	2021-05-01	Labour Day
+N	VU		2021	2021-05-01	Labor Day
 N	VU		2021	2021-05-13	Ascension Day
 N	VU		2021	2021-07-24	Children's Day
 N	VU		2021	2021-07-30	Independence Day
@@ -51114,8 +51329,8 @@ N	VU		2022	2022-02-21	Father Lini Day
 N	VU		2022	2022-03-05	Custom Chief's Day
 N	VU		2022	2022-04-15	Good Friday
 N	VU		2022	2022-04-18	Easter Monday
-N	VU		2022	2022-05-01	Labour Day
-N	VU		2022	2022-05-02	Labour Day (observed)
+N	VU		2022	2022-05-01	Labor Day
+N	VU		2022	2022-05-02	Labor Day (observed)
 N	VU		2022	2022-05-26	Ascension Day
 N	VU		2022	2022-07-24	Children's Day
 N	VU		2022	2022-07-25	Children's Day (observed)
@@ -51134,7 +51349,7 @@ N	VU		2023	2023-03-05	Custom Chief's Day
 N	VU		2023	2023-03-06	Custom Chief's Day (observed)
 N	VU		2023	2023-04-07	Good Friday
 N	VU		2023	2023-04-10	Easter Monday
-N	VU		2023	2023-05-01	Labour Day
+N	VU		2023	2023-05-01	Labor Day
 N	VU		2023	2023-05-18	Ascension Day
 N	VU		2023	2023-07-24	Children's Day
 N	VU		2023	2023-07-30	Independence Day
@@ -51149,8 +51364,9 @@ N	VU		2024	2024-02-21	Father Lini Day
 N	VU		2024	2024-03-05	Custom Chief's Day
 N	VU		2024	2024-03-29	Good Friday
 N	VU		2024	2024-04-01	Easter Monday
-N	VU		2024	2024-05-01	Labour Day
+N	VU		2024	2024-05-01	Labor Day
 N	VU		2024	2024-05-09	Ascension Day
+N	VU		2024	2024-05-29	Referendum Day
 N	VU		2024	2024-07-24	Children's Day
 N	VU		2024	2024-07-30	Independence Day
 N	VU		2024	2024-08-15	Assumption Day
@@ -51159,11 +51375,12 @@ N	VU		2024	2024-11-29	Unity Day
 N	VU		2024	2024-12-25	Christmas Day
 N	VU		2024	2024-12-26	Family Day
 N	VU		2025	2025-01-01	New Year's Day
+N	VU		2025	2025-01-16	Election Day
 N	VU		2025	2025-02-21	Father Lini Day
 N	VU		2025	2025-03-05	Custom Chief's Day
 N	VU		2025	2025-04-18	Good Friday
 N	VU		2025	2025-04-21	Easter Monday
-N	VU		2025	2025-05-01	Labour Day
+N	VU		2025	2025-05-01	Labor Day
 N	VU		2025	2025-05-29	Ascension Day
 N	VU		2025	2025-07-24	Children's Day
 N	VU		2025	2025-07-30	Independence Day
@@ -51178,7 +51395,7 @@ N	VU		2026	2026-02-21	Father Lini Day
 N	VU		2026	2026-03-05	Custom Chief's Day
 N	VU		2026	2026-04-03	Good Friday
 N	VU		2026	2026-04-06	Easter Monday
-N	VU		2026	2026-05-01	Labour Day
+N	VU		2026	2026-05-01	Labor Day
 N	VU		2026	2026-05-14	Ascension Day
 N	VU		2026	2026-07-24	Children's Day
 N	VU		2026	2026-07-30	Independence Day
@@ -51194,7 +51411,7 @@ N	VU		2027	2027-02-22	Father Lini Day (observed)
 N	VU		2027	2027-03-05	Custom Chief's Day
 N	VU		2027	2027-03-26	Good Friday
 N	VU		2027	2027-03-29	Easter Monday
-N	VU		2027	2027-05-01	Labour Day
+N	VU		2027	2027-05-01	Labor Day
 N	VU		2027	2027-05-06	Ascension Day
 N	VU		2027	2027-07-24	Children's Day
 N	VU		2027	2027-07-30	Independence Day
@@ -51211,7 +51428,7 @@ N	VU		2028	2028-03-05	Custom Chief's Day
 N	VU		2028	2028-03-06	Custom Chief's Day (observed)
 N	VU		2028	2028-04-14	Good Friday
 N	VU		2028	2028-04-17	Easter Monday
-N	VU		2028	2028-05-01	Labour Day
+N	VU		2028	2028-05-01	Labor Day
 N	VU		2028	2028-05-25	Ascension Day
 N	VU		2028	2028-07-24	Children's Day
 N	VU		2028	2028-07-30	Independence Day
@@ -51226,7 +51443,7 @@ N	VU		2029	2029-02-21	Father Lini Day
 N	VU		2029	2029-03-05	Custom Chief's Day
 N	VU		2029	2029-03-30	Good Friday
 N	VU		2029	2029-04-02	Easter Monday
-N	VU		2029	2029-05-01	Labour Day
+N	VU		2029	2029-05-01	Labor Day
 N	VU		2029	2029-05-10	Ascension Day
 N	VU		2029	2029-07-24	Children's Day
 N	VU		2029	2029-07-30	Independence Day
@@ -51240,7 +51457,7 @@ N	VU		2030	2030-02-21	Father Lini Day
 N	VU		2030	2030-03-05	Custom Chief's Day
 N	VU		2030	2030-04-19	Good Friday
 N	VU		2030	2030-04-22	Easter Monday
-N	VU		2030	2030-05-01	Labour Day
+N	VU		2030	2030-05-01	Labor Day
 N	VU		2030	2030-05-30	Ascension Day
 N	VU		2030	2030-07-24	Children's Day
 N	VU		2030	2030-07-30	Independence Day
@@ -51425,8 +51642,10 @@ N	WS		2021	2021-08-09	Father's Day
 N	WS		2021	2021-10-11	White Sunday (Lotu a Tamaiti)
 N	WS		2021	2021-12-25	Christmas Day
 N	WS		2021	2021-12-26	Boxing Day
+N	WS		2021	2021-12-27	Boxing Day (observed)
 N	WS		2022	2022-01-01	New Year's Day
 N	WS		2022	2022-01-02	The Day After New Year's Day
+N	WS		2022	2022-01-03	The Day After New Year's Day (observed)
 N	WS		2022	2022-04-15	Good Friday
 N	WS		2022	2022-04-16	Day After Good Friday
 N	WS		2022	2022-04-18	Easter Monday
@@ -51436,8 +51655,10 @@ N	WS		2022	2022-08-15	Father's Day
 N	WS		2022	2022-10-10	White Sunday (Lotu a Tamaiti)
 N	WS		2022	2022-12-25	Christmas Day
 N	WS		2022	2022-12-26	Boxing Day
+N	WS		2022	2022-12-27	Christmas Day (observed)
 N	WS		2023	2023-01-01	New Year's Day
 N	WS		2023	2023-01-02	The Day After New Year's Day
+N	WS		2023	2023-01-03	New Year's Day (observed)
 N	WS		2023	2023-04-07	Good Friday
 N	WS		2023	2023-04-08	Day After Good Friday
 N	WS		2023	2023-04-10	Easter Monday
@@ -51465,7 +51686,10 @@ N	WS		2025	2025-04-19	Day After Good Friday
 N	WS		2025	2025-04-21	Easter Monday
 N	WS		2025	2025-05-12	Mother's Day
 N	WS		2025	2025-06-01	Independence Day
+N	WS		2025	2025-06-02	Independence Day (observed)
 N	WS		2025	2025-08-11	Father's Day
+N	WS		2025	2025-08-28	General Election Holiday
+N	WS		2025	2025-08-29	General Election Holiday
 N	WS		2025	2025-10-13	White Sunday (Lotu a Tamaiti)
 N	WS		2025	2025-12-25	Christmas Day
 N	WS		2025	2025-12-26	Boxing Day
@@ -51491,8 +51715,10 @@ N	WS		2027	2027-08-09	Father's Day
 N	WS		2027	2027-10-11	White Sunday (Lotu a Tamaiti)
 N	WS		2027	2027-12-25	Christmas Day
 N	WS		2027	2027-12-26	Boxing Day
+N	WS		2027	2027-12-27	Boxing Day (observed)
 N	WS		2028	2028-01-01	New Year's Day
 N	WS		2028	2028-01-02	The Day After New Year's Day
+N	WS		2028	2028-01-03	The Day After New Year's Day (observed)
 N	WS		2028	2028-04-14	Good Friday
 N	WS		2028	2028-04-15	Day After Good Friday
 N	WS		2028	2028-04-17	Easter Monday
@@ -52188,7 +52414,7 @@ N	ZM		2020	2020-04-10	Good Friday
 N	ZM		2020	2020-04-11	Holy Saturday
 N	ZM		2020	2020-04-12	Easter Sunday
 N	ZM		2020	2020-04-13	Easter Monday
-N	ZM		2020	2020-05-01	Labour Day
+N	ZM		2020	2020-05-01	Labor Day
 N	ZM		2020	2020-05-25	Africa Freedom Day
 N	ZM		2020	2020-07-06	Heroes' Day
 N	ZM		2020	2020-07-07	Unity Day
@@ -52204,7 +52430,7 @@ N	ZM		2021	2021-04-02	Good Friday
 N	ZM		2021	2021-04-03	Holy Saturday
 N	ZM		2021	2021-04-04	Easter Sunday
 N	ZM		2021	2021-04-05	Easter Monday
-N	ZM		2021	2021-05-01	Labour Day
+N	ZM		2021	2021-05-01	Labor Day
 N	ZM		2021	2021-05-25	Africa Freedom Day
 N	ZM		2021	2021-07-02	Memorial Service for Kenneth Kaunda
 N	ZM		2021	2021-07-05	Heroes' Day
@@ -52227,8 +52453,8 @@ N	ZM		2022	2022-04-16	Holy Saturday
 N	ZM		2022	2022-04-17	Easter Sunday
 N	ZM		2022	2022-04-18	Easter Monday
 N	ZM		2022	2022-04-28	Kenneth Kaunda Day
-N	ZM		2022	2022-05-01	Labour Day
-N	ZM		2022	2022-05-02	Labour Day (observed)
+N	ZM		2022	2022-05-01	Labor Day
+N	ZM		2022	2022-05-02	Labor Day (observed)
 N	ZM		2022	2022-05-25	Africa Freedom Day
 N	ZM		2022	2022-07-04	Heroes' Day
 N	ZM		2022	2022-07-05	Unity Day
@@ -52247,7 +52473,7 @@ N	ZM		2023	2023-04-08	Holy Saturday
 N	ZM		2023	2023-04-09	Easter Sunday
 N	ZM		2023	2023-04-10	Easter Monday
 N	ZM		2023	2023-04-28	Kenneth Kaunda Day
-N	ZM		2023	2023-05-01	Labour Day
+N	ZM		2023	2023-05-01	Labor Day
 N	ZM		2023	2023-05-25	Africa Freedom Day
 N	ZM		2023	2023-07-03	Heroes' Day
 N	ZM		2023	2023-07-04	Unity Day
@@ -52264,7 +52490,7 @@ N	ZM		2024	2024-03-31	Easter Sunday
 N	ZM		2024	2024-04-01	Easter Monday
 N	ZM		2024	2024-04-28	Kenneth Kaunda Day
 N	ZM		2024	2024-04-29	Kenneth Kaunda Day (observed)
-N	ZM		2024	2024-05-01	Labour Day
+N	ZM		2024	2024-05-01	Labor Day
 N	ZM		2024	2024-05-25	Africa Freedom Day
 N	ZM		2024	2024-07-01	Heroes' Day
 N	ZM		2024	2024-07-02	Unity Day
@@ -52280,7 +52506,7 @@ N	ZM		2025	2025-04-19	Holy Saturday
 N	ZM		2025	2025-04-20	Easter Sunday
 N	ZM		2025	2025-04-21	Easter Monday
 N	ZM		2025	2025-04-28	Kenneth Kaunda Day
-N	ZM		2025	2025-05-01	Labour Day
+N	ZM		2025	2025-05-01	Labor Day
 N	ZM		2025	2025-05-25	Africa Freedom Day
 N	ZM		2025	2025-05-26	Africa Freedom Day (observed)
 N	ZM		2025	2025-07-07	Heroes' Day
@@ -52298,7 +52524,7 @@ N	ZM		2026	2026-04-04	Holy Saturday
 N	ZM		2026	2026-04-05	Easter Sunday
 N	ZM		2026	2026-04-06	Easter Monday
 N	ZM		2026	2026-04-28	Kenneth Kaunda Day
-N	ZM		2026	2026-05-01	Labour Day
+N	ZM		2026	2026-05-01	Labor Day
 N	ZM		2026	2026-05-25	Africa Freedom Day
 N	ZM		2026	2026-07-06	Heroes' Day
 N	ZM		2026	2026-07-07	Unity Day
@@ -52315,7 +52541,7 @@ N	ZM		2027	2027-03-27	Holy Saturday
 N	ZM		2027	2027-03-28	Easter Sunday
 N	ZM		2027	2027-03-29	Easter Monday
 N	ZM		2027	2027-04-28	Kenneth Kaunda Day
-N	ZM		2027	2027-05-01	Labour Day
+N	ZM		2027	2027-05-01	Labor Day
 N	ZM		2027	2027-05-25	Africa Freedom Day
 N	ZM		2027	2027-07-05	Heroes' Day
 N	ZM		2027	2027-07-06	Unity Day
@@ -52333,7 +52559,7 @@ N	ZM		2028	2028-04-15	Holy Saturday
 N	ZM		2028	2028-04-16	Easter Sunday
 N	ZM		2028	2028-04-17	Easter Monday
 N	ZM		2028	2028-04-28	Kenneth Kaunda Day
-N	ZM		2028	2028-05-01	Labour Day
+N	ZM		2028	2028-05-01	Labor Day
 N	ZM		2028	2028-05-25	Africa Freedom Day
 N	ZM		2028	2028-07-03	Heroes' Day
 N	ZM		2028	2028-07-04	Unity Day
@@ -52349,7 +52575,7 @@ N	ZM		2029	2029-03-31	Holy Saturday
 N	ZM		2029	2029-04-01	Easter Sunday
 N	ZM		2029	2029-04-02	Easter Monday
 N	ZM		2029	2029-04-28	Kenneth Kaunda Day
-N	ZM		2029	2029-05-01	Labour Day
+N	ZM		2029	2029-05-01	Labor Day
 N	ZM		2029	2029-05-25	Africa Freedom Day
 N	ZM		2029	2029-07-02	Heroes' Day
 N	ZM		2029	2029-07-03	Unity Day
@@ -52366,7 +52592,7 @@ N	ZM		2030	2030-04-21	Easter Sunday
 N	ZM		2030	2030-04-22	Easter Monday
 N	ZM		2030	2030-04-28	Kenneth Kaunda Day
 N	ZM		2030	2030-04-29	Kenneth Kaunda Day (observed)
-N	ZM		2030	2030-05-01	Labour Day
+N	ZM		2030	2030-05-01	Labor Day
 N	ZM		2030	2030-05-25	Africa Freedom Day
 N	ZM		2030	2030-07-01	Heroes' Day
 N	ZM		2030	2030-07-02	Unity Day
