@@ -247,13 +247,18 @@ export function AuditLogsPage() {
     enabled: !matchesNothing,
   });
 
-  const phase = routeRowsPhase({
-    routeState: "loaded",
-    isLoading: isPending,
-    isPlaceholderData,
-    keptRowCount: data?.items.length ?? 0,
-  });
-  const pagingDisabled = isFetching || isPlaceholderData;
+  // A filter that matches nothing shows no page, not one cached for the same
+  // key without the filter.
+  const page = matchesNothing ? undefined : data;
+  const phase = matchesNothing
+    ? "rows"
+    : routeRowsPhase({
+        routeState: "loaded",
+        isLoading: isPending,
+        isPlaceholderData,
+        keptRowCount: data?.items.length ?? 0,
+      });
+  const pagingDisabled = !matchesNothing && (isFetching || isPlaceholderData);
 
   let tableRows: AuditTableRows;
   if (matchesNothing) {
@@ -279,7 +284,7 @@ export function AuditLogsPage() {
   }
 
   const handleNextPage = () => {
-    const nextCursor = data?.nextCursor;
+    const nextCursor = page?.nextCursor;
     if (nextCursor) {
       setCursors((previous) => [...previous, nextCursor]);
     }
@@ -383,7 +388,7 @@ export function AuditLogsPage() {
       filters={
         <AuditLogFiltersLayout>
           <AuditPersonFilter
-            entries={data?.items}
+            entries={page?.items}
             onValueChange={(person) =>
               handleFilterChange(setFilterPerson, person)
             }
@@ -468,7 +473,7 @@ export function AuditLogsPage() {
       }
       next={
         <Button
-          disabled={!data?.nextCursor || pagingDisabled}
+          disabled={!page?.nextCursor || pagingDisabled}
           disabledReason={
             pagingDisabled ? t("common.loading") : t("common.lastPageReached")
           }

@@ -104,6 +104,10 @@ test("resource type filter translates matter and localized labels to internal re
     type: "kind",
     kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
   });
+  expect(resolveAuditResourceTypeFilter(" CONTACT ")).toEqual({
+    type: "kind",
+    kind: AUDIT_RESOURCE_TYPE.CONTACT,
+  });
   expect(resolveAuditResourceTypeFilter("contact")).toEqual({
     type: "kind",
     kind: AUDIT_RESOURCE_TYPE.CONTACT,

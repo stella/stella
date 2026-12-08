@@ -34,6 +34,13 @@ describe("clampSearchQueryParam", () => {
     expect(clamped).toBe("ž".repeat(SEARCH_QUERY_PARAM_MAX_BYTES / 2));
   });
 
+  test("never splits a character at the unit bound", () => {
+    const straddling = `${"a".repeat(SEARCH_QUERY_MAX_LENGTH - 1)}\u{1F600}`;
+    expect(clampSearchQueryParam(straddling, SEARCH_QUERY_MAX_LENGTH * 4)).toBe(
+      "a".repeat(SEARCH_QUERY_MAX_LENGTH - 1),
+    );
+  });
+
   test("the clamp is the longest valid prefix of any text", () => {
     assertProperty(
       "the clamp is the longest valid prefix of any text",

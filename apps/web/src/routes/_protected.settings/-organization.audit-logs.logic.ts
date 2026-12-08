@@ -49,11 +49,11 @@ export const resolveAuditResourceTypeFilter = (
   if (trimmed === "") {
     return { type: "any" };
   }
-  const exact = AUDIT_RESOURCE_TYPES.find((kind) => kind === trimmed);
+  const normalized = trimmed.toLocaleLowerCase();
+  const exact = AUDIT_RESOURCE_TYPES.find((kind) => kind === normalized);
   if (exact !== undefined) {
     return { type: "kind", kind: exact };
   }
-  const normalized = trimmed.toLocaleLowerCase();
   if (normalized === MATTER_RESOURCE_TYPE_ALIAS) {
     return { type: "kind", kind: AUDIT_RESOURCE_TYPE.WORKSPACE };
   }
