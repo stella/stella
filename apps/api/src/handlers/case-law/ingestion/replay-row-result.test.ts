@@ -7,9 +7,12 @@ import { createSafeId } from "@/api/lib/branded-types";
 import {
   previewAdmitsWrite,
   REPLAY_ROW_OUTCOME,
+  REPLAY_UNWRITTEN,
+  replayLeftWork,
   type ReplayRowResult,
   replayRowResult,
   type ReplayRunReport,
+  replaySingleRowReport,
 } from "./replay";
 import type { ReplayRowOutcome } from "./replay-failure";
 
@@ -96,6 +99,28 @@ test("a background apply writes only a row its dry run would change, derive agai
   }
   // A dry run that visited no row admits no write.
   expect(previewAdmitsWrite(none)).toBe(false);
+});
+
+test("a run left work for a row it left standing unwritten, not for one taken down", () => {
+  const row = {
+    id: createSafeId<"caseLawDecision">(),
+    caseNumber: "receipt fixture",
+    language: "cs",
+    outcome: REPLAY_ROW_OUTCOME.NOT_WRITTEN,
+  } as const;
+  for (const unwritten of Object.values(REPLAY_UNWRITTEN)) {
+    const report = replaySingleRowReport({ ...row, unwritten });
+    expect(report.unwritten[unwritten]).toBe(1);
+    expect({ unwritten, leftWork: replayLeftWork(report) }).toEqual({
+      unwritten,
+      leftWork: unwritten === REPLAY_UNWRITTEN.STANDING,
+    });
+  }
+  expect(
+    replayLeftWork(
+      replaySingleRowReport({ ...row, outcome: REPLAY_ROW_OUTCOME.APPLIED }),
+    ),
+  ).toBe(false);
 });
 
 test("canonical rejected receipts preserve every typed parser reason", () => {

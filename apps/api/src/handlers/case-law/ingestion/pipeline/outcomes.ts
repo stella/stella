@@ -56,10 +56,12 @@ export const SUPPLEMENT_RETRY_REASON = {
 export const PROCESS_DECISION_KEPT = {
   /** Only the row's source observation moved; what it describes stands. */
   OBSERVATION: "observation",
+  /** Nothing: the row was taken down (redacted, struck off, or gone). */
+  TAKEN_DOWN: "taken-down",
   /**
-   * Nothing of the row: it was taken down, struck off, held by another
-   * source or settled by a later observation, or the record settled as a
-   * part held under another decision.
+   * Nothing, though the row stands: another writer or a later observation
+   * settled it, another source holds it (the record parked), or the record
+   * settled as a part held under another decision.
    */
   NOTHING: "nothing",
 } as const;
@@ -128,7 +130,7 @@ export const processResultForCorpusOutcome = (
       return {
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
-        kept: PROCESS_DECISION_KEPT.NOTHING,
+        kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
         searchVectorFailed: false,
       };
     case "busy":

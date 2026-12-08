@@ -58,6 +58,7 @@ import {
   REPLAY_ROW_OUTCOME,
   replayCapability,
   replayCaseLawSource,
+  replayLeftWork,
   replayResultLine,
   type ReplayRowReport,
   type ReplayRunReport,
@@ -121,9 +122,15 @@ const printReplayReport = ({
       console.log(`${rejection.padEnd(20)} ${count}`);
     }
   }
+  if (Object.values(report.unwritten).some((count) => count > 0)) {
+    console.log("--- not written ---");
+    for (const [unwritten, count] of Object.entries(report.unwritten)) {
+      console.log(`${unwritten.padEnd(20)} ${count}`);
+    }
+  }
   for (const problem of report.problems) {
     console.log(
-      `${problem.outcome}: ${problem.caseNumber} (${problem.language}) ${problem.id} ${problem.detail ?? ""}`,
+      `${problem.outcome}: ${problem.caseNumber} (${problem.language}) ${problem.id} ${problem.detail ?? problem.unwritten ?? ""}`,
     );
   }
   // The outcome counts above cover every row; only the listing is capped.
@@ -387,16 +394,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     previewed: resultsFile !== null,
   });
 
-  // A held row is unfinished work the operator has to decide on, and so is a
-  // decision they named that the run did not visit.
-  process.exit(
-    report.haltReason === null &&
-      report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] === 0 &&
-      (report.unvisitedNamed === undefined ||
-        report.unvisitedNamed.length === 0)
-      ? 0
-      : 1,
-  );
+  process.exit(replayLeftWork(report) ? 1 : 0);
 };
 
 await runScriptWithErrorOutput(runCaseLawSourceReplay);

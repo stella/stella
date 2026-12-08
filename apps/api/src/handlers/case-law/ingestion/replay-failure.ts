@@ -189,9 +189,10 @@ export const REPLAY_ROW_OUTCOME = {
    */
   WOULD_REDERIVE: "would-rederive",
   /**
-   * The write completed without writing the row: it was taken down, or
-   * another writer settled it, after the walk read it. Nothing was applied
-   * or derived again; the row keeps what that change left.
+   * The write completed without writing what the row claimed: it was taken
+   * down, or another writer settled it, after the walk read it, or only its
+   * observation moved where it was to be derived again. Why is the row's
+   * {@link REPLAY_UNWRITTEN} reason.
    */
   NOT_WRITTEN: "not-written",
   /** The adapter could not rebuild a result from this payload. */
@@ -221,6 +222,20 @@ export const REPLAY_ROW_OUTCOME = {
 
 export type ReplayRowOutcome =
   (typeof REPLAY_ROW_OUTCOME)[keyof typeof REPLAY_ROW_OUTCOME];
+
+/** Why a `not-written` row's write wrote nothing it claimed. */
+export const REPLAY_UNWRITTEN = {
+  /** The row was taken down: nothing is left to replay. */
+  TAKEN_DOWN: "taken-down",
+  /**
+   * The row stands without the write: another writer settled it, or only
+   * its observation moved. The replay left it to a later run.
+   */
+  STANDING: "standing",
+} as const;
+
+export type ReplayUnwritten =
+  (typeof REPLAY_UNWRITTEN)[keyof typeof REPLAY_UNWRITTEN];
 
 export type BackgroundReplaySource = {
   id: SafeId<"caseLawSource">;

@@ -863,7 +863,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
-      kept: PROCESS_DECISION_KEPT.NOTHING,
+      kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(erased);

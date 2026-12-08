@@ -424,7 +424,7 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
-      kept: PROCESS_DECISION_KEPT.NOTHING,
+      kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       searchVectorFailed: false,
     };
   }
@@ -446,7 +446,10 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
-      kept: PROCESS_DECISION_KEPT.NOTHING,
+      kept:
+        current === undefined
+          ? PROCESS_DECISION_KEPT.TAKEN_DOWN
+          : PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     };
   }

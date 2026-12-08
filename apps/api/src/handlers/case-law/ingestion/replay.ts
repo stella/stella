@@ -117,7 +117,9 @@ import { plainTextRefusalOf } from "@/api/handlers/case-law/ingestion/plain-text
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
   REPLAY_ROW_OUTCOME,
+  REPLAY_UNWRITTEN,
   type ReplayRowOutcome,
+  type ReplayUnwritten,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { olderSharedTextRule } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
@@ -226,8 +228,8 @@ import {
   ReplayWriteError,
 } from "./replay-failure";
 
-export { REPLAY_ROW_OUTCOME };
-export type { ReplayRowOutcome };
+export { REPLAY_ROW_OUTCOME, REPLAY_UNWRITTEN };
+export type { ReplayRowOutcome, ReplayUnwritten };
 
 /**
  * Columns a replay reads: everything the adapter needs to rebuild its
@@ -1186,6 +1188,8 @@ export type ReplayRowReport = {
   citations?: ReplayCitationComparison | undefined;
   /** Present on a row written although its write dropped a stored reference. */
   citationLossAccepted?: true | undefined;
+  /** Present on a `not-written` row: why its write wrote nothing it claimed. */
+  unwritten?: ReplayUnwritten | undefined;
   /** Present on every dry-run row, whatever its outcome. */
   notCompared?: typeof REPLAY_NOT_COMPARED | undefined;
 };
@@ -1358,6 +1362,11 @@ export type ReplayRunReport = {
   writeOutcomes: ReplayWriteOutcomeCounts;
   outcomes: Record<ReplayRowOutcome, number>;
   rejections: Record<StoredRawReparseRejection, number>;
+  /**
+   * `not-written` rows by why: one taken down is finished, one standing is
+   * work the run left.
+   */
+  unwritten: Record<ReplayUnwritten, number>;
   /**
    * Rows that produced no result, so advancing is auditable, at most
    * {@link REPLAY_LISTED_PROBLEMS_PER_OUTCOME} per outcome. The counts above
@@ -1573,6 +1582,22 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
   [STORED_RAW_REPARSE_REJECTION.SUPPLEMENT]: 0,
 });
 
+/**
+ * Whether a run left work an operator has to see to: it halted, held a row
+ * for its citations, left a row standing unwritten, or did not visit a
+ * decision it was named. A row taken down before its write is finished.
+ */
+export const replayLeftWork = (report: ReplayRunReport): boolean =>
+  report.haltReason !== null ||
+  report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] > 0 ||
+  report.unwritten[REPLAY_UNWRITTEN.STANDING] > 0 ||
+  (report.unvisitedNamed !== undefined && report.unvisitedNamed.length > 0);
+
+const emptyUnwrittenCounts = (): Record<ReplayUnwritten, number> => ({
+  [REPLAY_UNWRITTEN.TAKEN_DOWN]: 0,
+  [REPLAY_UNWRITTEN.STANDING]: 0,
+});
+
 /** A recovered reservation needs no source read to report a verified stamp. */
 export const replaySingleRowReport = (
   row: ReplayRowReport,
@@ -1586,6 +1611,10 @@ export const replaySingleRowReport = (
   },
   outcomes: { ...emptyOutcomeCounts(), [row.outcome]: 1 },
   rejections: emptyRejectionCounts(),
+  unwritten: {
+    ...emptyUnwrittenCounts(),
+    ...(row.unwritten === undefined ? {} : { [row.unwritten]: 1 }),
+  },
   problems: [],
   omittedProblems: 0,
   resumeAfter: row.id,
@@ -3051,6 +3080,14 @@ const withoutCitationVerdict = (
   return { ...kept, outcome, ...(detail === undefined ? {} : { detail }) };
 };
 
+const notWritten = (
+  report: Omit<ReplayRowReport, "outcome">,
+  unwritten: ReplayUnwritten,
+): ReplayRowReport => ({
+  ...withoutCitationVerdict(report, REPLAY_ROW_OUTCOME.NOT_WRITTEN),
+  unwritten,
+});
+
 /**
  * The one place a replay write's row reads as written, from the write's
  * own disposition:
@@ -3085,17 +3122,18 @@ const rowAfterWrite = ({
         return { ...row, outcome, ...claim.citations };
       }
       switch (disposition.kept) {
-        case PROCESS_DECISION_KEPT.OBSERVATION: {
-          let outcome: ReplayRowOutcome = REPLAY_ROW_OUTCOME.UNCHANGED;
+        case PROCESS_DECISION_KEPT.OBSERVATION:
           if (claim.changed) {
-            outcome = REPLAY_ROW_OUTCOME.APPLIED;
-          } else if (claim.rederives) {
-            outcome = REPLAY_ROW_OUTCOME.NOT_WRITTEN;
+            return withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.APPLIED);
           }
-          return withoutCitationVerdict(row, outcome);
-        }
+          // Its derivations stay stale for a later run.
+          return claim.rederives
+            ? notWritten(row, REPLAY_UNWRITTEN.STANDING)
+            : withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.UNCHANGED);
+        case PROCESS_DECISION_KEPT.TAKEN_DOWN:
+          return notWritten(row, REPLAY_UNWRITTEN.TAKEN_DOWN);
         case PROCESS_DECISION_KEPT.NOTHING:
-          return withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.NOT_WRITTEN);
+          return notWritten(row, REPLAY_UNWRITTEN.STANDING);
         default:
           disposition.kept satisfies never;
           return panic("Unhandled kept decision write");
@@ -3122,9 +3160,15 @@ const rowAfterSettlement = (
 ): ReplayRowReport => {
   switch (settled.status) {
     case PROCESS_DECISION_STATUS.COMPLETE:
-      return settled.inserted
-        ? report
-        : withoutCitationVerdict(report, REPLAY_ROW_OUTCOME.NOT_WRITTEN);
+      if (settled.inserted) {
+        return report;
+      }
+      // Only a row taken down, or gone, leaves a written row's payloads
+      // unsettled and complete.
+      if (settled.kept !== PROCESS_DECISION_KEPT.TAKEN_DOWN) {
+        return panic("A settled replay write kept less than its row");
+      }
+      return notWritten(report, REPLAY_UNWRITTEN.TAKEN_DOWN);
     case PROCESS_DECISION_STATUS.RETRYABLE:
       return withoutCitationVerdict(
         report,
@@ -3814,13 +3858,19 @@ const boundaryBelongsToScope = async ({
 /** What a run counts over every row it visits, whatever it lists. */
 type ReplayRowCounts = Pick<
   ReplayRunReport,
-  "writeOutcomes" | "outcomes" | "rejections" | "citations" | "lawLinks"
+  | "writeOutcomes"
+  | "outcomes"
+  | "rejections"
+  | "unwritten"
+  | "citations"
+  | "lawLinks"
 >;
 
 const emptyRowCounts = (): ReplayRowCounts => ({
   writeOutcomes: emptyWriteOutcomeCounts(),
   outcomes: emptyOutcomeCounts(),
   rejections: emptyRejectionCounts(),
+  unwritten: emptyUnwrittenCounts(),
   citations: emptyCitationTotals(),
   lawLinks: emptyLawLinkTotals(),
 });
@@ -3831,6 +3881,9 @@ const countRow = (counts: ReplayRowCounts, row: ReplayRowReport): void => {
   counts.writeOutcomes[writeOutcomeOf(row.outcome)] += 1;
   if (row.rejection !== undefined) {
     counts.rejections[row.rejection] += 1;
+  }
+  if (row.unwritten !== undefined) {
+    counts.unwritten[row.unwritten] += 1;
   }
   addCitationComparison(
     counts.citations,

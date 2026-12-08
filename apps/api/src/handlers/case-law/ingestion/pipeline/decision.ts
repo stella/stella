@@ -115,6 +115,18 @@ import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
 
+/** Complete without a write: the decision was taken down or struck off. */
+const COMPLETE_TAKEN_DOWN = {
+  status: PROCESS_DECISION_STATUS.COMPLETE,
+  inserted: false,
+  kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+  searchVectorFailed: false,
+} as const;
+
+/**
+ * Complete without a write, the decision standing: another writer settled
+ * it, or the record parked.
+ */
 const COMPLETE_WITHOUT_DECISION_WRITE = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: false,
@@ -176,7 +188,7 @@ const settleRowWriteStatus = async ({
       };
     case DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF:
     case DECISION_ROW_WRITE_STATUS.WINNER_REDACTED:
-      return COMPLETE_WITHOUT_DECISION_WRITE;
+      return COMPLETE_TAKEN_DOWN;
     case DECISION_ROW_WRITE_STATUS.WINNER_SETTLED:
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD:
@@ -527,7 +539,7 @@ const resolveAttemptIdentity = async (
                 decisionId: identity.decisionId,
                 ownerSourceId: identity.ownerSourceId,
               }
-            : COMPLETE_WITHOUT_DECISION_WRITE,
+            : COMPLETE_TAKEN_DOWN,
       };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;
@@ -680,7 +692,7 @@ const runDecisionAttempt = async (
   const { existing, decisionId, composition } = identity;
 
   if (existing?.redactedAt) {
-    return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+    return Result.ok(COMPLETE_TAKEN_DOWN);
   }
 
   const prepared = prepareAttemptObservation(
@@ -954,7 +966,7 @@ const processDecisionAttempt = async (
         proceeding,
       }))
     ) {
-      return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+      return Result.ok(COMPLETE_TAKEN_DOWN);
     }
   }
   const unreadCourt = unstatedUnreadCourt(options.input);

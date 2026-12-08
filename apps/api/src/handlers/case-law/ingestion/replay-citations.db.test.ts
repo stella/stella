@@ -31,12 +31,15 @@ import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/in
 import {
   CASE_LAW_REPLAY_SCOPE,
   REPLAY_ROW_OUTCOME,
+  REPLAY_UNWRITTEN,
   replayCaseLawSource,
+  replayLeftWork,
   UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import type {
   ReplayRowReport,
   ReplayRunReport,
+  ReplayUnwritten,
 } from "@/api/handlers/case-law/ingestion/replay";
 import {
   REPLAY_CITATION_LOSS_POLICY,
@@ -758,12 +761,19 @@ const takeDown = async (id: SafeId<"caseLawDecision">) => {
  * reads `not-written` whatever the write would have claimed: it is counted
  * as no rewrite, applied or derived again.
  */
-const expectNotWritten = ({ report, row }: ReplayRun) => {
+const expectNotWritten = (
+  { report, row }: ReplayRun,
+  unwritten: ReplayUnwritten,
+) => {
   expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.NOT_WRITTEN);
+  expect(row.unwritten).toBe(unwritten);
   expect(report.outcomes[REPLAY_ROW_OUTCOME.NOT_WRITTEN]).toBe(1);
+  expect(report.unwritten[unwritten]).toBe(1);
   expect(report.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(0);
   expect(report.outcomes[REPLAY_ROW_OUTCOME.REDERIVED]).toBe(0);
   expect(report.writeOutcomes.rewritten).toBe(0);
+  // A row taken down is finished; one left standing is work the run left.
+  expect(replayLeftWork(report)).toBe(unwritten === REPLAY_UNWRITTEN.STANDING);
 };
 
 test("a row taken down before its re-parse is compared reads not written, not applied", async () => {
@@ -786,12 +796,52 @@ test("a row taken down before its re-parse is compared reads not written, not ap
       await takeDown(fixture.id);
     },
   });
-  expectNotWritten(run);
+  expectNotWritten(run, REPLAY_UNWRITTEN.TAKEN_DOWN);
   expect(run.row.citations).toBeUndefined();
   expect(run.row.citationLossAccepted).toBeUndefined();
   expect(run.report.citations).toMatchObject({ losing: 0, accepted: 0 });
   const stored = await storedDecision(fixture.id);
   expect(stored?.redactedAt).not.toBeNull();
+  expect(stored?.parserVersion).toBe(5);
+});
+
+test("a row a later observation settles as its write starts is left standing, and the run says so", async () => {
+  const fixture = await storeDecision();
+  expect(
+    (
+      await replay(fixture, {
+        adapter: parserReading(ONE_REFERENCE, 5),
+        apply: true,
+      })
+    ).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  // Another writer stores a later observation of the row as the replay's
+  // write marks the source: the write leaves the row as that writer did.
+  let marks = 0;
+  const settled = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                sourceObservationOrder: sql`${caseLawDecisions.sourceObservationOrder} + 1000`,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: parserReading(BOTH_REFERENCES, 6), apply: true },
+  );
+  expectNotWritten(settled, REPLAY_UNWRITTEN.STANDING);
+  const stored = await storedDecision(fixture.id);
+  expect(stored?.redactedAt).toBeNull();
   expect(stored?.parserVersion).toBe(5);
 });
 
@@ -825,7 +875,7 @@ test("a stale row taken down as its write starts reads not written, not rederive
     },
     { adapter: parser, apply: true },
   );
-  expectNotWritten(takenDown);
+  expectNotWritten(takenDown, REPLAY_UNWRITTEN.TAKEN_DOWN);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );
