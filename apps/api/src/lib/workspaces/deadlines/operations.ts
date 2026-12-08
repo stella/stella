@@ -26,10 +26,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
-import {
-  loadAgentDocumentSources,
-  loadCurrentExtractedContents,
-} from "@/api/lib/document-content-provenance";
+import { loadCurrentExtractedContents } from "@/api/lib/document-content-provenance";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
@@ -134,20 +131,23 @@ const verifyExcerpt = async (
     if (content !== undefined || !permitted.includes(scope.workspaceId)) {
       return { content, pending: false };
     }
-    // A legal document of this matter whose text is not extracted yet can be
-    // quoted once it is; anything else is not a readable document here.
-    const sources = await loadAgentDocumentSources(tx, {
-      entityIds: [documentId],
-      organizationId: scope.organizationId,
-      workspaceIds: permitted,
+    // A document of this matter with no text yet (still being read, or a
+    // file whose text cannot be read) is unavailable, not missing.
+    const document = await tx.query.entities.findFirst({
+      where: {
+        id: documentId,
+        workspaceId: scope.workspaceId,
+        kind: "document",
+      },
+      columns: { id: true },
+      with: { currentVersion: { columns: { deletedAt: true } } },
     });
     return {
       content,
-      pending: sources.some(
-        (source) =>
-          source.entityId === documentId &&
-          source.workspaceId === scope.workspaceId,
-      ),
+      pending:
+        document?.currentVersion !== undefined &&
+        document.currentVersion !== null &&
+        document.currentVersion.deletedAt === null,
     };
   });
   if (loaded.isErr()) {
