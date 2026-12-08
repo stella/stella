@@ -2967,13 +2967,14 @@ export const lockCaseLawCitationHostReopen = async ({
   id,
 }: {
   tx: ExecuteTransaction;
-  id: number;
+  /** The queue row's bigint identity as text. */
+  id: string;
 }) =>
   executedRows(
     await tx.execute(sql`
       SELECT cursor_citation_id::text AS cursor
       FROM case_law_citation_host_reopens
-      WHERE id = ${id}
+      WHERE id = ${id}::bigint
       FOR UPDATE
     `),
   ).at(0);

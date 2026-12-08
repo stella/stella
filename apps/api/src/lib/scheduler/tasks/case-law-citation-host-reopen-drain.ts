@@ -115,7 +115,7 @@ export const createCaseLawCitationHostReopenDrainTask =
           for (let step = 0; step < maxStepsPerRun; step += 1) {
             if (clock() + BATCH_START_RESERVE_MS >= deadline) {
               scheduleContinuation(dueAt.claimedAtDate());
-              return;
+              return "ran" as const;
             }
             boundedSignal.throwIfAborted();
             const claim = await withAggregateTransaction(
@@ -123,7 +123,7 @@ export const createCaseLawCitationHostReopenDrainTask =
               async (tx) => await claimNextHostReopen(tx),
             );
             if (claim === null) {
-              return;
+              return "ran" as const;
             }
             const paged = await Result.tryPromise({
               try: async () =>
@@ -154,7 +154,7 @@ export const createCaseLawCitationHostReopenDrainTask =
             if (paged.isErr()) {
               if (paged.error instanceof BackfillHeldError) {
                 await handBack(db, claim);
-                throw paged.error;
+                return "held" as const;
               }
               // The page rolled back whole behind another transaction's
               // lock; the host keeps its place behind the ones not yet
@@ -196,7 +196,7 @@ export const createCaseLawCitationHostReopenDrainTask =
             const page = paged.value.value;
             if (page.type === "busy") {
               await handBack(db, claim);
-              return;
+              return "ran" as const;
             }
             if (page.type === "paged") {
               logger.info("scheduler.case_law_citation_host_reopen_paged", {
@@ -207,22 +207,26 @@ export const createCaseLawCitationHostReopenDrainTask =
             const { sleepMs } = paged.value;
             if (clock() + sleepMs + BATCH_START_RESERVE_MS >= deadline) {
               scheduleContinuation(dueAt.claimedAtDate());
-              return;
+              return "ran" as const;
             }
             await sleep(sleepMs, undefined, { signal: boundedSignal });
           }
           scheduleContinuation(dueAt.claimedAtDate());
+          return "ran" as const;
         } finally {
           await runtime.close();
         }
       },
       catch: (cause: unknown) => cause,
     });
+    if (
+      (outcome.isOk() && outcome.value === "held") ||
+      (outcome.isErr() && outcome.error instanceof BackfillHeldError)
+    ) {
+      logger.info("scheduler.case_law_citation_host_reopen_held");
+      return Result.ok();
+    }
     if (outcome.isErr()) {
-      if (outcome.error instanceof BackfillHeldError) {
-        logger.info("scheduler.case_law_citation_host_reopen_held");
-        return Result.ok();
-      }
       return Result.err(
         new SchedulerTaskFailure({
           message: "Case-law citation host reopen drain failed",

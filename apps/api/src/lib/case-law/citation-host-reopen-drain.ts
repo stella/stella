@@ -41,7 +41,8 @@ import { isRecord } from "@/api/lib/type-guards";
 
 /** A queued host one step owns until it commits or hands it back. */
 export type ClaimedHostReopen = {
-  id: number;
+  /** The queue row's bigint identity, kept as its text. */
+  id: string;
   host: SafeId<"caseLawDecision">;
 };
 
@@ -73,15 +74,19 @@ export const claimNextHostReopen = async (
            )
       FROM next
      WHERE queued.id = next.id
-    RETURNING queued.id, queued.host_decision_id::text AS host
+    RETURNING queued.id::text AS id, queued.host_decision_id::text AS host
   `),
   );
   const row = executedRows(claimed).at(0);
-  if (!isRecord(row) || typeof row["host"] !== "string") {
+  if (
+    !isRecord(row) ||
+    typeof row["id"] !== "string" ||
+    typeof row["host"] !== "string"
+  ) {
     return null;
   }
   return {
-    id: Number(row["id"]),
+    id: row["id"],
     host: brandPersistedCaseLawDecisionId(row["host"]),
   };
 };
@@ -98,7 +103,7 @@ export const releaseHostReopenClaim = async (
         UPDATE ${caseLawCitationHostReopens}
            SET attempts = greatest(attempts - 1, 0),
                next_attempt_at = now()
-         WHERE id = ${claim.id}
+         WHERE id = ${claim.id}::bigint
       `),
   );
 };
@@ -115,7 +120,7 @@ export const recordHostReopenFailure = async (
       await tx.execute(sql`
         UPDATE ${caseLawCitationHostReopens}
            SET last_failure = ${failure}
-         WHERE id = ${claim.id}
+         WHERE id = ${claim.id}::bigint
       `),
   );
 };
@@ -187,13 +192,13 @@ export const drainHostReopenPage = async (
                  attempts = 0,
                  last_failure = NULL,
                  next_attempt_at = now()
-           WHERE id = ${claim.id}
+           WHERE id = ${claim.id}::bigint
         `);
         } else {
           // The last page is decided in this transaction, so the host's
           // citations go from hidden to decided with nothing in between.
           await graphTx.execute(sql`
-          DELETE FROM ${caseLawCitationHostReopens} WHERE id = ${claim.id}
+          DELETE FROM ${caseLawCitationHostReopens} WHERE id = ${claim.id}::bigint
         `);
           await recomputeCitationAuthorityBatch(graphTx, {
             after: null,
