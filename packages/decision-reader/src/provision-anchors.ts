@@ -41,10 +41,10 @@ const deeperSubdivision = ({
   // A label counts only as a label word with its number or letter
   // ("odst. 2", "písm. e)").
   const subsectionPart = String.raw`${SUBSECTION_LABEL_SOURCE}\s*\d`;
-  const letterPart = String.raw`${LETTER_LABEL_SOURCE}\s*[a-z]\)`;
+  const letterPart = String.raw`${LETTER_LABEL_SOURCE}\s*(?:ch|[a-z])\)`;
   const parts =
     subsection === null ? `${subsectionPart}|${letterPart}` : letterPart;
-  return new RegExp(String.raw`^\s*(?:${parts})`, "u");
+  return new RegExp(String.raw`^\s*(?:${parts})`, "iu");
 };
 
 type ProvisionOccurrenceContext = {
@@ -843,15 +843,16 @@ export const locateProvisionAnchors = <T>({
         }
       }
       // Fewer printings than rows: one of them is unprinted here, and the
-      // printings left may belong to other rows, so none is taken.
-      if (occurrences.length < occurrence.count) {
+      // printings left may belong to other rows, so none is taken. A
+      // printing of a deeper provision is never a candidate.
+      if (ownDepth.length < occurrence.count) {
         unlocated.push({ source, reason: "ambiguous-placement" });
         continue;
       }
       if (occurrences.length > occurrence.count) {
         deferred.push({
           source,
-          candidates: occurrences.map((match) => ({
+          candidates: ownDepth.map((match) => ({
             start: sentence.index + match.index,
             end: sentence.index + match.index + match[0].length,
           })),

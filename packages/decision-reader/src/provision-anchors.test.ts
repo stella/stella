@@ -1213,6 +1213,60 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(failures).toEqual([{ id: "d", reason: "ambiguous-placement" }]);
   });
 
+  test("offset recovery never takes a printing of a deeper provision", () => {
+    const before = "Podle § 1 zákona.";
+    const filler = " a dále".repeat(20);
+    const sentence = `Podle § 56 odst. 1 zákona${filler}, rovněž § 56 odst. 1 zákona${filler}, a konečně § 56 odst. 1 písm. e) zákona.`;
+    const after = "Dále § 2 zákona.";
+    const deeper = sentence.lastIndexOf("§ 56");
+    const sentenceStart = before.length + 1;
+    const { anchorsByPieceId, failures } = placeAll(
+      [
+        paragraph("before", before),
+        paragraph("text", sentence),
+        paragraph("after", after),
+      ],
+      [
+        row("one", before, "§ 1", reference(1)),
+        // Stored at the deeper printing's offset, as if read from it.
+        {
+          ...row("sub", sentence, "§ 56", reference(56, "1")),
+          spanStart: sentenceStart + deeper,
+        },
+        {
+          ...row("two", after, "§ 2", reference(2)),
+          spanStart: sentenceStart + sentence.length + 1 + after.indexOf("§ 2"),
+        },
+      ],
+    );
+    expect(
+      anchorsByPieceId["text"]?.map(({ start }) => start) ?? [],
+    ).not.toContain(deeper);
+    expect(failures).toEqual([{ id: "sub", reason: "ambiguous-placement" }]);
+  });
+
+  test("list labels match in any case and ch) is a list item", () => {
+    const upper = "Porušil § 5 odst. 1, ODST. 2 zákona.";
+    const upperRun = placeAll(
+      [paragraph("text", upper)],
+      [
+        row("one", upper, "§ 5", reference(5, "1")),
+        row("two", upper, "§ 5", reference(5, "2")),
+      ],
+    );
+    expect(upperRun.rendered["two"]).toBe("text:ODST. 2");
+    const ch = "Podle § 10 písm. h) a ch) zákona.";
+    const chRun = placeAll(
+      [paragraph("text", ch)],
+      [
+        row("h", ch, "§ 10", lettered(10, null, "h")),
+        row("ch", ch, "§ 10", lettered(10, null, "ch")),
+      ],
+    );
+    expect(chRun.rendered["ch"]).toBe("text:ch)");
+    expect(chRun.failures).toEqual([]);
+  });
+
   test("a letter that is not a single letter is never inside a range", () => {
     const sentence =
       "Úřad ověřil, že žádná z výjimek dle § 219 odst. 1 písm. a) až e) zákona není naplněna.";

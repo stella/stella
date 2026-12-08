@@ -68,15 +68,17 @@ const SEPARATOR =
   /\s*(?<comma>[,;])?\s*(?:(?<word>a|i|nebo|či|alebo|resp\.|až)\s+|(?<dash>[–-])\s*)?/uy;
 const SECTION =
   /(?<sign>§\s*)?(?<number>\d{1,4})(?<suffix>[a-z]{1,2})?(?![\p{L}\p{N}])/uy;
+// Labels match in any case ("ODST. 2"). A letter keeps its printed case, so
+// only a lowercase letter, or the Czech two-letter "ch", names a row's letter.
 const SUBSECTION = new RegExp(
   String.raw`\s*${SUBSECTION_LABEL_SOURCE}\s*(?<subsection>\d{1,3}[a-z]?)(?![\p{L}\p{N}])`,
-  "uy",
+  "iuy",
 );
 const LETTER = new RegExp(
-  String.raw`\s*${LETTER_LABEL_SOURCE}\s*(?<letter>[a-z])\)`,
-  "uy",
+  String.raw`\s*${LETTER_LABEL_SOURCE}\s*(?<letter>ch|[a-zA-Z])\)`,
+  "iuy",
 );
-const BARE_LETTER = /(?<letter>[a-z])\)/uy;
+const BARE_LETTER = /(?<letter>ch|[a-z])\)/uy;
 
 const level = ({
   subsection,
