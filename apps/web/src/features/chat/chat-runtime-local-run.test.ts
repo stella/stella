@@ -757,7 +757,7 @@ describe("a step the run asks the member to approve", () => {
             (part) =>
               part.type === "tool-call" &&
               "approval" in part &&
-              part.approval?.id === APPROVAL_REQUEST_ID,
+              part.approval.id === APPROVAL_REQUEST_ID,
           ),
       ).toBe(true);
       const unsubscribeReloaded = reloaded.subscribe(() => undefined);
