@@ -2389,6 +2389,7 @@ export const buildDdGeneralPlaybookDefinition = () => ({
 
 const seedDdGeneralPlaybook = async (
   organizationId: SafeId<"organization">,
+  editorId: string,
 ): Promise<void> => {
   const ddPlaybook = buildDdGeneralPlaybookDefinition();
   const definitionId = ddPlaybook.id;
@@ -2404,7 +2405,7 @@ const seedDdGeneralPlaybook = async (
     async (tx) =>
       await tx
         .insert(playbookDefinitions)
-        .values({ ...ddPlaybook, organizationId })
+        .values({ ...ddPlaybook, organizationId, updatedBy: editorId })
         .onConflictDoNothing(),
   );
 };
@@ -2646,6 +2647,7 @@ export const buildCzPlaybookDefinition = () => {
 
 export const seedPlaybooks = async (
   organizationId: SafeId<"organization">,
+  editorId: string,
 ): Promise<void> => {
   const czPlaybook = buildCzPlaybookDefinition();
   const definitionId = czPlaybook.id;
@@ -2667,11 +2669,11 @@ export const seedPlaybooks = async (
     async (tx) =>
       await tx
         .insert(playbookDefinitions)
-        .values({ ...czPlaybook, organizationId })
+        .values({ ...czPlaybook, organizationId, updatedBy: editorId })
         .onConflictDoNothing(),
   );
 
-  await seedDdGeneralPlaybook(organizationId);
+  await seedDdGeneralPlaybook(organizationId, editorId);
 
   console.log("  Playbooks: 2");
 };
@@ -4069,7 +4071,7 @@ export async function seed(organizationId?: string, userId?: string) {
           },
         }),
   );
-  await seedPlaybooks(ORG_ID);
+  await seedPlaybooks(ORG_ID, USER_ID);
 
   // Only the primary locale seeds the shared corpus; every locale requires
   // its corpus rows before seeding the marketing reader.

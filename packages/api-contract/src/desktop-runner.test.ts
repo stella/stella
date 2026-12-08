@@ -36,6 +36,7 @@ import {
   DESKTOP_RUNNER_RUN_KINDS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
   DESKTOP_RUNNER_SERVER_MESSAGE,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
   DESKTOP_RUNNER_TIMING,
   desktopRunnerAttachmentPath,
   desktopRunnerAttachmentPathSchema,
@@ -150,6 +151,7 @@ describe("desktop runner fixtures", () => {
       runKinds: [...DESKTOP_RUNNER_RUN_KINDS],
       approvalModes: [...DESKTOP_RUNNER_APPROVAL_MODES],
       reasoningEfforts: [...DESKTOP_RUNNER_REASONING_EFFORTS],
+      sessionLossReasons: [...DESKTOP_RUNNER_SESSION_LOSS_REASONS],
       desktopMessageTypes: Object.values(DESKTOP_RUNNER_DESKTOP_MESSAGE),
       serverMessageTypes: Object.values(DESKTOP_RUNNER_SERVER_MESSAGE),
       answerLimits: DESKTOP_RUNNER_ANSWER_LIMITS,
@@ -258,6 +260,22 @@ describe("desktop runner fixtures", () => {
           ),
           ...reports.flatMap((report) =>
             report.state === "ready" ? report.approvalModes : [],
+          ),
+        ],
+        sessionLossReasons: [
+          ...desktop.flatMap((message) =>
+            message.type === "run.finished" &&
+            message.harnessSessionLost !== null
+              ? [message.harnessSessionLost]
+              : [],
+          ),
+          ...desktop.flatMap((message) =>
+            message.type === "run.session_lost" ? [message.reason] : [],
+          ),
+          ...starts.flatMap((start) =>
+            "harnessSessionLost" in start && start.harnessSessionLost !== null
+              ? [start.harnessSessionLost]
+              : [],
           ),
         ],
         reasoningEfforts: [

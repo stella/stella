@@ -38,6 +38,7 @@ import {
   SAVE_DOCUMENT_CREATE_PROJECTION,
   SAVE_DOCUMENT_PROJECTION,
   SAVE_DOCUMENT_UPDATE_PROJECTION,
+  SAVE_DOCUMENT_VERSION_PROJECTION,
   SET_FIELD_VALUE_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
@@ -56,6 +57,8 @@ import {
   entityListCursorCondition,
   entityListTimestampCursorExpr,
 } from "@/api/lib/entities/list-cursor";
+import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   writeFieldValue,
@@ -68,11 +71,13 @@ import {
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
+import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
   detectFileEncryption,
   ENCRYPTED_CONTENT_MESSAGE,
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
+import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { shouldGeneratePdfDerivative } from "@/api/lib/files/pdf-derivative-policy";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -145,6 +150,7 @@ import {
 import { getMcpResourceModeConfig } from "@/api/mcp/resource-policy-contract";
 import { runTextFieldSpecs } from "@/api/mcp/text-field-spec";
 import type {
+  InternalToolErrorResult,
   InternalToolResult,
   McpToolDefinition,
   McpToolHandler,
@@ -262,8 +268,8 @@ const OPEN_DOCUMENT_VERSION_UPLOAD_TOOL_DEFINITION = defineValibotMcpTool({
 });
 
 const OPEN_DOCUMENT_VERSION_UPLOAD_OUTPUT_SCHEMA = v.strictObject({
-  entityId: v.string(),
-  workspaceId: v.string(),
+  documentId: v.string(),
+  matterId: v.string(),
   nextStep: v.string(),
 });
 
@@ -1119,7 +1125,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       targetResult.value,
     );
     const payload = projectionPayload(READ_DOCUMENT_DIFF_PROJECTION, {
-      entityId,
+      documentId: entityId,
       name: owner.name,
       diff: { baseVersionId, targetVersionId, segments },
     });
@@ -1169,7 +1175,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     const { fields: versionFields, ...versionMeta } = versionRow;
 
     const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
-      entityId,
+      documentId: entityId,
       name: owner.name,
       version: {
         ...versionMeta,
@@ -1217,7 +1223,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
   }
 
   const payload = projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, {
-    entityId: current.entityId,
+    documentId: current.entityId,
     kind: current.kind,
     name: current.name,
     fields: current.fields,
@@ -1332,11 +1338,37 @@ const saveDocumentArgsSchema = nullAsAbsent(
     ),
     v.forward(
       v.partialCheck(
-        [["document_id"], ["kind"], ["download_url"]],
-        ({ document_id, kind, download_url }) =>
-          download_url === undefined ||
-          (document_id === undefined && kind !== "folder"),
-        "download_url creates a document in matter_id. Omit document_id and use document kind.",
+        [["kind"], ["download_url"]],
+        ({ kind, download_url }) =>
+          download_url === undefined || kind !== "folder",
+        "download_url files a document, not a folder. Omit kind or use document.",
+      ),
+      ["download_url"],
+    ),
+    // A delivered file saved onto document_id is that document's new version
+    // and nothing else, so no part of the call can apply without the rest.
+    v.forward(
+      v.partialCheck(
+        [
+          ["document_id"],
+          ["download_url"],
+          ["name"],
+          ["parent_id"],
+          ["move_to_root"],
+          ["version_id"],
+          ["label"],
+          ["description"],
+        ],
+        (input) =>
+          input.document_id === undefined ||
+          input.download_url === undefined ||
+          (input.name === undefined &&
+            input.parent_id === undefined &&
+            input.move_to_root === undefined &&
+            input.version_id === undefined &&
+            input.label === undefined &&
+            input.description === undefined),
+        "download_url with document_id saves the file as that document's new version only; rename, move or annotate in a separate call.",
       ),
       ["download_url"],
     ),
@@ -1382,6 +1414,7 @@ const saveDocumentArgsSchema = nullAsAbsent(
     v.partialCheck(
       [
         ["document_id"],
+        ["download_url"],
         ["name"],
         ["parent_id"],
         ["move_to_root"],
@@ -1390,7 +1423,10 @@ const saveDocumentArgsSchema = nullAsAbsent(
         ["description"],
       ],
       (input) => {
-        if (input.document_id === undefined) {
+        if (
+          input.document_id === undefined ||
+          input.download_url !== undefined
+        ) {
           return true;
         }
         const wantsRename = input.name !== undefined;
@@ -1401,7 +1437,7 @@ const saveDocumentArgsSchema = nullAsAbsent(
           (input.label !== undefined || input.description !== undefined);
         return wantsRename || wantsMove || wantsVersionEdit;
       },
-      "Provide at least one change: name, parent_id/move_to_root, or version_id with label/description",
+      "Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description",
     ),
     // parent_id (move into folder) and move_to_root (move to matter root) are
     // opposite moves; accepting both is ambiguous.
@@ -1430,6 +1466,217 @@ const saveDocumentArgsSchema = nullAsAbsent(
 
 type SaveDocumentInput = v.InferOutput<typeof saveDocumentArgsSchema>;
 
+/**
+ * A delivered file the caller was issued, read, scanned and opened, ready to
+ * be stored: the same steps whether it becomes a document or a version.
+ */
+const readDeliveredFile = async ({
+  context,
+  url,
+  name,
+}: {
+  context: AuthorizedMcpRequestContext;
+  url: string;
+  name: string | undefined;
+}): Promise<
+  | {
+      status: "ok";
+      bytes: ScannedFile["bytes"];
+      fileName: string;
+      mimeType: string;
+      encryption: NonNullable<ReturnType<typeof uploadFileEncryption>>;
+      scanWarnings: string[] | undefined;
+    }
+  | { status: "error"; response: InternalToolErrorResult }
+> => {
+  const { organizationId, userId } = context;
+  const signal = context.request?.signal ?? AbortSignal.any([]);
+  const source = await readOwnedFileDelivery({
+    url,
+    organizationId,
+    userId,
+    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    safeDb: context.safeDb,
+    signal,
+  });
+  if (Result.isError(source)) {
+    return {
+      status: "error",
+      response:
+        FileDeliverySourceUnavailable.is(source.error) ||
+        FileDeliverySourceTooLarge.is(source.error)
+          ? structuredErrorResult({
+              code: "validation_error",
+              message: source.error.message,
+              hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
+            })
+          : internalFailureResult(
+              source.error,
+              "mcp.saveDocument.deliveryRead",
+            ),
+    };
+  }
+  const { bytes, contentType, fileName } = source.value;
+  const safeName = sanitizeFilenamePreservingExtension(name ?? fileName);
+  const scanned = await scanUploadForHandler({
+    bytes,
+    declaredMimeType: contentType,
+    fileName: safeName,
+  });
+  if (Result.isError(scanned)) {
+    return {
+      status: "error",
+      response: internalFailureResult(scanned.error, "mcp.saveDocument.scan"),
+    };
+  }
+  const encryption = uploadFileEncryption(
+    await detectFileEncryption({
+      mimeType: contentType,
+      scanned: scanned.value,
+    }),
+    handlerErrorContext("mcp.saveDocument.detectEncryption", {
+      mimeType: contentType,
+    }),
+  );
+  if (encryption === null) {
+    return {
+      status: "error",
+      response: errorResult("The delivered file could not be opened."),
+    };
+  }
+  if (signal.aborted) {
+    return {
+      status: "error",
+      response: errorResult("Request cancelled before saving the document."),
+    };
+  }
+  return {
+    status: "ok",
+    bytes: scanned.value.bytes,
+    fileName: safeName,
+    mimeType: contentType,
+    encryption,
+    scanWarnings: scanned.value.scanWarnings ?? undefined,
+  };
+};
+
+const SAVE_AS_NEW_DOCUMENT_HINT =
+  "Save the file as a new document with matter_id instead.";
+const RETRY_HINT = "Retry the call; the document changed meanwhile.";
+
+/** Why the version boundary refused a delivered file, as the caller reads it. */
+const DELIVERED_VERSION_REFUSALS = {
+  "entity-not-found": {
+    code: "not_found",
+    message: "Document not found or not accessible.",
+  },
+  "entity-read-only": {
+    code: "conflict",
+    message: "The document is read-only.",
+    hint: SAVE_AS_NEW_DOCUMENT_HINT,
+  },
+  "missing-file-field": {
+    code: "validation_error",
+    message: "The document holds no file to version.",
+    hint: SAVE_AS_NEW_DOCUMENT_HINT,
+  },
+  "current-version-not-found": {
+    code: "validation_error",
+    message: "The document has no current version to replace.",
+    hint: SAVE_AS_NEW_DOCUMENT_HINT,
+  },
+  "current-version-changed": {
+    code: "conflict",
+    message: "The document changed while the version was saved.",
+    hint: RETRY_HINT,
+    retryable: true,
+  },
+  "target-file-not-found": {
+    code: "conflict",
+    message: "The document's file changed while the version was saved.",
+    hint: RETRY_HINT,
+    retryable: true,
+  },
+  "source-version-not-found": {
+    code: "conflict",
+    message: "The version this one derives from no longer exists.",
+    hint: RETRY_HINT,
+    retryable: true,
+  },
+  "document-too-large": {
+    code: "validation_error",
+    message: "The file exceeds the document size limit.",
+  },
+  "edit-session-open": {
+    code: "conflict",
+    message: "The document is open for editing.",
+    hint: "Close the edit session, then save the version again.",
+  },
+  "workspace-not-active": {
+    code: "validation_error",
+    message: "The document's matter is archived or unavailable.",
+  },
+} as const satisfies Record<
+  EntityVersionTargetErrorCode,
+  Parameters<typeof structuredErrorResult>[0]
+>;
+
+/**
+ * A delivered file saved as a new version of document_id, under the same
+ * authority as any other version upload: entity update, the document's matter
+ * accessible and active.
+ */
+const fileDeliveredVersion = async ({
+  context,
+  documentId,
+  url,
+}: {
+  context: AuthorizedMcpRequestContext;
+  documentId: string;
+  url: string;
+}): Promise<
+  InternalToolResult<v.InferInput<typeof SAVE_DOCUMENT_PROJECTION>>
+> => {
+  const target = await resolveDocumentWriteTarget({
+    context,
+    entityId: documentId,
+  });
+  if (target.status === "error") {
+    return target.response;
+  }
+  const delivered = await readDeliveredFile({ context, url, name: undefined });
+  if (delivered.status === "error") {
+    return delivered.response;
+  }
+  const written = await createEntityVersionFromBuffer({
+    authority: CALLER_AUTHORIZED,
+    safeDb: context.safeDb,
+    organizationId: context.organizationId,
+    workspaceId: target.workspaceId,
+    entityId: target.entityId,
+    userId: context.userId,
+    recordAuditEvent: bindWorkspaceRecorder(context, target.workspaceId),
+    buffer: delivered.bytes,
+    fileName: delivered.fileName,
+    mimeType: delivered.mimeType,
+    encryption: delivered.encryption,
+    scanWarnings: delivered.scanWarnings,
+    source: null,
+    writePolicy: { type: "replace-current-file" },
+  });
+  if (Result.isError(written)) {
+    return written.error instanceof OrganizationFileUsageError
+      ? internalFailureResult(written.error, "mcp.saveDocument.deliveryVersion")
+      : structuredErrorResult(DELIVERED_VERSION_REFUSALS[written.error.code]);
+  }
+  return toolDataResult(
+    projectionPayload(SAVE_DOCUMENT_VERSION_PROJECTION, {
+      versionId: written.value.entityVersionId,
+      versionNumber: written.value.versionNumber,
+    }),
+  );
+};
+
 const fileDeliveredDocument = async ({
   context,
   input,
@@ -1444,49 +1691,9 @@ const fileDeliveredDocument = async ({
   InternalToolResult<v.InferInput<typeof SAVE_DOCUMENT_PROJECTION>>
 > => {
   const { organizationId, userId } = context;
-  const signal = context.request?.signal ?? AbortSignal.any([]);
-  const source = await readOwnedFileDelivery({
-    url,
-    organizationId,
-    userId,
-    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
-    safeDb: context.safeDb,
-    signal,
-  });
-  if (Result.isError(source)) {
-    return FileDeliverySourceUnavailable.is(source.error) ||
-      FileDeliverySourceTooLarge.is(source.error)
-      ? structuredErrorResult({
-          code: "validation_error",
-          message: source.error.message,
-          hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
-        })
-      : internalFailureResult(source.error, "mcp.saveDocument.deliveryRead");
-  }
-  const { bytes, contentType, fileName } = source.value;
-  const safeName = sanitizeFilenamePreservingExtension(input.name ?? fileName);
-  const scanned = await scanUploadForHandler({
-    bytes,
-    declaredMimeType: contentType,
-    fileName: safeName,
-  });
-  if (Result.isError(scanned)) {
-    return internalFailureResult(scanned.error, "mcp.saveDocument.scan");
-  }
-  const encryption = uploadFileEncryption(
-    await detectFileEncryption({
-      mimeType: contentType,
-      scanned: scanned.value,
-    }),
-    handlerErrorContext("mcp.saveDocument.detectEncryption", {
-      mimeType: contentType,
-    }),
-  );
-  if (encryption === null) {
-    return errorResult("The delivered file could not be opened.");
-  }
-  if (signal.aborted) {
-    return errorResult("Request cancelled before saving the document.");
+  const delivered = await readDeliveredFile({ context, url, name: input.name });
+  if (delivered.status === "error") {
+    return delivered.response;
   }
   const created = await (
     context.testDependencies?.createEntityFromBufferOnce ??
@@ -1498,11 +1705,11 @@ const fileDeliveredDocument = async ({
     workspaceId,
     userId,
     recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
-    buffer: scanned.value.bytes,
-    fileName: safeName,
-    mimeType: contentType,
-    encryption,
-    scanWarnings: scanned.value.scanWarnings ?? undefined,
+    buffer: delivered.bytes,
+    fileName: delivered.fileName,
+    mimeType: delivered.mimeType,
+    encryption: delivered.encryption,
+    scanWarnings: delivered.scanWarnings,
     parentId:
       input.parent_id === undefined
         ? null
@@ -1820,9 +2027,17 @@ const handleSaveDocumentTool: TypedMcpToolHandler<
   }
   const input = parsed.output;
 
-  // Omit document_id to create; pass it to update.
+  // Omit document_id to create; pass it to update, or with download_url to
+  // save a new version.
   if (input.document_id === undefined) {
     return await createDocumentEntity({ context, input });
+  }
+  if (input.download_url !== undefined) {
+    return await fileDeliveredVersion({
+      context,
+      documentId: input.document_id,
+      url: input.download_url,
+    });
   }
   return await updateDocumentEntity({ context, input });
 };
@@ -1874,8 +2089,8 @@ const handleOpenDocumentVersionUploadTool: TypedMcpToolHandler<
   }
 
   return toolDataResult({
-    entityId: target.entityId,
-    workspaceId: target.workspaceId,
+    documentId: target.entityId,
+    matterId: target.workspaceId,
     nextStep:
       "Have the user choose a file in the upload panel; the panel uploads " +
       "it as the document's new version.",
@@ -2327,15 +2542,15 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create a document or folder, or update an existing one. Omit document_id " +
+      "Create a document or folder, or update one. Omit document_id " +
       "to create: pass matter_id and name, optionally a parent_id folder " +
-      "and kind ('document' by default, or 'folder'). To file a tool's delivered file, " +
-      "pass its downloadUrl as download_url with matter_id and optional parent_id. " +
-      "The delivered filename is used when name is omitted. Pass document_id to " +
-      "update: set name to rename; parent_id to move it into a folder or " +
-      "move_to_root to move it to the matter root; version_id with label " +
-      "and/or description to annotate a version. An update needs at least one change. " +
-      "Creating returns entityId; updating returns updated.",
+      "and kind ('document' by default, or 'folder'). To save a tool's delivered " +
+      "file, pass its downloadUrl as download_url: with matter_id it files a new " +
+      "document (named after the file unless name is set), with document_id alone " +
+      "it becomes that document's new version. Pass document_id to update: name " +
+      "renames; parent_id moves it into a folder, move_to_root to the matter root; " +
+      "version_id with label and/or description annotates a version. Creating " +
+      "returns entityId, a version versionId, an update updated.",
     inputSchema: saveDocumentArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
@@ -2355,7 +2570,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       type: "any",
       alternatives: [{ entity: ["create"] }, { entity: ["update"] }],
       reason:
-        "document_id selects rename, move or version metadata; without it the call creates.",
+        "document_id selects rename, move, version metadata or a new version from download_url; without it the call creates.",
     },
     anonymized: { exposure: "excluded", reason: "write" },
     name: "save_document",

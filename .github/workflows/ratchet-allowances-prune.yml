@@ -54,7 +54,9 @@ jobs:
             exit 0
           fi
 
-          git rm -q -- "${inert_files[@]}"
+          # Leave the index alone: the decision script and the signed-commit
+          # action read the removal from the working tree.
+          rm -f -- "${inert_files[@]}"
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "count=${#inert_files[@]}" >> "$GITHUB_OUTPUT"
 
@@ -85,7 +87,7 @@ jobs:
         id: removal-pr
         if: steps.decision.outputs.outcome == 'write'
         timeout-minutes: 3
-        uses: stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        uses: stella/.github/.github/actions/signed-commit@192a7cefe4b5106b81f52b40ba70750847c36b68
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

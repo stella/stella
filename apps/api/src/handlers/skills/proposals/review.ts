@@ -21,6 +21,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 
 const reviewSkillProposalParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -213,6 +214,7 @@ const reviewSkillProposal = createSafeRootHandler(
               skillId: params.skillId,
               patch: { body: proposal.body },
             }),
+            ...libraryEdit(user.id),
           })
           .where(
             and(

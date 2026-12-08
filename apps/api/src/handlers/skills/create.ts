@@ -192,6 +192,7 @@ const createSkill = createSafeRootHandler(
           invocation: body.invocation ?? "auto",
           ...binding,
           command: body.command ?? null,
+          updatedBy: user.id,
         })
         .returning({ id: agentSkills.id });
 

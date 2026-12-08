@@ -205,7 +205,8 @@
       "snapshot": "الاجتهاد القضائي من لقطة ثابتة",
       "sourcesBehind": "مصادر غير محدّثة",
       "unknown": "وقت تحديث الاجتهاد القضائي غير معروف",
-      "updated": "آخر تحديث للاجتهاد القضائي: {time}"
+      "updated": "آخر تحديث للاجتهاد القضائي: {time}",
+      "updatedSourcesBehind": "آخر تحديث للاجتهاد القضائي: {time} · {count, plural, zero {لا مصادر غير محدّثة} one {مصدر واحد غير محدّث} two {مصدران غير محدّثين} few {# مصادر غير محدّثة} many {# مصدرًا غير محدّث} other {# مصدر غير محدّث}}"
     },
     "languages": {
       "count": "{count, plural, zero {لا توجد لغات} one {لغة واحدة} two {لغتان} few {# لغات} many {# لغة} other {# لغة}}",
@@ -424,6 +425,7 @@
       "textPending": "لا يزال جلب نص الحكم جارياً",
       "textReadFailed": "تعذّر تحميل نص الحكم",
       "textUnavailable": "لا يتوفر نص لهذا الحكم",
+      "unnumberedParagraphReference": "فقرة بلا رقم",
       "versionAtDecisionDateInferred": "الصيغة في تاريخ القرار (مستنتجة)",
       "versionBasisInferredCompact": "تاريخ القرار · مستنتج",
       "versionBasisInferredExplanation": "تُستنتج النسخة من تاريخ القرار. لا يحدد القرار الصياغة التي تنطبق."
@@ -868,11 +870,14 @@
           "loadFailed": "تعذّر تحميل القوالب."
         }
       },
+      "lastChangedBy": "آخر تعديل: {name}",
+      "mostUsed": "الأكثر استخدامًا",
       "new": "جديد",
       "newLabel": "عنصر جديد",
       "noMatches": "لا شيء في المكتبة يطابق «{query}»",
       "searchPlaceholder": "ابحث في المكتبة",
-      "templateDetail": "{fields, plural, zero {بلا حقول} one {حقل واحد} two {حقلان} few {# حقول} many {# حقلًا} other {# حقل}} · {uses, plural, =0 {لم يُستخدم بعد} zero {لم يُستخدم بعد} one {استُخدم مرة واحدة} two {استُخدم مرتين} few {استُخدم # مرات} many {استُخدم # مرة} other {استُخدم # مرة}}",
+      "usage": "{uses, plural, zero {لا استخدامات} one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}} من قِبل {people, plural, zero {لا أحد} one {شخص واحد} two {شخصين} few {# أشخاص} many {# شخصًا} other {# شخص}} خلال آخر 90 يومًا",
+      "usageNone": "لم يُستخدم خلال آخر 90 يومًا",
       "viewAll": "عرض الكل ({count})"
     },
     "mcp": {
@@ -1421,6 +1426,7 @@
     "documentLanguage": "لغة المستند ({language})",
     "expand": "توسيع الإجابة",
     "explain": "شرح",
+    "explainTurn": "اشرح المقطع المحدد.",
     "followUp": "طرح سؤال متابعة",
     "followUpRequired": "اكتب سؤال متابعة لإرساله.",
     "invalidCitations": "{count, plural, zero {تعذر التحقق من # إحالات.} one {تعذر التحقق من إحالة واحدة.} two {تعذر التحقق من إحالتين.} few {تعذر التحقق من # إحالات.} many {تعذر التحقق من # إحالة.} other {تعذر التحقق من # إحالة.}}",

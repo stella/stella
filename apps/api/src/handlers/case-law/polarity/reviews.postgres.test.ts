@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { DOCTRINE_LABEL_DOMAIN } from "@/api/scripts/apply-reviewed-citation-labels-doctrine";
 import {
@@ -26,7 +27,6 @@ import {
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 
-import { CITATION_REVIEW_ORIGIN } from "./consts";
 import { applyCitationReviews, applyDoctrineReviews } from "./reviews";
 
 const databaseUrl = process.env["DATABASE_URL"];

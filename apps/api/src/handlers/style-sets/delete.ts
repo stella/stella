@@ -62,6 +62,7 @@ export default createSafeRootHandler(
         // and superseded package keys until the recurring cleanup confirms
         // storage erasure, or a live row assumes ownership of a reused key,
         // and removes the tombstone.
+        // last-editor: none - a deletion tombstone that leaves every list
         await tx
           .update(styleSets)
           .set({ deletedAt: new Date() })

@@ -9,16 +9,8 @@ import { and, asc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawDecisions } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import { classifyCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
-import {
-  isValidPolarity,
-  POLARITY,
-  POLARITY_CLASSIFIER_VERSION,
-  POLARITY_PRECEDENCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
 import { extractContexts } from "@/api/handlers/case-law/polarity/context";
 import { unreviewedCitationSql } from "@/api/handlers/case-law/polarity/reviews";
 import {
@@ -30,7 +22,15 @@ import { citationTextRevisionFence } from "@/api/handlers/case-law/polarity/text
 import type { CitationTextRevision } from "@/api/handlers/case-law/polarity/text-revision";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitedPart } from "@/api/lib/case-law/citation-vocabulary";
+import {
+  isValidPolarity,
+  POLARITY,
+  POLARITY_CLASSIFIER_VERSION,
+  POLARITY_PRECEDENCE,
+} from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 import { persistedColumnNumber } from "@/api/lib/db/column-storage";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedCaseLawCitationId } from "@/api/lib/safe-id-boundaries";

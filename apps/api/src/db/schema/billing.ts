@@ -1,5 +1,7 @@
 import {
+  DEFAULT_INVOICE_LAYOUT,
   INVOICE_LANGUAGES,
+  INVOICE_LAYOUTS,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_SOURCES,
   INVOICE_PAYMENT_INPUT_LIMITS,
@@ -7,6 +9,7 @@ import {
   INVOICE_SEND_LIMITS,
   INVOICE_STATUS,
   INVOICE_STATUSES,
+  type InvoiceLayout,
   type InvoiceStatus,
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_ACTIVITY_GROUP,
@@ -23,6 +26,10 @@ import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
   type DesktopTimeEntryBatchResponse,
 } from "@stll/api-contract/desktop-time-entries";
+import {
+  SELLER_LOGO_FORMATS,
+  type SellerLogoFormat,
+} from "@stll/api-contract/seller-logo";
 import type { TimeEntrySuggestionEvidence } from "@stll/api-contract/time-entry-types";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { VAT_TREATMENTS } from "@stll/invoicing";
@@ -689,6 +696,14 @@ export const billingCodes = p.pgTable(
   ],
 );
 
+const INVOICE_LAYOUT_SQL_VALUES = INVOICE_LAYOUTS.map((layout) =>
+  sql.raw(`'${layout}'`),
+);
+
+const SELLER_LOGO_FORMAT_SQL_VALUES = SELLER_LOGO_FORMATS.map((format) =>
+  sql.raw(`'${format}'`),
+);
+
 export const sellerProfiles = p.pgTable(
   "seller_profiles",
   {
@@ -717,12 +732,30 @@ export const sellerProfiles = p.pgTable(
     accountNumber: p.varchar("account_number", { length: 64 }),
     defaultCurrency: p.varchar("default_currency", { length: 3 }).notNull(),
     footerNotes: p.text("footer_notes"),
+    // Which template lays out this issuer's invoice PDFs.
+    invoiceLayout: p
+      .varchar("invoice_layout", { length: 16 })
+      .$type<InvoiceLayout>()
+      .notNull()
+      .default(DEFAULT_INVOICE_LAYOUT),
+    // Where the logo heading the issuer's invoices is stored: a scanned
+    // upload redrawn as a PNG at its print size. Null without a logo; set
+    // together with its format.
+    logoS3Key: p.varchar("logo_s3_key", { length: 512 }),
+    // The stored logo's image format; null exactly when there is no logo.
+    logoFormat: p
+      .varchar("logo_format", { length: 8 })
+      .$type<SellerLogoFormat>(),
     isDefault: p.boolean("is_default").notNull().default(false),
     archivedAt: timestamptz("archived_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    p.check(
+      "seller_profiles_logo_check",
+      sql`(${table.logoS3Key} IS NULL AND ${table.logoFormat} IS NULL) OR (starts_with(${table.logoS3Key}, ${table.organizationId} || '/') AND ${table.logoFormat} IN (${sql.join(SELLER_LOGO_FORMAT_SQL_VALUES, sql`, `)}))`,
+    ),
     p
       .index("seller_profiles_org_created_idx")
       .on(table.organizationId, table.createdAt, table.id)
@@ -742,6 +775,10 @@ export const sellerProfiles = p.pgTable(
     p.check(
       "seller_profiles_vat_payer_check",
       sql`NOT ${table.vatPayer} OR btrim(coalesce(${table.vatId}, '')) <> ''`,
+    ),
+    p.check(
+      "seller_profiles_invoice_layout_check",
+      sql`${table.invoiceLayout} IN (${sql.join(INVOICE_LAYOUT_SQL_VALUES, sql`, `)})`,
     ),
     ...reviewResetOwnerPolicies("seller_profiles"),
     ...orgPolicies(),

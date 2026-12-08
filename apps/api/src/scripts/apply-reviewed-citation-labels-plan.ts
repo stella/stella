@@ -11,7 +11,16 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import { reviewTextEligibleSql } from "@/api/handlers/case-law/polarity/reviews";
+import { citationTextRevisionFingerprintFence } from "@/api/handlers/case-law/polarity/text-revision";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  assertCitationStorageField,
+  fitsCitationStorageField,
+} from "@/api/lib/case-law/citation-storage-bounds";
+import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
 import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
@@ -19,22 +28,13 @@ import {
   CITATION_REVIEW_ORIGINS,
   citationReviewOutranks,
   REVIEWABLE_POLARITIES,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 import type {
   AiCitationReviewOrigin,
   CitationReviewOrigin,
   CitationReviewStanding,
   ReviewablePolarity,
-} from "@/api/handlers/case-law/polarity/consts";
-import { reviewTextEligibleSql } from "@/api/handlers/case-law/polarity/reviews";
-import { citationTextRevisionFingerprintFence } from "@/api/handlers/case-law/polarity/text-revision";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
-import {
-  assertCitationStorageField,
-  fitsCitationStorageField,
-} from "@/api/lib/case-law/citation-storage-bounds";
-import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
+} from "@/api/lib/case-law/polarity/consts";
 import type { ConstantMap } from "@/api/lib/constant-map";
 import { lockUnredactedCitingDecisions } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";

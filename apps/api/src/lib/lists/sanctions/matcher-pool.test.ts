@@ -25,7 +25,10 @@ import {
   SANCTIONS_MATCHER_REPLY_GRACE_MS,
 } from "./matcher-pool";
 import type { MatcherWorkOutcome } from "./matcher-pool";
-import { createSanctionsMatcherPoolCore } from "./matcher-pool-core";
+import {
+  createSanctionsMatcherPoolCore,
+  SanctionsMatcherExitError,
+} from "./matcher-pool-core";
 import type { SanctionsMatcherSession } from "./matcher-pool-core";
 import type { SanctionsMatcherRequest } from "./matcher-protocol";
 import type {
@@ -1041,8 +1044,16 @@ test("an externally exited idle worker reports once without a lease failure", as
     }
     await worker.terminate();
     await reported.promise;
+    // The terminated thread's exit code is what the failure log keeps.
     expect(unowned).toEqual([
-      { stage: "matcher-pool", reason: "worker-exit", error: undefined },
+      {
+        stage: "matcher-pool",
+        reason: "worker-exit",
+        error: new SanctionsMatcherExitError({
+          message: "The sanctions matcher worker exited",
+          code: "exit_1",
+        }),
+      },
     ]);
     expect(leased).toEqual([]);
     expect(

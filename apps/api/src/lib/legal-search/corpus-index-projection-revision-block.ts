@@ -21,6 +21,10 @@ import {
   legislationV2NeedsPassages,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import {
+  type CorpusProjectionCanonicalInvalid,
+  corpusProjectionQuarantineMessage,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import {
   CORPUS_PROJECTION_REPAIR_BATCH_SIZE,
   type CorpusIndexProjectionSubject,
   CorpusIndexProjectionSubjectMissingError,
@@ -36,6 +40,7 @@ import {
   type CorpusProjectionMaterialsResult,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import {
   cancelCorpusProjectionReservationsTx,
   classifyCorpusProjectionReservationFailureTx,
@@ -201,13 +206,19 @@ export const classifyCorpusProjectionReservationFailures = async ({
   runInTransaction,
   failures,
   testNow,
-}: ClassifyCorpusProjectionReservationFailuresOptions): Promise<CorpusProjectionReservationFailureCounts> => {
+}: ClassifyCorpusProjectionReservationFailuresOptions): Promise<
+  CorpusProjectionReservationFailureCounts & {
+    /** The leases whose state this classification blocked. */
+    blockedLeases: CorpusProjectionIntentLease[];
+  }
+> => {
   if (failures.length === 0) {
     return {
       retryScheduled: 0,
       blocked: 0,
       staleCancelled: 0,
       leaseLost: 0,
+      blockedLeases: [],
     };
   }
   const classified = await runInTransaction(async (tx) => {
@@ -258,6 +269,7 @@ export const classifyCorpusProjectionReservationFailures = async ({
         (outcome) => outcome === "stale_cancelled",
       ).length,
       leaseLost: outcomes.filter((outcome) => outcome === "lease_lost").length,
+      blockedLeases,
       blockedStates,
     };
   });
@@ -275,6 +287,7 @@ export const classifyCorpusProjectionReservationFailures = async ({
     blocked: classified.blocked,
     staleCancelled: classified.staleCancelled,
     leaseLost: classified.leaseLost,
+    blockedLeases: classified.blockedLeases,
   };
 };
 
@@ -287,6 +300,11 @@ export type CorpusProjectionMaterialRejectionCounts = {
   unread: number;
   retryScheduled: number;
   blocked: number;
+  /**
+   * Canonical rows that cannot become projection input, blocked at once as
+   * `canonical_invalid`. They are also counted in `blocked`.
+   */
+  quarantined: number;
   /**
    * Canonical mismatches whose desired state still named the reservation
    * after it was re-derived, so they wait out a retry or are blocked. They
@@ -307,6 +325,14 @@ type CorpusProjectionMismatchRederivationCounts = {
   held: number;
   /** The canonical row is gone; the desired state stays. */
   missing: number;
+  /**
+   * The canonical row cannot become projection input; the desired state
+   * stays, and settlement quarantines the lease
+   * (`settleRejectedCorpusProjectionMaterials`). Keyed per lease by
+   * `family:generation:entityId` (`corpusProjectionLeaseKey`): only the
+   * generations that refused the row.
+   */
+  invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
 };
 
 /** Re-derive mismatched leases' desired states from their canonical rows. */
@@ -342,13 +368,30 @@ const compareEntityIds = (left: string, right: string): number => {
 };
 
 type MismatchRederivationOutcome =
-  "reconciled" | "unchanged" | "held" | "missing";
+  | { type: "reconciled" | "unchanged" | "held" | "missing" }
+  | {
+      type: "invalid";
+      /** Each refusing generation's own refusal, keyed by generation. */
+      refusals: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+    };
+
+/** A lease's `family:generation:entityId`, the rederivation's invalid key. */
+const corpusProjectionLeaseKey = ({
+  family,
+  generation,
+  entityId,
+}: Pick<
+  CorpusProjectionIntentLease,
+  "family" | "generation" | "entityId"
+>): string => `${family}:${generation}:${entityId}`;
 
 const reconciledOutcome = ({
   changed,
 }: {
   changed: boolean;
-}): MismatchRederivationOutcome => (changed ? "reconciled" : "unchanged");
+}): MismatchRederivationOutcome => ({
+  type: changed ? "reconciled" : "unchanged",
+});
 
 /**
  * One family's mismatched leases re-derived as repairs: one subject per
@@ -397,7 +440,13 @@ const rederiveFamilyMismatches = async (
           );
           break;
         case "missing":
-          outcomes.set(`${family}:${subject.entityId}`, "missing");
+          outcomes.set(`${family}:${subject.entityId}`, { type: "missing" });
+          break;
+        case "invalid":
+          outcomes.set(`${family}:${subject.entityId}`, {
+            type: "invalid",
+            refusals: outcome.refusals,
+          });
           break;
         case "at_risk":
           atRisk.push(subject);
@@ -430,12 +479,16 @@ const rederiveSubjectAlone = async (
       cause instanceof Error ? cause : new UnhandledException({ cause }),
   });
   if (reconciled.isOk()) {
-    return reconciled.value.isOk()
-      ? reconciledOutcome(reconciled.value.value)
-      : "held";
+    if (reconciled.value.isErr()) {
+      return { type: "held" };
+    }
+    const { refusals, ...outcome } = reconciled.value.value;
+    return refusals === undefined
+      ? reconciledOutcome(outcome)
+      : { type: "invalid", refusals };
   }
   if (reconciled.error instanceof CorpusIndexProjectionSubjectMissingError) {
-    return "missing";
+    return { type: "missing" };
   }
   return await Promise.reject(reconciled.error);
 };
@@ -481,7 +534,7 @@ export const rederiveMismatchedCorpusProjectionDesiredStates: CorpusProjectionMi
       const outcome =
         outcomes.get(`${lease.family}:${lease.entityId}`) ??
         panic(`Repair batch has no outcome for ${lease.entityId}`);
-      if (outcome === "held") {
+      if (outcome.type === "held") {
         logger.warn("corpus_projection.mismatch_repair_held", {
           entity: lease.entityId,
           generation: lease.generation,
@@ -489,13 +542,27 @@ export const rederiveMismatchedCorpusProjectionDesiredStates: CorpusProjectionMi
       }
       return outcome;
     });
-    const countOf = (type: (typeof perLease)[number]) =>
-      perLease.filter((outcome) => outcome === type).length;
+    const countOf = (type: MismatchRederivationOutcome["type"]) =>
+      perLease.filter((outcome) => outcome.type === type).length;
     return {
       reconciled: countOf("reconciled"),
       unchanged: countOf("unchanged"),
       held: countOf("held"),
       missing: countOf("missing"),
+      // Per lease, by the generation that leased it: a row one generation
+      // refuses may still derive for another, whose lease is not invalid.
+      invalid: new Map(
+        leases.flatMap((lease, index) => {
+          const outcome = perLease.at(index);
+          const refusal =
+            outcome?.type === "invalid"
+              ? outcome.refusals.get(lease.generation)
+              : undefined;
+          return refusal === undefined
+            ? []
+            : [[corpusProjectionLeaseKey(lease), refusal] as const];
+        }),
+      ),
     };
   };
 
@@ -525,8 +592,17 @@ type SettleRejectedCorpusProjectionMaterialsOptions = {
  *   row. Where that moved the state, the reservation is cancelled and the
  *   moved state is runnable at once. Where the state still names it, the
  *   state waits out a retry under the payload retry limit and is blocked at
- *   that limit, until a desired-state change resets it;
+ *   that limit, until a desired-state change resets it. One whose row the
+ *   re-derivation finds cannot become projection input is canonically
+ *   invalid, below;
  * - an unreadable one is scheduled for a retry under the same limit;
+ * - a canonically invalid one has its row re-derived under the canonical
+ *   locks first, as a mismatch has, since a canonical writer may have
+ *   repaired the row after the read. One still invalid is blocked at once
+ *   (quarantined): no retry changes its row. Its message records the
+ *   derivation revision and identifier cap that refused it, so a derivation
+ *   under either changed queues it again. One that derives again is held as
+ *   a mismatch is;
  * - one whose lease is gone needs nothing.
  */
 export const settleRejectedCorpusProjectionMaterials = async ({
@@ -549,13 +625,41 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     errorMessage: "projection material is no longer current",
     testNow,
   });
-  const rederived = await rederive(
-    runInTransaction,
-    mismatched.map(({ lease }) => lease),
+  // A row the material read found canonically invalid may have been repaired
+  // by a canonical writer since: it is re-derived under the canonical locks
+  // with the mismatches, and quarantined only if it still cannot become
+  // input. The re-derivation writes every erasure the row owes.
+  const readInvalid = rejected.flatMap((entry) =>
+    entry.status === "canonical_invalid" ? [entry] : [],
   );
+  const rederived = await rederive(runInTransaction, [
+    ...mismatched.map(({ lease }) => lease),
+    ...readInvalid.map(({ lease }) => lease),
+  ]);
+  const stillInvalid = ({ lease }: { lease: CorpusProjectionIntentLease }) =>
+    rederived.invalid.has(corpusProjectionLeaseKey(lease));
+  // A lease whose re-derivation found the row cannot become projection
+  // input in the lease's generation is that row's quarantine there, under
+  // that generation's reason.
+  const invalid = [...mismatched, ...readInvalid].flatMap(({ lease }) => {
+    const found = rederived.invalid.get(corpusProjectionLeaseKey(lease));
+    return found === undefined ? [] : [{ lease, ...found }];
+  });
+  // A repaired row's lease is held as a mismatch is: its desired state, moved
+  // or not, is runnable again once the retry is due.
+  const held = [
+    ...mismatched.filter((entry) => !stillInvalid(entry)),
+    ...readInvalid
+      .filter((entry) => !stillInvalid(entry))
+      .map(({ lease }) => ({
+        lease,
+        reason:
+          "projection reservation rejected: its canonical row derives again",
+      })),
+  ];
   const mismatches = await classifyCorpusProjectionReservationFailures({
     runInTransaction,
-    failures: mismatched.map(({ lease, reason }) => ({
+    failures: held.map(({ lease, reason }) => ({
       lease,
       failure: {
         status: "retry_scheduled",
@@ -581,19 +685,50 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     })),
     testNow,
   });
+  const quarantine = await classifyCorpusProjectionReservationFailures({
+    runInTransaction,
+    failures: invalid.map(({ lease, code, reason }) => ({
+      lease,
+      failure: {
+        status: "blocked",
+        kind: "canonical_invalid",
+        message: corpusProjectionQuarantineMessage({
+          reason: code,
+          detail: reason,
+        }),
+      },
+    })),
+    testNow,
+  });
+  const quarantinedIntents = new Set(
+    quarantine.blockedLeases.map(({ intentId }) => intentId),
+  );
+  for (const { lease, code } of invalid) {
+    if (quarantinedIntents.has(lease.intentId)) {
+      logCorpusProjectionQuarantined({
+        generation: lease.generation,
+        indexId: lease.indexId,
+        entityId: lease.entityId,
+        reason: code,
+      });
+    }
+  }
   return {
     cancelled:
       cancellation.cancelled +
       mismatches.staleCancelled +
-      retries.staleCancelled,
+      retries.staleCancelled +
+      quarantine.staleCancelled,
     leaseLost:
       rejected.filter(({ status }) => status === "lease_lost").length +
       cancellation.leaseLost +
       mismatches.leaseLost +
-      retries.leaseLost,
+      retries.leaseLost +
+      quarantine.leaseLost,
     unread: unreadable.length,
     retryScheduled: mismatches.retryScheduled + retries.retryScheduled,
-    blocked: mismatches.blocked + retries.blocked,
+    blocked: mismatches.blocked + retries.blocked + quarantine.blocked,
+    quarantined: quarantine.blocked,
     mismatchHeld: mismatches.retryScheduled + mismatches.blocked,
     rederived: rederived.reconciled,
   };

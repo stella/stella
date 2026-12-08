@@ -12,17 +12,15 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import {
-  CITATION_ARRIVAL_SETTLE_CAP,
-  settleReopenedCitations,
-} from "@/api/handlers/case-law/citation-resolution";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
+import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 

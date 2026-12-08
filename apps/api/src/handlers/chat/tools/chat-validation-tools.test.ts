@@ -171,92 +171,108 @@ const THIRD_PARTY_BOUNDARIES = [
   asTestRaw<ChatThirdPartyBoundary>({ type: "anonymized" }),
 ] as const satisfies readonly ChatThirdPartyBoundary[];
 
-/** Every option that gates a tool group out of a run, crossed exhaustively. */
-const buildRunScenarios = (): RunToolsProps[] => {
-  const scenarios: RunToolsProps[] = [];
-  for (const skillMetadata of Object.values(SKILL_CATALOGS)) {
-    for (const surface of Object.values(DOCX_SURFACES)) {
-      for (const thirdPartyBoundary of THIRD_PARTY_BOUNDARIES) {
-        for (const editApplyMode of ["auto", "manual"] as const) {
-          for (const activeFile of [undefined, activeDocxFile]) {
-            for (const webSearchEnabled of [true, false]) {
-              for (const memoryEnabled of [true, false]) {
-                for (const activeSkillContext of [
-                  null,
-                  editableActiveSkillContext,
-                ]) {
-                  for (const role of ["owner", "intern"] as const) {
-                    const memberRole = authorizedMemberRole({
-                      role,
-                      credential: SESSION_CREDENTIAL,
-                    });
-                    for (const pastChatScope of PAST_CHAT_SCOPES) {
-                      scenarios.push({
-                        ...surface,
-                        activeFile,
-                        activeSkillContext,
-                        editApplyMode,
-                        memberRole,
-                        memoryEnabled,
-                        featureAccessSnapshot: createFeatureAccessSnapshot({
-                          organizationId,
-                          userId,
-                          decisions: new Map([
-                            [
-                              AI_MEMORY_FEATURE_ID,
-                              decideFeatureAccess({
-                                registry: FEATURE_REGISTRY,
-                                featureId: AI_MEMORY_FEATURE_ID,
-                                organizationId,
-                                userId,
-                                membership: true,
-                                user: {
-                                  email: "member@example.test",
-                                  emailVerified: true,
-                                },
-                                grants: {
-                                  [AI_MEMORY_FEATURE_ID]: [
-                                    { type: "organization", organizationId },
-                                  ],
-                                },
-                              }),
-                            ],
-                          ]),
-                        }),
+/**
+ * The options a run adds on top of its request: exactly the inputs
+ * `validationToolsFor` drops, so every run of one request shares one
+ * validation set.
+ */
+const RUN_ONLY_OPTIONS = Object.values(SKILL_CATALOGS).flatMap(
+  (skillMetadata) =>
+    Object.values(DOCX_SURFACES).flatMap((surface) =>
+      THIRD_PARTY_BOUNDARIES.map((thirdPartyBoundary) => ({
+        ...surface,
+        skillMetadata,
+        thirdPartyBoundary,
+      })),
+    ),
+);
+
+type RequestScenario = { runs: RunToolsProps[] };
+
+/**
+ * Every option that gates a tool group out of a run, crossed exhaustively:
+ * each request, with every run the same request can start.
+ */
+const buildRequestScenarios = (): RequestScenario[] => {
+  const requests: RequestScenario[] = [];
+  for (const editApplyMode of ["auto", "manual"] as const) {
+    for (const activeFile of [undefined, activeDocxFile]) {
+      for (const webSearchEnabled of [true, false]) {
+        for (const memoryEnabled of [true, false]) {
+          for (const activeSkillContext of [null, editableActiveSkillContext]) {
+            for (const role of ["owner", "intern"] as const) {
+              const memberRole = authorizedMemberRole({
+                role,
+                credential: SESSION_CREDENTIAL,
+              });
+              for (const pastChatScope of PAST_CHAT_SCOPES) {
+                requests.push({
+                  runs: RUN_ONLY_OPTIONS.map(
+                    ({ skillMetadata, thirdPartyBoundary, ...surface }) => ({
+                      ...surface,
+                      activeFile,
+                      activeSkillContext,
+                      editApplyMode,
+                      memberRole,
+                      memoryEnabled,
+                      featureAccessSnapshot: createFeatureAccessSnapshot({
                         organizationId,
-                        orgAIConfig: null,
-                        managedAIResidency: "eu" as const,
-                        pinServerValidatedWorkspaceId: () => true,
-                        recordAuditEvent: noopAuditRecorder,
-                        refRegistry: createChatRefRegistry(),
-                        registryDispatch: BUSINESS_REGISTRY_DISPATCH,
-                        requestWorkspaceId: workspaceId,
-                        resolveMemorySourceWorkspaceIds: () => [],
-                        safeDb: unusedSafeDb,
-                        scopedDb: unusedScopedDb,
-                        skillMetadata,
-                        thirdPartyBoundary,
-                        threadId,
-                        toolDefectMemo: createChatToolDefectMemo(),
-                        downloadSource: {
-                          kind: "background" as const,
-                          reason: "test",
-                        },
-                        toolWorkspaceIds: resolveToolWorkspaceIds({
-                          pinnedIds: [],
-                          accessibleWorkspaceIds: [workspaceId],
-                        }),
                         userId,
-                        userEmail: "standard@example.test",
-                        webSearchEnabled,
-                        webSearchProviders: { webSearchProvider, urlFetcher },
-                        workspaceId,
-                        workspaceStatusById: new Map([[workspaceId, "active"]]),
-                        pastChatScope,
-                      });
-                    }
-                  }
-                }
+                        decisions: new Map([
+                          [
+                            AI_MEMORY_FEATURE_ID,
+                            decideFeatureAccess({
+                              registry: FEATURE_REGISTRY,
+                              featureId: AI_MEMORY_FEATURE_ID,
+                              organizationId,
+                              userId,
+                              membership: true,
+                              user: {
+                                email: "member@example.test",
+                                emailVerified: true,
+                              },
+                              grants: {
+                                [AI_MEMORY_FEATURE_ID]: [
+                                  { type: "organization", organizationId },
+                                ],
+                              },
+                            }),
+                          ],
+                        ]),
+                      }),
+                      organizationId,
+                      orgAIConfig: null,
+                      managedAIResidency: "eu" as const,
+                      pinServerValidatedWorkspaceId: () => true,
+                      recordAuditEvent: noopAuditRecorder,
+                      refRegistry: createChatRefRegistry(),
+                      registryDispatch: BUSINESS_REGISTRY_DISPATCH,
+                      requestWorkspaceId: workspaceId,
+                      resolveMemorySourceWorkspaceIds: () => [],
+                      safeDb: unusedSafeDb,
+                      scopedDb: unusedScopedDb,
+                      skillMetadata,
+                      thirdPartyBoundary,
+                      threadId,
+                      toolDefectMemo: createChatToolDefectMemo(),
+                      downloadSource: {
+                        kind: "background" as const,
+                        reason: "test",
+                      },
+                      toolWorkspaceIds: resolveToolWorkspaceIds({
+                        pinnedIds: [],
+                        accessibleWorkspaceIds: [workspaceId],
+                      }),
+                      userId,
+                      userEmail: "standard@example.test",
+                      webSearchEnabled,
+                      webSearchProviders: { webSearchProvider, urlFetcher },
+                      workspaceId,
+                      workspaceStatusById: new Map([[workspaceId, "active"]]),
+                      pastChatScope,
+                    }),
+                  ),
+                });
               }
             }
           }
@@ -264,8 +280,11 @@ const buildRunScenarios = (): RunToolsProps[] => {
       }
     }
   }
-  return scenarios;
+  return requests;
 };
+
+const buildRunScenarios = (): RunToolsProps[] =>
+  buildRequestScenarios().flatMap(({ runs }) => runs);
 
 /**
  * The validation set the request path would build beside this run: the same
@@ -289,15 +308,6 @@ const registeredToolNames = (tools: ReturnType<typeof getChatTools>) =>
   Object.entries(tools).flatMap(([name, tool]) =>
     tool === undefined ? [] : [name],
   );
-
-const toolNamesMissingFromValidation = (scenario: RunToolsProps) => {
-  const validationNames = new Set(
-    registeredToolNames(validationToolsFor(scenario)),
-  );
-  return registeredToolNames(getChatTools(scenario)).filter(
-    (name) => !validationNames.has(name),
-  );
-};
 
 test("generated views follow general availability and explain deployment withholding in scripts", async () => {
   const run =
@@ -345,15 +355,20 @@ test("generated views follow general availability and explain deployment withhol
 
 describe("chat validation tool set", () => {
   test("contains every tool any run of the same request can expose", () => {
-    const scenarios = buildRunScenarios();
     const exposedByRuns = new Set<string>();
     const missing = new Set<string>();
-    for (const scenario of scenarios) {
-      for (const name of registeredToolNames(getChatTools(scenario))) {
-        exposedByRuns.add(name);
-      }
-      for (const name of toolNamesMissingFromValidation(scenario)) {
-        missing.add(name);
+    for (const { runs } of buildRequestScenarios()) {
+      const request = runs.at(0) ?? expect.unreachable("A request has no run");
+      const validationNames = new Set(
+        registeredToolNames(validationToolsFor(request)),
+      );
+      for (const run of runs) {
+        for (const name of registeredToolNames(getChatTools(run))) {
+          exposedByRuns.add(name);
+          if (!validationNames.has(name)) {
+            missing.add(name);
+          }
+        }
       }
     }
 

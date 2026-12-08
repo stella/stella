@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { MCP_LIST_ITEM_DETAIL } from "@stll/api-contract/mcp-deprecated-aliases";
+import { MCP_LIST_ITEM_DETAIL } from "@stll/api-contract/mcp-list-selection";
 import { isSafeIdValue } from "@stll/api-contract/safe-id";
 
 import { captureError } from "@/api/lib/analytics/capture";

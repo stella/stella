@@ -29,7 +29,7 @@ import {
   statuteAnchorKindPrefix,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import type { ListedAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
-import { normalizeUnicode } from "@stll/text-normalize";
+import { normalizeUnicode, regExpEscape } from "@stll/text-normalize";
 
 import {
   CZ_PROFILE,
@@ -336,8 +336,7 @@ const wrapperAlternatives = (
         leftClose.length,
     )
     .map(
-      ([open, close]) =>
-        `${RegExp.escape(open)}${inner}${RegExp.escape(close)}`,
+      ([open, close]) => `${regExpEscape(open)}${inner}${regExpEscape(close)}`,
     )
     .join("|");
 
@@ -399,7 +398,7 @@ const valueOf = (match: RegExpExecArray): string =>
 const alternation = (words: readonly string[]): string =>
   words
     .toSorted((left, right) => right.length - left.length)
-    .map((word) => RegExp.escape(word))
+    .map((word) => regExpEscape(word))
     .join("|");
 
 /** A sentence printed as its number (`věta 2`): what a grammar reads, and stores without leading zeros. */
@@ -705,7 +704,7 @@ export const createProvisionCitationGrammar = <
     // A value printed before its marker, bare or with stray wrapper marks
     // (`12`, `(12`, `12))`, `/ /2/`), or a marker after a stray mark
     // (`b,. pont`): it still names a level the chain did not read.
-    const markClass = `[${RegExp.escape(
+    const markClass = `[${regExpEscape(
       [
         ...new Set(
           levels.flatMap(({ wrappers = [] }) => wrappers.flat().join("")),
@@ -746,7 +745,7 @@ export const createProvisionCitationGrammar = <
     // its line: through spaces, connectors and an article only.
     const unreadBefore = new RegExp(
       `(?<!\\p{L})(?:${markerSource})(?:[ \\t\\u00A0]*(?:${jointSource}|${articles
-        .map((article) => `${RegExp.escape(article)}(?=[ \\t\\u00A0])`)
+        .map((article) => `${regExpEscape(article)}(?=[ \\t\\u00A0])`)
         .concat("(?!)")
         .join("|")}))*[ \\t\\u00A0]*$`,
       "iu",
@@ -764,7 +763,7 @@ export const createProvisionCitationGrammar = <
         "|",
       )})\\.?(?![\\p{L}\\p{N}])|(?:${[
         jointSource,
-        ...articles.map((article) => `${RegExp.escape(article)}(?=\\s)`),
+        ...articles.map((article) => `${regExpEscape(article)}(?=\\s)`),
       ].join("|")})|[ \\t\\u00A0]+)`,
     );
     const wordAt = sticky(String.raw`\S+[ \t\u00A0]*`);
@@ -825,7 +824,7 @@ export const createProvisionCitationGrammar = <
     );
     const leadAt = sticky(
       `\\s*(?:${[
-        ...articles.map((article) => `${RegExp.escape(article)}(?=\\s)`),
+        ...articles.map((article) => `${regExpEscape(article)}(?=\\s)`),
         ...modifierSources,
         "(?!)",
       ].join("|")})\\s*`,
@@ -860,7 +859,7 @@ export const createProvisionCitationGrammar = <
     const clauseEnd =
       /[.!?][)\]"”»']*(?=\s+\p{Lu}|\s*$)|\r?\n[ \t\u00A0]*\r?\n/u;
     const articleSource = articles
-      .map((article) => RegExp.escape(article))
+      .map((article) => regExpEscape(article))
       .concat("(?!)")
       .join("|");
     // An article between a value and its term (`b) az pontja`).
@@ -873,7 +872,7 @@ export const createProvisionCitationGrammar = <
       `^(?:${strayMarks}(?:${levels
         .map(({ value }) => `(?:${withoutNamedGroups(value)})`)
         .join("|")})${markClass}*\\.?|${ordinals
-        .map((ordinal) => RegExp.escape(ordinal))
+        .map((ordinal) => regExpEscape(ordinal))
         .concat("(?!)")
         .join("|")})$`,
       "iu",
@@ -1684,7 +1683,7 @@ export const createProvisionCitationGrammar = <
 /**
  * Pattern for a printed spelling whose spaces admit any whitespace run, or
  * none after a period ("Z. z." also reads "Z.z." and "Z.&nbsp;z."). Split
- * before escaping: `RegExp.escape` encodes spaces as `\x20`.
+ * before escaping: `regExpEscape` encodes spaces as `\x20`.
  */
 const spacedSpellingSource = (spelling: string): string => {
   const words = spelling.split(/\s+/u);
@@ -1697,7 +1696,7 @@ const spacedSpellingSource = (spelling: string): string => {
             ? String.raw`\s*`
             : String.raw`\s+`;
       }
-      return `${gap}${RegExp.escape(word)}`;
+      return `${gap}${regExpEscape(word)}`;
     })
     .join("");
 };
@@ -1803,7 +1802,7 @@ export const PROVISION_CITATION_GRAMMARS = {
       // (`Sb. m. s.`) share the gazette's suffix and are not statutes.
       source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?:${CZ_STATUTE_COLLECTION.spellings
         .toSorted((left, right) => right.length - left.length)
-        .map((spelling) => RegExp.escape(spelling))
+        .map((spelling) => regExpEscape(spelling))
         .join(
           "|",
         )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
@@ -1880,7 +1879,7 @@ export const PROVISION_CITATION_GRAMMARS = {
     connectors: [
       ",",
       ...SK_PROFILE.enumerationConnectors.map(
-        (word) => `${RegExp.escape(word)}(?=\\s)`,
+        (word) => `${regExpEscape(word)}(?=\\s)`,
       ),
       String.raw`v\s+spojení\s+s(?=\s)`,
     ],
@@ -1906,22 +1905,22 @@ export const PROVISION_CITATION_GRAMMARS = {
     levels: [
       {
         key: "section",
-        marker: `(?:${RegExp.escape(SK_PROFILE.citationTerms.section)}){1,2}`,
+        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.section)}){1,2}`,
         value: String.raw`\d{1,4}[a-zA-Z]?`,
       },
       {
         key: "subsection",
-        marker: RegExp.escape(SK_PROFILE.citationTerms.subsection),
+        marker: regExpEscape(SK_PROFILE.citationTerms.subsection),
         value: String.raw`\d+[a-zA-Z]?`,
       },
       {
         key: "letter",
-        marker: `(?:${RegExp.escape(SK_PROFILE.citationTerms.letter)}|${RegExp.escape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
+        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.letter)}|${regExpEscape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
         value: String.raw`(?<value>[a-zA-Z])[)/]?`,
       },
       {
         key: "point",
-        marker: `${RegExp.escape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
+        marker: `${regExpEscape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
         value: String.raw`\d+`,
       },
     ],

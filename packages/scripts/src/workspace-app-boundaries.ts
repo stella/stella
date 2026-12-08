@@ -6,6 +6,8 @@ import { API } from "tsrs/async";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { gitRenameArguments, parseGitRenames } from "./git-renames";
+import type { FileRename } from "./git-renames";
 import { type Node, parseSource, walk } from "./syntax-tree";
 
 const APP_BOUNDARY_LEDGER_PATH = "scripts/app-boundary-exceptions.json";
@@ -71,6 +73,53 @@ type PathAlias = {
 type AppBoundaryCollection = {
   edges: AppBoundaryEdge[];
   issues: AppBoundaryIssue[];
+  /**
+   * The repository-relative module, without extension, each source import
+   * resolves to through a relative path or a TypeScript path alias, keyed by
+   * the edge.
+   */
+  modules: ReadonlyMap<string, string>;
+};
+
+const MODULE_EXTENSION = /\.(?:[cm]?[jt]sx?|astro)$/u;
+
+/** A module path as an import names it: no extension, no trailing `/index`. */
+const modulePath = (file: string): string =>
+  file.replace(MODULE_EXTENSION, "").replace(/\/index$/u, "");
+
+/**
+ * The specifier an import of a moved module names after the move, or null
+ * when the specifier does not name the module's old path. The old specifier
+ * and the old file share their trailing path segments; the prefix before them
+ * (an alias or a relative path) stays, and the new file's path below the same
+ * file prefix replaces the shared segments.
+ */
+export const movedSpecifier = (
+  specifier: string,
+  rename: FileRename,
+): string | null => {
+  const from = modulePath(rename.from).split("/");
+  const named = specifier.split("/");
+  let shared = 0;
+  while (
+    shared < from.length &&
+    shared < named.length &&
+    from.at(-1 - shared) === named.at(-1 - shared)
+  ) {
+    shared += 1;
+  }
+  if (shared === 0) {
+    return null;
+  }
+  const filePrefix = from.slice(0, from.length - shared).join("/");
+  const to = modulePath(rename.to);
+  if (filePrefix === "" || !to.startsWith(`${filePrefix}/`)) {
+    return null;
+  }
+  return [
+    ...named.slice(0, named.length - shared),
+    ...to.slice(filePrefix.length + 1).split("/"),
+  ].join("/");
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -195,11 +244,12 @@ const wildcardMatch = (pattern: string, specifier: string): string | null => {
   return specifier.slice(prefix.length, specifier.length - suffix.length);
 };
 
-const appForAlias = (
+/** The app a path alias points into, and the absolute path it resolves to. */
+const aliasTarget = (
   specifier: string,
   aliases: readonly PathAlias[],
   apps: readonly Workspace[],
-): Workspace | null => {
+): { app: Workspace; resolved: string } | null => {
   const mostSpecificAliases = aliases.toSorted(
     (a, b) =>
       b.pattern.replaceAll("*", "").length -
@@ -216,7 +266,7 @@ const appForAlias = (
         : target;
       const app = appForPath(resolvedTarget, apps);
       if (app !== null) {
-        return app;
+        return { app, resolved: resolvedTarget };
       }
     }
   }
@@ -560,6 +610,39 @@ const sourceImportSpecifiers = (sourcePath: string, text: string): string[] => {
   return importedFiles;
 };
 
+/**
+ * The app a source import reaches, and the absolute module path it names when
+ * it goes through a relative path or an alias (a package specifier names an
+ * entry point, not a module file).
+ */
+const importTarget = ({
+  specifier,
+  sourcePath,
+  aliases,
+  apps,
+}: {
+  specifier: string;
+  sourcePath: string;
+  aliases: readonly PathAlias[];
+  apps: readonly Workspace[];
+}): { app: Workspace; resolved: string | null } | null => {
+  const packageApp = appForPackageSpecifier(specifier, apps);
+  if (packageApp !== null) {
+    return { app: packageApp, resolved: null };
+  }
+  if (specifier.startsWith(".")) {
+    const relative = path.resolve(path.dirname(sourcePath), specifier);
+    const relativeApp = appForPath(relative, apps);
+    if (relativeApp !== null) {
+      return { app: relativeApp, resolved: relative };
+    }
+  }
+  const aliased = aliasTarget(specifier, aliases, apps);
+  return aliased === null
+    ? null
+    : { app: aliased.app, resolved: aliased.resolved };
+};
+
 const collectAppBoundaryResult = async (
   rootDir: string,
 ): Promise<AppBoundaryCollection> => {
@@ -572,6 +655,7 @@ const collectAppBoundaryResult = async (
     const repositoryFiles = listRepositoryFiles(rootDir);
     const edges: AppBoundaryEdge[] = [];
     const issues: AppBoundaryIssue[] = [];
+    const modules = new Map<string, string>();
 
     for (const workspace of workspaces) {
       const workspaceFiles =
@@ -649,22 +733,29 @@ const collectAppBoundaryResult = async (
         const text = readFileSync(sourcePath, "utf-8");
         const importedFiles = sourceImportSpecifiers(sourcePath, text);
         for (const specifier of importedFiles) {
-          const target =
-            appForPackageSpecifier(specifier, apps) ??
-            (specifier.startsWith(".")
-              ? appForPath(
-                  path.resolve(path.dirname(sourcePath), specifier),
-                  apps,
-                )
-              : null) ??
-            appForAlias(specifier, aliases, apps);
-          if (target !== null && target.directory !== workspace.directory) {
-            edges.push({
+          const imported = importTarget({
+            specifier,
+            sourcePath,
+            aliases,
+            apps,
+          });
+          if (
+            imported !== null &&
+            imported.app.directory !== workspace.directory
+          ) {
+            const edge: AppBoundaryEdge = {
               kind: "source-import",
               source,
               specifier,
-              target: target.directory,
-            });
+              target: imported.app.directory,
+            };
+            edges.push(edge);
+            if (imported.resolved !== null) {
+              modules.set(
+                edgeKey(edge),
+                modulePath(repoRelativePath(rootDir, imported.resolved)),
+              );
+            }
           }
         }
       }
@@ -675,6 +766,7 @@ const collectAppBoundaryResult = async (
         ...new Map(edges.map((edge) => [edgeKey(edge), edge])).values(),
       ].toSorted((a, b) => edgeKey(a).localeCompare(edgeKey(b))),
       issues,
+      modules,
     };
   } finally {
     await api.close();
@@ -831,9 +923,15 @@ const isCiContext = (env: Readonly<Record<string, string | undefined>>) =>
     return value !== undefined && value !== "" && value !== "false";
   });
 
-const baselineIssue = (message: string): ExceptionsReadResult => ({
+type BaselineReadResult = ExceptionsReadResult & {
+  /** Tracked files Git reports moved between the merge base and the tree. */
+  renames: readonly FileRename[];
+};
+
+const baselineIssue = (message: string): BaselineReadResult => ({
   exceptions: [],
   issues: [{ message, path: APP_BOUNDARY_LEDGER_PATH }],
+  renames: [],
 });
 
 /** `rev-parse --verify --quiet` exits 1 without output for a ref that does not exist. */
@@ -850,7 +948,7 @@ const isAbsentRef = (run: GitRun): boolean =>
 const readBaselineExceptions = (
   rootDir: string,
   { env = process.env, git = runGit }: AppBoundaryOptions,
-): ExceptionsReadResult | null => {
+): BaselineReadResult | null => {
   const ci = isCiContext(env);
   const probe = git(rootDir, ["rev-parse", "--is-inside-work-tree"]);
   const withoutHistory =
@@ -940,7 +1038,16 @@ const readBaselineExceptions = (
   } catch {
     return baselineIssue("base app-boundary ledger must contain valid JSON");
   }
-  return parseExceptions(baselineValue, APP_BOUNDARY_LEDGER_PATH);
+  // A module moved since the base keeps its exception under the specifier
+  // that names its new path; Git's own rename detection says which moved.
+  const diff = git(rootDir, gitRenameArguments(mergeBase.stdout));
+  if (diff.kind !== "ok") {
+    return baselineIssue("moved files since the merge base could not be read");
+  }
+  return {
+    ...parseExceptions(baselineValue, APP_BOUNDARY_LEDGER_PATH),
+    renames: parseGitRenames(diff.stdout),
+  };
 };
 
 const violationMessage = (edge: AppBoundaryEdge): string => {
@@ -960,7 +1067,40 @@ const violationMessage = (edge: AppBoundaryEdge): string => {
 };
 
 /**
- * This ledger may only shrink. The legal atlas/API exceptions disappear when ingestion owns a package-level data-access
+ * The baseline exception a new one carries over when the module it imports
+ * moved: same kind (a source import), source and target, the old specifier
+ * named the file Git reports renamed, and the new specifier resolves to the
+ * renamed file. Null when no move explains the new exception.
+ */
+const movedFrom = (
+  edge: AppBoundaryEdge,
+  baseline: BaselineReadResult,
+  modules: ReadonlyMap<string, string>,
+): AppBoundaryEdge | null => {
+  const resolved = modules.get(edgeKey(edge));
+  if (edge.kind !== "source-import" || resolved === undefined) {
+    return null;
+  }
+  for (const rename of baseline.renames) {
+    if (modulePath(rename.to) !== resolved) {
+      continue;
+    }
+    const carried = baseline.exceptions.find(
+      (old) =>
+        old.kind === edge.kind &&
+        old.source === edge.source &&
+        old.target === edge.target &&
+        movedSpecifier(old.specifier, rename) === edge.specifier,
+    );
+    if (carried !== undefined) {
+      return carried;
+    }
+  }
+  return null;
+};
+
+/**
+ * This ledger may only shrink; a moved module's exception moves with it. The legal atlas/API exceptions disappear when ingestion owns a package-level data-access
  * boundary. The playground/web locale exception disappears when locale assets
  * have a shared package or generated owner.
  */
@@ -968,8 +1108,11 @@ export const validateWorkspaceAppBoundaries = async (
   rootDir: string,
   options: AppBoundaryOptions = {},
 ): Promise<AppBoundaryIssue[]> => {
-  const { edges: observed, issues: collectionIssues } =
-    await collectAppBoundaryResult(rootDir);
+  const {
+    edges: observed,
+    issues: collectionIssues,
+    modules,
+  } = await collectAppBoundaryResult(rootDir);
   const { exceptions, issues: exceptionIssues } = readExceptions(rootDir);
   const baseline = readBaselineExceptions(rootDir, options);
   const issues = [
@@ -983,11 +1126,24 @@ export const validateWorkspaceAppBoundaries = async (
 
   if (baseline?.issues.length === 0) {
     for (const edge of exceptions) {
-      if (!baselineKeys.has(edgeKey(edge))) {
+      if (baselineKeys.has(edgeKey(edge))) {
+        continue;
+      }
+      const moved = movedFrom(edge, baseline, modules);
+      const where = `${APP_BOUNDARY_LEDGER_PATH}:${edge.source} -> ${edge.specifier}`;
+      if (moved === null) {
         issues.push({
           message:
             "new app-boundary exceptions are forbidden; the ledger may only shrink",
-          path: `${APP_BOUNDARY_LEDGER_PATH}:${edge.source} -> ${edge.specifier}`,
+          path: where,
+        });
+      } else if (
+        exceptionKeys.has(edgeKey(moved)) ||
+        observedKeys.has(edgeKey(moved))
+      ) {
+        issues.push({
+          message: `a moved module's exception replaces its old one; ${moved.specifier} is still listed or imported`,
+          path: where,
         });
       }
     }

@@ -152,6 +152,18 @@ disallowed-methods = [
   { path = "aws_lc_rs::signature::VerificationAlgorithm::verify", allow-invalid = true, reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
   { path = "aws_lc_rs::signature::VerificationAlgorithm::verify_sig", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
   { path = "aws_lc_rs::signature::VerificationAlgorithm::verify_digest_sig", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+
+  # Every connection takes the desktop's proxy decision, which http_client
+  # owns: the runner socket is a desktop request upgraded there, and the
+  # updater's client is configured there.
+  { path = "tokio_tungstenite::client_async", reason = "open WebSockets with http_client::DesktopHttpClient::upgrade_to_websocket so they take the desktop proxy" },
+  { path = "tokio_tungstenite::client_async_with_config", reason = "open WebSockets with http_client::DesktopHttpClient::upgrade_to_websocket so they take the desktop proxy" },
+  # Exist only with tokio-tungstenite's `connect` feature.
+  { path = "tokio_tungstenite::connect_async", allow-invalid = true, reason = "open WebSockets with http_client::DesktopHttpClient::upgrade_to_websocket so they take the desktop proxy" },
+  { path = "tokio_tungstenite::connect_async_with_config", allow-invalid = true, reason = "open WebSockets with http_client::DesktopHttpClient::upgrade_to_websocket so they take the desktop proxy" },
+  { path = "tokio_tungstenite::connect_async_tls_with_config", allow-invalid = true, reason = "open WebSockets with http_client::DesktopHttpClient::upgrade_to_websocket so they take the desktop proxy" },
+  { path = "tauri_plugin_updater::UpdaterExt::updater", reason = "build the updater with http_client::updater_builder so it takes the desktop proxy" },
+  { path = "tauri_plugin_updater::UpdaterExt::updater_builder", reason = "build the updater with http_client::updater_builder so it takes the desktop proxy" },
 ]
 
 # Ban the types too: Default::default() and imported aliases must not create

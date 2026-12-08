@@ -459,6 +459,7 @@
     "localRun": {
       "backgroundTasks": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
+      "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
       "errorFailed": "Jūsų kompiuterio agentas užbaigė šį atsakymą nenurodęs priežasties. Bandykite dar kartą.",
       "errorFolderUnavailable": "Su šiuo pokalbiu susietas aplankas jūsų kompiuteryje nepasiekiamas. Patikrinkite jį stella desktop, tada išsiųskite tai dar kartą.",
       "errorLimitReached": "Programavimo agentas jūsų kompiuteryje pasiekė naudojimo limitą. Bandykite dar kartą, kai limitas atsinaujins.",
@@ -468,6 +469,7 @@
       "errorNotReached": "Jūsų kompiuteris neperėmė šio atsakymo. Įsitikinkite, kad stella desktop atidarytas ir prijungtas, ir bandykite dar kartą.",
       "errorRelinked": "stella desktop jūsų kompiuteryje buvo susietas iš naujo, todėl šis atsakymas sustojo. Išsiųskite jį dar kartą.",
       "errorRestoring": "Jūsų kompiuteris dar atšaukia failų pakeitimus. Po akimirkos išsiųskite tai dar kartą.",
+      "errorToolsUnavailable": "Programavimo agentas jūsų kompiuteryje negalėjo prisijungti prie programos stella įrankių, todėl šis atsakymas nebuvo vykdomas. Įsitikinkite, kad jūsų kompiuteris gali prisijungti prie programos stella, ir bandykite dar kartą.",
       "errorUnavailable": "Jūsų kompiuteris nustojo apdoroti šį atsakymą. Įsitikinkite, kad stella desktop atidarytas ir prijungtas, ir bandykite dar kartą.",
       "filesNotShared": "Failai, kurių nepavyko bendrinti, lieka jūsų kompiuteryje: {fileNames}",
       "folderApprovalDescription": "Leiskite {harness} dirbti jūsų kompiuterio aplanke „{folder}“. Jis gali jame skaityti, keisti ir trinti failus, o pridėti failai į jį nukopijuojami.",
@@ -485,11 +487,13 @@
       "limitResumeContinue": "Tęsti automatiškai, kai atsinaujins",
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
+        "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",
         "retrying": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą.",
         "retryingAttempt": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą (bandymas {attempt, number} iš {maxAttempts, number}).",
+        "signInEnding": "Programavimo agentas jūsų kompiuteryje paprašys prisijungti iš naujo laikotarpiu nuo {from} iki {until}. Prisijunkite per stella desktop iki to laiko.",
         "skillsUnavailable": "Šiai žinutei nepavyko įkelti jūsų įgūdžių, todėl agentas dirbo be jų."
       },
       "permissionAboveLimit": "Jūsų organizacija to neleidžia",

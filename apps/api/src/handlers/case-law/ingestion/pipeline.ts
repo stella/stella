@@ -94,11 +94,7 @@ import {
   extendPublisherRefusalHold,
   publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
-import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
-import {
-  recordSourceStoredTotalWithoutBudget,
-  refreshNextSourceStoredTotal,
-} from "@/api/handlers/case-law/ingestion/source-totals";
+import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
   heldAnswerStop,
   unusableAnswerStop,
@@ -126,10 +122,7 @@ import {
   remainingCycleMs,
   startCycleDeadline,
 } from "@/api/lib/legal-search/cycle-deadline";
-import type {
-  CycleDeadline,
-  StartCycleDeadlineOptions,
-} from "@/api/lib/legal-search/cycle-deadline";
+import type { StartCycleDeadlineOptions } from "@/api/lib/legal-search/cycle-deadline";
 import {
   RECONCILIATION_RETRY_DELAYS_MS,
   recordReconciliationCanaryProofTx,
@@ -157,15 +150,13 @@ type PipelineInput = {
   onDocumentObservation?: DocumentStageObserver;
   source: typeof caseLawSources.$inferSelect;
   sourceLease: CaseLawSourceIngestionLease;
-  checkPublisherProceedings?: CheckPublisherProceedings | undefined;
+  /**
+   * The proceeding check of this lease (`leasedPublisherProceedingCheck`).
+   * Required so every runner passes it explicitly: an adapter that declares a
+   * proceeding fence refuses the cycle without it.
+   */
+  checkPublisherProceedings: CheckPublisherProceedings | undefined;
   scopedDb: IngestionScopedDb;
-  countStoredTotalSource?: Parameters<
-    typeof refreshNextSourceStoredTotal
-  >[0]["countSource"];
-  acquireStoredTotalAdmission: (options: {
-    deadline: CycleDeadline;
-    phase?: "reserve" | "start";
-  }) => Promise<SourceStoredTotalAdmission>;
   /**
    * The cycle's time budget, and the signals that end it early. The loop
    * starts a page only while enough of the budget is left for the page to
@@ -238,6 +229,8 @@ const RETRY_HALT_REASON = {
     "Concurrent decision reconciliation; cursor held for retry",
   [PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH]:
     "Decision requires a newer text rule; cursor held for a compatible worker",
+  [PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION]:
+    "Decision was read by a newer parser; cursor held for a compatible worker",
 } as const satisfies Record<
   (typeof PROCESS_DECISION_RETRY_REASON)[keyof typeof PROCESS_DECISION_RETRY_REASON],
   string
@@ -467,13 +460,45 @@ const publisherHeldResult = (
       };
 };
 
+/**
+ * A source row that does not meet its adapter's declared controls is not
+ * crawled at all: no publisher request, no write, the cursor where it was.
+ */
+const sourceControlsRefusedResult = ({
+  source,
+  checkPublisherProceedings,
+}: PipelineInput): IngestionPipelineResult | undefined => {
+  const refusal = sourceControlRefusal({
+    adapterKey: source.adapterKey,
+    descriptor: source.descriptor ?? null,
+    config: source.config ?? null,
+    checkPublisherProceedings,
+  });
+  if (refusal === null) {
+    return undefined;
+  }
+  logger.error("case_law.ingestion.source_controls_refused", {
+    adapterKey: source.adapterKey,
+    sourceId: source.id,
+    refusal,
+  });
+  return {
+    ...failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR),
+    haltReason: `Source controls not met: ${refusal}`,
+    inserted: 0,
+    skipped: 0,
+    searchVectorFailures: 0,
+    s3UploadFailures: 0,
+    pagesProcessed: 0,
+    nextCursor: source.syncCursor,
+  };
+};
+
 const runScopedIngestionPipeline = async ({
   source,
   sourceLease,
   checkPublisherProceedings,
   scopedDb,
-  acquireStoredTotalAdmission,
-  countStoredTotalSource,
   onDocumentObservation,
   cycle,
   maxPages: maxPagesOverride,
@@ -1672,29 +1697,6 @@ const runScopedIngestionPipeline = async ({
   }
   cursor = checkpoint.cursor;
 
-  // Outside the checkpoint transaction: a durable refresh claim bounds
-  // daily counts, including failed attempts, through separate admission. A
-  // run without a cycle budget has no time to give a count, and records so.
-  if (deadline === undefined) {
-    await recordSourceStoredTotalWithoutBudget({
-      scopedDb,
-      sourceId: source.id,
-    });
-  } else {
-    await refreshNextSourceStoredTotal({
-      scopedDb,
-      ...(countStoredTotalSource === undefined
-        ? {}
-        : { countSource: countStoredTotalSource }),
-      deadline,
-      acquireAdmission: async (phase) =>
-        await acquireStoredTotalAdmission({
-          deadline,
-          ...(phase === undefined ? {} : { phase }),
-        }),
-    });
-  }
-
   const counts = {
     inserted,
     skipped,
@@ -1732,6 +1734,7 @@ export const runIngestionPipeline = async (
   await withExceptionScope(
     { type: "ingestion", adapterKey: input.source.adapterKey },
     async () =>
+      sourceControlsRefusedResult(input) ??
       publisherHeldResult(input.source) ??
       (await runScopedIngestionPipeline(input)),
   );

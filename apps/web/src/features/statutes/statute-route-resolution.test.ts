@@ -82,6 +82,22 @@ describe("resolving a statute address", () => {
     expect(log).toEqual({ byId: [DOCUMENT_ID], bySlug: [] });
   });
 
+  test("a segment no slug could take is missing without a read", async () => {
+    const { log, reads } = fakeCorpus(KNOWN);
+
+    const resolution = await resolveStatuteRoute(
+      {
+        asOf: undefined,
+        country: "cze",
+        slug: "Zákon č. 89/2012",
+      },
+      reads,
+    );
+
+    expect(resolution).toEqual({ type: "missing" });
+    expect(log).toEqual({ byId: [], bySlug: [] });
+  });
+
   test("a slug with no day reads the act's default text", async () => {
     const { log, reads } = fakeCorpus(KNOWN);
 

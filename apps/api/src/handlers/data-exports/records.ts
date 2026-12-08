@@ -64,6 +64,10 @@ export const SELLER_PROFILE_COLUMNS = {
   accountNumber: "export",
   defaultCurrency: "export",
   footerNotes: "export",
+  invoiceLayout: "export",
+  // The storage key is internal; the format says whether a logo is set.
+  logoS3Key: "omit",
+  logoFormat: "export",
   email: "export",
   isDefault: "export",
   archivedAt: "export",
@@ -434,6 +438,7 @@ export const CLAUSE_COLUMNS = {
   searchVector: "omit",
   currentVersion: "export",
   createdBy: "export",
+  updatedBy: "export",
   createdAt: "export",
   updatedAt: "export",
 } as const satisfies ColumnMap<typeof clauses>;
@@ -480,6 +485,7 @@ export const TEMPLATE_COLUMNS = {
   originType: "export",
   origin: "export",
   createdBy: "export",
+  updatedBy: "export",
   createdAt: "export",
   updatedAt: "export",
 } as const satisfies ColumnMap<typeof templates>;

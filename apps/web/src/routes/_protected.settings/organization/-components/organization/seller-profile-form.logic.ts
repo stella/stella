@@ -1,13 +1,27 @@
 import * as v from "valibot";
 
-import { PARTY_IDENTIFIER_MAX_LENGTH } from "@stll/api-contract";
+import {
+  INVOICE_LAYOUTS,
+  PARTY_IDENTIFIER_MAX_LENGTH,
+} from "@stll/api-contract";
 import type { SELLER_PROFILE_TEXT_FIELDS } from "@stll/api-contract";
+import {
+  SELLER_LOGO_MAX_UPLOAD_BYTES,
+  SELLER_LOGO_UPLOAD_MIME_TYPES,
+} from "@stll/api-contract/seller-logo";
+import type { SellerLogoUploadMimeType } from "@stll/api-contract/seller-logo";
 import { normalizeIban } from "@stll/invoicing";
 
 import type { SellerProfileInput } from "@/lib/organization/seller-profiles";
 
-/** The profile's text fields; whether it is a VAT payer is a switch. */
-type SellerProfileTextField = Exclude<keyof SellerProfileInput, "vatPayer">;
+/**
+ * The profile's text fields; whether it is a VAT payer is a switch and its
+ * invoice layout a choice.
+ */
+export type SellerProfileTextField = Exclude<
+  keyof SellerProfileInput,
+  "vatPayer" | "invoiceLayout"
+>;
 
 true satisfies Exclude<
   SellerProfileTextField,
@@ -119,6 +133,7 @@ export const sellerProfileFormSchema = (
         v.regex(/^[A-Z]{3}$/u, messages.invalidCurrency),
       ),
       footerNotes: optionalText(SELLER_PROFILE_LIMITS.footerNotes),
+      invoiceLayout: v.picklist(INVOICE_LAYOUTS, messages.invalidField),
     } satisfies Record<keyof SellerProfileInput, v.GenericSchema>),
     v.forward(
       v.partialCheck(
@@ -148,11 +163,13 @@ export const sellerProfileFormSchema = (
         accountNumber,
         defaultCurrency,
         footerNotes,
+        invoiceLayout,
       }) =>
         ({
           legalName,
           defaultCurrency,
           vatPayer,
+          invoiceLayout,
           ...(registrationId === undefined ? {} : { registrationId }),
           ...(taxId === undefined ? {} : { taxId }),
           ...(vatId === undefined ? {} : { vatId }),
@@ -170,5 +187,29 @@ export const sellerProfileFormSchema = (
           ...(footerNotes === undefined ? {} : { footerNotes }),
         }) satisfies SellerProfileInput,
     ),
+  );
+};
+
+/** The file chooser's filter: the types a logo upload accepts. */
+export const SELLER_LOGO_ACCEPT = SELLER_LOGO_UPLOAD_MIME_TYPES.join(",");
+
+/** The logo upload limit in megabytes, as the requirement copy states it. */
+export const SELLER_LOGO_MAX_UPLOAD_MEGABYTES =
+  SELLER_LOGO_MAX_UPLOAD_BYTES / (1024 * 1024);
+
+/**
+ * The upload type of a picked logo file, or `null` when the server would
+ * refuse it for its type or size, so a doomed file is never uploaded.
+ */
+export const sellerLogoUploadType = ({
+  type,
+  size,
+}: Pick<File, "type" | "size">): SellerLogoUploadMimeType | null => {
+  if (size < 1 || size > SELLER_LOGO_MAX_UPLOAD_BYTES) {
+    return null;
+  }
+  return (
+    SELLER_LOGO_UPLOAD_MIME_TYPES.find((candidate) => candidate === type) ??
+    null
   );
 };

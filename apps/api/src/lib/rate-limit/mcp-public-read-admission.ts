@@ -1,13 +1,13 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import { declareFingerprintFields } from "@stll/errors";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { env } from "@/api/env";
 import { detached } from "@/api/lib/analytics/capture";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import type { McpRequestContext } from "@/api/mcp/context";
 
 import {

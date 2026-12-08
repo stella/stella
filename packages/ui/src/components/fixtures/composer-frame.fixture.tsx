@@ -16,6 +16,7 @@ const width = `${params.get("width") ?? "360"}px`;
 
 const ComposerFrameFixture = () => {
   const [draft, setDraft] = useState("");
+  const [sends, setSends] = useState(0);
   return (
     <main className="flex min-h-dvh flex-col items-center justify-end p-4">
       <div style={{ width }}>
@@ -38,12 +39,18 @@ const ComposerFrameFixture = () => {
             />
           }
           trailing={
-            <Button aria-label="Send" size="icon-round" variant="composer">
+            <Button
+              aria-label="Send"
+              onClick={() => setSends((count) => count + 1)}
+              size="icon-round"
+              variant="composer"
+            >
               ↑
             </Button>
           }
         />
       </div>
+      <output aria-label="Sends">{sends}</output>
     </main>
   );
 };

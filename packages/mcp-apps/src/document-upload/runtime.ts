@@ -94,14 +94,14 @@ const uploadSelectedFile = async ({
       app,
       DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.reserve,
       buildDocumentVersionUploadReservationInput({
-        entityId: uploadTarget.entityId,
+        entityId: uploadTarget.documentId,
         file: {
           name: file.name,
           mimeType: file.type || "application/octet-stream",
           size: file.size,
           sha256Hex: await hashUploadFile(file),
         },
-        workspaceId: uploadTarget.workspaceId,
+        workspaceId: uploadTarget.matterId,
       }),
     );
     if (Result.isError(reserved)) {
@@ -135,7 +135,7 @@ const uploadSelectedFile = async ({
       DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.finalize,
       buildUploadFinalizeInput({
         uploadId,
-        workspaceId: uploadTarget.workspaceId,
+        workspaceId: uploadTarget.matterId,
       }),
     );
     if (Result.isError(finalized)) {
@@ -159,7 +159,7 @@ const uploadSelectedFile = async ({
         DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.abort,
         buildUploadAbortInput({
           uploadId: failedUploadId,
-          workspaceId: uploadTarget.workspaceId,
+          workspaceId: uploadTarget.matterId,
         }),
         true,
       );
@@ -295,7 +295,7 @@ export const createDocumentUploadRuntime = (
     const target = targetController.snapshot();
     publish({
       targetLabel: target
-        ? t("documentTarget", { documentId: target.entityId })
+        ? t("documentTarget", { documentId: target.documentId })
         : t("connecting"),
     });
     applyUploadHostStyles(context);

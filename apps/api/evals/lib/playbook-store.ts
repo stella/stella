@@ -139,17 +139,27 @@ export const createPlaybookStore = ({
             "the eval store answers selects on playbook definitions, agent skills, and entities only",
           );
         }
-        return {
+        const source = {
+          // The listing joins each playbook's last editor; the eval's
+          // playbooks name none.
+          leftJoin: () => source,
           where: () => ({
             for: () => {
               const row = lastRead();
               return row === undefined ? [] : [{ updatedAt: row.updatedAt }];
             },
             orderBy: () => ({
-              limit: () => [...rows.values()],
+              limit: () =>
+                [...rows.values()].map((row) => ({
+                  ...row,
+                  updatedById: null,
+                  updatedByName: null,
+                  updatedByImage: null,
+                })),
             }),
           }),
         };
+        return source;
       },
     }),
     insert: () => ({

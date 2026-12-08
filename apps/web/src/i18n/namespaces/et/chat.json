@@ -459,6 +459,7 @@
     "localRun": {
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
+      "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
       "errorLimitReached": "Teie arvutis töötav programmeerimisagent jõudis kasutuslimiidini. Proovige uuesti, kui limiit lähtestub.",
@@ -468,6 +469,7 @@
       "errorNotReached": "Teie arvuti ei võtnud seda vastust vastu. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
       "errorRelinked": "stella desktop seoti teie arvutis uuesti, seega see vastus peatus. Saatke see uuesti.",
       "errorRestoring": "Teie arvuti võtab veel failimuudatusi tagasi. Saatke see hetke pärast uuesti.",
+      "errorToolsUnavailable": "Teie arvutis töötav programmeerimisagent ei saanud ühendust rakenduse stella tööriistadega, seega seda vastust ei käivitatud. Veenduge, et teie arvuti saab ühenduse rakendusega stella, ning proovige uuesti.",
       "errorUnavailable": "Teie arvuti lõpetas selle vastuse töötlemise. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
       "filesNotShared": "Failid, mida ei õnnestunud jagada, jäävad teie arvutisse: {fileNames}",
       "folderApprovalDescription": "Lubage agendil {harness} töötada teie arvuti kaustas „{folder}“. See saab seal faile lugeda, muuta ja kustutada ning manustatud failid kopeeritakse sinna.",
@@ -485,11 +487,13 @@
       "limitResumeContinue": "Jätka automaatselt, kui limiit lähtestub",
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
+        "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
+        "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "permissionAboveLimit": "Teie organisatsioon seda ei luba",

@@ -124,8 +124,9 @@ const openLinkedInvoice = async (
   if (unavailable !== null) {
     return Result.err(unavailable);
   }
+  // The page states the document's text; only its PDF prints the logo.
   const data = buildInvoiceTemplateData(
-    invoiceDocumentRenderOptions(document, linked.ledger),
+    invoiceDocumentRenderOptions(document, linked.ledger, null),
   );
   if (data.isErr()) {
     return Result.err(
@@ -172,21 +173,33 @@ const openLinkedInvoice = async (
             }
           : { kind: settlement.kind },
       outstandingAmount: amountDueCents(linked.amountDue),
-      seller: data.value.seller?.name ?? null,
+      seller: data.value.sellerName,
       buyer: data.value.buyer.name,
-      meta: data.value.meta,
-      // Net, VAT and the total, each with its label in the invoice language.
+      meta: data.value.dates.map(({ label, value }) => ({ label, value })),
+      // Net, VAT and the total, each with its label in the invoice language;
+      // a seller outside VAT states only the total.
       totals: [
-        { label: data.value.labels.net, value: data.value.totals.net },
-        { label: data.value.labels.vat, value: data.value.totals.vat },
+        ...(data.value.vatLayout === "vat_payer"
+          ? [
+              { label: data.value.labels.net, value: data.value.totals.net },
+              { label: data.value.labels.vat, value: data.value.totals.vat },
+            ]
+          : []),
         { label: data.value.labels.total, value: data.value.totals.gross },
       ],
       payment: payable
         ? {
             label: data.value.labels.payment,
-            fields: payable.fields,
-            accountNumber: payable.accountNumber,
-            qrSvg: payable.qrSvg,
+            fields: [
+              payable.amountDue,
+              payable.dueDate,
+              // The page shows the account number on its own.
+              ...payable.details.filter(
+                (field) => field !== payable.accountNumber,
+              ),
+            ].filter((field) => field !== null),
+            accountNumber: payable.accountNumber?.value ?? null,
+            qrSvg: payable.qr?.svg ?? null,
           }
         : null,
       files: {

@@ -3,12 +3,23 @@
  * pending, in governed batches. The pending rows are the checkpoint: a
  * committed batch is never selected again, an interrupted pass resumes where
  * it stopped, and a pass over a table with none left changes nothing.
+ *
+ * A backfill whose pending predicate is costly to probe across the whole
+ * table declares `watermark`: each time the repair is seen complete (a pass
+ * ends, or a migrate run reads nothing owed), the time is recorded, and from
+ * then on only rows changed since it, less `WATERMARK_LAG` and the
+ * backfill's own margin, are probed and walked. A row an older release writes
+ * after that time is still owed, so the next migrate run fills it.
  */
+
+import { panic } from "better-result";
 
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
+import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
+import { isRecord } from "../lib/type-guards";
 import { createBackfillRuntime } from "./backfill-runtime";
 import type {
   OnlineMigrationConnection,
@@ -30,6 +41,8 @@ type PendingRowBatch = (options: {
   /** At most this many, never above the repair's own batch size. */
   size: number;
   cursor: string | null;
+  /** The rows this pass owes, a predicate over `tableName`. */
+  owed: string;
 }) => Promise<{ cursor: string | null; done: boolean; value: number }>;
 
 type PendingRowBackfill = {
@@ -42,7 +55,23 @@ type PendingRowBackfill = {
   reason: string;
   batchSize: number;
   batch: PendingRowBatch;
+  /**
+   * Probe only rows changed since the repair was last seen complete:
+   * `changedSince(at)` is a predicate over `tableName` given `at`, a SQL
+   * `timestamptz` expression already held back by `WATERMARK_LAG`, and must
+   * hold for every row a writer can leave pending after `at`.
+   */
+  watermark?: { changedSince: (at: string) => string };
 };
+
+const SQL_NAME = /^[a-z0-9-]+$/u;
+/**
+ * How long before the recorded time rows are still probed. A writer's
+ * transaction stamps its times when it runs but shows its rows only when it
+ * commits, so a row committed after the watermark can carry a time before
+ * it; a transaction still open this long after its write is not expected.
+ */
+const WATERMARK_LAG = "interval '1 hour'";
 
 export const createPendingRowBackfill = (
   {
@@ -53,23 +82,62 @@ export const createPendingRowBackfill = (
     reason,
     batchSize,
     batch,
+    watermark,
   }: PendingRowBackfill,
   { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
-) =>
-  ({
+) => {
+  if (!SQL_NAME.test(name)) {
+    panic(`Backfill name ${name} is not a plain SQL literal`);
+  }
+  /** The row recording when the repair was last seen complete. */
+  const watermarkName = `${name}-observed`;
+  const watermarkAt = `(SELECT observed.updated_at - ${WATERMARK_LAG}
+     FROM public.database_backfill_states AS observed
+    WHERE observed.name = '${watermarkName}')`;
+  const owed =
+    watermark === undefined
+      ? pending
+      : `${pending} AND (${watermarkAt} IS NULL OR ${watermark.changedSince(watermarkAt)})`;
+  /** Record `at` (the statement's time when null) as seen complete. */
+  const recordWatermark = async (
+    connection: Pick<OnlineMigrationConnection, "execute">,
+    at: string | null,
+  ) => {
+    if (watermark === undefined) {
+      return;
+    }
+    await connection.execute(
+      `INSERT INTO public.database_backfill_states (name, cursor, batch, updated_at)
+       VALUES ($1, $2, $3::text::jsonb, COALESCE($4::text::timestamptz, now()))
+       ON CONFLICT (name) DO UPDATE SET updated_at = excluded.updated_at`,
+      [
+        watermarkName,
+        null,
+        JSON.stringify(initialBatchState(loadGateHealthConfig())),
+        at,
+      ],
+    );
+  };
+  return {
     name,
     introducedBy,
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
       const left = await connection.query(
-        `SELECT 1 FROM public.${tableName} WHERE ${pending} LIMIT 1`,
+        `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`,
       );
       if (left.length === 0) {
         return { type: "complete" };
       }
-      const checkpoint = await connection.query(
-        "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
-        [name],
-      );
+      const checkpoint =
+        watermark === undefined
+          ? await connection.query(
+              "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
+              [name],
+            )
+          : await connection.query(
+              "SELECT 1 FROM public.database_backfill_states WHERE name IN ($1, $2)",
+              [name, watermarkName],
+            );
       return checkpoint.length === 0
         ? { type: "incomplete", reason }
         : {
@@ -80,7 +148,20 @@ export const createPendingRowBackfill = (
             heldSince: null,
           };
     },
+    recordComplete: async (connection) => {
+      await recordWatermark(connection, null);
+    },
     repair: async (connection) => {
+      // A row a writer leaves pending while the pass runs is owed from the
+      // pass's start, so the next run walks it.
+      const [started] =
+        watermark === undefined
+          ? []
+          : await connection.query("SELECT now()::text AS at");
+      const startedAt =
+        isRecord(started) && typeof started["at"] === "string"
+          ? started["at"]
+          : null;
       const runtime = createBackfillRuntime({
         name,
         tableName,
@@ -98,15 +179,22 @@ export const createPendingRowBackfill = (
           step: async () =>
             await runtime.step(
               async ({ tx, size, cursor }) =>
-                await batch({ tx, size: Math.min(size, batchSize), cursor }),
+                await batch({
+                  tx,
+                  size: Math.min(size, batchSize),
+                  cursor,
+                  owed,
+                }),
             ),
         });
         if (pass.isErr()) {
           throw pass.error;
         }
+        await recordWatermark(connection, startedAt);
         return { type: "complete" };
       } finally {
         await runtime.close();
       }
     },
-  }) satisfies OnlineRepair;
+  } satisfies OnlineRepair;
+};

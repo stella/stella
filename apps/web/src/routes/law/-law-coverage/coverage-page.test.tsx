@@ -168,7 +168,14 @@ describe("the coverage page states what it counts", () => {
       <CaseLawCoveragePage
         coverage={{
           ...COVERAGE,
-          countries: [{ ...CZECHIA, sources: [NEARLY_COMPLETE] }],
+          countries: [
+            {
+              ...CZECHIA,
+              health: "current",
+              sourcesBehind: 0,
+              sources: [NEARLY_COMPLETE],
+            },
+          ],
         }}
       />,
     );
@@ -335,6 +342,37 @@ describe("the coverage page states what it counts", () => {
     );
   });
 
+  test("the country line states the API's headline, its newest sync first", () => {
+    // The API's count disagrees with the rows on purpose: the line must not
+    // recount them.
+    setSystemTime(new Date(COVERAGE.generatedAt));
+    try {
+      const markup = render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                health: "delayed",
+                sourcesBehind: 2,
+                sources: [NEARLY_COMPLETE],
+              },
+            ],
+          }}
+        />,
+      );
+      expect(markup).toContain("2 sources need attention");
+      expect(markup).not.toContain("All sources up to date");
+      expect(markup.indexOf("Synced ")).toBeGreaterThan(-1);
+      expect(markup.indexOf("Synced ")).toBeLessThan(
+        markup.indexOf("2 sources need attention"),
+      );
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test("a switched-off source is listed with its state, never as an exception in the country line", () => {
     const markup = render(
       <CaseLawCoveragePage
@@ -343,6 +381,9 @@ describe("the coverage page states what it counts", () => {
           countries: [
             {
               ...CZECHIA,
+              // The API counts no switched-off source as behind.
+              health: "current",
+              sourcesBehind: 0,
               sources: [
                 NEARLY_COMPLETE,
                 {
@@ -503,7 +544,15 @@ describe("the coverage page states what it counts", () => {
       <CaseLawCoveragePage
         coverage={{
           ...COVERAGE,
-          countries: [{ ...CZECHIA, sources: [snapshot] }],
+          countries: [
+            {
+              ...CZECHIA,
+              health: "snapshot",
+              latestSourceSyncAt: null,
+              sourcesBehind: 0,
+              sources: [snapshot],
+            },
+          ],
         }}
       />,
     );

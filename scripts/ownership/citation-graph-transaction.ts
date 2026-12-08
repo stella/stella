@@ -3,7 +3,7 @@ import type { OwnershipEntry } from "../ownership-types.ts";
 export default {
   id: "citation-graph-transaction",
   capability: "Acquiring the citation graph transaction lock",
-  owner: ["apps/api/src/handlers/case-law/citation-graph-transaction.ts"],
+  owner: ["apps/api/src/lib/case-law/citation-graph-transaction.ts"],
   summary:
     "The graph owner acquires its advisory lock before domain row locks and passes a branded transaction to graph writers. The conditional owner declines busy walks before reading their cursor.",
   enforcement: {
@@ -15,7 +15,7 @@ export default {
         reason: "Declares the confined lock key.",
       },
       {
-        path: "apps/api/src/handlers/case-law/citation-graph-transaction.test.ts",
+        path: "apps/api/src/lib/case-law/citation-graph-transaction.test.ts",
         reason: "Checks graph admission and failed acquisition.",
       },
       {

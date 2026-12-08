@@ -330,6 +330,7 @@ type PendingTextMessageKey =
   | "knowledge.library.kinds.styles.description"
   | "knowledge.library.kinds.styles.title"
   | "knowledge.library.kinds.templates.description"
+  | "knowledge.library.mostUsed"
   | "knowledge.library.new"
   | "knowledge.library.searchPlaceholder"
   | "knowledge.mcp.callbackConnectedDescription"

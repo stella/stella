@@ -4,17 +4,23 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
-import { styleSets } from "@/api/db/schema";
+import { BUILT_IN_STYLE_USAGE_ITEM_ID, styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedStyleSetId } from "@/api/lib/safe-id-boundaries";
 import { styleSetColumns } from "@/api/lib/style-sets";
+import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 const querySchema = v.object({
   limit: v.optional(
@@ -36,7 +42,8 @@ const config = {
   description:
     "List the organization's style sets, most recently updated first, with " +
     "cursor pagination; deleted ones are left out. Each item carries the " +
-    "name, file name, size in bytes, and timestamps, and the response also " +
+    "name, file name, size in bytes, timestamps, and the member who last " +
+    "changed it (null when unknown), and the response also " +
     "reports the maximum number of style sets the organization may hold.",
   permissions: { styleSet: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -83,18 +90,44 @@ export default createSafeRootHandler(
       }
     }
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { rows, usageOf } = yield* Result.await(
+      safeDb(async (tx) => {
+        const pageRows = await tx
           .select({
             ...styleSetColumns,
+            ...LIBRARY_EDITOR_COLUMNS,
             updatedAtCursor: styleSetCursor.cursorValue.as("updated_at_cursor"),
           })
           .from(styleSets)
+          .leftJoin(
+            ...libraryEditorJoins(
+              styleSets.updatedBy,
+              session.activeOrganizationId,
+            ).member,
+          )
+          .leftJoin(
+            ...libraryEditorJoins(
+              styleSets.updatedBy,
+              session.activeOrganizationId,
+            ).user,
+          )
           .where(and(...conditions))
           .orderBy(desc(styleSets.updatedAt), desc(styleSets.id))
-          .limit(limit + 1),
-      ),
+          .limit(limit + 1);
+        return {
+          rows: pageRows,
+          // The built-in stella style has no row; its uses are counted under
+          // an id of its own, read beside the saved sets'.
+          usageOf: await readLibraryUsage(tx, {
+            organizationId: session.activeOrganizationId,
+            kind: "style_set",
+            itemIds: [
+              BUILT_IN_STYLE_USAGE_ITEM_ID,
+              ...pageRows.map((row) => row.id),
+            ],
+          }),
+        };
+      }),
     );
     const page = createCursorPage({
       rows,
@@ -112,7 +145,10 @@ export default createSafeRootHandler(
         sizeBytes: item.sizeBytes,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
+        usage: usageOf(item.id),
+        updatedBy: toLibraryEditor(item),
       })),
+      builtInStyleUsage: usageOf(BUILT_IN_STYLE_USAGE_ITEM_ID),
       styleSetsCountLimit: LIMITS.styleSetsCount,
     });
   },

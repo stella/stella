@@ -39,6 +39,7 @@ import * as v from "valibot";
 import { createDetached } from "@stll/errors";
 
 import {
+  FAKE_CODEX_VERSION,
   FAKE_COMPLETION_VERSION,
   FAKE_CONTEXT_WINDOW,
   FAKE_FORK_BOUNDARY,
@@ -1733,7 +1734,7 @@ describe("Codex adapter over a stdio app-server", () => {
       throw probed.error;
     }
     expect(probed.value).toEqual({
-      version: "0.166.0",
+      version: FAKE_CODEX_VERSION,
       auth: { type: "signed_in", method: "chatgpt", plan: "plus" },
       models: [
         {

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
@@ -10,12 +10,20 @@ import {
   SubprocessError,
 } from "@/api/lib/errors/tagged-errors";
 import { ZIP_NAME_CODE_PAGE_ENV } from "@/api/lib/files/zip-name-code-page";
+import { errorFields } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import {
   classifySubprocessTermination,
+  drainStreamTail,
   readProcessRss,
   spawnBinaryWorker,
   spawnWorker,
 } from "@/api/lib/subprocess";
+
+class WorkerCallError extends TaggedError("WorkerCallError")<{
+  message: string;
+  cause: unknown;
+}> {}
 
 const FIXTURES_DIR = path.resolve(import.meta.dir, "__fixtures__");
 const ECHO_WORKER = path.resolve(FIXTURES_DIR, "echo-worker.ts");
@@ -98,6 +106,37 @@ describe("spawnWorker", () => {
         signalCode: "SIGTERM",
       });
     }
+  });
+
+  test("a failed worker names how it ended in the failure record, not only its type", async () => {
+    const [exited, timedOut] = await Promise.all([
+      spawnWorker({
+        workerPath: FAIL_WORKER,
+        stdin: new Blob([""]),
+        timeoutMs: 5000,
+      }),
+      spawnWorker({
+        workerPath: SLEEP_WORKER,
+        stdin: new Blob([""]),
+        timeoutMs: 500, // timeout under test
+      }),
+    ]);
+    if (Result.isOk(exited) || Result.isOk(timedOut)) {
+      throw new TypeError("both workers must fail");
+    }
+    const wrapped = new WorkerCallError({
+      message: "The worker call failed",
+      cause: timedOut.error,
+    });
+
+    expect(errorFields(readEvidence(exited.error))).toMatchObject({
+      "error.type": "SubprocessError",
+      "error.code": "exit_1",
+    });
+    expect(errorFields(readEvidence(wrapped))).toMatchObject({
+      "error.cause.type": "SubprocessError",
+      "error.cause.code": "timeout_SIGTERM",
+    });
   });
 
   test("classifies a self-termination as an external termination", async () => {
@@ -184,6 +223,36 @@ describe("spawnWorker", () => {
       "message",
       expect.stringContaining("The operation was aborted."),
     );
+  });
+});
+
+describe("drainStreamTail", () => {
+  const streamOf = (...chunks: Uint8Array[]) =>
+    new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        for (const chunk of chunks) {
+          controller.enqueue(chunk);
+        }
+        controller.close();
+      },
+    });
+
+  test("keeps the last bytes, starting at a whole character", async () => {
+    const encoded = new TextEncoder().encode("prvni\nžluťoučký kůň");
+    // Three bytes from the end lands inside "ů"; "ň" is the last two.
+    expect(
+      await drainStreamTail(
+        streamOf(encoded.subarray(0, 4), encoded.subarray(4)),
+        3,
+      ),
+    ).toBe("ň");
+    expect(await drainStreamTail(streamOf(encoded), 6)).toBe("kůň");
+  });
+
+  test("names a tail that is not UTF-8 instead of guessing its letters", async () => {
+    expect(
+      await drainStreamTail(streamOf(new Uint8Array([0x61, 0xff, 0x62])), 64),
+    ).toBe("(stderr is not UTF-8)");
   });
 });
 

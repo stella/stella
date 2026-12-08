@@ -3024,7 +3024,7 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/citation-authority.test.ts": {
+    "src/lib/case-law/citation-authority.test.ts": {
       "peakMb": 849,
       "baselineMb": 204,
       "source": {
@@ -3032,7 +3032,7 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/case-law/citation-court-hint.test.ts": {
+    "src/lib/case-law/citation-court-hint.test.ts": {
       "peakMb": 212,
       "baselineMb": 212,
       "source": {
@@ -3040,7 +3040,7 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/case-law/citation-decision-type-hint.test.ts": {
+    "src/lib/case-law/citation-decision-type-hint.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
       "source": {
@@ -3048,7 +3048,7 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/citation-graph-transaction.test.ts": {
+    "src/lib/case-law/citation-graph-transaction.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
       "source": {
@@ -3056,7 +3056,7 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/case-law/citation-jurisdiction-policy.test.ts": {
+    "src/lib/case-law/citation-jurisdiction-policy.test.ts": {
       "peakMb": 220,
       "baselineMb": 212,
       "source": {
@@ -3096,7 +3096,7 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/citation-resolution.db.test.ts": {
+    "src/lib/case-law/citation-resolution.db.test.ts": {
       "peakMb": 776,
       "baselineMb": 204,
       "source": {
@@ -5384,14 +5384,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/ingestion/pipeline-stored-total.test.ts": {
-      "peakMb": 963,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/case-law/ingestion/pipeline-unread-items.db.test.ts": {
       "peakMb": 847,
       "baselineMb": 212,
@@ -6216,7 +6208,7 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/case-law/polarity/consts.test.ts": {
+    "src/lib/case-law/polarity/consts.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
       "source": {
@@ -24734,14 +24726,6 @@
       "source": {
         "runId": "46216022301",
         "job": "measure-3"
-      }
-    },
-    "src/lib/redis-keys.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-1"
       }
     },
     "src/lib/redis-options.test.ts": {

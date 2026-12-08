@@ -1553,8 +1553,13 @@ const renderParagraphBlock = ({
         // height, so its first line box, and with it its baseline, is the
         // paragraph's first line's at every size and zoom; only the number
         // inside it is set smaller in the chrome face, standing on that
-        // baseline.
-        <span className="absolute start-0 select-none" data-reader-chrome="">
+        // baseline. `data-paragraph-number` names the box for tests and
+        // recordings, so they never depend on how it is styled.
+        <span
+          className="absolute start-0 select-none"
+          data-paragraph-number=""
+          data-reader-chrome=""
+        >
           <HighlightedText
             activeMatchIndex={activeMatchIndex}
             className="reader-chrome text-muted-foreground text-[0.8em]"

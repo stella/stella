@@ -13,7 +13,7 @@ import {
   type MemberExpression,
   type Node,
   type ObjectExpression,
-  type ObjectProperty as Property,
+  type ObjectLiteralProperty as Property,
   parseSource,
   type SpreadElement,
   type Statement,
@@ -604,12 +604,12 @@ class TransferReadInspector {
     options: ObjectExpression,
     name: string,
   ): Expression | undefined => {
+    // A shorthand entry is a plain `init` entry too, so this admits it.
     const property = options.properties.find(
       (candidate) =>
-        ((candidate.type === "Property" &&
-          !candidate.method &&
-          candidate.kind === "init") ||
-          (candidate.type === "Property" && candidate.shorthand)) &&
+        candidate.type === "Property" &&
+        !candidate.method &&
+        candidate.kind === "init" &&
         this.propertyKey(candidate) === name,
     );
     if (property === undefined) {

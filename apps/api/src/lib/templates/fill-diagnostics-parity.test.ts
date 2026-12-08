@@ -260,8 +260,8 @@ const TEMPLATE_ID = "00000000-0000-4000-8000-000000000000";
 const organizationId = toSafeId<"organization">("org_parity");
 const userId = toSafeId<"user">("user_parity");
 
-/** A transaction that keeps the rows inserted into it and accepts the
- *  template use-count bump. */
+/** A transaction that keeps the rows inserted into it and accepts any
+ *  update. */
 const recordingTx = (rows: Record<string, unknown>[]) => ({
   insert: () => ({
     values: async (row: Record<string, unknown>) => {

@@ -17,6 +17,7 @@ const { cleanup, render } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { ChatApprovalContext } = await import("./chat-approval-context");
@@ -57,28 +58,32 @@ const threadView = (threadMessages: ChatUIMessage[], analytics: Analytics) => (
   <ChatThreadTestRouter>
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <AnalyticsContext value={analytics}>
-          <ChatMattersContext
-            value={{ createDocumentMattersView: { type: "empty" } }}
-          >
-            <ChatApprovalContext value={testChatApprovalContextValue}>
-              <ChatEditorProvider>
-                <ChatThreadMessages
-                  activitySession={{
-                    reportedUnknownActivityTypes: new Set<string>(),
-                  }}
-                  messages={threadMessages}
-                  onAskUserSubmit={() => {}}
-                  onCreateDocumentResolve={() => {}}
-                  onOpenCreatedDocument={() => {}}
-                  streamdownComponents={{
-                    a: ({ children, ...props }) => <a {...props}>{children}</a>,
-                  }}
-                />
-              </ChatEditorProvider>
-            </ChatApprovalContext>
-          </ChatMattersContext>
-        </AnalyticsContext>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AnalyticsContext value={analytics}>
+            <ChatMattersContext
+              value={{ createDocumentMattersView: { type: "empty" } }}
+            >
+              <ChatApprovalContext value={testChatApprovalContextValue}>
+                <ChatEditorProvider>
+                  <ChatThreadMessages
+                    activitySession={{
+                      reportedUnknownActivityTypes: new Set<string>(),
+                    }}
+                    messages={threadMessages}
+                    onAskUserSubmit={() => {}}
+                    onCreateDocumentResolve={() => {}}
+                    onOpenCreatedDocument={() => {}}
+                    streamdownComponents={{
+                      a: ({ children, ...props }) => (
+                        <a {...props}>{children}</a>
+                      ),
+                    }}
+                  />
+                </ChatEditorProvider>
+              </ChatApprovalContext>
+            </ChatMattersContext>
+          </AnalyticsContext>
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
   </ChatThreadTestRouter>
