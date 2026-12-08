@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
   capabilityCatalogFreshness,
-  writeCatalogInputStamp,
+  exportCatalogAndStamp,
 } from "./capability-catalog-freshness";
 
 const STAMP = "cli/.cache/catalog-input-hash";
@@ -58,7 +58,9 @@ const withRepository = async (run: (fixture: Fixture) => Promise<void>) => {
       stamp: STAMP,
       shards: "cli/capabilities",
     };
-    writeCatalogInputStamp(options);
+    expect(exportCatalogAndStamp(options, () => 0)).toEqual({
+      status: "stamped",
+    });
     await run({ options, write, git });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -81,6 +83,49 @@ test("an edit to an input after the export makes the shards stale", async () => 
 test("a removed input makes the shards stale", async () => {
   await withRepository(async ({ options, git }) => {
     git("rm", "--quiet", "api/handlers/gadgets.ts");
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+});
+
+test("an input deleted without staging is stale, and stamps like any tree", async () => {
+  await withRepository(async ({ options }) => {
+    const deleted = path.join(options.root, "api/handlers/gadgets.ts");
+    await rm(deleted);
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+    expect(exportCatalogAndStamp(options, () => 0)).toEqual({
+      status: "stamped",
+    });
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "fresh" });
+    await writeFile(deleted, "export const list = 2;\n");
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+});
+
+test("an input edited while the export runs leaves the stamp behind the tree", async () => {
+  await withRepository(async ({ options }) => {
+    const outcome = exportCatalogAndStamp(options, () => {
+      writeFileSync(
+        path.join(options.root, "api/handlers/widgets.ts"),
+        "export const list = 3;\n",
+      );
+      writeFileSync(
+        path.join(options.root, "cli/capabilities/widgets.list.json"),
+        '{"id":1}\n',
+      );
+      return 0;
+    });
+    expect(outcome).toEqual({ status: "stamped" });
+    expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
+  });
+});
+
+test("a failed export reports its exit code and leaves no fresh stamp", async () => {
+  await withRepository(async ({ options }) => {
+    const outcome = exportCatalogAndStamp(options, () => {
+      rmSync(path.join(options.root, "cli/capabilities/gadgets.list.json"));
+      return 3;
+    });
+    expect(outcome).toEqual({ status: "failed", exitCode: 3 });
     expect(capabilityCatalogFreshness(options)).toEqual({ status: "stale" });
   });
 });
@@ -117,7 +162,14 @@ test("a tree without a Git index records no stamp and reports that it cannot com
   await withRepository(async ({ options }) => {
     await rm(path.join(options.root, STAMP));
     await rm(path.join(options.root, ".git"), { recursive: true });
-    expect(writeCatalogInputStamp(options)).toEqual({ status: "unversioned" });
+    let exported = false;
+    expect(
+      exportCatalogAndStamp(options, () => {
+        exported = true;
+        return 0;
+      }),
+    ).toEqual({ status: "unversioned" });
+    expect(exported).toBe(true);
     expect(existsSync(path.join(options.root, STAMP))).toBe(false);
     expect(capabilityCatalogFreshness(options)).toEqual({
       status: "unversioned",
@@ -191,9 +243,11 @@ test("an export command is told apart from one writing elsewhere", () => {
   ).toBe(false);
 });
 
-// Every command that exports into the repository's shard directory (no
-// `--out`) must stamp after it, or registry codegen refuses the shards it left.
-test("every export into the repository's shard directory stamps", () => {
+// The stamp hashes the inputs before the export runs, so only the freshness
+// script may export into the repository's shard directory (no `--out`);
+// any other exporter leaves shards that registry codegen refuses or, worse,
+// shards stamped by a later, unrelated run.
+test("only the stamping export writes the repository's shard directory", () => {
   const repoRoot = path.resolve(import.meta.dir, "..");
   const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: repoRoot });
   expect(listed.exitCode).toBe(0);
@@ -212,12 +266,5 @@ test("every export into the repository's shard directory stamps", () => {
         file.endsWith(".ts") ? "typescript" : "shell",
       ),
     );
-  expect(exporters.length).toBeGreaterThan(0);
-  const unstamped = exporters.filter(
-    (file) =>
-      !/capability-catalog-freshness\.ts"?(?:,\s*"|\s+)--stamp/u.test(
-        readFileSync(path.join(repoRoot, file), "utf-8"),
-      ),
-  );
-  expect(unstamped).toEqual([]);
+  expect(exporters).toEqual(["scripts/capability-catalog-freshness.ts"]);
 });

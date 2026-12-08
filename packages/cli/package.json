@@ -55,7 +55,7 @@
     "lint": "bun run codegen:runtime && cd ../.. && bun scripts/lint.ts packages/cli",
     "lint:fix": "bun run codegen:runtime && cd ../.. && bun scripts/lint.ts --fix packages/cli",
     "codegen:runtime": "bun ../scripts/src/prepare-cli-runtime.ts",
-    "generate:capabilities": "cd ../.. && bun scripts/prepare-mcp-apps.ts && bun apps/api/scripts/export-capability-catalog.ts --catalog-only && bun scripts/capability-catalog-freshness.ts --stamp",
+    "generate:capabilities": "cd ../.. && bun scripts/prepare-mcp-apps.ts && bun scripts/capability-catalog-freshness.ts --export",
     "prepublishOnly": "bun run build"
   },
   "dependencies": {

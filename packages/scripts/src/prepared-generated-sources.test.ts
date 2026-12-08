@@ -221,7 +221,7 @@ test("CLI runtime preparation preserves verified modules and generates npm catal
     );
     write(
       "scripts/capability-catalog-freshness.ts",
-      'if (process.argv.includes("--stamp")) process.stderr.write("fixture catalog stamped\\n");',
+      'if (!process.argv.includes("--export")) process.exit(82); const exported = Bun.spawnSync([process.execPath, "apps/api/scripts/export-capability-catalog.ts", "--catalog-only"], { stderr: "inherit" }); process.stderr.write("fixture catalog stamped\\n"); process.exit(exported.exitCode);',
     );
     write(
       "packages/cli/scripts/codegen.ts",

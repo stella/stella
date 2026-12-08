@@ -5,13 +5,15 @@
 // a checkout keeps whatever an earlier export left there. CLI registry codegen
 // projects them into committed files (the tool reference, the agent skill);
 // shards exported before a merge or an edit would rewrite those files from the
-// old source. `--stamp`, run right after every export into the repository's
-// shard directory, records a hash of the export's tracked inputs and one of the
-// shards it wrote; without it, the script refuses unless both still match. The
-// input set is the capability-catalog generator's own inputs minus every
-// generator's outputs, which later generators rewrite without changing what
-// the export reads; the bytes hashed are the working tree's, so an edit, a
-// merge or a deleted handler all change the hash, and so does a shard edited,
+// old source. `--export` is the one way to export into the repository's shard
+// directory: it hashes the export's tracked inputs before the export runs and
+// stamps that hash with a digest of the shards it wrote, so an edit made while
+// the export runs leaves the stamp behind the tree. Without a flag, the script
+// refuses the shards unless both still match. The input set is the
+// capability-catalog generator's own inputs minus every generator's outputs,
+// which later generators rewrite without changing what the export reads; the
+// bytes hashed are the working tree's, so an edit, a merge or a deleted
+// handler (staged or not) all change the hash, and so does a shard edited,
 // removed or restored without the export. A source archive or image stage
 // has no Git index to inventory the inputs from: there the stamp records
 // nothing and the check reports that it cannot compare.
@@ -22,6 +24,7 @@ import path from "node:path";
 
 import { createSha256 } from "@stll/sha256/bun";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import {
   generatedInputGit,
@@ -37,6 +40,11 @@ import {
 const CATALOG_GENERATOR_ID = "capability-catalog";
 const [CATALOG_INPUT_STAMP] = CI_GENERATED_OUTPUTS.capabilityCatalog;
 const CATALOG_SHARDS = "packages/cli/capabilities";
+const CATALOG_EXPORT = [
+  "bun",
+  "apps/api/scripts/export-capability-catalog.ts",
+  "--catalog-only",
+];
 
 type CatalogInputHashOptions = {
   root: string;
@@ -124,17 +132,36 @@ export const capabilityCatalogFreshness = ({
     : { status: "stale" };
 };
 
-type CatalogStampOutcome = { status: "stamped" } | { status: "unversioned" };
+type CatalogExportOutcome =
+  | { status: "stamped" }
+  | { status: "unversioned" }
+  | { status: "failed"; exitCode: number };
 
-export const writeCatalogInputStamp = (
+/**
+ * Runs the export and stamps its shards with the inputs hashed before it ran:
+ * an input edited while the export reads the tree then no longer matches the
+ * working tree, and the check refuses the shards.
+ */
+export const exportCatalogAndStamp = (
   options: CatalogFreshnessOptions,
-): CatalogStampOutcome => {
-  if (!hasGitIndex(options.root)) {
+  runExport: () => number,
+): CatalogExportOutcome => {
+  const inputHash = hasGitIndex(options.root)
+    ? catalogInputHash(options)
+    : null;
+  const exitCode = runExport();
+  if (exitCode !== 0) {
+    return { status: "failed", exitCode };
+  }
+  if (inputHash === null) {
     return { status: "unversioned" };
   }
   const stampPath = path.join(options.root, options.stamp);
   mkdirSync(path.dirname(stampPath), { recursive: true });
-  writeFileSync(stampPath, `${catalogStamp(options)}\n`);
+  writeFileSync(
+    stampPath,
+    `${inputHash} ${shardDigest(options.root, options.shards)}\n`,
+  );
   return { status: "stamped" };
 };
 
@@ -166,8 +193,16 @@ if (import.meta.main) {
   const options = repositoryCatalogOptions(
     path.resolve(import.meta.dirname, ".."),
   );
-  if (process.argv.includes("--stamp")) {
-    const outcome = writeCatalogInputStamp(options);
+  if (process.argv.includes("--export")) {
+    const outcome = exportCatalogAndStamp(options, () =>
+      childExitStatus(
+        Bun.spawnSync(CATALOG_EXPORT, {
+          cwd: options.root,
+          stdout: "inherit",
+          stderr: "inherit",
+        }),
+      ),
+    );
     switch (outcome.status) {
       case "stamped": {
         break;
@@ -176,9 +211,13 @@ if (import.meta.main) {
         process.stderr.write(UNVERSIONED_NOTE);
         break;
       }
+      case "failed": {
+        process.exit(outcome.exitCode);
+        break;
+      }
       default: {
         outcome satisfies never;
-        panic("Unknown capability catalog stamp outcome");
+        panic("Unknown capability catalog export outcome");
       }
     }
     process.exit(0);

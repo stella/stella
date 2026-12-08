@@ -139,7 +139,7 @@ describe("API and CLI release contract", () => {
     // The shards are ignored by Git: the export stamps the inputs it read,
     // and registry codegen refuses shards whose stamp no longer matches.
     expect(cliPackage.scripts["generate:capabilities"]).toEndWith(
-      "export-capability-catalog.ts --catalog-only && bun scripts/capability-catalog-freshness.ts --stamp",
+      "bun scripts/capability-catalog-freshness.ts --export",
     );
     expect(cliPackage.scripts["codegen:registry"]).toStartWith(
       "bun ../../scripts/capability-catalog-freshness.ts && ",
