@@ -2700,36 +2700,34 @@ test("a change the citation producer reaches needs its derivation version bumped
   ).toEqual([]);
 });
 
-test("a change to only the court registry a producer reads needs its derivation version bumped", () => {
-  const REGISTRY = "packages/api-contract/src/case-law-courts.ts";
-  const withRegistry = (registry: string, version = 1) => {
-    const files = derivedFixture({ version });
-    files.set(
-      "packages/api-contract/package.json",
-      JSON.stringify({
-        exports: { "./case-law-courts": "./src/case-law-courts.ts" },
-      }),
-    );
-    files.set(REGISTRY, registry);
-    files.set(
-      CITATION_PRODUCER,
-      'import { COURTS } from "@stll/api-contract/case-law-courts";\nexport const planCitations = () => COURTS;\n',
-    );
-    return files;
-  };
-  const base = withRegistry("export const COURTS = ['base'];\n");
-  const changedRegistry = "export const COURTS = ['changed'];\n";
-  const errors = checkParserVersions({
-    base,
-    head: withRegistry(changedRegistry),
-  });
-  expect(errors).toHaveLength(1);
-  expect(errors[0]).toContain("case-law-citations");
-  expect(errors[0]).toContain(REGISTRY);
-  expect(
-    checkParserVersions({ base, head: withRegistry(changedRegistry, 2) }),
-  ).toEqual([]);
-});
+test.each(["case-law-courts", "case-law-reviews"])(
+  "a change to only the contract's %s a producer reads needs its derivation version bumped",
+  (entry) => {
+    const contractFile = `packages/api-contract/src/${entry}.ts`;
+    const withContract = (contract: string, version = 1) => {
+      const files = derivedFixture({ version });
+      files.set(
+        "packages/api-contract/package.json",
+        JSON.stringify({ exports: { [`./${entry}`]: `./src/${entry}.ts` } }),
+      );
+      files.set(contractFile, contract);
+      files.set(
+        CITATION_PRODUCER,
+        `import { VALUES } from "@stll/api-contract/${entry}";\nexport const planCitations = () => VALUES;\n`,
+      );
+      return files;
+    };
+    const base = withContract("export const VALUES = ['base'];\n");
+    const edited = "export const VALUES = ['changed'];\n";
+    const errors = checkParserVersions({ base, head: withContract(edited) });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("case-law-citations");
+    expect(errors[0]).toContain(contractFile);
+    expect(
+      checkParserVersions({ base, head: withContract(edited, 2) }),
+    ).toEqual([]);
+  },
+);
 
 test("only a marker naming the derived output waives its bump", () => {
   const marked = (owner: string) =>

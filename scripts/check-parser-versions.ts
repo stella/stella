@@ -101,12 +101,13 @@ export const DERIVED_OUTPUT_VERSIONS = Object.values(DERIVED_OUTPUT_STREAM).map(
 const DERIVED_OUTPUT_ROOTS = [
   "apps/api/src/handlers/case-law/",
   "apps/api/src/lib/case-law/",
-  // The contract's docket grammars, court identities and registry, and US
-  // reporter rule, not the whole barrel the closure also reaches through
-  // shared limits.
+  // The contract's docket grammars, court identities and registry, review
+  // outcomes and US reporter rule, not the whole barrel the closure also
+  // reaches through shared limits.
   "packages/api-contract/src/decision-",
   "packages/api-contract/src/court-",
   "packages/api-contract/src/case-law-courts.ts",
+  "packages/api-contract/src/case-law-reviews.ts",
   "packages/api-contract/src/us-reporter-citation",
 ];
 
