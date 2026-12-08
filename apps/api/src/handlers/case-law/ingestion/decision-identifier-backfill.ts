@@ -23,10 +23,7 @@ import {
   type CitationKey,
   citationReferenceIdentity,
 } from "@/api/handlers/case-law/citations/decision-references";
-import {
-  activeAttachmentIdentifierClaimSql,
-  reconcileHostIdentifierClaimsTx,
-} from "@/api/handlers/case-law/decision-identifier-claims-persistence";
+import { reconcileHostIdentifierClaimsTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   decisionIdentifiersFromStoredMetadata,
   extractContextualCitationIdentities,
@@ -40,6 +37,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
+import { activeAttachmentIdentifierClaimSql } from "@/api/lib/case-law/attachment-identifier-claims";
 import {
   caseNumberKeysMatchSql,
   sameStoredCaseNumberKeySql,

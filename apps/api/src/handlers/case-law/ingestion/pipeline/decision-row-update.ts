@@ -850,11 +850,10 @@ const reopenMovedIdentityTx = async (
   // against the identity this decision no longer has, and the announce
   // path deliberately excludes its own links, so nothing else would
   // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(
-    tx,
-    [existing.id],
-    recordCitationReopenRun,
-  );
+  const incoming = await reopenCitationsResolvedTo(tx, [existing.id], {
+    reason: "identity-moved",
+    recordReopened: recordCitationReopenRun,
+  });
   // And, when this source writes graph rows, the edges this decision
   // *makes*. Its jurisdiction and date are the resolver's policy and time
   // filters, so moving either changes what those citations may match.
