@@ -3,7 +3,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
@@ -1254,19 +1254,37 @@ export const installPgliteInvoiceLinks = async (
   }
 };
 
-// The migration that last recreated the invoice link's seller projection.
-const INVOICE_LINK_SELLER_MIGRATION_PATH = nodePath.join(
-  DRIZZLE_DIR,
-  "20261207130000_seller_profile_invoice_layout",
-  "migration.sql",
-);
-
 const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
   'DROP FUNCTION "invoice_link_seller"',
   'CREATE FUNCTION "invoice_link_seller"',
   'REVOKE ALL ON FUNCTION "invoice_link_seller"',
   'GRANT EXECUTE ON FUNCTION "invoice_link_seller"',
 ] as const;
+
+/**
+ * The newest migration that recreates the invoice link's seller projection.
+ * Found, not named, so a migration adding a column to it cannot leave tests
+ * on an older definition. Migrations sort by their timestamp prefix.
+ */
+const latestInvoiceLinkSellerMigration = (): string => {
+  const recreated = INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1];
+  for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
+    const migrationPath = nodePath.join(
+      DRIZZLE_DIR,
+      directory,
+      "migration.sql",
+    );
+    if (
+      existsSync(migrationPath) &&
+      readMigrationStatements(migrationPath).some((statement) =>
+        executableSql(statement).startsWith(recreated),
+      )
+    ) {
+      return migrationPath;
+    }
+  }
+  return panic("No migration creates the invoice link's seller projection");
+};
 
 /**
  * Replace the invoice link's seller projection with its latest definition.
@@ -1276,7 +1294,7 @@ export const installPgliteInvoiceLinkSeller = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
-    INVOICE_LINK_SELLER_MIGRATION_PATH,
+    latestInvoiceLinkSellerMigration(),
   ).filter((statement) =>
     INVOICE_LINK_SELLER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),

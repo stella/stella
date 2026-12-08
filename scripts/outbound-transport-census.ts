@@ -827,6 +827,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
+    path: "apps/web/src/lib/organization/seller-profiles.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Uploads issuer logos to API-issued storage URLs.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "apps/web/src/lib/public-law-api.ts",
     class: "package-owned-client",
     reason:

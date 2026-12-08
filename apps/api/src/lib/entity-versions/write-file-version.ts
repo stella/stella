@@ -675,7 +675,13 @@ export const writeFileVersion = async ({
         },
       },
     },
-    metadata: { fileName, mimeType, sizeBytes, sha256Hex },
+    metadata: {
+      fileName,
+      mimeType,
+      sizeBytes,
+      sha256Hex,
+      ...(source !== null && { source }),
+    },
   } satisfies AuditEvent;
   if (writePolicy.type === "append-derived-file-from-version") {
     await recordAuditEvent(tx, createdVersionAuditEvent);

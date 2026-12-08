@@ -16,6 +16,9 @@ const UNPROJECTED_SELLER_PROFILE_COLUMNS = [
   // Tenant scope is fixed by the active organization and archived rows are excluded.
   "organizationId",
   "archivedAt",
+  // Where the logo is stored stays server-side; `logoFormat` says whether
+  // there is one.
+  "logoS3Key",
 ] as const satisfies readonly (keyof SellerProfileRow)[];
 
 const SELLER_PROFILE_GET_COLUMNS = {
@@ -39,6 +42,7 @@ const SELLER_PROFILE_GET_COLUMNS = {
   defaultCurrency: true,
   footerNotes: true,
   invoiceLayout: true,
+  logoFormat: true,
   isDefault: true,
   createdAt: true,
   updatedAt: true,

@@ -178,6 +178,8 @@ export const INVOICE_SELLER_COLUMNS = {
   defaultCurrency: true,
   footerNotes: true,
   invoiceLayout: true,
+  logoS3Key: true,
+  logoFormat: true,
 } as const;
 
 export const INVOICE_SELLER_PROJECTION = {
@@ -200,4 +202,6 @@ export const INVOICE_SELLER_PROJECTION = {
   defaultCurrency: sellerProfiles.defaultCurrency,
   footerNotes: sellerProfiles.footerNotes,
   invoiceLayout: sellerProfiles.invoiceLayout,
+  logoS3Key: sellerProfiles.logoS3Key,
+  logoFormat: sellerProfiles.logoFormat,
 } as const satisfies Record<keyof typeof INVOICE_SELLER_COLUMNS, unknown>;

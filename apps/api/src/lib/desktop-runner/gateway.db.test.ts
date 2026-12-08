@@ -4300,6 +4300,65 @@ describe("chat turns on a computer", () => {
       });
     });
 
+    test("a session a kept process could not save, said after its run finished, starts the next turn fresh", async () => {
+      const { chatThreadId } = await answeredThread("codex-session-late");
+      const secondTurnId = await startTurn(chatThreadId);
+      // The run finishes with its session; its process is kept for work in
+      // the background.
+      expect(
+        await runTurn(chatThreadId, secondTurnId, "codex-session-late"),
+      ).toBe("codex-session-late");
+      const storedRun = async () =>
+        (
+          await db
+            .select({
+              runId: desktopRunnerRuns.runId,
+              harnessSessionId: desktopRunnerRuns.harnessSessionId,
+              harnessBoundary: desktopRunnerRuns.harnessBoundary,
+              harnessSessionLost: desktopRunnerRuns.harnessSessionLost,
+            })
+            .from(desktopRunnerRuns)
+            .where(eq(desktopRunnerRuns.chatTurnId, secondTurnId))
+        ).at(0) ?? panic("the turn's run is stored");
+      const finished = await storedRun();
+      expect(finished.harnessSessionId).toBe("codex-session-late");
+      const { runId } = finished;
+
+      // The kept process exits and says it could not save the session.
+      shared().desktop.send({
+        type: "run.session_lost",
+        runId,
+        reason: "session_not_saved",
+      });
+      expect(
+        await waitForExternalState({
+          description: "the late loss is stored",
+          read: async () => {
+            const run = await storedRun();
+            return run.harnessSessionLost === null ? null : run;
+          },
+        }),
+      ).toEqual({
+        runId,
+        harnessSessionId: null,
+        harnessBoundary: null,
+        harnessSessionLost: "session_not_saved",
+      });
+
+      const thirdTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurnStart(chatThreadId, thirdTurnId, "codex-session-fresh"),
+      ).toEqual({
+        sessionId: null,
+        forkBoundary: null,
+        sessionLost: "session_not_saved",
+      });
+      const fourthTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurn(chatThreadId, fourthTurnId, "codex-session-fresh"),
+      ).toBe("codex-session-fresh");
+    });
+
     test("a run whose session took its prompt and ended unnamed starts the retry fresh", async () => {
       const { chatThreadId } = await answeredThread("codex-session-taken");
       const secondTurnId = await startTurn(chatThreadId);

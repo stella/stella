@@ -5384,14 +5384,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/ingestion/pipeline-stored-total.test.ts": {
-      "peakMb": 963,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/case-law/ingestion/pipeline-unread-items.db.test.ts": {
       "peakMb": 847,
       "baselineMb": 212,
