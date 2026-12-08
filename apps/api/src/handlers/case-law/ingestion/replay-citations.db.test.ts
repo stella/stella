@@ -13,6 +13,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  OBSERVATION_DETAIL,
+  PARTIAL_OBSERVATION_KEY,
+} from "@stll/case-law-ingestion-core/partial-observation";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
@@ -34,6 +38,7 @@ import {
   REPLAY_UNWRITTEN,
   replayCaseLawSource,
   replayLeftWork,
+  replayResultLine,
   UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import type {
@@ -767,6 +772,11 @@ const expectNotWritten = (
 ) => {
   expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.NOT_WRITTEN);
   expect(row.unwritten).toBe(unwritten);
+  // The operator's results file says why too.
+  expect(JSON.parse(replayResultLine(row))).toMatchObject({
+    outcome: REPLAY_ROW_OUTCOME.NOT_WRITTEN,
+    unwritten,
+  });
   expect(report.outcomes[REPLAY_ROW_OUTCOME.NOT_WRITTEN]).toBe(1);
   expect(report.unwritten[unwritten]).toBe(1);
   expect(report.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(0);
@@ -876,6 +886,79 @@ test("a stale row taken down as its write starts reads not written, not rederive
     { adapter: parser, apply: true },
   );
   expectNotWritten(takenDown, REPLAY_UNWRITTEN.TAKEN_DOWN);
+  expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
+    null,
+  );
+});
+
+test("a stale row its write finds more detailed than the walk did is left standing, its reviews stale", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const complete = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  // The row read as a placeholder observation, with its reviews stale.
+  await db
+    .update(caseLawDecisions)
+    .set({
+      reviewExtractionVersion: null,
+      // As the writer records a placeholder observation.
+      metadata: sql`coalesce(${caseLawDecisions.metadata}, '{}'::jsonb) || ${JSON.stringify(
+        {
+          [PARTIAL_OBSERVATION_KEY]: {
+            caseNumberIsPlaceholder: true,
+            detail: OBSERVATION_DETAIL.COMPLETE,
+            isListingOnly: false,
+          },
+        },
+      )}::text::jsonb`,
+    })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const placeholder: SourceAdapter = {
+    ...complete,
+    reparseStoredRaw: async (stored) => {
+      const outcome = await complete.reparseStoredRaw?.(stored);
+      if (outcome?.type !== "parsed") {
+        throw new TypeError("Expected the stub to parse");
+      }
+      return {
+        ...outcome,
+        result: { ...outcome.result, caseNumberIsPlaceholder: true },
+      };
+    },
+  };
+
+  // The walk plans a full write that derives the reviews again; as the
+  // write starts, the row records a real case number, so the placeholder
+  // observation is less detailed and moves only the watermark.
+  expect(
+    (await replay(fixture, { adapter: placeholder, apply: false })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  let marks = 0;
+  const raced = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                metadata: sql`${caseLawDecisions.metadata} - ${PARTIAL_OBSERVATION_KEY}::text`,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: placeholder, apply: true },
+  );
+  // The write moved only the watermark; the reviews it was to derive stay
+  // stale, which is work the run left.
+  expectNotWritten(raced, REPLAY_UNWRITTEN.STANDING);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );

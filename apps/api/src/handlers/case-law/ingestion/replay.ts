@@ -1304,6 +1304,7 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     fieldPreview: row.fieldPreview ?? null,
     citations: row.citations ?? null,
     citationLossAccepted: row.citationLossAccepted ?? false,
+    unwritten: row.unwritten ?? null,
     ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
   })}\n`;
 
@@ -3095,8 +3096,9 @@ const notWritten = (
  *   changed it, and one that derived its citations or reviews again, with
  *   its fields equal, is no `unchanged` row either;
  * - only its source observation moved: `applied` when that write changed
- *   the row's metadata, as it reports, and no citation or derivation is
- *   written;
+ *   the row's metadata, as it reports, and otherwise `unchanged`; no
+ *   citation or derivation is written, so it is never `rederived`, and a
+ *   row the walk found with stale derivations is left `not-written`;
  * - nothing kept (the row taken down, or settled by another writer, since
  *   the walk read it): `not-written`;
  * - retryable: `retryable`.
@@ -3123,15 +3125,20 @@ const rowAfterWrite = ({
       }
       switch (disposition.kept) {
         case PROCESS_DECISION_KEPT.OBSERVATION:
-          // Applied only on the write's own word: the walk's comparison can
-          // be overtaken before it (a mirror settled, metadata recorded).
-          if (disposition.changed) {
-            return withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.APPLIED);
+          // The walk found the row's derivations stale and this write
+          // derived nothing: no later observation-only write makes them
+          // current, so the run left the row standing.
+          if (claim.rederives) {
+            return notWritten(row, REPLAY_UNWRITTEN.STANDING);
           }
-          // Its derivations stay stale for a later run.
-          return claim.rederives
-            ? notWritten(row, REPLAY_UNWRITTEN.STANDING)
-            : withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.UNCHANGED);
+          // Otherwise read only from the write: the walk's comparison can
+          // be overtaken before it (a mirror settled, metadata recorded).
+          return withoutCitationVerdict(
+            row,
+            disposition.changed
+              ? REPLAY_ROW_OUTCOME.APPLIED
+              : REPLAY_ROW_OUTCOME.UNCHANGED,
+          );
         case PROCESS_DECISION_KEPT.TAKEN_DOWN:
           return notWritten(row, REPLAY_UNWRITTEN.TAKEN_DOWN);
         case PROCESS_DECISION_KEPT.NOTHING:

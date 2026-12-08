@@ -1317,6 +1317,7 @@ describe("what a preview costs, and when it is given", () => {
         keyless: { before: 0, after: 0 },
       },
       citationLossAccepted: false,
+      unwritten: null,
       notCompared: [...REPLAY_NOT_COMPARED],
     });
     expect(line).not.toContain("Alpha.");
