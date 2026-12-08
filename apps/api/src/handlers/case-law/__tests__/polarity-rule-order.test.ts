@@ -3,14 +3,14 @@ import { lte } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
-  CLASSIFIABLE_POLARITIES,
-  POLARITY,
-  RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   rankPolarityRulesByTier,
   RULES_PER_POLARITY,
 } from "@/api/handlers/case-law/polarity/rule-engine";
+import {
+  CLASSIFIABLE_POLARITIES,
+  POLARITY,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
 import { LIMITS } from "@/api/lib/limits";
 
 /**

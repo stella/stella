@@ -259,6 +259,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/seller-profiles/:sellerProfileId/logo": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/sharepoint/connection": {
     type: "non-replay",
     reason: "credential",
@@ -1036,6 +1040,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/seller-profiles/:sellerProfileId/logo/uploads": {
+    type: "non-replay",
+    reason: "credential",
+  },
   "POST /v1/sharepoint/connect": {
     type: "non-replay",
     reason: "credential",
@@ -1365,6 +1373,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   },
   "PUT /v1/rate-cards/:rateTableId/entries": {
     type: "replay",
+  },
+  "PUT /v1/seller-profiles/:sellerProfileId/logo": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "PUT /v1/sharepoint/capabilities": {
     type: "non-replay",

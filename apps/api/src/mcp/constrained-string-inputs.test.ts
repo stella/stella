@@ -152,6 +152,17 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
     "language tag length-bounded, not the locale kind",
   ],
 
+  // A slug the corpus minted has exactly one spelling; there is nothing to
+  // normalize, and a segment of any other shape names no row.
+  [
+    "GET /v1/law/statutes/by-slug/:slug.params.slug",
+    "a minted statute slug (STATUTE_SLUG_PATTERN), one spelling per row",
+  ],
+  [
+    "GET /v1/case/decisions/by-slug/:slug.params.slug",
+    "a minted decision slug (createCaseLawDecisionSlug), one spelling per row",
+  ],
+
   // Still `v.maxLength(3)`, the constraint that rejected
   // `Czechia`: three characters admit the code and refuse the name, so
   // `readPublicLawCountry` never sees the spelling it could read.

@@ -15,7 +15,7 @@ import path from "node:path";
 
 import {
   type Node,
-  type ObjectProperty,
+  type ObjectLiteralProperty,
   type ParsedSource,
   parseSource,
   type TSTypeAnnotation,
@@ -280,7 +280,9 @@ const collect = () => {
         const property =
           input.type === "ObjectExpression"
             ? input.properties.find(
-                (element): element is ObjectProperty =>
+                // An `encryption()` method or accessor is a Property too;
+                // the checks below record it as no encryption value.
+                (element): element is ObjectLiteralProperty =>
                   element.type === "Property" &&
                   keyName(element.key, element.computed) === "encryption",
               )

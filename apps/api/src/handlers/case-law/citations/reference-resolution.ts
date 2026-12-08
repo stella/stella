@@ -23,22 +23,24 @@
  */
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { isDecisionDocumentNumberType } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
+import type { DecisionReferenceHints } from "@/api/handlers/case-law/citations/decision-references";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
-import { citationReaches } from "@/api/handlers/case-law/citation-jurisdiction-policy";
+} from "@/api/lib/case-law/citation-decision-type-hint";
+import { citationReaches } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionRule } from "@/api/handlers/case-law/citation-resolution-status";
-import type { DecisionReferenceHints } from "@/api/handlers/case-law/citations/decision-references";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionRule } from "@/api/lib/case-law/citation-resolution-status";
 import { languageGroupWorkKey } from "@/api/lib/case-law/decision-work";
 
 /** A decision holding the reference's identity, as stored. */
@@ -94,6 +96,8 @@ export type ReferenceResolution =
  */
 export type ResolvableReference = {
   citationKey: string | null;
+  /** The stored identifier type; null on rows written before typing. */
+  identifierType: DecisionIdentifierType | null;
   hints: Omit<DecisionReferenceHints, "decisionType"> & {
     decisionType: string | null;
   };
@@ -184,7 +188,7 @@ const resolvedTo = (
  */
 export const resolveDecisionReference = ({
   citing,
-  reference: { citationKey, hints },
+  reference: { citationKey, identifierType, hints },
   holders,
 }: ResolveDecisionReferenceOptions): ReferenceResolution | null => {
   if (citationKey === null) {
@@ -215,6 +219,35 @@ export const resolveDecisionReference = ({
   const candidates = candidatesOf(eligible.filter(reachable), citing.language);
   const n = candidates.length;
   const bounded = n > 1 && n < CITATION_CANDIDATE_SCAN_CAP;
+
+  // What the time rule left out of a document-number citation: the later
+  // holders of that one document number.
+  const later =
+    n === 0 &&
+    identifierType !== null &&
+    isDecisionDocumentNumberType(identifierType)
+      ? candidatesOf(
+          holders.filter(
+            (holder) =>
+              holder.decisionId !== citing.decisionId &&
+              holder.decisionDate !== null &&
+              citing.decisionDate !== null &&
+              citing.decisionDate < holder.decisionDate &&
+              reachable(holder),
+          ),
+          citing.language,
+        )
+      : [];
+  const laterDocument = onlyOf(later);
+  if (laterDocument !== undefined) {
+    return resolvedTo(
+      laterDocument,
+      CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+    );
+  }
+  if (later.length > 1) {
+    return { status: CITATION_RESOLUTION_STATUS.AMBIGUOUS };
+  }
 
   const hint = CITATION_DECISION_TYPE_HINTS.find(
     (known) => known === hints.decisionType,

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
-import type { HarnessFailure } from "../events";
+import type { HarnessFailure, HarnessNotice } from "../events";
 import type {
   ClaudeRateLimitInfo,
   ClaudeResultMessage,
@@ -146,6 +146,47 @@ export const usageLimitResetsAt = (
     }
   }
   return latest(resets);
+};
+
+/**
+ * How long before the date a sign-in ends the CLI starts to warn about it,
+ * and how much sooner than that date it can end: the CLI reports the end of
+ * the stored login's refresh chain, and the server may end it up to three
+ * days earlier.
+ */
+const SIGN_IN_WARNING_HOURS = 240;
+const SIGN_IN_EARLY_END_HOURS = 72;
+
+/**
+ * The notice a result's `credential_expires_at` calls for: the sign-in ends
+ * within the CLI's own warning window, from its earliest possible end (not
+ * before `now`) to the date reported. `null` for a date that is unreadable,
+ * further off, or already past: a sign-in that did end fails the next turn,
+ * which then asks the member to sign in again.
+ */
+export const signInEndingNotice = (
+  credentialExpiresAt: string,
+  now: Temporal.Instant,
+): HarnessNotice | null => {
+  const parsed = Result.try(() => Temporal.Instant.from(credentialExpiresAt));
+  if (Result.isError(parsed)) {
+    return null;
+  }
+  const until = parsed.value;
+  if (
+    Temporal.Instant.compare(until, now) <= 0 ||
+    Temporal.Instant.compare(until, now.add({ hours: SIGN_IN_WARNING_HOURS })) >
+      0
+  ) {
+    return null;
+  }
+  const earliest = until.subtract({ hours: SIGN_IN_EARLY_END_HOURS });
+  const from = Temporal.Instant.compare(earliest, now) > 0 ? earliest : now;
+  return {
+    kind: "sign_in_ending",
+    from: from.toString(),
+    until: until.toString(),
+  };
 };
 
 type ClassifyResultFailureOptions = {

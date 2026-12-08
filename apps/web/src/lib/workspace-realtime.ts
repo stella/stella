@@ -278,6 +278,26 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.CONTACT],
   },
+  changeSellerLogo: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/seller-profiles/:sellerProfileId/logo/uploads",
+      },
+      {
+        type: "handler-route",
+        method: "PUT",
+        route: "/seller-profiles/:sellerProfileId/logo",
+      },
+      {
+        type: "handler-route",
+        method: "DELETE",
+        route: "/seller-profiles/:sellerProfileId/logo",
+      },
+    ],
+    resources: [RESOURCE_TYPE.SELLER_PROFILE],
+  },
   updateWorkspace: {
     writes: [
       {

@@ -49,15 +49,6 @@ import { Temporal } from "@stll/time";
 import { caseLawIngestionEvents } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
-  hasResolvedCitations,
-  loadCitationCourtWeightEntries,
-  tryAdvanceCitationAuthoritySweep,
-} from "@/api/handlers/case-law/citation-authority";
-import {
-  countPendingCitations,
-  tryResolveCitationBatch as tryResolveCitationBatchInTransaction,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
   getAdapter,
   listAdapters,
   listDeferredDocumentDrains,
@@ -83,6 +74,15 @@ import {
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
+import {
+  hasResolvedCitations,
+  loadCitationCourtWeightEntries,
+  tryAdvanceCitationAuthoritySweep,
+} from "@/api/lib/case-law/citation-authority";
+import {
+  countPendingCitations,
+  tryResolveCitationBatch as tryResolveCitationBatchInTransaction,
+} from "@/api/lib/case-law/citation-resolution";
 import {
   IngestionStallError,
   ingestionStopKindOf,
@@ -725,8 +725,6 @@ const runOneCycle = async (
               sourceLease,
               ingestionDb,
             ),
-            acquireStoredTotalAdmission:
-              getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,
             cycle: {
               budgetMs: adapter?.maxCycleMs ?? MAX_CYCLE_MS,
@@ -1783,9 +1781,9 @@ export const runCaseLawIngest = async (
     });
   })();
 
-  // Stored counts: one refresh turn per pass on a deadline of its own, so a
-  // count does not wait for a cycle that happens to end with time to spare.
-  // The cycle-tail refresh stays; the global spacing keeps the two apart.
+  // Stored counts: one refresh turn per pass on a deadline of its own, the
+  // only path that counts, so a count never waits for a cycle that happens to
+  // end with time to spare.
   const storedTotalLoop = (async () => {
     while (true) {
       if (isDraining()) {

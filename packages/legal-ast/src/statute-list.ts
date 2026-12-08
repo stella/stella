@@ -1,3 +1,5 @@
+import { regExpEscape } from "@stll/text-normalize";
+
 /**
  * The list structure of a statute provision, read off its anchors.
  *
@@ -37,7 +39,7 @@ export const withStatuteListDepth = (
  * never a word that happens to open the item.
  */
 const printedDesignatorRe = (value: string): RegExp =>
-  new RegExp(String.raw`^\(?${RegExp.escape(value)}[).]\s+`, "iu");
+  new RegExp(String.raw`^\(?${regExpEscape(value)}[).]\s+`, "iu");
 
 /**
  * Where a list item's printed designator ends, with the space after it: the

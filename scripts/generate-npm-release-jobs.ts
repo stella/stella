@@ -5,9 +5,19 @@ import path from "node:path";
 
 import { assertOfflineCheckPreload } from "./offline-check-startup";
 import { ALL_PACKAGE_ORDER, npmReleaseJobId } from "./publish-packages";
+import { stellaSharedRef } from "./stella-shared-ref";
 
-export const NPM_RELEASE_WORKFLOW =
-  "stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca";
+// Read from the workflow YAML, where the stella-shared Dependabot group moves
+// the pin; a copy here would drift from it on every bump. Read on first use:
+// the release pack job loads this module from a sparse tooling checkout that
+// holds no workflow YAML, and needs only the package graph.
+export const NPM_RELEASE_TARGET =
+  ".github/workflows/npm-independent-release.yml";
+let npmReleaseWorkflowRef: string | undefined;
+export const npmReleaseWorkflow = () => {
+  npmReleaseWorkflowRef ??= stellaSharedRef(NPM_RELEASE_TARGET);
+  return npmReleaseWorkflowRef;
+};
 const START = "  # npm-release-jobs:start";
 const END = "  # npm-release-jobs:end";
 const SUMMARY_NEEDS = "    # npm-release-summary-needs";
@@ -173,7 +183,7 @@ export const renderNpmReleaseJobs = (
       "      actions: read",
       "      contents: write",
       "      id-token: write",
-      `    uses: ${NPM_RELEASE_WORKFLOW} # release job environment input`,
+      `    uses: ${npmReleaseWorkflow()} # release job environment input`,
       "    with:",
       "      environment: release-app",
       `      artifact-pattern: npm-tarball-${directory}`,
@@ -314,7 +324,7 @@ export const npmReleaseGraphProblems = ({
       (id.startsWith("release-") &&
         id !== "release-trigger" &&
         id !== "release-summary") ||
-      (record(job) && job["uses"] === NPM_RELEASE_WORKFLOW);
+      (record(job) && job["uses"] === npmReleaseWorkflow());
     if (releaseJob && !expected.has(id)) {
       problems.push(`Unexpected npm release job: ${id}`);
     }
@@ -341,7 +351,7 @@ export const npmReleaseGraphProblems = ({
         `Incorrect npm release dependencies: ${id} needs ${required.join(", ")}`,
       );
     }
-    if (job["uses"] !== NPM_RELEASE_WORKFLOW || "steps" in job) {
+    if (job["uses"] !== npmReleaseWorkflow() || "steps" in job) {
       problems.push(
         `npm release job must call the pinned reusable workflow: ${id}`,
       );

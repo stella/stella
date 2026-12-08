@@ -49,6 +49,7 @@ import type {
   SearchPageReach,
   SearchPaginationOutcome,
 } from "@stll/api-contract/search";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import {
   CZ_INSOLVENCY_SOURCE,
   CZ_VAT_RELIABILITY_SOURCE,
@@ -1688,7 +1689,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minLength: 1,
             maxLength: 8,
             description:
-              "A language code such as cs or en. A result whose decision has a version in this language is returned as that version, its snippet still in the language that matched; otherwise it stays as matched. Ignored together with language.",
+              "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language.",
           },
           FILTER_KIND,
         ),
@@ -3222,8 +3223,8 @@ describe("OpenAI-compatible MCP tools", () => {
                 court: "Nejvyšší soud",
                 decisionDate: "2024-02-01",
                 id: "dec_124",
-                language: "en",
-                slug: "stable-official-slug-en",
+                language: "de",
+                slug: "stable-official-slug-de",
               },
             ],
             slug: "stable-official-slug",
@@ -3387,8 +3388,9 @@ describe("OpenAI-compatible MCP tools", () => {
     },
   );
 
-  test("search_case_law returns a decision's version in the preferred language", async () => {
+  test("search_case_law returns a decision's version in the caller's reading order", async () => {
     const CZECH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486972";
+    const ENGLISH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
     const alternate = (language: string, id: string) => ({
       caseNumber: "C-51/17",
       country: "EU",
@@ -3398,7 +3400,10 @@ describe("OpenAI-compatible MCP tools", () => {
       language,
       slug: `c-51-17-${language}`,
     });
-    const resultFor = async (args: Record<string, unknown>) => {
+    const resultFor = async (
+      args: Record<string, unknown>,
+      context = createContext(),
+    ) => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
         facets: null,
@@ -3409,6 +3414,7 @@ describe("OpenAI-compatible MCP tools", () => {
             languageAlternates: [
               alternate("pl", DECISION_ID),
               alternate("cs", CZECH_VERSION_ID),
+              alternate("en", ENGLISH_VERSION_ID),
             ],
           },
         ],
@@ -3420,7 +3426,7 @@ describe("OpenAI-compatible MCP tools", () => {
       const payload = parseToolPayload(
         await handleMcpToolCall({
           args: { country: "EU", queries: ["C-51/17"], ...args },
-          context: createContext(),
+          context,
           toolName: "search_case_law",
         }),
       );
@@ -3439,8 +3445,34 @@ describe("OpenAI-compatible MCP tools", () => {
     });
     expect(preferred).not.toHaveProperty("source_url");
 
-    const missing = await resultFor({ preferred_language: "de" });
-    expect(missing).toMatchObject({ decisionId: DECISION_ID, language: "pl" });
+    // A caller who states no language, in an organization with no practice
+    // jurisdictions, reads English where it is held; so does one whose
+    // language the decision lacks. The snippet stays the matched one.
+    for (const args of [{}, { preferred_language: "de" }]) {
+      expect(await resultFor(args)).toMatchObject({
+        decisionId: ENGLISH_VERSION_ID,
+        language: "en",
+        snippet: "holding",
+      });
+    }
+
+    // An organization practising in Czechia reads the Czech version first.
+    const czechPractice = createContext({
+      scopedDb: createScopedDbMock({
+        query: {
+          organizationSettings: {
+            findFirst: async () => ({
+              practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
+            }),
+          },
+        },
+      }).scopedDb,
+    });
+    expect(await resultFor({}, czechPractice)).toMatchObject({
+      decisionId: CZECH_VERSION_ID,
+      language: "cs",
+      snippet: "holding",
+    });
 
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -3769,6 +3801,7 @@ describe("OpenAI-compatible MCP tools", () => {
           headline: "Relevant <mark>holding</mark>",
           textWithheldReason: null,
           language: "cs",
+          languageAlternates: [],
           headnote: { type: "absent", reason: "not_published" },
           keywords: null,
           textAvailability: "available",
@@ -3869,6 +3902,7 @@ describe("OpenAI-compatible MCP tools", () => {
       headline: "<mark>holding</mark>",
       textWithheldReason: null,
       language: "cs",
+      languageAlternates: [],
       headnote: { type: "absent", reason: "not_published" },
       keywords: null,
       textAvailability: "available",
@@ -5558,6 +5592,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 },
               ],
               language: "cs",
+              languageAlternates: [],
               headnote: { type: "absent", reason: "not_published" },
               keywords: null,
               textAvailability: "available",
@@ -14367,14 +14402,15 @@ describe("OpenAI-compatible MCP tools", () => {
   // (unarchive); it must still go through.
   const createWorkspaceUnarchiveScopedDb = () =>
     asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(async (callback: (tx: unknown) => unknown) => {
-        const builder = {
-          set: () => builder,
-          where: () => builder,
-          returning: async () => [{ id: WORKSPACE_ID }],
-        };
-        return await callback({ update: () => builder });
-      }),
+      mock(
+        async (callback: (tx: unknown) => unknown) =>
+          await callback({
+            // The transition engine's one UPDATE ... RETURNING statement.
+            execute: async () => [
+              { id: WORKSPACE_ID, status: WORKSPACE_STATUS.active },
+            ],
+          }),
+      ),
     );
 
   test("save_matter allows unarchiving an archived matter", async () => {
@@ -15661,24 +15697,26 @@ const OWNED_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 test("reports the text size limit for an owned file delivery", async () => {
   const context = createContext();
-  const delivery = describeFileDelivery({
-    fileName: "agreement.pdf",
-    contentType: "application/pdf",
-    sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
-    sha256: "a".repeat(64),
-    downloadUrl: "https://files.example.test/agreement",
-    expiresAt: OWNED_DELIVERY_FIXTURE_EXPIRY,
-    owner: {
-      organizationId: context.organizationId,
-      userId: context.userId,
-      source: {
-        type: "temporary",
-        uploadId: toSafeId<"fileComparisonUpload">(
-          "00000000-0000-4000-8000-000000000001",
-        ),
+  const delivery = (
+    await describeFileDelivery({
+      fileName: "agreement.pdf",
+      contentType: "application/pdf",
+      sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+      sha256: "a".repeat(64),
+      downloadUrl: "https://files.example.test/agreement",
+      expiresAt: OWNED_DELIVERY_FIXTURE_EXPIRY,
+      owner: {
+        organizationId: context.organizationId,
+        userId: context.userId,
+        source: {
+          type: "temporary",
+          uploadId: toSafeId<"fileComparisonUpload">(
+            "00000000-0000-4000-8000-000000000001",
+          ),
+        },
       },
-    },
-  });
+    })
+  ).unwrap();
   const result = await handleMcpToolCall({
     args: { download_url: delivery.downloadUrl, text_cursor: 0 },
     context,

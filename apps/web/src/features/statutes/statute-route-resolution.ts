@@ -1,6 +1,7 @@
 import type { LegislationInconsistentVersion } from "@stll/api-contract/legislation-expression";
 import {
   extractStatuteDocumentIdFromRouteParam,
+  isStatuteSlug,
   normalizeStatuteVersionSegment,
   type StatuteRouteParams,
   toStatuteCountrySegment,
@@ -68,6 +69,11 @@ export const resolveStatuteRoute = async <Statute>(
     return addressed === null
       ? { type: "missing" }
       : { type: "found", statute: addressed, work: addressed };
+  }
+
+  // A segment outside the minted slug shape names no statute.
+  if (!isStatuteSlug(slug)) {
+    return { type: "missing" };
   }
 
   const asOf = normalizeStatuteVersionSegment(version) ?? requestedAsOf;

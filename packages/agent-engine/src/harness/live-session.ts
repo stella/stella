@@ -1,7 +1,7 @@
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 
 import type { HarnessLiveSession } from "./adapter";
-import type { HarnessSessionId } from "./events";
+import type { HarnessSessionId, HarnessSessionLoss } from "./events";
 import {
   type Detached,
   type HarnessExit,
@@ -74,6 +74,8 @@ type KeepLiveSessionOptions = {
    * session of its own). Bounded by the grace period; the tree ends anyway.
    */
   stopBackground: () => Promise<void>;
+  /** Why the session cannot be resumed, as the process said; `null` while nothing says so. */
+  sessionLost: () => HarnessSessionLoss | null;
   detached: Detached;
 };
 
@@ -95,6 +97,7 @@ export const keepLiveSession = ({
   background,
   gracePeriodMs,
   stopBackground,
+  sessionLost,
   detached,
 }: KeepLiveSessionOptions): KeptSession => {
   const listeners: ((count: number) => void)[] = [];
@@ -155,6 +158,7 @@ export const keepLiveSession = ({
     },
     ended,
     end,
+    sessionLost,
   };
   return {
     session,

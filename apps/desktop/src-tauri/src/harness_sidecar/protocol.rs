@@ -15,10 +15,10 @@ use serde_json::Value;
 use crate::runner_protocol::{
   Ack, ApprovalKind, ApprovalMode, Harness, HarnessCapability, JsonObject, McpBinding,
   ReasoningEffort, RunAnswer, RunApproval, RunAttachment, RunInput, RunOutcome,
-  RunPolicy, RunRef, RunSiteGrants, RunTokenRefresh,
+  RunPolicy, RunRef, RunSessionLost, RunSiteGrants, RunTokenRefresh, SessionLossReason,
 };
 
-pub(crate) const SIDECAR_PROTOCOL: u32 = 9;
+pub(crate) const SIDECAR_PROTOCOL: u32 = 11;
 /// Largest line either side writes or accepts, in UTF-8 bytes.
 pub(crate) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Runs one `hello` may resume or list.
@@ -255,9 +255,10 @@ pub(crate) struct SidecarCompletionStart {
   pub(crate) output_schema: Option<JsonObject>,
 }
 
-/// The native session a run's turn continues: none, the session whole, or a
+/// The native session a run's turn continues: none, the session whole, a
 /// new session holding what it held through `boundary`, which leaves the
-/// session itself as it was.
+/// session itself as it was, or none because the chat's last session cannot
+/// be resumed (`reason`), which the turn reports.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum SidecarRunSession {
@@ -270,6 +271,9 @@ pub(crate) enum SidecarRunSession {
   Fork {
     session_id: String,
     boundary: String,
+  },
+  Lost {
+    reason: SessionLossReason,
   },
 }
 
@@ -474,6 +478,8 @@ pub(crate) struct SidecarRunFinished {
   pub(crate) harness_session_id: Option<String>,
   /// Where a completed turn ended in that session; `None` otherwise.
   pub(crate) harness_boundary: Option<String>,
+  /// Set when the run's session cannot be resumed; it then names none.
+  pub(crate) harness_session_lost: Option<SessionLossReason>,
 }
 
 /// The answer to a folder restore; it names no file.
@@ -522,6 +528,10 @@ pub(crate) enum SidecarMessage {
   FolderRestored(FolderRestored),
   #[serde(rename = "background.tasks")]
   BackgroundTasks(BackgroundTasks),
+  /// A kept process could not save its finished run's session, as it said
+  /// when it exited.
+  #[serde(rename = "run.session_lost")]
+  RunSessionLost(RunSessionLost),
   #[serde(rename = "rejected")]
   Rejected(Rejected),
 }
@@ -537,6 +547,7 @@ impl SidecarMessage {
     "run.finished",
     "folder.restored",
     "background.tasks",
+    "run.session_lost",
     "rejected",
   ];
 }

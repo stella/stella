@@ -3,7 +3,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
@@ -1254,6 +1254,60 @@ export const installPgliteInvoiceLinks = async (
   }
 };
 
+const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
+  'DROP FUNCTION "invoice_link_seller"',
+  'CREATE FUNCTION "invoice_link_seller"',
+  'REVOKE ALL ON FUNCTION "invoice_link_seller"',
+  'GRANT EXECUTE ON FUNCTION "invoice_link_seller"',
+] as const;
+
+/**
+ * The newest migration that recreates the invoice link's seller projection.
+ * Found, not named, so a migration adding a column to it cannot leave tests
+ * on an older definition. Migrations sort by their timestamp prefix.
+ */
+const latestInvoiceLinkSellerMigration = (): string => {
+  const recreated = INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1];
+  for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
+    const migrationPath = nodePath.join(
+      DRIZZLE_DIR,
+      directory,
+      "migration.sql",
+    );
+    if (
+      existsSync(migrationPath) &&
+      readMigrationStatements(migrationPath).some((statement) =>
+        executableSql(statement).startsWith(recreated),
+      )
+    ) {
+      return migrationPath;
+    }
+  }
+  return panic("No migration creates the invoice link's seller projection");
+};
+
+/**
+ * Replace the invoice link's seller projection with its latest definition.
+ * Runs after `installPgliteInvoiceLinks` created the first one.
+ */
+export const installPgliteInvoiceLinkSeller = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    latestInvoiceLinkSellerMigration(),
+  ).filter((statement) =>
+    INVOICE_LINK_SELLER_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  if (statements.length !== INVOICE_LINK_SELLER_STATEMENT_PREFIXES.length) {
+    panic("Invoice link seller migration statements are missing");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const INVOICE_ADVANCE_DEDUCTIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261201031500_invoice_advance_deductions",
@@ -2200,26 +2254,33 @@ export const installPgliteDecisionAliases = async (
   }
 };
 
-/** Use the committed SQL for the projection that schema push cannot install. */
+/**
+ * Use the committed SQL for the projection that schema push cannot install:
+ * the migration that created it, then each one that replaced its functions or
+ * triggers, in order.
+ */
 export const installPgliteDecisionCitationStats = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  for (const statement of readMigrationStatements(
-    nodePath.join(
-      DRIZZLE_DIR,
-      "20261005120200_decision_citation_stats",
-      "migration.sql",
-    ),
-  ).filter((candidate) => {
-    const text = executableSql(candidate);
-    return (
-      text.startsWith("CREATE FUNCTION") ||
-      text.startsWith("CREATE TRIGGER") ||
-      text.startsWith("REVOKE ALL ON FUNCTION") ||
-      text.startsWith("GRANT EXECUTE ON FUNCTION")
-    );
-  })) {
-    await db.execute(sql.raw(statement));
+  for (const migration of [
+    "20261005120200_decision_citation_stats",
+    "20261207230000_decision_citation_stats_published",
+  ]) {
+    for (const statement of readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((candidate) => {
+      const text = executableSql(candidate);
+      return (
+        text.startsWith("CREATE FUNCTION") ||
+        text.startsWith("CREATE OR REPLACE FUNCTION") ||
+        text.startsWith("CREATE TRIGGER") ||
+        text.startsWith("CREATE OR REPLACE TRIGGER") ||
+        text.startsWith("REVOKE ALL ON FUNCTION") ||
+        text.startsWith("GRANT EXECUTE ON FUNCTION")
+      );
+    })) {
+      await db.execute(sql.raw(statement));
+    }
   }
 };
 

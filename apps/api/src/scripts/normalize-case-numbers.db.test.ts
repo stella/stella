@@ -7,11 +7,11 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   normalizeSheetNumbersStatement,
@@ -117,7 +117,6 @@ beforeAll(
         citationText: "11 C 153/2025-28",
         citationKey: citationFixtureKeyOf("11c/153/2025-28"),
         resolutionStatus: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
-        resolutionRuleId: CITATION_RESOLUTION_RULE.TYPE_HINT,
       },
     ]);
   },

@@ -7,9 +7,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
 import { mapSsoProvisioningError } from "./sso-error-map";
+import { ssoPendingMemberParam } from "./sso-params";
 
 const paramsSchema = v.strictObject({
-  pendingId: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)),
+  pendingId: ssoPendingMemberParam,
 });
 
 const config = {

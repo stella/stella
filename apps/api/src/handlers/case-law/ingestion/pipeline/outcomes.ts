@@ -34,6 +34,7 @@ export const PROCESS_DECISION_STATUS = {
 export const PROCESS_DECISION_RETRY_REASON = {
   CONTENTION: "contention",
   NEWER_RULE_EPOCH: "newer-rule-epoch",
+  NEWER_PARSER_VERSION: "newer-parser-version",
   FALLBACK_IDENTITY: "fallback-identity",
   CORPUS_WRITE: "corpus-write",
   SOURCE_RAW_WRITE: "source-raw-write",

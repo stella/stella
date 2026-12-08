@@ -1167,6 +1167,8 @@
     "openedResumed": "Bearbeitung auf diesem Gerät fortgesetzt",
     "openedSaveNormally": "Normal speichern",
     "openedTitle": "In stella desktop geöffnet",
+    "proxyBlockedBody": "Die Proxy-Einstellungen Ihres Systems nennen für manche Verbindungen nur Proxys, die stella nicht nutzen kann. Fügen Sie dort einen HTTP-, HTTPS- oder SOCKS-Proxy hinzu oder erlauben Sie eine direkte Verbindung, oder wenden Sie sich an Ihre IT-Administration.",
+    "proxyBlockedTitle": "Ihre Proxy-Einstellungen blockieren stella",
     "recoveryResetBody": "stella desktop hat seinen lokalen Wiederherstellungsstatus nach einem Speicherfehler zurückgesetzt. Öffnen Sie bei Bedarf einen Entwurf erneut aus stella.",
     "recoveryResetTitle": "Lokale Wiederherstellungsdaten wurden zurückgesetzt",
     "revisionCreatedBody": "{fileName} als Version {versionNumber} gespeichert. Desktop-Bearbeitung abgeschlossen",

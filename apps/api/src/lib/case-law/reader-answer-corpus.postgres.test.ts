@@ -84,6 +84,8 @@ if (!databaseUrl || !runPostgres) {
             decisionId: citedId,
             direction: "cited",
             paragraphId: "cited-p-1",
+            // The court's printed number, as `decisionAst` states it.
+            number: 1,
             text: "Civil liability outgoing precedent.",
             court: "Synthetic cited court",
             decisionDate: "2002-02-02",
@@ -92,6 +94,7 @@ if (!databaseUrl || !runPostgres) {
             decisionId: citingId,
             direction: "citing",
             paragraphId: "citing-p-1",
+            number: 1,
             text: "Civil liability incoming precedent.",
             court: "Synthetic citing court",
             decisionDate: "2004-04-04",

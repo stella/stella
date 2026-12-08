@@ -317,11 +317,20 @@ fn started(run_id: &str) -> SidecarRunOutput {
   )
 }
 
+/// The background count a watcher heard next.
+fn background_count(report: Option<KeptReport>) -> BackgroundTasks {
+  match report {
+    Some(KeptReport::Background(tasks)) => tasks,
+    other => panic!("expected a background count, heard {other:?}"),
+  }
+}
+
 fn ended(outcome: RunOutcome) -> SidecarRunOutput {
   SidecarRunOutput::Finished {
     outcome,
     harness_session_id: None,
     harness_boundary: None,
+    harness_session_lost: None,
   }
 }
 
@@ -359,6 +368,7 @@ fn a_run_streams_its_outputs_in_order_and_finishes() {
           outcome: RunOutcome::Completed,
           harness_session_id: Some("thread-a".to_owned()),
           harness_boundary: Some("turn-1".to_owned()),
+          harness_session_lost: None,
         },
       ]
     );
@@ -935,10 +945,10 @@ fn a_holder_that_dies_reports_its_background_work_ended() {
     let mut counts = sidecar.watch_background().unwrap();
     let mut crashed = sidecar.start_run(run_start("background-crash")).unwrap();
     let _delivered = deliveries(&mut crashed).await;
-    let reported = counts.recv().await.unwrap();
+    let reported = background_count(counts.recv().await);
     assert_eq!(reported.count, 2);
     // The holder's kept processes went with it: nothing keeps showing them.
-    let ended = counts.recv().await.unwrap();
+    let ended = background_count(counts.recv().await);
     assert_eq!(
       (ended.run_id.as_str(), ended.count),
       (reported.run_id.as_str(), 0)
@@ -956,8 +966,37 @@ fn a_background_count_reported_before_the_watcher_reaches_it() {
     // The holder reported the count before this event, on the same line.
     let _event = next(&mut waiting).await;
     let mut counts = sidecar.watch_background().unwrap();
-    let reported = counts.recv().await.unwrap();
+    let reported = background_count(counts.recv().await);
     assert_eq!(reported.count, 2);
+    sidecar.shutdown().await;
+  });
+}
+
+#[test]
+fn a_session_a_kept_process_lost_after_its_run_finished_reaches_a_later_watcher() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    let start = run_start("session-lost-late");
+    let run_id = start.run_id.clone();
+    let mut run = sidecar.start_run(start).unwrap();
+    assert!(matches!(
+      finish(&mut run).await.last(),
+      Some(SidecarRunOutput::Finished {
+        outcome: RunOutcome::Completed,
+        ..
+      })
+    ));
+    // Reported after the run finished, before anything watched: held for
+    // the watcher that comes.
+    let mut reports = sidecar.watch_background().unwrap();
+    assert_eq!(
+      reports.recv().await,
+      Some(KeptReport::SessionLost(RunSessionLost {
+        run_id,
+        reason: SessionLossReason::SessionNotSaved,
+      }))
+    );
     sidecar.shutdown().await;
   });
 }
@@ -1463,6 +1502,8 @@ fn stand_in_holder() {
 ///   the process exits without cleaning up;
 /// - `background-wait`: a background task count of 2, then an event, then
 ///   nothing until it is cancelled;
+/// - `session-lost-late`: an event and a completed finish, then the session
+///   lost by the process the run kept;
 /// - `garbage`: a line that is not JSON.
 ///
 /// A launch with `processGrant` first reports the stand-in's own process id
@@ -1714,6 +1755,7 @@ mod stand_in {
       "outcome": outcome,
       "harnessSessionId": session,
       "harnessBoundary": (outcome == "completed").then_some("turn-1"),
+      "harnessSessionLost": null,
     })
   }
 
@@ -1770,6 +1812,21 @@ mod stand_in {
         let count = json!({ "type": "background.tasks", "runId": run_id, "count": 2 });
         write(held, &count.to_string()).await;
         std::process::exit(3);
+      }
+      "session-lost-late" => {
+        emit(held, run_id, event).await;
+        emit(
+          held,
+          run_id,
+          finished(run_id, "completed", Some("thread-a")),
+        )
+        .await;
+        let lost = json!({
+          "type": "run.session_lost",
+          "runId": run_id,
+          "reason": "session_not_saved",
+        });
+        write(held, &lost.to_string()).await;
       }
       _ => {
         emit(held, run_id, event).await;

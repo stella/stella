@@ -100,6 +100,37 @@ describe("private reader answer corpus excerpts", () => {
     });
   });
 
+  test("carries the court's printed paragraph number beside its anchor", async () => {
+    const decisionId = createSafeId<"caseLawDecision">();
+    const read = source({ decisionId, texts: ["Civil liability"] });
+    const result = await readReaderAnswerDecision(decisionId, {
+      readDecision: async () => ({
+        ...read,
+        ast: {
+          ...read.ast,
+          blocks: [
+            {
+              type: "paragraph",
+              id: "block-numbered",
+              anchorId: "n10",
+              number: 10,
+              plainText: "The holding",
+              inlines: [{ type: "text", text: "The holding" }],
+            },
+            ...read.ast.blocks,
+          ],
+        },
+      }),
+    });
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(result.value?.paragraphs).toEqual([
+      { paragraphId: "n10", number: 10, text: "The holding" },
+      { paragraphId: "paragraph-0", text: "Civil liability" },
+    ]);
+  });
+
   test("projects every piece a reader selection can anchor to", async () => {
     const decisionId = createSafeId<"caseLawDecision">();
     const read = source({ decisionId, texts: ["Civil liability"] });

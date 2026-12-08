@@ -72,12 +72,27 @@ use protocol::{
 use crate::runner_protocol::{
   Ack, ApprovalKind, ApprovalMode, Harness, HarnessModel, HarnessReport,
   HarnessUnavailableReason, JsonObject, LimitedHarness, ReadyHarness, ReasoningEffort,
-  RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome, RunRef, RunSiteGrants,
-  RunTokenRefresh, SignedOutHarness, SiteGrantsRevision, UnavailableHarness,
-  UnsupportedHarness,
+  RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome, RunRef, RunSessionLost,
+  RunSiteGrants, RunTokenRefresh, SessionLossReason, SignedOutHarness,
+  SiteGrantsRevision, UnavailableHarness, UnsupportedHarness,
 };
 
 const LOG_TARGET: &str = "harness_sidecar";
+/// Lost sessions of kept processes held while nothing watches them; the
+/// oldest go first. Far more than a holder's kept processes end with a loss
+/// before the desktop runner starts watching.
+const MAX_HELD_SESSION_LOSSES: usize = 64;
+
+/// What a holder reports about the harness processes finished runs kept, on
+/// the channel from [`HarnessSidecar::watch_background`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum KeptReport {
+  /// How many tasks a kept process runs in the background now.
+  Background(BackgroundTasks),
+  /// A kept process could not save its finished run's session, as it said
+  /// when it exited.
+  SessionLost(RunSessionLost),
+}
 /// Bound on queued commands; beyond it a command is refused as busy.
 const COMMAND_QUEUE: usize = 256;
 const LINK_EVENT_QUEUE: usize = 256;
@@ -224,6 +239,7 @@ pub(crate) enum SidecarRunOutput {
     outcome: RunOutcome,
     harness_session_id: Option<String>,
     harness_boundary: Option<String>,
+    harness_session_lost: Option<SessionLossReason>,
   },
 }
 
@@ -322,7 +338,7 @@ enum Control {
   },
   Ack(Ack),
   WatchProcesses(mpsc::Sender<HarnessProcess>),
-  WatchBackground(mpsc::UnboundedSender<BackgroundTasks>),
+  WatchBackground(mpsc::UnboundedSender<KeptReport>),
   GrantProcess(String),
   #[cfg_attr(
     not(all(test, unix)),
@@ -372,6 +388,7 @@ impl HarnessSidecar {
         processes: None,
         background: None,
         background_counts: HashMap::new(),
+        session_losses: Vec::new(),
       }
       .run(),
     );
@@ -388,13 +405,14 @@ impl HarnessSidecar {
     Ok(receiver)
   }
 
-  /// What each kept harness process runs in the background, from now on; a
-  /// later call replaces the earlier watcher. Unbounded: the watcher keeps
-  /// only the latest count of a run, so a dropped report (a 0 above all)
-  /// would leave it showing work that ended.
+  /// What each kept harness process runs in the background, and each session
+  /// one could not save, from now on; a later call replaces the earlier
+  /// watcher. Unbounded: the watcher keeps only the latest count of a run, so
+  /// a dropped report (a 0 above all) would leave it showing work that ended,
+  /// and a dropped loss would let a later turn resume that session.
   pub(crate) fn watch_background(
     &self,
-  ) -> Result<mpsc::UnboundedReceiver<BackgroundTasks>, SidecarUnavailable> {
+  ) -> Result<mpsc::UnboundedReceiver<KeptReport>, SidecarUnavailable> {
     let (reports, receiver) = mpsc::unbounded_channel();
     self.control(Control::WatchBackground(reports))?;
     Ok(receiver)
@@ -1018,8 +1036,11 @@ struct Supervisor {
   site_grants: HashMap<String, KeptSiteGrants>,
   /// Where reported harness processes go.
   processes: Option<mpsc::Sender<HarnessProcess>>,
-  /// Where background task counts go.
-  background: Option<mpsc::UnboundedSender<BackgroundTasks>>,
+  /// Where background task counts and lost sessions of kept processes go.
+  background: Option<mpsc::UnboundedSender<KeptReport>>,
+  /// Lost sessions of kept processes reported while nothing watched, in the
+  /// order they came; the next watcher hears them.
+  session_losses: Vec<RunSessionLost>,
   /// Each count above 0 and the holder it came from, by run id: a watcher
   /// that comes later hears them, and a holder that is lost takes its kept
   /// processes with it.
@@ -1669,6 +1690,7 @@ impl Supervisor {
             outcome: finished.outcome,
             harness_session_id: finished.harness_session_id,
             harness_boundary: finished.harness_boundary,
+            harness_session_lost: finished.harness_session_lost,
           },
         );
       }
@@ -1696,6 +1718,7 @@ impl Supervisor {
         }
         self.report_background(tasks);
       }
+      SidecarMessage::RunSessionLost(lost) => self.report_session_lost(lost),
       SidecarMessage::Rejected(rejected) => {
         tracing::warn!(
           target: LOG_TARGET,
@@ -1828,8 +1851,9 @@ impl Supervisor {
   }
 
   /// A new watcher hears every count above 0 a holder reported before it
-  /// came: a holder reports a count when it changes, and on hello.
-  fn watch_background(&mut self, reports: mpsc::UnboundedSender<BackgroundTasks>) {
+  /// came (a holder reports a count when it changes, and on hello), then
+  /// every lost session nothing heard yet.
+  fn watch_background(&mut self, reports: mpsc::UnboundedSender<KeptReport>) {
     self.background = Some(reports);
     let held: Vec<BackgroundTasks> = self
       .background_counts
@@ -1842,15 +1866,36 @@ impl Supervisor {
     for tasks in held {
       self.report_background(tasks);
     }
+    for lost in std::mem::take(&mut self.session_losses) {
+      self.report_session_lost(lost);
+    }
   }
 
   fn report_background(&self, tasks: BackgroundTasks) {
     let watched = self
       .background
       .as_ref()
-      .is_some_and(|reports| reports.send(tasks).is_ok());
+      .is_some_and(|reports| reports.send(KeptReport::Background(tasks)).is_ok());
     if !watched {
       tracing::warn!(target: LOG_TARGET, "a background task count had no watcher");
+    }
+  }
+
+  /// A lost session goes to the watcher, or waits for the next one: the
+  /// holder sends it again only to a new connection.
+  fn report_session_lost(&mut self, lost: RunSessionLost) {
+    let watched = self.background.as_ref().is_some_and(|reports| {
+      reports.send(KeptReport::SessionLost(lost.clone())).is_ok()
+    });
+    if watched {
+      return;
+    }
+    self
+      .session_losses
+      .retain(|held| held.run_id != lost.run_id);
+    self.session_losses.push(lost);
+    if self.session_losses.len() > MAX_HELD_SESSION_LOSSES {
+      self.session_losses.remove(0);
     }
   }
 
@@ -1926,6 +1971,7 @@ fn finish_failed(outputs: mpsc::UnboundedSender<SidecarDelivery>) {
       outcome: RunOutcome::Failed,
       harness_session_id: None,
       harness_boundary: None,
+      harness_session_lost: None,
     },
   });
 }

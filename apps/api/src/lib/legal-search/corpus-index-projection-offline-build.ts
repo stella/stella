@@ -79,6 +79,7 @@ import {
   corpusProjectionOfflineIndexerEndedAt,
   corpusProjectionOfflineIndexerKillDeadline,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { requeueQuarantinedCorpusProjectionStates } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
   cancelCorpusProjectionReservations,
   classifyCorpusProjectionReservationFailures,
@@ -427,6 +428,11 @@ export type CorpusProjectionOfflineBuildProgress = {
     /** Payload over a ceiling, or retry limit reached. */
     blocked: number;
     /**
+     * Canonical row that cannot become projection input, blocked as
+     * `canonical_invalid`; also counted in `blocked`.
+     */
+    quarantined: number;
+    /**
      * Handed back unstarted: a page's blocks over one shard's bytes, a
      * request's start window closed, or a lease that would end before the
      * request's run and record. A later pass of the same run takes them.
@@ -706,6 +712,7 @@ const emptyProgress = (
     leaseLost: 0,
     retryScheduled: 0,
     blocked: 0,
+    quarantined: 0,
     handedBack: 0,
   },
   started: 0,
@@ -1076,6 +1083,15 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     }
     await this.#outlivePreviousIndexers();
     await this.#recover();
+    // As the append cycle does: quarantined rows a newer derivation might
+    // accept return to the route's queue, a bounded batch per run.
+    await requeueQuarantinedCorpusProjectionStates({
+      runInTransaction: this.#options.runInTransaction,
+      family: this.#options.family,
+      generation: this.#options.generation,
+      scope: { type: "route", indexId: this.#options.indexId },
+      testNow: await this.#testNow(),
+    });
     const stopReservingAtMs = corpusProjectionOfflineStopReservingAtMs(
       this.#plan,
       this.#options.deadline.getTime(),
@@ -1762,6 +1778,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     this.#progress.notStarted.leaseLost += rejected.leaseLost;
     this.#progress.notStarted.retryScheduled += rejected.retryScheduled;
     this.#progress.notStarted.blocked += rejected.blocked;
+    this.#progress.notStarted.quarantined += rejected.quarantined;
     const mismatches = materials.rejected.filter(
       ({ status }) => status === "canonical_input_mismatch",
     ).length;
