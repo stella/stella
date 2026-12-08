@@ -12,6 +12,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
+  CORPUS_INDEX_PROJECTION_FAILURE_KINDS,
+  type CorpusIndexProjectionFailureKind,
+} from "@/api/lib/legal-search/corpus-index-projection-contract";
+import {
   lockRegisteredCorpusProjectionManifestForMutation,
   readRegisteredCorpusProjectionManifestForCleanup,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -24,6 +28,7 @@ import {
   corpusProjectionAppendIsPublished,
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { logger } from "@/api/lib/observability/logger";
 import { brandValidatedCorpusIndexProjectionIntentId } from "@/api/lib/safe-id-boundaries";
@@ -384,6 +389,43 @@ type CorpusProjectionCensusScope = Pick<
   CorpusProjectionCensusPageOptions,
   "family" | "generation"
 >;
+
+/**
+ * The generation's blocked states by failure kind, every kind named, so a
+ * kind nothing blocks reads as 0 rather than missing. Reads the blocked
+ * states' partial index, never the generation.
+ */
+export const countBlockedCorpusProjectionStatesTx = async (
+  tx: Transaction,
+  { family, generation }: CorpusProjectionCensusScope,
+): Promise<{ kind: CorpusIndexProjectionFailureKind; count: number }[]> => {
+  const states = corpusIndexProjectionStates;
+  const rows = await tx
+    .select({
+      kind: states.lastFailureKind,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(states)
+    .where(
+      and(
+        eq(states.family, family),
+        eq(states.generation, generation),
+        corpusIndexProjectionIsBlocked(states.workStatus),
+      ),
+    )
+    .groupBy(states.lastFailureKind)
+    .limit(CORPUS_INDEX_PROJECTION_FAILURE_KINDS.length);
+  if (rows.some(({ kind }) => kind === null)) {
+    return panic(
+      `Blocked projection has no failure kind: ${family}/${generation}`,
+    );
+  }
+  const byKind = new Map(rows.map(({ kind, count }) => [kind, count]));
+  return CORPUS_INDEX_PROJECTION_FAILURE_KINDS.map((kind) => ({
+    kind,
+    count: byKind.get(kind) ?? 0,
+  }));
+};
 
 /**
  * Every index a full census of the generation covers: each index an applied

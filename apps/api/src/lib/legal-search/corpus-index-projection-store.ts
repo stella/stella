@@ -1939,6 +1939,52 @@ export type CorpusProjectionAppendUnparkResult =
   "unparked" | "not_blocked" | "cleanup_pending";
 
 /**
+ * Return blocked states to the queue as fresh eligible ones, the shape a new
+ * desired state has; the next reservation takes each under a new revision.
+ * The caller holds the generation's mutation fence and each state's row lock
+ * and has checked each is blocked.
+ */
+export const returnBlockedCorpusProjectionStatesToQueueTx = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    entityIds,
+    testNow,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    entityIds: readonly string[];
+    /** Deterministic database-test clock; production reads PostgreSQL. */
+    testNow?: Date | undefined;
+  },
+): Promise<string[]> => {
+  // audit: skip - queue bookkeeping on the derived public corpus projection
+  if (entityIds.length === 0) {
+    return [];
+  }
+  const returned = await tx
+    .update(corpusIndexProjectionStates)
+    .set({
+      workStatus: "eligible",
+      retryNotBefore: null,
+      failureAttempts: 0,
+      lastFailureKind: null,
+      lastFailureMessage: null,
+      updatedAt: testNow ?? (await readPostgresClock(tx)),
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+      ),
+    )
+    .returning({ entityId: corpusIndexProjectionStates.entityId });
+  return returned.map(({ entityId }) => entityId);
+};
+
+/**
  * Unpark one blocked entity once no other revision holds its append back
  * (`corpusProjectionAppendGateIsClear`, the reservation queue's own gate);
  * retain singleton retry.
@@ -1991,23 +2037,11 @@ export const unparkCorpusProjectionAppendTx = async (
   if (clear.length === 0) {
     return "cleanup_pending";
   }
-  await tx
-    .update(corpusIndexProjectionStates)
-    .set({
-      workStatus: "eligible",
-      retryNotBefore: null,
-      failureAttempts: 0,
-      lastFailureKind: null,
-      lastFailureMessage: null,
-      updatedAt: await readPostgresClock(tx),
-    })
-    .where(
-      and(
-        eq(corpusIndexProjectionStates.family, family),
-        eq(corpusIndexProjectionStates.generation, generation),
-        eq(corpusIndexProjectionStates.entityId, entityId),
-      ),
-    );
+  await returnBlockedCorpusProjectionStatesToQueueTx(tx, {
+    family,
+    generation,
+    entityIds: [entityId],
+  });
   const { logger } = await import("@/api/lib/observability/logger");
   logger.info("corpus_projection.append_unparked", {
     family,

@@ -100,6 +100,7 @@ import {
   corpusIndexProjectionAppendRequestCap,
   corpusIndexProjectionAppendRequestIsFull,
   corpusIndexProjectionCleanupIsDue,
+  corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   type CorpusProjectionAppendGateOptions,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
@@ -5513,6 +5514,55 @@ export const lockCorpusProjectionIntentsById = async (
     .orderBy(asc(corpusIndexProjectionIntents.id))
     .limit(intentIds.length)
     .for("update");
+
+/**
+ * Lock the quarantined states a requeue may return: blocked as
+ * `canonical_invalid` under a failure message that does not start with
+ * `currentPrefix` (the current derivation revision's), in entity order after
+ * the generation's mutation fence, passing over a row another transaction
+ * holds. Spelled so the blocked states' partial index answers the walk.
+ */
+export const lockRequeueableQuarantinedCorpusProjectionStates = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    currentPrefix,
+    entityIds,
+    indexId,
+    limit,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    currentPrefix: string;
+    /** Only these entities; null for the whole generation. */
+    entityIds: readonly string[] | null;
+    /** Only states desired on this index; null for every index. */
+    indexId: string | null;
+    limit: number;
+  },
+) =>
+  await tx
+    .select({ entityId: corpusIndexProjectionStates.entityId })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus),
+        eq(corpusIndexProjectionStates.lastFailureKind, "canonical_invalid"),
+        sql`NOT starts_with(${corpusIndexProjectionStates.lastFailureMessage}, ${currentPrefix})`,
+        entityIds === null
+          ? undefined
+          : inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+        indexId === null
+          ? undefined
+          : eq(corpusIndexProjectionStates.desiredIndexId, indexId),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionStates.entityId))
+    .limit(limit)
+    .for("update", { skipLocked: true });
 
 /** Canonical rows precede desired-state rows in the projection lock order. */
 export const lockCorpusProjectionRepairStates = async (

@@ -1,5 +1,5 @@
-import { panic } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { Panic, panic, Result } from "better-result";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
@@ -55,11 +55,44 @@ export type CorpusProjectionMaterial =
       astS3Key: string | null;
     });
 
-type CorpusProjectionMaterialRejection = {
-  lease: CorpusProjectionIntentLease;
-  status: "lease_lost" | "stale" | "canonical_input_mismatch" | "unreadable";
+/**
+ * Why a current reservation's canonical row cannot become projection input:
+ * more identifiers than a decision may store, or a derivation that panicked
+ * on the row. Each is a fact about one row, so it rejects that row's lease
+ * alone.
+ */
+export const CORPUS_PROJECTION_CANONICAL_INVALID_REASONS = [
+  "identifier_count_exceeded",
+  "derivation_panic",
+] as const;
+export type CorpusProjectionCanonicalInvalidReason =
+  (typeof CORPUS_PROJECTION_CANONICAL_INVALID_REASONS)[number];
+
+/**
+ * The revision of the code that derives projection input from a canonical
+ * row. A row rejected as `canonical_invalid` records the revision that
+ * rejected it, and a state recorded at another revision is queued again
+ * (`requeueQuarantinedCorpusProjectionStatesTx`). Bump it when a fix could
+ * change a quarantined row's outcome.
+ */
+export const CORPUS_PROJECTION_DERIVATION_REVISION = 1;
+
+type CorpusProjectionCanonicalInvalid = {
+  code: CorpusProjectionCanonicalInvalidReason;
   reason: string;
 };
+
+type CorpusProjectionMaterialRejection =
+  | {
+      lease: CorpusProjectionIntentLease;
+      status:
+        "lease_lost" | "stale" | "canonical_input_mismatch" | "unreadable";
+      reason: string;
+    }
+  | ({
+      lease: CorpusProjectionIntentLease;
+      status: "canonical_invalid";
+    } & CorpusProjectionCanonicalInvalid);
 
 export type CorpusProjectionMaterialsResult = {
   ready: CorpusProjectionMaterial[];
@@ -150,9 +183,14 @@ const descriptorMatchesLease = (
   descriptor.fingerprint === lease.fingerprint &&
   descriptor.indexId === lease.indexId;
 
+type ReadRejectionStatus = Exclude<
+  CorpusProjectionMaterialRejection["status"],
+  "canonical_invalid"
+>;
+
 const rejection = (
   lease: CorpusProjectionIntentLease,
-  status: CorpusProjectionMaterialRejection["status"],
+  status: ReadRejectionStatus,
   reason: string,
 ): CorpusProjectionMaterialRejection => ({ lease, status, reason });
 
@@ -169,6 +207,30 @@ type ProjectedMaterialRow = {
   ) => CorpusProjectionMaterial;
 };
 
+/**
+ * One row's derivation. A panic is an invariant the row breaks, so it is the
+ * row's outcome; any other error is not the row's to answer and fails the
+ * whole read, carried as the cause of a new panic.
+ */
+const projectRow = <Row>(
+  project: (row: Row) => ProjectedMaterialRow,
+  row: Row,
+):
+  | { type: "projected"; value: ProjectedMaterialRow }
+  | { type: "panicked"; reason: string } => {
+  const projected = Result.try({
+    try: () => project(row),
+    catch: (error: unknown) => error,
+  });
+  if (projected.isOk()) {
+    return { type: "projected", value: projected.value };
+  }
+  if (Panic.is(projected.error)) {
+    return { type: "panicked", reason: projected.error.message };
+  }
+  return panic("Corpus projection derivation failed", projected.error);
+};
+
 // Every family sorts its leases the same way: a lease whose reservation moved
 // is lost, and one whose desired state moved or disappeared is stale, since
 // that newer desired state already queues its own work. A lease whose desired
@@ -183,17 +245,25 @@ type ProjectedMaterialRow = {
 // lease's epoch, fingerprint and index, and the canonical row still derives
 // that content. The canonical row's epoch is not compared, since another
 // generation's change moves it without touching what this lease carries.
-const sortLeasesByReadiness = <Row extends MaterialRow>(
+//
+// A current lease whose row cannot become input is canonically invalid: the
+// read found an anomaly in its row (`invalid`), or `project` panicked on it.
+// Either rejects that lease alone, so one row never fails the batch; only a
+// failure of the reads themselves does.
+export const sortLeasesByReadiness = <Row extends MaterialRow>(
   {
     leases,
     intents,
     states,
     rows,
+    invalid = new Map(),
   }: {
     leases: readonly CorpusProjectionIntentLease[];
     intents: ReadonlyMap<string, IntentSnapshot>;
     states: ReadonlyMap<string, StateSnapshot>;
     rows: readonly Row[];
+    /** Row anomalies the read found, by entity id. */
+    invalid?: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
   },
   project: (row: Row) => ProjectedMaterialRow,
 ): CorpusProjectionMaterialsResult => {
@@ -207,12 +277,17 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
   ):
     | { type: "ready"; material: CorpusProjectionMaterial }
     | { type: "rejected"; rejection: CorpusProjectionMaterialRejection } => {
-    const rejected = (
-      status: CorpusProjectionMaterialRejection["status"],
-      reason: string,
-    ) => ({
+    const rejected = (status: ReadRejectionStatus, reason: string) => ({
       type: "rejected" as const,
       rejection: rejection(lease, status, reason),
+    });
+    const quarantined = (found: CorpusProjectionCanonicalInvalid) => ({
+      type: "rejected" as const,
+      rejection: {
+        lease,
+        status: "canonical_invalid" as const,
+        ...found,
+      },
     });
     const intent = intents.get(lease.intentId);
     if (intent === undefined || !intentMatchesLease(intent, lease)) {
@@ -229,7 +304,18 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
         "projection reservation rejected: its canonical row disappeared",
       );
     }
-    const { descriptor, material } = project(row);
+    const anomaly = invalid.get(lease.entityId);
+    if (anomaly !== undefined) {
+      return quarantined(anomaly);
+    }
+    const projected = projectRow(project, row);
+    if (projected.type === "panicked") {
+      return quarantined({
+        code: "derivation_panic",
+        reason: projected.reason,
+      });
+    }
+    const { descriptor, material } = projected.value;
     if (!descriptorMatchesLease(descriptor, lease)) {
       return rejected(
         "canonical_input_mismatch",
@@ -250,6 +336,92 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
       outcome.type === "rejected" ? [outcome.rejection] : [],
     ),
   };
+};
+
+/**
+ * One identifier past the stored cap per decision: enough to tell a decision
+ * over the cap from one at it, without reading the rest of its identifiers.
+ */
+const CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION =
+  DECISION_IDENTIFIER_STORED_MAX_COUNT + 1;
+
+type CaseLawMaterialIdentifier = {
+  decisionId: string;
+  type: DecisionIdentifier["type"];
+  value: string;
+};
+
+/**
+ * The batch's identifiers, bounded per decision rather than per batch, so a
+ * decision over the cap is the only one it affects. Ordered by decision,
+ * type and value: the order the projection input lists them in.
+ */
+export const readCaseLawMaterialIdentifiersTx = async (
+  tx: Transaction,
+  decisionIds: readonly ReturnType<typeof brandPersistedCaseLawDecisionId>[],
+): Promise<CaseLawMaterialIdentifier[]> => {
+  const ranked = tx
+    .select({
+      decisionId: caseLawDecisionIdentifiers.decisionId,
+      type: caseLawDecisionIdentifiers.type,
+      value: caseLawDecisionIdentifiers.value,
+      rank: sql<number>`row_number() OVER (PARTITION BY ${caseLawDecisionIdentifiers.decisionId} ORDER BY ${caseLawDecisionIdentifiers.type}, ${caseLawDecisionIdentifiers.value})`.as(
+        "identifier_rank",
+      ),
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]))
+    .as("ranked_identifiers");
+  const rows = await tx
+    .select({
+      decisionId: ranked.decisionId,
+      type: ranked.type,
+      value: ranked.value,
+    })
+    .from(ranked)
+    .where(lte(ranked.rank, CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION))
+    .orderBy(asc(ranked.decisionId), asc(ranked.type), asc(ranked.value))
+    .limit(decisionIds.length * CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION);
+  return rows.map(({ decisionId, type, value }) => ({
+    decisionId: String(decisionId),
+    type,
+    value,
+  }));
+};
+
+/**
+ * Each decision's identifiers, and the decisions with more than the stored
+ * cap, whose identifiers cannot be projection input: that anomaly is its
+ * decision's alone. An identifier naming a decision outside the batch is no
+ * row's fact but a read that answered another question, so it fails the read.
+ */
+export const groupCaseLawIdentifiersByDecision = (
+  decisionIds: readonly string[],
+  identifiers: readonly CaseLawMaterialIdentifier[],
+): {
+  identifiersByDecision: Map<string, DecisionIdentifier[]>;
+  invalid: Map<string, CorpusProjectionCanonicalInvalid>;
+} => {
+  const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
+    decisionIds.map((decisionId) => [decisionId, []]),
+  );
+  const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+  for (const identifier of identifiers) {
+    const values =
+      identifiersByDecision.get(identifier.decisionId) ??
+      panic(
+        `Corpus projection material read an identifier for decision ${identifier.decisionId}, outside its batch`,
+      );
+    if (values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
+      invalid.set(identifier.decisionId, {
+        code: "identifier_count_exceeded",
+        reason: `decision ${identifier.decisionId} has more than ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers`,
+      });
+      continue;
+    }
+    values.push({ type: identifier.type, value: identifier.value });
+  }
+  return { identifiersByDecision, invalid };
 };
 
 type ReadCaseLawMaterialsOptions = {
@@ -297,43 +469,10 @@ const readCaseLawMaterials = async ({
     .innerJoin(caseLawSources, eq(caseLawSources.id, caseLawDecisions.sourceId))
     .where(inArray(caseLawDecisions.id, entityIds))
     .limit(entityIds.length);
-  const identifiers = await tx
-    .select({
-      decisionId: caseLawDecisionIdentifiers.decisionId,
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(inArray(caseLawDecisionIdentifiers.decisionId, entityIds))
-    .orderBy(
-      asc(caseLawDecisionIdentifiers.decisionId),
-      asc(caseLawDecisionIdentifiers.type),
-      asc(caseLawDecisionIdentifiers.value),
-    )
-    .limit(entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
-  if (
-    identifiers.length >
-    entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT
-  ) {
-    return panic(
-      `Corpus projection material identifier count exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} per decision`,
-    );
-  }
-  const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
-    entityIds.map((entityId) => [String(entityId), []]),
+  const { identifiersByDecision, invalid } = groupCaseLawIdentifiersByDecision(
+    entityIds.map(String),
+    await readCaseLawMaterialIdentifiersTx(tx, entityIds),
   );
-  for (const identifier of identifiers) {
-    const values = identifiersByDecision.get(identifier.decisionId);
-    if (
-      values === undefined ||
-      values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT
-    ) {
-      return panic(
-        `Corpus projection material identifier invariant failed: ${identifier.decisionId}`,
-      );
-    }
-    values.push({ type: identifier.type, value: identifier.value });
-  }
   const provisionKeysByDecision = await readCaseLawProvisionKeys(
     tx,
     rows.map(({ documentId, jurisdiction }) => ({
@@ -356,7 +495,7 @@ const readCaseLawMaterials = async ({
     return rankingSignals === undefined ? [] : [{ ...row, rankingSignals }];
   });
   return sortLeasesByReadiness(
-    { leases, intents, states, rows: signalled },
+    { leases, intents, states, rows: signalled, invalid },
     (row) => {
       const input = caseLawProjectionInputFromCanonical({
         ...row,

@@ -32,10 +32,12 @@ import {
   planCorpusProjectionAppendRequests,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
+  CORPUS_PROJECTION_DERIVATION_REVISION,
   type CorpusProjectionMaterial,
   type CorpusProjectionMaterialsResult,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import { corpusProjectionQuarantineMessage } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
   cancelCorpusProjectionReservationsTx,
   classifyCorpusProjectionReservationFailureTx,
@@ -201,13 +203,19 @@ export const classifyCorpusProjectionReservationFailures = async ({
   runInTransaction,
   failures,
   testNow,
-}: ClassifyCorpusProjectionReservationFailuresOptions): Promise<CorpusProjectionReservationFailureCounts> => {
+}: ClassifyCorpusProjectionReservationFailuresOptions): Promise<
+  CorpusProjectionReservationFailureCounts & {
+    /** The leases whose state this classification blocked. */
+    blockedLeases: CorpusProjectionIntentLease[];
+  }
+> => {
   if (failures.length === 0) {
     return {
       retryScheduled: 0,
       blocked: 0,
       staleCancelled: 0,
       leaseLost: 0,
+      blockedLeases: [],
     };
   }
   const classified = await runInTransaction(async (tx) => {
@@ -258,6 +266,7 @@ export const classifyCorpusProjectionReservationFailures = async ({
         (outcome) => outcome === "stale_cancelled",
       ).length,
       leaseLost: outcomes.filter((outcome) => outcome === "lease_lost").length,
+      blockedLeases,
       blockedStates,
     };
   });
@@ -275,6 +284,7 @@ export const classifyCorpusProjectionReservationFailures = async ({
     blocked: classified.blocked,
     staleCancelled: classified.staleCancelled,
     leaseLost: classified.leaseLost,
+    blockedLeases: classified.blockedLeases,
   };
 };
 
@@ -287,6 +297,11 @@ export type CorpusProjectionMaterialRejectionCounts = {
   unread: number;
   retryScheduled: number;
   blocked: number;
+  /**
+   * Canonical rows that cannot become projection input, blocked at once as
+   * `canonical_invalid`. They are also counted in `blocked`.
+   */
+  quarantined: number;
   /**
    * Canonical mismatches whose desired state still named the reservation
    * after it was re-derived, so they wait out a retry or are blocked. They
@@ -527,6 +542,9 @@ type SettleRejectedCorpusProjectionMaterialsOptions = {
  *   state waits out a retry under the payload retry limit and is blocked at
  *   that limit, until a desired-state change resets it;
  * - an unreadable one is scheduled for a retry under the same limit;
+ * - a canonically invalid one is blocked at once (quarantined): no retry
+ *   changes its row. Its message records the derivation revision that
+ *   refused it, so a newer derivation queues it again;
  * - one whose lease is gone needs nothing.
  */
 export const settleRejectedCorpusProjectionMaterials = async ({
@@ -543,6 +561,9 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     ({ status }) => status === "canonical_input_mismatch",
   );
   const unreadable = rejected.filter(({ status }) => status === "unreadable");
+  const invalid = rejected.flatMap((entry) =>
+    entry.status === "canonical_invalid" ? [entry] : [],
+  );
   const cancellation = await cancelCorpusProjectionReservations({
     runInTransaction,
     leases: staleLeases,
@@ -581,19 +602,51 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     })),
     testNow,
   });
+  const quarantine = await classifyCorpusProjectionReservationFailures({
+    runInTransaction,
+    failures: invalid.map(({ lease, code, reason }) => ({
+      lease,
+      failure: {
+        status: "blocked",
+        kind: "canonical_invalid",
+        message: corpusProjectionQuarantineMessage({
+          reason: code,
+          detail: reason,
+        }),
+      },
+    })),
+    testNow,
+  });
+  const quarantinedIntents = new Set(
+    quarantine.blockedLeases.map(({ intentId }) => intentId),
+  );
+  for (const { lease, code } of invalid) {
+    if (quarantinedIntents.has(lease.intentId)) {
+      logger.warn("corpus_projection.quarantined", {
+        generation: lease.generation,
+        indexId: lease.indexId,
+        entityId: lease.entityId,
+        reason: code,
+        derivationRevision: CORPUS_PROJECTION_DERIVATION_REVISION,
+      });
+    }
+  }
   return {
     cancelled:
       cancellation.cancelled +
       mismatches.staleCancelled +
-      retries.staleCancelled,
+      retries.staleCancelled +
+      quarantine.staleCancelled,
     leaseLost:
       rejected.filter(({ status }) => status === "lease_lost").length +
       cancellation.leaseLost +
       mismatches.leaseLost +
-      retries.leaseLost,
+      retries.leaseLost +
+      quarantine.leaseLost,
     unread: unreadable.length,
     retryScheduled: mismatches.retryScheduled + retries.retryScheduled,
-    blocked: mismatches.blocked + retries.blocked,
+    blocked: mismatches.blocked + retries.blocked + quarantine.blocked,
+    quarantined: quarantine.blocked,
     mismatchHeld: mismatches.retryScheduled + mismatches.blocked,
     rederived: rederived.reconciled,
   };
