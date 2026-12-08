@@ -1,5 +1,3 @@
-import { isValidElement } from "react";
-
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
@@ -16,7 +14,7 @@ import type { DecisionCitationMetadata } from "@/components/references/decision-
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register();
-const { cleanup, render, renderHook, fireEvent, act, waitFor } =
+const { cleanup, render, fireEvent, act, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -25,7 +23,6 @@ const { WebReaderPresentationProvider } =
 const { ReaderAnswerCard } = await import("./reader-answer-card");
 // Load the real lazy renderer before assertions use its parsed Markdown.
 await import("@/components/ai-elements/message-response");
-const { CopyControl } = await import("@/components/copy-control");
 const { resolveReaderAnswerCitation } =
   await import("./reader-answer-citation.logic");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -214,7 +211,7 @@ const mount = (
 };
 
 test("citations preserve both decision and paragraph identity and each action calls its owner", async () => {
-  const { container, findByRole, getByRole, handlers } = mount();
+  const { container, findByRole, getByRole, queryByRole, handlers } = mount();
   expect(
     [...container.querySelectorAll<HTMLElement>("[data-citation-kind]")].map(
       (chip) => chip.dataset["citationKind"],
@@ -246,7 +243,10 @@ test("citations preserve both decision and paragraph identity and each action ca
     ),
   );
   fireEvent.click(getByRole("button", { name: "Regenerate answer" }));
-  fireEvent.click(getByRole("button", { name: "Delete" }));
+  // Delete is not a peer of Copy: it waits in the overflow menu.
+  expect(queryByRole("button", { name: "Delete" })).toBeNull();
+  fireEvent.click(getByRole("button", { name: messages.common.actions }));
+  fireEvent.click(await findByRole("menuitem", { name: "Delete" }));
   fireEvent.click(
     getByRole("button", {
       name: messages.readerAnswers.share,
@@ -255,6 +255,153 @@ test("citations preserve both decision and paragraph identity and each action ca
   expect(handlers.onRegenerate).toHaveBeenCalledTimes(1);
   expect(handlers.onDelete).toHaveBeenCalledTimes(1);
   expect(handlers.onVisibility).toHaveBeenCalledWith("shared");
+});
+
+const withAssistantContent = (content: string): ReaderAnswer => ({
+  ...answer,
+  messages: answer.messages.map((message) => ({ ...message, content })),
+});
+
+test("a citation the open text cannot show leaves no space before the next word", () => {
+  const missing = {
+    decisionId: answer.decisionId,
+    paragraphId: "p-missing",
+  } satisfies ReaderAnswerCitation;
+  const view = mount({
+    answer: {
+      ...answer,
+      messages: answer.messages.map((message) => ({
+        ...message,
+        content: `Soud uvedl [[${missing.decisionId}#${missing.paragraphId}]], že nelze.`,
+        citations: [missing],
+      })),
+    },
+  });
+  expect(view.container.textContent).toContain("Soud uvedl, že nelze.");
+});
+
+test("a cited paragraph reads as its number and the collapsed preview as plain words", async () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  if (anchor === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `**The holding** rests on [[${anchor.decisionId}#${anchor.paragraphId}]].`,
+    ),
+  });
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "Paragraph 5" })).toBeTruthy(),
+  );
+  expect(view.container.textContent).toContain("rests on");
+  // Collapsed, the preview is the answer's words: no Markdown, no anchor.
+  fireEvent.click(view.getByRole("button", { name: "Minimise answer" }));
+  const preview = view.getByRole("button", { name: /The holding/u });
+  expect(preview.textContent).toBe("The holding rests on.");
+});
+
+test("prose that already names a cited decision becomes its one link", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `The SYN in SYN 12/2026 [[${cited.decisionId}#${cited.paragraphId}]] agreed.`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  // The case number is said once, and it is the link.
+  expect(view.container.textContent.match(/SYN 12\/2026/gu)).toHaveLength(1);
+  expect(link.textContent).toContain("SYN 12/2026");
+  expect(view.container.textContent).toContain("agreed.");
+});
+
+test("the link takes the space before its marker along", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Stejně rozhodl soud ve věci SYN 12/2026 [[${cited.decisionId}#${cited.paragraphId}]], kde zdůraznil dobrou víru.`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(link.textContent).toContain("SYN 12/2026");
+  // The comma follows the link's paragraph pinpoint, with no space before it.
+  expect(view.container.textContent).toMatch(/¶\s6, kde zdůraznil/u);
+  expect(view.container.textContent).not.toMatch(/\s,/u);
+});
+
+test("a case number closed by a full stop is still its one link", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `The SYN held so in SYN 12/2026. [[${cited.decisionId}#${cited.paragraphId}]]`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(view.container.textContent.match(/SYN 12\/2026/gu)).toHaveLength(1);
+  expect(link.textContent).toContain("SYN 12/2026");
+});
+
+test("a case named earlier in the run stays prose and the link sits at the marker", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `As held in SYN 12/2026. The court later narrowed this [[${cited.decisionId}#${cited.paragraphId}]].`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(view.container.textContent).toContain(
+    "As held in SYN 12/2026. The court later narrowed this",
+  );
+  const walker = view.container.ownerDocument.createTreeWalker(
+    view.container,
+    NodeFilter.SHOW_TEXT,
+  );
+  let cue: Node | null = walker.nextNode();
+  while (cue !== null && !cue.textContent?.includes("narrowed this")) {
+    cue = walker.nextNode();
+  }
+  if (cue === null) {
+    throw new Error("Expected the citing words");
+  }
+  // The link follows the words that cite it, not the earlier sentence.
+  expect(cue.compareDocumentPosition(link)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("the collapsed preview keeps the answer's own spaces before punctuation", () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  if (anchor === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Pourquoi ? Attendu que [[${anchor.decisionId}#${anchor.paragraphId}]] : oui.`,
+    ),
+  });
+  fireEvent.click(view.getByRole("button", { name: "Minimise answer" }));
+  expect(view.getByRole("button", { name: /Pourquoi/u }).textContent).toBe(
+    "Pourquoi ? Attendu que : oui.",
+  );
 });
 
 test("compact follow-up sends trimmed text once and clears the composer", () => {
@@ -581,41 +728,22 @@ test("answer and comment share the canonical gutter placement without overlappin
   }
 });
 
-test("copy uses the quiet card action variant and size", () => {
-  const { props } = mount();
-  const { result } = renderHook(() => ReaderAnswerCard(props), {
-    wrapper: ({ children }) => (
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        {children}
-      </IntlProvider>
-    ),
-  });
-  const copies: unknown[] = [];
-  const visit = (node: unknown) => {
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        visit(child);
-      }
-      return;
-    }
-    if (!isValidElement(node)) {
-      return;
-    }
-    if (node.type === CopyControl) {
-      copies.push(node.props);
-    }
-    if (
-      typeof node.props === "object" &&
-      node.props !== null &&
-      "children" in node.props
-    ) {
-      visit(node.props.children);
-    }
-  };
-  visit(result.current);
-  expect(copies).toEqual([
-    expect.objectContaining({ variant: "ghost", size: "sm" }),
-  ]);
+test("the answer's actions are one row of named icons, no word-wide buttons", () => {
+  const view = mount();
+  for (const name of [
+    messages.common.copy,
+    messages.readerAnswers.regenerate,
+    messages.readerAnswers.share,
+    messages.common.actions,
+  ]) {
+    const action = view.getByRole("button", { name });
+    // Named for assistive technology and its tooltip; drawn as a glyph.
+    expect(action.textContent.trim()).toBe("");
+  }
+  // The follow-up is sent from inside its field, not from a block below it.
+  const send = view.getByRole("button", { name: messages.readerAnswers.send });
+  expect(send.textContent.trim()).toBe("");
+  expect(send.closest('[data-slot="composer-frame"]')).not.toBeNull();
 });
 
 test("skeleton lines give way to identical streamed and reloaded markdown without an internal scroller", async () => {
@@ -669,6 +797,11 @@ test("skeleton lines give way to identical streamed and reloaded markdown withou
   for (const node of reloaded.container.querySelectorAll<HTMLElement>(
     "section, section *",
   )) {
+    // The follow-up composer caps its own draft and scrolls it, as every
+    // composer does; the answer itself never scrolls inside the card.
+    if (node.closest('[data-slot="composer-frame"]') !== null) {
+      continue;
+    }
     expect(node.getAttribute("class") ?? "").not.toMatch(
       /overflow(?:-[xy])?-(?:auto|scroll)/u,
     );
