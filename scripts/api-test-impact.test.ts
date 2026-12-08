@@ -167,6 +167,7 @@ test("only GitHub readers used to execute API tests widen the suite", () => {
     ".github/workflows/ci.yml",
     ".github/actions/ci-install/action.yml",
     ".github/actions/ci-install/install.ts",
+    ".github/actions/docker-login/action.yml",
   ]) {
     expect(githubRule.test(file), file).toBe(true);
   }
@@ -685,7 +686,7 @@ test("workspace fallback honors conditional export declaration order", () => {
   });
 });
 
-test("every declared external API test input widens a readable graph", () => {
+test("every declared external API test input widens a readable graph that reaches none of its files", () => {
   const repositoryRoot = path.resolve(import.meta.dir, "..");
   const turbo = v.parse(
     v.object({
@@ -729,6 +730,69 @@ test("every declared external API test input widens a readable graph", () => {
         ).toBe("all");
       }
     }
+  });
+});
+
+test("a declared input under another app selects the tests that reach the change and widens when none does", () => {
+  withRepository((root, write) => {
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/**"],
+          },
+        },
+      }),
+    );
+    write("apps/web/reader.tsx", "export const reader = true;");
+    write("apps/web/unused.tsx", "export const unused = true;");
+    write(
+      "apps/api/src/web-response.test.ts",
+      'import { reader } from "../../web/reader"; export const ok = reader;',
+    );
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/reader.tsx"] }),
+    ).toEqual({
+      mode: "selected",
+      files: ["src/web-response.test.ts"],
+      shards: 1,
+    });
+    // No test imports it and nothing reads the app's files.
+    for (const changed of [
+      ["apps/web/unused.tsx"],
+      ["apps/web/reader.tsx", "apps/web/unused.tsx"],
+    ]) {
+      expect(selectApiTestImpact({ root, changed }).mode, String(changed)).toBe(
+        "all",
+      );
+    }
+    // A test that reads the app's files reaches every one of them.
+    write(
+      "apps/api/src/web-files.ts",
+      'import { readFileSync } from "node:fs"; export const data = readFileSync("apps/web/unused.tsx");',
+    );
+    write("apps/api/src/web-files.test.ts", 'import "./web-files";');
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/unused.tsx"] }).files,
+    ).toEqual(["src/web-files.test.ts"]);
+    // A parse failure in a reached app module still widens.
+    write("apps/web/reader.tsx", "export const = ;");
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/reader.tsx"] }).mode,
+    ).toBe("all");
+    // An input that names no single app stays a root input.
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": { inputs: ["$TURBO_ROOT$/apps/**/*.tsx"] },
+        },
+      }),
+    );
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/reader.tsx"] }).mode,
+    ).toBe("all");
   });
 });
 
