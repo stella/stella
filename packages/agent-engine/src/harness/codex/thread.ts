@@ -10,7 +10,7 @@ import {
   HarnessStartError,
   type HarnessTurnInput,
 } from "../adapter";
-import type { HarnessContinuation } from "../events";
+import { type HarnessContinuation, lostSessionContinuation } from "../events";
 import {
   BROWSER_TOOLS_THAT_MAY_ASK,
   MEMBER_WAIT_CALL_TIMEOUT_SECONDS,
@@ -445,6 +445,12 @@ export const openThread = async (
   switch (continuation.type) {
     case "fresh":
       return startThread(client, params, { type: "fresh" });
+    case "lost":
+      return startThread(
+        client,
+        params,
+        lostSessionContinuation(continuation.reason),
+      );
     case "resume":
       return reopenThread(client, params, {
         method: "thread/resume",

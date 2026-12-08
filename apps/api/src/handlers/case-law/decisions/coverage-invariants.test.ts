@@ -9,14 +9,71 @@ import {
 import {
   CASE_LAW_COVERAGE_AVAILABILITY,
   caseLawSourcePlacement,
+  readStoredCaseLawCoverage,
 } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+
+test("a stored country without a headline gets the one its sources state as of the summary", () => {
+  const [czechia] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [template] = czechia.sources;
+  const unheaded = Object.fromEntries(
+    Object.entries(czechia).filter(
+      ([key]) => key !== "latestSourceSyncAt" && key !== "sourcesBehind",
+    ),
+  );
+  const live = (adapterKey: string, health: Record<string, unknown>) => ({
+    ...template,
+    adapterKey,
+    health,
+    edition: { type: "live" },
+  });
+  const read = readStoredCaseLawCoverage({
+    policyCurrent: true,
+    answer: {
+      ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+      countries: [
+        {
+          ...unheaded,
+          sources: [
+            live("synthetic-current", {
+              state: "current",
+              lastSyncAt: "2026-10-01T10:00:00.000Z",
+            }),
+            live("synthetic-stalled", {
+              state: "stalled",
+              lastSyncAt: "2026-09-12T10:00:00.000Z",
+            }),
+            // A sync stamped after the summary reads unknown: it states no
+            // time, however new its stored stamp.
+            {
+              ...live("synthetic-unknown", { state: "unknown" }),
+              lastSyncAt: "2026-10-05T00:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  expect(read).toMatchObject({
+    answer: {
+      countries: [
+        {
+          country: "CZE",
+          latestSourceSyncAt: "2026-10-01T10:00:00.000Z",
+          sourcesBehind: 2,
+        },
+      ],
+    },
+  });
+});
 
 test("coverage year bounds cannot read capped facet years", async () => {
   const earliestYear = 1980;

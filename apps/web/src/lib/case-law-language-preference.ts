@@ -19,7 +19,7 @@ type PickPreferredCaseLawLanguageVariantOptions<
 
 /**
  * Which language version of a multilingual decision to open first: the
- * reader's languages in order (UI language, practice jurisdictions, French),
+ * reader's languages in order (UI language, practice jurisdictions, English),
  * then the version the row stands for, which the server chose knowing the
  * language of the case. Null only when there is nothing to choose from.
  */

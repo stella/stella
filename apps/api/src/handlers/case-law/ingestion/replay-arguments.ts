@@ -20,6 +20,10 @@ import type {
   ReplayRejectionPolicy,
   ReplayVisitBound,
 } from "@/api/handlers/case-law/ingestion/replay";
+import {
+  REPLAY_CITATION_LOSS_POLICY,
+  type ReplayCitationLossPolicy,
+} from "@/api/handlers/case-law/ingestion/replay-citations";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
@@ -37,6 +41,12 @@ export const REPLAY_USAGE = `Usage: bun run src/scripts/replay-case-law-source.t
                     payload re-parses to no document at all. The row, its
                     metadata and its stored payload are kept. Without it
                     such a row is only reported.
+  --accept-lost-citations
+                    With --apply, write a decision whose re-parse drops a
+                    reference its stored citations hold, and record the
+                    accepted loss in its result. Without it such a decision
+                    is held: not written, reported with its counts, and the
+                    run exits nonzero.
   --limit <n>       Maximum decisions to visit (default ${DEFAULT_LIMIT}).
   --all             Visit every decision of the scope. Mutually exclusive
                     with --limit; what an unattended run wants, since a
@@ -67,6 +77,7 @@ export type ReplayArguments = {
   after: SafeId<"caseLawDecision"> | null;
   apply: boolean;
   bound: ReplayVisitBound;
+  citationLossPolicy: ReplayCitationLossPolicy;
   leaseWaitMinutes: number;
   pageSize: number;
   rejectionPolicy: ReplayRejectionPolicy;
@@ -300,6 +311,12 @@ export const parseReplayArguments = (
   if (resultsOut.value?.length === 0) {
     return invalid("--results-out requires a non-empty value");
   }
+  const acceptsLostCitations = hasFlag(argv, "accept-lost-citations");
+  if (acceptsLostCitations && !hasFlag(argv, "apply")) {
+    return invalid(
+      "--accept-lost-citations needs --apply: a dry run writes nothing to accept",
+    );
+  }
 
   return Result.ok({
     adapterKey: adapterKey.value,
@@ -309,6 +326,9 @@ export const parseReplayArguments = (
         : brandPersistedCaseLawDecisionId(after.value),
     apply: hasFlag(argv, "apply"),
     bound: bound.value,
+    citationLossPolicy: acceptsLostCitations
+      ? REPLAY_CITATION_LOSS_POLICY.ACCEPT
+      : REPLAY_CITATION_LOSS_POLICY.HOLD,
     leaseWaitMinutes: leaseWaitMinutes.value,
     pageSize: pageSize.value,
     rejectionPolicy: hasFlag(argv, "withdraw-rejected")

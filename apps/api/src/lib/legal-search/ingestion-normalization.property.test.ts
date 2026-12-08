@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
@@ -20,6 +21,8 @@ import {
   fitsDecisionSearchCandidateRow,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
+
+const DOCKET = DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET;
 
 const decision = plainTextIngestionResult({
   caseNumber: "reference",
@@ -55,8 +58,8 @@ const normalizationProperty = (
       };
       const languageGroupKey = decisionLanguageGroupKey({
         caseNumber: input.caseNumber,
-        country: input.country,
         ecli: input.ecli,
+        languageIdentity: DOCKET,
         sourceDocumentId: input.sourceDocumentId,
         sourceId: "019a08bf-0600-7000-8000-000000000001",
       });
@@ -68,7 +71,9 @@ const normalizationProperty = (
       if (characters.length <= width) {
         const normalized = result.unwrap();
         expect(value).toBe(normalized[field]);
-        expect(fitsDecisionSearchCandidateRow(normalized)).toBe(fitsBytes);
+        expect(fitsDecisionSearchCandidateRow(normalized, DOCKET)).toBe(
+          fitsBytes,
+        );
       } else {
         expect(result.isErr()).toBe(true);
         if (result.isOk()) {
@@ -116,8 +121,8 @@ test("generated decision candidates normalize intact and are judged against the 
         const input = { ...decision, court, ecli, decisionType };
         const languageGroupKey = decisionLanguageGroupKey({
           caseNumber: input.caseNumber,
-          country: input.country,
           ecli: input.ecli,
+          languageIdentity: DOCKET,
           sourceDocumentId: input.sourceDocumentId,
           sourceId: "019a08bf-0600-7000-8000-000000000001",
         });
@@ -127,7 +132,7 @@ test("generated decision candidates normalize intact and are judged against the 
           Buffer.byteLength(decisionType);
         const normalized = sanitizeResult(input).unwrap();
         expect(normalized.court === court).toBe(true);
-        expect(fitsDecisionSearchCandidateRow(normalized)).toBe(
+        expect(fitsDecisionSearchCandidateRow(normalized, DOCKET)).toBe(
           bytes <= CASE_LAW_SEARCH_CANDIDATE_ROW_MAX_BYTES,
         );
         expect(

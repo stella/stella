@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import type { RecordingPiece, RecordingRefusal } from "@stll/recording-wasm";
 
@@ -12,11 +12,36 @@ import type {
   RecordingReaderReply,
 } from "./recording-reader-protocol";
 
+/**
+ * The reader's worker thread failed or stopped without answering: a fault of
+ * this service, not a verdict on the recording. `code` names how it ended
+ * (`exit_1`, `worker_error`) for the failure log, which keeps no message.
+ */
+export class RecordingReaderWorkerError extends TaggedError(
+  "RecordingReaderWorkerError",
+)<{
+  message: string;
+  code: string;
+  cause?: unknown;
+}> {}
+
+export type RecordingReaderFailure =
+  RecordingRefusal | RecordingReaderWorkerError;
+
 export type RecordingReader = {
   durationMs: number | null;
-  next: () => Promise<Result<RecordingPiece | null, RecordingRefusal>>;
+  next: () => Promise<Result<RecordingPiece | null, RecordingReaderFailure>>;
   close: () => Promise<void>;
 };
+
+const workerFailure = (cause: unknown): RecordingReaderWorkerError =>
+  cause instanceof RecordingReaderWorkerError
+    ? cause
+    : new RecordingReaderWorkerError({
+        message: "The recording reader worker failed",
+        code: "worker_error",
+        cause,
+      });
 
 const exchange = async (
   worker: Worker,
@@ -36,14 +61,23 @@ const exchange = async (
     const onError = (event: ErrorEvent) => {
       settle();
       reject(
-        event.error instanceof Error ? event.error : new Error(event.message),
+        new RecordingReaderWorkerError({
+          message: event.message,
+          code: "worker_error",
+          cause: event.error,
+        }),
       );
     };
     // A worker that exits without replying would otherwise leave the caller
     // waiting for a piece forever.
-    const onClose = () => {
+    const onClose = (event: CloseEvent) => {
       settle();
-      reject(new Error("Recording reader worker stopped without replying"));
+      reject(
+        new RecordingReaderWorkerError({
+          message: "Recording reader worker stopped without replying",
+          code: `exit_${event.code}`,
+        }),
+      );
     };
     worker.addEventListener("message", onMessage);
     worker.addEventListener("error", onError);
@@ -61,7 +95,7 @@ export const openRecordingReader = async ({
 }: {
   bytes: ArrayBuffer;
   extension: string | null;
-}): Promise<Result<RecordingReader, RecordingRefusal>> => {
+}): Promise<Result<RecordingReader, RecordingReaderFailure>> => {
   const worker = new Worker(
     resolveRuntimeWorkerPath({
       outputFile: RUNTIME_WORKER_FILES.recordingReader,
@@ -76,7 +110,7 @@ export const openRecordingReader = async ({
   const opened = await Result.tryPromise({
     try: async () =>
       await exchange(worker, { type: "open", bytes, extension }, [bytes]),
-    catch: () => "unreadable" as const,
+    catch: workerFailure,
   });
   if (Result.isError(opened)) {
     await close();
@@ -93,7 +127,7 @@ export const openRecordingReader = async ({
     next: async () => {
       const read = await Result.tryPromise({
         try: async () => await exchange(worker, { type: "next" }),
-        catch: () => "unreadable" as const,
+        catch: workerFailure,
       });
       if (Result.isError(read)) {
         return Result.err(read.error);

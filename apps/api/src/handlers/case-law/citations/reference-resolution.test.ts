@@ -49,7 +49,7 @@ test("the guard recognizes the import forms it scans for", () => {
   }
   expect(
     IMPORTS_TWIN.test(
-      'import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-resolution";',
+      'import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";',
     ),
   ).toBe(false);
 });

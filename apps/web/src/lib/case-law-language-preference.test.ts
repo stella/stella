@@ -25,10 +25,10 @@ const variants = fc
   })
   .map((languages) => languages.map(variant));
 
-/** An English UI in a Czech practice: the reader who reported the order. */
-const ENGLISH_UI_CZECH_PRACTICE = caseLawReadingLanguages({
-  uiLocale: "en",
-  practiceCountries: ["CZ"],
+/** A Slovak UI in a Czech practice. */
+const SLOVAK_UI_CZECH_PRACTICE = caseLawReadingLanguages({
+  callerLanguage: "sk",
+  practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
 });
 
 describe("picking the language version to open", () => {
@@ -36,23 +36,25 @@ describe("picking the language version to open", () => {
     expect(
       pickPreferredCaseLawLanguageVariant({
         alternates: [],
-        readingLanguages: ENGLISH_UI_CZECH_PRACTICE,
+        readingLanguages: SLOVAK_UI_CZECH_PRACTICE,
       }),
     ).toBeNull();
   });
 
-  test("the UI language, then the practice language, then French, then the row's own version", () => {
+  test("the UI language, then the practice language, then English, then the row's own version", () => {
     const greekCase = [variant("bg"), variant("el"), variant("fr")];
     const pick = (alternates: ReturnType<typeof variant>[]) =>
       pickPreferredCaseLawLanguageVariant({
         alternates,
         rowLanguage: "el",
-        readingLanguages: ENGLISH_UI_CZECH_PRACTICE,
+        readingLanguages: SLOVAK_UI_CZECH_PRACTICE,
       })?.language;
 
-    expect(pick([...greekCase, variant("cs"), variant("en")])).toBe("en");
-    expect(pick([...greekCase, variant("cs")])).toBe("cs");
-    expect(pick(greekCase)).toBe("fr");
+    expect(
+      pick([...greekCase, variant("cs"), variant("en"), variant("sk")]),
+    ).toBe("sk");
+    expect(pick([...greekCase, variant("cs"), variant("en")])).toBe("cs");
+    expect(pick([...greekCase, variant("en")])).toBe("en");
     // In none of the reader's languages: the version the row stands for,
     // which the server chose as the language of the case.
     expect(pick([variant("bg"), variant("el")])).toBe("el");
@@ -63,7 +65,7 @@ describe("picking the language version to open", () => {
       pickPreferredCaseLawLanguageVariant({
         alternates: [variant("fr"), variant("pt"), variant("en")],
         rowLanguage: "fr",
-        readingLanguages: caseLawReadingLanguages({ uiLocale: "pt-BR" }),
+        readingLanguages: caseLawReadingLanguages({ callerLanguage: "pt-BR" }),
       }),
     ).toEqual(variant("pt"));
   });
@@ -75,8 +77,8 @@ describe("picking the language version to open", () => {
         variants,
         languageTag,
         fc.option(languageTag, { nil: undefined }),
-        (alternates, uiLocale, rowLanguage) => {
-          const readingLanguages = caseLawReadingLanguages({ uiLocale });
+        (alternates, callerLanguage, rowLanguage) => {
+          const readingLanguages = caseLawReadingLanguages({ callerLanguage });
           const picked = pickPreferredCaseLawLanguageVariant({
             alternates,
             rowLanguage,

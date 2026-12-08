@@ -16,6 +16,7 @@ import {
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
   DESKTOP_RUNNER_RUN_SANDBOX,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
   desktopRunnerAttachmentSchema,
   desktopRunnerQuestionAnswersSchema,
   harnessBoundarySchema,
@@ -69,14 +70,17 @@ import {
  * `protocol.fixtures.json` holds valid and rejected examples of every message;
  * the desktop's serde types round-trip the same file.
  */
-export const SIDECAR_PROTOCOL = 9;
+export const SIDECAR_PROTOCOL = 10;
 
 /** How a run's turn continues the chat's native session (`run.start`). */
 export const SIDECAR_RUN_SESSION = {
   fresh: "fresh",
   resume: "resume",
   fork: "fork",
+  lost: "lost",
 } as const;
+
+const sessionLossReasonSchema = v.picklist(DESKTOP_RUNNER_SESSION_LOSS_REASONS);
 
 const harnessSessionIdSchema = v.pipe(
   v.string(),
@@ -396,7 +400,9 @@ export const sidecarHostMessageSchema = v.variant("type", [
     ),
     /**
      * The native session the run's turn continues: none, the session whole,
-     * or a new session holding what it held through `boundary`.
+     * a new session holding what it held through `boundary`, or none because
+     * the chat's last session cannot be resumed (`reason`), which the turn
+     * reports.
      */
     session: v.variant("type", [
       v.object({ type: v.literal(SIDECAR_RUN_SESSION.fresh) }),
@@ -408,6 +414,10 @@ export const sidecarHostMessageSchema = v.variant("type", [
         type: v.literal(SIDECAR_RUN_SESSION.fork),
         sessionId: harnessSessionIdSchema,
         boundary: harnessBoundarySchema,
+      }),
+      v.object({
+        type: v.literal(SIDECAR_RUN_SESSION.lost),
+        reason: sessionLossReasonSchema,
       }),
     ]),
     policy: v.object({
@@ -673,6 +683,11 @@ export const sidecarMessageSchema = v.variant("type", [
     harnessSessionId: v.nullable(harnessSessionIdSchema),
     /** Where a completed turn ended in that session; `null` otherwise. */
     harnessBoundary: v.nullable(harnessBoundarySchema),
+    /**
+     * Set when the harness said the run's session cannot be resumed; the
+     * message then names no session.
+     */
+    harnessSessionLost: v.nullable(sessionLossReasonSchema),
   }),
   /** The answer to `folder.restore`; it names no file. */
   v.object({

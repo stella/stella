@@ -53,7 +53,7 @@
     align: (start + bottom, end + bottom),
     // The register entry and other standing notes.
     if notes != none { notes },
-    if document-name != none [#document-name #sym.dot.c #page-of] else { page-of },
+    if document-name != none { dot-joined((document-name, page-of)) } else { page-of },
   )
 })
 
@@ -104,8 +104,7 @@
 #let party-name(p) = if p != none {
   caption(p.heading)
   v(2mm, weak: true)
-  if p.name != none { block(below: 1.5mm, text(size: 10.5pt, weight: "semibold", p.name)) }
-  for line in p.address [#line \ ]
+  address-lines(p.name, p.address, name-style: name => text(size: 10.5pt, weight: "semibold", name))
 }
 #let party-ids(p) = if p != none and (p.ids.len() > 0 or p.vatStatus != none) {
   if p.ids.len() > 0 { field-rows(p.ids) }

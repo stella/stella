@@ -3,31 +3,84 @@ import { panic } from "better-result";
 import * as entryModules from "./online-migration-entries.gen";
 import type { OnlineMigrationEntry } from "./online-migration-entry";
 
+/** A drizzle migration folder name: its 14-digit stamp, then its name. */
+const MIGRATION_FOLDER = /^[0-9]{14}_[a-z0-9_-]+$/u;
+
+type OrderKey =
+  | { kind: "legacy"; revision: number }
+  | { kind: "stamped"; introducedBy: string };
+
+const orderKeyOf = (entry: OnlineMigrationEntry): OrderKey => {
+  if (!entry.id) {
+    return panic("Online migration entries require an id");
+  }
+  if (entry.revision !== undefined) {
+    if (!Number.isSafeInteger(entry.revision) || entry.revision <= 0) {
+      return panic(
+        `Online migration entry ${entry.id} requires a positive integer revision`,
+      );
+    }
+    return { kind: "legacy", revision: entry.revision };
+  }
+  if (!MIGRATION_FOLDER.test(entry.introducedBy)) {
+    return panic(
+      `Online migration entry ${entry.id} must name the migration folder that introduced it`,
+    );
+  }
+  return { kind: "stamped", introducedBy: entry.introducedBy };
+};
+
+/**
+ * Legacy entries first, by their frozen revisions; then every stamped entry,
+ * by the migration that introduced it and then by id, so a new entry always
+ * runs after every legacy one and two entries of one migration order the
+ * same way everywhere.
+ */
+const compareOrder = (
+  left: { id: string; key: OrderKey },
+  right: { id: string; key: OrderKey },
+): number => {
+  if (left.key.kind === "legacy" && right.key.kind === "legacy") {
+    return left.key.revision - right.key.revision;
+  }
+  if (left.key.kind === "legacy") {
+    return -1;
+  }
+  if (right.key.kind === "legacy") {
+    return 1;
+  }
+  if (left.key.introducedBy !== right.key.introducedBy) {
+    return left.key.introducedBy < right.key.introducedBy ? -1 : 1;
+  }
+  if (left.id === right.id) {
+    return 0;
+  }
+  return left.id < right.id ? -1 : 1;
+};
+
 export const orderOnlineMigrationEntries = (
   entries: readonly OnlineMigrationEntry[],
 ): readonly OnlineMigrationEntry[] => {
-  const ordered = entries.toSorted(
-    (left, right) => left.revision - right.revision,
-  );
+  const keyed = entries.map((entry) => ({
+    entry,
+    id: entry.id,
+    key: orderKeyOf(entry),
+  }));
   const ids = new Set<string>();
   const revisions = new Set<number>();
-  for (const entry of ordered) {
-    if (
-      !entry.id ||
-      !Number.isSafeInteger(entry.revision) ||
-      entry.revision <= 0
-    ) {
-      panic(
-        "Online migration entries require an id, positive integer revision",
-      );
+  for (const { id, key } of keyed) {
+    if (ids.has(id)) {
+      panic(`Online migration entry id ${id} is not unique`);
     }
-    if (ids.has(entry.id) || revisions.has(entry.revision)) {
-      panic("Online migration entry ids and revisions must be unique");
+    ids.add(id);
+    if (key.kind === "legacy") {
+      if (revisions.has(key.revision)) {
+        panic(`Online migration entry revision ${key.revision} is not unique`);
+      }
+      revisions.add(key.revision);
     }
-    ids.add(entry.id);
-    revisions.add(entry.revision);
   }
-  return ordered;
+  return keyed.toSorted(compareOrder).map(({ entry }) => entry);
 };
 
 // Typed per entry first: `Object.values` over the generated namespace itself

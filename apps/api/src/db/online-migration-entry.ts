@@ -38,16 +38,29 @@ export const ONLINE_LIFECYCLE = {
 export type OnlineLifecycle =
   (typeof ONLINE_LIFECYCLE)[keyof typeof ONLINE_LIFECYCLE];
 
-/** Revisions sequence entry groups within each phase; ids and revisions remain stable. */
+/**
+ * Where an entry runs within its phase. Entries that shipped with a
+ * hand-picked integer keep it (`revision`, frozen in
+ * `scripts/online-migration-legacy-revisions.json`); every later entry names
+ * the drizzle migration that introduced it (`introducedBy`, its folder name)
+ * and runs after all of them, in migration folder order, ties broken by id.
+ * The restamp tool stamps a new migration after main's and moves this
+ * reference with it, so no number is picked by hand.
+ */
+type OnlineEntryOrder =
+  | { revision: number; introducedBy?: never }
+  | { introducedBy: string; revision?: never };
+
+/** Ids and order remain stable once an entry ships. */
 export type OnlineMigrationEntry = {
   id: string;
-  revision: number;
   lifecycle: OnlineLifecycle;
-} & (
-  | { type: "indexes"; values: readonly OnlineIndex[] }
-  | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
-  | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
-  | { type: "repairs"; values: readonly OnlineRepair[] }
-  | { type: "maintenance"; values: readonly OnlineMaintenanceUnit[] }
-  | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
-);
+} & OnlineEntryOrder &
+  (
+    | { type: "indexes"; values: readonly OnlineIndex[] }
+    | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
+    | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
+    | { type: "repairs"; values: readonly OnlineRepair[] }
+    | { type: "maintenance"; values: readonly OnlineMaintenanceUnit[] }
+    | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
+  );

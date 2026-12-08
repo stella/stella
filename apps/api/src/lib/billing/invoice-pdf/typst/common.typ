@@ -15,12 +15,44 @@
 // proportional figures, which are narrower than tabular ones.
 #let unbroken(value) = prose(value.replace(" ", "\u{a0}"))
 
+// Items separated by a centred dot, broken into lines so a dot only ever sits
+// between two items on one line, never at a line's start or end. An item
+// keeps together; one wider than the line takes a line of its own and wraps
+// inside. Every dot-separated run in a layout goes through here.
+#let dot-joined(items, gap: 0.3em) = box(layout(size => {
+  let separator = box[#h(gap)#sym.dot.c#h(gap)]
+  let separator-width = measure(separator).width
+  let rows = ()
+  let row = ()
+  let row-width = 0pt
+  for item in items {
+    let width = measure(box(item)).width
+    if row.len() > 0 and row-width + separator-width + width <= size.width {
+      row.push(item)
+      row-width += separator-width + width
+    } else {
+      if row.len() > 0 { rows.push(row) }
+      row = (item,)
+      row-width = width
+    }
+  }
+  if row.len() > 0 { rows.push(row) }
+  rows.map(row => if row.len() == 1 { row.first() } else { row.map(box).join(separator) }).join(linebreak())
+}))
+
+// A party's name and address as one paragraph, so every line, the name's
+// too, keeps the same leading.
+#let address-lines(name, lines, name-style: name => name) = (
+  ..if name != none { (name-style(name),) } else { () },
+  ..lines,
+).join(linebreak())
+
 #let page-of = context [#data.labels.page #counter(page).get().first() #data.labels.pageOf #counter(page).final().first()]
 #let document-name = if data.heading.number != none [#data.heading.title #number-text(data.heading.number)] else { none }
 // From the second page on, a running line names the document.
 #let running-header = context if here().page() > 1 {
   let parts = (data.sellerName, if document-name != none { document-name } else { data.heading.title }, data.buyer.name).filter(part => part != none)
-  parts.join[ #sym.dot.c ]
+  dot-joined(parts)
 }
 
 // Every label/value pair goes through here. Label and value hang from their

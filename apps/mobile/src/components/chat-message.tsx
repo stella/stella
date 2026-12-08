@@ -3,7 +3,7 @@ import type { PropsWithChildren } from "react";
 
 import { panic } from "better-result";
 import { Share, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
@@ -31,7 +31,10 @@ import { ThreadMatter } from "@/components/thread-matter";
 import { APP_VARIANT } from "@/env";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
-import { localRunNoticeLines } from "@/state/local-run-notices";
+import {
+  type LocalRunNoticeLine,
+  localRunNoticeLines,
+} from "@/state/local-run-notices";
 import { plainText } from "@/state/markdown";
 
 /**
@@ -242,6 +245,11 @@ const SteeredMessage = ({ text }: { text: string }) => {
   );
 };
 
+/** A day in a notice, as the web shows it. */
+const NOTICE_DAY_FORMAT = {
+  dateStyle: "medium",
+} as const satisfies Intl.DateTimeFormatOptions;
+
 /**
  * What the run on the person's computer said about itself while it went on,
  * as quiet captions in the words the web uses. A change is announced
@@ -255,11 +263,26 @@ const LocalRunNotices = ({
   notices: readonly ChatLocalRunNotice[];
 }) => {
   const t = useTranslations("chat");
+  const format = useFormatter();
+  const day = (instant: string) =>
+    format.dateTime(new Date(instant), NOTICE_DAY_FORMAT);
+  const text = (line: LocalRunNoticeLine) => {
+    if ("values" in line) {
+      return t(line.message, line.values);
+    }
+    if ("days" in line) {
+      return t(line.message, {
+        from: day(line.days.from),
+        until: day(line.days.until),
+      });
+    }
+    return t(line.message);
+  };
   return (
     <View accessibilityLiveRegion="polite" className="gap-1">
       {localRunNoticeLines(notices, live).map((line) => (
         <Text key={line.id} variant="caption">
-          {"values" in line ? t(line.message, line.values) : t(line.message)}
+          {text(line)}
         </Text>
       ))}
     </View>

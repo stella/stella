@@ -242,6 +242,7 @@ export const matchHostDecisionsTx = async (
   const docketKeys = docketFamilyKeysToRead(
     observed.caseNumber,
     observed.country,
+    "same_case",
   );
   const queryOptions = {
     country: observed.country,

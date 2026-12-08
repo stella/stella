@@ -30,7 +30,6 @@ import {
   type CaseLawCountryCompleteness,
   caseLawCountryCompleteness,
   caseLawCountryFreshness,
-  type CaseLawCountryHealth,
   type CaseLawIngestionRun,
   caseLawIngestionRun,
   caseLawPublishedTotalReadOf,
@@ -53,7 +52,10 @@ import {
   sourceFailureRunsOf,
 } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
-import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
+import {
+  caseLawSourceHealthSchema,
+  coverageSnapshotSchema,
+} from "@/api/handlers/case-law/public-response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -81,6 +83,7 @@ import {
   type CaseLawCoveragePart,
   orderedCoverageParts,
 } from "@/api/lib/case-law/coverage-parts";
+import type { CaseLawCountryHealth } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   type PopulationCountsFreshness,
   populationCountsFreshness,
@@ -203,6 +206,10 @@ type CaseLawCoverageCountryBase = {
   /** ISO 3166-1 alpha-3, or `EU` for the Court of Justice. */
   country: CaseLawJurisdiction;
   health: CaseLawCountryHealth;
+  /** When the country's case law was last updated (`CaseLawCountryFreshness`). */
+  latestSourceSyncAt: string | null;
+  /** Sources expected to update that are not current. */
+  sourcesBehind: number;
   /**
    * Everything the corpus holds for the country, listing-only rows included,
    * summed from what the ingestion side counted per source. `asOf` is the
@@ -959,7 +966,7 @@ export const loadCaseLawCoverage = async ({
   )) {
     const base = {
       country,
-      health: caseLawCountryFreshness(entry.sources, now).health,
+      ...caseLawCountryFreshness(entry.sources, now),
       stored: { decisions: entry.stored, asOf: entry.storedAsOf },
       addedLastWeek: sumOfKnown(
         entry.sources.map(({ addedLastWeek }) => addedLastWeek),
@@ -1117,6 +1124,37 @@ const withCurrentCensusYearBasis = (
   };
 };
 
+const storedHeadlineSourcesSchema = v.array(
+  v.object({
+    health: caseLawSourceHealthSchema,
+    publishedDecisions: v.number(),
+  }),
+);
+
+/**
+ * The headline of a country stored before it carried one, stated by the owner
+ * that states it when a summary is built, as of the moment that summary was
+ * generated. Sources it cannot read give no headline, so the stored schema
+ * refuses the summary rather than serve a guess.
+ */
+const storedCountryHeadline = (
+  sources: unknown,
+  generatedAt: unknown,
+): Partial<
+  Pick<CaseLawCoverageCountryBase, "latestSourceSyncAt" | "sourcesBehind">
+> => {
+  const parsed = v.safeParse(storedHeadlineSourcesSchema, sources);
+  const at = typeof generatedAt === "string" ? new Date(generatedAt) : null;
+  if (!parsed.success || at === null || Number.isNaN(at.getTime())) {
+    return {};
+  }
+  const { latestSourceSyncAt, sourcesBehind } = caseLawCountryFreshness(
+    parsed.output,
+    at,
+  );
+  return { latestSourceSyncAt, sourcesBehind };
+};
+
 /**
  * Preserve other coverage in a stored snapshot while retiring any old
  * decision-year claims for the publication-month pilot.
@@ -1129,6 +1167,7 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
   if (!isUnknownArray(countries)) {
     return summary;
   }
+  const generatedAt = summary["answer"]["generatedAt"];
   return {
     ...summary,
     answer: {
@@ -1196,6 +1235,9 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
           updatedSources = normalized;
         }
         return {
+          ...(country["latestSourceSyncAt"] === undefined
+            ? storedCountryHeadline(updatedSources, generatedAt)
+            : {}),
           ...country,
           censusVerdict: retiredYearCoverage
             ? "unmeasured"
@@ -1247,17 +1289,24 @@ export const readCaseLawCoverageSummaryQuery = definePublicLawSharedQuery(
     if (!isRecord(row) || row["summary"] === null) {
       return COVERAGE_UNAVAILABLE;
     }
-    const parsed = v.safeParse(
-      storedCoverageSchema,
-      withCurrentCoverageBasis(row["summary"]),
-    );
-    if (!parsed.success) {
-      logger.warn("case_law.coverage.summary_invalid");
-      return COVERAGE_UNAVAILABLE;
-    }
-    return parsed.output;
+    return readStoredCaseLawCoverage(row["summary"]);
   },
 );
+
+/** A stored summary as this release serves it, or unavailable. */
+export const readStoredCaseLawCoverage = (
+  summary: unknown,
+): StoredCaseLawCoverage => {
+  const parsed = v.safeParse(
+    storedCoverageSchema,
+    withCurrentCoverageBasis(summary),
+  );
+  if (!parsed.success) {
+    logger.warn("case_law.coverage.summary_invalid");
+    return COVERAGE_UNAVAILABLE;
+  }
+  return parsed.output;
+};
 
 /**
  * Cold replicas read the same stored answer; requests never rebuild the

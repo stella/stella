@@ -205,7 +205,8 @@
       "snapshot": "Jurisprudência de um instantâneo fixo",
       "sourcesBehind": "Fontes desatualizadas",
       "unknown": "Data de atualização da jurisprudência desconhecida",
-      "updated": "Jurisprudência atualizada {time}"
+      "updated": "Jurisprudência atualizada {time}",
+      "updatedSourcesBehind": "Jurisprudência atualizada {time} · {count, plural, one {# fonte desatualizada} many {# fontes desatualizadas} other {# fontes desatualizadas}}"
     },
     "languages": {
       "count": "{count, plural, one {# idioma} other {# idiomas} many {# idiomas}}",
@@ -424,6 +425,7 @@
       "textPending": "O texto da decisão ainda está sendo obtido",
       "textReadFailed": "Não foi possível carregar o texto da decisão",
       "textUnavailable": "Não há texto disponível para esta decisão",
+      "unnumberedParagraphReference": "Parágrafo sem número",
       "versionAtDecisionDateInferred": "Versão na data da decisão (inferida)",
       "versionBasisInferredCompact": "Data da decisão · inferida",
       "versionBasisInferredExplanation": "A versão é inferida da data da decisão. A decisão não informa qual redação se aplica."
@@ -1424,6 +1426,7 @@
     "documentLanguage": "Idioma do documento ({language})",
     "expand": "Expandir resposta",
     "explain": "Explicar",
+    "explainTurn": "Explique o trecho selecionado.",
     "followUp": "Fazer uma pergunta de acompanhamento",
     "followUpRequired": "Digite uma pergunta de acompanhamento para enviá-la.",
     "invalidCitations": "{count, plural, one {Não foi possível verificar # citação.} many {Não foi possível verificar # citações.} other {Não foi possível verificar # citações.}}",

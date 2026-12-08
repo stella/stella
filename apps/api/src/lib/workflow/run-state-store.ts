@@ -2,16 +2,17 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { declareFingerprintFields } from "@stll/errors";
-
-import { USAGE_SERVICE_TIERS } from "@/api/db/schema";
-import type { AIRequestServiceTier } from "@/api/lib/ai-config";
-import type { SafeId } from "@/api/lib/branded-types";
+import type { ValkeySend } from "@stll/redis-config/commands";
 import {
   coordinationExpireArguments,
   type CoordinationKey,
   coordinationKey,
   coordinationSetArguments,
-} from "@/api/lib/redis-keys";
+} from "@stll/redis-config/keys";
+
+import { USAGE_SERVICE_TIERS } from "@/api/db/schema";
+import type { AIRequestServiceTier } from "@/api/lib/ai-config";
+import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedPropertyId } from "@/api/lib/safe-id-boundaries";
 import {
   recordEntityCompletion,
@@ -139,7 +140,7 @@ export class WorkflowRunStateInvalidError extends TaggedError(
 }
 
 type WorkflowRunStateRedis = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type WorkflowRunStateField = (typeof WORKFLOW_RUN_STATE_FIELDS)[number];

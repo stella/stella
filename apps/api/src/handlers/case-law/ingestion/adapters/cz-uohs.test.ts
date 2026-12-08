@@ -40,6 +40,10 @@ import {
   parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
 import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
@@ -840,10 +844,61 @@ describe("ÚOHS JSON-LD", () => {
     });
   });
 
+  test("a planned decision cites the decision it reviews, never its own numbers", async () => {
+    const bytes = new Uint8Array(
+      await Bun.file(
+        new URL("__fixtures__/cz-uohs-2024-R0145.pdf", import.meta.url),
+      ).arrayBuffer(),
+    );
+    testFetchState.set(asFetchMock(async () => new Response(bytes)));
+    const decision = await buildCzUohsDecision({
+      ...(await records())[0]!,
+      spisová_značka: "R0145/2024/VZ",
+      číslo_jednací: "37007/2024/163",
+    });
+    const planned = planDecisionProjection({
+      languageIdentity: languageIdentityForAdapter(ADAPTER_KEYS.CZ_UOHS),
+      result: decision,
+      sourceId: createSafeId<"caseLawSource">(),
+    }).unwrap();
+    const cited = planned.citations.map(({ citationText }) => citationText);
+    // The text cites both own numbers; the plan's identifiers drop them.
+    expect(
+      extractCitations(
+        planned.sections.map(({ index, text }) => ({ index, text })),
+      ).map(({ citationText }) => citationText),
+    ).toEqual(
+      expect.arrayContaining(["ÚOHS-R0145/2024/VZ", "ÚOHS-37007/2024/163"]),
+    );
+    expect(planned.identifierRows.map(({ value }) => value)).toEqual(
+      expect.arrayContaining(["ÚOHS-R0145/2024/VZ", "ÚOHS-37007/2024/163"]),
+    );
+    expect(cited).not.toContain("ÚOHS-R0145/2024/VZ");
+    expect(cited).not.toContain("ÚOHS-37007/2024/163");
+    expect(cited).toEqual(
+      expect.arrayContaining(["ÚOHS-S0539/2024/VZ", "ÚOHS-31571/2024/500"]),
+    );
+  });
+
   test("emits authority identifiers as the office prints them", async () => {
     expect(czUohsDecisionIdentifiers((await records())[0]!)).toEqual([
       { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
-      { type: "authority-decision-number", value: "ÚOHS-90001/2026/163" },
+      { type: "authority-reference-number", value: "ÚOHS-90001/2026/163" },
+    ]);
+  });
+
+  test("a reference number printed after its file number stays one reference number", () => {
+    expect(
+      czUohsDecisionIdentifiers({
+        spisová_značka: "R0901/2026/VZ",
+        číslo_jednací: "R0901/2026/VZ-90001/2026/163",
+      }),
+    ).toEqual([
+      { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
+      {
+        type: "authority-reference-number",
+        value: "ÚOHS-R0901/2026/VZ-90001/2026/163",
+      },
     ]);
   });
 

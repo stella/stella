@@ -255,7 +255,7 @@
     "@stll/text-normalize": "workspace:*",
     "@stll/time": "0.4.3",
     "better-result": "catalog:",
-    "hyparquet": "^1.33.2",
+    "hyparquet": "^1.34.0",
     "valibot": "catalog:"
   },
   "devDependencies": {

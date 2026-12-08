@@ -18,13 +18,13 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
 import { caseLawPolarityRules } from "@/api/db/schema";
-import { RULE_SOURCE } from "@/api/handlers/case-law/polarity/consts";
 import { resetRetiredRuleVerdicts } from "@/api/handlers/case-law/polarity/rule-retirement";
 import {
   RETIRED_SEED_RULES,
   SEED_RULES,
 } from "@/api/handlers/case-law/polarity/seed-rules";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { RULE_SOURCE } from "@/api/lib/case-law/polarity/consts";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 
 await runScriptWithErrorOutput(async () => {

@@ -32,7 +32,10 @@ import {
   createMigrationLockTelemetry,
   observeMigrationLockAttempt,
 } from "./migration-lock-observation";
-import { readConstraintValidated } from "./online-constraint-completion";
+import {
+  readConstraintPresence,
+  readConstraintValidated,
+} from "./online-constraint-completion";
 import { readDdlFunctionDeclaration } from "./online-ddl-functions";
 import type { OnlineDdlFunctionName } from "./online-ddl-functions";
 import { createOnlineIndexGate } from "./online-index-gate";
@@ -337,6 +340,17 @@ export const validateConstraint = async (
     `ALTER TABLE public.${quoteIdentifier(forcedTable)} FORCE ROW LEVEL SECURITY`,
   ]);
 };
+
+/**
+ * Adds a CHECK NOT VALID: new writes are held to it at once, stored rows
+ * only when it is validated. The lock census reads this body.
+ */
+const addCheckNotValidText = ({
+  tableName,
+  constraintName,
+  expression,
+}: OnlineCheckConstraint): string =>
+  `ALTER TABLE public.${quoteIdentifier(tableName)} ADD CONSTRAINT ${quoteIdentifier(constraintName)} CHECK (${spliced(expression)}) NOT VALID`;
 
 /** A row-level security policy, with its expressions as rendered SQL. */
 export type PolicyDefinition = {
@@ -1074,6 +1088,55 @@ export class TenantKeyBlockedError extends TaggedError(
   tableName: string;
   constraintName: string;
 }> {}
+
+/** A CHECK the online phase installs itself, after the rows it binds are repaired. */
+export type OnlineCheckConstraint = OnlineConstraintValidation & {
+  /** The CHECK's expression, exactly as the schema declares it. */
+  expression: string;
+};
+
+/**
+ * Installs the CHECK as NOT VALID unless it exists, so new writes are held to
+ * it at once while existing rows wait for the validation. ADD CONSTRAINT takes
+ * ACCESS EXCLUSIVE, which queues every reader behind a waiting request, so it
+ * runs through the gate's writer-blocking ladder: each attempt waits at most
+ * the ladder's lock timeout (2 s at its longest), and an exhausted ladder
+ * defers the step to the next pass rather than waiting on.
+ */
+export const ensureCheckConstraintNotValid = async ({
+  connection,
+  tables,
+  constraint,
+  step,
+}: {
+  connection: Pick<OnlineMigrationConnection, "query">;
+  tables: OnlineTableGate;
+  constraint: OnlineCheckConstraint;
+  step: string;
+}): Promise<OnlineMigrationOutcome> => {
+  const presence = await readConstraintPresence({
+    connection,
+    constraintName: constraint.constraintName,
+    tableName: constraint.tableName,
+    reader: step,
+  });
+  if (presence !== "absent") {
+    return { type: "complete" };
+  }
+  return await tables.run({
+    target: { tableName: constraint.tableName, name: step },
+    kind: "index_repair",
+    work: async (session) => {
+      await session.run(
+        lockTaking({
+          tableName: constraint.tableName,
+          lockQueue: "blocks_writers",
+          text: addCheckNotValidText(constraint),
+        }),
+      );
+    },
+  });
+};
 
 /**
  * Installs the key unless it is installed, through the gate on every table
