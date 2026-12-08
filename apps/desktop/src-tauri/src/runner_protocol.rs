@@ -216,6 +216,12 @@ wire_values!(RunOutcome {
   NeedsLogin => "needs_login",
 });
 
+// Why a run's harness session cannot be resumed. `SessionNotSaved`: the
+// harness could not save the session's latest turns.
+wire_values!(SessionLossReason {
+  SessionNotSaved => "session_not_saved",
+});
+
 // A chat run's sandbox: the network is open and writes stay in its folder.
 wire_values!(NetworkPolicy { Open => "open" });
 
@@ -460,6 +466,9 @@ pub(crate) struct RunFinished {
   /// Where a completed turn ended in that session; `None` otherwise.
   #[serde(default)]
   pub(crate) harness_boundary: Option<String>,
+  /// Set when the run's session cannot be resumed: the API drops it.
+  #[serde(default)]
+  pub(crate) harness_session_lost: Option<SessionLossReason>,
 }
 
 /// How many tasks the harness process a finished run left behind keeps
@@ -565,6 +574,10 @@ pub(crate) struct RunStart {
   /// a new one holding what it held through this boundary.
   #[serde(default)]
   pub(crate) harness_fork_boundary: Option<String>,
+  /// Set only without `harness_session_id`: the chat's last session cannot
+  /// be resumed, so the run starts a new one and says why.
+  #[serde(default)]
+  pub(crate) harness_session_lost: Option<SessionLossReason>,
   pub(crate) instructions: String,
   pub(crate) messages: Vec<JsonObject>,
   /// Files the sidecar copies into the run's folder before the harness starts.
@@ -936,6 +949,10 @@ mod tests {
       (
         "approvalModes",
         names(ApprovalMode::ALL.iter().map(|value| value.wire_name())),
+      ),
+      (
+        "sessionLossReasons",
+        names(SessionLossReason::ALL.iter().map(|value| value.wire_name())),
       ),
       (
         "reasoningEfforts",

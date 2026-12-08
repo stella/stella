@@ -213,7 +213,7 @@ if (!databaseUrl || !runPostgresTests) {
         fc.asyncProperty(
           fc.array(
             fc.record({
-              operation: fc.constantFrom(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+              operation: fc.constantFrom(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
               node: fc.integer({ min: 0, max: 3 }),
               value: fc.integer({ min: 0, max: 6 }),
             }),
@@ -307,6 +307,10 @@ if (!databaseUrl || !runPostgresTests) {
                     );
                     break;
                   }
+                  case 11:
+                    // Redaction keeps the row and its edges but unpublishes it.
+                    await client`UPDATE case_law_decisions SET redacted_at = ${value % 2 ? "2026-03-01T00:00:00Z" : null}::timestamptz WHERE id = ${decision}::uuid`;
+                    break;
                 }
                 const comparison = await compareProjection(client, ids);
                 expect(comparison.actual).toEqual(comparison.expected);

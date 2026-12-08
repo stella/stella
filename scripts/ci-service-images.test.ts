@@ -29,6 +29,7 @@ import {
   dockerfileImages,
   fallbackWarning,
   inspectMirror,
+  INVENTORY_FILE,
   lookupLine,
   MIRROR_LOOKUP_DEADLINE_MS,
   mirrorImageReference,
@@ -37,9 +38,16 @@ import {
   redactDiagnostic,
   repositoryIdentity,
   resolveImageReference,
+  syncInventoryFile,
+  syncInventorySources,
   validateInventory,
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
+
+// Dynamic reads consume temporary fixtures (step summaries, command logs,
+// synced inventories) and the repository's JSON inventory, never a tracked
+// Markdown file.
+export const CI_MARKDOWN_READER_INPUTS = [] as const;
 
 const fixtureRoots: string[] = [];
 
@@ -1487,6 +1495,239 @@ describe("registry copies and digest artifacts", () => {
       }
     },
   );
+});
+
+describe("syncing inventory sources after a Dependabot image update", () => {
+  const pin = (image: string, fill: string) =>
+    `${image}@sha256:${fill.repeat(64)}`;
+  const base = {
+    valkey: pin("docker.io/valkey/valkey:9.1.3-alpine", "1"),
+    postgres: pin("docker.io/library/postgres:18.7", "2"),
+    node: pin("docker.io/library/node:26.14.0-slim", "3"),
+    "node-26-bookworm": pin(
+      "docker.io/library/node:26.13.1-bookworm-slim",
+      "4",
+    ),
+  };
+  const inventoryText = (sources: Record<string, string>) =>
+    `${JSON.stringify(
+      Object.entries(sources).map(([name, source]) => ({ source, name })),
+      null,
+      2,
+    )}\n`;
+  // One workflow reaches a Compose file and two Dockerfiles, as CI does.
+  const repository = (files: { compose: string; app: string; audit: string }) =>
+    fixture({
+      ".github/workflows/ci.yml": `
+name: CI
+on: push
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - run: docker compose -f fixtures/services.yml up -d
+      - run: docker build -f fixtures/app.Dockerfile -t local-app:ci .
+      - run: docker build -f fixtures/audit.Dockerfile -t local-audit:ci .
+`,
+      "fixtures/services.yml": files.compose,
+      "fixtures/app.Dockerfile": files.app,
+      "fixtures/audit.Dockerfile": files.audit,
+      [INVENTORY_FILE]: inventoryText(base),
+    });
+  const compose = (valkey: string, postgres: string) =>
+    `services:\n  cache:\n    image: ${valkey.replace("docker.io/", "")}\n  db:\n    image: ${postgres.replace("docker.io/library/", "")}\n`;
+  const app = (node: string) =>
+    `FROM ${node.replace("docker.io/library/", "")} AS base\nRUN echo ready\nFROM base AS build\nFROM scratch\nCOPY --from=build /app /app\n`;
+  const audit = (node: string, postgres: string) =>
+    `FROM --platform=$BUILDPLATFORM ${node} AS tools\nFROM ${postgres}\nCOPY --from=tools /usr/local/bin/node /usr/local/bin/node\n`;
+  const unchanged = {
+    compose: compose(base.valkey, base.postgres),
+    app: app(base.node),
+    audit: audit(base["node-26-bookworm"], base.postgres),
+  };
+  const sync = (root: string) =>
+    Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--sync-sources",
+        root,
+      ],
+    });
+  const inventory = (root: string) =>
+    readFileSync(path.join(root, INVENTORY_FILE), "utf-8");
+
+  test("re-pins a bumped Compose image in place and leaves the file as it was otherwise", async () => {
+    const valkey = pin("docker.io/valkey/valkey:9.2.0-alpine", "a");
+    const root = repository({
+      ...unchanged,
+      compose: compose(valkey, base.postgres),
+    });
+
+    const result = sync(root);
+    expect(result.stderr.toString()).toBe("");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(
+      `valkey: ${base.valkey} -> ${valkey}\n`,
+    );
+    expect(inventory(root)).toBe(inventoryText({ ...base, valkey }));
+    // The synced list keeps every name on its repository, so the mirror run
+    // admits the new pin before review, like a hand edit.
+    expect(
+      branchPins(
+        inventory(root),
+        Object.entries(base).map(([name, source]) => ({ source, name })),
+      ),
+    ).toEqual({ images: [{ source: valkey, name: "valkey" }], problems: [] });
+  });
+
+  test("re-pins a bumped Dockerfile base behind a stage alias without reading the alias as an image", async () => {
+    const node = pin("docker.io/library/node:26.15.0-slim", "b");
+    const root = repository({ ...unchanged, app: app(node) });
+
+    const { changes, problems } = await syncInventoryFile(root);
+    expect(problems).toEqual([]);
+    // The other entry of the same repository is still used and stays.
+    expect(changes).toEqual([{ name: "node", from: base.node, to: node }]);
+    expect(inventory(root)).toBe(inventoryText({ ...base, node }));
+    expect(await collectImageReferences(root)).not.toContain(
+      "docker.io/library/base",
+    );
+  });
+
+  test("keeps two pins of one repository on their own entries when both move", async () => {
+    const node = pin("docker.io/library/node:26.15.0-slim", "b");
+    const bookworm = pin("docker.io/library/node:26.15.0-bookworm-slim", "c");
+    const root = repository({
+      ...unchanged,
+      app: app(node),
+      audit: audit(bookworm, base.postgres),
+    });
+
+    const { problems } = await syncInventoryFile(root);
+    expect(problems).toEqual([]);
+    expect(inventory(root)).toBe(
+      inventoryText({ ...base, node, "node-26-bookworm": bookworm }),
+    );
+  });
+
+  test("never re-pins a stale entry of another tag variant of the repository", async () => {
+    // The audit image moves to an alpine variant; node-26-bookworm is then
+    // unused, but a bookworm entry must not silently copy an alpine image.
+    const alpine = pin("docker.io/library/node:26.15.0-alpine", "f");
+    const root = repository({
+      ...unchanged,
+      audit: audit(alpine, base.postgres),
+    });
+
+    const result = sync(root);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain(
+      `::error title=ci-image-sync::${alpine}: no unused ${INVENTORY_FILE} entry of docker.io/library/node has its tag variant (unused: node-26-bookworm)`,
+    );
+    expect(inventory(root)).toBe(inventoryText(base));
+  });
+
+  test("re-pins the only entry of a repository across a tag variant change", async () => {
+    const postgres = pin("docker.io/library/postgres:19-trixie", "9");
+    const root = repository({
+      ...unchanged,
+      compose: compose(base.valkey, postgres),
+      audit: audit(base["node-26-bookworm"], postgres),
+    });
+
+    const { changes, problems } = await syncInventoryFile(root);
+    expect(problems).toEqual([]);
+    expect(changes).toEqual([
+      { name: "postgres", from: base.postgres, to: postgres },
+    ]);
+  });
+
+  test("never re-pins an entry another reference still uses", async () => {
+    // The Compose service moves, the audit image keeps the reviewed pin: one
+    // repository now needs two pins, which only a reviewed entry may add.
+    const postgres = pin("docker.io/library/postgres:18.8", "d");
+    const root = repository({
+      ...unchanged,
+      compose: compose(base.valkey, postgres),
+    });
+
+    const result = sync(root);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain(
+      `::error title=ci-image-sync::${postgres}: every ${INVENTORY_FILE} entry of docker.io/library/postgres (postgres) is still referenced`,
+    );
+    expect(inventory(root)).toBe(inventoryText(base));
+  });
+
+  test("refuses an image of a repository the inventory does not copy and writes nothing", async () => {
+    const root = repository({
+      ...unchanged,
+      // A valid bump elsewhere in the same update is not written either.
+      compose: compose(
+        pin("docker.io/valkey/valkey:9.2.0-alpine", "a"),
+        base.postgres,
+      ),
+      app: `${app(base.node)}FROM docker.io/library/redis:8@sha256:${"e".repeat(64)}\n`,
+    });
+
+    const result = sync(root);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain(
+      `No ${INVENTORY_FILE} entry copies docker.io/library/redis`,
+    );
+    expect(inventory(root)).toBe(inventoryText(base));
+  });
+
+  test("refuses an unpinned image instead of guessing its digest", async () => {
+    const root = repository({
+      ...unchanged,
+      compose: compose("docker.io/valkey/valkey:9.2.0-alpine", base.postgres),
+    });
+
+    const { problems } = await syncInventoryFile(root);
+    expect(problems).toEqual([
+      `docker.io/valkey/valkey:9.2.0-alpine is not pinned to a tag and digest; pin it before syncing ${INVENTORY_FILE}`,
+    ]);
+    expect(inventory(root)).toBe(inventoryText(base));
+  });
+
+  test("changes nothing when every reachable pin is listed, also on a second run", async () => {
+    const root = repository(unchanged);
+
+    const first = sync(root);
+    expect(first.exitCode).toBe(0);
+    expect(first.stdout.toString()).toBe(
+      `${INVENTORY_FILE} already lists every reachable pin\n`,
+    );
+    expect(inventory(root)).toBe(inventoryText(base));
+
+    const valkey = pin("docker.io/valkey/valkey:9.2.0-alpine", "a");
+    writeFileSync(
+      path.join(root, "fixtures/services.yml"),
+      compose(valkey, base.postgres),
+    );
+    expect(sync(root).exitCode).toBe(0);
+    const synced = inventory(root);
+    const again = sync(root);
+    expect(again.exitCode).toBe(0);
+    expect(again.stdout.toString()).toBe(
+      `${INVENTORY_FILE} already lists every reachable pin\n`,
+    );
+    expect(inventory(root)).toBe(synced);
+  });
+
+  test("the repository's own inventory is in sync", async () => {
+    const root = path.resolve(import.meta.dir, "..");
+    expect(
+      syncInventorySources(
+        readFileSync(path.join(root, INVENTORY_FILE), "utf-8"),
+        await collectImageReferences(root),
+      ),
+    ).toMatchObject({ changes: [], problems: [] });
+  });
 });
 
 describe("CI image resolution boundary", () => {

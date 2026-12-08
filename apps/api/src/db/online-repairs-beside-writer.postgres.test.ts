@@ -1207,6 +1207,18 @@ const SEEDS = {
     "case_law_identifier_retry_shape",
     "INSERT INTO case_law_decision_identifier_backfills (version, verification_retry_count, verification_retry_after) VALUES ('fixture', 3, now())",
   ),
+  case_law_replay_batches_failure_code_check: noRowSeed(
+    "case_law_replay_batches",
+    "case_law_replay_batches_failure_code_check",
+    `INSERT INTO case_law_replay_batches (id, source_id, first_decision_id, last_decision_id, parser_version_to, budget_day, status, attempted, failed, gate_verdict, failure_code, failure_message_class) VALUES ('fixture', '${ID}', '${ID_2}', '${ID_2}', 2, current_date, 'failed', 1, 1, '{}', 'lost-citations', 'citation-loss')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
+  ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",
@@ -1526,6 +1538,27 @@ const SEEDS = {
       await withoutFixtureGuards(client, ["case_law_citations"], async () => {
         await client.unsafe(
           `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, citation_key) VALUES ('${ID}', '${ID_2}', '21 Cdo 1234/2019', '21 Cdo 1234/2019')`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_citations" },
+  },
+  "case-law-citation-rule-state": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-citation-rule-state",
+      "SELECT resolution_rule_id IS NULL AS repaired FROM case_law_citations WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: the CHECK not installed yet, no walk begun, and
+      // an unmatched citation still carrying the rule of an earlier match.
+      await exec(client, [
+        'ALTER TABLE case_law_citations DROP CONSTRAINT IF EXISTS "citations_resolution_rule_requires_resolved"',
+        "DELETE FROM database_backfill_states WHERE name = 'case-law-citation-rule-state'",
+      ]);
+      await withoutFixtureGuards(client, ["case_law_citations"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, resolution_status, resolution_rule_id) VALUES ('${ID}', '${ID_2}', '1 As 1/2026', 'unmatched', 'unique-key')`,
         );
       });
     },

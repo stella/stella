@@ -1,4 +1,6 @@
 import { panic } from "better-result";
+import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { systemAuditRuns } from "@/api/db/schema";
@@ -46,13 +48,21 @@ export const systemAuditRow = <A extends SystemRunActor>(
 };
 
 /**
+ * Where a run's row is written: a drizzle handle, or a connection that only
+ * runs statements, such as the migrate connection a migrate-time repair holds.
+ */
+export type SystemAuditConnection =
+  | Pick<PgAsyncDatabase<PgQueryResultHKT>, "insert">
+  | { execute: (query: SQL) => PromiseLike<unknown> };
+
+/**
  * Record what one system run changed: one `system_audit_runs` row per run,
  * with counts, and nothing when every count is zero. The require-audit-on-
  * mutation rule accepts a function that calls this, and every module that
  * `SYSTEM_AUDIT_MODULES` attributes to the actor.
  */
 export const recordSystemAudit = async <A extends SystemRunActor>(
-  db: Pick<PgAsyncDatabase<PgQueryResultHKT>, "insert">,
+  db: SystemAuditConnection,
   actor: A,
   event: SystemAuditEvent<A>,
 ): Promise<boolean> => {
@@ -60,6 +70,21 @@ export const recordSystemAudit = async <A extends SystemRunActor>(
   if (row === null) {
     return false;
   }
-  await db.insert(systemAuditRuns).values(row);
+  if ("insert" in db) {
+    await db.insert(systemAuditRuns).values(row);
+    return true;
+  }
+  // Every value binds as a scalar, which the migrate connection requires.
+  await db.execute(
+    sql`INSERT INTO ${systemAuditRuns} (${sql.join(
+      [
+        systemAuditRuns.id,
+        systemAuditRuns.actor,
+        systemAuditRuns.subject,
+        systemAuditRuns.counts,
+      ].map((column) => sql.identifier(column.name)),
+      sql`, `,
+    )}) VALUES (${row.id}::uuid, ${row.actor}, ${row.subject}, ${JSON.stringify(row.counts)}::text::jsonb)`,
+  );
   return true;
 };

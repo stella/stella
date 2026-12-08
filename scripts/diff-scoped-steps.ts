@@ -96,6 +96,8 @@ const GENERATED_CONFLICTS =
 
 /** Keys are `<workflow file>:<job>#<step name>`. */
 export const DIFF_SCOPED_STEPS = {
+  "autofix.yml:dependabot-docker-autofix#Verify trusted inventory sources":
+    diffComplete("Verifies the provenance of the commits being fixed."),
   "autofix.yml:dependabot-bun-autofix#Verify trusted autofix sources":
     diffComplete("Verifies the provenance of the commits being fixed."),
   "autofix.yml:dependabot-bun-autofix#Align Tauri counterparts": diffComplete(

@@ -1079,6 +1079,24 @@
                 "examples": ["searchable", "in-preparation"],
                 "type": "string"
               },
+              "health": {
+                "examples": [
+                  "current",
+                  "delayed",
+                  "stalled",
+                  "disabled",
+                  "snapshot",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "latestSourceSyncAt": {
+                "type": ["string", "null"]
+              },
+              "sourcesBehind": {
+                "type": "integer",
+                "minimum": 0
+              },
               "censusVerdict": {
                 "examples": ["complete", "incomplete", "unmeasured"],
                 "type": "string"
@@ -1110,6 +1128,9 @@
             "required": [
               "country",
               "availability",
+              "health",
+              "latestSourceSyncAt",
+              "sourcesBehind",
               "censusVerdict",
               "decisions",
               "decisionYearFrom",

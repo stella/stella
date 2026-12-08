@@ -205,7 +205,8 @@
       "snapshot": "Teismų praktika iš fiksuotos momentinės kopijos",
       "sourcesBehind": "Neatnaujinti šaltiniai",
       "unknown": "Teismų praktikos atnaujinimo laikas nežinomas",
-      "updated": "Teismų praktika atnaujinta {time}"
+      "updated": "Teismų praktika atnaujinta {time}",
+      "updatedSourcesBehind": "Teismų praktika atnaujinta {time} · {count, plural, one {# neatnaujintas šaltinis} few {# neatnaujinti šaltiniai} many {# neatnaujinto šaltinio} other {# neatnaujintų šaltinių}}"
     },
     "languages": {
       "count": "{count, plural, one {# kalba} few {# kalbos} many {# kalbos} other {# kalbų}}",

@@ -34,7 +34,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import { proceduralKeysFromMetadata } from "@/api/handlers/case-law/citation-kind";
+import {
+  type ProceduralKeys,
+  proceduralKeysFromMetadata,
+} from "@/api/handlers/case-law/citation-kind";
 import {
   bareCitationKey,
   decisionIdentifiersFromMetadata,
@@ -883,6 +886,18 @@ export const plannedIdentifiers = (
 };
 
 /**
+ * The publisher's own statement of the case's procedural history, where it
+ * supplies one, as the keys citation classification consults before any
+ * heuristic. The writer and a replay's reading derive them here alike.
+ */
+export const decisionProceduralKeys = (
+  metadata: Record<string, unknown> | null | undefined,
+): ProceduralKeys =>
+  proceduralKeysFromMetadata(metadata, (caseNumber) =>
+    bareCitationKey(caseNumber),
+  );
+
+/**
  * Everything the row write needs, computed before its transaction opens:
  * the payload and where it is stored, the identifiers, and the references
  * read out of the document.
@@ -970,12 +985,7 @@ export const planDecisionWrite = async ({
     sections,
   } = projected.value;
 
-  // The publisher's own statement of the case's procedural history, where
-  // it supplies one; classification consults it before any heuristic.
-  const proceduralKeys = proceduralKeysFromMetadata(
-    result.metadata,
-    (caseNumber) => bareCitationKey(caseNumber),
-  );
+  const proceduralKeys = decisionProceduralKeys(result.metadata);
 
   const payloadPlan = planDecisionPayload({
     result: preparedResult,

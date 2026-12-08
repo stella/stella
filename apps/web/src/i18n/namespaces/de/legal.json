@@ -205,7 +205,8 @@
       "snapshot": "Rechtsprechung aus festem Datenstand",
       "sourcesBehind": "Nicht aktuelle Quellen",
       "unknown": "Aktualisierungszeit der Rechtsprechung unbekannt",
-      "updated": "Rechtsprechung aktualisiert {time}"
+      "updated": "Rechtsprechung aktualisiert {time}",
+      "updatedSourcesBehind": "Rechtsprechung aktualisiert {time} · {count, plural, one {# Quelle nicht aktuell} other {# Quellen nicht aktuell}}"
     },
     "languages": {
       "count": "{count, plural, one {# Sprache} other {# Sprachen}}",
