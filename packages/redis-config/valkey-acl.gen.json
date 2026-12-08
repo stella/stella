@@ -83,7 +83,6 @@
       "LREM",
       "LSET",
       "LTRIM",
-      "MEMORY",
       "MGET",
       "MULTI",
       "PERSIST",

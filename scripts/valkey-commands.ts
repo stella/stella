@@ -694,6 +694,202 @@ const valueUse = (node: Node, ancestors: readonly Node[]): ValueUse => {
   }
 };
 
+// The nodes a `let` or `const` is visible in, and those a `var` or a
+// parameter is.
+const BLOCK_SCOPES: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
+  "BlockStatement",
+  "CatchClause",
+  "ForInStatement",
+  "ForOfStatement",
+  "ForStatement",
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "Program",
+  "StaticBlock",
+  "SwitchStatement",
+]);
+const FUNCTION_SCOPES: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "Program",
+]);
+
+// What only declares or types a name, never reading its value.
+const TYPE_ONLY: ReadonlySet<string> = new Set([
+  "TSInterfaceDeclaration",
+  "TSTypeAliasDeclaration",
+  "TSTypeAnnotation",
+]);
+
+const PATTERN_PARTS: ReadonlySet<string> = new Set([
+  "ArrayPattern",
+  "AssignmentPattern",
+  "ObjectPattern",
+  "Property",
+  "RestElement",
+]);
+
+const isFunctionLike = (
+  node: Node | undefined,
+): node is Extract<
+  Node,
+  {
+    type:
+      "ArrowFunctionExpression" | "FunctionDeclaration" | "FunctionExpression";
+  }
+> =>
+  node?.type === "ArrowFunctionExpression" ||
+  node?.type === "FunctionDeclaration" ||
+  node?.type === "FunctionExpression";
+
+/**
+ * Whether an identifier reads the binding it names, rather than declaring
+ * it, naming a property or a type, or labelling a statement.
+ */
+const readsBinding = (node: Node, ancestors: readonly Node[]): boolean => {
+  const parent = ancestors.at(-1);
+  if (parent === undefined) {
+    return false;
+  }
+  if (isWrapper(parent)) {
+    return true;
+  }
+  switch (parent.type) {
+    case "MemberExpression":
+      return parent.object === node || parent.computed;
+    case "Property":
+      // `{ name }` passes the binding on; a pattern's names declare.
+      return parent.computed && parent.key === node
+        ? true
+        : ancestors.at(-2)?.type !== "ObjectPattern" && parent.value === node;
+    case "ClassDeclaration":
+    case "ClassExpression":
+      return parent.superClass === node;
+    case "VariableDeclarator":
+      return parent.init === node;
+    case "AssignmentPattern":
+      return parent.right === node;
+    case "ArrayPattern":
+    case "BreakStatement":
+    case "ContinueStatement":
+    case "ImportDefaultSpecifier":
+    case "ImportNamespaceSpecifier":
+    case "ImportSpecifier":
+    case "LabeledStatement":
+    case "MethodDefinition":
+    case "PropertyDefinition":
+    case "RestElement":
+      return false;
+    case "ArrowFunctionExpression":
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+      return parent.body === node;
+    default:
+      return !parent.type.startsWith("TS");
+  }
+};
+
+/**
+ * Whether any read of a binding in its scope may use its value as a
+ * function: anything but a data use (a property read, a comparison, an
+ * operator, a test, a template). A binding of the same name declared
+ * inside the scope counts with it, which only adds uses.
+ */
+const bindingMayBeFunction = (name: string, scope: Node): boolean => {
+  let mayBe = false;
+  walk(scope, (node, ancestors) => {
+    if (mayBe || TYPE_ONLY.has(node.type)) {
+      return "skip-children";
+    }
+    if (
+      node.type === "Identifier" &&
+      node.name === name &&
+      readsBinding(node, ancestors) &&
+      valueUse(node, ancestors).kind !== "data"
+    ) {
+      mayBe = true;
+    }
+    return "visit-children";
+  });
+  return mayBe;
+};
+
+/** The scope a declarator's binding is visible in, given its ancestors. */
+const declaratorScope = (ancestors: readonly Node[]): Node | undefined => {
+  const declaration = ancestors.at(-1);
+  const scopes =
+    declaration?.type === "VariableDeclaration" && declaration.kind === "var"
+      ? FUNCTION_SCOPES
+      : BLOCK_SCOPES;
+  return ancestors.findLast((ancestor) => scopes.has(ancestor.type));
+};
+
+/**
+ * Whether a value read at `node` may be used as a function: unless it only
+ * initializes a binding every read of which is a data use, it may.
+ */
+const readMayBeFunction = (node: Node, ancestors: readonly Node[]): boolean => {
+  let value = node;
+  let depth = ancestors.length - 1;
+  let parent = ancestors[depth];
+  while (isWrapper(parent) && parent.expression === value) {
+    value = parent;
+    depth -= 1;
+    parent = ancestors[depth];
+  }
+  if (
+    parent?.type !== "VariableDeclarator" ||
+    parent.init !== value ||
+    parent.id.type !== "Identifier"
+  ) {
+    return true;
+  }
+  const scope = declaratorScope(ancestors.slice(0, depth));
+  return scope === undefined || bindingMayBeFunction(parent.id.name, scope);
+};
+
+/**
+ * Whether the binding a destructuring pattern's property declares, given
+ * the property's ancestors, may be used as a function. A pattern that
+ * assigns to bindings declared elsewhere, or a property destructured
+ * further, may.
+ */
+const destructuredMayBeFunction = (
+  property: Node & { type: "Property" },
+  ancestors: readonly Node[],
+): boolean => {
+  const binding = patternBinding(property.value);
+  let child: Node = property;
+  let depth = ancestors.length - 1;
+  for (
+    let ancestor = ancestors[depth];
+    ancestor !== undefined && PATTERN_PARTS.has(ancestor.type);
+    ancestor = ancestors[depth]
+  ) {
+    child = ancestor;
+    depth -= 1;
+  }
+  const owner = ancestors[depth];
+  let scope: Node | undefined;
+  if (owner?.type === "VariableDeclarator" && owner.id === child) {
+    scope = declaratorScope(ancestors.slice(0, depth));
+  } else if (
+    isFunctionLike(owner) &&
+    owner.params.some((param) => param === child)
+  ) {
+    scope = owner;
+  } else if (owner?.type === "CatchClause" && owner.param === child) {
+    scope = owner;
+  }
+  return (
+    binding === undefined ||
+    scope === undefined ||
+    bindingMayBeFunction(binding, scope)
+  );
+};
+
 const isSymbolKey = (node: Node): boolean =>
   node.type === "MemberExpression" &&
   node.object.type === "Identifier" &&
@@ -993,37 +1189,50 @@ export const moduleCommands = (
   /**
    * A method read off `object` (undefined where the code does not name the
    * value), at `site`. A call sends with the arguments it spells out; a
-   * method kept or passed on may be called with any.
+   * method kept or passed on may be called with any, unless `mayBeFunction`
+   * finds every use of the kept value a data use.
    */
-  const methodRead = (
-    method: string,
-    object: Node | undefined,
-    site: Node,
-    use: ValueUse,
-  ) => {
+  const methodRead = ({
+    method,
+    object,
+    site,
+    use,
+    mayBeFunction,
+  }: {
+    method: string;
+    object: Node | undefined;
+    site: Node;
+    use: ValueUse;
+    mayBeFunction: () => boolean;
+  }) => {
     if (use.kind === "data") {
       return;
     }
     const args = use.kind === "call" ? use.args : undefined;
-    if (SEND_METHODS.has(method)) {
-      rawSend(args, site);
-      return;
-    }
-    if (object !== undefined && !mayBeClient(object)) {
-      return;
-    }
-    const direct = Object.hasOwn(DIRECT_METHODS, method)
-      ? DIRECT_METHODS[method]
-      : undefined;
-    if (direct !== undefined) {
-      commands.push(direct);
-    } else if (
+    const send = SEND_METHODS.has(method);
+    const direct =
+      !send &&
+      (object === undefined || mayBeClient(object)) &&
+      Object.hasOwn(DIRECT_METHODS, method)
+        ? DIRECT_METHODS[method]
+        : undefined;
+    // A module that reaches a raw client can call any of its methods.
+    const raw =
       facts.client !== undefined &&
       isValkeyCommand(method) &&
       (args === undefined || takesArguments(method, args.length)) &&
-      (object === undefined || mayHold(object))
+      (object === undefined || mayHold(object));
+    if (
+      (!send && direct === undefined && !raw) ||
+      (use.kind === "value" && !mayBeFunction())
     ) {
-      // A module that reaches a raw client can call any of its methods.
+      return;
+    }
+    if (send) {
+      rawSend(args, site);
+    } else if (direct !== undefined) {
+      commands.push(direct);
+    } else {
       commands.push(commandName(method, subcommandOf(args?.at(0))));
     }
   };
@@ -1062,14 +1271,26 @@ export const moduleCommands = (
     } else if (node.type === "MemberExpression") {
       const method = staticName(node.computed, node.property);
       if (method !== undefined) {
-        methodRead(method, node.object, node, valueUse(node, ancestors));
+        methodRead({
+          method,
+          object: node.object,
+          site: node,
+          use: valueUse(node, ancestors),
+          mayBeFunction: () => readMayBeFunction(node, ancestors),
+        });
       }
     } else if (node.type === "Property" && parent?.type === "ObjectPattern") {
       // `const { incr } = client` reads the method to call it later.
       const method = staticName(node.computed, node.key);
       const object = patternSource(parent, ancestors.at(-2));
       if (method !== undefined) {
-        methodRead(method, object, node.key, { kind: "value" });
+        methodRead({
+          method,
+          object,
+          site: node.key,
+          use: { kind: "value" },
+          mayBeFunction: () => destructuredMayBeFunction(node, ancestors),
+        });
       }
     }
   });

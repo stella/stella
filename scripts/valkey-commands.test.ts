@@ -392,6 +392,9 @@ test.each([
   { read: "Reflect.apply(client.incr, client, [key])", commands: ["INCR"] },
   { read: "client.incr.bind(client)", commands: ["INCR"] },
   { read: "register(client.incr)", commands: ["INCR"] },
+  { read: "{ const f = client.incr; return f(key); }", commands: ["INCR"] },
+  { read: "{ return client.incr; }", commands: ["INCR"] },
+  { read: "({ handlers: [client.incr] })", commands: ["INCR"] },
   {
     read: "(() => { const { incr } = client; return incr; })()",
     commands: ["INCR"],
@@ -422,11 +425,61 @@ test.each([
   },
 );
 
+test.each([
+  {
+    name: "a binding only compared",
+    source: [
+      "export const admin = (requester: Requester) => {",
+      "  const role = requester?.role;",
+      '  if (role === "admin" && typeof role === "string" && role) {',
+      '    log("role " + role);',
+      // A template literal of `role` and `role.length`.
+      ["    return `$", "{role}:$", "{role.length}`;"].join(""),
+      "  }",
+      "};",
+    ],
+  },
+  {
+    name: "a destructured parameter whose properties are read",
+    source: ["export const total = ({ memory }: Stats) => memory.total;"],
+  },
+  {
+    name: "a binding never used",
+    source: ["export const read = (info: Info) => { const { type } = info; };"],
+  },
+])(
+  "a raw client module's command-named data in $name is not a command",
+  ({ source }) => {
+    expect(
+      moduleCommands("fixture.ts", [...RAW_IOREDIS, ...source].join("\n"))
+        .commands,
+    ).toEqual([]);
+  },
+);
+
+test("a command-named binding passed on or returned still counts", () => {
+  expect(
+    unique(
+      moduleCommands(
+        "fixture.ts",
+        [
+          ...RAW_IOREDIS,
+          "export const admin = (requester: Requester) => {",
+          "  const role = requester.role;",
+          "  return allowed(role);",
+          "};",
+          "export const total = ({ memory }: Stats) => memory;",
+        ].join("\n"),
+      ).commands,
+    ),
+  ).toEqual(["MEMORY", "ROLE"]);
+});
+
 test("a coordination client's method read without a call counts its command", () => {
   expect(
     moduleCommands(
       "fixture.ts",
-      "export const wire = (client: ValkeyClient) => { const { publish } = client; return client.eval!; };",
+      "export const wire = (client: ValkeyClient) => { const { publish } = client; register(publish); return client.eval!; };",
     ).commands.toSorted(),
   ).toEqual(["EVAL", "PUBLISH"]);
 });
