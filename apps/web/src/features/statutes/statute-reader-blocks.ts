@@ -424,6 +424,13 @@ export const headingFromPreview = ({
 
 type PrepareStatuteReaderOptions = {
   blocks: readonly Block[];
+  /**
+   * The headings after `blocks` while only the act's head is read (see
+   * `useStatuteDocument`). The repairs below turn on where the act's first
+   * structural heading is, so the head is prepared as it is within the whole
+   * act and does not change when the rest arrives.
+   */
+  laterHeadings?: readonly HeadingBlock[] | undefined;
   statuteTitle: string;
 };
 
@@ -435,15 +442,24 @@ type PrepareStatuteReaderOptions = {
  */
 export const prepareStatuteReader = ({
   blocks,
+  laterHeadings = [],
   statuteTitle,
 }: PrepareStatuteReaderOptions): PreparedStatuteReader => {
   const structuralHeadingIds = new Set(
-    statuteOutlineFromHeadings(blocks).map(({ id }) => id),
+    statuteOutlineFromHeadings([...blocks, ...laterHeadings]).map(
+      ({ id }) => id,
+    ),
   );
-  const firstStructuralHeadingIndex = blocks.findIndex(
-    (block) =>
-      block.type === "heading" && structuralHeadingIds.has(block.anchorId),
-  );
+  const isStructural = (block: Block) =>
+    block.type === "heading" && structuralHeadingIds.has(block.anchorId);
+  // A structural heading after the head is still after every block here.
+  const structuralIndexIn = (shown: readonly Block[]) => {
+    const index = shown.findIndex(isStructural);
+    return index === -1 && laterHeadings.some(isStructural)
+      ? shown.length
+      : index;
+  };
+  const firstStructuralHeadingIndex = structuralIndexIn(blocks);
   const { masthead, sourceBlockIds } = extractStatuteMasthead(
     blocks,
     statuteTitle,
@@ -453,10 +469,7 @@ export const prepareStatuteReader = ({
   const withoutMasthead = blocks.filter(
     (block) => !mastheadBlockIds.has(block.id),
   );
-  const repairedStructuralIndex = withoutMasthead.findIndex(
-    (block) =>
-      block.type === "heading" && structuralHeadingIds.has(block.anchorId),
-  );
+  const repairedStructuralIndex = structuralIndexIn(withoutMasthead);
   const preambleRepaired = withoutMasthead.map((block, index) =>
     repairedStructuralIndex !== -1 &&
     index < repairedStructuralIndex &&

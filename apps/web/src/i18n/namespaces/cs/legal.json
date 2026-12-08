@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Nejstarší dostupné znění",
     "publisherWindowInconsistent": "K tomuto dni nelze určit účinné znění: údaje vydavatele si odporují.",
     "resolvedAlias": "Rozpoznáno jako {label}",
+    "restFailed": "Zbytek předpisu se nepodařilo načíst.",
+    "restLoading": "Načítá se zbytek předpisu…",
     "searchLabel": "Hledat v právních předpisech",
     "searchPlaceholder": "Číslo, zkratka nebo název, např. 89/2012 Sb.",
     "showCitedPartOnly": "Zobrazit jen citovanou část",

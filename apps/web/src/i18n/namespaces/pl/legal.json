@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Najstarsza dostępna wersja",
     "publisherWindowInconsistent": "Nie można ustalić tekstu obowiązującego w tym dniu: dane wydawcy są sprzeczne.",
     "resolvedAlias": "Rozpoznano jako {label}",
+    "restFailed": "Nie udało się wczytać pozostałej części aktu.",
+    "restLoading": "Wczytywanie pozostałej części aktu…",
     "searchLabel": "Szukaj w aktach prawnych",
     "searchPlaceholder": "Numer, skrót lub tytuł, np. 89/2012 Sb.",
     "showCitedPartOnly": "Pokaż tylko cytowaną część",

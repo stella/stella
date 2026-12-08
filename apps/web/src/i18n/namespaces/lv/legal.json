@@ -1530,6 +1530,8 @@
     "provisionWordingEarliest": "Vecākā pieejamā redakcija",
     "publisherWindowInconsistent": "Šai dienai spēkā esošo redakciju nevar noteikt: izdevēja dati ir pretrunīgi.",
     "resolvedAlias": "Atpazīts kā {label}",
+    "restFailed": "Neizdevās ielādēt akta atlikušo daļu.",
+    "restLoading": "Notiek akta atlikušās daļas ielāde…",
     "searchLabel": "Meklēt tiesību aktos",
     "searchPlaceholder": "Numurs, nosaukums vai virsraksts, piem. 89/2012 Sb.",
     "showCitedPartOnly": "Rādīt tikai citēto daļu",
