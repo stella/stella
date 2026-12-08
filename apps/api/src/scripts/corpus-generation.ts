@@ -86,10 +86,11 @@ import { panic, Result, TaggedError } from "better-result";
  * own once the derivation revision moves. It also counts the states held on
  * a stalled cleanup: every canonical upsert of them is passed by until the
  * stall is requeued (an erasure is written at once and stops naming the
- * copy).
+ * copy), and every stalled cleanup revision, named or not: an erased copy
+ * still waits in the engine until the requeue.
  *
  * `requeue-stalled-cleanup` is the way out of a stall: a dry run (the
- * default) prints the held count; `--apply` moves each of the generation's
+ * default) prints both counts; `--apply` moves each of the generation's
  * `cleanup_stalled` revisions back to `cleanup_pending` with a fresh delete
  * re-issue budget, one transaction per revision, and in that transaction
  * re-derives the one state naming it from its canonical row
@@ -182,7 +183,8 @@ import {
 import { CURRENT_CORPUS_PROJECTION_DERIVATION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   countBlockedCorpusProjectionStatesTx,
-  countHeldStalledCleanupCorpusProjectionStatesTx,
+  countStalledCleanupCorpusProjectionTx,
+  type StalledCleanupCorpusProjectionCensus,
 } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import { requeueStalledCorpusProjectionCleanups } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
@@ -293,8 +295,9 @@ Commands:
                          rerun to take what it passed over.
   projection-quarantine  List the generation's quarantined projection states
                          (canonical rows that cannot become projection
-                         input), its blocked states by failure kind and its
-                         states held on a stalled cleanup. Reads only.
+                         input), its blocked states by failure kind, its
+                         states held on a stalled cleanup and every stalled
+                         cleanup revision. Reads only.
   requeue-stalled-cleanup
                          Move the generation's stalled cleanups back to
                          cleanup and re-derive each state naming one, one
@@ -2997,8 +3000,16 @@ const writeReceipt = async (
 /** Quarantined states one listing prints at most. */
 const QUARANTINE_LIST_LIMIT = 200;
 
-const heldStalledCleanupLine = (count: number): string =>
-  `held: stalled_cleanup=${String(count)}`;
+/**
+ * The held states and every stalled revision: an erasure over a stalled copy
+ * leaves the held count but still waits on the requeue, so any
+ * `stalled_intents` above zero calls for `requeue-stalled-cleanup --apply`.
+ */
+const heldStalledCleanupLine = ({
+  heldStates,
+  stalledCleanupIntents,
+}: StalledCleanupCorpusProjectionCensus): string =>
+  `held: stalled_cleanup=${String(heldStates)} stalled_intents=${String(stalledCleanupIntents)}`;
 
 const runRequeueStalledCleanup = async (
   { withDatabase, write }: CommandContext,
@@ -3015,8 +3026,7 @@ const runRequeueStalledCleanup = async (
     async (rootDb) =>
       await withAggregateTransaction(
         rootDb,
-        async (tx) =>
-          await countHeldStalledCleanupCorpusProjectionStatesTx(tx, target),
+        async (tx) => await countStalledCleanupCorpusProjectionTx(tx, target),
       ),
   );
   if (held.isErr()) {
@@ -3069,8 +3079,10 @@ const runProjectionQuarantine = async (
     async (rootDb) =>
       await withAggregateTransaction(rootDb, async (tx) => ({
         blocked: await countBlockedCorpusProjectionStatesTx(tx, target),
-        heldStalledCleanup:
-          await countHeldStalledCleanupCorpusProjectionStatesTx(tx, target),
+        heldStalledCleanup: await countStalledCleanupCorpusProjectionTx(
+          tx,
+          target,
+        ),
         quarantined: await readQuarantinedCorpusProjectionStatesTx(tx, {
           family: target.family,
           generation: target.generation,

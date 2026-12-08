@@ -76,7 +76,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   countBlockedCorpusProjectionStatesTx,
-  countHeldStalledCleanupCorpusProjectionStatesTx,
+  countStalledCleanupCorpusProjectionTx,
 } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import {
   claimCorpusProjectionCleanupTx,
@@ -1514,11 +1514,15 @@ const stallServedCopy = async (entityId: SafeId<"caseLawDecision">) => {
   return served;
 };
 
-const heldStalledCleanup = async () =>
+/** The census of the generation's stalled cleanups. */
+const stalledCleanupCensus = async () =>
   await runInTransaction(
-    async (tx) =>
-      await countHeldStalledCleanupCorpusProjectionStatesTx(tx, TARGET),
+    async (tx) => await countStalledCleanupCorpusProjectionTx(tx, TARGET),
   );
+
+/** The states a stalled cleanup holds. */
+const heldStalledCleanup = async () =>
+  (await stalledCleanupCensus()).heldStates;
 
 /** The event a canonical writer logs for each state it holds. */
 const heldEvent = (entityId: string) => ({
@@ -1678,7 +1682,7 @@ describe("a canonical write to a state that names a stalled copy", () => {
         GENERATION,
       ]);
       expect(census.code).toBe(0);
-      expect(census.out).toContain("held: stalled_cleanup=1");
+      expect(census.out).toContain("held: stalled_cleanup=1 stalled_intents=1");
       // The requeue's dry run reports the same count and writes nothing.
       const dryRun = await corpusGeneration([
         "requeue-stalled-cleanup",
@@ -1688,7 +1692,7 @@ describe("a canonical write to a state that names a stalled copy", () => {
         GENERATION,
       ]);
       expect(dryRun.code).toBe(0);
-      expect(dryRun.out).toContain("held: stalled_cleanup=1");
+      expect(dryRun.out).toContain("held: stalled_cleanup=1 stalled_intents=1");
       expect(await heldStalledCleanup()).toBe(1);
     });
   });
@@ -1726,7 +1730,7 @@ describe("a canonical write to a state that names a stalled copy", () => {
         code: 0,
         out: [
           `requeue-stalled-cleanup case_law/${GENERATION} (apply)`,
-          "held: stalled_cleanup=1",
+          "held: stalled_cleanup=1 stalled_intents=1",
           `requeued: revision=${stalled} entity=${held} rederived previous_delete_reissues=2`,
           "applied: 1 stalled cleanup(s) requeued, 1 state(s) re-derived, 0 already requeued meanwhile",
         ].join("\n"),
@@ -2072,7 +2076,29 @@ describe("a canonical erasure of a state that names a stalled copy", () => {
         appliedRevision: null,
       });
       expect(await revisionStatusOf(stalled)).toBe("cleanup_stalled");
-      expect(await heldStalledCleanup()).toBe(0);
+      // Nothing is held any more, but the stalled revision is still counted,
+      // so the operator surfaces still call for the requeue.
+      expect(await stalledCleanupCensus()).toEqual({
+        heldStates: 0,
+        stalledCleanupIntents: 1,
+      });
+      for (const command of [
+        "projection-quarantine",
+        "requeue-stalled-cleanup",
+      ]) {
+        // db-await-in-loop: two read-only operator commands, one at a time
+        const surface = await corpusGeneration([
+          command,
+          "--family",
+          "case_law",
+          "--generation",
+          GENERATION,
+        ]);
+        expect(surface.code).toBe(0);
+        expect(surface.out).toContain(
+          "held: stalled_cleanup=0 stalled_intents=1",
+        );
+      }
       // Only the projection erases it: the row stays published, so a lookup
       // by id still opens it from the canonical row, while no read that
       // takes the index's copy accepts it, though the engine still holds it.
@@ -2107,6 +2133,10 @@ describe("a canonical erasure of a state that names a stalled copy", () => {
       expect(await desiredOf(erased)).toMatchObject({
         desiredAction: "erase",
         appliedRevision: null,
+      });
+      expect(await stalledCleanupCensus()).toEqual({
+        heldStates: 0,
+        stalledCleanupIntents: 0,
       });
       await cleanupDueNow(stalled);
       expect(

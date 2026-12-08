@@ -438,26 +438,46 @@ export const countBlockedCorpusProjectionStatesTx = async (
   }));
 };
 
+/** What a generation's stalled cleanups hold back. */
+export type StalledCleanupCorpusProjectionCensus = {
+  /**
+   * The states that name a copy whose cleanup stalled: every canonical upsert
+   * of them is held (`holdStalledCleanupStatesTx`) until an operator requeues
+   * the stall, so the count is the hold's size, whether or not a write was
+   * held yet. A held write leaves no mark of its own: the state keeps the
+   * desired tuple it had.
+   */
+  heldStates: number;
+  /**
+   * Every `cleanup_stalled` revision of the generation, named by a state or
+   * not. An erasure written over a stalled copy stops naming it, so the copy
+   * leaves `heldStates` while it still waits in the engine, and its erasure
+   * applies only once an operator requeues it. Any count above zero calls
+   * for `requeue-stalled-cleanup --apply`.
+   */
+  stalledCleanupIntents: number;
+};
+
 /**
- * The generation's states that name a copy whose cleanup stalled: every
- * canonical write of them is held (`holdStalledCleanupStatesTx`) until an
- * operator requeues the stall, so the count is the hold's size, whether or
- * not a write was held yet. A held write leaves no mark of its own: the
- * state keeps the desired tuple it had. Walks the stalled revisions, never
- * the generation's states: each names at most one state, by the unique
- * applied revision.
+ * The generation's stalled cleanups and the states they hold, in one read.
+ * Walks the stalled revisions by status (the intents' work index leads with
+ * family, generation and status), never the generation's states: each
+ * revision names at most one state, by the unique applied revision.
  */
-export const countHeldStalledCleanupCorpusProjectionStatesTx = async (
+export const countStalledCleanupCorpusProjectionTx = async (
   tx: Transaction,
   { family, generation }: CorpusProjectionCensusScope,
-): Promise<number> => {
+): Promise<StalledCleanupCorpusProjectionCensus> => {
   const intents = corpusIndexProjectionIntents;
   const states = corpusIndexProjectionStates;
   const read = await readBounded(
     tx
-      .select({ count: sql<number>`count(*)::int` })
+      .select({
+        heldStates: sql<number>`count(${states.entityId})::int`,
+        stalledCleanupIntents: sql<number>`count(*)::int`,
+      })
       .from(intents)
-      .innerJoin(states, eq(states.appliedRevision, intents.id))
+      .leftJoin(states, eq(states.appliedRevision, intents.id))
       .where(
         and(
           eq(intents.family, family),
@@ -469,10 +489,14 @@ export const countHeldStalledCleanupCorpusProjectionStatesTx = async (
   );
   if (read.type === "overflow") {
     return panic(
-      `Held stalled-cleanup count read more than one row: ${family}/${generation}`,
+      `Stalled-cleanup census read more than one row: ${family}/${generation}`,
     );
   }
-  return read.rows.at(0)?.count ?? 0;
+  const row = read.rows.at(0);
+  return {
+    heldStates: row?.heldStates ?? 0,
+    stalledCleanupIntents: row?.stalledCleanupIntents ?? 0,
+  };
 };
 
 /**
