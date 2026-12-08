@@ -74,37 +74,37 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2468,
+    line: 2484,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2492,
+    line: 2511,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2531,
+    line: 2550,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2595,
+    line: 2614,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2616,
+    line: 2635,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2725,
+    line: 2744,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2845,
+    line: 2864,
     kind: "pending",
   },
   {

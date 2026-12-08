@@ -69,6 +69,7 @@ const fixture = (
       retryable: 0,
       failed: 0,
       "held-lost-citations": 0,
+      "held-until-complete": 0,
       withdrawn: 0,
       "withdraw-incomplete": 0,
       "would-withdraw": 0,

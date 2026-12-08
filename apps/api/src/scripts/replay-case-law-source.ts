@@ -55,6 +55,7 @@ import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
   countReplayability,
+  HELD_UNTIL_COMPLETE_DETAIL,
   REPLAY_ROW_OUTCOME,
   replayCapability,
   replayCaseLawSource,
@@ -127,6 +128,11 @@ const printReplayReport = ({
     for (const [unwritten, count] of Object.entries(report.unwritten)) {
       console.log(`${unwritten.padEnd(20)} ${count}`);
     }
+  }
+  if (report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE] > 0) {
+    console.log(
+      `${REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE}: ${HELD_UNTIL_COMPLETE_DETAIL}`,
+    );
   }
   for (const problem of report.problems) {
     console.log(

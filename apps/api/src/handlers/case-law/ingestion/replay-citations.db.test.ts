@@ -34,6 +34,7 @@ import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import {
   CASE_LAW_REPLAY_SCOPE,
+  HELD_UNTIL_COMPLETE_DETAIL,
   REPLAY_ROW_OUTCOME,
   REPLAY_UNWRITTEN,
   replayCaseLawSource,
@@ -891,7 +892,35 @@ test("a stale row taken down as its write starts reads not written, not rederive
   );
 });
 
-test("a stale row its write finds more detailed than the walk did is left standing, its reviews stale", async () => {
+/** The same reading of the stored raw, with only a placeholder case number. */
+const placeholderReading = (complete: SourceAdapter): SourceAdapter => ({
+  ...complete,
+  reparseStoredRaw: async (stored) => {
+    const outcome = await complete.reparseStoredRaw?.(stored);
+    if (outcome?.type !== "parsed") {
+      throw new TypeError("Expected the stub to parse");
+    }
+    return {
+      ...outcome,
+      result: { ...outcome.result, caseNumberIsPlaceholder: true },
+    };
+  },
+});
+
+const expectHeldUntilComplete = ({ report, row }: ReplayRun) => {
+  expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE);
+  // No row failure: background replay ends the row blocked, never retried.
+  expect(row.failure).toBeUndefined();
+  expect(report.rowFailure).toBeUndefined();
+  // The operator reads what clears it.
+  expect(row.detail).toBe(HELD_UNTIL_COMPLETE_DETAIL);
+  expect(report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(1);
+  expect(report.writeOutcomes.rewritten).toBe(0);
+  // Work left, so the operator run exits non-zero.
+  expect(replayLeftWork(report)).toBe(true);
+};
+
+test("a stale row its write finds more detailed than the walk did is left standing, then held until a complete observation", async () => {
   const fixture = await storeDecision(CZECH_DECISION);
   const complete = czechAppealParser(5);
   expect(
@@ -914,19 +943,7 @@ test("a stale row its write finds more detailed than the walk did is left standi
       )}::text::jsonb`,
     })
     .where(eq(caseLawDecisions.id, fixture.id));
-  const placeholder: SourceAdapter = {
-    ...complete,
-    reparseStoredRaw: async (stored) => {
-      const outcome = await complete.reparseStoredRaw?.(stored);
-      if (outcome?.type !== "parsed") {
-        throw new TypeError("Expected the stub to parse");
-      }
-      return {
-        ...outcome,
-        result: { ...outcome.result, caseNumberIsPlaceholder: true },
-      };
-    },
-  };
+  const placeholder = placeholderReading(complete);
 
   // The walk plans a full write that derives the reviews again; as the
   // write starts, the row records a real case number, so the placeholder
@@ -962,6 +979,46 @@ test("a stale row its write finds more detailed than the walk did is left standi
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );
+
+  // Every later pass, dry or written, reads the row held, not unchanged.
+  expectHeldUntilComplete(
+    await replay(fixture, { adapter: placeholder, apply: false }),
+  );
+  for (const _pass of [1, 2]) {
+    expectHeldUntilComplete(
+      await replay(fixture, { adapter: placeholder, apply: true }),
+    );
+  }
+  expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
+    null,
+  );
+});
+
+test("a current row its observation-only write reaches stays unchanged, held by nothing", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const complete = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  const stamped = await storedDecision(fixture.id);
+  expect(stamped?.reviewExtractionVersion).toBe(
+    CASE_LAW_REVIEW_EXTRACTION_VERSION,
+  );
+  // A placeholder reading of the row's own raw is less detailed than the
+  // row: its write moves only the watermark, over current derivations.
+  const placeholder = placeholderReading(complete);
+  for (const apply of [false, true]) {
+    const { report, row } = await replay(fixture, {
+      adapter: placeholder,
+      apply,
+    });
+    expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+    expect(report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(0);
+    expect(replayLeftWork(report)).toBe(false);
+  }
+  const after = await storedDecision(fixture.id);
+  expect(after?.reviewExtractionVersion).toBe(stamped?.reviewExtractionVersion);
+  expect(after?.parserVersion).toBe(stamped?.parserVersion);
 });
 
 test("a named decision the run cannot visit is reported with why", async () => {

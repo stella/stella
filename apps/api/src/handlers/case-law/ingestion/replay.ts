@@ -70,7 +70,10 @@ import {
   PARSED_INPUT_STATE,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
+import {
+  CASE_LAW_CITATION_EXTRACTION_VERSION,
+  writeRewritesCitations,
+} from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import {
   caseLawCanonicalPayload,
@@ -256,6 +259,9 @@ export type ReplayDecisionRow = {
    */
   contentHash: string | null;
   parserVersion: number | null;
+  /** The derivations its stored citations and reviews came from. */
+  citationExtractionVersion: number | null;
+  reviewExtractionVersion: number | null;
   /** Exact revision compared under the fixed-point row lock, not a batch identity. */
   updateToken: TimestampCasToken;
   sourceRawS3Key: string;
@@ -886,6 +892,8 @@ export const buildReplayPageQuery = (
       sourceHash: caseLawDecisions.sourceHash,
       contentHash: caseLawDecisions.contentHash,
       parserVersion: caseLawDecisions.parserVersion,
+      citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+      reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
       updateToken: timestampCasToken(caseLawDecisions.updatedAt),
       sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
@@ -1351,6 +1359,7 @@ export const replayRowResult = (
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
     case REPLAY_ROW_OUTCOME.FAILED:
     case REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS:
+    case REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE:
       return null;
     default:
       report.outcome satisfies never;
@@ -1542,6 +1551,7 @@ const writeOutcomeOf = (
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
     case REPLAY_ROW_OUTCOME.FAILED:
     case REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS:
+    case REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE:
       return "failed";
     default:
       outcome satisfies never;
@@ -1569,6 +1579,7 @@ const emptyOutcomeCounts = (): Record<ReplayRowOutcome, number> => ({
   [REPLAY_ROW_OUTCOME.RETRYABLE]: 0,
   [REPLAY_ROW_OUTCOME.FAILED]: 0,
   [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: 0,
+  [REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]: 0,
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: 0,
   [REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE]: 0,
   [REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]: 0,
@@ -1585,12 +1596,14 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
 
 /**
  * Whether a run left work an operator has to see to: it halted, held a row
- * for its citations, left a row standing unwritten, or did not visit a
- * decision it was named. A row taken down before its write is finished.
+ * for its citations or until a complete observation, left a row standing
+ * unwritten, or did not visit a decision it was named. A row taken down
+ * before its write is finished.
  */
 export const replayLeftWork = (report: ReplayRunReport): boolean =>
   report.haltReason !== null ||
   report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] > 0 ||
+  report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE] > 0 ||
   report.unwritten[REPLAY_UNWRITTEN.STANDING] > 0 ||
   (report.unvisitedNamed !== undefined && report.unvisitedNamed.length > 0);
 
@@ -1641,6 +1654,7 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.RETRYABLE]: "problem",
   [REPLAY_ROW_OUTCOME.FAILED]: "problem",
   [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: "problem",
+  [REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]: "problem",
   // A withdrawal is intended, and still a row that lost its text: it is
   // listed so the operator sees which decisions the run emptied.
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: "problem",
@@ -1665,6 +1679,7 @@ const PREVIEW_ADMITS_WRITE = {
   [REPLAY_ROW_OUTCOME.RETRYABLE]: false,
   [REPLAY_ROW_OUTCOME.FAILED]: false,
   [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: false,
+  [REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]: false,
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: false,
   [REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE]: false,
   [REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]: false,
@@ -1936,6 +1951,12 @@ type ReplayRowReading = {
    * none leaves the stored ones and their version as they are.
    */
   restatesReviews: boolean;
+  /**
+   * The write would move only the row's observation while the row's stored
+   * citations or reviews come from an older derivation: it derives neither,
+   * so the row is held until a complete observation is written.
+   */
+  heldUntilComplete: boolean;
 };
 
 /** A reading that names no change. */
@@ -2032,15 +2053,116 @@ const UNTOUCHED_DERIVED_OUTPUTS = {
   restatesReviews: false,
 } as const satisfies Pick<ReplayRowReading, "citations" | "restatesReviews">;
 
-/** What the write derives beside the parse: its citations, and its reviews. */
+/** What an operator reads for a held row: why, and what clears the hold. */
+export const HELD_UNTIL_COMPLETE_DETAIL =
+  "citations or reviews from an older derivation; cleared when a complete observation of the decision is written";
+
+const versionBehind = (stored: number | null, current: number): boolean =>
+  stored === null || stored < current;
+
+/**
+ * Whether the row's stored citations or reviews come from an older
+ * derivation than a complete write of this observation makes, by the
+ * writer's own rules (`writeRewritesCitations`, `writeRestatesReviews`).
+ * Read from the versions the walk's page already holds: a row whose
+ * versions are current plans nothing to tell.
+ */
+const derivationsBehind = ({
+  row,
+  observation,
+  incomingCarriesDocument,
+}: {
+  row: Pick<
+    ReplayDecisionRow,
+    "citationExtractionVersion" | "reviewExtractionVersion"
+  >;
+  observation: IngestionResult;
+  incomingCarriesDocument: boolean;
+}): boolean =>
+  (versionBehind(
+    row.citationExtractionVersion,
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  ) &&
+    writeRewritesCitations({
+      country: observation.country,
+      incomingCarriesDocument,
+    })) ||
+  (versionBehind(
+    row.reviewExtractionVersion,
+    CASE_LAW_REVIEW_EXTRACTION_VERSION,
+  ) &&
+    writeRestatesReviews(observation, {
+      sections: observation.sections ?? [],
+    }));
+
+/**
+ * What the write derives beside the parse: its citations, and its reviews.
+ * A complete write derives them by the current rules, so it holds nothing.
+ */
 const plannedDerivedOutputs = (
   options: Parameters<typeof plannedReplayCitations>[0] & {
     projection: { sections: readonly DecisionSection[] };
   },
-): Pick<ReplayRowReading, "citations" | "restatesReviews"> => ({
+): Pick<
+  ReplayRowReading,
+  "citations" | "restatesReviews" | "heldUntilComplete"
+> => ({
   citations: plannedReplayCitations(options),
   restatesReviews: writeRestatesReviews(options.input, options.projection),
+  heldUntilComplete: false,
 });
+
+/**
+ * The reading of a write that leaves the document as it is: a row removed
+ * since the page was read, or a less detailed observation of a settled row,
+ * which only moves its watermark and writes the partial observation's own
+ * metadata. It derives nothing, so a row whose derivations are behind is
+ * held until a complete observation is written.
+ */
+const readDocumentKeptChange = async ({
+  composed,
+  existing,
+  row,
+  scopedDb,
+  shape,
+}: {
+  composed: IngestionResult;
+  existing: Awaited<ReturnType<typeof findIdentityRowTx>>;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+  shape: ReturnType<typeof classifyObservation> | undefined;
+}): Promise<Result<ReplayRowReading, unknown>> => {
+  const canonical = caseLawCanonicalPayload(composed);
+  if (canonical.isErr()) {
+    return canonical;
+  }
+  const partialMetadata =
+    existing === undefined ? undefined : partialObservationMetadata(composed);
+  return Result.ok({
+    change: {
+      ...unchangedRow(),
+      keepsExistingDetail: existing !== undefined,
+      keepsStoredDocument: true,
+      metadataChanged:
+        partialMetadata !== undefined &&
+        (await storedMetadataDiffers({
+          id: row.id,
+          metadata: partialMetadata,
+          scopedDb,
+        })),
+    },
+    result: composed,
+    payload: canonical.value,
+    ...UNTOUCHED_DERIVED_OUTPUTS,
+    heldUntilComplete:
+      shape !== undefined &&
+      derivationsBehind({
+        row,
+        observation: composed,
+        incomingCarriesDocument: shape.incomingCarriesDocument,
+      }),
+  });
+};
 
 /** Whether the write restates appeal reviews: its own plan names some. */
 const writeRestatesReviews = (
@@ -2137,36 +2259,20 @@ const readReplayRowChange = async ({
       : classifyObservation({ result: composed, existing });
   // A row removed since the page was read has nothing left a write could
   // change; a less detailed observation of a settled row only moves its
-  // watermark and writes the partial observation's own metadata. Either
-  // way the write leaves the document as it is, and settles the row before
-  // it would plan a projection, so neither does the reading.
+  // watermark. Either way the write leaves the document as it is, and
+  // settles the row before it would plan a projection, so neither does the
+  // reading.
   if (
     existing === undefined ||
     shape === undefined ||
     (shape.preservesExistingDetail && !mirrorPending)
   ) {
-    const canonical = caseLawCanonicalPayload(composed);
-    if (canonical.isErr()) {
-      return canonical;
-    }
-    const partialMetadata =
-      existing === undefined ? undefined : partialObservationMetadata(composed);
-    return Result.ok({
-      change: {
-        ...unchangedRow(),
-        keepsExistingDetail: existing !== undefined,
-        keepsStoredDocument: true,
-        metadataChanged:
-          partialMetadata !== undefined &&
-          (await storedMetadataDiffers({
-            id: row.id,
-            metadata: partialMetadata,
-            scopedDb,
-          })),
-      },
-      result: composed,
-      payload: canonical.value,
-      ...UNTOUCHED_DERIVED_OUTPUTS,
+    return await readDocumentKeptChange({
+      composed,
+      existing,
+      row,
+      scopedDb,
+      shape,
     });
   }
   // What the write stores, planned by the writer's own projection.
@@ -2963,6 +3069,15 @@ const replayRow = async ({
           }),
         );
   }
+  // Its write would derive nothing over derivations an older version made:
+  // held, on every pass, whatever else the observation would record.
+  if (reading.value.heldUntilComplete) {
+    return Result.ok({
+      ...base,
+      outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+      detail: HELD_UNTIL_COMPLETE_DETAIL,
+    });
+  }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row
   // written in between would mix two versions in its answer. Said so,
@@ -3126,8 +3241,8 @@ const rowAfterWrite = ({
       switch (disposition.kept) {
         case PROCESS_DECISION_KEPT.OBSERVATION:
           // The walk found the row's derivations stale and this write
-          // derived nothing: no later observation-only write makes them
-          // current, so the run left the row standing.
+          // derived nothing: the run left the row standing, and a later
+          // pass reads it held until a complete observation.
           if (claim.rederives) {
             return notWritten(row, REPLAY_UNWRITTEN.STANDING);
           }
@@ -3582,12 +3697,12 @@ const completeReplayRow = async (
   if (report.isErr()) {
     return report;
   }
-  // A refusal, or a row held for its citations, writes nothing, so one met
-  // after the run was told to stop is left to the next run, like the row's
-  // failure.
+  // A refusal, or a held row, writes nothing, so one met after the run was
+  // told to stop is left to the next run, like the row's failure.
   if (
     report.value.refusedTextRule !== undefined ||
-    report.value.outcome === REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS
+    report.value.outcome === REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS ||
+    report.value.outcome === REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
   ) {
     options.signal?.throwIfAborted();
   }

@@ -123,6 +123,7 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
     retryable: 0,
     failed: 0,
     "held-lost-citations": 0,
+    "held-until-complete": 0,
     withdrawn: 0,
     "withdraw-incomplete": 0,
     "would-withdraw": 0,
@@ -142,6 +143,23 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
   citations: emptyCitationTotals(),
   lawLinks: emptyLawLinkTotals(),
 });
+
+/**
+ * A row replay reads held until a complete observation: nothing written, no
+ * row failure, as `replay-citations.db.test.ts` reads it from the engine.
+ */
+const heldUntilComplete = (batch: BackgroundReplayBatch): ReplayRunReport => {
+  const report = applied(batch);
+  return {
+    ...report,
+    writeOutcomes: { unchanged: 0, rewritten: 0, failed: 1 },
+    outcomes: {
+      ...report.outcomes,
+      applied: 0,
+      [REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]: 1,
+    },
+  };
+};
 
 /** How long the deadline test waits for a server-side state to appear. */
 const BLOCKED_QUERY_DEADLINE_MS = 10_000;
@@ -290,6 +308,9 @@ if (!databaseUrl || !enabled) {
       gate?: () => Promise<Verdict>;
       maxRows?: number;
       signal?: AbortSignal;
+      /** Decisions the stub replay reads held until a complete observation. */
+      held?: ReadonlySet<string>;
+      onReplay?: (decisionId: string) => void;
       canonical?: {
         adapter: SourceAdapter;
         readStoredRaw?: StoredRawReader | "s3";
@@ -304,6 +325,8 @@ if (!databaseUrl || !enabled) {
       maxRows = 10,
       canonical,
       signal,
+      held,
+      onReplay,
     }: TickOptions) => {
       let lease: CaseLawSourceIngestionLease | null = null;
       const runner =
@@ -369,10 +392,14 @@ if (!databaseUrl || !enabled) {
           gate,
           replay: async (batch) => {
             await beforeReplay?.();
+            onReplay?.(batch.decisionId);
             if (lease === null) {
               panic("Fixture replay requires an ingestion lease");
             }
             await lease.beforeDatabaseMark();
+            if (held?.has(batch.decisionId) === true) {
+              return heldUntilComplete(batch);
+            }
             await persistParsedFixture(batch);
             return applied(batch);
           },
@@ -384,7 +411,10 @@ if (!databaseUrl || !enabled) {
                 ...replayedKeyOf(batch.sourceRawS3Key),
                 caseNumber: "fixture",
                 language: "cs",
-                outcome: REPLAY_ROW_OUTCOME.APPLIED,
+                outcome:
+                  held?.has(batch.decisionId) === true
+                    ? REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
+                    : REPLAY_ROW_OUTCOME.APPLIED,
               },
             }),
           metric: (report) => {
@@ -887,6 +917,64 @@ if (!databaseUrl || !enabled) {
       } finally {
         fake.stop();
       }
+    });
+
+    test("a row held until a complete observation ends blocked and is not attempted again past the retry backoff", async () => {
+      const state = await fixture(3);
+      const [heldId, nextId] = state.ids;
+      if (heldId === undefined || nextId === undefined) {
+        panic("Expected fixture decisions");
+      }
+      await withSlots({
+        run: async ([slot]) => {
+          const replayed: string[] = [];
+          const options = {
+            fixture: state,
+            slot,
+            maxRows: 1,
+            held: new Set([heldId]),
+            onReplay: (decisionId: string) => {
+              replayed.push(decisionId);
+            },
+          } satisfies TickOptions;
+          expect(await tick(options)).toMatchObject({
+            attempted: 1,
+            applied: 0,
+            blocked: 1,
+            errors: 0,
+          });
+          const receipt = async () =>
+            (
+              await db
+                .select()
+                .from(caseLawReplayBatches)
+                .where(eq(caseLawReplayBatches.firstDecisionId, heldId))
+            ).at(0);
+          // A typed end, not a retry: no failure, no backoff, no reservation.
+          const ended = await receipt();
+          expect(ended).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            blocked: 1,
+            failed: 0,
+            retryAt: null,
+            failureCode: null,
+          });
+          expect((await state.checkpoint())?.cursor).toBe(heldId);
+          // Past the longest backoff a retried row waits for, the next tick
+          // moves on and leaves the held row as it ended.
+          state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs);
+          await tick(options);
+          expect(replayed).toEqual([heldId, nextId]);
+          expect(await receipt()).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            attempts: ended?.attempts,
+            readmissions: ended?.readmissions,
+            retryAt: null,
+          });
+        },
+      });
     });
 
     test("a failed dry-run tick leaves its cursor before the row and retries after durable backoff", async () => {

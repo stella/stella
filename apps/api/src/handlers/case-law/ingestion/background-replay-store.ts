@@ -2272,10 +2272,19 @@ const recordFailure = async (
   });
 };
 
+/**
+ * Why a reservation ends blocked without a terminal receipt: its decision
+ * was taken down (`rejected`), or its derivations are behind and no write of
+ * this observation derives them (`held-until-complete`). Neither is retried:
+ * a retry reads the same row and observation again.
+ */
+type BlockedReplayOutcome =
+  | typeof REPLAY_ROW_OUTCOME.REJECTED
+  | typeof REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE;
 type CheckedReplayCompletion =
   | { type: "terminal"; receipt: ReplayRowResult }
   | { type: "retryable" }
-  | { type: "blocked" };
+  | { type: "blocked"; outcome: BlockedReplayOutcome };
 type CheckReplayCompletionOptions = {
   batch: BackgroundReplayBatch;
   report: ReplayRowReport;
@@ -2287,7 +2296,7 @@ const checkReplayCompletion = ({
   decision,
 }: CheckReplayCompletionOptions): CheckedReplayCompletion => {
   if (decision === undefined || decision.redactedAt !== null) {
-    return { type: "blocked" };
+    return { type: "blocked", outcome: REPLAY_ROW_OUTCOME.REJECTED };
   }
   if (
     batch.sourceRawS3Key === null ||
@@ -2295,6 +2304,11 @@ const checkReplayCompletion = ({
     report.replayedSourceRawS3Key !== batch.sourceRawS3Key
   ) {
     return { type: "retryable" };
+  }
+  // Held on the observation the reservation names: only a complete
+  // observation, or a re-derivation, clears it, never a retry.
+  if (report.outcome === REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE) {
+    return { type: "blocked", outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE };
   }
   const moved = decision.parsedInputCurrent;
   const receipt = replayRowResult(report, batch.targetParserVersion);
@@ -2370,7 +2384,8 @@ const COMPLETION_REPORT_OUTCOME = {
 /**
  * Which apply outcome a batch completes on. A row its write did not write
  * completes as the decision's own state says: blocked once taken down,
- * retried otherwise, since its receipt reads the stored row again.
+ * retried otherwise, since its receipt reads the stored row again. A row
+ * held until a complete observation completes blocked.
  */
 const completesBackgroundApply = (
   outcome: ReplayRowReport["outcome"],
@@ -2382,6 +2397,7 @@ const completesBackgroundApply = (
     case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
     case REPLAY_ROW_OUTCOME.REJECTED:
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
+    case REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE:
       return true;
     case REPLAY_ROW_OUTCOME.WOULD_APPLY:
     case REPLAY_ROW_OUTCOME.WOULD_REDERIVE:
@@ -2469,7 +2485,10 @@ const completeBatch = async (
       .update(caseLawReplayBatches)
       .set({
         status: successful ? "completed" : "blocked",
-        outcome: COMPLETION_REPORT_OUTCOME[rowDisposition],
+        outcome:
+          completion.type === "blocked"
+            ? completion.outcome
+            : COMPLETION_REPORT_OUTCOME[rowDisposition],
         applied: Number(rowDisposition === "applied"),
         blocked: Number(!successful),
         failed: 0,

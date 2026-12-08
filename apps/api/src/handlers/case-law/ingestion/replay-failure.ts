@@ -212,6 +212,14 @@ export const REPLAY_ROW_OUTCOME = {
    * parser version, and the walk goes on.
    */
   HELD_LOST_CITATIONS: "held-lost-citations",
+  /**
+   * The row's stored citations or reviews come from an older derivation,
+   * and its re-parse is less detailed than the row, so a write would move
+   * only its observation and derive neither: the row is not written and is
+   * held until a complete observation of the decision is written, which
+   * derives them again. Read on every pass from the row's own versions.
+   */
+  HELD_UNTIL_COMPLETE: "held-until-complete",
   /** The row held a document the re-parse says is not one; it is gone. */
   WITHDRAWN: "withdrawn",
   /** A corpus object outlived its delete, so the row kept its document. */
