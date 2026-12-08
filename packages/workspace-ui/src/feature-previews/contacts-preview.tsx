@@ -58,7 +58,7 @@ export const ContactsPreview = ({
         <h3 className="text-muted-foreground flex items-center gap-1.5 font-medium">
           <ShieldCheckIcon className="size-3.5 shrink-0" />
           {labels.businessRegistry}
-          <span className="text-foreground-subtle font-normal">
+          <span className="text-muted-foreground font-normal">
             · {company.registry}
           </span>
         </h3>

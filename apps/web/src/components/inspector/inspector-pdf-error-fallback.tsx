@@ -66,7 +66,7 @@ export const ConversionRefusalFallback = ({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <AlertTriangleIcon className="text-foreground-disabled size-8" />
+      <AlertTriangleIcon className="text-muted-foreground size-8" />
       <p className="text-muted-foreground text-sm">{message}</p>
       {onDownload === undefined ? null : (
         <Button onClick={onDownload} size="sm" variant="outline">
@@ -92,7 +92,7 @@ export const FilePreviewUnavailable = ({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <FileIcon className="text-foreground-disabled size-8" />
+      <FileIcon className="text-muted-foreground size-8" />
       <p className="text-muted-foreground text-sm">
         {message ?? t("search.previewUnavailable")}
       </p>
@@ -115,7 +115,7 @@ export const InspectorPdfErrorFallback = ({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <AlertTriangleIcon className="text-foreground-disabled size-8" />
+      <AlertTriangleIcon className="text-muted-foreground size-8" />
       <p className="text-muted-foreground text-sm">
         {t("common.somethingWentWrong")}
       </p>

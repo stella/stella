@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
+
 import { AUTH_DATABASE_ID_OPTIONS } from "@/api/lib/auth-adapter-options";
-import {
-  AUTH_PROVIDER_ID_PATTERN,
-  parseAuthProviderId,
-} from "@/api/lib/safe-id-boundaries";
+import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 
 const UUID_ID = "0191d14d-9a63-7d2e-a021-06053e542c85";

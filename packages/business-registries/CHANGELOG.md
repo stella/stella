@@ -1,5 +1,13 @@
 # @stll/business-registries
 
+## 0.16.2
+
+### Patch Changes
+
+- Updated dependencies [[`98d60b7`](https://github.com/stella/stella/commit/98d60b733ff1b652d338db0c4539eafa003f1fc4)]:
+  - @stll/text-normalize@0.9.0
+  - @stll/agent-input@0.6.1
+
 ## 0.16.1
 
 ### Patch Changes

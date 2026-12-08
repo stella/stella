@@ -5,6 +5,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { setMemberBillingAccess } from "@/api/lib/auth";
+import { authProviderIdSchema } from "@/api/lib/custom-schema";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const createMemberBillingAccessHandler = (
@@ -27,7 +28,7 @@ export const createMemberBillingAccessHandler = (
         consumesServices: false,
       },
       params: v.strictObject({
-        memberId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+        memberId: authProviderIdSchema,
       }),
       body: v.strictObject({ billingAccess: v.boolean() }),
       aggregateMutation: {

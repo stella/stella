@@ -30,6 +30,7 @@
       "case-law-publisher-gate:*",
       "case-law:publisher-gate:*",
       "feedback-intake:*",
+      "file-delivery-grant:*",
       "link-icons:*",
       "mcp-gateway-ratelimit:*",
       "mcp-read-fence:*",

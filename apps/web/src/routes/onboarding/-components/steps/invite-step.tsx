@@ -229,7 +229,7 @@ export const InviteStep = ({
         {error ? (
           <p className="text-destructive text-xs">{error}</p>
         ) : (
-          <p className="text-foreground-subtle text-xs">
+          <p className="text-muted-foreground text-xs">
             {t("onboarding.inviteHint")}
           </p>
         )}
