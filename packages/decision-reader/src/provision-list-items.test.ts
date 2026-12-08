@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import {
+  compareDigits,
+  isDigits,
   listContinuationItems,
   type ListReference,
 } from "./provision-list-items";
@@ -10,7 +12,22 @@ const ref = (
   subsection: string | null = null,
   letter: string | null = null,
   sectionSuffix: string | null = null,
-): ListReference => ({ section, sectionSuffix, subsection, letter });
+): ListReference => ({
+  section: String(section),
+  sectionSuffix,
+  subsection,
+  letter,
+});
+
+test("digit strings order by value", () => {
+  expect(compareDigits("9", "10")).toBeLessThan(0);
+  expect(compareDigits("145", "30")).toBeGreaterThan(0);
+  expect(compareDigits("07", "7")).toBe(0);
+  expect(compareDigits("26", "28")).toBeLessThan(0);
+  expect(isDigits("4")).toBe(true);
+  expect(isDigits("4a")).toBe(false);
+  expect(isDigits(null)).toBe(false);
+});
 
 /** The items after `head`, printed as text with their references. */
 const itemsAfter = (text: string, head: string, reference: ListReference) =>

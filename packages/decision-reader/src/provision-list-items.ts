@@ -1,6 +1,10 @@
-/** A provision as one item of a printed list names it. */
+/**
+ * A provision as one item of a printed list names it. Numbers stay the
+ * digits the text prints, without leading zeros; `compareDigits` orders
+ * them.
+ */
 export type ListReference = {
-  section: number;
+  section: string;
   sectionSuffix: string | null;
   subsection: string | null;
   letter: string | null;
@@ -19,7 +23,39 @@ type ParsedItem = { reference: ListReference; end: number; signed: boolean };
 
 const MAX_ITEMS = 32;
 /** The largest number a bare list item may continue subsections with. */
-const MAX_BARE_SUBSECTION = 30;
+const MAX_BARE_SUBSECTION = "30";
+
+const DIGITS = /^\d+$/u;
+
+/** Whether `text` is a whole number written in digits ("4", not "4a"). */
+export const isDigits = (text: string | null): text is string =>
+  text !== null && DIGITS.test(text);
+
+/** Orders two digit strings by value: negative, zero or positive. */
+export const compareDigits = (left: string, right: string): number => {
+  const [a, b] = [left, right].map((digits) => digits.replace(/^0+/u, ""));
+  return (
+    (a?.length ?? 0) - (b?.length ?? 0) || (a ?? "").localeCompare(b ?? "")
+  );
+};
+
+/** The list form of a stored provision reference. */
+export const listReference = ({
+  section,
+  sectionSuffix,
+  subsection,
+  letter,
+}: {
+  section: number;
+  sectionSuffix: string | null;
+  subsection: string | null;
+  letter: string | null;
+}): ListReference => ({
+  section: String(section),
+  sectionSuffix,
+  subsection,
+  letter,
+});
 /**
  * Subsection and letter labels, Czech and Slovak. An abbreviation is closed
  * by its period or a space and a word form ends with the word, so
@@ -87,7 +123,7 @@ const listItem = (
 ): ParsedItem | null => {
   const section = sticky(SECTION, text, at);
   if (section?.groups !== undefined) {
-    const number = Number(section.groups["number"]);
+    const number = (section.groups["number"] ?? "").replace(/^0+(?=\d)/u, "");
     const suffix = section.groups["suffix"] ?? null;
     const end = at + section[0].length;
     const signed = section.groups["sign"] !== undefined;
@@ -111,14 +147,15 @@ const listItem = (
     if (
       level(previous) === "subsection" &&
       suffix === null &&
-      number > Number.parseInt(previous.subsection ?? "", 10) &&
-      number <= MAX_BARE_SUBSECTION &&
+      isDigits(previous.subsection) &&
+      compareDigits(number, previous.subsection) > 0 &&
+      compareDigits(number, MAX_BARE_SUBSECTION) <= 0 &&
       sticky(SUBSECTION, text, end) === null
     ) {
       return {
         ...subdivisions(text, end, {
           ...previous,
-          subsection: String(number),
+          subsection: number,
           letter: null,
         }),
         signed: false,

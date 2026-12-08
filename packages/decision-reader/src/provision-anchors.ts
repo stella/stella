@@ -20,9 +20,12 @@ import {
 import { escapeRegExp } from "@stll/text-normalize";
 
 import {
+  compareDigits,
+  isDigits,
   LETTER_LABEL_SOURCE,
   listContinuationItems,
   type ListReference,
+  listReference,
   SUBSECTION_LABEL_SOURCE,
 } from "./provision-list-items";
 
@@ -567,15 +570,13 @@ const insideRange = (
     return false;
   }
   if (opening.subsection !== null && closing.subsection !== null) {
-    const [from, to, at] = [opening, closing, row].map(({ subsection }) =>
-      Number(subsection),
-    );
     return (
       sameSection &&
-      row.subsection !== null &&
-      Number.isInteger(at) &&
-      (from ?? 0) < (at ?? 0) &&
-      (at ?? 0) < (to ?? 0)
+      isDigits(opening.subsection) &&
+      isDigits(closing.subsection) &&
+      isDigits(row.subsection) &&
+      compareDigits(opening.subsection, row.subsection) < 0 &&
+      compareDigits(row.subsection, closing.subsection) < 0
     );
   }
   return (
@@ -583,8 +584,8 @@ const insideRange = (
     closing.subsection === null &&
     row.subsection === null &&
     row.sectionSuffix === null &&
-    opening.section < row.section &&
-    row.section < closing.section
+    compareDigits(opening.section, row.section) < 0 &&
+    compareDigits(row.section, closing.section) < 0
   );
 };
 
@@ -592,7 +593,7 @@ const sameListReference = (
   row: ProvisionAnchorSource["reference"],
   item: ListReference,
 ): boolean =>
-  row.section === item.section &&
+  String(row.section) === item.section &&
   row.sectionSuffix === item.sectionSuffix &&
   row.subsection === item.subsection &&
   row.letter === item.letter;
@@ -634,11 +635,8 @@ const placeRemainingRows = <T>({
     }
     const pieceText =
       texts.find(({ pieceId }) => pieceId === owner.pieceId)?.text ?? "";
-    const parsed = listContinuationItems(
-      pieceText,
-      owner.span.end,
-      owner.span.source.reference,
-    );
+    const head = listReference(owner.span.source.reference);
+    const parsed = listContinuationItems(pieceText, owner.span.end, head);
     // A list of articles ends where an item prints a section sign
     // ("čl. 6 a § 7"): the sign names another unit.
     const signedAt = parsed.findIndex(({ signed }) => signed);
@@ -676,14 +674,13 @@ const placeRemainingRows = <T>({
     kept.sort((left, right) => left.start - right.start);
     for (const { source, reason } of pending) {
       const into = items.flatMap((item, index) => {
-        const opening =
-          index === 0 ? owner.span.source.reference : items[index - 1];
+        const opening = index === 0 ? head : items[index - 1];
         const opener = index === 0 ? owner.span.source : itemOwners[index - 1];
         return item.range &&
           opening !== undefined &&
           opener !== undefined &&
           source.reference.unit === owner.span.source.reference.unit &&
-          insideRange(opening, item, source.reference)
+          insideRange(opening, item, listReference(source.reference))
           ? [opener]
           : [];
       })[0];
