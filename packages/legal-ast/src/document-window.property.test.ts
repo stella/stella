@@ -30,7 +30,8 @@ import type { DocumentWindowBudget } from "./document-window.js";
 
 /**
  * Text with one-, two-, three- and four-byte code points, and characters
- * JSON escapes (a line break, a quote, a backslash, a control character).
+ * JSON escapes or might be thought to (line breaks, a quote, a backslash,
+ * control characters, a line separator, a lone surrogate).
  */
 const text = (maxLength: number) =>
   fc
@@ -47,6 +48,11 @@ const text = (maxLength: number) =>
         '"',
         "\\",
         "\u0001",
+        "\t",
+        "\u007F",
+        String.fromCodePoint(0x20_28),
+        // A lone surrogate, which JSON writes as an escape.
+        "\uD800",
       ),
       {
         maxLength,
@@ -269,5 +275,48 @@ describe("windowDocumentText", () => {
       ),
       { numRuns: 300, seed: propertySeed() },
     );
+  });
+
+  test("a text without line breaks keeps every code point that fits", () => {
+    assertProperty(
+      "the cut is the longest prefix within the budget",
+      fc.property(
+        text(30_000).map((value) => value.replaceAll("\n", " ")),
+        fc.integer({ min: 0, max: 20_000 }),
+        (fulltext, headBytes) => {
+          const read = windowDocumentText(
+            { documentAst: null, fulltext },
+            { headBytes, outlineBytes: 0 },
+          );
+          if (read.documentWindow.kind === DOCUMENT_WINDOW_KIND.whole) {
+            expect(serializedTextBytes(fulltext)).toBeLessThanOrEqual(
+              headBytes,
+            );
+            return;
+          }
+          const cut = read.fulltext ?? "";
+          const next = String.fromCodePoint(
+            fulltext.codePointAt(cut.length) ?? 0,
+          );
+          expect(serializedTextBytes(cut)).toBeLessThanOrEqual(headBytes);
+          expect(serializedTextBytes(cut + next)).toBeGreaterThan(headBytes);
+        },
+      ),
+      { numRuns: 300, seed: propertySeed() },
+    );
+  });
+
+  test("escapes cost what they serialize to, in one pass", () => {
+    const cut = (fulltext: string, headBytes: number) =>
+      windowDocumentText(
+        { documentAst: null, fulltext },
+        { headBytes, outlineBytes: 0 },
+      ).fulltext;
+    expect(cut("\u0001\u0001", 10)).toBe("\u0001");
+    expect(cut(`${"a".repeat(20)}${"\u0001".repeat(20)}`, 40)).toBe(
+      `${"a".repeat(20)}${"\u0001".repeat(3)}`,
+    );
+    const quotes = `${'"'.repeat(114_688)}a`;
+    expect(cut(quotes, 229_376)).toBe('"'.repeat(114_688));
   });
 });

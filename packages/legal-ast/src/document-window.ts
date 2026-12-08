@@ -158,39 +158,54 @@ export const windowDocumentAst = <TAst extends DocumentAst>(
 export const serializedTextBytes = (text: string): number =>
   serializedBytes(text) - 2;
 
-/** The prefix of `bytes` within `limit`, ended at its last line break. */
-const linePrefix = (bytes: Uint8Array, limit: number): string => {
-  // A streaming decode holds back a code point the cut split, so the prefix
-  // ends on a whole one.
-  const prefix = new TextDecoder().decode(bytes.subarray(0, limit), {
-    stream: true,
-  });
-  const lastBreak = prefix.lastIndexOf("\n");
-  return lastBreak > 0 ? prefix.slice(0, lastBreak) : prefix;
+/** Control characters JSON writes as a two-byte escape (`\b`, `\t`, `\n`, `\f`, `\r`). */
+const SHORT_ESCAPES: ReadonlySet<number> = new Set([
+  0x08, 0x09, 0x0a, 0x0c, 0x0d,
+]);
+
+/** What one code point costs in a JSON string, in UTF-8 bytes. */
+const serializedCodePointBytes = (point: number): number => {
+  if (point === 0x22 || point === 0x5c) {
+    return 2;
+  }
+  if (point < 0x20) {
+    return SHORT_ESCAPES.has(point) ? 2 : 6;
+  }
+  if (point < 0x80) {
+    return 1;
+  }
+  if (point < 0x8_00) {
+    return 2;
+  }
+  if (point >= 0xd8_00 && point <= 0xdf_ff) {
+    // A lone surrogate is written as a `\uXXXX` escape.
+    return 6;
+  }
+  return point < 0x1_00_00 ? 3 : 4;
 };
 
 /**
  * Bound a plain text to a byte budget, as it serializes (escapes counted),
  * cut at the last line break that fits (a paragraph stays whole) or, in a
- * text with none, at the last whole code point that fits. Null when the
- * whole text fits.
+ * text with none past its first character, at the last whole code point
+ * that fits (a cut never leaves an empty text that could hold more). Null when the
+ * whole text fits. One pass, and no further than the budget.
  */
 const cutFulltext = (text: string, budgetBytes: number): string | null => {
-  if (serializedTextBytes(text) <= budgetBytes) {
-    return null;
-  }
-  const bytes = encoder.encode(text);
-  // Escapes only lengthen a text, so a cut at the raw budget is the most
-  // that can fit; each pass takes off what it still overran by.
-  let limit = Math.max(0, budgetBytes);
-  for (;;) {
-    const prefix = linePrefix(bytes, limit);
-    const overrun = serializedTextBytes(prefix) - budgetBytes;
-    if (overrun <= 0 || limit === 0) {
-      return overrun <= 0 ? prefix : "";
+  let bytes = 0;
+  let lastBreak = -1;
+  for (let index = 0; index < text.length;) {
+    const point = text.codePointAt(index) ?? 0;
+    bytes += serializedCodePointBytes(point);
+    if (bytes > budgetBytes) {
+      return text.slice(0, lastBreak > 0 ? lastBreak : index);
     }
-    limit = Math.max(0, limit - overrun);
+    if (point === 0x0a) {
+      lastBreak = index;
+    }
+    index += point > 0xff_ff ? 2 : 1;
   }
+  return null;
 };
 
 export type DocumentText<TAst extends DocumentAst> = {
