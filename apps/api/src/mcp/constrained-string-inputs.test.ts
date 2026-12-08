@@ -48,6 +48,7 @@ import { UUID_PATTERN } from "@stll/uuid-codec";
 
 import { apiRoutes } from "@/api/api-routes";
 import type { ApiRouteKey } from "@/api/http/api-route-types";
+import { PAGINATION_CURSOR_PATTERN } from "@/api/lib/custom-schema";
 import {
   isValibotSchema,
   toRouteJsonSchema,
@@ -414,9 +415,15 @@ const UNCLAIMED_SPELLING = "zzq-no-kind-claims-this";
 const readerClaims = (schema: Record<string, unknown>): boolean =>
   !normalizeAgentInput({ schema, value: UNCLAIMED_SPELLING }).ok;
 
-/** A UUID has one spelling; `uuid-id-inputs.test.ts` censuses these ids. */
+/**
+ * A UUID has one spelling; `uuid-id-inputs.test.ts` censuses these ids. A
+ * page cursor is a token this API issued, echoed back verbatim; its pattern
+ * is the wire alphabet every cursor shares, not a spelling to normalize.
+ */
 const isServerMintedId = (schema: Record<string, unknown>): boolean =>
-  schema["format"] === "uuid" || schema["pattern"] === UUID_PATTERN;
+  schema["format"] === "uuid" ||
+  schema["pattern"] === UUID_PATTERN ||
+  schema["pattern"] === PAGINATION_CURSOR_PATTERN.source;
 
 const constrainsSpelling = (schema: Record<string, unknown>): boolean => {
   const maxLength = schema["maxLength"];
