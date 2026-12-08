@@ -126,9 +126,9 @@ test("an approved call its turn ended before it started reads as not run, withou
               part={{
                 type: "tool-call",
                 id: `${ended}-save`,
-                name: "mcp__external__delete",
-                arguments: '{"name":"NDA"}',
-                input: { name: "NDA" },
+                name: "search-chat-history",
+                arguments: '{"query":"synthetic"}',
+                input: { query: "synthetic" },
                 output: endedApprovedCallOutput(ended),
                 state: "error",
               }}

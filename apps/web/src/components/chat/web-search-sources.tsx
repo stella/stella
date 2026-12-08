@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { toolReturnOf } from "@stll/api-contract/chat";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -21,7 +22,7 @@ const collectAnswers = (parts: ChatMessage["parts"]): string[] => {
       part.type === "tool-call" &&
       part.name === "web_search" &&
       part.state === "complete"
-        ? part.output
+        ? toolReturnOf(part.output)
         : undefined;
     if (output?.answer) {
       answers.push(output.answer);

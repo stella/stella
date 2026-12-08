@@ -277,7 +277,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
 
 test("an approved call its turn ended before it started shows as stopped, as its step card does", () => {
   const queryClient = new QueryClient();
-  const input = { name: "NDA" };
+  const input = { query: "court fees" };
   const view = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -294,7 +294,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
               arguments: JSON.stringify(input),
               id: "unstarted-tool-call",
               input,
-              name: "mcp__external__delete",
+              name: "web_search",
               output: endedApprovedCallOutput("not-started"),
               state: "error",
               type: "tool-call",

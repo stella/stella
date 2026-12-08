@@ -1,13 +1,16 @@
-import type { StandardTypedV1 } from "@standard-schema/spec";
+import type { StandardSchemaV1, StandardTypedV1 } from "@standard-schema/spec";
 import type {
   AnyTool,
   ApprovalSchemaConfig,
   ClientTool,
+  InferToolOutput,
   InputSchemaOf,
   OutputSchemaOf,
   SchemaInput,
 } from "@tanstack/ai";
 import { panic } from "better-result";
+
+import type { StoredToolCallOutput } from "@stll/api-contract/chat";
 
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 
@@ -77,13 +80,25 @@ type InferToolNeedsApproval<TTool> = TTool extends {
     : false
   : false;
 
+/**
+ * `TTool`'s output as a stored call holds it: what the tool returned, or how
+ * an approved call ended without its result (`StoredToolCallOutput`), which
+ * the turn's settlement stores on any approved call. The SDK types a call's
+ * output from its tool's output schema, so this types the messages the page
+ * holds; it checks nothing.
+ */
+type StoredOutputSchemaOf<TTool extends ChatTool> = StandardSchemaV1<
+  StoredToolCallOutput<InferToolOutput<TTool>>,
+  unknown
+>;
+
 type ChatClientToolFor<
   TName extends string,
   TTool extends ChatTool,
   TApprovalNames extends string,
 > = ClientTool<
   InputSchemaOf<TTool> extends SchemaInput ? InputSchemaOf<TTool> : undefined,
-  OutputSchemaOf<TTool> extends SchemaInput ? OutputSchemaOf<TTool> : undefined,
+  StoredOutputSchemaOf<TTool>,
   TName,
   unknown,
   TName extends TApprovalNames ? true : InferToolNeedsApproval<TTool>

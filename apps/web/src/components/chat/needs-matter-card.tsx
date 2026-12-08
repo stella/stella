@@ -3,6 +3,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { toolReturnOf } from "@stll/api-contract/chat";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -119,7 +120,8 @@ export const NeedsMatterCard = ({
   const sourcePreview = partialInput?.source ?? "";
 
   const isStreaming = part.state === "input-streaming";
-  const completedOutput = part.state === "complete" ? part.output : undefined;
+  const completedOutput =
+    part.state === "complete" ? toolReturnOf(part.output) : undefined;
   const readyDraftOutput =
     completedOutput?.success === true &&
     "destination" in completedOutput &&

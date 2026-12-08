@@ -1,3 +1,4 @@
+import type { StoredToolCallOutput } from "@stll/api-contract/chat";
 import type { HarnessChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { UnscannedContentReason } from "@stll/api-contract/file-scan-warnings";
 import type { FolioAgentToolName } from "@stll/folio-agents";
@@ -32,7 +33,9 @@ export type BuiltInChatToolCallPart = {
     "input" | "output"
   > & {
     input?: ChatUITools[TName]["input"];
-    output?: ChatUITools[TName]["output"];
+    /** What the tool returned, or how an approved call ended without its
+     *  result (`StoredToolCallOutput`). */
+    output?: StoredToolCallOutput<ChatUITools[TName]["output"]>;
   };
 }[BuiltInChatToolName];
 type ExternalMcpChatToolCallPart = Extract<

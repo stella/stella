@@ -154,16 +154,20 @@ export {
   CHAT_TURN_ID_HEADER,
   CHAT_TURN_INTENT,
   endedApprovedCallOutput,
+  endedApprovedCallOutputSchema,
   formatCommittedInterruptsHeader,
   INTERRUPTS_COMMITTED_EVENT,
+  isEndedApprovedCallOutput,
   parseCommittedInterruptsHeader,
   REQUEST_ID_HEADER,
+  toolReturnOf,
 } from "./chat";
 export type {
   ApprovedCallStart,
   ChatResponseHeader,
   ChatTurnIntent,
   EndedApprovedCallOutput,
+  StoredToolCallOutput,
 } from "./chat";
 export {
   CLAUSE_WARNINGS_HEADER,
