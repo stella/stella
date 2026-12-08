@@ -118,6 +118,7 @@ export const createCaseLawCitationHostReopenDrainTask =
               return "ran" as const;
             }
             boundedSignal.throwIfAborted();
+            // db-await-in-loop: one host claimed per step, at most maxStepsPerRun steps before the deadline; each step's page depends on its claim.
             const claim = await withAggregateTransaction(
               db,
               async (tx) => await claimNextHostReopen(tx),
@@ -160,6 +161,7 @@ export const createCaseLawCitationHostReopenDrainTask =
               // lock; the host keeps its place behind the ones not yet
               // stepped, with no attempt counted.
               if (paged.error instanceof BackfillLockWaitError) {
+                // db-await-in-loop: hands back this step's one claim before the next step claims again.
                 await handBack(db, claim);
                 continue;
               }
@@ -168,6 +170,7 @@ export const createCaseLawCitationHostReopenDrainTask =
               const failure = classifyHostReopenFailure(
                 underlyingCause(paged.error),
               );
+              // db-await-in-loop: records this step's one failed claim before the next step claims again.
               await withAggregateTransaction(db, async (tx) => {
                 await recordHostReopenFailure(tx, claim, failure);
                 await recordSystemAudit(

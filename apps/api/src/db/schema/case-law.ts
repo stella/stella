@@ -195,7 +195,6 @@ import {
   caseLawAnalysisWriterReadPolicies,
   caseLawIngestionOnlyPolicies,
   citationHostReopenOwnerReadPolicy,
-  citationReaderPolicies,
   corpusSampleReaderDecisionPolicies,
   corpusSampleReaderPolicies,
   globalCaseLawPolicies,
@@ -3577,7 +3576,9 @@ export const caseLawCitations = p.pgTable(
       .on(t.citedDecisionId)
       .where(sql`${t.kind} = 'precedent' AND ${t.citedDecisionId} IS NOT NULL`),
     ...globalCaseLawPolicies(),
-    ...citationReaderPolicies(),
+    ...publicCaseLawReaderPolicies(),
+    ...caseLawAnalysisReaderPolicies(),
+    ...corpusSampleReaderPolicies(),
   ],
 );
 
@@ -3628,9 +3629,7 @@ export const caseLawCitationHostReopens = p.pgTable(
   "case_law_citation_host_reopens",
   {
     id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id")
-      .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id").notNull(),
     reason: p.text("reason", { enum: CITATION_HOST_REOPEN_REASONS }).notNull(),
     /** The last citation decided again; the drain continues after it. */
     cursorCitationId:
@@ -3645,6 +3644,13 @@ export const caseLawCitationHostReopens = p.pgTable(
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
+    p
+      .foreignKey({
+        columns: [t.hostDecisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_citation_host_reopens_host_decision_id_fk",
+      })
+      .onDelete("cascade"),
     p
       .uniqueIndex("case_law_citation_host_reopens_host_uidx")
       .on(t.hostDecisionId),

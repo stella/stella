@@ -15,7 +15,7 @@ CREATE TABLE "case_law_citation_host_reopens" (
   "next_attempt_at" timestamptz DEFAULT now() NOT NULL,
   "last_stepped_at" timestamptz,
   "created_at" timestamptz DEFAULT now() NOT NULL,
-  CONSTRAINT "case_law_citation_host_reopens_host_decision_id_case_law_decisions_id_fk"
+  CONSTRAINT "case_law_citation_host_reopens_host_decision_id_fk"
     FOREIGN KEY ("host_decision_id") REFERENCES "case_law_decisions"("id") ON DELETE CASCADE,
   CONSTRAINT "case_law_citation_host_reopens_reason_values"
     CHECK ("reason" IN ('identifier-withdrawn','identity-moved','supplement-absorbed','date-repaired')),
@@ -45,9 +45,9 @@ REVOKE ALL PRIVILEGES ON TABLE "case_law_citation_host_reopens" FROM stella;--> 
 GRANT SELECT, INSERT, UPDATE, DELETE
   ON TABLE "case_law_citation_host_reopens" TO stella_ingestion;--> statement-breakpoint
 
--- Whether the drain still decides a decision's citations. The citation
--- readers call it from their policies, so they read nothing of the queue but
--- this answer for a public decision id.
+-- Whether the drain still decides a decision's citations. The public
+-- citation reads call it once per decision they anchor on or link to, so the
+-- readers read nothing of the queue but this answer for a public decision id.
 -- stella-migration-safety: reviewed security-definer - Answers only whether one decision id is queued; reads one unique-index row, writes nothing, and its search_path is fixed and ends with pg_temp.
 CREATE FUNCTION public.case_law_citation_host_queued(host uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -60,20 +60,4 @@ REVOKE ALL ON FUNCTION public.case_law_citation_host_queued(uuid) FROM PUBLIC;--
 GRANT EXECUTE ON FUNCTION public.case_law_citation_host_queued(uuid) TO stella_caselaw_reader;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_citation_host_queued(uuid) TO stella_public_law_reader;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_citation_host_queued(uuid) TO stella_case_law_analysis_reader;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.case_law_citation_host_queued(uuid) TO stella_corpus_sample_reader;--> statement-breakpoint
-
--- Every citation reader stops seeing the citations of a queued host, link
--- included, until the drain has decided them. In place before any write can
--- queue a host.
--- stella-migration-safety: reviewed alter-policy - Narrows the legacy reader's citations to rows whose host is not queued; it widens nothing. Rollback restores USING (true).
-ALTER POLICY "case_law_reader_access" ON "case_law_citations"
-  USING (cited_decision_id IS NULL OR NOT public.case_law_citation_host_queued(cited_decision_id));--> statement-breakpoint
--- stella-migration-safety: reviewed alter-policy - Narrows the public reader's citations to rows whose host is not queued; it widens nothing. Rollback restores USING (true).
-ALTER POLICY "public_law_reader_access" ON "case_law_citations"
-  USING (cited_decision_id IS NULL OR NOT public.case_law_citation_host_queued(cited_decision_id));--> statement-breakpoint
--- stella-migration-safety: reviewed alter-policy - Narrows the analysis reader's citations to rows whose host is not queued; it widens nothing. Rollback restores USING (true).
-ALTER POLICY "case_law_analysis_reader_read" ON "case_law_citations"
-  USING (cited_decision_id IS NULL OR NOT public.case_law_citation_host_queued(cited_decision_id));--> statement-breakpoint
--- stella-migration-safety: reviewed alter-policy - Narrows the sample reader's citations to rows whose host is not queued; it widens nothing. Rollback restores USING (true).
-ALTER POLICY "corpus_sample_reader_read" ON "case_law_citations"
-  USING (cited_decision_id IS NULL OR NOT public.case_law_citation_host_queued(cited_decision_id));
+GRANT EXECUTE ON FUNCTION public.case_law_citation_host_queued(uuid) TO stella_corpus_sample_reader;

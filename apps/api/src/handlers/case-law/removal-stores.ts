@@ -4,6 +4,7 @@ import { eq, or } from "drizzle-orm";
 import {
   caseLawCitationArrivals,
   caseLawCitationDoctrineReviews,
+  caseLawCitationHostReopens,
   caseLawCitationReviews,
   caseLawCitations,
   caseLawDecisionAnchorRedirects,
@@ -76,6 +77,16 @@ export const CASE_LAW_REMOVAL_STORES = {
             eq(caseLawCitations.citedDecisionId, id),
           ),
         ),
+  },
+  // The erased decision's citations go above, so nothing is left for the
+  // drain to decide again; its queue entry is withdrawn with them.
+  case_law_citation_host_reopens: {
+    type: "remove",
+    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+      // audit: skip — derived rows belong to the canonical redaction audit.
+      await tx
+        .delete(caseLawCitationHostReopens)
+        .where(eq(caseLawCitationHostReopens.hostDecisionId, id)),
   },
   // The erased decision's own review evidence goes; a review of it by another
   // decision keeps that decision's evidence but no longer links the erased one.

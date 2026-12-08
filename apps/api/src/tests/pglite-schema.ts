@@ -442,8 +442,8 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     );
   }
-  // The citation reader policies ask this definer whether a host is queued;
-  // its body reads the queue the push creates afterwards.
+  // The public citation reads ask this definer whether a host is queued; its
+  // body reads the queue the push creates afterwards.
   await db.execute(
     sql.raw(
       latestMigrationStatementContaining(

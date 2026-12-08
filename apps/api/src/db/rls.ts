@@ -1474,33 +1474,10 @@ export const corpusSampleReaderDecisionPolicies = () => [
   }),
 ];
 
-/**
- * A citation whose cited decision is still having its citations decided again
- * is hidden from every reader, link included: the link may be one the decision
- * no longer supports, and the drain decides it before the host leaves the
- * queue. The readers hold no privilege on the queue: the owner's definer
- * answers for one decision id, by one probe of the unique host index.
- */
-export const citedHostNotQueuedSql = sql`(cited_decision_id IS NULL OR NOT public.case_law_citation_host_queued(cited_decision_id))`;
-
-/** The readers whose output leaves the database. */
-const CITATION_READER_POLICIES = [
-  { name: "case_law_reader_access", to: stellaCaseLawReader },
-  { name: "public_law_reader_access", to: stellaPublicLawReader },
-  { name: "case_law_analysis_reader_read", to: stellaCaseLawAnalysisReader },
-  { name: "corpus_sample_reader_read", to: stellaCorpusSampleReader },
-] as const;
-
-/** Every citation reader sees only citations whose host is settled. */
-export const citationReaderPolicies = () =>
-  CITATION_READER_POLICIES.map(({ name, to }) =>
-    p.pgPolicy(name, { for: "select", to, using: citedHostNotQueuedSql }),
-  );
-
-// FORCE RLS applies to the table owner, which runs the definer the citation
-// reader policies call: without this policy it reads an empty queue and every
-// queued host's citations show. Only the owner gains SELECT; writers take the
-// ingestion role.
+// FORCE RLS applies to the table owner, which runs the definer the public
+// citation reads call (`workCitationStream`): without this policy it reads an
+// empty queue and every queued host's citations show. Only the owner gains
+// SELECT; writers take the ingestion role.
 export const citationHostReopenOwnerReadPolicy = () =>
   p.pgPolicy("case_law_citation_host_reopens_owner_select", {
     for: "select",
