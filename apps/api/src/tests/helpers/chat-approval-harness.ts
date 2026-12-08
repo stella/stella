@@ -45,7 +45,8 @@ import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { applyResponseHeaders, type ResponseHeaders } from "@/api/http/context";
+import type { ResponseSet } from "@/api/http/context";
+import { toResponse } from "@/api/http/respond";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
@@ -232,39 +233,6 @@ class ApprovalToolFailure extends TaggedError("ApprovalToolFailure")<{
 class ChatConnectionLostError extends TaggedError("ChatConnectionLostError")<{
   message: string;
 }> {}
-
-/** The HTTP answer a route's status response makes (a refusal, or a Stop's
- *  answer), as the browser sees it. */
-/**
- * The route's answer as the page receives it: a refusal carries the headers
- * the handler set, as the router's response does (a replayed command names
- * its turn there).
- */
-const statusResponse = (
-  answer: unknown,
-  set: ResponseHeaders = {},
-): Response => {
-  if (answer instanceof Response) {
-    // As the route answers it (`toResponse`): the headers the request set
-    // fill in what the response does not carry itself.
-    applyResponseHeaders(answer.headers, set, { overwrite: false });
-    return answer;
-  }
-  const status: unknown =
-    typeof answer === "object" && answer !== null
-      ? Reflect.get(answer, "code")
-      : undefined;
-  const body: unknown =
-    typeof answer === "object" && answer !== null
-      ? Reflect.get(answer, "response")
-      : undefined;
-  const headers = new Headers({ "Content-Type": "application/json" });
-  applyResponseHeaders(headers, set, { overwrite: false });
-  return new Response(JSON.stringify(body ?? { message: "Refused" }), {
-    headers,
-    status: typeof status === "number" ? status : 500,
-  });
-};
 
 /**
  * Where the harness's model calls are answered: the scripted provider by
@@ -913,7 +881,7 @@ export const createApprovalHarness = ({
     // the handler set.
     return typeof answer === "object" && answer !== null && "turn" in answer
       ? Response.json(answer, { status: set.status })
-      : statusResponse(answer);
+      : toResponse(answer, set);
   };
 
   const readSnapshot = async (threadId: SafeId<"chatThread">) =>
@@ -1220,7 +1188,7 @@ export const createApprovalHarness = ({
     const ctx = contextFromBody(body, undefined, headers);
     const result = await handle(ctx);
     if (!(result instanceof Response && result.ok)) {
-      return statusResponse(result, ctx.set.headers);
+      return toResponse(result, ctx.set);
     }
     // Reading the stream is what runs the turn; it stops at the stall. In
     // this process the run lives on, stalled, until `close` ends it.
@@ -1414,9 +1382,9 @@ export const createApprovalHarness = ({
   const refuse = async (
     endRecord: RecordEnd,
     rejection: unknown,
-    set: ResponseHeaders,
+    set: ResponseSet,
   ) => {
-    const response = statusResponse(rejection, set);
+    const response = toResponse(rejection, set);
     const refusal = await response.clone().text();
     if (!refusal.includes(`"${CHAT_COMMAND_ERROR_CODE.replayed}"`)) {
       clientFindings.push(
@@ -1508,7 +1476,7 @@ export const createApprovalHarness = ({
       }
       return {
         done: Promise.resolve(),
-        response: await refuse(endRecord, result, ctx.set.headers),
+        response: await refuse(endRecord, result, ctx.set),
       };
     }
     const ctx = contextFromBody(raw, signal, headers);
@@ -1516,7 +1484,7 @@ export const createApprovalHarness = ({
     if (outcome.status === "rejected") {
       return {
         done: Promise.resolve(),
-        response: await refuse(endRecord, outcome.rejection, ctx.set.headers),
+        response: await refuse(endRecord, outcome.rejection, ctx.set),
       };
     }
     clientFindings.push(...outcome.violations);
@@ -1585,7 +1553,7 @@ export const createApprovalHarness = ({
       if (typeof answer === "object" && answer !== null && "type" in answer) {
         return Response.json(answer, { status: set.status });
       }
-      return statusResponse(answer);
+      return toResponse(answer, set);
     }
     const cancel = CHAT_TURN_CANCEL_PATH.exec(url.pathname)?.groups;
     if (
