@@ -299,6 +299,7 @@ export const INVOICE_COLUMNS = {
   invoiceNumber: "export",
   documentType: "export",
   originalInvoiceId: "export",
+  correctsInvoiceId: "export",
   billingMode: "export",
   flatFeeAmount: "export",
   finalizedAt: "export",

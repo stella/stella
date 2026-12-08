@@ -408,6 +408,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // A delivered invoice corrected by a credit note and a linked replacement draft.
+  correctInvoice: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/invoices/:workspaceId/:invoiceId/corrections",
+      },
+    ],
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   createAdvanceInvoice: {
     writes: [
       {

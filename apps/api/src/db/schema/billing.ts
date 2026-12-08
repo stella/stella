@@ -1120,6 +1120,9 @@ export const invoices = p.pgTable(
       .notNull()
       .default("invoice"),
     originalInvoiceId: safeUuid<"invoice">("original_invoice_id"),
+    // The issued invoice this draft replaces, set when correcting that invoice
+    // creates it; deleting that invoice clears it.
+    correctsInvoiceId: safeUuid<"invoice">("corrects_invoice_id"),
     billingMode: p
       .text("billing_mode", { enum: BILLING_ARRANGEMENT_MODES })
       .notNull()
@@ -1247,6 +1250,17 @@ export const invoices = p.pgTable(
     p
       .index("invoices_ws_original_idx")
       .on(table.workspaceId, table.originalInvoiceId),
+    p
+      .foreignKey({
+        columns: [table.correctsInvoiceId],
+        foreignColumns: [table.id],
+        name: "invoices_corrects_invoice_fk",
+      })
+      .onDelete("set null"),
+    p
+      .index("invoices_corrects_invoice_idx")
+      .on(table.correctsInvoiceId)
+      .where(sql`${table.correctsInvoiceId} IS NOT NULL`),
     // The issued credit of an original sums the credit notes that name it.
     p
       .index("invoices_original_credit_idx")

@@ -37,6 +37,7 @@ export { default as constraints_file_lifecycle_constraints } from "./online-migr
 export { default as constraints_file_object_reconciliation_constraints } from "./online-migration-entries/constraints-file-object-reconciliation-constraints";
 export { default as constraints_folio_collab_checkpoint_constraints } from "./online-migration-entries/constraints-folio-collab-checkpoint-constraints";
 export { default as constraints_import_provenance_constraints } from "./online-migration-entries/constraints-import-provenance-constraints";
+export { default as constraints_invoice_correction_constraints } from "./online-migration-entries/constraints-invoice-correction-constraints";
 export { default as constraints_invoice_credited_line_constraints } from "./online-migration-entries/constraints-invoice-credited-line-constraints";
 export { default as constraints_invoice_language_constraints } from "./online-migration-entries/constraints-invoice-language-constraints";
 export { default as constraints_legislation_matter_link_constraints } from "./online-migration-entries/constraints-legislation-matter-link-constraints";
@@ -160,6 +161,7 @@ export { default as indexes_import_provenance_unique_indexes } from "./online-mi
 export { default as indexes_invoice_lines_credited_line_uidx } from "./online-migration-entries/indexes-invoice-lines-credited-line-uidx";
 export { default as indexes_invoice_lines_workspace_organization_idx } from "./online-migration-entries/indexes-invoice-lines-workspace-organization-idx";
 export { default as indexes_invoices_client_backfill_idx } from "./online-migration-entries/indexes-invoices-client-backfill-idx";
+export { default as indexes_invoices_corrects_invoice_idx } from "./online-migration-entries/indexes-invoices-corrects-invoice-idx";
 export { default as indexes_invoices_id_workspace_unique } from "./online-migration-entries/indexes-invoices-id-workspace-unique";
 export { default as indexes_invoices_org_client_created_idx } from "./online-migration-entries/indexes-invoices-org-client-created-idx";
 export { default as indexes_invoices_original_credit_idx } from "./online-migration-entries/indexes-invoices-original-credit-idx";
@@ -262,6 +264,7 @@ export { default as repairs_file_object_reconciliation_repair } from "./online-m
 export { default as repairs_folio_collab_checkpoint_constraint_validation } from "./online-migration-entries/repairs-folio-collab-checkpoint-constraint-validation";
 export { default as repairs_function_dependent_index_reindexes } from "./online-migration-entries/repairs-function-dependent-index-reindexes";
 export { default as repairs_import_provenance_constraint_validations } from "./online-migration-entries/repairs-import-provenance-constraint-validations";
+export { default as repairs_invoice_correction_constraint_validation } from "./online-migration-entries/repairs-invoice-correction-constraint-validation";
 export { default as repairs_invoice_credited_line_constraint_validation } from "./online-migration-entries/repairs-invoice-credited-line-constraint-validation";
 export { default as repairs_invoice_language_constraint_validations } from "./online-migration-entries/repairs-invoice-language-constraint-validations";
 export { default as repairs_invoice_legacy_payment_backfill } from "./online-migration-entries/repairs-invoice-legacy-payment-backfill";

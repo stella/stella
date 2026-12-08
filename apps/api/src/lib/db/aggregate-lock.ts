@@ -3483,6 +3483,7 @@ export const lockInvoiceInStatus = async (
   const rows = await tx
     .select({
       id: invoices.id,
+      workspaceId: invoices.workspaceId,
       status: invoices.status,
       documentType: invoices.documentType,
       billingMode: invoices.billingMode,

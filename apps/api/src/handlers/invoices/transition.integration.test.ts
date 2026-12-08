@@ -828,7 +828,11 @@ describe("invoice transition integration", () => {
       await deleteInvoice.handler(
         asTestRaw<Parameters<typeof deleteInvoice.handler>[0]>(context),
       ),
-    ).toEqual({ deleted: true });
+    ).toEqual({
+      deleted: true,
+      removal: "deletable-draft",
+      numberRelease: null,
+    });
     expect(
       await testDb.query.invoices.findFirst({
         where: { id: { eq: invoiceId } },

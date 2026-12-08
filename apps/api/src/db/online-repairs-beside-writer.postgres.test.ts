@@ -935,6 +935,11 @@ const SEEDS = {
     "invoices_language_check",
     `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${ID_2}', 'INV-1', '2026-09-30', 'EUR', 'draft')`,
   ),
+  invoices_corrects_invoice_fk: noRowSeed(
+    "invoices",
+    "invoices_corrects_invoice_fk",
+    `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${ID_2}', 'INV-1', '2026-09-30', 'EUR', 'draft')`,
+  ),
   contacts_invoice_language_check: contactNoRowSeed(
     "contacts_invoice_language_check",
   ),

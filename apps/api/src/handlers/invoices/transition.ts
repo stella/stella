@@ -16,8 +16,6 @@ import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDbError } from "@/api/db/safe-db";
 import {
-  BILLING_STATUS,
-  expenses,
   INVOICE_STATUS,
   invoiceLines,
   invoices,
@@ -80,6 +78,7 @@ import type {
 } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS as DATABASE_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import {
+  releaseInvoiceExpenses,
   releaseInvoiceTimeEntries,
   transition as transitionStatus,
 } from "@/api/lib/db/transitions";
@@ -120,65 +119,6 @@ const transitionInvoiceBodySchema = v.object({
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
-
-/** Every expense an invoice bills, or those a credit note credits in full. */
-type ReleasedExpenses =
-  | { type: "invoice" }
-  | { type: "credited"; expenseIds: readonly SafeId<"expense">[] };
-
-const releaseInvoiceExpenses = async (
-  tx: Transaction,
-  {
-    invoiceId,
-    selection,
-    now,
-    recordAuditEvent,
-  }: {
-    invoiceId: SafeId<"invoice">;
-    selection: ReleasedExpenses;
-    now: Date;
-    recordAuditEvent: AuditRecorder;
-  },
-) => {
-  const selected = (() => {
-    switch (selection.type) {
-      case "invoice":
-        return undefined;
-      case "credited":
-        return inArray(expenses.id, [...selection.expenseIds]);
-      default:
-        selection satisfies never;
-        return panic("Unknown expense release");
-    }
-  })();
-  const released = await tx
-    .update(expenses)
-    .set({
-      status: BILLING_STATUS.APPROVED,
-      invoiceId: null,
-      updatedAt: now,
-    })
-    .where(and(eq(expenses.invoiceId, invoiceId), selected))
-    .returning({ id: expenses.id });
-  if (released.length > 0) {
-    await recordAuditEvent(
-      tx,
-      released.map((row) => ({
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
-        resourceId: row.id,
-        changes: {
-          status: {
-            old: BILLING_STATUS.BILLED,
-            new: BILLING_STATUS.APPROVED,
-          },
-          invoiceId: { old: invoiceId, new: null },
-        },
-      })),
-    );
-  }
-  return released;
-};
 
 type ReleaseCreditedWorkOptions = {
   creditNote: {

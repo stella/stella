@@ -281,7 +281,12 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2358,
+    line: 2371,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    line: 2418,
     kind: "pending",
   },
   {

@@ -34,6 +34,7 @@ export const invoiceDetailRowFixture = (options: InvoiceDetailFixtureOptions) =>
     invoiceNumber: null,
     documentType: "invoice",
     originalInvoiceId: null,
+    correctsInvoiceId: null,
     reference: null,
     status: "draft",
     invoiceDate: "2026-01-01",
