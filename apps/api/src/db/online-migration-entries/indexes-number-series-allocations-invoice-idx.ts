@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "indexes-number-series-allocations-invoice-idx",
-  introducedBy: "20261208212132_invoice_corrections",
+  introducedBy: "20261209053549_invoice_corrections",
   lifecycle: "pending",
   type: "indexes",
   values: [
@@ -12,7 +12,7 @@ export default {
       definitionBody:
         "ON public.number_series_allocations USING btree (invoice_id) WHERE (invoice_id IS NOT NULL)",
       isUnique: false,
-      introducedBy: "20261208212132_invoice_corrections",
+      introducedBy: "20261209053549_invoice_corrections",
       name: "number_series_allocations_invoice_idx",
       tableName: "number_series_allocations",
     },
