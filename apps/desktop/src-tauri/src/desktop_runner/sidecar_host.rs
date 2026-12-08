@@ -54,9 +54,9 @@ use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, HarnessLaunchSettings, HarnessProbe, HarnessProcess,
-  HarnessSidecar, RestoreOutcome, ResumeError, SidecarCompletionStart, SidecarDelivery,
-  SidecarFolderRestore, SidecarRunOutput, SidecarRunSession, SidecarRunStart,
-  SidecarSettings, SkillFolderRef,
+  HarnessSidecar, KeptReport, RestoreOutcome, ResumeError, SidecarCompletionStart,
+  SidecarDelivery, SidecarFolderRestore, SidecarRunOutput, SidecarRunSession,
+  SidecarRunStart, SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
@@ -772,14 +772,19 @@ async fn journal(
   }
 }
 
-/// Hand every background task count a holder reports to the journal, which
-/// the runner sends upstream.
+/// Hand every background task count and every lost session of a kept
+/// process a holder reports to the journal, which the runner sends upstream.
 async fn relay_background(
   journal: Arc<SharedJournal>,
-  mut reports: mpsc::UnboundedReceiver<BackgroundTasks>,
+  mut reports: mpsc::UnboundedReceiver<KeptReport>,
 ) {
-  while let Some(BackgroundTasks { run_id, count }) = reports.recv().await {
-    journal.report_background(run_id, count);
+  while let Some(report) = reports.recv().await {
+    match report {
+      KeptReport::Background(BackgroundTasks { run_id, count }) => {
+        journal.report_background(run_id, count);
+      }
+      KeptReport::SessionLost(lost) => journal.report_session_lost(lost),
+    }
   }
 }
 

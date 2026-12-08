@@ -209,11 +209,23 @@ const assertHandoff = (source: Workflow) => {
     expect(restores, id).toHaveLength(1);
     const download = downloads.at(0);
     const restore = restores.at(0);
-    const hydrationCondition = id.startsWith("ci-checks-")
-      ? `\${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}`
-      : undefined;
-    expect(download?.if, id).toBe(hydrationCondition);
-    expect(restore?.if, id).toBe(hydrationCondition);
+    // A continuing leg restores only what it downloaded; the checks that read
+    // generated sources then require the restore (scripts/workflow-test-inputs.ts).
+    const continuing = id.startsWith("ci-checks-");
+    expect(download?.if, id).toBe(
+      continuing
+        ? `\${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}`
+        : undefined,
+    );
+    expect(restore?.if, id).toBe(
+      continuing
+        ? `\${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && steps.generated_sources_download.outcome == 'success') }}`
+        : undefined,
+    );
+    if (continuing) {
+      expect(download?.id, id).toBe("generated_sources_download");
+      expect(restore?.id, id).toBe("generated_sources");
+    }
     expect(download?.uses, id).toBeUndefined();
     expect(download?.with, id).toBeUndefined();
     expect(download?.run, id).toBe(downloadCommand);
