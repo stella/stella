@@ -551,6 +551,8 @@ type PendingTextMessageKey =
   | "settings.organization.slug.title"
   | "settings.organization.sso.intro"
   | "settings.organization.sso.title"
+  | "settings.organization.twoFactor.intro"
+  | "settings.organization.twoFactor.title"
   | "settings.organization.timePolicy.description"
   | "settings.organization.timePolicy.editWindow"
   | "settings.organization.timePolicy.editWindowHelp"

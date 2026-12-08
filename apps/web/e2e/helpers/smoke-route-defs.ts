@@ -89,6 +89,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   }),
   staticRoute("/settings/organization/members"),
   staticRoute("/settings/organization/sso"),
+  staticRoute("/settings/organization/two-factor"),
   staticRoute("/settings/organization/usage"),
   staticRoute("/admin", {
     expectation: {
