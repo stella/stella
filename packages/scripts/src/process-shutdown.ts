@@ -14,24 +14,38 @@ class TestProcessSignalError extends TaggedError("TestProcessSignalError")<{
   cause: unknown;
 }> {}
 
-type AttachTestProcessShutdownOptions = {
+type OwnedTestProcess = {
   child: Pick<Bun.Subprocess, "pid" | "kill">;
-  termination: "process" | "group";
-  onWarning: (message: string) => void;
   windowsProcesses?: WindowsProcessOwnership | undefined;
 };
 
-/** Own this child's process tree until its pipes and exit have settled. */
-export const attachTestProcessShutdown = ({
-  child,
+type AttachTestProcessShutdownOptions<Spawned extends OwnedTestProcess> = {
+  spawn: () => Spawned;
+  termination: "process" | "group";
+  onWarning: (message: string) => void;
+};
+
+/**
+ * Spawn a child and own its process tree until its pipes and exit have
+ * settled. The stop-signal handlers are installed before `spawn` runs: a
+ * signal that lands right after the spawn would otherwise meet the default
+ * disposition, end this process without cleanup and orphan a detached child.
+ * Bun dispatches signal handlers on a later tick, so they always see the child.
+ */
+export const attachTestProcessShutdown = <Spawned extends OwnedTestProcess>({
+  spawn,
   termination,
   onWarning,
-  windowsProcesses,
-}: AttachTestProcessShutdownOptions) => {
+}: AttachTestProcessShutdownOptions<Spawned>) => {
+  let spawned: Spawned | undefined;
   let exitCode: number | undefined;
   let escalation: ReturnType<typeof setTimeout> | undefined;
   let cleaned = false;
   const signalChild = (signal: NodeJS.Signals) => {
+    if (spawned === undefined) {
+      return;
+    }
+    const { child, windowsProcesses } = spawned;
     const signalled = Result.try({
       try: () => {
         if (termination === "group") {
@@ -92,16 +106,24 @@ export const attachTestProcessShutdown = ({
     return { signal, handler };
   });
   process.on("exit", cleanup);
+  const dispose = () => {
+    cleanup();
+    clearTimeout(escalation);
+    process.off("exit", cleanup);
+    for (const { signal, handler } of handlers) {
+      process.off(signal, handler);
+    }
+  };
+  try {
+    spawned = spawn();
+  } finally {
+    if (spawned === undefined) {
+      dispose();
+    }
+  }
   return {
-    windowsProcesses,
+    ...spawned,
     exitCode: () => exitCode,
-    dispose: () => {
-      cleanup();
-      clearTimeout(escalation);
-      process.off("exit", cleanup);
-      for (const { signal, handler } of handlers) {
-        process.off(signal, handler);
-      }
-    },
+    dispose,
   };
 };

@@ -3409,6 +3409,9 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
           return {
             country: entry.country,
             availability: entry.availability,
+            health: entry.health,
+            latestSourceSyncAt: entry.latestSourceSyncAt,
+            sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
@@ -3420,6 +3423,9 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
           return {
             country: entry.country,
             availability: entry.availability,
+            health: entry.health,
+            latestSourceSyncAt: entry.latestSourceSyncAt,
+            sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,

@@ -2506,6 +2506,8 @@ describe("a replay page writes its rows' payloads as one pack", () => {
     expect(failed.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(0);
     expect(failed.resumeAfter).toBeNull();
     expect(failed.haltReason).toContain("retryable outcome");
+    // A row read again on resume is compared then, not counted twice.
+    expect(failed.citations.compared).toBe(0);
     expect(await mirrorStatuses([fixture.id, fixture.secondId])).toEqual([
       CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
       CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
@@ -2520,6 +2522,7 @@ describe("a replay page writes its rows' payloads as one pack", () => {
       }),
     );
     expect(resumed.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(2);
+    expect(resumed.citations.compared).toBe(2);
     expect(transfers.map((packs) => packs.length)).toEqual([1]);
     expect(await mirrorStatuses([fixture.id, fixture.secondId])).toEqual([
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,

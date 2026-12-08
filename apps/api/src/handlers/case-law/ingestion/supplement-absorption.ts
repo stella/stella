@@ -39,15 +39,16 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
 } from "@/api/db/schema";
-import {
-  reopenCitationsForKeys,
-  reopenCitationsResolvedTo,
-} from "@/api/handlers/case-law/citation-resolution";
+import { reopenCitationsForKeys } from "@/api/handlers/case-law/citation-resolution";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  recordCitationReopenRun,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   decisionAbsorptionSql,
   metadataWithDecisionAbsorption,
@@ -398,7 +399,7 @@ export const absorbStandaloneSupplementRow = async ({
     await tx
       .delete(caseLawCitations)
       .where(eq(caseLawCitations.citingDecisionId, row.id));
-    await reopenCitationsResolvedTo(tx, row.id);
+    await reopenCitationsResolvedTo(tx, [row.id], recordCitationReopenRun);
     // audit: skip — background case-law ingestion; public case-law data
     await tx
       .delete(caseLawDecisionIdentifiers)

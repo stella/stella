@@ -22,6 +22,8 @@ export const RUNTIME_WORKER_FILES = {
   typstRenderer: "typst-renderer-worker.js",
 } as const;
 
+export type RuntimeWorkerKey = keyof typeof RUNTIME_WORKER_FILES;
+
 export type RuntimeWorkerFile =
   (typeof RUNTIME_WORKER_FILES)[keyof typeof RUNTIME_WORKER_FILES];
 

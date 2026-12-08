@@ -537,6 +537,7 @@ fn only_an_accepted_run_that_has_not_finished_counts_as_running() {
         outcome: crate::runner_protocol::RunOutcome::Completed,
         harness_session_id: None,
         harness_boundary: None,
+        harness_session_lost: None,
       },
       None,
     )

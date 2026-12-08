@@ -30,6 +30,17 @@ export type DesktopRunnerApprovalMode =
 export const DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE =
   "ask" satisfies DesktopRunnerApprovalMode;
 
+/**
+ * Why a run's harness session cannot be resumed, as its harness said while
+ * the run's process ran or as it exited. `session_not_saved`: the harness
+ * could not save the session's latest turns, so a resume would lose them.
+ */
+export const DESKTOP_RUNNER_SESSION_LOSS_REASONS = [
+  "session_not_saved",
+] as const;
+export type DesktopRunnerSessionLossReason =
+  (typeof DESKTOP_RUNNER_SESSION_LOSS_REASONS)[number];
+
 /** Longest harness boundary either side carries. */
 export const DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH = 256;
 

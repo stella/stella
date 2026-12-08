@@ -67,6 +67,16 @@ export const CITATION_RESOLUTION_RULES = [
 
 export type CitationResolutionRule = (typeof CITATION_RESOLUTION_RULES)[number];
 
+/**
+ * A rule names the arm that drew a resolved edge; an unresolved row names
+ * none. Literal SQL, so the same text serves the schema and the online phase
+ * that installs it (a CHECK takes no parameters).
+ */
+export const CITATION_RULE_REQUIRES_RESOLVED = {
+  constraintName: "citations_resolution_rule_requires_resolved",
+  expression: `resolution_status = '${CITATION_RESOLUTION_STATUS.RESOLVED}' OR resolution_rule_id IS NULL`,
+} as const;
+
 export const CITATION_RESOLUTION_RULE = {
   /** The key matched exactly one decision that passed every rule. */
   UNIQUE_KEY: "unique-key",

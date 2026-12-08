@@ -562,7 +562,7 @@ const CountrySection = ({
               to={country.decisionYearTo}
             />
           )}
-          <CountryFreshness sources={country.sources} />
+          <CountryFreshness country={country} />
         </>
       }
       headingId={headingId}
@@ -572,41 +572,45 @@ const CountrySection = ({
   );
 };
 
+/**
+ * The country's headline as the API states it, the same one the search
+ * badge states: when its case law last changed (the newest sync among the
+ * sources expected to update) and how many of those sources are behind. Each
+ * source's own time stays in its row.
+ */
 const CountryFreshness = ({
-  sources: allSources,
+  country,
 }: {
-  sources: readonly CaseLawCoverageSource[];
+  country: Pick<
+    CaseLawCoverageCountry,
+    "health" | "latestSourceSyncAt" | "sourcesBehind"
+  >;
 }) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
-  // The sources expected to update: a fixed release and a source switched
-  // off state their own state in the row, and are no exception here.
-  const sources = allSources.filter(
-    (source) =>
-      source.edition.type === "live" && source.health.state !== "disabled",
-  );
-  if (sources.length === 0) {
+  // Only a country that has a source expected to update states this: none
+  // behind and not current means none is expected (a fixed release, a source
+  // switched off or no source at all), and each row states its own state.
+  if (country.sourcesBehind === 0 && country.health !== "current") {
     return null;
   }
-  const exceptions = sources.filter(
-    (source) => source.health.state !== "current",
-  ).length;
-  // The oldest source is the freshness of the entire group; a never-run source has no sync time.
-  const oldest = sources.some((source) => source.lastSyncAt === null)
-    ? null
-    : sources
-        .map((source) => source.lastSyncAt)
-        .filter((value) => value !== null)
-        .toSorted()
-        .at(0);
+  // The country's newest sync leads, as in the header badge, so it never
+  // reads as the time of the sources the count names after it.
   return (
     <span className="text-muted-foreground basis-full text-sm sm:ms-auto sm:basis-auto">
-      {exceptions === 0
-        ? t("caseLaw.coverage.allCurrent")
-        : t("caseLaw.coverage.sourceExceptions", { count: exceptions })}
-      {oldest && (
-        <> · {t("caseLaw.coverage.syncedAt", { time: relativeTime(oldest) })}</>
+      {country.latestSourceSyncAt !== null && (
+        <>
+          {t("caseLaw.coverage.syncedAt", {
+            time: relativeTime(country.latestSourceSyncAt),
+          })}
+          {" · "}
+        </>
       )}
+      {country.sourcesBehind === 0
+        ? t("caseLaw.coverage.allCurrent")
+        : t("caseLaw.coverage.sourceExceptions", {
+            count: country.sourcesBehind,
+          })}
     </span>
   );
 };

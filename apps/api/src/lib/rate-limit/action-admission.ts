@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -39,7 +40,6 @@ import {
   type DemoActionBudget,
   withDemoActionBudget,
 } from "@/api/lib/rate-limit/demo-action-budget";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 import {
   type ActionCostRecorder,
   runObservedAction,

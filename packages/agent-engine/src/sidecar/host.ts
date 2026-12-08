@@ -60,6 +60,7 @@ import {
   type HarnessEvent,
   type HarnessFailure,
   harnessSessionId,
+  type HarnessSessionLoss,
 } from "../harness/events";
 import { readSkillFolderNetworkHosts } from "../harness/skill-network-hosts";
 import type { HarnessStepOutput } from "../harness/step-output";
@@ -141,21 +142,26 @@ type RunEnd = {
   sessionId: string | null;
   /** Where the turn ended in the session, once it completed. */
   boundary: HarnessBoundary | null;
+  /** Why the session cannot be resumed, once the harness said so. */
+  lost: HarnessSessionLoss | null;
 };
 
 /**
  * A run's last message. Only a completed turn's end is a point a later run
  * may continue from; a run the desktop missed part of fails and names none.
+ * A lost session is named by its loss alone, so nothing continues it.
  */
 const runFinishedMessage = (runId: string, end: RunEnd, broken: boolean) => {
   const outcome = broken ? "failed" : end.value;
+  const sessionId = end.lost === null ? end.sessionId : null;
   return {
     type: "run.finished",
     runId,
     outcome,
-    harnessSessionId: end.sessionId,
+    harnessSessionId: sessionId,
     harnessBoundary:
-      outcome === "completed" && end.sessionId !== null ? end.boundary : null,
+      outcome === "completed" && sessionId !== null ? end.boundary : null,
+    harnessSessionLost: end.lost,
   } as const;
 };
 
@@ -220,6 +226,8 @@ const continuationOf = (
   switch (session.type) {
     case SIDECAR_RUN_SESSION.fresh:
       return { type: "fresh" };
+    case SIDECAR_RUN_SESSION.lost:
+      return { type: "lost", reason: session.reason };
     case SIDECAR_RUN_SESSION.resume:
       return {
         type: "resume",
@@ -1300,6 +1308,7 @@ export class SidecarHost {
       value: "failed",
       sessionId: null,
       boundary: null,
+      lost: null,
     };
     const delivery = { broken: false };
     const send = (runMessage: SidecarHostOutput) => {
@@ -1438,7 +1447,7 @@ export class SidecarHost {
     // A completion keeps no session: its finish names none.
     const finished = runFinishedMessage(
       runId,
-      { ...outcome, sessionId: null, boundary: null },
+      { ...outcome, sessionId: null, boundary: null, lost: null },
       delivery.broken,
     );
     this.options.send(finished);
@@ -1987,6 +1996,7 @@ export class SidecarHost {
       value: "failed",
       sessionId: null,
       boundary: null,
+      lost: null,
     };
     const runId = message.runId;
     /**
@@ -2178,6 +2188,9 @@ export class SidecarHost {
     coalescer.flush();
     await steps.close();
     const kept = (await run.turn?.release()) ?? null;
+    // Read once the process is released: a harness may say it lost the
+    // session only as its process exits.
+    outcome.lost = run.turn?.sessionLost() ?? null;
     if (kept !== null && (delivery.broken || isStopped(run))) {
       // The run fails, or was stopped after its turn completed (while its
       // files were shared, say): nothing it started stays behind.

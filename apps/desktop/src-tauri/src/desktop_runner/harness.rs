@@ -12,7 +12,7 @@ use crate::runner_protocol::{
   ApprovalKind, CompletionRunStart, DesktopMessage, FolderRestore,
   FolderRestoreOutcome, FolderRestored, Harness, HarnessReport, JsonObject,
   LinkedFolderReport, MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput,
-  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh,
+  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, SessionLossReason,
 };
 
 /// A run command the host could not take (its harness holder is busy or
@@ -144,6 +144,8 @@ pub(crate) enum RunOutput {
     harness_session_id: Option<String>,
     /// Where a completed turn ended in that session; `None` otherwise.
     harness_boundary: Option<String>,
+    /// Set when the run's session cannot be resumed.
+    harness_session_lost: Option<SessionLossReason>,
   },
 }
 

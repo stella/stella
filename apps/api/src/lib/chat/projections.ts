@@ -58,7 +58,10 @@ import {
   createPublisherCensusSchema,
 } from "@/api/lib/case-law/completeness-census-contract";
 import { CASE_LAW_COVERAGE_FRESHNESS } from "@/api/lib/case-law/coverage-freshness";
-import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
+import {
+  CASE_LAW_COMPLETENESS_REASON,
+  CASE_LAW_COUNTRY_HEALTHS,
+} from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
@@ -1697,6 +1700,12 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
       v.strictObject({
         country: v.string(),
         availability: v.picklist(["searchable", "in-preparation"]),
+        // The country's headline: its state, when its case law last changed
+        // (the newest sync among the sources expected to update) and how
+        // many of those sources are behind; each source states its own time.
+        health: v.picklist(CASE_LAW_COUNTRY_HEALTHS),
+        latestSourceSyncAt: v.nullable(v.string()),
+        sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
         censusVerdict: v.picklist(CENSUS_VERDICTS),
         decisions: v.number(),
         decisionYearFrom: v.nullable(v.number()),
