@@ -4,6 +4,7 @@ import { PROVISION_CITING_SNAPSHOT_LIMIT } from "@stll/api-contract/provision-ci
 
 import type { ProvisionCitingSearch } from "@/features/statutes/statute-page-search";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
@@ -69,26 +70,27 @@ const TOP_CITING_LIMIT = 5;
 export const topCitingDecisionsOptions = (key: CitingDecisionsKey) =>
   queryOptions({
     queryKey: [...citingDecisionKeys.forProvision(key), "top"],
-    queryFn: async ({ signal }) => {
-      const response = await api.case.provisions["citing-decisions"].post(
-        {
-          anchor: key.anchor,
-          eli: key.eli,
-          excerpt: "required",
-          jurisdiction: key.jurisdiction,
-          limit: TOP_CITING_LIMIT,
-          sort: "authority",
-        },
-        { fetch: { signal } },
-      );
+    queryFn: async ({ signal }) =>
+      await invokeAppOnlyWrite("case-law.citing-decisions.read", async () => {
+        const response = await api.case.provisions["citing-decisions"].post(
+          {
+            anchor: key.anchor,
+            eli: key.eli,
+            excerpt: "required",
+            jurisdiction: key.jurisdiction,
+            limit: TOP_CITING_LIMIT,
+            sort: "authority",
+          },
+          { fetch: { signal } },
+        );
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "listPublicTopCitingDecisions",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "listPublicTopCitingDecisions",
+        );
 
-      return data.items;
-    },
+        return data.items;
+      }),
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });
 
@@ -99,34 +101,35 @@ export const citingDecisionsInfiniteOptions = (
   const queryKey = [...citingDecisionKeys.forProvision(key), filters];
   return infiniteQueryOptions({
     queryKey,
-    queryFn: async ({ pageParam, signal }) => {
-      const isCitationsSnapshot = filters.citingSort === "citations";
-      const response = await api.case.provisions["citing-decisions"].post(
-        {
-          anchor: key.anchor,
-          eli: key.eli,
-          jurisdiction: key.jurisdiction,
-          limit: isCitationsSnapshot
-            ? PROVISION_CITING_SNAPSHOT_LIMIT
-            : PAGE_SIZE,
-          sort: filters.citingSort,
-          ...(filters.citingCourt ? { court: filters.citingCourt } : {}),
-          ...(filters.citingYear === undefined
-            ? {}
-            : { year: filters.citingYear }),
-          ...(!isCitationsSnapshot &&
-            pageParam !== null && { cursor: pageParam }),
-        },
-        { fetch: { signal } },
-      );
+    queryFn: async ({ pageParam, signal }) =>
+      await invokeAppOnlyWrite("case-law.citing-decisions.read", async () => {
+        const isCitationsSnapshot = filters.citingSort === "citations";
+        const response = await api.case.provisions["citing-decisions"].post(
+          {
+            anchor: key.anchor,
+            eli: key.eli,
+            jurisdiction: key.jurisdiction,
+            limit: isCitationsSnapshot
+              ? PROVISION_CITING_SNAPSHOT_LIMIT
+              : PAGE_SIZE,
+            sort: filters.citingSort,
+            ...(filters.citingCourt ? { court: filters.citingCourt } : {}),
+            ...(filters.citingYear === undefined
+              ? {}
+              : { year: filters.citingYear }),
+            ...(!isCitationsSnapshot &&
+              pageParam !== null && { cursor: pageParam }),
+          },
+          { fetch: { signal } },
+        );
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "listPublicCitingDecisions",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "listPublicCitingDecisions",
+        );
 
-      return data;
-    },
+        return data;
+      }),
     initialPageParam: nullableStringCursorSeed(),
     getNextPageParam: (lastPage) =>
       filters.citingSort === "citations" ? null : lastPage.nextCursor,

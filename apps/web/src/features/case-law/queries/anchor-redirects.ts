@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
@@ -21,15 +22,16 @@ export const decisionAnchorRedirectsOptions = (
       decisionId,
       [...anchors].toSorted(),
     ],
-    queryFn: async ({ signal }) => {
-      const decision = api.case.decisions({
-        decisionId: toSafeId<"caseLawDecision">(decisionId),
-      });
-      const response = await decision["anchor-redirects"].post(
-        { anchors: [...anchors] },
-        { fetch: { signal } },
-      );
-      return unwrapPublicLawResponse(response, "readDecisionAnchorRedirects");
-    },
+    queryFn: async ({ signal }) =>
+      await invokeAppOnlyWrite("case-law.anchor-redirects.read", async () => {
+        const decision = api.case.decisions({
+          decisionId: toSafeId<"caseLawDecision">(decisionId),
+        });
+        const response = await decision["anchor-redirects"].post(
+          { anchors: [...anchors] },
+          { fetch: { signal } },
+        );
+        return unwrapPublicLawResponse(response, "readDecisionAnchorRedirects");
+      }),
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });

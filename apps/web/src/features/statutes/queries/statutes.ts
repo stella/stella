@@ -18,6 +18,7 @@ import type { PublicLawPageSize } from "@/components/public-law-table/public-law
 import type { StatuteWindowGap } from "@/features/statutes/statute-expression";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { ClientOperationError } from "@/lib/errors/client";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import {
@@ -195,24 +196,25 @@ const readStatuteSearchPage = async ({
   cursor: string | null;
   filters: StatuteSearchFilters;
   signal: AbortSignal;
-}) => {
-  const response = await api.law.statutes.search.post(
-    {
-      ...filters,
-      limit: PUBLIC_STATUTE_SEARCH_PAGE_SIZE,
-      ...(cursor === null ? {} : { cursor }),
-    },
-    {
-      fetch: {
-        signal: AbortSignal.any([
-          signal,
-          AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-        ]),
+}) =>
+  await invokeAppOnlyWrite("law.statutes.search.read", async () => {
+    const response = await api.law.statutes.search.post(
+      {
+        ...filters,
+        limit: PUBLIC_STATUTE_SEARCH_PAGE_SIZE,
+        ...(cursor === null ? {} : { cursor }),
       },
-    },
-  );
-  return unwrapPublicLawResponse(response, "searchPublicStatutes");
-};
+      {
+        fetch: {
+          signal: AbortSignal.any([
+            signal,
+            AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+          ]),
+        },
+      },
+    );
+    return unwrapPublicLawResponse(response, "searchPublicStatutes");
+  });
 
 export type StatuteSearchHit = Awaited<
   ReturnType<typeof readStatuteSearchPage>

@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import { BoundedSet } from "@/lib/bounded-set";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -19,24 +20,25 @@ export const externalReferencePreviewOptions = ({
 }: ExternalReferencePreviewOptions) =>
   queryOptions({
     queryKey: ["external-preview", url, errorTitle],
-    queryFn: async ({ signal }) => {
-      const response = await api["external-preview"].post(
-        { url },
-        { fetch: { signal } },
-      );
-      if (response.error) {
-        const error = toAPIError(response.error);
-        const toastKey = `${url}|${error.status}`;
-        if (
-          error.status >= SERVER_PREVIEW_ERROR_THRESHOLD &&
-          !toastedPreviewFailures.has(toastKey)
-        ) {
-          toastedPreviewFailures.add(toastKey);
-          notifyUserError(error, errorTitle, { description: error.message });
+    queryFn: async ({ signal }) =>
+      await invokeAppOnlyWrite("external-preview.read", async () => {
+        const response = await api["external-preview"].post(
+          { url },
+          { fetch: { signal } },
+        );
+        if (response.error) {
+          const error = toAPIError(response.error);
+          const toastKey = `${url}|${error.status}`;
+          if (
+            error.status >= SERVER_PREVIEW_ERROR_THRESHOLD &&
+            !toastedPreviewFailures.has(toastKey)
+          ) {
+            toastedPreviewFailures.add(toastKey);
+            notifyUserError(error, errorTitle, { description: error.message });
+          }
         }
-      }
-      return unwrapApiResponse(response);
-    },
+        return unwrapApiResponse(response);
+      }),
     retry: false,
     staleTime: 1000 * 60 * 10,
   });

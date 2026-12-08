@@ -17,6 +17,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
@@ -105,38 +106,39 @@ export const ClauseList = ({
     debouncedSearch(e.target.value);
   };
 
-  const handleExport = async (format: "json" | "csv") => {
-    const response = await api.clauses.export.post({ format });
+  const handleExport = async (format: "json" | "csv") =>
+    await invokeAppOnlyWrite("clauses.export.read", async () => {
+      const response = await api.clauses.export.post({ format });
 
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.exportFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
+      if (response.error) {
+        notifyUserError(toAPIError(response.error), t("clauses.exportFailed"), {
+          description: userErrorMessage(
+            response.error,
+            t("common.unexpectedError"),
+          ),
+        });
+        return;
+      }
 
-    const { data } = response;
-    const fileName =
-      format === "csv" ? "clauses-export.csv" : "clauses-export.json";
-    if (data instanceof Response) {
-      const blob = await data.blob();
+      const { data } = response;
+      const fileName =
+        format === "csv" ? "clauses-export.csv" : "clauses-export.json";
+      if (data instanceof Response) {
+        const blob = await data.blob();
+        downloadFile(blob, fileName);
+        return;
+      }
+
+      // The API client returns parsed JSON or CSV text; wrap in Blob
+      const blob =
+        format === "csv"
+          ? new Blob([String(data)], { type: "text/csv" })
+          : new Blob([JSON.stringify(data, null, 2)], {
+              type: "application/json",
+            });
+
       downloadFile(blob, fileName);
-      return;
-    }
-
-    // The API client returns parsed JSON or CSV text; wrap in Blob
-    const blob =
-      format === "csv"
-        ? new Blob([String(data)], { type: "text/csv" })
-        : new Blob([JSON.stringify(data, null, 2)], {
-            type: "application/json",
-          });
-
-    downloadFile(blob, fileName);
-  };
+    });
 
   return (
     <ClauseListShell

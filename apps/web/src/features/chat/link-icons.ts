@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { toAPIError } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { captureQueryError } from "@/lib/errors/query-result";
@@ -57,18 +58,27 @@ function iconOptions(target: IconTarget) {
               AbortSignal.timeout(LINK_ICON_REQUEST_TIMEOUT_MS),
             ]),
           };
-          const response =
-            target.type === "hostname"
-              ? await api.chat["link-icons"]({ hostname: target.value }).get({
-                  fetch,
-                })
-              : await api.chat["link-icons"].exact.post(
-                  { url: target.value },
-                  { fetch },
-                );
-          return response.error === null
-            ? Result.ok(response.data)
-            : Result.err(response.error);
+          if (target.type === "hostname") {
+            const response = await api.chat["link-icons"]({
+              hostname: target.value,
+            }).get({ fetch });
+            return response.error === null
+              ? Result.ok(response.data)
+              : Result.err(response.error);
+          }
+          // A read posted as a body: an icon URL can outgrow a query string.
+          return await invokeAppOnlyWrite(
+            "chat.link-icons.exact.read",
+            async () => {
+              const response = await api.chat["link-icons"].exact.post(
+                { url: target.value },
+                { fetch },
+              );
+              return response.error === null
+                ? Result.ok(response.data)
+                : Result.err(response.error);
+            },
+          );
         });
         if (Result.isError(fetched)) {
           return unavailable(
