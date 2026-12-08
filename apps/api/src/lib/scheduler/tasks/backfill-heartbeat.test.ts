@@ -82,6 +82,8 @@ test.each([
       id: SCHEDULER_BACKFILL_IDS.expressionIds,
       enabled,
       pausedUntil,
+      parkedReason: null,
+      lastFailureAt: null,
       batch: {
         heldSince,
         holdCause: heldSince === null ? null : ("load" as const),
@@ -114,6 +116,8 @@ test("boot and missing checkpoints emit one root EMF gauge per known backfill", 
         id: SCHEDULER_BACKFILL_IDS.provisionState,
         enabled: true,
         pausedUntil: null,
+        parkedReason: null,
+        lastFailureAt: null,
         batch: null,
       },
     ],
@@ -152,6 +156,8 @@ test("minute sampling cannot replay transitions and distinguishes load from othe
           id: SCHEDULER_BACKFILL_IDS.provisionState,
           enabled: true,
           pausedUntil: null,
+          parkedReason: null,
+          lastFailureAt: null,
           batch: { heldSince: NOW - 60_000, holdCause },
         },
       ],
@@ -171,4 +177,81 @@ test("minute sampling cannot replay transitions and distinguishes load from othe
         : "Durable backfill priority or health hold",
     );
   }
+});
+
+test("a parked job reports stop with its reason, held since it parked, over any checkpoint", () => {
+  const parkedAt = NOW - 5 * 60_000;
+  for (const batch of [
+    null,
+    { heldSince: null, holdCause: null },
+    { heldSince: NOW - 60_000, holdCause: "load" as const },
+  ]) {
+    const records: ReturnType<typeof backfillHeartbeat>[] = [];
+    publishBackfillHeartbeats({
+      rows: [
+        {
+          id: SCHEDULER_BACKFILL_IDS.decisionIdentifiers,
+          enabled: true,
+          pausedUntil: null,
+          parkedReason: "statement-timeout",
+          lastFailureAt: new Date(parkedAt),
+          batch,
+        },
+      ],
+      now: NOW,
+      emit: (record) => {
+        records.push(record);
+      },
+    });
+    const record = records.find(
+      ({ Backfill }) => Backfill === SCHEDULER_BACKFILL_IDS.decisionIdentifiers,
+    );
+    expect(record).toMatchObject({
+      BackfillYielded: 1,
+      band: "stop",
+      heldSince: parkedAt,
+      reason:
+        "Scheduler job parked (statement-timeout); the next release runs it again",
+    });
+  }
+});
+
+test("an operator's pause outranks a park, and a park with no failure time is held from now", () => {
+  const records: ReturnType<typeof backfillHeartbeat>[] = [];
+  publishBackfillHeartbeats({
+    rows: [
+      {
+        id: SCHEDULER_BACKFILL_IDS.decisionIdentifiers,
+        enabled: false,
+        pausedUntil: null,
+        parkedReason: "statement-timeout",
+        lastFailureAt: new Date(NOW - 5 * 60_000),
+        batch: { heldSince: null, holdCause: null },
+      },
+      {
+        id: SCHEDULER_BACKFILL_IDS.provisionState,
+        enabled: true,
+        pausedUntil: null,
+        parkedReason: "statement-timeout",
+        lastFailureAt: null,
+        batch: { heldSince: null, holdCause: null },
+      },
+    ],
+    now: NOW,
+    emit: (record) => {
+      records.push(record);
+    },
+  });
+  const byId = (id: string) => records.find(({ Backfill }) => Backfill === id);
+  expect(byId(SCHEDULER_BACKFILL_IDS.decisionIdentifiers)).toMatchObject({
+    band: "stop",
+    heldSince: NOW,
+    reason: "Scheduler job disabled or paused by operator",
+  });
+  expect(byId(SCHEDULER_BACKFILL_IDS.provisionState)).toMatchObject({
+    band: "stop",
+    heldSince: NOW,
+    reason:
+      "Scheduler job parked (statement-timeout); the next release runs it again",
+  });
 });
