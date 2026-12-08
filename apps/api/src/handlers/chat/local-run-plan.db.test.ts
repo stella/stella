@@ -29,6 +29,7 @@ import {
   readLocalRunApprovalCeiling,
   updateLocalRunApprovalCeiling,
 } from "@/api/lib/chat/local-run-approval-ceiling";
+import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -149,6 +150,11 @@ const send = async (
     readDesktopAIActionPolicy: async () =>
       await readDesktopAIActionPolicy(safeDb(), ids.orgA),
     readBrowserSiteGrants: async () => await Promise.resolve(Result.ok([])),
+    readNetworkPolicy: async () =>
+      await readLocalRunNetworkPolicy(safeDb(), ids.orgA),
+    auditNetworkRefusal: async () => {
+      await Promise.resolve();
+    },
     steeredQueue: unqueuedSteers,
     runtime: { control, runBell: createLocalRunBell() },
   });

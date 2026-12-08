@@ -50,11 +50,11 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_CHECKPOINT_EVENT,
   DESKTOP_RUNNER_CLOSE,
-  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_ID_HEADER,
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL,
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
@@ -67,6 +67,7 @@ import {
   type DesktopRunnerSessionLossReason,
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
+import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -666,6 +667,9 @@ const runnerRows = async (
       ),
     );
 
+/** An organization that never limited its members' agents. */
+const OPEN_NETWORK: LocalRunNetworkPolicy = { mode: "open" };
+
 const startInput = (
   desktopId: string,
   approvals: DesktopRunnerApprovalMode = "ask",
@@ -678,6 +682,7 @@ const startInput = (
   model: MODEL,
   reasoningEffort: null,
   approvals,
+  network: OPEN_NETWORK,
   browserSiteGrants: [],
   session: { type: "fresh" } as const satisfies ChatRunSession,
   instructions: "Summarize the matter.",
@@ -2854,6 +2859,10 @@ describe("chat turns on a computer", () => {
       model: CHAT_MODEL,
       reasoningEffort: null,
       approvals: "ask",
+    },
+    network: OPEN_NETWORK,
+    auditNetworkRefusal: async () => {
+      await Promise.resolve();
     },
   };
 
@@ -8765,30 +8774,6 @@ describe("completion runs", () => {
     await desktop.close();
   });
 
-  test("a computer on the protocol before completion runs is neither routed one nor sent one it was given", async () => {
-    const olderId = Bun.randomUUIDv7();
-    const older = await openDesktop(instance, olderId);
-    await older.hello([], DESKTOP_RUNNER_COMPLETION_PROTOCOL - 1, COMPLETING);
-    expect(
-      (await control.startCompletionRun(completionInput(olderId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
-
-    // Routed one while its row says it speaks the completion protocol, the
-    // socket that said hello on the one before holds the start back, and
-    // the run ends once it is not accepted in time.
-    await db
-      .update(desktopRunners)
-      .set({ protocol: DESKTOP_RUNNER_COMPLETION_PROTOCOL })
-      .where(eq(desktopRunners.desktopId, olderId));
-    const runId = await assignCompletion(olderId);
-    await instance.gateway.sweep();
-    expect(older.received.some(ofRun(runId))).toBe(false);
-    clock.now += DESKTOP_RUNNER_LIMITS.completionAcceptMs + 1;
-    await instance.gateway.sweep();
-    expect((await runState(runId))?.state).toBe("lost");
-    await older.close();
-  });
-
   test("a completion no computer accepts ends as lost within seconds, not the unaccepted window", async () => {
     expect(DESKTOP_RUNNER_LIMITS.completionAcceptMs).toBeLessThan(
       DESKTOP_RUNNER_LIMITS.unacceptedRunMs,
@@ -8861,6 +8846,88 @@ describe("completion runs", () => {
       "assigned",
       "completion_busy",
     ]);
+    await retireRunner(desktopId);
+  });
+});
+
+describe("chat runs under the organization's network limit", () => {
+  let instance: Instance;
+
+  testState.beforeAll(async () => {
+    // The account already holds the runners the earlier tests paired.
+    instance = await startInstance("api-network-limits", sharedDoorbell, {
+      limits: { maxRunnersPerAccount: 1000 },
+    });
+  });
+
+  const KEEPS_LIMIT = [
+    "approvals",
+    "interrupt",
+    "network_policy",
+    "network_ask",
+  ] as const satisfies readonly DesktopRunnerHarnessCapability[];
+  const limited = (desktopId: string) => ({
+    ...startInput(desktopId),
+    network: { mode: "closed" } as const satisfies LocalRunNetworkPolicy,
+  });
+  const asking = (desktopId: string) => ({
+    ...startInput(desktopId),
+    network: {
+      mode: "ask",
+      domains: ["registry.npmjs.org"],
+    } as const satisfies LocalRunNetworkPolicy,
+  });
+
+  test("a computer on the protocol before ask networks is neither routed an ask run nor sent one it was given", async () => {
+    const olderId = Bun.randomUUIDv7();
+    const older = await openDesktop(instance, olderId);
+    await older.hello([], DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL - 1, KEEPS_LIMIT);
+    expect((await control.startRun(asking(olderId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+
+    // Routed one while its row says it speaks the ask protocol, the socket
+    // that said hello on the one before holds the start back, and the run
+    // ends once it is not accepted in time.
+    await db
+      .update(desktopRunners)
+      .set({ protocol: DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL })
+      .where(eq(desktopRunners.desktopId, olderId));
+    const assigned = (await control.startRun(asking(olderId))).unwrap();
+    const runId =
+      assigned.type === "assigned"
+        ? assigned.runId
+        : panic(`the run was not assigned: ${assigned.type}`);
+    await instance.gateway.sweep();
+    expect(older.received.some(ofRun(runId))).toBe(false);
+    clock.now += DESKTOP_RUNNER_LIMITS.unacceptedRunMs + 1;
+    await instance.gateway.sweep();
+    expect((await runState(runId))?.state).toBe("lost");
+    await older.close();
+  });
+
+  test("a harness that does not report the capability is never routed a limited run", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId);
+    expect((await control.startRun(limited(desktopId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+    await retireRunner(desktopId);
+  });
+
+  test("a harness that keeps a limit but cannot ask is routed a closed run and never an ask run", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId, [
+      "approvals",
+      "interrupt",
+      "network_policy",
+    ]);
+    expect((await control.startRun(asking(desktopId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+    expect((await control.startRun(limited(desktopId))).unwrap().type).toBe(
+      "assigned",
+    );
     await retireRunner(desktopId);
   });
 });

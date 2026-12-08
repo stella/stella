@@ -27,6 +27,11 @@ import {
   desktopRunnerServerMessageSchema,
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
+import {
+  listsLocalRunNetworkHosts,
+  localRunNetworkHostsOf,
+  type LocalRunNetworkPolicy,
+} from "@stll/api-contract/local-run-network";
 
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -160,6 +165,11 @@ export type StartLocalRunInput = {
    * the run starts; the computer's browser gate reads them.
    */
   browserSiteGrants: readonly string[];
+  /**
+   * What the organization lets the run reach on the internet, as stored when
+   * the turn starts. A limited run goes only to a computer that keeps it.
+   */
+  network: LocalRunNetworkPolicy;
   /** The harness session the run continues, and how (`readChatRunSession`). */
   session: ChatRunSession;
   instructions: string;
@@ -191,6 +201,8 @@ export type StartLocalRunOutcome =
   | { type: "model_unavailable" }
   | { type: "reasoning_effort_unavailable" }
   | { type: "approvals_unavailable" }
+  /** The run's network is limited and the computer cannot keep the limit. */
+  | { type: "network_policy_unavailable" }
   /** The chat's folder is being restored on its computer. */
   | { type: "folder_busy" }
   /** The linked folder is not available, or runs may not work in it yet. */
@@ -225,7 +237,11 @@ type StartCompletionRunOutcome =
   | Exclude<
       StartLocalRunOutcome,
       {
-        type: "approvals_unavailable" | "folder_busy" | "folder_unavailable";
+        type:
+          | "approvals_unavailable"
+          | "network_policy_unavailable"
+          | "folder_busy"
+          | "folder_unavailable";
       }
     >
   | { type: "completion_busy" };
@@ -470,8 +486,11 @@ const startRun = async (
     messages: input.messages,
     attachments: input.attachments.map(({ path, s3Key }) => ({ path, s3Key })),
     policy: {
-      network: "open",
-      fs: "workspace",
+      network: input.network.mode,
+      ...(listsLocalRunNetworkHosts(input.network.mode)
+        ? { allowedDomains: localRunNetworkHostsOf(input.network) }
+        : {}),
+      fs: DESKTOP_RUNNER_RUN_SANDBOX.chat.fs,
       approvals: input.approvals,
       browserSiteGrants: input.browserSiteGrants,
     },
@@ -512,7 +531,11 @@ const startRun = async (
         harnessVersion: input.harnessVersion,
         model: input.model,
         reasoningEffort: input.reasoningEffort,
-        run: { kind: "chat", approvals: input.approvals },
+        run: {
+          kind: "chat",
+          approvals: input.approvals,
+          network: input.network.mode,
+        },
         workspaceIds: input.workspaceIds,
         linkedFolderId: input.linkedFolderId,
         chat,
@@ -622,9 +645,12 @@ const startCompletionRun = async (
     case "reasoning_effort_unavailable":
       return Result.ok(outcome);
     case "approvals_unavailable":
+    case "network_policy_unavailable":
     case "folder_busy":
     case "folder_unavailable":
-      return panic("A completion run asks for no approval mode or folder");
+      return panic(
+        "A completion run asks for no approval mode, network or folder",
+      );
     default:
       outcome satisfies never;
       return panic("Unknown run assignment");

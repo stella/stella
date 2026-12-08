@@ -1,0 +1,4 @@
+{
+  "add-column": "Both organization_settings columns have constant defaults, so Postgres records them in the catalog without rewriting rows; ACCESS EXCLUSIVE acquisition is bounded by the 1s lock_timeout and each statement by the 5s statement_timeout.",
+  "add-constraint": "The two organization_settings checks are added NOT VALID and validated online later, so they scan no rows here. The widened reject-reason check replaces the old one on desktop_runner_runs, which holds few rows (pruned ended runs), so validation reads them within the 5s statement_timeout. ACCESS EXCLUSIVE acquisition is bounded by the 1s lock_timeout."
+}

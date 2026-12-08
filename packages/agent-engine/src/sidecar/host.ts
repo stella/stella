@@ -30,6 +30,7 @@ import type {
   HarnessInteractionResponse,
   HarnessLiveSession,
   HarnessProbe,
+  HarnessRunNetwork,
   HarnessStartError,
   HarnessSteerInput,
   HarnessTurn,
@@ -194,6 +195,27 @@ const LIVE_SESSION_IDLE_MS = 4 * 60 * 60_000;
 const MAX_LATE_LOSSES = 64;
 
 /**
+ * The turn's network as the harness takes it. The wire schema keeps hosts
+ * with an allowlist or ask network and only with them.
+ */
+const runNetworkOf = (policy: SidecarRunStart["policy"]): HarnessRunNetwork => {
+  switch (policy.network) {
+    case "allowlist":
+    case "ask":
+      return {
+        network: policy.network,
+        allowedDomains: policy.allowedDomains ?? [],
+      };
+    case "open":
+    case "closed":
+      return { network: policy.network };
+    default:
+      policy.network satisfies never;
+      return panic("Unknown run network");
+  }
+};
+
+/**
  * What a harness process was started with that a later turn cannot change:
  * a turn continues in a kept process only when this is the same. The model,
  * the reasoning effort and the approval mode are not part of it: the adapter
@@ -215,7 +237,10 @@ const launchKey = (
     message.skillFolders,
     networkHosts,
     message.instructions,
+    // A changed network limit never continues in a process started under
+    // another: the next turn starts one with the limit as it stands now.
     message.policy.network,
+    message.policy.allowedDomains ?? [],
     message.policy.fs,
     message.mcp.serverName,
   ]);
@@ -509,6 +534,10 @@ const START_FAILURE: Record<
     code: "start_rejected",
   }),
   sandbox_unavailable: (message) => ({ type: "sandbox_unavailable", message }),
+  network_policy_unavailable: (message) => ({
+    type: "network_policy_unavailable",
+    message,
+  }),
 };
 
 type ProbeOutcomeOptions = {
@@ -1968,7 +1997,11 @@ export class SidecarHost {
         hasBrowser: browser !== null,
         readOnlyHost: this.options.browser?.readOnlyHost === true,
       }),
-      policy: message.policy,
+      policy: {
+        ...runNetworkOf(message.policy),
+        fs: message.policy.fs,
+        approvals: message.policy.approvals,
+      },
       mcp: binding.value,
       browser,
       transcript: transcript.output,
@@ -1995,7 +2028,9 @@ export class SidecarHost {
     { apiOrigin, proxy }: Pick<Config, "apiOrigin" | "proxy">,
   ) {
     const browser = this.options.browser;
-    if (browser === null) {
+    // The member's browser reaches any website, which a network the
+    // organization limits does not: such a run has no browser tools.
+    if (browser === null || message.policy.network !== "open") {
       return null;
     }
     const { runId } = message;

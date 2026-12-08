@@ -637,6 +637,7 @@
       "auditLogsSentenceIssued": "{resource} izsniegts.",
       "auditLogsSentenceLegalHoldPlaced": "{resource} noteikta.",
       "auditLogsSentenceLegalHoldReleased": "{resource} atcelta.",
+      "auditLogsSentenceNetworkPolicyRefused": "Programmēšanas aģenta palaišana atteikta tīkla ierobežojuma dēļ ({resource}).",
       "auditLogsSentenceRedeemed": "{resource} izmantots.",
       "auditLogsSentenceRefused": "{resource} atteikts.",
       "auditLogsSentenceReview": "{resource} pārskatīts.",

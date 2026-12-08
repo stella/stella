@@ -597,6 +597,7 @@ export const ENUM_COLUMNS = {
     "document_processing_mode",
     "invoice_language",
     "local_run_max_approval_mode",
+    "local_run_network_mode",
     "managed_ai_residency",
     "personal_api_key_policy",
     "sanctions_monitoring_mode",

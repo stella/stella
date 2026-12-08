@@ -231,6 +231,10 @@ const localRunFor = ({
         reasoningEffort: null,
         approvals: "ask",
       },
+      network: { mode: "open" },
+      auditNetworkRefusal: async () => {
+        await Promise.resolve();
+      },
     },
   );
 };

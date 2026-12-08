@@ -296,6 +296,7 @@
     "./chat-background-tasks": "./src/chat-background-tasks.ts",
     "./chat-run-target": "./src/chat-run-target.ts",
     "./desktop-ai-actions": "./src/desktop-ai-actions.ts",
+    "./local-run-network": "./src/local-run-network.ts",
     "./chat-send-intent": "./src/chat-send-intent.ts",
     "./chat-local-run-question": "./src/chat-local-run-question.ts",
     "./chat-local-run-request": "./src/chat-local-run-request.ts",

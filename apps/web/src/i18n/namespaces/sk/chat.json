@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "Programovací agent vo vašom počítači vyčerpal svoj limit využitia. Znova to môžete skúsiť po {time}.",
       "errorLost": "Váš počítač túto odpoveď prevzal a potom prestal reagovať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorNeedsLogin": "Programovací agent vo vašom počítači vyžaduje nové prihlásenie. Prihláste sa cez stella desktop a skúste to znova.",
+      "errorNetworkPolicyUnavailable": "Vaša organizácia obmedzuje, kam sa programovací agent smie na internete pripojiť, a agent vo vašom počítači toto obmedzenie dodržať nevie, takže sa nespustil. Aktualizujte Claude Code na Macu a zvoľte ho pre tento chat, alebo sa na obmedzenie opýtajte správcu, a pošlite to znova.",
       "errorNotReached": "Váš počítač túto odpoveď neprevzal. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",
       "errorRestoring": "Váš počítač ešte vracia zmeny súborov. Odošlite to znova o chvíľu.",

@@ -313,6 +313,7 @@ const endedReason = (
           return "harness_unavailable";
         case "run_too_large":
         case "unknown_run":
+        case "network_policy_unsupported":
         case "folder_busy":
         case "folder_unlinked":
         case "folder_offline":
