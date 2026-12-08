@@ -74,8 +74,6 @@ const cycle = async (row: Row, withCheck: boolean) => {
       checkPublisherProceedings: withCheck
         ? async () => await Promise.resolve([])
         : undefined,
-      acquireStoredTotalAdmission: async () =>
-        await Promise.resolve("granted" as const),
       maxPages: 1,
     });
     const [stored] = await db
