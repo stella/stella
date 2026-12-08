@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -65,6 +66,11 @@ let db: ReturnType<typeof drizzle>;
 
 const sourceId = createSafeId<"caseLawSource">();
 const citing = createSafeId<"caseLawDecision">();
+
+const RETYPE =
+  IDENTIFIER_RETYPES.find(
+    ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_UOHS,
+  ) ?? panic("the ÚOHS retype is declared");
 
 const base = {
   sourceId,
@@ -134,7 +140,6 @@ const storePreRetypeDecision = async (
   record: AuthorityRecord,
   decisionDate: string,
 ) => {
-  const [RETYPE] = IDENTIFIER_RETYPES;
   const identifiers = czUohsDecisionIdentifiers(record).map(({ value }) => ({
     type: RETYPE.from,
     value,
@@ -455,7 +460,6 @@ test("re-parsing a holder keeps both a retyped and a not yet retyped citation of
     spisová_značka: "S0909/2019/VZ",
     číslo_jednací: "S0909/2019/VZ-00909/2019/520/RSt",
   };
-  const [RETYPE] = IDENTIFIER_RETYPES;
   await storeDecision(
     citingOwn,
     { spisová_značka: "R0910/2019/VZ", číslo_jednací: "29100/2019/321" },

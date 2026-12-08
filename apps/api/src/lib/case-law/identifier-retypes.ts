@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
+import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -7,6 +8,8 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawSources } from "@/api/db/schema";
+
+import identifierRetypes from "./identifier-retypes.json" with { type: "json" };
 
 /**
  * A stored value a source's parser has moved from one identifier type to
@@ -16,22 +19,24 @@ import { caseLawSources } from "@/api/db/schema";
  * Each holder row answers by its own parser stamp, so the read retires row by
  * row as the rows are written again, and matches nothing once all are.
  */
-type IdentifierRetype = {
-  adapterKey: AdapterKey;
-  sinceParserVersion: number;
-  from: DecisionIdentifierType;
-  to: DecisionIdentifierType;
-};
+const IDENTIFIER_RETYPE_SCHEMA = v.strictObject({
+  adapterKey: v.picklist(Object.values(ADAPTER_KEYS)),
+  sinceParserVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  from: v.picklist(Object.values(DECISION_IDENTIFIER_TYPES)),
+  to: v.picklist(Object.values(DECISION_IDENTIFIER_TYPES)),
+  /** What the source's earlier parser stored the value as. */
+  reason: v.pipe(v.string(), v.trim(), v.minLength(1)),
+});
 
-export const IDENTIFIER_RETYPES = [
-  {
-    // Reference numbers were stored as file numbers before.
-    adapterKey: ADAPTER_KEYS.CZ_UOHS,
-    sinceParserVersion: 24,
-    from: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-    to: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
-  },
-] as const satisfies readonly IdentifierRetype[];
+export type DeclaredIdentifierRetype = v.InferOutput<
+  typeof IDENTIFIER_RETYPE_SCHEMA
+>;
+
+/** The one list of retypes, kept as JSON so tooling reads it without imports. */
+export const IDENTIFIER_RETYPES: readonly DeclaredIdentifierRetype[] = v.parse(
+  v.array(IDENTIFIER_RETYPE_SCHEMA),
+  identifierRetypes,
+);
 
 type IdentifierTypeReadOptions = {
   /** The holder's identifier row. */
