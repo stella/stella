@@ -1,6 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 
-import { REQUEST_ID_HEADER } from "@stll/api-contract";
+import * as apiContract from "@stll/api-contract";
+import {
+  CHAT_INTERRUPTS_COMMITTED_HEADER,
+  CHAT_RESPONSE_HEADERS,
+  CHAT_TURN_ID_HEADER,
+  REQUEST_ID_HEADER,
+} from "@stll/api-contract";
+import * as chatCommandContract from "@stll/api-contract/chat-command";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
@@ -39,6 +47,25 @@ const server = serveForTest(
                   [REQUEST_ID_HEADER]: "req_download",
                 },
               }),
+            ),
+        },
+      },
+      "/chat": {
+        GET: {
+          access: "public",
+          config: { effect: "read" },
+          run: async () =>
+            await Promise.resolve(
+              Response.json(
+                { code: "internal_server_error" },
+                {
+                  status: 500,
+                  headers: {
+                    [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval_tool-save",
+                    [CHAT_TURN_ID_HEADER]: "turn-1",
+                  },
+                },
+              ),
             ),
         },
       },
@@ -118,4 +145,37 @@ test("a cross-origin answer keeps the headers its handler already exposed", asyn
   expect(
     exposed?.filter((header) => header === "www-authenticate"),
   ).toHaveLength(1);
+});
+
+test("a page on another origin reads every header a chat answer carries", async () => {
+  const response = await server.fetch(
+    new Request("http://localhost/chat", {
+      headers: { Origin: ALLOWED_ORIGIN },
+    }),
+  );
+  const exposed = exposedHeaders(response);
+  for (const header of CHAT_RESPONSE_HEADERS) {
+    expect(exposed).toContain(header);
+  }
+  expect(response.headers.get(CHAT_INTERRUPTS_COMMITTED_HEADER)).toBe(
+    "approval_tool-save",
+  );
+});
+
+test("every chat header the contract names is a response header CORS exposes, or the command id a request sends", () => {
+  const chatHeaders = [
+    ...Object.values(apiContract),
+    ...Object.values(chatCommandContract),
+  ].filter(
+    (value): value is string =>
+      typeof value === "string" && value.startsWith("x-stella-chat-"),
+  );
+  expect(chatHeaders).toContain(CHAT_INTERRUPTS_COMMITTED_HEADER);
+  for (const header of new Set(chatHeaders)) {
+    if (header === CHAT_COMMAND_ID_HEADER) {
+      continue;
+    }
+    expect<readonly string[]>(CHAT_RESPONSE_HEADERS).toContain(header);
+    expect(CORS_EXPOSED_HEADERS).toContain(header);
+  }
 });

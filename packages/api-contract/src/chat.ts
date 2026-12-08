@@ -308,6 +308,16 @@ export const INTERRUPTS_COMMITTED_EVENT = "interrupts:committed";
 export const CHAT_INTERRUPTS_COMMITTED_HEADER =
   "x-stella-chat-interrupts-committed";
 
+/**
+ * Every header a chat answer carries for the page to read. A page on another
+ * origin reads only the headers CORS exposes, so the API exposes each one
+ * (`CORS_EXPOSED_HEADERS`).
+ */
+export const CHAT_RESPONSE_HEADERS = [
+  CHAT_TURN_ID_HEADER,
+  CHAT_INTERRUPTS_COMMITTED_HEADER,
+] as const;
+
 /** `CHAT_INTERRUPTS_COMMITTED_HEADER`'s value for `interruptIds`. */
 export const formatCommittedInterruptsHeader = (
   interruptIds: readonly string[],
