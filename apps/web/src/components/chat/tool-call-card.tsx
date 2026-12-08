@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat";
+import { approvedCallEndingOf } from "@stll/api-contract/chat";
+import type { ApprovedCallStart } from "@stll/api-contract/chat";
 import {
   getCodeToolSource,
   isCodeToolName,
@@ -413,12 +414,19 @@ const TOOL_CALL_STATUS_LABEL_KEYS = {
  *  what the call saved. */
 export type ToolCallAction = { label: string; onClick: () => void };
 
+/** How an approved call whose turn ended without its result reads, by how
+ *  it stands (`EndedApprovedCallOutput`): never run, or failed. */
+const APPROVED_CALL_ENDING_LABEL_KEYS = {
+  "may-have-started": "chat.toolCall.failed",
+  "not-started": "chat.toolCall.notStarted",
+} as const satisfies Record<ApprovedCallStart, string>;
+
 /**
- * How a call that did not complete reads: not run when it was approved and
- * its turn ended before it started; interrupted only when it ended with no
- * result at all (its stream died mid call) or with the explicit cancellation
- * result; any other error result, an envelope, a step reporting `failed` or
- * a connector's plain-text error, reads as failed.
+ * How a call that did not complete reads: as its stored ending says when it
+ * was approved and its turn ended without its result; interrupted only when
+ * it ended with no result at all (its stream died mid call) or with the
+ * explicit cancellation result; any other error result, an envelope, a step
+ * reporting `failed` or a connector's plain-text error, reads as failed.
  */
 export const toolFailureLabelKey = ({
   name,
@@ -429,12 +437,14 @@ export const toolFailureLabelKey = ({
   output: unknown;
   state: ToolPart["state"];
 }) => {
-  const error = getToolOutputError(output);
-  // An approved call whose turn ended before it started never ran.
-  if (error === CHAT_APPROVED_CALL_ENDED_ERROR["not-started"]) {
-    return "chat.toolCall.notStarted";
+  const ending = state === "error" ? approvedCallEndingOf(output) : undefined;
+  if (ending !== undefined) {
+    return APPROVED_CALL_ENDING_LABEL_KEYS[ending];
   }
-  if (error !== undefined || localRunStepFailed(name, output)) {
+  if (
+    getToolOutputError(output) !== undefined ||
+    localRunStepFailed(name, output)
+  ) {
     return "chat.toolCall.failed";
   }
   if (state !== "error") {
@@ -444,6 +454,23 @@ export const toolFailureLabelKey = ({
     ? "chat.toolCall.interrupted"
     : "chat.toolCall.failed";
 };
+
+/** A way a call did not complete (`toolFailureLabelKey`). */
+export type ToolFailureLabelKey = NonNullable<
+  ReturnType<typeof toolFailureLabelKey>
+>;
+
+/**
+ * How every card that shows a call draws each way it did not complete: a
+ * call the tool ran and that failed as a failure; one its turn cut off, or
+ * one its turn ended before it ever started, as stopped, without the failure
+ * tint: neither is the tool failing.
+ */
+export const TOOL_FAILURE_TREATMENT = {
+  "chat.toolCall.failed": "failed",
+  "chat.toolCall.interrupted": "stopped",
+  "chat.toolCall.notStarted": "stopped",
+} as const satisfies Record<ToolFailureLabelKey, "failed" | "stopped">;
 
 // Static marks make a running glyph impossible outside the turn owner.
 const SettledToolStatusMark = ({
@@ -592,9 +619,12 @@ const ToolCallCardComponent = ({
   });
   const errorMessage =
     failureLabelKey === undefined ? undefined : t(failureLabelKey);
-  // A call its turn cut off (a stop, a new message) never finished; that is
-  // not the tool failing, so it reads as stopped, without the failure tint.
-  const stopped = failureLabelKey === "chat.toolCall.interrupted";
+  // A call its turn cut off (a stop, a new message), or ended before it
+  // started, is not the tool failing: it reads as stopped, without the
+  // failure tint.
+  const stopped =
+    failureLabelKey !== undefined &&
+    TOOL_FAILURE_TREATMENT[failureLabelKey] === "stopped";
   const hasError = errorMessage !== undefined && !stopped;
   // A failure the turn went on past is part of the work, not its result: the
   // row stays calm and the reason waits behind the row's own disclosure.

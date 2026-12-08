@@ -7,8 +7,11 @@
 // A coding agent's subagent is a row of its own holding the steps it took
 // (`@stll/api-contract/chat-local-run-steps`, which the web reads too).
 
+import { panic } from "better-result";
 import * as v from "valibot";
 
+import { approvedCallEndingOf } from "@stll/api-contract/chat";
+import type { ApprovedCallStart } from "@stll/api-contract/chat";
 import {
   codeStepResearch,
   type CodeToolResearch,
@@ -58,7 +61,18 @@ type AnswerPart = ChatActivityPart & {
   readonly metadata?: unknown;
 };
 
-type StepStatus = "running" | "done" | "failed";
+/**
+ * How a step stands. One whose turn ended before it started (an approved
+ * call stored as not run) did not fail: it never ran, as the web shows it.
+ */
+type StepStatus = "running" | "done" | "failed" | "notStarted";
+
+/** How an approved call whose turn ended without its result stands as a
+ *  step, by its stored ending (`EndedApprovedCallOutput`). */
+const ENDED_CALL_STEP_STATUS = {
+  "may-have-started": "failed",
+  "not-started": "notStarted",
+} as const satisfies Record<ApprovedCallStart, StepStatus>;
 
 /**
  * One step of a run: a tool call by its title, a step a coding agent took
@@ -201,10 +215,12 @@ const contentCallId = (part: AnswerPart): string | null =>
     ? part.id
     : null;
 
-/** A call runs until it completes; it failed when it errored or said so. */
+/** A call runs until it completes; it failed when it errored or said so,
+ *  unless it is stored as never run. */
 const stepStatus = (part: AnswerPart): StepStatus => {
   if (part.state === "error") {
-    return "failed";
+    const ending = approvedCallEndingOf(part.output);
+    return ending === undefined ? "failed" : ENDED_CALL_STEP_STATUS[ending];
   }
   if (part.state !== "complete") {
     return "running";
@@ -228,8 +244,18 @@ const stepStanding = (part: AnswerPart): LocalRunStepStanding => {
     return "awaiting_approval";
   }
   const status = stepStatus(part);
-  if (status !== "failed") {
-    return status;
+  switch (status) {
+    case "running":
+    case "done":
+      return status;
+    // A step its turn ended before it started stopped, as the web draws it.
+    case "notStarted":
+      return "interrupted";
+    case "failed":
+      break;
+    default:
+      status satisfies never;
+      return panic("Unhandled step status");
   }
   return part.state === "error" &&
     (part.output === undefined || isLocalRunInterruptedOutput(part.output))

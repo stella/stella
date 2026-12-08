@@ -167,7 +167,10 @@ describe("settling the calls a turn left open", () => {
           id: "approval_approved",
           needsApproval: true,
         },
-        output: { error: CHAT_APPROVED_CALL_ENDED_ERROR[start] },
+        output: {
+          ended: start,
+          error: CHAT_APPROVED_CALL_ENDED_ERROR[start],
+        },
         state: "error",
       }),
       errorToolResult("approved", CHAT_APPROVED_CALL_ENDED_ERROR[start]),
@@ -208,7 +211,10 @@ describe("settling the calls a turn left open", () => {
             id: "approval_other",
             needsApproval: true,
           },
-          output: { error: CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"] },
+          output: {
+            ended: "may-have-started",
+            error: CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"],
+          },
           state: "error",
         }),
         errorToolResult(
@@ -219,6 +225,27 @@ describe("settling the calls a turn left open", () => {
       expect(openIds(outcome, settled)).toEqual([]);
     },
   );
+
+  test("an approved call the page ran keeps what it returned, even when its run never started", () => {
+    // A browser-run call holds its result on the call itself, so a run that
+    // ended before production never says it did not run.
+    const ranInBrowser = call("approved", {
+      approval: {
+        approved: true,
+        id: "approval_approved",
+        needsApproval: true,
+      },
+      output: { saved: true },
+      state: "approval-responded",
+    });
+    expect(
+      settleOpenToolCallsForOutcome({
+        outcome: "failed",
+        parts: [ranInBrowser],
+        unstarted: new Set(["approval_approved"]),
+      }),
+    ).toEqual([ranInBrowser]);
+  });
 
   test("a turn awaiting the user keeps an approved call the engine held back", () => {
     const parts = [approvedWithoutOutput, pendingApproval];

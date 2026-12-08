@@ -510,6 +510,9 @@
       "validate_skill_package": "Készség ellenőrzése",
       "web_search": "Keresés az interneten"
     },
+    "toolCall": {
+      "notStarted": "Ez a lépés nem futott le."
+    },
     "toolResearch": {
       "caseLaw": "Keresés az ítélkezési gyakorlatban",
       "legislation": "Jogszabályok olvasása",

@@ -246,13 +246,15 @@ const StepList = ({ steps }: { steps: readonly AnswerStep[] }) => {
 const StepRow = ({ step, title }: { step: AnswerStep; title: string }) => {
   const colors = useAppColors();
   const localRunSubtitleText = useLocalRunSubtitleText();
+  const t = useTranslations("chat");
   const [open, setOpen] = useState(false);
   const about = (): string | null => {
     switch (step.type) {
       case "reasoning":
         return step.text === "" ? null : step.text;
       case "tool":
-        return null;
+        // A step its turn ended before it started says so, as on the web.
+        return step.status === "notStarted" ? t("toolCall.notStarted") : null;
       case "local":
         // A subagent started inside another names what it was started for.
         return localRunSubtitleText(step.subtitle);

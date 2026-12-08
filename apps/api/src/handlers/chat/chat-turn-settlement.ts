@@ -1,8 +1,12 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import {
-  CHAT_APPROVED_CALL_ENDED_ERROR,
+  endedApprovedCallOutput,
   isDeclinedChatToolCall,
+} from "@stll/api-contract/chat";
+import type {
+  ApprovedCallStart,
+  EndedApprovedCallOutput,
 } from "@stll/api-contract/chat";
 import {
   isApprovedClientCallAwaitingResult,
@@ -244,18 +248,21 @@ const isApprovedWithoutResult = (
 const approvedCallStart = (
   part: ToolCallPart,
   unstarted: UnstartedApprovals,
-): keyof typeof CHAT_APPROVED_CALL_ENDED_ERROR =>
+): ApprovedCallStart =>
   "approval" in part && unstarted.has(part.approval.id)
     ? "not-started"
     : "may-have-started";
 
-/** The call as stored once its run ended: an error that says whether it may
- *  have run. Each tool types its own output, so the part is checked, not
- *  asserted. */
-const unfinishedCall = (part: ToolCallPart, error: string): ChatPart => {
+/** The call as stored once its run ended: how it stands
+ *  (`EndedApprovedCallOutput`). Each tool types its own output, so the part
+ *  is checked, not asserted. */
+const unfinishedCall = (
+  part: ToolCallPart,
+  output: EndedApprovedCallOutput,
+): ChatPart => {
   const candidate: unknown = {
     ...part,
-    output: { error },
+    output,
     state: "error",
   };
   return isChatPart(candidate)
@@ -359,11 +366,10 @@ export const settleOpenToolCallsForOutcome = ({
     if (part.type !== "tool-call" || !isApprovedWithoutResult(part, parts)) {
       return [part];
     }
-    const error =
-      CHAT_APPROVED_CALL_ENDED_ERROR[approvedCallStart(part, unstarted)];
+    const output = endedApprovedCallOutput(approvedCallStart(part, unstarted));
     return [
-      continueStoredChatPart(part, unfinishedCall(part, error)),
-      errorToolResult(part.id, error),
+      continueStoredChatPart(part, unfinishedCall(part, output)),
+      errorToolResult(part.id, output.error),
     ];
   });
 };

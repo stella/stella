@@ -140,6 +140,8 @@ export type {
   BusinessRegistrySearchCapabilities,
 } from "./business-registries";
 export {
+  APPROVED_CALL_STARTS,
+  approvedCallEndingOf,
   CHAT_APPROVED_CALL_ENDED_ERROR,
   CHAT_INTERRUPTS_COMMITTED_HEADER,
   CHAT_RESPONSE_HEADER,
@@ -151,6 +153,7 @@ export {
   CHAT_TOOL_SCOPE,
   CHAT_TURN_ID_HEADER,
   CHAT_TURN_INTENT,
+  endedApprovedCallOutput,
   formatCommittedInterruptsHeader,
   INTERRUPTS_COMMITTED_EVENT,
   parseCommittedInterruptsHeader,
@@ -160,6 +163,7 @@ export type {
   ApprovedCallStart,
   ChatResponseHeader,
   ChatTurnIntent,
+  EndedApprovedCallOutput,
 } from "./chat";
 export {
   CLAUSE_WARNINGS_HEADER,

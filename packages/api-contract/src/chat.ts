@@ -178,22 +178,57 @@ export const isBrowserResolvedChatToolCall = (part: unknown): boolean => {
 export const CHAT_TOOL_DECLINED_ERROR = "User declined tool execution";
 
 /**
- * The error an approved call stores when its turn ended without its result,
- * on its `output.error` and on its `tool-result`, for the model and the
- * member to read. Which one depends on whether the run could have started
- * it: one whose run never began production did not run, and asking again is
- * safe; any other may have taken effect.
+ * How an approved call whose turn ended without its result stands: whether
+ * its run could have started it. One whose run never began production did
+ * not run, and asking again is safe; any other may have taken effect.
+ */
+export const APPROVED_CALL_STARTS = [
+  "may-have-started",
+  "not-started",
+] as const;
+
+/** Whether an approved call whose turn ended without its result could have
+ *  started (`APPROVED_CALL_STARTS`). */
+export type ApprovedCallStart = (typeof APPROVED_CALL_STARTS)[number];
+
+/**
+ * What the model reads for such a call, on its `output.error` and its
+ * `tool-result`. The page never shows it: it shows its own text for the
+ * call's `ended` (`approvedCallEndingOf`).
  */
 export const CHAT_APPROVED_CALL_ENDED_ERROR = {
   "may-have-started":
     "This approved action did not finish and its result was not saved. It may have taken effect; check before asking to run it again.",
   "not-started":
     "This approved action did not run: its turn ended before it started. Ask to run it again if it is still needed.",
-} as const;
+} as const satisfies Record<ApprovedCallStart, string>;
 
-/** Whether an approved call whose turn ended without its result could have
- *  started (`CHAT_APPROVED_CALL_ENDED_ERROR`). */
-export type ApprovedCallStart = keyof typeof CHAT_APPROVED_CALL_ENDED_ERROR;
+/** The output an approved call stores when its turn ended without its
+ *  result: how it stands, and what the model reads. */
+export type EndedApprovedCallOutput = {
+  ended: ApprovedCallStart;
+  error: (typeof CHAT_APPROVED_CALL_ENDED_ERROR)[ApprovedCallStart];
+};
+
+/** The output an approved call stores when its turn ended as `ended`. */
+export const endedApprovedCallOutput = (
+  ended: ApprovedCallStart,
+): EndedApprovedCallOutput => ({
+  ended,
+  error: CHAT_APPROVED_CALL_ENDED_ERROR[ended],
+});
+
+/** How the call holding `output` stands, when its output is an ended
+ *  approved call's (`EndedApprovedCallOutput`); none for any other. */
+export const approvedCallEndingOf = (
+  output: unknown,
+): ApprovedCallStart | undefined => {
+  if (typeof output !== "object" || output === null) {
+    return undefined;
+  }
+  const ended: unknown = Reflect.get(output, "ended");
+  return APPROVED_CALL_STARTS.find((start) => start === ended);
+};
 
 /** The parts of a tool call that decide whether it was declined. */
 type DecidedChatToolCall = {

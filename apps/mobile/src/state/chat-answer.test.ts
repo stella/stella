@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { endedApprovedCallOutput } from "@stll/api-contract/chat";
+import type { ApprovedCallStart } from "@stll/api-contract/chat";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
 import fixtures from "@stll/api-contract/chat-local-run-steps.fixtures";
 import {
@@ -224,6 +226,35 @@ describe("a coding agent's steps in an answer on the phone", () => {
     ).toEqual(["interrupted"]);
     expect(
       statusOf([subagent("agent", { state: "error", output: undefined })]),
+    ).toEqual(["interrupted"]);
+  });
+
+  test("an approved call stored as never run reads as not run, and as stopped inside a subagent", () => {
+    const toolStatuses = (parts: Parameters<typeof answerBlocks>[0]) =>
+      answerBlocks(parts).flatMap((block) =>
+        block.type === "steps"
+          ? block.steps.flatMap((step) =>
+              step.type === "reasoning" ? [] : [step.status],
+            )
+          : [],
+      );
+    const save = (ended: ApprovedCallStart) =>
+      call({
+        id: "save",
+        input: { name: "NDA" },
+        name: "save_document",
+        output: endedApprovedCallOutput(ended),
+        state: "error",
+      });
+    expect(toolStatuses([save("not-started")])).toEqual(["notStarted"]);
+    expect(toolStatuses([save("may-have-started")])).toEqual(["failed"]);
+    expect(
+      answerBlocks([
+        subagent("agent", {
+          output: endedApprovedCallOutput("not-started"),
+          state: "error",
+        }),
+      ]).flatMap((block) => (block.type === "subagent" ? [block.status] : [])),
     ).toEqual(["interrupted"]);
   });
 

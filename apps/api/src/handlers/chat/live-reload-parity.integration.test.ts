@@ -6,7 +6,7 @@ import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";
-import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat";
+import { endedApprovedCallOutput } from "@stll/api-contract/chat";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -2393,7 +2393,7 @@ describe("a conversation's live view", () => {
             .map(({ output, state }) => ({ output, state })),
         ).toEqual(
           approved.map(() => ({
-            output: { error: CHAT_APPROVED_CALL_ENDED_ERROR["not-started"] },
+            output: endedApprovedCallOutput("not-started"),
             state: "error",
           })),
         );

@@ -510,6 +510,9 @@
       "validate_skill_package": "Check skill",
       "web_search": "Searching the web"
     },
+    "toolCall": {
+      "notStarted": "This step did not run."
+    },
     "toolResearch": {
       "caseLaw": "Searching case law",
       "legislation": "Reading legislation",

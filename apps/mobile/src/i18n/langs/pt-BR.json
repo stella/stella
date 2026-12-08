@@ -510,6 +510,9 @@
       "validate_skill_package": "Verificar habilidade",
       "web_search": "Pesquisando na web"
     },
+    "toolCall": {
+      "notStarted": "Esta etapa não foi executada."
+    },
     "toolResearch": {
       "caseLaw": "Pesquisando jurisprudência",
       "legislation": "Lendo a legislação",

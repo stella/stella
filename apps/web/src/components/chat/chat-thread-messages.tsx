@@ -220,6 +220,7 @@ import {
   ToolApprovalCard,
 } from "@/components/chat/tool-approval-card";
 import {
+  TOOL_FAILURE_TREATMENT,
   ToolCallCard,
   toolFailureLabelKey,
 } from "@/components/chat/tool-call-card";
@@ -3902,15 +3903,19 @@ const getReasoningTokenCount = (
  */
 const endedAtFailedStep = (parts: readonly ChatPart[]): boolean =>
   !hasAssistantAnswerContent(parts) &&
-  parts.some(
-    (part) =>
-      part.type === "tool-call" &&
-      toolFailureLabelKey({
-        name: part.name,
-        output: part.output,
-        state: part.state,
-      }) === "chat.toolCall.failed",
-  );
+  parts.some((part) => {
+    if (part.type !== "tool-call") {
+      return false;
+    }
+    const failure = toolFailureLabelKey({
+      name: part.name,
+      output: part.output,
+      state: part.state,
+    });
+    return (
+      failure !== undefined && TOOL_FAILURE_TREATMENT[failure] === "failed"
+    );
+  });
 
 const hasAssistantAnswerContent = (parts: readonly ChatPart[]): boolean => {
   // The plan written before the steps is not the answer.

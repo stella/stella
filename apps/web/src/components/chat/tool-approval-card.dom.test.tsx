@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { endedApprovedCallOutput } from "@stll/api-contract/chat";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -271,6 +272,43 @@ test("a denied approval restored as an SDK error shows only its denial status", 
   ).toHaveLength(1);
   expect(view.queryByText(messages.chat.toolCall.failed)).toBeNull();
   expect(view.queryByText("Tool execution denied by user")).toBeNull();
+  queryClient.clear();
+});
+
+test("an approved call its turn ended before it started shows as stopped, as its step card does", () => {
+  const queryClient = new QueryClient();
+  const input = { name: "NDA" };
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatApprovalContext value={testChatApprovalContextValue}>
+          <ToolApprovalCard
+            isAwaitingUser={false}
+            isTurnActive={false}
+            part={{
+              approval: {
+                approved: true,
+                id: "unstarted-approval",
+                needsApproval: true,
+              },
+              arguments: JSON.stringify(input),
+              id: "unstarted-tool-call",
+              input,
+              name: "mcp__external__delete",
+              output: endedApprovedCallOutput("not-started"),
+              state: "error",
+              type: "tool-call",
+            }}
+          />
+        </ChatApprovalContext>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+
+  expect(
+    view.getByRole("img", { name: messages.chat.toolCall.notStarted }),
+  ).toBeDefined();
+  expect(view.container.querySelectorAll("svg.lucide-x")).toHaveLength(0);
   queryClient.clear();
 });
 

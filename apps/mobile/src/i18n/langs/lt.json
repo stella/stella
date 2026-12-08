@@ -510,6 +510,9 @@
       "validate_skill_package": "Patikrinti įgūdį",
       "web_search": "Ieškoma internete"
     },
+    "toolCall": {
+      "notStarted": "Šis žingsnis nebuvo vykdytas."
+    },
     "toolResearch": {
       "caseLaw": "Ieškoma teismų praktikoje",
       "legislation": "Skaitomi teisės aktai",
