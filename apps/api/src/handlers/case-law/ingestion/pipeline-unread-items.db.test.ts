@@ -144,6 +144,7 @@ import {
 } from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
+import { isRecord } from "@/api/lib/type-guards";
 import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
   AT_FINDOK_MANIFEST,
@@ -605,6 +606,79 @@ const decisionRow = async (
         ),
       )
   ).at(0);
+
+test("a canary withdrawn after its selection is neither read nor asked of its publisher", async () => {
+  const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ);
+  const known = "62022CJ0128:en";
+  await insertCanary({
+    sourceId,
+    documentId: known,
+    payload: { id: known },
+    createdAt: new Date("2023-12-01"),
+    parts: { formex: "<JUDGMENT/>" },
+    partPresence: { formex: "present", notice: "absent" },
+  });
+  const knownId =
+    (await decisionRow(sourceId, known))?.id ?? panic("Missing known row");
+  const held =
+    orderedDocumentFailure({
+      prior: undefined,
+      listing: listingOf("62022CJ0131:en"),
+      error: new AdapterFetchError({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        cursor: null,
+        httpStatus: 503,
+        message: "Formex unavailable",
+      }),
+      canaryPart: "formex",
+    }) ?? panic("Expected the marked hold");
+  const sourceLease =
+    (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+    panic("Expected the source lease");
+  // The withdrawal's mark lands right after the candidates were selected.
+  let marked = false;
+  const markingDb: typeof scopedDb = async (callback) => {
+    const result = await scopedDb(callback);
+    const selection =
+      Array.isArray(result) &&
+      result.some((row) => isRecord(row) && "eligible" in row);
+    if (selection && !marked) {
+      marked = true;
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: new Date("2024-01-01T00:00:00Z") })
+        .where(eq(caseLawDecisions.id, knownId));
+    }
+    return result;
+  };
+  const asks: unknown[] = [];
+  try {
+    const outcome = await readDocumentCanary({
+      adapterKey: ADAPTER_KEYS.EU_ECJ,
+      scopedDb: markingDb,
+      sourceId,
+      leaseToken: sourceLease.leaseToken,
+      corpus: postgresOnly,
+      readStoredRaw: readStoredRawFromS3,
+      cycleSignal: undefined,
+      state: { ...held.state, origin: "reconciliation", skippedCanaries: [] },
+      requiredPart: "formex",
+      identityOfStoredListing: (payload) =>
+        typeof payload["id"] === "string" ? payload["id"] : undefined,
+      buildDecision: async (payload) => {
+        asks.push(payload);
+        return { type: "detail-unavailable" };
+      },
+      signal: new AbortController().signal,
+      withRemoteEffect: sourceLease.beforeRemoteEffect,
+    });
+    expect(marked).toBe(true);
+    expect(asks).toEqual([]);
+    expect(outcome.skipped).toEqual([]);
+  } finally {
+    await sourceLease.release();
+  }
+});
 
 test("canary selection prefers proved presence and stamps historical absence once", async () => {
   const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ);

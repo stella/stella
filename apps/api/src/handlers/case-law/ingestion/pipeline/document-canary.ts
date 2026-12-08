@@ -456,6 +456,24 @@ const currentTextKey = async (
 };
 
 /**
+ * Whether the row's text is shown now: a withdrawal or redaction written
+ * after the selection leaves the candidate unread and its publisher unasked.
+ */
+const candidateTextShownNow = async (
+  scopedDb: IngestionScopedDb,
+  id: CanaryCandidate["id"],
+): Promise<boolean> => {
+  const [row] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select(decisionTextAvailabilitySelection(caseLawDecisions))
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id)),
+  );
+  return row !== undefined && decisionTextShown(row);
+};
+
+/**
  * A candidate without inline text keeps it in its corpus object, which the
  * selection cannot see into: read it back through the served-text reader
  * and step over a blank one, before asking the publisher for anything.
@@ -476,11 +494,6 @@ const readStoredText = async ({
   readTombstones: CorpusTombstoneReader;
   rereadTextKey: (id: CanaryCandidate["id"]) => Promise<string | null>;
 }): Promise<CanaryRead | undefined> => {
-  // Marked after the selection read it: neither read nor asked of its
-  // publisher, whether or not its text is still inline.
-  if (!decisionTextShown(candidate)) {
-    return REMOVED;
-  }
   if (candidate.inlineText) {
     return undefined;
   }
@@ -901,6 +914,10 @@ const readCanaryOutcome = async ({
     const stop = cycleStopOf(readOptions.cycleSignal);
     if (stop !== undefined) {
       return { ...stop, retained, ...observations() };
+    }
+    // Marked since the selection: left out like an unselected row, no skip.
+    if (!(await candidateTextShownNow(scopedDb, candidate.id))) {
+      continue;
     }
     const storedText = candidate.eligible
       ? await readStoredText({
