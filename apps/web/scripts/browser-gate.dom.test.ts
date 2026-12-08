@@ -14,7 +14,7 @@ import {
   CLASSIFY_ERROR_GLOBAL,
   DETECTED_BROWSER_GLOBAL,
 } from "../src/lib/browser-support/browser-update";
-import { CONTACT_EMAIL } from "../src/lib/contact";
+import { CONTACT_EMAIL } from "../src/lib/platform/contact";
 import {
   BOOT_DEADLINE_MS,
   currentBrowserGate,
@@ -476,7 +476,7 @@ describe("browser gate: update page", () => {
     // hidden, and the page sits beside it.
     const rest = document.querySelector("body > plaintext");
     expect(rest?.hasAttribute("hidden")).toBe(true);
-    expect(rest?.nextElementSibling?.tagName).toBe("MAIN");
+    expect(rest?.nextElementSibling.tagName).toBe("MAIN");
   });
 
   test("the classifier's list holds only globals and static members", () => {

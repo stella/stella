@@ -15,7 +15,7 @@ import {
   minimumVersions,
 } from "../src/lib/browser-support/browser-update";
 import { BROWSER_API_PATH } from "../src/lib/browser-support/required-browser-features";
-import { CONTACT_EMAIL } from "../src/lib/contact";
+import { CONTACT_EMAIL } from "../src/lib/platform/contact";
 
 // Generates src/boot/browser-gate.gen.ts: the two inline scripts every
 // document runs first (apps/web/src/routes/__root.tsx renders them on the
