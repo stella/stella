@@ -65,6 +65,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { CORS_EXPOSED_HEADERS } from "@/api/lib/security-headers";
 import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type {
@@ -204,6 +205,47 @@ const CHAT_ROUTE_PATH = "/v1/chat";
 /** The Stop route: `/v1/chat/threads/:threadId/turns/:turnId/cancel`. */
 const CHAT_TURN_CANCEL_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/turns\/(?<turnId>[^/]+)\/cancel$/u;
+/**
+ * The response headers a page on another origin reads without CORS exposing
+ * them (the Fetch standard's CORS-safelisted response headers).
+ */
+const CORS_SAFELISTED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+  "cache-control",
+  "content-language",
+  "content-length",
+  "content-type",
+  "expires",
+  "last-modified",
+  "pragma",
+]);
+/** The API origin the web modules call, which `setup-env.ts` sets. */
+const webApiOrigin = () =>
+  process.env["VITE_API_URL"] ?? panic("setup-env.ts sets VITE_API_URL");
+const CORS_EXPOSED: ReadonlySet<string> = new Set(
+  CORS_EXPOSED_HEADERS.map((header) => header.toLowerCase()),
+);
+
+/**
+ * `response` as the page reads it: the page reads the API from another
+ * origin, so it sees only the headers a browser lets it read there,
+ * safelisted or exposed by the API's CORS (`CORS_EXPOSED_HEADERS`, which
+ * carries every `CHAT_RESPONSE_HEADER`). A header the page depends on that
+ * CORS does not expose is missing here as it is in the browser.
+ */
+const readAcrossOrigins = (response: Response): Response => {
+  const headers = new Headers();
+  for (const [name, value] of response.headers) {
+    if (CORS_SAFELISTED_RESPONSE_HEADERS.has(name) || CORS_EXPOSED.has(name)) {
+      headers.append(name, value);
+    }
+  }
+  return new Response(response.body, {
+    headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
+};
+
 /** The thread page's read of the stored thread:
  *  `/v1/chat/threads/:threadId/messages`. */
 const CHAT_THREAD_MESSAGES_PATH =
@@ -1521,6 +1563,16 @@ export const createApprovalHarness = ({
     init?: RequestInit,
   ): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
+    const answer = await routeFetch(url, input, init);
+    return url.origin === new URL(webApiOrigin()).origin
+      ? readAcrossOrigins(answer)
+      : answer;
+  };
+  const routeFetch = async (
+    url: URL,
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const resume =
       /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/turns\/(?<turnId>[^/]+)\/(?<delivery>resume|join)$/u.exec(
         url.pathname,

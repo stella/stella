@@ -142,6 +142,7 @@ export type {
 export {
   CHAT_APPROVED_CALL_ENDED_ERROR,
   CHAT_INTERRUPTS_COMMITTED_HEADER,
+  CHAT_RESPONSE_HEADER,
   CHAT_RESPONSE_HEADERS,
   CHAT_RESUME_LIMITS,
   CHAT_RUN_MODE,
@@ -155,7 +156,11 @@ export {
   parseCommittedInterruptsHeader,
   REQUEST_ID_HEADER,
 } from "./chat";
-export type { ApprovedCallStart, ChatTurnIntent } from "./chat";
+export type {
+  ApprovedCallStart,
+  ChatResponseHeader,
+  ChatTurnIntent,
+} from "./chat";
 export {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
