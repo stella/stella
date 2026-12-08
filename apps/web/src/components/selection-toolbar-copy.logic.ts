@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 
+import { quoteIn } from "@/components/legal-reader/citation-copy.logic";
 import type { QuotationMarks } from "@/components/legal-reader/citation-copy.logic";
 
 /** A citation as it closes a sentence and as it sits inside one. */
@@ -40,7 +41,7 @@ export const selectionCopyText = ({
   mode,
   quote,
 }: SelectionCopyTextOptions): SelectionCopyText => {
-  const quoted = `${marks.open}${quote}${marks.close}`;
+  const quoted = quoteIn(marks, quote);
   switch (mode) {
     case "quoteWithCitation": {
       return copyTextFromSegments(

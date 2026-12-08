@@ -146,7 +146,7 @@ export const RunHistorySheet = ({
         {t("avt.history.runButton")}
       </Button>
       {open && (
-        <SheetPopup side="inline-end">
+        <SheetPopup side="inline-end" closeLabel={t("common.close")}>
           <SheetHeader>
             <SheetTitle>{t("avt.history.runTitle")}</SheetTitle>
           </SheetHeader>

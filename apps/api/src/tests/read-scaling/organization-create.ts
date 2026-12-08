@@ -11,6 +11,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { isRecord } from "@/api/lib/type-guards";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -21,10 +22,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import {
-  mcpToolArgs,
-  mcpToolDefinition,
-} from "@/api/tests/helpers/mcp-tool-args";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
@@ -140,11 +138,7 @@ export const measureCreateOrganizationTool = async ({
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
       const context = authorizedMcpContextForTest(
-        asTestRaw<
-          Parameters<
-            typeof RESEARCH_ADMIN_TOOL_SET.handlers.create_organization
-          >[0]["context"]
-        >({
+        asTestRaw<AuthorizedMcpRequestContext>({
           organizationId,
           userId: fixture.userId,
           userEmail: fixture.email,
@@ -180,18 +174,17 @@ export const measureCreateOrganizationTool = async ({
           },
         }),
       );
-      const response =
-        await RESEARCH_ADMIN_TOOL_SET.handlers.create_organization({
-          args: mcpToolArgs(
-            mcpToolDefinition(RESEARCH_ADMIN_TOOL_SET, "create_organization"),
-            {
-              name: fixture.name,
-              slug: fixture.userId.toLowerCase(),
-              confirm: true,
-            },
-          ),
-          context,
-        });
+      const response = await mcpToolHandler(
+        RESEARCH_ADMIN_TOOL_SET,
+        "create_organization",
+      )({
+        args: {
+          name: fixture.name,
+          slug: fixture.userId.toLowerCase(),
+          confirm: true,
+        },
+        context,
+      });
       if (
         !("egress" in response) ||
         response.egress !== "structured" ||

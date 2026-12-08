@@ -248,7 +248,7 @@ fn accessibility_status() -> PermissionStatus {
 }
 
 #[cfg(target_os = "macos")]
-fn microphone_status() -> PermissionStatus {
+pub(crate) fn microphone_status() -> PermissionStatus {
   use stella_desktop_macos::MicrophoneAuthorization;
   match stella_desktop_macos::microphone_authorization() {
     MicrophoneAuthorization::NotDetermined => PermissionStatus::NotDetermined,
@@ -261,7 +261,7 @@ fn microphone_status() -> PermissionStatus {
 /// Windows asks desktop apps nothing: the microphone is on unless it was
 /// turned off for this device, for every app, or for desktop apps.
 #[cfg(target_os = "windows")]
-fn microphone_status() -> PermissionStatus {
+pub(crate) fn microphone_status() -> PermissionStatus {
   use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
   const CONSENT_STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
@@ -283,7 +283,7 @@ fn microphone_status() -> PermissionStatus {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn microphone_status() -> PermissionStatus {
+pub(crate) fn microphone_status() -> PermissionStatus {
   PermissionStatus::NotApplicable
 }
 

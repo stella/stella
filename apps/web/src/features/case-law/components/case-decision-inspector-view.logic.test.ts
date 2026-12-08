@@ -37,7 +37,9 @@ describe("the inspector decision citation", () => {
       payload,
     });
 
-    expect(readerTargetCitation({ locator: null, target }).inline).toBe(
+    expect(
+      readerTargetCitation({ locator: null, spans: [], target }).inline,
+    ).toBe(
       "rozsudek Krajského soudu v Plzni ze dne 18. 3. 2026, sp. zn. 56 Co 24/2026",
     );
   });

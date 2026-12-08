@@ -449,6 +449,8 @@ const ActivityAdvancedFilters = ({
               placeholder={t("common.all")}
               showClear
               size="sm"
+              triggerLabel={t("common.showOptions")}
+              clearLabel={t("common.clearSelection")}
             />
             <ComboboxPopup>
               <ComboboxList>
@@ -1541,7 +1543,11 @@ export const ActivityDetailsSheet = ({
 
   return (
     <Sheet onOpenChange={onOpenChange} open>
-      <SheetPopup side="inline-end" variant="inset">
+      <SheetPopup
+        side="inline-end"
+        variant="inset"
+        closeLabel={t("common.close")}
+      >
         <SheetHeader>
           <SheetTitle>
             {t("workspaces.overview.activity.details.title")}

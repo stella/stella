@@ -80,56 +80,33 @@ const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
       <span className="min-w-0 flex-1">
         <LandingItemText meta={skill.body} title={skill.name} />
       </span>
-      <SkillAuthorAvatar author={skillAuthor(skill)} />
+      <SkillAuthorAvatar author={skill.lastChange} />
     </span>
   </Button>
 );
 
-type SkillAuthor =
-  | {
-      type: "member";
-      edit: Extract<SuggestedSkill["lastEdit"], { type: "user" }>;
-    }
-  | { type: "stella" }
-  | { type: "unknown" };
-
-const skillAuthor = ({ lastEdit }: SuggestedSkill): SkillAuthor => {
-  if (lastEdit === null) {
-    return { type: "unknown" };
-  }
-  switch (lastEdit.type) {
-    case "user":
-      return { type: "member", edit: lastEdit };
-    case "stella":
-      return { type: "stella" };
-    case "unattributed":
-      return { type: "unknown" };
-    default: {
-      lastEdit satisfies never;
-      return panic(`Unhandled skill last edit: ${String(lastEdit)}`);
-    }
-  }
-};
-
 const AVATAR_TRIGGER_CLASS = "inline-flex shrink-0 rounded-full";
 
-const SkillAuthorAvatar = ({ author }: { author: SkillAuthor }) => {
+const SkillAuthorAvatar = ({
+  author,
+}: {
+  author: SuggestedSkill["lastChange"];
+}) => {
   const t = useTranslations();
   switch (author.type) {
     case "member": {
-      const name =
-        getDisplayName(author.edit.user.name) ?? t("common.unknownUser");
+      const name = getDisplayName(author.user.name) ?? t("common.unknownUser");
       return (
         <Tooltip
           content={t("chat.landing.skillEditedBy", {
             name,
-            time: formatRelativeTime(author.edit.at),
+            time: formatRelativeTime(author.at),
           })}
           render={<span className={AVATAR_TRIGGER_CLASS} />}
         >
           <UserIdentityAvatar
             className="size-6"
-            image={author.edit.user.image}
+            image={author.user.image}
             name={name}
           />
         </Tooltip>

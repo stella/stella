@@ -1,0 +1,17 @@
+{
+  "id": "no-literal-aria-label",
+  "rules": ["no-literal-aria-label/no-literal-aria-label"],
+  "type": "full",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-literal-aria-label/no-literal-aria-label",
+    "packages/ui"
+  ]
+}

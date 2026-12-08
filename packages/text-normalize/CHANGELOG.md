@@ -1,5 +1,11 @@
 # @stll/text-normalize
 
+## 0.9.0
+
+### Minor Changes
+
+- [#10408](https://github.com/stella/stella/pull/10408) [`98d60b7`](https://github.com/stella/stella/commit/98d60b733ff1b652d338db0c4539eafa003f1fc4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `regExpEscape`: it returns the same output as ES2025 `RegExp.escape`, and it also works in engines without that API (Chromium before 136, Firefox before 134, Safari before 18.2).
+
 ## 0.8.1
 
 ### Patch Changes

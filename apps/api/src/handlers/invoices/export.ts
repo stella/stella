@@ -24,7 +24,7 @@ import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   deliverFile,
-  fileDeliveryTextInput,
+  fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
 import { extractLangFromRequest } from "@/api/lib/locale";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -35,7 +35,7 @@ import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename
 const EXPORT_URL_TTL_SECONDS = 300;
 
 const exportInvoicesBody = v.object({
-  ...fileDeliveryTextInput,
+  ...fileDeliveryRestTextInput,
   format: v.pipe(
     v.picklist(INVOICE_EXPORT_FORMATS),
     v.description(
@@ -198,22 +198,24 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
         );
       }
       return Result.ok(
-        await deliverFile({
-          downloadUrl,
-          fileName,
-          owner: {
-            organizationId,
-            userId: user.id,
-            source: { type: "stored", workspaceId, key, keyspace: "exports" },
-          },
-          contentType: file.contentType,
-          bytes: file.body,
-          includeText: body.include_text,
-          textCursor: body.text_cursor,
-          expiresAt: Temporal.Now.instant()
-            .add({ seconds: EXPORT_URL_TTL_SECONDS })
-            .toString(),
-        }),
+        yield* Result.await(
+          deliverFile({
+            downloadUrl,
+            fileName,
+            owner: {
+              organizationId,
+              userId: user.id,
+              source: { type: "stored", workspaceId, key, keyspace: "exports" },
+            },
+            contentType: file.contentType,
+            bytes: file.body,
+            includeText: body.includeText,
+            textCursor: body.textCursor,
+            expiresAt: Temporal.Now.instant()
+              .add({ seconds: EXPORT_URL_TTL_SECONDS })
+              .toString(),
+          }),
+        ),
       );
     },
   );

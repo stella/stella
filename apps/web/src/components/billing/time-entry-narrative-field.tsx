@@ -185,6 +185,8 @@ export const TimeEntryNarrativeField = ({
             id={`${id}-language`}
             placeholder={t("translate.dialog.selectPlaceholder")}
             showClear
+            triggerLabel={t("common.showOptions")}
+            clearLabel={t("common.clearSelection")}
           />
           <ComboboxPopup>
             <ComboboxList>

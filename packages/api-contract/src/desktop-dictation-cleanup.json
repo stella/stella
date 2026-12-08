@@ -112,6 +112,243 @@
     "oprava",
     "nie"
   ],
+  "negations": {
+    "ar": {
+      "words": [
+        "لا",
+        "لم",
+        "لن",
+        "ليس",
+        "ليست",
+        "لست",
+        "لسنا",
+        "ليسوا",
+        "غير",
+        "بدون",
+        "دون",
+        "أبدا"
+      ],
+      "prefixes": []
+    },
+    "cs": {
+      "words": [
+        "ne",
+        "není",
+        "nikdy",
+        "nic",
+        "nikdo",
+        "nikde",
+        "nijak",
+        "žádný",
+        "žádná",
+        "žádné",
+        "žádného",
+        "žádnému",
+        "žádném",
+        "žádným",
+        "žádnou",
+        "žádní",
+        "žádných",
+        "žádnými",
+        "ani",
+        "bez"
+      ],
+      "prefixes": ["ne"]
+    },
+    "de": {
+      "words": [
+        "nicht",
+        "nie",
+        "niemals",
+        "kein",
+        "keine",
+        "keinen",
+        "keinem",
+        "keiner",
+        "keines",
+        "nichts",
+        "niemand",
+        "nirgends",
+        "ohne",
+        "weder"
+      ],
+      "prefixes": ["un"]
+    },
+    "en": {
+      "words": [
+        "no",
+        "not",
+        "never",
+        "none",
+        "nothing",
+        "nobody",
+        "nowhere",
+        "neither",
+        "nor",
+        "without",
+        "cannot",
+        "dont",
+        "doesnt",
+        "didnt",
+        "isnt",
+        "arent",
+        "wasnt",
+        "werent",
+        "wont",
+        "wouldnt",
+        "cant",
+        "couldnt",
+        "shouldnt",
+        "hasnt",
+        "havent",
+        "hadnt",
+        "mustnt",
+        "neednt",
+        "shant"
+      ],
+      "prefixes": ["un", "non", "in"]
+    },
+    "es": {
+      "words": [
+        "no",
+        "nunca",
+        "jamás",
+        "nada",
+        "nadie",
+        "ningún",
+        "ninguno",
+        "ninguna",
+        "ni",
+        "sin",
+        "tampoco"
+      ],
+      "prefixes": ["in", "des"]
+    },
+    "et": {
+      "words": ["ei", "ega", "mitte", "ilma"],
+      "prefixes": []
+    },
+    "fr": {
+      "words": [
+        "ne",
+        "pas",
+        "non",
+        "jamais",
+        "rien",
+        "aucun",
+        "aucune",
+        "sans",
+        "ni",
+        "nul",
+        "nulle"
+      ],
+      "prefixes": ["in"]
+    },
+    "hu": {
+      "words": [
+        "nem",
+        "ne",
+        "nincs",
+        "nincsen",
+        "nincsenek",
+        "soha",
+        "sosem",
+        "semmi",
+        "senki",
+        "sehol",
+        "sem",
+        "nélkül"
+      ],
+      "prefixes": []
+    },
+    "lt": {
+      "words": [
+        "ne",
+        "nėra",
+        "niekada",
+        "niekas",
+        "nieko",
+        "niekur",
+        "joks",
+        "jokia",
+        "jokių",
+        "nei"
+      ],
+      "prefixes": ["ne"]
+    },
+    "lv": {
+      "words": [
+        "ne",
+        "nav",
+        "nekad",
+        "nekas",
+        "neviens",
+        "nekur",
+        "nedz",
+        "bez"
+      ],
+      "prefixes": ["ne"]
+    },
+    "pl": {
+      "words": [
+        "nie",
+        "nigdy",
+        "nic",
+        "nikt",
+        "nigdzie",
+        "żaden",
+        "żadna",
+        "żadne",
+        "żadnego",
+        "żadnej",
+        "żadnemu",
+        "żadnym",
+        "żadną",
+        "żadnych",
+        "ani",
+        "bez"
+      ],
+      "prefixes": ["nie"]
+    },
+    "pt-BR": {
+      "words": [
+        "não",
+        "nunca",
+        "jamais",
+        "nada",
+        "ninguém",
+        "nenhum",
+        "nenhuma",
+        "nem",
+        "sem"
+      ],
+      "prefixes": ["in", "des"]
+    },
+    "sk": {
+      "words": [
+        "nie",
+        "nikdy",
+        "nič",
+        "nikto",
+        "nikde",
+        "žiadny",
+        "žiadna",
+        "žiadne",
+        "žiadneho",
+        "žiadnemu",
+        "žiadnom",
+        "žiadnym",
+        "žiadnou",
+        "žiadni",
+        "žiadnych",
+        "žiadnymi",
+        "ani",
+        "bez"
+      ],
+      "prefixes": ["ne"]
+    }
+  },
+  "digitGroupSeparators": ".,'’    ",
   "recordingCleanup": {
     "path": "/v1/desktop/dictation/recording-cleanup",
     "maxTranscriptLength": 12000,

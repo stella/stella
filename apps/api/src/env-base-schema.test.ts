@@ -233,3 +233,18 @@ describe("deployed public-law pool transport", () => {
     ).toContain("local development");
   });
 });
+
+describe("Redis certificate verification", () => {
+  const redisTls = v.pick(v.object(envBaseServerSchema), [
+    "REDIS_TLS_REJECT_UNAUTHORIZED",
+  ]);
+
+  test("the API environment verifies by default and honours an opt-out", () => {
+    expect(v.parse(redisTls, {})).toEqual({
+      REDIS_TLS_REJECT_UNAUTHORIZED: true,
+    });
+    expect(
+      v.parse(redisTls, { REDIS_TLS_REJECT_UNAUTHORIZED: "false" }),
+    ).toEqual({ REDIS_TLS_REJECT_UNAUTHORIZED: false });
+  });
+});

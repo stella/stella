@@ -23,7 +23,7 @@ export const QUARANTINE_ACTION =
 const PRESERVED_QUARANTINE_ACTION =
   "./.quarantine-tooling/.github/actions/flaky-test-quarantine" as const;
 
-const includesBunTestCommand = (command: string): boolean =>
+export const includesBunTestCommand = (command: string): boolean =>
   command.split("\n").some((part) => {
     if (!/\bbun\b/u.test(part)) {
       return false;

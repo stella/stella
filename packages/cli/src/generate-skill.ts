@@ -455,7 +455,10 @@ const renderUploadNote = (
     "to upload it as a new version of an existing document instead — a " +
     "CLI-native path (the CLI reads the file itself), separate from the MCP " +
     `\`${toolName}\`/\`${pickerToolName}\` tools (which take a host-supplied ` +
-    "file reference and are excluded from the CLI)."
+    "file reference and are excluded from the CLI). " +
+    "`stella seller-profile set-logo --seller-profile-id <id> --file <path>` " +
+    "sets an issuer profile's invoice logo from a local SVG, PNG or JPEG the " +
+    "same way."
   );
 };
 

@@ -49,7 +49,9 @@ const mount = async () => {
   const root = createRoot(container);
   mounted.push(root);
   await act(async () => {
-    root.render(<ToastProvider>{null}</ToastProvider>);
+    root.render(
+      <ToastProvider closeLabel="Close notification">{null}</ToastProvider>,
+    );
   });
 };
 

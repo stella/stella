@@ -4,6 +4,10 @@ import * as v from "valibot";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { displayNameSchema } from "@stll/api-contract/display-name";
+import {
+  mcpAliasConflictMessage,
+  mcpItemAliasConflict,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 import { inlineBytesIgnoredWarning } from "@stll/docx-engine/template-warnings";
 import { CLAUSE_RESOLUTIONS, type FieldMeta } from "@stll/docx-engine/types";
 
@@ -92,7 +96,6 @@ import {
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
 import {
-  freshLibraryUseOperationKey,
   libraryUseOperationKey,
   recordLibraryUses,
   recordLibraryUsesAfterCommit,
@@ -101,7 +104,6 @@ import {
 import {
   recordTemplateExecution,
   recordTemplateFill,
-  recordTemplateUse,
 } from "@/api/lib/templates/record-use";
 import { renameStoredTemplate } from "@/api/lib/templates/rename-template";
 import { containsNull } from "@/api/lib/templates/template-data";
@@ -338,7 +340,7 @@ const createTemplateArgsSchema = nullAsAbsent(
 export const configureTemplateFieldsArgsSchema = nullAsAbsent(
   v.strictObject({
     template_id: uuidInputSchema(
-      "Template to configure, as returned by create_template or list_templates",
+      "Template id from create_template or list_templates",
     ),
     fields: v.pipe(
       v.array(templateFieldInputSchema),
@@ -358,9 +360,8 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "Create a template from a DOCX, or publish a new version of one. To " +
     "create, pass a name and the document. To publish over an existing " +
     "template, pass its template_id with the document; template_id with only " +
-    "a name renames it. A name never matches an existing template. " +
-    "For the document, pass " +
-    "file (preferred, " +
+    "a name renames it. A name never matches an existing template. For the " +
+    "document, pass file (preferred, " +
     `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
     `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
     `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
@@ -443,12 +444,12 @@ const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
 export const CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: false,
   description:
-    "Configure an existing template's field owner, input control, options and " +
-    "validation. This rewrites its field markers and affected {% if %} or " +
-    "registry markers, then publishes the result. Pass template_id and entries " +
-    "for existing field paths; omitted properties keep their marker settings. " +
-    `Read ${TEMPLATE_FIELD_REFERENCE_URI} first. Returns the full configuration ` +
-    "and entries that could not be applied.",
+    "Configure template_id's field owner, input control, options and " +
+    "validation. Rewrites its field markers and affected {% if %} or " +
+    "registry markers, then publishes. Entries name existing field paths; " +
+    "omitted keys are unchanged. " +
+    `Read ${TEMPLATE_FIELD_REFERENCE_URI} first. Returns the configuration ` +
+    "and unapplied entries.",
   inputSchema: configureTemplateFieldsArgsSchema,
   inputNormalization: {
     "fields[].date_format": {
@@ -936,8 +937,8 @@ const SAVE_FILLED_TEMPLATE_DIAGNOSTIC_OUTPUT_ENTRIES = {
 const SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA = v.variant("action", [
   v.strictObject({
     action: v.literal("create_document"),
-    entityId: v.string(),
-    entityVersionId: v.string(),
+    documentId: v.string(),
+    versionId: v.string(),
     fileName: v.string(),
     unmatchedPlaceholders: v.array(v.string()),
     unusedValues: v.array(v.string()),
@@ -945,8 +946,8 @@ const SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA = v.variant("action", [
   }),
   v.strictObject({
     action: v.literal("create_version"),
-    entityId: v.string(),
-    entityVersionId: v.string(),
+    documentId: v.string(),
+    versionId: v.string(),
     fileName: v.string(),
     unmatchedPlaceholders: v.array(v.string()),
     unusedValues: v.array(v.string()),
@@ -954,6 +955,29 @@ const SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA = v.variant("action", [
     versionNumber: v.pipe(v.number(), v.integer()),
   }),
 ]);
+
+/**
+ * A stored receipt as the tool returns it. The receipt keeps the storage
+ * names it was written under; the output names each id as inputs take it.
+ */
+const savedFillOutput = (
+  receipt: TemplatePersistenceResult,
+): v.InferInput<typeof SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA> => {
+  switch (receipt.action) {
+    case "create_document": {
+      const { entityId, entityVersionId, ...saved } = receipt;
+      return { ...saved, documentId: entityId, versionId: entityVersionId };
+    }
+    case "create_version": {
+      const { entityId, entityVersionId, ...saved } = receipt;
+      return { ...saved, documentId: entityId, versionId: entityVersionId };
+    }
+    default: {
+      receipt satisfies never;
+      return panic("A saved fill names an action this tool does not take");
+    }
+  }
+};
 
 /**
  * The completion gate both fill tools run over renderer diagnostics. Owning it
@@ -1192,13 +1216,18 @@ const deliverFilledTemplateDocx = async ({
       "mcp.handleFillTemplateTool.storeFileDelivery",
     );
   }
-  // A DOCX delivered to the agent is the template's use; a text preview is a
-  // draft and is not counted.
+  // A DOCX delivered to the agent is the template's use, named by its
+  // delivery; a text preview is a draft and is not counted.
   await recordLibraryUsesAfterCommit({
     safeDb: context.safeDb,
     organizationId: context.organizationId,
     userId: context.userId,
-    uses: [templateUse(templateId, freshLibraryUseOperationKey("download"))],
+    uses: [
+      templateUse(
+        templateId,
+        libraryUseOperationKey("download", stored.value.uploadId),
+      ),
+    ],
   });
   return toolDataResult(
     projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[0], {
@@ -1313,7 +1342,6 @@ const handleFillTemplateTool: McpToolHandler<
     organizationId: context.organizationId,
     thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
     requiredFields: "enforce",
-    useRecording: "caller",
     aiFill,
   });
   if ("usageRejection" in filled) {
@@ -1342,16 +1370,12 @@ const handleFillTemplateTool: McpToolHandler<
     });
   }
 
-  // The rendered text reaches the agent only once the fill is recorded (use
-  // count, fill row, EXECUTE audit); a recording failure fails the call.
+  // The rendered text reaches the agent only once the fill is recorded (fill
+  // row, EXECUTE audit); a recording failure fails the call.
   const recorded = await recordTemplateExecution({
     scopedDb: context.scopedDb,
-    recorders: {
-      recordTemplateUse:
-        context.testDependencies?.recordTemplateUse ?? recordTemplateUse,
-      recordTemplateFill:
-        context.testDependencies?.recordTemplateFill ?? recordTemplateFill,
-    },
+    recordFill:
+      context.testDependencies?.recordTemplateFill ?? recordTemplateFill,
     templateId: brandPersistedTemplateId(parsed.output.template_id),
     organizationId: context.organizationId,
     userId: context.userId,
@@ -1461,7 +1485,7 @@ const validateFilledTemplateDestination = async ({
   if (action === "create_document") {
     const destinationResult = await context.safeDb(async (tx) => {
       // Non-authoritative fast-fail: avoid template rendering, AI metering and
-      // use-count writes when the workspace is already full. The shared buffer
+      // fill writes when the workspace is already full. The shared buffer
       // writer retains the authoritative locked check against concurrent creates.
       const entityCount = await tx.$count(
         entities,
@@ -1645,7 +1669,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
         return toolDataResult(
           projectionPayload(
             SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA,
-            claim.value.result,
+            savedFillOutput(claim.value.result),
           ),
         );
       case "conflict":
@@ -1786,7 +1810,6 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
             workspaceId,
             requiredFields: "enforce",
-            useRecording: "caller",
             aiFill: admitTemplateFillAi({
               context,
               readOrgAIConfig,
@@ -1854,10 +1877,6 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     tx: Transaction,
     result: TemplatePersistenceResult,
   ): Promise<void> => {
-    await (context.testDependencies?.recordTemplateUse ?? recordTemplateUse)({
-      tx,
-      templateId,
-    });
     await (context.testDependencies?.recordTemplateFill ?? recordTemplateFill)({
       tx,
       templateId,
@@ -2001,7 +2020,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   return toolDataResult(
     projectionPayload(
       SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA,
-      persistence.value.value,
+      savedFillOutput(persistence.value.value),
     ),
   );
 };
@@ -2316,6 +2335,7 @@ const upsertStoredTemplate = async ({
         organizationId: context.organizationId,
         templateId,
         name: name ?? panic("rename branch reached without a name"),
+        editorId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
       }),
     );
@@ -2332,7 +2352,8 @@ const upsertStoredTemplate = async ({
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       templateId,
-      mode: { type: "new-version", userId: context.userId },
+      mode: { type: "new-version" },
+      editorId: context.userId,
       ...(name === undefined ? {} : { metadata: { name } }),
       recordAuditEvent: context.recordAuditEvent,
       // The new document decides everything: the fields it carries are the
@@ -2681,7 +2702,17 @@ export type ConfigureEntries =
       /** Indices, into the `fields` array the caller sent, of the entries the
        *  schema refused, with what to do about each. */
       issues: FieldConfigurationIssue[];
+      /** The condition each applied entry states it sits under, by the
+       *  position it was sent at. The document decides a condition, so an
+       *  entry stating another one is not applied. */
+      conditions: StatedCondition[];
     };
+
+type StatedCondition = {
+  position: number;
+  path: string;
+  visibleWhen: string | null;
+};
 
 /**
  * Read the request one property at a time. The schema is the tool's own,
@@ -2706,7 +2737,30 @@ export const parseConfigureEntries = (
     ? [...sentFields]
     : null;
   const issues: FieldConfigurationIssue[] = [];
+  // An entry that states one key under both its names with two values is
+  // refused whole before any key is dropped: dropping the name the schema
+  // does not declare would apply the other value as if it were the meant one.
+  const disputed = new Set<number>();
   for (const [position, entry] of sent === null ? [] : sent.entries()) {
+    const conflict = mcpItemAliasConflict(
+      CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION.name,
+      entry,
+    );
+    if (conflict === undefined) {
+      continue;
+    }
+    disputed.add(position);
+    issues.push({
+      path: fieldConfigurationIssuePath(position, conflict.old),
+      index: position,
+      message: mcpAliasConflictMessage(conflict),
+      hint: `Send the entry again with \`${conflict.new}\` only; the other entries were applied.`,
+    });
+  }
+  for (const [position, entry] of sent === null ? [] : sent.entries()) {
+    if (disputed.has(position)) {
+      continue;
+    }
     const dropped = withoutCircularCondition(entry);
     if (dropped === null || sent === null) {
       continue;
@@ -2721,7 +2775,12 @@ export const parseConfigureEntries = (
       hint: `The rest of the entry was applied and the field stays a question the person answers. A condition names the OTHER field it depends on; see ${TEMPLATE_FIELD_REFERENCE_URI}.`,
     });
   }
-  let positions = sent === null ? [] : sent.map((_entry, index) => index);
+  let positions =
+    sent === null
+      ? []
+      : sent
+          .map((_entry, index) => index)
+          .filter((position) => !disputed.has(position));
   for (;;) {
     const candidate =
       sent === null
@@ -2729,12 +2788,26 @@ export const parseConfigureEntries = (
         : { ...args, fields: positions.map((position) => sent[position]) };
     const parsed = v.safeParse(schema, candidate);
     if (parsed.success) {
+      const applied = positions;
       return {
         type: "parsed",
         templateId: parsed.output.template_id,
         fields: parsed.output.fields.map(toFieldMetaToolInput),
-        applied: positions,
+        applied,
         issues,
+        conditions: parsed.output.fields.flatMap((field, local) =>
+          field.visible_when === undefined
+            ? []
+            : [
+                {
+                  position:
+                    applied[local] ??
+                    panic(`parsed entry ${String(local)} has no position`),
+                  path: field.path,
+                  visibleWhen: field.visible_when,
+                },
+              ],
+        ),
       };
     }
     const rejected = new Set<number>();
@@ -2781,6 +2854,52 @@ export const parseConfigureEntries = (
   }
 };
 
+/**
+ * The entries that state a condition other than the one the document puts
+ * their field under. A condition is the `{% if %}` around a marker, so an
+ * entry cannot change it: an entry stating the document's condition (or
+ * `null` for a field under none) is read as it stands, and any other is
+ * reported and not applied.
+ */
+const conditionsTheDocumentDoesNotState = async ({
+  context,
+  templateId,
+  conditions,
+}: {
+  context: AuthorizedMcpRequestContext;
+  templateId: SafeId<"template">;
+  conditions: readonly StatedCondition[];
+}): Promise<InternalToolErrorResult | FieldConfigurationIssue[]> => {
+  if (conditions.length === 0) {
+    return [];
+  }
+  const described = await describeTemplateForAgent({ context, templateId });
+  if (isToolErrorResult(described)) {
+    return described;
+  }
+  const documented = new Map(
+    described.fields.map((field) => [field.path, field.visible_when]),
+  );
+  return conditions.flatMap(({ position, path, visibleWhen }) => {
+    const condition = documented.get(path);
+    // A path the description does not list (a mistyped one, a loop item's)
+    // is the configuration's to report, so its condition is not compared.
+    return condition === undefined || visibleWhen === condition
+      ? []
+      : [
+          {
+            path: fieldConfigurationIssuePath(position, "visible_when"),
+            index: position,
+            message:
+              condition === null
+                ? "The entry was not applied: the document puts this field under no condition."
+                : `The entry was not applied: the document puts this field under \`${condition}\`.`,
+            hint: "A field's condition is the `{% if %}` around its marker: edit it in the template document. To configure the rest of the entry, send the described condition.",
+          },
+        ];
+  });
+};
+
 const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
   v.InferInput<typeof CONFIGURE_TEMPLATE_FIELDS_PROJECTION>
 > = async ({ args, context }) => {
@@ -2796,6 +2915,24 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
     return parsed.result;
   }
   const templateId = brandPersistedTemplateId(parsed.templateId);
+  const conditionIssues = await conditionsTheDocumentDoesNotState({
+    context,
+    templateId,
+    conditions: parsed.conditions,
+  });
+  if (!Array.isArray(conditionIssues)) {
+    return conditionIssues;
+  }
+  const notApplied = new Set(conditionIssues.map(({ index }) => index));
+  const kept = parsed.applied.flatMap((position, local) =>
+    notApplied.has(position) ? [] : [local],
+  );
+  const applied = kept.map(
+    (local) => parsed.applied[local] ?? panic("kept entry has no position"),
+  );
+  const fields = kept.map(
+    (local) => parsed.fields[local] ?? panic("kept entry has no field"),
+  );
 
   const configured = await Result.gen(() =>
     (
@@ -2805,7 +2942,8 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       templateId,
-      fields: parsed.fields,
+      fields,
+      editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
     }),
   );
@@ -2821,7 +2959,7 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
   // translated back before the two lists are merged.
   const serviceIssues = configured.value.issues.map((issue) => {
     const index =
-      parsed.applied.at(issue.index) ??
+      applied.at(issue.index) ??
       panic(`configure issue names applied entry ${String(issue.index)}`);
     return {
       path: fieldConfigurationIssuePath(index, issue.property),
@@ -2841,7 +2979,7 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
   return toolDataResult(
     projectionPayload(CONFIGURE_TEMPLATE_FIELDS_PROJECTION, {
       ...described,
-      issues: [...parsed.issues, ...serviceIssues].toSorted(
+      issues: [...parsed.issues, ...conditionIssues, ...serviceIssues].toSorted(
         (left, right) => left.index - right.index,
       ),
     }),

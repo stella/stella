@@ -204,11 +204,12 @@ type Fixture = {
   nextObservationOrder: () => Promise<bigint>;
 };
 
-const newSource = async (): Promise<Fixture> => {
+/** A docket-keyed source unless the test names a registered adapter. */
+const newSource = async (adapterKey?: string): Promise<Fixture> => {
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
-    adapterKey: `${ADAPTER_KEYS.PL_COURTS}-${sourceId}`,
+    adapterKey: adapterKey ?? `${ADAPTER_KEYS.PL_COURTS}-${sourceId}`,
     name: "pl-courts supplement fixture",
   });
   let order = 0n;
@@ -1077,7 +1078,7 @@ test("the crawl places a page's reasons after its decisions, from the payload it
     );
   try {
     const run = await runIngestionPipeline({
-      acquireStoredTotalAdmission: async () => "held",
+      checkPublisherProceedings: undefined,
       source,
       sourceLease,
       scopedDb,
@@ -1877,16 +1878,15 @@ test("a supplement and its standalone decision share one persisted source schema
   expect(schemaReads).toBe(1);
 });
 
-test("a jurisdiction keyed by publisher document takes no docket-keyed supplement", async () => {
-  const fixture = await newSource();
-  const reasons = supplementOf(REASONS);
-  // The same supplement a docket-keyed jurisdiction places, relabelled.
-  expect(reasons.document.country).not.toBe("USA");
+test("a source keyed by publisher document takes no docket-keyed supplement", async () => {
+  // The same supplement a docket-keyed source places, at a source whose
+  // manifest groups language versions by publisher document.
+  const fixture = await newSource(ADAPTER_KEYS.CZ_UOHS);
 
-  const placed: unknown = await ingestSupplement(fixture, {
-    ...reasons,
-    document: { ...reasons.document, country: "USA" },
-  }).then(
+  const placed: unknown = await ingestSupplement(
+    fixture,
+    supplementOf(REASONS),
+  ).then(
     () => null,
     (error: unknown) => error,
   );

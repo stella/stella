@@ -9,30 +9,34 @@ describe("Czech filings route", () => {
   test("lists by a valid IČO and takes one filing id", () => {
     const schema = businessRegistryFilings.config.query;
     expect(v.safeParse(schema, {}).success).toBe(false);
-    expect(v.safeParse(schema, { q: "12345678" }).success).toBe(false);
+    expect(v.safeParse(schema, { query: "12345678" }).success).toBe(false);
     expect(
-      v.safeParse(schema, { q: "99000008", ids: [FILING_ID, FILING_ID] })
+      v.safeParse(schema, { query: "99000008", ids: [FILING_ID, FILING_ID] })
         .success,
     ).toBe(false);
     expect(
-      v.safeParse(schema, { q: "99000008", ids: ["not-a-filing"] }).success,
+      v.safeParse(schema, { query: "99000008", ids: ["not-a-filing"] }).success,
     ).toBe(false);
-    expect(v.parse(schema, { q: "99000008", ids: FILING_ID })).toEqual({
-      q: "99000008",
+    expect(v.parse(schema, { query: "99000008", ids: FILING_ID })).toEqual({
+      query: "99000008",
       ids: [FILING_ID],
     });
   });
 
   test("never fetches a file", () => {
     const schema = businessRegistryFilings.config.query;
-    expect(
-      v.parse(schema, {
-        q: "99000008",
-        detail: "full",
-        attachmentId: "x",
-        include_text: "true",
-      }),
-    ).toEqual({ q: "99000008" });
+    for (const fileInput of [
+      { detail: "full" },
+      { attachmentId: "x" },
+      { include_text: "true" },
+    ]) {
+      expect(
+        v.safeParse(schema, { query: "99000008", ...fileInput }).success,
+      ).toBe(false);
+    }
+    expect(v.parse(schema, { query: "99000008" })).toEqual({
+      query: "99000008",
+    });
     expect(businessRegistryFilings.config.effect).toBe("unverified");
   });
 });

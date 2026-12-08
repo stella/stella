@@ -16,6 +16,7 @@ import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -75,7 +76,10 @@ const dispatchSearch = async (args: Record<string, unknown>) => {
     args,
     context,
     mode: "default",
-    toolName: "search_case_law",
+    toolName: uncheckedMcpToolName(
+      "search_case_law",
+      "sends each MODEL_CALLS row, typed Record<string, unknown> because the rows carry keys and countries the schema does not declare but the tool tolerates",
+    ),
   });
   const text = result.content.at(0);
   return {

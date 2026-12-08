@@ -881,6 +881,7 @@ export const AnonymizationFacet = ({
                 placeholder={t(
                   "inspector.anonymization.labelPickerPlaceholder",
                 )}
+                triggerLabel={t("common.showOptions")}
               />
               <ComboboxPopup>
                 <ComboboxList>

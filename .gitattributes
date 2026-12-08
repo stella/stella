@@ -22,3 +22,6 @@ apps/api/mcp-surface-baseline.json linguist-generated=true
 # Capability contracts are generated from handlers.
 packages/cli/capabilities/*.json linguist-generated=true
 .tailwind-cache/** linguist-generated=true -diff
+
+# Three-way key-level JSON merge for i18n source locks (fails closed on same-key collisions).
+**/i18n-source-lock.json merge=i18n-source-lock

@@ -43,21 +43,25 @@ export const ChatMessageSender = ({
  * Nothing for an answer in a private thread.
  */
 export const ChatAnswerAttribution = ({
-  person,
+  attribution,
 }: {
-  person: ChatThreadPerson | null;
+  /** Whom the answer answers, and whether it answers their edit. */
+  attribution: { person: ChatThreadPerson; ofEdit: boolean } | null;
 }) => {
   const t = useTranslations();
-  if (person === null) {
+  if (attribution === null) {
     return null;
   }
-  const name = threadPersonName(person) ?? t("avt.history.formerMember");
+  const name =
+    threadPersonName(attribution.person) ?? t("avt.history.formerMember");
   return (
     <span
       className="text-muted-foreground text-xs"
       data-chat-answer-attribution=""
     >
-      {t("chat.share.answering", { name })}
+      {attribution.ofEdit
+        ? t("chat.share.answeringEdit", { name })
+        : t("chat.share.answering", { name })}
     </span>
   );
 };

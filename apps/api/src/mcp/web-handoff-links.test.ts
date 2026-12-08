@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import type { McpRequestResources } from "./context";
@@ -10,7 +14,11 @@ import {
   getStaticMcpToolHandler,
 } from "./static-tool-definitions";
 import { isMcpToolVisibleTo } from "./tool-visibility";
-import { MCP_WEB_HANDOFF_TOOL, withWebHandoffLinks } from "./web-handoff-links";
+import {
+  MCP_WEB_HANDOFF_TOOL,
+  WEB_HANDOFF_TOOL_SET,
+  withWebHandoffLinks,
+} from "./web-handoff-links";
 
 describe("MCP app web handoff tool", () => {
   test("host registration stays outside model discovery", () => {
@@ -41,12 +49,11 @@ describe("MCP app web handoff tool", () => {
         asTestRaw<McpRequestResources>({ credentialType }),
       );
       expect(await withWebHandoffLinks(result, context)).toBe(result);
-      const handler = getStaticMcpToolHandler(MCP_WEB_HANDOFF_TOOL);
-      expect(handler).toBeDefined();
-      if (handler === undefined) {
-        expect.unreachable("Missing app handler");
-      }
-      const response = await handler({
+      expect(getStaticMcpToolHandler(MCP_WEB_HANDOFF_TOOL)).toBeDefined();
+      const response = await mcpToolHandler(
+        WEB_HANDOFF_TOOL_SET,
+        MCP_WEB_HANDOFF_TOOL,
+      )({
         args: { url: "https://app.example/law/cz/2020/1" },
         context,
       });
@@ -65,10 +72,11 @@ describe("MCP app web handoff tool", () => {
       { url: 123 },
       { url: "https://app.example/law", extra: true },
     ]) {
-      const handler = getStaticMcpToolHandler(MCP_WEB_HANDOFF_TOOL);
-      if (handler === undefined) {
-        expect.unreachable("Missing app handler");
-      }
+      const handler = uncheckedMcpToolHandler(
+        WEB_HANDOFF_TOOL_SET,
+        MCP_WEB_HANDOFF_TOOL,
+        "sends no url, a numeric url, and an extra key, which the schema refuses",
+      );
       expect(await handler({ args: input, context })).toMatchObject({
         status: "error",
         error: { code: "validation_error" },

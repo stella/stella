@@ -20,11 +20,9 @@ import {
   VERIFY_QUOTE_TOOL_SET,
   verifyQuoteOutputSchema,
 } from "@/api/mcp/verify-quote-tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import {
-  mcpToolArgs,
-  mcpToolDefinition,
-} from "@/api/tests/helpers/mcp-tool-args";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import type { seedEntityReadScaling } from "./entity-fixture";
@@ -66,9 +64,7 @@ export const measureVerifyQuote = async (
   resetPublicCaseLawConfigForTesting(caseLawDb);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      type ToolContext = Parameters<
-        typeof VERIFY_QUOTE_TOOL_SET.handlers.verify_quote
-      >[0]["context"];
+      type ToolContext = AuthorizedMcpRequestContext;
       const testDependencies = {
         readsSharedPublicLawCorpus: () => false,
         readGatedDecisionWithDocument: async (options) =>
@@ -96,11 +92,11 @@ export const measureVerifyQuote = async (
           }
           return v.parse(verifyQuoteOutputSchema, response);
         }
-        const response = await VERIFY_QUOTE_TOOL_SET.handlers.verify_quote({
-          args: mcpToolArgs(
-            mcpToolDefinition(VERIFY_QUOTE_TOOL_SET, "verify_quote"),
-            { decision_id: id, text: "Soud návrh zamítl" },
-          ),
+        const response = await mcpToolHandler(
+          VERIFY_QUOTE_TOOL_SET,
+          "verify_quote",
+        )({
+          args: { decision_id: id, text: "Soud návrh zamítl" },
           context: asTestRaw<ToolContext>({ testDependencies }),
         });
         if ("egress" in response || response.status !== "success") {

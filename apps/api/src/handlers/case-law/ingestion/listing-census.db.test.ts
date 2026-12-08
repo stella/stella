@@ -27,6 +27,10 @@ import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source
 import { createSafeId } from "@/api/lib/branded-types";
 import { toUtcDateString } from "@/api/lib/dates";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import {
+  REMOVALS_ENABLED_CONFIG,
+  WITHHELD_DESCRIPTOR,
+} from "@/api/tests/helpers/controlled-source-row";
 
 // A census is a fold over slices with a durable accumulator. What is asserted
 // is the fold's contract rather than one run: however the calls are cut, by
@@ -253,7 +257,11 @@ describe("runListingCensus", () => {
       id: sourceId,
       adapterKey: key,
       name: "ISIR listing census fixture",
-      config: { reconciliation: { firstSlice: FIRST_SLICE } },
+      descriptor: WITHHELD_DESCRIPTOR,
+      config: {
+        ...REMOVALS_ENABLED_CONFIG,
+        reconciliation: { firstSlice: FIRST_SLICE },
+      },
     });
     await db.insert(caseLawIsirStruckOffProceedings).values(stored);
 
@@ -291,6 +299,31 @@ describe("runListingCensus", () => {
     expect(await db.select().from(caseLawIsirStruckOffProceedings)).toEqual([
       stored,
     ]);
+  });
+
+  test("lists nothing for an ISIR row without its declared controls", async () => {
+    const key = ADAPTER_KEYS.CZ_ISIR;
+    await db
+      .update(caseLawSources)
+      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+      .where(eq(caseLawSources.adapterKey, key));
+    await db.insert(caseLawSources).values({
+      id: createSafeId<"caseLawSource">(),
+      adapterKey: key,
+      name: "ISIR row without controls",
+      config: { reconciliation: { firstSlice: FIRST_SLICE } },
+    });
+    const publisher = fakePublisher({ key });
+    let listings = 0;
+    publisher.adapter.reconciliation.listSlicePage = async () => {
+      listings += 1;
+      return await Promise.resolve({ items: [], totalPages: 1 });
+    };
+
+    const outcome = await run({ publisher, maxSlices: 1, to: FROM });
+    expect(Result.isError(outcome)).toBe(true);
+    expect(listings).toBe(0);
+    expect((await readSource(key)).reportedTotal).toBeNull();
   });
 
   test("an uninterrupted run writes the sum of distinct keyable identities", async () => {

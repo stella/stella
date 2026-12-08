@@ -72,19 +72,13 @@ export const libraryUsageItems = p.pgTable(
      *  `BUILT_IN_STYLE_USAGE_ITEM_ID` for the built-in stella style. */
     itemId: p.uuid("item_id").notNull(),
     /** The skill this row counts; set exactly when the kind is `skill`. */
-    skillId: safeUuid<"agentSkill">("skill_id").references(
-      () => agentSkills.id,
-      { onDelete: "cascade" },
-    ),
+    skillId: safeUuid<"agentSkill">("skill_id"),
     /** The template this row counts; set exactly when the kind is `template`. */
     templateId: safeUuid<"template">("template_id"),
     /** The playbook this row counts; set exactly when the kind is `playbook`. */
     playbookId: safeUuid<"playbookDefinition">("playbook_id"),
     /** The saved style set this row counts; null for the built-in style. */
-    styleSetId: safeUuid<"styleSet">("style_set_id").references(
-      () => styleSets.id,
-      { onDelete: "cascade" },
-    ),
+    styleSetId: safeUuid<"styleSet">("style_set_id"),
     /** Uses in the ninety days ending on `window_end_on`. */
     uses90d: p.integer("uses_90d").notNull().default(0),
     /** Distinct people behind `uses_90d`. */
@@ -145,8 +139,17 @@ export const libraryUsageItems = p.pgTable(
         table.uses90d.desc(),
         table.itemId,
       ),
-    // A template or playbook is counted in its own organization only: the
-    // keys carry the organization, which row security does not apply to.
+    // An item is counted in its own organization only: the keys carry the
+    // organization, which row security does not apply to. A key with a null
+    // item column is not checked (MATCH SIMPLE), so the built-in style, which
+    // has no style set, needs no row to point at.
+    p
+      .foreignKey({
+        name: "library_usage_items_skill_fk",
+        columns: [table.skillId, table.organizationId],
+        foreignColumns: [agentSkills.id, agentSkills.organizationId],
+      })
+      .onDelete("cascade"),
     p
       .foreignKey({
         name: "library_usage_items_template_fk",
@@ -162,6 +165,13 @@ export const libraryUsageItems = p.pgTable(
           playbookDefinitions.id,
           playbookDefinitions.organizationId,
         ],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "library_usage_items_style_set_fk",
+        columns: [table.styleSetId, table.organizationId],
+        foreignColumns: [styleSets.id, styleSets.organizationId],
       })
       .onDelete("cascade"),
     // Deleting an item finds its row through these.

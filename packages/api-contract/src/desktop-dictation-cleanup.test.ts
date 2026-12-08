@@ -84,6 +84,33 @@ test("formatting commands and correction markers are distinct phrases", () => {
   }
 });
 
+test("every cleanup language names its negations as the words a transcript is matched on", () => {
+  const { negations, digitGroupSeparators } =
+    DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY;
+  // One list per language cleanup writes in, so a new language cannot
+  // arrive without the negations its answers must keep.
+  expect(Object.keys(negations).toSorted()).toEqual(
+    [...DESKTOP_DICTATION_TRANSLATION_LANGUAGES].toSorted(),
+  );
+  for (const { words, prefixes } of Object.values(negations)) {
+    expect(words.length).toBeGreaterThan(0);
+    // Both checks match lowercased letters only ("don't" is "dont").
+    for (const word of [...words, ...prefixes]) {
+      expect(word).toBe(
+        word.toLowerCase().replaceAll(/[^\p{Alphabetic}]/gu, ""),
+      );
+      expect(word.length).toBeGreaterThan(0);
+    }
+    expect(new Set(words).size).toBe(words.length);
+  }
+  // Spelled out, since four of them are spaces: full stop, comma, the two
+  // apostrophes, a space, a no-break space, a narrow no-break space and a
+  // thin space. None ends a number the way the colon of "20:24" does.
+  expect(
+    Array.from(digitGroupSeparators, (separator) => separator.codePointAt(0)),
+  ).toEqual([0x2e, 0x2c, 0x27, 0x20_19, 0x20, 0xa0, 0x20_2f, 0x20_09]);
+});
+
 test("the shared response fixture is a valid cleanup answer", () => {
   // The native client reads the same file, so it is checked as an answer
   // off the wire, not as the type its JSON import infers.

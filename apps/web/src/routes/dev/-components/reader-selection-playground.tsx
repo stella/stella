@@ -57,6 +57,7 @@ export const ReaderSelectionPlayground = () => {
           decisionType: null,
           ecli: null,
           name: null,
+          paragraphNumberByAnchorId: new Map(),
         }}
       />
     </div>

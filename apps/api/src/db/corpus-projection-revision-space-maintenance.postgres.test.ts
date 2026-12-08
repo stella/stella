@@ -7,6 +7,7 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { readOnlineIndexConfig } from "../env-online-index";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { countHeldLockWaiters } from "../tests/helpers/held-lock-waiters";
 import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
 import { CORPUS_SCHEMA_LANE_LOCK_SQL } from "./corpus-schema-lane";
 import {
@@ -425,17 +426,12 @@ describe.skipIf(!runPostgresMaintenanceTests)(
                 timeoutMs: HAPPY_PATH_TIMEOUT_MS,
                 description:
                   "projection writer is waiting on the catalog fence",
+                // Read on the maintenance session, which holds the fence.
                 read: async () =>
-                  (
-                    await owner<{ pending: boolean }[]>`
-                      SELECT EXISTS (
-                        SELECT 1 FROM pg_locks
-                        WHERE locktype = 'advisory' AND mode = 'ShareLock'
-                          AND NOT granted AND classid = 1937007986 AND objid = 1
-                          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                      ) AS pending
-                    `
-                  ).at(0)?.pending,
+                  (await countHeldLockWaiters(
+                    async (text) => await connection.query(text),
+                    { locktypes: ["advisory"] },
+                  )) > 0,
               });
               await connection.query("SELECT pg_sleep(10)");
             },

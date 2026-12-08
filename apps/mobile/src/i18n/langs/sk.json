@@ -131,6 +131,7 @@
       "aiOutputInvalid": "Odpoveď AI mala neočakávaný formát. Skúste to znova.",
       "aiOutputModerated": "Poskytovateľ AI výstup zablokoval. Preformulujte požiadavku alebo vyberte iný model.",
       "aiUnknown": "Požiadavka AI zlyhala. Skúste to znova.",
+      "errorActionsUnchecked": "Programovací agent vo vašom počítači nemohol niektoré svoje kroky skontrolovať, takže neprebehli. Vyberte inú možnosť v ponuke Oprávnenia, aby sa vás na ne opýtal, a pošlite to znova.",
       "errorFailed": "Agent vo vašom počítači túto odpoveď ukončil bez uvedenia dôvodu. Skúste to znova.",
       "errorFolderUnavailable": "Priečinok prepojený s týmto chatom nie je vo vašom počítači dostupný. Skontrolujte ho v stella desktop a potom to odošlite znova.",
       "errorLimitReached": "Programovací agent vo vašom počítači vyčerpal svoj limit využitia. Skúste to znova, keď sa limit obnoví.",
@@ -139,6 +140,7 @@
       "errorNotReached": "Váš počítač túto odpoveď neprevzal. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",
       "errorRestoring": "Váš počítač ešte vracia zmeny súborov. Odošlite to znova o chvíľu.",
+      "errorToolsUnavailable": "Programovací agent vo vašom počítači sa nemohol pripojiť k nástrojom aplikácie stella, takže táto odpoveď neprebehla. Overte, že sa váš počítač môže pripojiť k aplikácii stella, a skúste to znova.",
       "errorUnavailable": "Váš počítač prestal túto odpoveď spracúvať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "refusalFolderNotApproved": "Najprv povoľte programovaciemu agentovi pracovať v priečinku prepojenom s týmto chatom.",
       "refusalHarnessUnavailable": "Programovací agent vo vašom počítači teraz túto požiadavku nemôže prevziať. Skontrolujte ho v stella desktop.",
@@ -182,11 +184,14 @@
       "limitResumeContinue": "Pokračovať automaticky, keď sa obnoví",
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
+        "agentNotice": "Programovací agent vo vašom počítači nahlásil problém a pokračoval ďalej. Ak vám odpoveď nesedí, skontrolujte agenta v tom počítači alebo správu pošlite znova.",
         "browserUnavailable": "Prehliadač sa pre túto správu nepodarilo spustiť, agent preto pracoval bez neho.",
         "configWarning": "Programovací agent vo vašom počítači upozornil na problém vo svojich nastaveniach a pokračoval ďalej. Ak vám niečo nesedí, skontrolujte jeho nastavenia v tom počítači.",
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
-        "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number})."
+        "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
+        "signInEnding": "Programovací agent vo vašom počítači bude medzi {from} a {until} vyžadovať nové prihlásenie. Prihláste sa cez stella desktop ešte predtým.",
+        "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "output": {
         "arriving": "Stále sa prenáša z počítača, na ktorom krok bežal",

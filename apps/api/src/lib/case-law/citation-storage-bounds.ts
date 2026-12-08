@@ -1,5 +1,8 @@
+// parser-output-unchanged: registers the existing Drizzle-derived citation storage bounds checker for @stll/case-law-ingestion-core; parsed output is unchanged.
 import { panic, Result, TaggedError } from "better-result";
 import { getColumns } from "drizzle-orm";
+
+import { registerCitationStorageBoundsChecker } from "@stll/case-law-ingestion-core/citation-storage-bounds-hook";
 
 import { caseLawCitations, caseLawDecisions } from "@/api/db/schema";
 
@@ -72,3 +75,5 @@ export const assertCitationStorageField = <T extends string | null | undefined>(
   }
   return Result.ok(value);
 };
+
+registerCitationStorageBoundsChecker(fitsCitationStorageField);

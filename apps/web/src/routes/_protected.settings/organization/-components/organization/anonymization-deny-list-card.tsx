@@ -526,6 +526,7 @@ export const AnonymizationDenyListCard = () => {
                 placeholder={t(
                   "settings.organization.anonymization.labelPickerPlaceholder",
                 )}
+                triggerLabel={t("common.showOptions")}
               />
               <ComboboxPopup>
                 <ComboboxList>

@@ -44,18 +44,31 @@ import {
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { retainOutlinePageNumbers } from "@/components/docx/folio-outline-items.logic";
+import { useColorPickerText } from "@/hooks/use-color-picker-text";
+import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 
-const LocalizedColorPicker = (
-  props: ComponentProps<FolioUIComponents["ColorPicker"]>,
-) => {
+const LocalizedColorPicker = ({
+  onClear,
+  presets,
+  ...props
+}: ComponentProps<FolioUIComponents["ColorPicker"]>) => {
   const t = useTranslations();
+  const text = useColorPickerText();
 
   // Folio passes its toolbar button as the native-button trigger, so the
   // picker renders it directly as the popover trigger.
-  return createElement(ColorPicker, {
+  const picker = {
     ...props,
-    moreLabel: t("common.showMore"),
-  });
+    labels: text.labels,
+    presets: presets ?? text.presets,
+  };
+  return onClear === undefined
+    ? createElement(ColorPicker, picker)
+    : createElement(ColorPicker, {
+        ...picker,
+        clearLabel: t("common.colorPicker.noColor"),
+        onClear,
+      });
 };
 
 /**
@@ -80,6 +93,7 @@ const FolioOutlineRail = ({
   ...props
 }: ComponentProps<FolioUIComponents["OutlineRail"]>) => {
   const t = useTranslations();
+  const labels = useOutlineRailLabels();
   const [prevItems, setPrevItems] = useState(items);
   const [shown, setShown] = useState(items);
   if (prevItems !== items) {
@@ -89,6 +103,7 @@ const FolioOutlineRail = ({
   return createElement(OutlineRail, {
     ...props,
     items: shown,
+    labels,
     bottomInset: 0,
     formatMetaLabel: (page) => t("common.page", { page }),
   });

@@ -44,6 +44,7 @@ await runScriptWithErrorOutput(async () => {
   const observations: OnlineRepairRehearsalRecord[] = [];
   const client = createSqlClient({ url, max: 1 });
   // The loose source and single-file bundle both resolve drizzle from this file.
+  // oxlint-disable-next-line no-source-relative-runtime-path/no-source-relative-runtime-path -- apps/api/Dockerfile mirrors src/db and drizzle under /app/apps/api for this bundle
   const migrationsFolder = nodePath.resolve(import.meta.dir, "../../drizzle");
   const connection = await client.reserve();
   try {

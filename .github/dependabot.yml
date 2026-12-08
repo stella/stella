@@ -34,8 +34,53 @@ updates:
       - "jan-kubica"
       - "nnad3N"
 
+  # "/" above scans only .github/workflows, so the actions each composite
+  # action pins are updated here. Dependabot opens a pull request per listed
+  # directory, so this entry never moves a stella/.github pin: those live only
+  # in workflows, where the stella-shared group moves them together. The
+  # dependabot config test fails when a pinning action falls outside it.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/.github/actions/*"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    # Match minimumReleaseAge (5 days) in bunfig.toml
+    cooldown:
+      default-days: 5
+    ignore:
+      - dependency-name: "stella/.github/*"
+      - dependency-name: "stella/.github/.github/workflows/*"
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+    reviewers:
+      - "jan-kubica"
+      - "nnad3N"
+
+  # Every directory holding a tracked Dockerfile, sorted; the dependabot
+  # config test fails when a Dockerfile is added or removed without this list.
   - package-ecosystem: "docker"
-    directory: "/apps/api"
+    directories:
+      - "/apps/api"
+      - "/apps/legal-atlas-runner"
+      - "/apps/skill-runner"
+      - "/apps/visual-preview"
+      - "/apps/web"
+      - "/docker/audit"
+      - "/docker/ocr-models"
+      - "/docker/postgres"
+      - "/packages/agent-engine/docker"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -49,6 +94,12 @@ updates:
       prefix: "chore"
     reviewers:
       - "jan-kubica"
+    ignore:
+      # PostgreSQL follows the RDS engine major in stella-infra; its major
+      # moves there and here together.
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
     groups:
       minor-and-patch:
         patterns:
@@ -57,76 +108,7 @@ updates:
           - "minor"
           - "patch"
 
-  - package-ecosystem: "docker"
-    directory: "/apps/web"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"
-    reviewers:
-      - "jan-kubica"
-    groups:
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/apps/legal-atlas-runner"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"
-    reviewers:
-      - "jan-kubica"
-    groups:
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/packages/agent-engine/docker"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"
-    reviewers:
-      - "jan-kubica"
-    groups:
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
+  - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -141,6 +123,15 @@ updates:
       prefix: "chore"
     reviewers:
       - "jan-kubica"
+    ignore:
+      # PostgreSQL follows the RDS engine major and Gotenberg the ECS sidecar
+      # image in stella-infra; their majors move there and here together.
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "gotenberg/gotenberg"
+        update-types:
+          - "version-update:semver-major"
     groups:
       minor-and-patch:
         patterns:
@@ -163,13 +154,25 @@ updates:
     groups:
       # Tauri crates release with the npm @tauri-apps packages, so they share
       # the Bun entry's tauri group shape instead of riding minor-and-patch.
+      # The windows crates release as one family on a shared windows-core and
+      # build only at matching versions, so they update together.
       minor-and-patch:
         patterns:
           - "*"
         exclude-patterns:
           - "tauri"
           - "tauri-*"
+          - "windows"
+          - "windows-*"
         update-types:
+          - "minor"
+          - "patch"
+      windows:
+        patterns:
+          - "windows"
+          - "windows-*"
+        update-types:
+          - "major"
           - "minor"
           - "patch"
       tauri:

@@ -15,9 +15,14 @@ import type { Button } from "./button";
 import { buttonVariants } from "./button";
 import { DirectionalIcon } from "./directional-icon";
 
-const Pagination = ({ className, ...props }: React.ComponentProps<"nav">) => (
+const Pagination = ({
+  className,
+  ...props
+}: React.ComponentProps<"nav"> & {
+  /** Names the navigation landmark in the consumer's language. */
+  "aria-label": string;
+}) => (
   <nav
-    aria-label="Pagination"
     className={cn("mx-auto flex w-full justify-center", className)}
     data-slot="pagination"
     {...props}
@@ -73,32 +78,42 @@ function PaginationLink({
   });
 }
 
+/**
+ * The step links name themselves with `label`, shown beside the arrow and
+ * kept as the accessible name where narrow screens hide the text.
+ */
+type PaginationStepProps = React.ComponentProps<typeof PaginationLink> & {
+  label: string;
+};
+
 const PaginationPrevious = ({
   className,
+  label,
   ...props
-}: React.ComponentProps<typeof PaginationLink>) => (
+}: PaginationStepProps) => (
   <PaginationLink
-    aria-label="Go to previous page"
+    aria-label={label}
     className={cn("max-sm:aspect-square max-sm:p-0", className)}
     size="default"
     {...props}
   >
     <DirectionalIcon className="sm:-ms-1" icon={ChevronLeftIcon} />
-    <span className="max-sm:hidden">Previous</span>
+    <span className="max-sm:hidden">{label}</span>
   </PaginationLink>
 );
 
 const PaginationNext = ({
   className,
+  label,
   ...props
-}: React.ComponentProps<typeof PaginationLink>) => (
+}: PaginationStepProps) => (
   <PaginationLink
-    aria-label="Go to next page"
+    aria-label={label}
     className={cn("max-sm:aspect-square max-sm:p-0", className)}
     size="default"
     {...props}
   >
-    <span className="max-sm:hidden">Next</span>
+    <span className="max-sm:hidden">{label}</span>
     <DirectionalIcon className="sm:-me-1" icon={ChevronRightIcon} />
   </PaginationLink>
 );
@@ -114,7 +129,6 @@ const PaginationEllipsis = ({
     {...props}
   >
     <MoreHorizontalIcon className="size-5 sm:size-4" />
-    <span className="sr-only">More pages</span>
   </span>
 );
 

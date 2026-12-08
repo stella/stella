@@ -789,7 +789,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     name: "required",
     adapter_key: "required",
     descriptor: "required",
-    decision_identifier_backfill_version: "permitted",
+    decision_identifier_backfill_version: "required",
     enabled: "required",
     last_sync_at: "required",
     reported_total: "required",

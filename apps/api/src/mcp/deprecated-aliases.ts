@@ -4,8 +4,6 @@ import { panic } from "better-result";
 import {
   legacySingleReadKeys,
   MCP_ALIAS_ARRAY_ITEMS,
-  MCP_LIST_IDS_INPUT,
-  MCP_LIST_ITEM_DETAIL,
   mcpDeprecatedAliasesFor,
   mcpDeprecatedSingleReadFor,
 } from "@stll/api-contract/mcp-deprecated-aliases";
@@ -14,6 +12,10 @@ import type {
   McpDeprecatedSingleRead,
   McpSingleReadLegacyKey,
 } from "@stll/api-contract/mcp-deprecated-aliases";
+import {
+  MCP_LIST_IDS_INPUT,
+  MCP_LIST_ITEM_DETAIL,
+} from "@stll/api-contract/mcp-list-selection";
 
 import { isRecord } from "@/api/lib/type-guards";
 import type {
@@ -330,13 +332,15 @@ export const withDeprecatedOutputAliases = (
   );
   // A call through the tool's earlier id input is also answered in the
   // shape that input had: the page's one record, under the earlier keys.
+  // Those keys are copies, so a key added to one for its earlier spelling
+  // stays out of the page they were read from.
   const legacy =
     singleRead === undefined
       ? {}
       : Object.fromEntries(
-          Object.entries(legacySingleReadKeys(singleRead, served)).filter(
-            ([key]) => !(key in served),
-          ),
+          Object.entries(
+            structuredClone(legacySingleReadKeys(singleRead, served)),
+          ).filter(([key]) => !(key in served)),
         );
   const structuredContent: Record<string, unknown> = { ...served, ...legacy };
   let changed = Object.keys(legacy).length > 0;

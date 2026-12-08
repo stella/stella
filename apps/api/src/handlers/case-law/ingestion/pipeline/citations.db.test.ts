@@ -18,7 +18,6 @@ import {
   caseLawSources,
   systemAuditRuns,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import {
   citationContent,
@@ -27,11 +26,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type { CitationPlan } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
-  POLARITY,
-  POLARITY_RULE_KIND,
-  RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   applyFormRepairs,
   planFormRepair,
   previewFormRepairs,
@@ -39,8 +33,14 @@ import {
 import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import { parseCitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { CITED_PART } from "@/api/lib/case-law/citation-vocabulary";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  POLARITY,
+  POLARITY_RULE_KIND,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 

@@ -149,6 +149,7 @@ export const AIConfigDecisionModel = ({
           aria-invalid={draft !== null && !draft.modelId.trim()}
           className="min-w-0"
           placeholder={t("aiConfig.usingDefaults")}
+          triggerLabel={common("showOptions")}
         />
         <ComboboxPopup>
           <ComboboxList>

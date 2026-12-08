@@ -9,6 +9,11 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { type OutlineItem, OutlineRail } from "./outline-rail";
 
+const OUTLINE_LABELS = {
+  expand: (entry: string) => `Expand ${entry}`,
+  collapse: (entry: string) => `Collapse ${entry}`,
+};
+
 const items = [
   { id: "introduction", label: "Introduction", level: 1 },
   { id: "analysis", label: "Analysis", level: 1 },
@@ -44,6 +49,7 @@ const renderOutline = async (presentation: "popover" | "rail" = "popover") => {
   await act(async () => {
     root.render(
       <OutlineRail
+        labels={OUTLINE_LABELS}
         ariaLabel="Document outline"
         items={items}
         onJump={() => undefined}
@@ -303,6 +309,7 @@ test("a branch the reader closed stays closed when the items are rebuilt", async
     await act(async () => {
       root.render(
         <OutlineRail
+          labels={OUTLINE_LABELS}
           items={next}
           onJump={() => undefined}
           presentation="panel"
@@ -314,10 +321,15 @@ test("a branch the reader closed stays closed when the items are rebuilt", async
   try {
     await renderItems(nested);
     const collapse = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Collapse"]',
+      'button[aria-label="Collapse Terms"]',
     );
+    expect(collapse).not.toBeNull();
     await act(async () => collapse?.click());
     expect(container.textContent).not.toContain("Waiver");
+    // The control names the branch it opens, now that it is closed.
+    expect(
+      container.querySelector('button[aria-label="Expand Terms"]'),
+    ).not.toBeNull();
 
     // A relayout moves a later heading to another page.
     await renderItems(
@@ -342,6 +354,7 @@ const renderItems = async (railItems: OutlineItem[]) => {
     await act(async () => {
       root.render(
         <OutlineRail
+          labels={OUTLINE_LABELS}
           ariaLabel="Document outline"
           items={next}
           onJump={() => undefined}
@@ -449,6 +462,7 @@ test("a tick shows once the resolver places its heading, and goes when it no lon
     await act(async () => {
       root.render(
         <OutlineRail
+          labels={OUTLINE_LABELS}
           items={items}
           onJump={() => undefined}
           presentation="rail"

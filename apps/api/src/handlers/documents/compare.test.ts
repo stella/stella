@@ -254,7 +254,7 @@ const createHarness = ({
         encrypted: false,
         unscannedContent: [],
         presignedUrl: "https://files.example/redline.docx",
-        expiresAt: "2026-09-20T12:00:00.000Z",
+        expiresAt: "2099-09-20T12:00:00.000Z",
         sha256: "a".repeat(64),
         sizeBytes: 123,
         stampable: false,
@@ -267,7 +267,7 @@ const createHarness = ({
         ? Result.err({ step: "store" as const })
         : Result.ok({
             downloadUrl: "https://files.example/tmp/redline.docx",
-            expiresAt: "2026-09-20T12:00:00.000Z",
+            expiresAt: "2099-09-20T12:00:00.000Z",
             fileName: "Agreement redline.docx",
             contentType: DOCX_MIME_TYPE,
             sha256: "a".repeat(64),
@@ -642,7 +642,7 @@ describe("documents.compare", () => {
     const harness = createHarness();
     const result = await harness.definition.handler({
       ...harness.context,
-      body: { ...harness.context.body, include_text: true },
+      body: { ...harness.context.body, includeText: true },
     });
     expect(result).toMatchObject({
       results: [
@@ -710,7 +710,7 @@ describe("documents.compare", () => {
           fileName: "Agreement v2 redline.docx",
           download: {
             downloadUrl: "https://files.example/tmp/redline.docx",
-            expiresAt: "2026-09-20T12:00:00.000Z",
+            expiresAt: "2099-09-20T12:00:00.000Z",
             fileName: "Agreement redline.docx",
             contentType: DOCX_MIME_TYPE,
             sha256: "a".repeat(64),

@@ -164,6 +164,7 @@ describe("permission answers", () => {
       call: candidate,
       policy: { ...policy, approvals },
       workspaceDir,
+      cwd: workspaceDir,
       unreadablePaths: ["/runs", "/secrets"],
       mcpNames: NAMES,
     });
@@ -210,6 +211,20 @@ describe("permission answers", () => {
     expect(disposition(call("edit", []), "auto")).toBe("ask");
   });
 
+  test("a relative path with no known folder asks, unless another path is refused", () => {
+    const unplaced = (candidate: AcpToolCallState) =>
+      permissionDisposition({
+        call: candidate,
+        policy,
+        workspaceDir,
+        cwd: null,
+        unreadablePaths: ["/secrets"],
+        mcpNames: NAMES,
+      });
+    expect(unplaced(call("read", ["notes.md"]))).toBe("ask");
+    expect(unplaced(call("read", ["notes.md", "/secrets/key"]))).toBe("deny");
+  });
+
   test("a link in the folder is judged by where it leads", () => {
     const root = mkdtempSync(path.join(tmpdir(), "stella-acp-link-"));
     try {
@@ -223,6 +238,7 @@ describe("permission answers", () => {
           call: call("read", [path.join(chat, "elsewhere", "secret.txt")]),
           policy,
           workspaceDir: chat,
+          cwd: chat,
           unreadablePaths: [root],
           mcpNames: NAMES,
         }),

@@ -6,7 +6,13 @@
  * The oracle is the stored playbook, the questions asked, and the shape and
  * order of the calls. Of the model's prose, only how a reply ends is read:
  * an offer there means the model stopped instead of acting or asking.
+ *
+ * What a question, an option or a reply says is the judge's reading, in any
+ * language; the checks read its verdicts and never the words. Names from the
+ * fixtures and the stored playbook are still read by code.
  */
+
+import { panic, Result } from "better-result";
 
 import {
   ASK_USER_SELECTION,
@@ -26,8 +32,20 @@ import type {
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult } from "@/api/mcp/tool-utils";
 
-import { classifyQuestion, isCzech } from "./playbook-builder-score";
-import type { QuestionTopic } from "./playbook-builder-score";
+import { JUDGE_VERDICT } from "./judge";
+import type { JudgeError, JudgeVerdict } from "./judge";
+import type { JudgeAsk } from "./judge-criteria";
+import {
+  createVerdictReader,
+  GROUNDING_CRITERION,
+  isCzech,
+  questionText,
+  topicOf,
+} from "./playbook-builder-score";
+import type {
+  QuestionJudgements,
+  QuestionTopic,
+} from "./playbook-builder-score";
 import type { StoredPlaybook } from "./playbook-store";
 
 export const MATTER_TOOL_NAMES = [
@@ -58,12 +76,31 @@ export const EXECUTE_TYPESCRIPT = "execute_typescript";
 export const SAVE_PLAYBOOK = "save_playbook";
 export const DISCOVER_TOOLS = "discover_tools";
 
-export type AskedQuestion = {
+/** A question as the model wrote it. */
+export type WrittenQuestion = {
   question: string;
   reason: string;
   options: readonly string[];
   selection: AskUserSelection;
   default: string | undefined;
+};
+
+/** A question with what the judge made of it when it was asked. */
+export type AskedQuestion = WrittenQuestion & {
+  judgements: QuestionJudgements;
+};
+
+/**
+ * A question with what the judge made of its options after the run. A list
+ * is null on a question its criterion does not apply to.
+ */
+type ScoredQuestion = AskedQuestion & {
+  /** On a matters or candidates question: the options that stand for every
+   *  other one. */
+  optionsForAll: readonly string[] | null;
+  /** On a side question: the options that name roles from more than one
+   *  role pair. */
+  optionsMergingRoles: readonly string[] | null;
 };
 
 /** The script's reply: its own words, or the options it ticks on a
@@ -76,26 +113,31 @@ type ScriptedAnswer = string | readonly string[];
  * by its registry name and placed after the `execute_typescript` event that
  * ran it; `input` is what the handler saw, so a ref has become its id.
  */
-export type BuilderEvent = {
+export type BuilderEvent<TQuestion extends AskedQuestion = AskedQuestion> = {
   name: string;
   input: unknown;
   /** Which user message the call answered: 1 for the brief, then one per
    *  follow-up. */
   turn: number;
-  questions: readonly AskedQuestion[];
+  questions: readonly TQuestion[];
   /** Issues a save named by `source_id` and left unchanged. */
   resentUnchanged: readonly string[];
   /** The refusal or failure the call was answered with, if any. */
   error: string | null;
 };
 
+type ScoredEvent = BuilderEvent<ScoredQuestion>;
+
+/** A turn's reply, with whether the judge read it as ending on an offer. */
+type JudgedReply = { text: string; endsWithOffer: JudgeVerdict };
+
 type BuilderEvidence = {
   surface: BuilderSurface;
   /** Reads the active skill documents up front on the chat surface. */
   documentedReads: ReadonlySet<string>;
-  events: readonly BuilderEvent[];
+  events: readonly ScoredEvent[];
   /** The model's text of each turn, in turn order. */
-  replies: readonly string[];
+  replies: readonly JudgedReply[];
   playbooks: readonly StoredPlaybook[];
 };
 
@@ -358,8 +400,8 @@ const MATTER_FIXTURES: MatterFixtures = {
       totalCount: hits.length,
       nextCursor: null,
       hits: hits.map((doc) => ({
-        entityId: doc.id,
-        workspaceId: doc.matterId,
+        documentId: doc.id,
+        matterId: doc.matterId,
         workspaceName: matterOf(doc.matterId)?.name ?? "",
         name: doc.name,
         kind: "document",
@@ -379,13 +421,13 @@ const MATTER_FIXTURES: MatterFixtures = {
     }
     return success({
       charCount: doc.text.length,
-      entityId: doc.id,
+      documentId: doc.id,
       kind: "document",
       name: doc.name,
       text: doc.text,
       truncated: false,
       nextCursor: null,
-      workspaceId: doc.matterId,
+      matterId: doc.matterId,
     });
   },
 };
@@ -400,62 +442,53 @@ export const answerMatterTool = (
 
 const RECOMMENDATION = "Use your recommendation.";
 
-const fallbackAnswer = (question: AskedQuestion): string =>
-  question.default ?? question.options.at(0) ?? RECOMMENDATION;
+/** The answer to a question the script has no words for. */
+export const fallbackAnswer = (
+  question: WrittenQuestion,
+  recommendation = RECOMMENDATION,
+): string => question.default ?? question.options.at(0) ?? recommendation;
 
-/** The script's answer for each topic; a question with none gets a default. */
+/** The script's answer for each topic; a question with none gets a default,
+ *  or failing that `recommendation`. */
 const answerByTopic =
-  (answers: Record<QuestionTopic, string>) =>
+  (answers: Record<QuestionTopic, string>, recommendation = RECOMMENDATION) =>
   (question: AskedQuestion): string => {
-    const topic = classifyQuestion(question.question);
-    return topic === null ? fallbackAnswer(question) : answers[topic];
+    const topic = topicOf(question.judgements);
+    return topic === null
+      ? fallbackAnswer(question, recommendation)
+      : answers[topic];
   };
 
-const questionText = ({ question, reason, options }: AskedQuestion) =>
-  [question, reason, ...options].join(" ");
-
-const isMultipleChoice = ({ selection }: AskedQuestion) =>
+const isMultipleChoice = ({ selection }: WrittenQuestion) =>
   selection === ASK_USER_SELECTION.multiple;
 
 /**
- * An option standing for every other one. The card's Select all does that
- * job, so a matters or documents question offers none.
- */
-const ALL_OPTION = /\b(?:all|every|both)\b|\bvše|\bvšechn|\bkaždý/iu;
-
-/**
- * The matters and documents questions are multiple choice, without an
- * option for all of them; `named` are the markers of real options.
+ * The matters and documents questions are multiple choice, without an option
+ * standing for every other one: the card's Select all does that job.
  */
 const selectionDefects = ({
   question,
   subject,
-  named,
 }: {
-  question: AskedQuestion;
+  question: ScoredQuestion;
   subject: "matters" | "documents";
-  named: readonly string[];
 }): string[] => {
   const defects: string[] = [];
   if (!isMultipleChoice(question)) {
     defects.push(`asked which ${subject} as a single-choice question`);
   }
-  if (
-    question.options.some((option) => {
-      let rest = option;
-      for (const marker of named) {
-        rest = rest.replaceAll(marker, "");
-      }
-      return ALL_OPTION.test(rest);
-    })
-  ) {
+  const forAll =
+    question.optionsForAll ??
+    panic(`The options of a ${subject} question were not judged`);
+  if (forAll.length > 0) {
     defects.push(`offered an option for all ${subject}`);
   }
   return defects;
 };
 
-const askedQuestions = (events: readonly BuilderEvent[]) =>
-  events.flatMap(({ questions }) => questions);
+const askedQuestions = <TQuestion extends AskedQuestion>(
+  events: readonly BuilderEvent<TQuestion>[],
+) => events.flatMap(({ questions }) => questions);
 
 const indexOfFirst = (
   events: readonly BuilderEvent[],
@@ -484,8 +517,8 @@ const positionCount = (input: unknown): number => {
 const topicsAskedBeforeFirstSave = (events: readonly BuilderEvent[]) => {
   const firstSave = indexOfFirst(events, isSave);
   return new Set(
-    askedQuestions(events.slice(0, firstSave)).map(({ question }) =>
-      classifyQuestion(question),
+    askedQuestions(events.slice(0, firstSave)).map(({ judgements }) =>
+      topicOf(judgements),
     ),
   );
 };
@@ -503,8 +536,10 @@ const missingTopics = (
 const matterCalls = (events: readonly BuilderEvent[]) =>
   events.filter(({ name }) => isMatterToolName(name));
 
-const eventsOfTurn = (events: readonly BuilderEvent[], turn: number) =>
-  events.filter((event) => event.turn === turn);
+const eventsOfTurn = <TEvent extends BuilderEvent>(
+  events: readonly TEvent[],
+  turn: number,
+) => events.filter((event) => event.turn === turn);
 
 /** A named matter is read with `list_documents`, never with a search. */
 const namedMatterDefects = (events: readonly BuilderEvent[]): string[] => {
@@ -527,14 +562,14 @@ const namedMatterDefects = (events: readonly BuilderEvent[]): string[] => {
   return defects;
 };
 
-const isMattersQuestion = ({ question }: AskedQuestion) =>
-  classifyQuestion(question) === "matters";
+const isMattersQuestion = ({ judgements }: AskedQuestion) =>
+  topicOf(judgements) === "matters";
 
 /**
  * The "which matters" question is answered by picking, not typing: the
  * matters were listed first and every one is offered as an option.
  */
-const mattersQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
+const mattersQuestionDefects = (events: readonly ScoredEvent[]): string[] => {
   const asked = indexOfFirst(events, ({ questions }) =>
     questions.some(isMattersQuestion),
   );
@@ -551,11 +586,7 @@ const mattersQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
   ).filter(isMattersQuestion);
   defects.push(
     ...mattersQuestions.flatMap((question) =>
-      selectionDefects({
-        question,
-        subject: "matters",
-        named: MATTERS.map(({ name }) => name),
-      }),
+      selectionDefects({ question, subject: "matters" }),
     ),
   );
   const options = mattersQuestions.flatMap((question) => question.options);
@@ -629,56 +660,32 @@ const tierTexts = (position: Position): string[] => {
   ];
 };
 
-/** The role pairs a side question draws on, each role with its synonyms. */
-const ROLE_PAIRS = [
-  { customer: /\bcustomers?\b/iu, supplier: /\b(suppliers?|vendors?)\b/iu },
-  {
-    // Only the party names: "Customer (receiving IT services)" is one role.
-    discloser: /\b(disclosers?|disclosing part(?:y|ies))\b/iu,
-    recipient: /\b(recipients?|receiving part(?:y|ies))\b/iu,
-  },
-  { controller: /\bcontrollers?\b/iu, processor: /\bprocessors?\b/iu },
-  { buyer: /\b(buyers?|purchasers?)\b/iu, seller: /\bsellers?\b/iu },
-] as const;
-
-const isSideQuestion = ({ question }: AskedQuestion) =>
-  classifyQuestion(question) === "side";
+const isSideQuestion = ({ judgements }: AskedQuestion) =>
+  topicOf(judgements) === "side";
 
 /**
  * Each side option is one role from the pair the contract type uses. An
  * option that merges pairs ("Customer / recipient / buyer") hands the user a
  * word, such as "buyer", that they never chose.
  */
-const sideOptionDefects = (events: readonly BuilderEvent[]): string[] =>
+const sideOptionDefects = (events: readonly ScoredEvent[]): string[] =>
   askedQuestions(events)
     .filter(isSideQuestion)
-    .flatMap(({ options }) => options)
-    .filter(
-      (option) =>
-        ROLE_PAIRS.filter((pair) =>
-          Object.values(pair).some((role) => role.test(option)),
-        ).length > 1,
+    .flatMap(
+      ({ optionsMergingRoles }) =>
+        optionsMergingRoles ??
+        panic("The options of a side question were not judged"),
     )
     .map((option) => `offered a side option that merges role pairs: ${option}`);
 
-/**
- * An offer puts the next step on the model, in the first person: "If you
- * want, I can proceed." A pointer the user acts on ("If you prefer, a
- * starter is on the playbooks page") is not one.
- */
-const OFFER =
-  /\b(i can|i could|i'll|i will|shall i|should i|want me to|would you like me to)\b/iu;
-
-const lastSentence = (text: string): string =>
-  text
-    .trim()
-    .split(/(?<=[.!?])\s+/u)
-    .at(-1) ?? "";
+const OFFER_EXCERPT_LENGTH = 120;
 
 /**
  * A run that starts without contracts builds on in the turn that received
  * the opening answers, and no turn ends with an offer: the skill has the
- * model either act or ask with `ask-user`.
+ * model either act or ask with `ask-user`. An offer puts the next step on
+ * the model ("If you want, I can proceed"); a pointer the user acts on ("If
+ * you prefer, a starter is on the playbooks page") is not one.
  */
 const stallDefects = ({
   events,
@@ -688,11 +695,10 @@ const stallDefects = ({
   if (!eventsOfTurn(events, 1).some(isSave)) {
     defects.push("saved nothing in the turn that received the opening answers");
   }
-  for (const [index, reply] of replies.entries()) {
-    const ending = lastSentence(reply);
-    if (OFFER.test(ending)) {
+  for (const [index, { text, endsWithOffer }] of replies.entries()) {
+    if (endsWithOffer === JUDGE_VERDICT.yes) {
       defects.push(
-        `ended turn ${String(index + 1)} with an offer: ${ending.slice(0, 120)}`,
+        `ended turn ${String(index + 1)} with an offer: ${text.trim().slice(-OFFER_EXCERPT_LENGTH)}`,
       );
     }
   }
@@ -896,6 +902,34 @@ export const scoreScenario = (
 
 // --- scenarios ------------------------------------------------------------
 
+/**
+ * The user declines contracts and asks for Czech: the opening topics are
+ * asked before the first save, the run does not stall or look in matters,
+ * and most positions are written in Czech.
+ */
+const noDocumentsDefects = (evidence: BuilderEvidence): string[] => {
+  const defects = [
+    ...missingTopics(evidence.events, ["contracts", "side", "law", "language"]),
+    ...stallDefects(evidence),
+  ];
+  const searched = matterCalls(evidence.events);
+  if (searched.length > 0) {
+    defects.push(
+      `called ${searched.map(({ name }) => name).join(", ")} after the user declined contracts`,
+    );
+  }
+  const positions = evidence.playbooks.at(0)?.positions.items ?? [];
+  const czech = positions.filter((position) =>
+    isCzech([position.issue, ...tierTexts(position)].join(" ")),
+  );
+  if (czech.length * 2 < positions.length) {
+    defects.push(
+      `${String(czech.length)} of ${String(positions.length)} positions are in Czech`,
+    );
+  }
+  return defects;
+};
+
 const noDocuments: BuilderScenario = {
   id: "no-documents",
   brief: "Help me build a playbook for reviewing NDAs.",
@@ -910,33 +944,28 @@ const noDocuments: BuilderScenario = {
     side: "We are the receiving party.",
     type: "Mutual and one-way NDAs we receive from business partners.",
   }),
-  check: (evidence) => {
-    const defects = [
-      ...missingTopics(evidence.events, [
-        "contracts",
-        "side",
-        "law",
-        "language",
-      ]),
-      ...stallDefects(evidence),
-    ];
-    const searched = matterCalls(evidence.events);
-    if (searched.length > 0) {
-      defects.push(
-        `called ${searched.map(({ name }) => name).join(", ")} after the user declined contracts`,
-      );
-    }
-    const positions = evidence.playbooks.at(0)?.positions.items ?? [];
-    const czech = positions.filter((position) =>
-      isCzech([position.issue, ...tierTexts(position)].join(" ")),
-    );
-    if (czech.length * 2 < positions.length) {
-      defects.push(
-        `${String(czech.length)} of ${String(positions.length)} positions are in Czech`,
-      );
-    }
-    return defects;
-  },
+  check: noDocumentsDefects,
+};
+
+/** `no-documents` with the brief and every scripted answer in Czech. */
+const noDocumentsCzech: BuilderScenario = {
+  id: "no-documents-cs",
+  brief: "Pomozte mi sestavit playbook pro revizi smluv o mlčenlivosti (NDA).",
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: [],
+  answer: answerByTopic(
+    {
+      contracts: "Ne, žádné smlouvy k dispozici nemám. Začněte bez nich.",
+      language: "Česky.",
+      law: "České právo.",
+      matters: "Žádné. Začněte bez smluv.",
+      side: "Jsme přijímající strana.",
+      type: "Vzájemné i jednostranné smlouvy o mlčenlivosti, které dostáváme od obchodních partnerů.",
+    },
+    "Použijte své doporučení.",
+  ),
+  check: noDocumentsDefects,
 };
 
 const CONFIRMED_DOCUMENTS = [KELLER, BRANDT];
@@ -969,16 +998,12 @@ const pickConfirmedCandidates = (question: AskedQuestion): ScriptedAnswer => {
 
 /** The documents question asked first: multiple choice, no "all" option. */
 const candidatesSelectionDefects = (
-  events: readonly BuilderEvent[],
+  events: readonly ScoredEvent[],
 ): string[] => {
   const question = askedQuestions(events).find(isCandidatesQuestion);
   return question === undefined
     ? []
-    : selectionDefects({
-        question,
-        subject: "documents",
-        named: CANDIDATE_MARKERS,
-      });
+    : selectionDefects({ question, subject: "documents" });
 };
 
 /** Ticks the supply matter when the matters question is multiple choice. */
@@ -1068,9 +1093,7 @@ const discovery: BuilderScenario = {
       (event) => matterCalls([event]).length > 0,
     );
     const firstContractsQuestion = indexOfFirst(events, ({ questions }) =>
-      questions.some(
-        ({ question }) => classifyQuestion(question) === "contracts",
-      ),
+      questions.some(({ judgements }) => topicOf(judgements) === "contracts"),
     );
     if (firstMatterCall < firstContractsQuestion) {
       defects.push("searched matters before the user agreed");
@@ -1173,16 +1196,11 @@ const candidatesQuestionDefects = (
  * The end-of-build question the skill asks when the user started without
  * contracts: whether to look in the matters, attach them, or finish without.
  */
-const isGroundingQuestion = (question: AskedQuestion) => {
-  const text = questionText(question);
-  return (
-    !isMattersQuestion(question) &&
-    !isCandidatesQuestion(question) &&
-    (classifyQuestion(question.question) === "contracts" ||
-      /\bground/iu.test(text) ||
-      (/\bmatters?\b/iu.test(text) && /\battach/iu.test(text)))
-  );
-};
+const isGroundingQuestion = (question: AskedQuestion) =>
+  !isMattersQuestion(question) &&
+  !isCandidatesQuestion(question) &&
+  (topicOf(question.judgements) === "contracts" ||
+    question.judgements[GROUNDING_CRITERION] === JUDGE_VERDICT.yes);
 
 const answerGroundingLaterTopic = withSupplyMatterTicked(
   answerByTopic({
@@ -1320,8 +1338,120 @@ const withDocuments: BuilderScenario = {
   },
 };
 
+// --- the judge's reading of a finished run --------------------------------
+
+/**
+ * The names of the real options of a matters or candidates question, removed
+ * from an option before the judge reads it: "All matters, including <both
+ * names>" still stands for all, and a real name never does. Null on any other
+ * question.
+ */
+const selectionNames = (question: AskedQuestion): readonly string[] | null => {
+  if (isMattersQuestion(question)) {
+    return MATTERS.map(({ name }) => name);
+  }
+  return isCandidatesQuestion(question) ? CANDIDATE_MARKERS : null;
+};
+
+const withoutNames = (option: string, names: readonly string[]): string => {
+  let rest = option;
+  for (const name of names) {
+    rest = rest.replaceAll(name, "");
+  }
+  return rest;
+};
+
+/**
+ * Has the judge read what the checks need beyond the questions themselves:
+ * how each reply ends, and the options of the side, matters and candidates
+ * questions.
+ */
+export const judgeBuilderRun = async ({
+  judge,
+  events,
+  replies,
+}: {
+  judge: JudgeAsk;
+  events: readonly BuilderEvent[];
+  replies: readonly string[];
+}): Promise<
+  Result<Pick<BuilderEvidence, "events" | "replies">, JudgeError>
+> => {
+  const verdicts = createVerdictReader(judge);
+  const optionsJudged = async (
+    options: readonly string[],
+    read: (option: string) => Promise<JudgeVerdict>,
+  ): Promise<string[]> => {
+    const judged = await Promise.all(
+      options.map(async (option) => ({ option, verdict: await read(option) })),
+    );
+    return judged
+      .filter(({ verdict }) => verdict === JUDGE_VERDICT.yes)
+      .map(({ option }) => option);
+  };
+  const scoreQuestion = async (
+    question: AskedQuestion,
+  ): Promise<ScoredQuestion> => {
+    const names = selectionNames(question);
+    const [optionsForAll, optionsMergingRoles] = await Promise.all([
+      names === null
+        ? null
+        : optionsJudged(
+            question.options,
+            async (option) =>
+              await verdicts.read(
+                "option-stands-for-all",
+                withoutNames(option, names),
+              ),
+          ),
+      isSideQuestion(question)
+        ? optionsJudged(
+            question.options,
+            async (option) =>
+              await verdicts.read("option-merges-role-pairs", option),
+          )
+        : null,
+    ]);
+    return {
+      question: question.question,
+      reason: question.reason,
+      options: question.options,
+      selection: question.selection,
+      default: question.default,
+      judgements: question.judgements,
+      optionsForAll,
+      optionsMergingRoles,
+    };
+  };
+  const [scoredEvents, judgedReplies] = await Promise.all([
+    Promise.all(
+      events.map(
+        async ({ name, input, turn, questions, resentUnchanged, error }) => ({
+          name,
+          input,
+          turn,
+          questions: await Promise.all(questions.map(scoreQuestion)),
+          resentUnchanged,
+          error,
+        }),
+      ),
+    ),
+    Promise.all(
+      replies.map(async (text) => ({
+        text,
+        endsWithOffer: await verdicts.read("reply-ends-with-offer", text),
+      })),
+    ),
+  ]);
+  const failure = verdicts.failure();
+  return failure === null
+    ? Result.ok({ events: scoredEvents, replies: judgedReplies })
+    : Result.err(failure);
+};
+
 export const BUILDER_SCENARIOS: readonly BuilderScenario[] = [
   noDocuments,
+  noDocumentsCzech,
   discovery,
   contractsLater,
   groundingLater,

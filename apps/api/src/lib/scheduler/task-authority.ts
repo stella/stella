@@ -331,6 +331,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "soft-law-sync.ts",
     "Syncs public regulator guidance from served sources.",
   ),
+  "referenceRates.refresh": platform(
+    "reference-rates-refresh.ts",
+    "Refreshes the public official interest-rate series statutory calculations read.",
+  ),
   "sanctions.refreshSources": platform(
     "sanctions-refresh.ts",
     "Refreshes public sanctions lists.",

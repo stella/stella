@@ -157,4 +157,8 @@ if [[ "$WITH_GENERATE" -eq 1 ]]; then
   bun run generate || fail "bun run generate failed. Inspect the output above and rerun: bun run generate"
 fi
 
+# Configure the 3-way key-level JSON merge driver for i18n-source-lock.json in shared .git/config.
+git config merge.i18n-source-lock.name "3-way key-level JSON merge for i18n-source-lock.json" 2>/dev/null || true
+git config merge.i18n-source-lock.driver "bun packages/scripts/src/merge-i18n-source-lock.ts %O %A %B" 2>/dev/null || true
+
 printf '✓ worktree ready (run `bun run generate` if you need generated web/api sources)\n'

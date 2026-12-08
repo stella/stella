@@ -42,8 +42,9 @@ use std::{
 
 use crate::{
   dictation::Failure,
-  dictation_audio::{MODEL_SAMPLE_RATE, holds_speech, resample, samples_in},
+  dictation_audio::{MODEL_SAMPLE_RATE, Speech, holds_speech, resample, samples_in},
   dictation_cloud::{self, Attempt, Destination},
+  dictation_pauses::Rest,
   dictation_voice_commands,
 };
 
@@ -186,10 +187,12 @@ impl<T: Transcribe> Transcription<T> {
   }
 
   /// Takes stretch `index`: this computer transcribes it at once, stella AI
-  /// gets it with its next request. Silent stretches are skipped; after a
-  /// failure nothing more is transcribed.
-  pub fn add(&mut self, index: usize, samples: Vec<f32>) {
-    if !self.wants_audio() || !holds_speech(&samples) {
+  /// gets it with its next request. Stretches that do not hold speech by
+  /// `speech` are skipped; after a failure nothing more is transcribed.
+  /// Only this decides on speech: what it takes reaches stella AI or this
+  /// computer without being judged again.
+  pub fn add(&mut self, index: usize, samples: Vec<f32>, speech: Speech) {
+    if !self.wants_audio() || !holds_speech(&samples, speech) {
       return;
     }
     self.tally.stretches += 1;
@@ -347,7 +350,7 @@ pub enum Ended {
 
 /// What the recording thread hands the background thread.
 enum Input {
-  Stretch(usize, Vec<f32>),
+  Stretch(usize, Vec<f32>, Speech),
   /// The speaker paused after this much recording.
   Pause(Duration),
 }
@@ -387,12 +390,12 @@ impl<T: Transcribe + Send + 'static> Live<T> {
               break 'recording;
             }
             match input {
-              Input::Stretch(index, stretch) => {
+              Input::Stretch(index, stretch, speech) => {
                 taken = index + 1;
                 if transcription.wants_audio() {
                   let samples = resample(&stretch, rate, MODEL_SAMPLE_RATE);
                   drop(stretch);
-                  transcription.add(index, samples);
+                  transcription.add(index, samples, speech);
                 }
               }
               // Unanswered once the dictation ended meanwhile.
@@ -434,9 +437,20 @@ impl<T: Transcribe + Send + 'static> Live<T> {
 
   /// Queues the next stretch; recording goes on at once.
   pub fn send(&mut self, stretch: Vec<f32>) {
+    self.queue(stretch, Speech::Sustained);
+  }
+
+  /// Queues the audio after the last cut once recording stopped, judged by
+  /// what the pause gate heard in it.
+  pub fn send_rest(&mut self, rest: Rest) {
+    let speech = rest.speech();
+    self.queue(rest.samples, speech);
+  }
+
+  fn queue(&mut self, samples: Vec<f32>, speech: Speech) {
     if self
       .inputs
-      .send(Input::Stretch(self.next, stretch))
+      .send(Input::Stretch(self.next, samples, speech))
       .is_err()
     {
       tracing::warn!("dictation transcription stopped early");
@@ -598,7 +612,7 @@ mod tests {
   ) -> (Result<String, Failure>, Fake) {
     let mut transcription = Transcription::new(fake, destination, installed);
     for index in 0..count {
-      transcription.add(index, stretch(index + 1));
+      transcription.add(index, stretch(index + 1), Speech::Sustained);
       transcription.upload_due();
     }
     transcription.finish()
@@ -612,7 +626,7 @@ mod tests {
   ) -> (Result<String, Failure>, Fake, Tally) {
     let mut transcription = Transcription::new(fake, Destination::Cloud, installed);
     for index in 0..count {
-      transcription.add(index, long(index + 1));
+      transcription.add(index, long(index + 1), Speech::Sustained);
       transcription.upload_due();
     }
     transcription.finish_tallied()
@@ -693,7 +707,7 @@ mod tests {
     let mut transcription =
       Transcription::new(Fake::default(), Destination::Cloud, true);
     for index in 0..2 {
-      transcription.add(index, stretch(index + 1));
+      transcription.add(index, stretch(index + 1), Speech::Sustained);
       transcription.upload_due();
     }
     // Two seconds are not worth a request while recording goes on.
@@ -710,7 +724,7 @@ mod tests {
     // The second at which each request went out while recording went on.
     let mut sent_at = Vec::new();
     for second in 1..=14 {
-      transcription.add(second - 1, stretch(second));
+      transcription.add(second - 1, stretch(second), Speech::Sustained);
       let before = transcription.transcriber.cloud_calls.len();
       transcription.upload_due();
       if transcription.transcriber.cloud_calls.len() > before {
@@ -745,7 +759,7 @@ mod tests {
       let mut transcription =
         Transcription::new(Fake::default(), Destination::Cloud, false);
       for index in 0..(60 * SECOND).div_ceil(length) {
-        transcription.add(index, speech(index + 1, length));
+        transcription.add(index, speech(index + 1, length), Speech::Sustained);
         transcription.upload_due();
       }
       let (_, fake) = transcription.finish();
@@ -763,7 +777,7 @@ mod tests {
       Transcription::new(Fake::default(), Destination::Cloud, false);
     // Four long stretches were cut while an earlier request was out.
     for index in 0..4 {
-      transcription.add(index, long(index + 1));
+      transcription.add(index, long(index + 1), Speech::Sustained);
     }
     transcription.upload_due();
     let (result, fake) = transcription.finish();
@@ -775,7 +789,7 @@ mod tests {
   fn a_discarded_transcription_sends_nothing_that_waited() {
     let mut transcription =
       Transcription::new(Fake::default(), Destination::Cloud, true);
-    transcription.add(0, stretch(1));
+    transcription.add(0, stretch(1), Speech::Sustained);
     transcription.upload_due();
     assert!(transcription.discard().cloud_calls.is_empty());
   }
@@ -801,11 +815,11 @@ mod tests {
       ..Fake::default()
     };
     let mut transcription = Transcription::new(fake, Destination::Cloud, true);
-    transcription.add(0, long(1));
+    transcription.add(0, long(1), Speech::Sustained);
     transcription.upload_due();
     // Two short stretches wait until recording stops, then stella AI fails.
-    transcription.add(1, stretch(2));
-    transcription.add(2, stretch(3));
+    transcription.add(1, stretch(2), Speech::Sustained);
+    transcription.add(2, stretch(3), Speech::Sustained);
     transcription.upload_due();
     let (result, fake) = transcription.finish();
     assert_eq!(result, Ok("local1 local2".to_string()));
@@ -841,9 +855,9 @@ mod tests {
   fn the_tally_counts_speech_requests_and_a_fallback() {
     let mut transcription =
       Transcription::new(Fake::default(), Destination::Cloud, true);
-    transcription.add(0, vec![0.0; SECOND]);
+    transcription.add(0, vec![0.0; SECOND], Speech::Sustained);
     for index in 1..=6 {
-      transcription.add(index, stretch(index));
+      transcription.add(index, stretch(index), Speech::Sustained);
       transcription.upload_due();
     }
     let (_, _, tally) = transcription.finish_tallied();
@@ -871,8 +885,8 @@ mod tests {
   fn silent_stretches_are_not_transcribed() {
     let mut transcription =
       Transcription::new(Fake::default(), Destination::Local, true);
-    transcription.add(0, vec![0.0; SECOND]);
-    transcription.add(1, stretch(2));
+    transcription.add(0, vec![0.0; SECOND], Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
     let (result, fake) = transcription.finish();
     assert_eq!(result, Ok("local2".to_string()));
     assert_eq!(fake.local_calls, vec![2]);
@@ -881,10 +895,10 @@ mod tests {
   #[test]
   fn audio_is_held_only_while_a_fallback_may_need_it() {
     let mut local = Transcription::new(Fake::default(), Destination::Local, true);
-    local.add(0, stretch(1));
+    local.add(0, stretch(1), Speech::Sustained);
     assert_eq!(local.kept_samples(), 0);
     let mut unbacked = Transcription::new(Fake::default(), Destination::Cloud, false);
-    unbacked.add(0, long(1));
+    unbacked.add(0, long(1), Speech::Sustained);
     unbacked.upload_due();
     assert_eq!(unbacked.kept_samples(), 0);
     let fake = Fake {
@@ -892,16 +906,16 @@ mod tests {
       ..Fake::default()
     };
     let mut backed = Transcription::new(fake, Destination::Cloud, true);
-    backed.add(0, long(1));
+    backed.add(0, long(1), Speech::Sustained);
     backed.upload_due();
-    backed.add(1, long(2));
+    backed.add(1, long(2), Speech::Sustained);
     backed.upload_due();
     assert_eq!(backed.kept_samples(), 2 * UPLOAD);
     // Once this computer has redone them, nothing is held any more.
-    backed.add(2, long(3));
+    backed.add(2, long(3), Speech::Sustained);
     backed.upload_due();
     assert_eq!(backed.kept_samples(), 0);
-    backed.add(3, long(4));
+    backed.add(3, long(4), Speech::Sustained);
     backed.upload_due();
     assert_eq!(backed.kept_samples(), 0);
   }
@@ -923,9 +937,9 @@ mod tests {
   fn the_preview_keeps_recording_order_when_stretches_answer_out_of_order() {
     let mut transcription =
       Transcription::new(Fake::default(), Destination::Local, true);
-    transcription.add(2, stretch(3));
-    transcription.add(0, stretch(1));
-    transcription.add(1, stretch(2));
+    transcription.add(2, stretch(3), Speech::Sustained);
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
     let (_, fake) = transcription.finish();
     assert_eq!(
       fake.previews,
@@ -983,7 +997,7 @@ mod tests {
   #[test]
   fn a_discarded_transcription_clears_the_preview_once() {
     let mut shown = Transcription::new(Fake::default(), Destination::Local, true);
-    shown.add(0, stretch(1));
+    shown.add(0, stretch(1), Speech::Sustained);
     assert_eq!(shown.discard().previews, previews(&["local1", ""]));
     let unshown = Transcription::new(Fake::default(), Destination::Local, true);
     assert!(unshown.discard().previews.is_empty());
@@ -1154,9 +1168,9 @@ mod tests {
       saying(vec![(1, "Děkuji."), (2, "Konec diktátu.")]),
       Destination::Local,
     );
-    transcription.add(0, stretch(1));
+    transcription.add(0, stretch(1), Speech::Sustained);
     assert!(!transcription.pause(Duration::from_secs(2)));
-    transcription.add(1, stretch(2));
+    transcription.add(1, stretch(2), Speech::Sustained);
     assert!(transcription.pause(Duration::from_secs(4)));
   }
 
@@ -1164,7 +1178,7 @@ mod tests {
   fn a_pause_hears_nothing_without_stop_phrases() {
     let mut transcription =
       Transcription::new(saying(vec![(1, "konec diktátu")]), Destination::Local, true);
-    transcription.add(0, stretch(1));
+    transcription.add(0, stretch(1), Speech::Sustained);
     assert!(!transcription.pause(Duration::from_secs(2)));
   }
 
@@ -1172,10 +1186,10 @@ mod tests {
   fn a_pause_sends_stella_ai_what_waits_within_the_budget() {
     let mut transcription =
       listening(saying(vec![(2, "konec diktátu")]), Destination::Cloud);
-    transcription.add(0, stretch(1));
+    transcription.add(0, stretch(1), Speech::Sustained);
     // The first request is always in the budget.
     assert!(!transcription.pause(Duration::from_secs(1)));
-    transcription.add(1, stretch(2));
+    transcription.add(1, stretch(2), Speech::Sustained);
     // One request in under four seconds of recording: what waits stays.
     assert!(!transcription.pause(Duration::from_secs(3)));
     assert_eq!(transcription.tally.requests, 1);
@@ -1192,7 +1206,7 @@ mod tests {
     let mut transcription = listening(Fake::default(), Destination::Cloud);
     // A one-second stretch, then a pause, every two seconds.
     for index in 0..30 {
-      transcription.add(index, stretch(index + 1));
+      transcription.add(index, stretch(index + 1), Speech::Sustained);
       transcription.upload_due();
       transcription.pause(Duration::from_secs(2 * (index as u64 + 1)));
     }
@@ -1217,5 +1231,70 @@ mod tests {
     assert_eq!(live.heard.recv(), Ok(live.sent()));
     let (ended, _) = live.finish().unwrap();
     assert_eq!(ended, Ended::Text("Děkuji, konec diktatu".to_string()));
+  }
+
+  /// Records speech, a pause on a quiet microphone and then `after` at a
+  /// capture rate, cut by the pause gate as recording does, and transcribes
+  /// it at `destination`.
+  fn record(after: fn(u32) -> Vec<f32>, destination: Destination) -> (Ended, Fake) {
+    use crate::{dictation_audio::tone_at_dbfs, dictation_pauses::Segmenter};
+
+    const CAPTURE_RATE: u32 = 48_000;
+    let mut samples = tone_at_dbfs(-30.0, 1_200, CAPTURE_RATE);
+    samples.extend(tone_at_dbfs(-72.0, 600, CAPTURE_RATE));
+    samples.extend(after(CAPTURE_RATE));
+    let transcription = Transcription::new(Fake::default(), destination, true);
+    let mut live = Live::start(transcription, CAPTURE_RATE, Arc::default()).unwrap();
+    let mut segmenter = Segmenter::new(CAPTURE_RATE);
+    for block in samples.chunks(4_800) {
+      for stretch in segmenter.push(block) {
+        live.send(stretch);
+      }
+    }
+    live.send_rest(segmenter.finish());
+    live.finish().unwrap()
+  }
+
+  fn quiet_rest(rate: u32) -> Vec<f32> {
+    crate::dictation_audio::tone_at_dbfs(-72.0, 500, rate)
+  }
+
+  #[test]
+  fn a_soft_last_word_after_the_last_pause_is_transcribed() {
+    use crate::dictation_audio::soft_last_word;
+
+    let (ended, fake) = record(soft_last_word, Destination::Local);
+    assert!(matches!(ended, Ended::Text(_)));
+    assert_eq!(fake.local_calls.len(), 2);
+
+    // stella AI gets the word with the speech before it, in one request.
+    let (_, fake) = record(soft_last_word, Destination::Cloud);
+    let (_, quiet) = record(quiet_rest, Destination::Cloud);
+    assert_eq!(fake.cloud_calls.len(), 1);
+    assert_eq!(quiet.cloud_calls.len(), 1);
+    assert!(fake.cloud_lengths[0] > quiet.cloud_lengths[0]);
+  }
+
+  /// Room noise with the click of the key coming up in it.
+  fn release_click(rate: u32) -> Vec<f32> {
+    use crate::dictation_audio::tone_at_dbfs;
+
+    let mut samples = tone_at_dbfs(-72.0, 250, rate);
+    samples.extend(tone_at_dbfs(-40.0, 30, rate));
+    samples.extend(tone_at_dbfs(-72.0, 150, rate));
+    samples
+  }
+
+  #[test]
+  fn a_quiet_rest_after_the_last_pause_is_not_transcribed() {
+    for after in [quiet_rest, release_click] {
+      let (ended, fake) = record(after, Destination::Local);
+      assert!(matches!(ended, Ended::Text(_)));
+      assert_eq!(fake.local_calls.len(), 1);
+      let (_, fake) = record(after, Destination::Cloud);
+      let (_, word) =
+        record(crate::dictation_audio::soft_last_word, Destination::Cloud);
+      assert!(fake.cloud_lengths[0] < word.cloud_lengths[0]);
+    }
   }
 }

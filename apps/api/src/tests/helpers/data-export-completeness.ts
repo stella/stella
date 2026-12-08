@@ -339,6 +339,7 @@ const seedClausesAndTemplates = async (state: FixtureState): Promise<void> => {
       title: "Categorized clause",
       body: [{ text: "Clause body" }],
       createdBy: userId,
+      updatedBy: userId,
     },
     {
       id: clauseIds.at(1) ?? panic("Missing clause fixture ID"),
@@ -381,6 +382,7 @@ const seedClausesAndTemplates = async (state: FixtureState): Promise<void> => {
       s3Key: `${organizationId}/export/template-${index + 1}`,
       sizeBytes: 16,
       createdBy: userId,
+      updatedBy: index === 0 ? userId : null,
     })),
   );
   await db.insert(templateVersions).values(

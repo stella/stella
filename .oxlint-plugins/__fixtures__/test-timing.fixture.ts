@@ -106,6 +106,36 @@ await waitForExternalState({ description: "marker", read: () => existsSync("mark
 
 // expect-clean: test-timing/no-file-existence-wait
 await waitForExternalState({ description: "marker gone", read: () => !existsSync("marker") });
+// --- no-unpinned-lock-wait ---
+
+declare const locker: { unsafe: (text: string) => Promise<unknown> };
+declare const waiterPid: number;
+declare const lockType: string;
+
+// any session's advisory wait on the server
+
+// oxlint-disable-next-line test-timing/no-unpinned-lock-wait
+await locker.unsafe("SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");
+
+// the same read spelled as a comparison, in a template
+
+// oxlint-disable-next-line test-timing/no-unpinned-lock-wait
+await locker.unsafe(`SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype = ${lockType} AND l.granted = false`);
+
+// the waiting session pinned by its pid
+
+// expect-clean: test-timing/no-unpinned-lock-wait
+await locker.unsafe(`SELECT 1 FROM pg_locks WHERE pid = ${waiterPid} AND NOT granted`);
+
+// the holder, on its own session, named among the waiters' blockers
+
+// expect-clean: test-timing/no-unpinned-lock-wait
+await locker.unsafe("SELECT count(*) FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))");
+
+// held locks, not waits
+
+// expect-clean: test-timing/no-unpinned-lock-wait
+await locker.unsafe("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted");
 // --- no-literal-wait-timeout ---
 
 declare const waitFor: (

@@ -32,13 +32,18 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
 import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import {
+  handleMcpToolCall,
+  type McpCallToolName,
+  type McpToolCall,
+} from "@/api/mcp/tools";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -230,12 +235,15 @@ const legalListsSnapshot = () => {
   });
 };
 
-const call = async (
-  toolName: string,
-  args: Record<string, unknown>,
+const call = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
   testDependencies?: AuthorizedMcpRequestContext["testDependencies"],
 ) =>
-  await handleMcpToolCall({
+  await handleMcpToolCall<TName, TArgs>({
     mode: "advanced",
     args,
     context: {
@@ -246,16 +254,38 @@ const call = async (
   });
 
 /** A call by the caller granted Legal Lists. */
-const callWithLegalLists = async (
-  toolName: string,
-  args: Record<string, unknown>,
+const callWithLegalLists = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
 ) =>
-  await handleMcpToolCall({
+  await handleMcpToolCall<TName, TArgs>({
     mode: "advanced",
     args,
     context: await requestContext(true),
     toolName,
   });
+
+/**
+ * A call that sends a list tool's earlier single-id input (matter_id,
+ * clause_id, template_id and their kin), which the schema no longer declares
+ * and the alias layer still reads as `ids` with `detail: "full"`.
+ */
+const callEarlier = async (
+  toolName: ListCase["tool"] | "list_templates",
+  args: Record<string, unknown>,
+  testDependencies?: AuthorizedMcpRequestContext["testDependencies"],
+) =>
+  await call(
+    uncheckedMcpToolName(
+      toolName,
+      "sends the earlier single-id input, which the alias layer reads as ids",
+    ),
+    args,
+    testDependencies,
+  );
 
 type ToolResult = Awaited<ReturnType<typeof call>>;
 
@@ -296,12 +326,15 @@ const recordsOf = (
 
 const idsOf = (records: readonly Record<string, unknown>[]): string[] =>
   records.map((record) => String(record["id"]));
-const created = async (
-  toolName: string,
-  args: Record<string, unknown>,
+const created = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
   key: string,
 ): Promise<string> => {
-  const id = payloadOf(await call(toolName, args))[key];
+  const id = payloadOf(await call<TName, TArgs>(toolName, args))[key];
   if (typeof id !== "string") {
     throw new TypeError(`${toolName} returned no ${key}`);
   }
@@ -590,7 +623,9 @@ describe.each(CASES)("$tool selects records with ids and detail", (listed) => {
   test("the earlier id input reads the record in full, under the earlier keys too", async () => {
     const [first] = recordsFor(tool);
 
-    const earlier = payloadOf(await call(tool, { [earlierInput]: first }));
+    const earlier = payloadOf(
+      await callEarlier(tool, { [earlierInput]: first }),
+    );
     const current = payloadOf(
       await call(tool, { ids: [first], detail: "full" }),
     );
@@ -608,7 +643,7 @@ describe.each(CASES)("$tool selects records with ids and detail", (listed) => {
     const [first, second] = recordsFor(tool);
 
     const error = refusalOf(
-      await call(tool, { [earlierInput]: first, ids: [second] }),
+      await callEarlier(tool, { [earlierInput]: first, ids: [second] }),
     );
 
     expect(error["code"]).toBe("validation_error");
@@ -623,7 +658,9 @@ describe("the earlier keys carry the record a full read returns", () => {
         continue;
       }
       const [first] = recordsFor(tool);
-      const payload = payloadOf(await call(tool, { [earlierInput]: first }));
+      const payload = payloadOf(
+        await callEarlier(tool, { [earlierInput]: first }),
+      );
       const [record] = recordsOf(payload, items);
       expect({ tool, value: payload[onlyKey] }).toEqual({
         tool,
@@ -635,7 +672,9 @@ describe("the earlier keys carry the record a full read returns", () => {
   test("a matter read under its earlier input keeps the matter and its overview apart", async () => {
     const [first] = recordsFor("list_matters");
 
-    const payload = payloadOf(await call("list_matters", { matter_id: first }));
+    const payload = payloadOf(
+      await callEarlier("list_matters", { matter_id: first }),
+    );
 
     const [record] = recordsOf(payload, "matters");
     const detail = record?.["detail"];
@@ -694,7 +733,7 @@ describe("list_clauses reads one version of one clause", () => {
     const versionId = await versionOf(clauseId);
 
     const payload = payloadOf(
-      await call("list_clauses", {
+      await callEarlier("list_clauses", {
         clause_id: clauseId,
         version_id: versionId,
       }),
@@ -774,7 +813,7 @@ describe.each(NARROWING)(
       const [first] = recordsFor(tool);
 
       const payload = payloadOf(
-        await call(tool, { ...filters, [earlierInput]: first }),
+        await callEarlier(tool, { ...filters, [earlierInput]: first }),
       );
 
       expect(idsOf(recordsOf(payload, items))).toEqual([first]);
@@ -862,7 +901,7 @@ describe("list_matters reads a named matter whatever its status", () => {
       }),
     );
     const earlier = payloadOf(
-      await call("list_matters", { matter_id: first, status: "active" }),
+      await callEarlier("list_matters", { matter_id: first, status: "active" }),
     );
 
     expect(idsOf(recordsOf(current, "matters"))).toEqual([first]);
@@ -930,7 +969,7 @@ describe("list_templates selects records with ids and detail", () => {
     const [first] = ownTemplates;
 
     const payload = payloadOf(
-      await call(
+      await callEarlier(
         "list_templates",
         { template_id: first },
         { describeStoredTemplate: async () => described },

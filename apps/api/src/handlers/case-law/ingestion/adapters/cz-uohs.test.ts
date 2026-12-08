@@ -18,6 +18,7 @@ import {
 } from "@stll/case-law-parsers/pdf-bands";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
+import { createTestClock } from "@stll/test-kit";
 
 import {
   CZ_UOHS_SYNTHETIC_LISTING,
@@ -34,12 +35,19 @@ import {
   czUohsDecisionIdentifiers,
   czUohsDocumentFormatOf,
   czUohsFileNumber,
-  czUohsLetterheadDate,
   czUohsPrintedDecisionType,
   encodeCzUohsCursor,
   parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import {
+  czUohsLetterheadDate,
+  type CzUohsListedNumbers,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-letterhead";
+import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
 import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
@@ -600,29 +608,121 @@ describe("ÚOHS JSON-LD", () => {
     ).toBeUndefined();
   });
 
+  test("reads the place and date on a docket's letterhead line", () => {
+    expect(
+      czUohsLetterheadDate(
+        "ROZHODNUTÍ\nČ. j.:ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:29. června 2012",
+      ),
+    ).toBe("2012-06-29");
+    expect(
+      czUohsLetterheadDate(
+        "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne 1. 7. 2012",
+      ),
+    ).toBe("2012-07-01");
+  });
+
+  test.each([
+    "Citované rozhodnutí Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:29. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:\n29. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:31. června 2012",
+    "Citované rozhodnutí Č. j.: ÚOHS-37007/2024/163 Brno 1. 10. 2024",
+    "S 40/99-890/99-210dne 19. května 1999",
+  ])("rejects a cited, split or malformed V Brně date: %s", (text) => {
+    expect(czUohsLetterheadDate(text)).toBeUndefined();
+  });
+
+  test.each([
+    // Real letterheads: a note on the decision's review cites another
+    // decision and its date above the letterhead's own place and date.
+    [
+      "Rozhodnutí bylo změněno rozhodnutím předsedy ÚOHS č. j. 2R 28/02 – Hr ze dne 28. 11. 2003.\nČ. j.: S 55/02-151/2277/SP \t V Brně dne 10. května 2002\nÚřad pro ochranu hospodářské soutěže ve správním řízení zahájeném dne 12.3.2002",
+      "2002-05-10",
+    ],
+    [
+      "Rozhodnutí bylo změněno rozhodnutím předsedy ÚOHS č.j. 3R 11/02-Ku ze dne 13.5.2002\nÚŘAD PRO OCHRANU HOSPODÁŘSKÉ SOUTĚŽE\n601 56 Brno, Joštova 8\nROZHODNUTÍ\nČ. j.: S 011-R/02-125/140/Ná\nV Praze dne 18. 3. 2002",
+      "2002-03-18",
+    ],
+    [
+      "Toto rozhodnutí nabylo právní moci dne 7. 12. 2009.\nČ.j. UOHS-R 78/2009/HS-15406/2009/310/JMa 30. listopadu2009\nV řízení o rozkladu, který proti usnesení Úřadu pro ochranu hospodářské soutěže\nč.j.ÚOHS-S170/2008-5086/2009/850 ze dne 29. 4. 2009 ve věci",
+      "2009-11-30",
+    ],
+    // A cited reference with its place and date above the letterhead.
+    [
+      "Citované rozhodnutí Č. j.: ÚOHS-37007/2024/163 Brno 1. 10. 2024\nČíslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 2022",
+      "2022-12-20",
+    ],
+  ])("reads the letterhead's date below a cited one: %s", (text, iso) => {
+    expect(czUohsLetterheadDate(text)).toBe(iso);
+  });
+
+  test.each([
+    [
+      "ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024\nÚřad přezkoumal rozsudkem Krajského soudu v\nBrně dne 12. 3. 2023 zrušené rozhodnutí",
+      "2024-10-01",
+    ],
+    [
+      "S 40/99 - 890/99-210 19. května 1999\nÚřad podle rozsudku Vrchního soudu v\nPraze dne 3. 2. 1998",
+      "1999-05-19",
+    ],
+    [
+      "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr\nÚřad podle rozsudku Krajského soudu v\nBrně dne 12. 3. 2011",
+      undefined,
+    ],
+  ])("never reads a place wrapped after running text's v: %s", (text, iso) => {
+    expect(czUohsLetterheadDate(text)).toBe(iso);
+  });
+
+  test.each([
+    // Older letterheads print the place on its own line under the reference,
+    // and text layers drop the gap after "dne".
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr\n\nV Brně dne:29. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne29. června 2012",
+    "Č. j.:ÚOHS-R17/2005-1984/2012/320/ADr V Brnědne29. června 2012",
+  ])("reads the letterhead's place line: %s", (text) => {
+    expect(czUohsLetterheadDate(text)).toBe("2012-06-29");
+  });
+
+  const referenceDateHeadings = (date: string) => [
+    `Číslo jednací: ÚOHS-40576/2022/162 Brno ${date}`,
+    `Číslo jednací: ÚOHS-40576/2022/162 V Brně dne ${date}`,
+    `Spisová značka: ÚOHS-R0143/2022/VZ\u00a0V\u00a0Brně\u00a0dne:\u00a0${date}`,
+  ];
+
   test.each([
     ["2 0. 12. 2022", "2022-12-20"],
+    ["2  0. 12. 2022", "2022-12-20"],
     ["20. 1\u00a02. 2022", "2022-12-20"],
     ["20. 12. 20\t2\u202f2", "2022-12-20"],
     ["2 9. 0 2. 2 0 2 4", "2024-02-29"],
   ])("reads horizontal digit gaps in the labelled date %s", (date, iso) => {
     expect(czUohsLetterheadDate(`Datum, místo ${date}, Brno`)).toBe(iso);
-    expect(
-      czUohsLetterheadDate(`Číslo jednací: ÚOHS-40576/2022/162 Brno ${date}`),
-    ).toBe(iso);
+    for (const heading of referenceDateHeadings(date)) {
+      expect(czUohsLetterheadDate(heading), heading).toBe(iso);
+    }
   });
 
   test.each([
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 9. 2. 2 0 2 3",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2\n0. 12. 2022",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 1\n2. 2022",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 20\n22",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 2 0 2 2 3",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 0. 12. 2022/162",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 0. prosince 2022",
-    "Podnět odkazuje na rozhodnutí ÚOHS-40576/2022/162 ze dne 2 0. 12. 2022 v Brně",
-  ])("does not promote %s to the issue date", (text) => {
-    expect(czUohsLetterheadDate(text)).toBeUndefined();
+    "1. 13. 2012",
+    "29. 2. 2011",
+    "2 9. 2. 2 0 2 3",
+    "2\n0. 12. 2022",
+    "20. 1\n2. 2022",
+    "20. 12. 20\n22",
+    "20. 12. 2 0 2 2 3",
+    "2 0. 12. 2022/162",
+    "2 0. prosince 2022",
+  ])("rejects malformed or impossible issue date %s", (date) => {
+    for (const heading of referenceDateHeadings(date)) {
+      expect(czUohsLetterheadDate(heading), heading).toBeUndefined();
+    }
+  });
+
+  test("does not promote a cited date with spaced digits to the issue date", () => {
+    expect(
+      czUohsLetterheadDate(
+        "Podnět odkazuje na rozhodnutí ÚOHS-40576/2022/162 ze dne 2 0. 12. 2022 v Brně",
+      ),
+    ).toBeUndefined();
   });
 
   test("the date of legal force is not the decision date", async () => {
@@ -696,6 +796,399 @@ describe("ÚOHS JSON-LD", () => {
     ).toBe("ÚOHS-S0904");
   });
 
+  describe("identity from the decision's own letterhead", () => {
+    test.each<{
+      record: CzUohsListedNumbers;
+      body: string | undefined;
+      fileNumber: string;
+      references: readonly `ÚOHS-${string}`[];
+    }>([
+      // The export states the serial; the agenda form names the file.
+      {
+        record: { spisová_značka: "S0245", číslo_jednací: "VZ/S0245/00" },
+        body: "ROZHODNUTÍ\nČ.j.: S 245-R/00-1616/140/Hs\nV Praze dne 27.11.2000\n",
+        fileNumber: "ÚOHS-VZ/S0245/00",
+        // The export's reference is only the file number: no document.
+        references: ["ÚOHS-S 245-R/00-1616/140/Hs"],
+      },
+      // A letterhead reference without its year leaves the export's.
+      {
+        record: { spisová_značka: "S195", číslo_jednací: "VZ/S195/01" },
+        body: "Č. j. S 195/-153/4519/01-GS V Brně dne 13. listopadu 2001\n",
+        fileNumber: "ÚOHS-VZ/S195/01",
+        references: [],
+      },
+      {
+        record: {
+          spisová_značka: "S016",
+          číslo_jednací: "S16/2011/VZ-3716/2011/520/JMa",
+        },
+        body: "USNESENÍ\nČ. j.:ÚOHS-S16/2011/VZ-3716/2011/520/JMa V Brně dne: 11. 3. 2011\n",
+        fileNumber: "ÚOHS-S16/2011/VZ",
+        references: ["ÚOHS-S16/2011/VZ-3716/2011/520/JMa"],
+      },
+      // The two fields swapped: the letterhead and the reference field agree.
+      {
+        record: {
+          spisová_značka: "21701/2020/321/HBa",
+          číslo_jednací: "R0096/2020/VZ",
+        },
+        body: "ROZHODNUTÍ\nSpisová značka:\nÚOHS-R0096/2020/VZ\nČíslo jednací:\nÚOHS-21701/2020/321/HBa Brno 16. července 2020\n",
+        fileNumber: "ÚOHS-R0096/2020/VZ",
+        references: ["ÚOHS-21701/2020/321/HBa"],
+      },
+      // A fuller letterhead adds the section; the export's spelling stays on
+      // a tie ("S005" against the printed "S 5").
+      {
+        record: { spisová_značka: "S0312", číslo_jednací: "S0312/2021" },
+        body: "Č. j.: ÚOHS-S0312/2021/KS-12345/2021/840/AB Brno 1. 9. 2021\n",
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: ["ÚOHS-S0312/2021/KS-12345/2021/840/AB"],
+      },
+      {
+        record: { spisová_značka: "S005", číslo_jednací: "VP/S005/01-160" },
+        body: "Č.j.: VP/S 5/01-160 V Brně dne 21. února 2001\n",
+        fileNumber: "ÚOHS-VP/S005/01",
+        references: ["ÚOHS-VP/S 5/01-160", "ÚOHS-VP/S005/01-160"],
+      },
+      // A bare serial is a serial; the export's reference names its file.
+      {
+        record: { spisová_značka: "0703", číslo_jednací: "VZ/S0703/02" },
+        body: undefined,
+        fileNumber: "ÚOHS-VZ/S0703/02",
+        references: [],
+      },
+      // A stated agenda form is a reading too, and outranks a shorter one.
+      {
+        record: { spisová_značka: "VZ/S0245/00", číslo_jednací: "" },
+        body: "Č.j.: S 245-R/00-1616/140/Hs\nV Praze dne 27.11.2000\n",
+        fileNumber: "ÚOHS-VZ/S0245/00",
+        references: ["ÚOHS-S 245-R/00-1616/140/Hs"],
+      },
+      // A labelled line citing another file is passed over for the next.
+      {
+        record: { spisová_značka: "S0312", číslo_jednací: "S0312/2021" },
+        body: "Č. j.: ÚOHS-R0150/2021/HS-1/2021/310/AB\nČ. j.: ÚOHS-S0312/2021/KS-12345/2021/840/AB Brno 1. 9. 2021\n",
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: ["ÚOHS-S0312/2021/KS-12345/2021/840/AB"],
+      },
+      // Running text citing the file is no letterhead line.
+      {
+        record: {
+          spisová_značka: "S0312/2021/KS",
+          číslo_jednací: "S0312/2021/KS-22222/2021/840/AB",
+        },
+        body: "Navazuje na usnesení č. j. ÚOHS-S0312/2021/KS-11111/2021/840/AB\nČíslo jednací: ÚOHS-S0312/2021/KS-22222/2021/840/AB Brno 1. 9. 2021\n",
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: ["ÚOHS-S0312/2021/KS-22222/2021/840/AB"],
+      },
+      // Zero-width spaces and a U+2010 hyphen never reach the identity.
+      {
+        record: {
+          spisová_značka: "S0312",
+          číslo_jednací: "S​0312/2021/KS-1/2021",
+        },
+        body: "Č. j.: ÚOHS‐S0312/2021/KS-1/2021 Brno 1. 9. 2021\n",
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: ["ÚOHS-S0312/2021/KS-1/2021"],
+      },
+      // A word after a spaced dash is no part of the reference.
+      {
+        record: {
+          spisová_značka: "S0876/2023/KS",
+          číslo_jednací: "00750/2024/873",
+        },
+        body: "Spisová značka: ÚOHS-S0876/2023/KS – rozhodnutí\n",
+        fileNumber: "ÚOHS-S0876/2023/KS",
+        references: ["ÚOHS-00750/2024/873"],
+      },
+      // Any register: a "V" file takes its section from the letterhead.
+      {
+        record: {
+          spisová_značka: "V0007/2021",
+          číslo_jednací: "02524/2021/500/AIv",
+        },
+        body: "Spisová značka: ÚOHS-V0007/2021/PV Brno 21.01.2021\n",
+        fileNumber: "ÚOHS-V0007/2021/PV",
+        references: ["ÚOHS-02524/2021/500/AIv"],
+      },
+      // A serial typo in the export is outvoted where the letterhead and the
+      // export's reference name the same file.
+      {
+        record: {
+          spisová_značka: "S0699",
+          číslo_jednací: "S0669/2019/VZ-1/2019/500/AB",
+        },
+        body: "Č. j.: ÚOHS-S0669/2019/VZ-1/2019/500/AB Brno 2. 1. 2019\n",
+        fileNumber: "ÚOHS-S0669/2019/VZ",
+        references: ["ÚOHS-S0669/2019/VZ-1/2019/500/AB"],
+      },
+      // Without the letterhead nothing outvotes the stated serial.
+      {
+        record: {
+          spisová_značka: "S0699",
+          číslo_jednací: "S0669/2019/VZ-1/2019/500/AB",
+        },
+        body: undefined,
+        fileNumber: "ÚOHS-S0699",
+        references: ["ÚOHS-S0669/2019/VZ-1/2019/500/AB"],
+      },
+      // A serial alone vouches for no year its letterhead lines disagree on.
+      {
+        record: { spisová_značka: "S0245", číslo_jednací: "777/140/Hs" },
+        body: "Č.j.: S 245/99-100/140/Hs\nČ.j.: S 245/00-1616/140/Hs\n",
+        fileNumber: "ÚOHS-S0245",
+        references: ["ÚOHS-777/140/Hs"],
+      },
+      // A serial stated without its register names that number in any.
+      {
+        record: { spisová_značka: "0096", číslo_jednací: "555/2020/321" },
+        body: "Č. j.: ÚOHS-R0096/2020/VZ-555/2020/321 Brno 1. 2. 2020\n",
+        fileNumber: "ÚOHS-R0096/2020/VZ",
+        references: ["ÚOHS-R0096/2020/VZ-555/2020/321", "ÚOHS-555/2020/321"],
+      },
+      // An appeal decision's letterhead keeps the file its siblings name.
+      {
+        record: { spisová_značka: "S0245", číslo_jednací: "S0245/00" },
+        body: "Č.j.: VZ/S 245-R/00-1616/140/Hs\n",
+        fileNumber: "ÚOHS-VZ/S0245/00",
+        references: ["ÚOHS-VZ/S 245-R/00-1616/140/Hs"],
+      },
+      // A whole reference in the file-number field stays a reference.
+      {
+        record: {
+          spisová_značka: "S0312/2021/KS-12345/2021/840/AB",
+          číslo_jednací: "99/2021/840",
+        },
+        body: undefined,
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: [
+          "ÚOHS-99/2021/840",
+          "ÚOHS-S0312/2021/KS-12345/2021/840/AB",
+        ],
+      },
+      // Only the first twelve lines are the letterhead.
+      {
+        record: { spisová_značka: "S0312", číslo_jednací: "S0312/2021" },
+        body: `${"text\n".repeat(12)}Č. j.: ÚOHS-S0312/2021/KS-1/2021\n`,
+        fileNumber: "ÚOHS-S0312/2021",
+        references: [],
+      },
+      // The document number may follow the file number after a space alone.
+      {
+        record: { spisová_značka: "S817,818,819/2014", číslo_jednací: "" },
+        body: "Č. j.: ÚOHS-S817,818,819/2014/VZ 26112/2014/533/ZPr Brno 1. 10. 2014\n",
+        fileNumber: "ÚOHS-S817,818,819/2014/VZ",
+        references: ["ÚOHS-S817,818,819/2014/VZ 26112/2014/533/ZPr"],
+      },
+      // A joined file names its whole list: one sharing only the first serial
+      // is another proceeding.
+      {
+        record: { spisová_značka: "S9,249/2005", číslo_jednací: "" },
+        body: "Č. j.: S9,336/2005/VZ-88/2005\n",
+        fileNumber: "ÚOHS-S9,249/2005",
+        references: [],
+      },
+      // Four-digit years compare in full.
+      {
+        record: { spisová_značka: "S245/2000", číslo_jednací: "" },
+        body: "Č. j.: S245/1900/KS-88/1900\n",
+        fileNumber: "ÚOHS-S245/2000",
+        references: [],
+      },
+      // A line with the file number alone comes before the labelled reference.
+      {
+        record: { spisová_značka: "S0312/2021", číslo_jednací: "" },
+        body: "Spisová značka: ÚOHS-S0312/2021/KS\nČ. j.: ÚOHS-S0312/2021/KS-12345/2021/840/AB\n",
+        fileNumber: "ÚOHS-S0312/2021/KS",
+        references: ["ÚOHS-S0312/2021/KS-12345/2021/840/AB"],
+      },
+      // Real letterheads: a sentence citing the file wraps its reference onto
+      // the next line, which is no letterhead line.
+      {
+        record: {
+          spisová_značka: "S0321/2026/OD",
+          číslo_jednací: "18786/2026/400",
+        },
+        body: [
+          "Č. j. ÚOHS-18786/2026/400",
+          "Sp. zn. ÚOHS-S0321/2026/OD",
+          "Datum, místo 26. 5. 2026, Brno",
+          "ROZHODNUTÍ",
+          "ÚŘADU PRO OCHRANU HOSPODÁŘSKÉ SOUTĚŽE",
+          "Úřad pro ochranu hospodářské soutěže jako orgán příslušný k výkonu státní správy ve věcech drah",
+          "podle ustanovení § 54 odst. 1 zákona č. 266/1994 Sb., o dráhách, ve správním řízení sp. zn. ÚOHS-",
+          "S0321/2026/ODzahájeném dne 11. 5. 2026, jehož účastníky jsou:",
+        ].join("\n"),
+        fileNumber: "ÚOHS-S0321/2026/OD",
+        references: ["ÚOHS-18786/2026/400"],
+      },
+      {
+        record: {
+          spisová_značka: "S426,427,428,429",
+          číslo_jednací: "S426,427,428,429/2014/VZ-17933/2014/523/Krk",
+        },
+        body: [
+          "ROZHODNUTÍ",
+          "Č.j.:ÚOHS-S426,427,428,429/2014/VZ- Brno 22. srpna 2014",
+          "17933/2014/523/Krk",
+          "",
+          "Úřad pro ochranu hospodářské soutěže, jako orgán příslušný podle ust. § 112 zákona č. 137/2006",
+          "Sb., o veřejných zakázkách, ve znění pozdějších předpisů, ve společném správním řízení vedeném",
+          "pod sp. zn. S426,427,428,429/2014/VZ, které bylo spojeno usnesením č. j. ÚOHS-",
+          "S426,427,428,429/2014/VZ-11837/2014/523/Krk ze dne 11. 6. 2014 a které se týká správních",
+        ].join("\n"),
+        fileNumber: "ÚOHS-S426,427,428,429/2014/VZ",
+        references: ["ÚOHS-S426,427,428,429/2014/VZ-17933/2014/523/Krk"],
+      },
+      // A letterhead's label alone on its line opens no sentence.
+      {
+        record: { spisová_značka: "S16/2011", číslo_jednací: "" },
+        body: "Č. j.\nÚOHS-S16/2011/VZ-3716/2011/520/JMa\n",
+        fileNumber: "ÚOHS-S16/2011/VZ",
+        references: ["ÚOHS-S16/2011/VZ-3716/2011/520/JMa"],
+      },
+      {
+        record: { spisová_značka: "R0096/2020", číslo_jednací: "" },
+        body: "Spisová značka ÚOHS-\nR0096/2020/VZ-12/2020\n",
+        fileNumber: "ÚOHS-R0096/2020/VZ",
+        references: ["ÚOHS-R0096/2020/VZ-12/2020"],
+      },
+      // A real letterhead whose text layer drops the office prefix's accent.
+      {
+        record: { spisová_značka: "R78/2009/HS", číslo_jednací: "" },
+        body: "Č.j. UOHS-R 78/2009/HS-15406/2009/310/JMa 30. listopadu2009\n",
+        fileNumber: "ÚOHS-R78/2009/HS",
+        references: ["ÚOHS-R 78/2009/HS-15406/2009/310/JMa"],
+      },
+    ])("$record.číslo_jednací", ({ record, body, fileNumber, references }) => {
+      expect(czUohsFileNumber(record, body)).toBe(fileNumber);
+      const [file, ...rest] = czUohsDecisionIdentifiers(record, body);
+      expect(file).toEqual({
+        type: "authority-decision-number",
+        value: fileNumber,
+      });
+      expect(rest).toEqual(
+        references.map((value) => ({
+          type: "authority-reference-number",
+          value,
+        })),
+      );
+    });
+
+    test("a reference cited in the letterhead never names another file", () => {
+      // The letterhead names another proceeding than the export's serial.
+      const record = {
+        spisová_značka: "V0156/2019/VZ",
+        číslo_jednací: "12345/2019/500",
+      };
+      expect(
+        czUohsFileNumber(
+          record,
+          "Č. j.: ÚOHS-S0061,0087/2019/VZ-1/2019 Brno 2. 1. 2019\n",
+        ),
+      ).toBe("ÚOHS-V0156/2019/VZ");
+      // Two years for one serial: the export's own reference stands.
+      expect(
+        czUohsFileNumber(
+          {
+            spisová_značka: "S0110",
+            číslo_jednací: "S0110/2016/Ks-1/2016/800/AB",
+          },
+          "Č. j.: ÚOHS-S0110/2017/KS-2/2017/800/AB Brno 2. 1. 2017\n",
+        ),
+      ).toBe("ÚOHS-S0110/2016/Ks");
+    });
+
+    test("with no letterhead the export reading stands", () => {
+      expect(
+        czUohsFileNumber({
+          spisová_značka: "R4",
+          číslo_jednací: "R4/2016/VZ29770/2016/321/TNo",
+        }),
+      ).toBe("ÚOHS-R4/2016/VZ");
+      expect(
+        czUohsFileNumber({
+          spisová_značka: "S0904",
+          číslo_jednací: "1/2026/500",
+        }),
+      ).toBe("ÚOHS-S0904");
+    });
+  });
+
+  test.each([
+    ["Č.j.: S 245-R/00-1616/140/Hs\nV Praze dne 27.11.2000\n", "2000-11-27"],
+    ["Č.j.: VP/S 5/01-160 V Brně dne 21. února 2001\n", "2001-02-21"],
+    ["Č. j. VZ/S9/05-152/1131/05-KV VBrně d ne 9. března 2005\n", "2005-03-09"],
+    ["Brno: 8. července 2015\n", "2015-07-08"],
+    ["S 40/99 - 890/99-210 19. května 1999\nÚřad pro ochranu", "1999-05-19"],
+    ["ÚOHS-05086/2020/840/MWi Brno 14. 2. 2020\n", "2020-02-14"],
+    [
+      "Č. j.:ÚOHS-S180/2012/VZ-14446/2012/520/JOn V Brnědne2. srpna 2012",
+      "2012-08-02",
+    ],
+    [
+      "Č. j.:ÚOHS-S404/2012/VZ-1323/2013/512/JHl Brno21.ledna2013",
+      "2013-01-21",
+    ],
+    [
+      "ROZHODNUTÍ Číslo jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024",
+      "2024-10-01",
+    ],
+    ["Číslo jednací: ÚOHS-37007/2024/163 Brno:\n1. 10. 2024", "2024-10-01"],
+    ["V Brně dne 2. února 2001 1", "2001-02-02"],
+    // Constructed: a second label, and an officer's mark after a space.
+    [
+      "Spisová značka: ÚOHS-S0016/2011/VZ Číslo jednací: ÚOHS-3716/2011/520/JMa V Brně dne 11. 3. 2011",
+      "2011-03-11",
+    ],
+    [
+      "Č. j.: 1616/140/Hs sp. zn. S 245/00 V Praze dne 27.11.2000",
+      "2000-11-27",
+    ],
+    ["Č. j.: S 40/99 - 890/99-210 če V Brně dne 19. 5. 1999", "1999-05-19"],
+  ])("reads the issue date beside the place alone: %s", (text, iso) => {
+    expect(czUohsLetterheadDate(text)).toBe(iso);
+  });
+
+  test.each([
+    // A legal-force stamp carries no place.
+    "Rozhodnutí nabylo právní moci dne 5. 3. 2001\nČ.j.: S 1/01-1/01\n",
+    "v řízení zahájeném dne 11.1.2001 na základě žádosti",
+    "V Brně dne 31. 2. 2001",
+    // A lowercase "v" before the city is running text.
+    "sp. zn. S 12/01 vydanému v Brně dne 3. 1. 2001",
+    // Constructed (the cached corpus prints no such line): a city and a date
+    // after running text on a line a reference opens.
+    "Č. j.: S 12/01 účastník ABC, Praha 4. 5. 2001 a další",
+    "ÚOHS-S12/2001/VZ-1/2001 se sídlem Brno 4. 5. 2001 a další",
+    // A reference line's date after a word or after "dne" is a cited one.
+    "S 40/99 z 19. května 1999",
+    "S 40/99 ze d ne 19. května 1999",
+  ])("reads no issue date without its place: %s", (text) => {
+    expect(czUohsLetterheadDate(text)).toBeUndefined();
+  });
+
+  test.each([
+    `Č.j.${" ".repeat(1496)}`,
+    `Č. j.: ${"A ".repeat(740)}`,
+    `Č. j.: ${"1 ".repeat(740)}`,
+    `V Brně${" ".repeat(1494)}`,
+    `S1${"1".repeat(1498)}`,
+    `Č. j.: ${"S1/2001-".repeat(186)}`,
+    "V Brně dne ".repeat(136),
+  ])("reads a hostile letterhead without backtracking: %#", (text) => {
+    // A pattern that backtracks over these heads runs for seconds and trips
+    // the test timeout; the linear reading answers at once.
+    expect(czUohsLetterheadDate(text)).toBeUndefined();
+    expect(
+      czUohsFileNumber(
+        { spisová_značka: "S1", číslo_jednací: "S1/2001" },
+        text,
+      ),
+    ).toBe("ÚOHS-S1/2001");
+  });
+
   test("leaves out a reference number past the identifier bound", async () => {
     // A joined proceeding: the listed file number is shortened, the
     // reference number names every joined file.
@@ -711,6 +1204,9 @@ describe("ÚOHS JSON-LD", () => {
     };
 
     expect(czUohsDecisionIdentifiers(record)).toHaveLength(1);
+    // The full serial list runs past the bound too: the export's shortened
+    // value stays the file number.
+    expect(czUohsFileNumber(record)).toBe(`ÚOHS-${record.spisová_značka}`);
     const decision = await buildCzUohsDecision(record);
     expect(sanitizeResult(decision).isOk()).toBe(true);
     // A reference within the bound stays a lookup key.
@@ -800,10 +1296,61 @@ describe("ÚOHS JSON-LD", () => {
     });
   });
 
+  test("a planned decision cites the decision it reviews, never its own numbers", async () => {
+    const bytes = new Uint8Array(
+      await Bun.file(
+        new URL("__fixtures__/cz-uohs-2024-R0145.pdf", import.meta.url),
+      ).arrayBuffer(),
+    );
+    testFetchState.set(asFetchMock(async () => new Response(bytes)));
+    const decision = await buildCzUohsDecision({
+      ...(await records())[0]!,
+      spisová_značka: "R0145/2024/VZ",
+      číslo_jednací: "37007/2024/163",
+    });
+    const planned = planDecisionProjection({
+      languageIdentity: languageIdentityForAdapter(ADAPTER_KEYS.CZ_UOHS),
+      result: decision,
+      sourceId: createSafeId<"caseLawSource">(),
+    }).unwrap();
+    const cited = planned.citations.map(({ citationText }) => citationText);
+    // The text cites both own numbers; the plan's identifiers drop them.
+    expect(
+      extractCitations(
+        planned.sections.map(({ index, text }) => ({ index, text })),
+      ).map(({ citationText }) => citationText),
+    ).toEqual(
+      expect.arrayContaining(["ÚOHS-R0145/2024/VZ", "ÚOHS-37007/2024/163"]),
+    );
+    expect(planned.identifierRows.map(({ value }) => value)).toEqual(
+      expect.arrayContaining(["ÚOHS-R0145/2024/VZ", "ÚOHS-37007/2024/163"]),
+    );
+    expect(cited).not.toContain("ÚOHS-R0145/2024/VZ");
+    expect(cited).not.toContain("ÚOHS-37007/2024/163");
+    expect(cited).toEqual(
+      expect.arrayContaining(["ÚOHS-S0539/2024/VZ", "ÚOHS-31571/2024/500"]),
+    );
+  });
+
   test("emits authority identifiers as the office prints them", async () => {
     expect(czUohsDecisionIdentifiers((await records())[0]!)).toEqual([
       { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
-      { type: "authority-decision-number", value: "ÚOHS-90001/2026/163" },
+      { type: "authority-reference-number", value: "ÚOHS-90001/2026/163" },
+    ]);
+  });
+
+  test("a reference number printed after its file number stays one reference number", () => {
+    expect(
+      czUohsDecisionIdentifiers({
+        spisová_značka: "R0901/2026/VZ",
+        číslo_jednací: "R0901/2026/VZ-90001/2026/163",
+      }),
+    ).toEqual([
+      { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
+      {
+        type: "authority-reference-number",
+        value: "ÚOHS-R0901/2026/VZ-90001/2026/163",
+      },
     ]);
   });
 
@@ -1041,7 +1588,9 @@ describe("ÚOHS JSON-LD", () => {
       ),
     ).toEqual(rozhodnutí.map(({ iri }) => iri));
     expect(
-      rozhodnutí.map(() => czUohsAdapter.reconciliation.sliceOf(new Date())),
+      rozhodnutí.map(() =>
+        czUohsAdapter.reconciliation.sliceOf(new Date(createTestClock().now())),
+      ),
     ).toEqual(["all", "all", "all", "all", "all"]);
   });
 

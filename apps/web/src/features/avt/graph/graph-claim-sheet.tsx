@@ -50,7 +50,11 @@ export const GraphClaimSheet = ({
       open={opened !== null}
     >
       {opened !== null && (
-        <SheetPopup className="max-w-xl" side="inline-end">
+        <SheetPopup
+          className="max-w-xl"
+          side="inline-end"
+          closeLabel={t("common.close")}
+        >
           <SheetTitle className="sr-only">
             {t("avt.graph.claimTitle")}
           </SheetTitle>

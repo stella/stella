@@ -13,8 +13,8 @@ import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "@/api/env-online-index";
-import { POLARITY_RULE_KIND } from "@/api/handlers/case-law/polarity/consts";
 import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
+import { POLARITY_RULE_KIND } from "@/api/lib/case-law/polarity/consts";
 
 import { createBackfillRuntime } from "./backfill-runtime";
 import type {

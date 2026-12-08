@@ -9,7 +9,9 @@ import {
 
 import type { ChatMessageMetadata } from "@/components/chat/chat-ui-tools-types";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
+import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 
 type AnswerContextNotice = NonNullable<ChatMessageMetadata["contextNotice"]>;
 
@@ -68,11 +70,15 @@ export const LocalRunFilesNotSharedNotice = ({
 /** What each capability the run went without reads as. */
 const CAPABILITY_UNAVAILABLE_KEYS = {
   browser: "chat.localRun.notices.browserUnavailable",
+  skills: "chat.localRun.notices.skillsUnavailable",
 } as const satisfies Record<ChatLocalRunNoticeCapability, TranslationKey>;
 
 /** One notice in the member's words; `null` for one with nothing to say. */
 const useNoticeText = () => {
   const t = useTranslations();
+  const format = useFormatter();
+  const day = (instant: string) =>
+    format.dateTime(new Date(instant), MEDIUM_DATE_FORMAT);
   return (notice: ChatLocalRunNotice): string | null => {
     switch (notice.kind) {
       case "retrying":
@@ -95,8 +101,15 @@ const useNoticeText = () => {
         }
       case "config_warning":
         return t("chat.localRun.notices.configWarning");
+      case "agent_notice":
+        return t("chat.localRun.notices.agentNotice");
       case "capability_unavailable":
         return t(CAPABILITY_UNAVAILABLE_KEYS[notice.capability]);
+      case "sign_in_ending":
+        return t("chat.localRun.notices.signInEnding", {
+          from: day(notice.from),
+          until: day(notice.until),
+        });
       default:
         notice satisfies never;
         return panic("Unknown local run notice");
@@ -106,9 +119,10 @@ const useNoticeText = () => {
 
 /**
  * What the answer's local run said about itself while it went on: a retry of
- * the model, a warning about the agent's settings, a capability it went
- * without. Quiet lines, not errors: the server keeps each one updated on the
- * answer (one line per condition; a retry that recovers reads as recovered,
+ * the model, a warning about the agent's settings, a problem the agent
+ * reported, a capability it went without. Quiet lines, not errors: the
+ * server keeps each one updated on the answer (one line per condition; a
+ * retry that recovers reads as recovered,
  * one that ended with its turn reads as nothing), so the answer reads the
  * same live and after reload. Once the turn is no longer running, a retry
  * the stream left under way (a stop cut it off) reads as ended, as the

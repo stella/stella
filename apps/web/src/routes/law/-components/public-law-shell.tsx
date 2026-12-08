@@ -106,7 +106,10 @@ export function PublicLawBreadcrumbs() {
   // inspector narrows, decides which crumbs fold.
   return (
     <div className="@container/law-crumbs flex min-w-0 flex-1">
-      <Breadcrumb className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+      <Breadcrumb
+        className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
+        aria-label={t("common.breadcrumb")}
+      >
         <BreadcrumbList className="min-w-0 flex-1 flex-nowrap gap-1.5 overflow-hidden sm:gap-1.5">
           <LawSectionCrumb aboveDocument={aboveDocument} first>
             <Link

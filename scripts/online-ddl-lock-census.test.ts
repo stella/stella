@@ -405,6 +405,37 @@ END $probe$`;
     );
   });
 
+  test.each([
+    [
+      `CHECK (\${spliced(expression)}) NOT VALID`,
+      `\${spliced(expression)} NOT VALID`,
+    ],
+    [
+      `CHECK (\${spliced(expression)}) NOT VALID`,
+      `CHECK (\${spliced(expression)})`,
+    ],
+  ])(
+    "a CHECK expression placeholder requires the owner's exact statement: %s",
+    (before, after) => {
+      const source = ownerSource.replace(before, () => after);
+      expect(source).not.toBe(ownerSource);
+      expect(censusOnlineDdlSource(source).join("\n")).toMatch(
+        /unresolved SQL variant/iu,
+      );
+    },
+  );
+
+  test("the CHECK statement owner cannot be exported past lockTaking", () => {
+    const source = ownerSource.replace(
+      "const addCheckNotValidText =",
+      () => "export const addCheckNotValidText =",
+    );
+    expect(source).not.toBe(ownerSource);
+    expect(censusOnlineDdlSource(source).join("\n")).toMatch(
+      /must be passed through lockTaking/iu,
+    );
+  });
+
   test("the quoted-identifier interpolation allowance resolves", () => {
     const source = `${ownerSource}\nconst fixture = lockTaking({ tableName: "probe", lockQueue: "blocks_writers", text: \`ANALYZE public.\${quoteIdentifier(tableName)}\` });`;
     expect(censusOnlineDdlSource(source)).toEqual([]);

@@ -29,6 +29,8 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import { caseLawLanguageVersionsFirst } from "@stll/api-contract/case-law-reading-languages";
+import type { DecisionDocketReach } from "@stll/api-contract/decision-docket-grammar";
 import {
   decisionDocketFamilySpellings,
   type DecisionDocketSelector,
@@ -74,11 +76,9 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
-import {
-  authenticLanguageTag,
-  preferredLanguageVersionsFirst,
-} from "@/api/lib/case-law/decision-language";
+import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
 import { derivedAiCaseLawSourceFor } from "@/api/lib/case-law/derived-ai-source";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import type { PublicDecisionLanguageAlternate } from "@/api/lib/case-law/language-alternates";
@@ -107,6 +107,12 @@ export type DecisionIdentityLocator =
       family: string;
       selector: DecisionDocketSelector;
       docketJurisdiction?: string;
+      /**
+       * How far the docket is read (`equivalentDecisionDocketFamilies`):
+       * every case it may name when absent, the case named alone for a
+       * reader of one decision's own file.
+       */
+      reach?: DecisionDocketReach;
     }
   | { kind: "ecli"; value: string }
   | { kind: "reporter"; value: string }
@@ -152,19 +158,22 @@ const docketSpellingsOf = (
   {
     family,
     selector,
+    reach = "every_case",
   }: Pick<
     Extract<DecisionIdentityLocator, { kind: "docket" }>,
-    "family" | "selector"
+    "family" | "selector" | "reach"
   >,
   jurisdiction: string | undefined,
 ): string[] =>
-  decisionDocketFamilySpellings(family, jurisdiction).flatMap((spelling) => [
-    spelling,
-    ...decisionDocketTailSpellings(spelling),
-    ...(selector.kind === "sheet"
-      ? [`${spelling}-${selector.value}`, `${spelling} - ${selector.value}`]
-      : []),
-  ]);
+  decisionDocketFamilySpellings(family, jurisdiction, reach).flatMap(
+    (spelling) => [
+      spelling,
+      ...decisionDocketTailSpellings(spelling),
+      ...(selector.kind === "sheet"
+        ? [`${spelling}-${selector.value}`, `${spelling} - ${selector.value}`]
+        : []),
+    ],
+  );
 
 const docketCitationKeys = (
   value: string,
@@ -186,7 +195,7 @@ const docketCitationKeys = (
 export const docketFamilyCitationKeys = (
   locator: Pick<
     Extract<DecisionIdentityLocator, { kind: "docket" }>,
-    "family" | "selector" | "docketJurisdiction"
+    "family" | "selector" | "docketJurisdiction" | "reach"
   >,
   jurisdiction?: string,
   scope: "all" | "legacy" = "all",
@@ -194,9 +203,14 @@ export const docketFamilyCitationKeys = (
   if (scope === "all" && readsUsReporterCitations(jurisdiction)) {
     return normalizeUsDocketKeys(locator.family, "reference");
   }
-  const mainKeys = docketSpellingsOf(locator, jurisdiction).map(
-    bareCitationKey,
-  );
+  // Unscoped, the docket is also read under the jurisdiction whose grammar
+  // read it, so the other spellings that grammar names are read too.
+  const mainKeys = [
+    ...docketSpellingsOf(locator, jurisdiction),
+    ...(jurisdiction === undefined && locator.docketJurisdiction !== undefined
+      ? docketSpellingsOf(locator, locator.docketJurisdiction)
+      : []),
+  ].map(bareCitationKey);
   const usKeys =
     scope === "all" &&
     jurisdiction === undefined &&
@@ -217,6 +231,7 @@ const LOCATOR_KIND_OF_IDENTIFIER_TYPE = {
   [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]: "neutral",
   [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: "reporter",
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]: "reference",
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]: "reference",
   [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]: "reference",
 } as const satisfies Record<
   DecisionIdentifierType,
@@ -271,6 +286,11 @@ type LookupDecisionsByIdentityOptions = {
    * same statement (`lookupDecisionsByIdentities`).
    */
   otherReads?: readonly JurisdictionIdentityRead[];
+  /**
+   * The caller's reading languages (`caseLawReadingLanguages`): which
+   * language version stands for each decision answered.
+   */
+  readingLanguages: readonly string[];
 };
 
 /**
@@ -490,7 +510,12 @@ const usLegacyIdentifierSource = (
     tx
       .select({ id: caseLawSources.id })
       .from(caseLawSources)
-      .where(eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER)),
+      .where(
+        and(
+          eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER),
+          sql`${caseLawSources.decisionIdentifierBackfillVersion} IS DISTINCT FROM ${DECISION_IDENTIFIER_BACKFILL_VERSION}`,
+        ),
+      ),
   );
 
 type LegacyUsDocketDecisionIdsOptions = {
@@ -705,7 +730,11 @@ export const decisionIdsNamedBy = ({
       inArray(
         publishedCaseLawDecisions.docketFamilyKey,
         locator.kind === "docket" && country !== undefined
-          ? docketFamilyKeysToRead(locator.family, country)
+          ? docketFamilyKeysToRead(
+              locator.family,
+              country,
+              locator.reach ?? "every_case",
+            )
           : [familyKey],
       ),
     );
@@ -834,6 +863,7 @@ type LookupDecisionsByIdentitiesOptions = {
   /** Non-empty: every jurisdiction the reference is read in. */
   reads: readonly [JurisdictionIdentityRead, ...JurisdictionIdentityRead[]];
   countries?: readonly string[];
+  readingLanguages: readonly string[];
 };
 
 /** One condition, or the disjunction of several, without a lone `OR` wrapper. */
@@ -853,6 +883,7 @@ export const lookupDecisionsByIdentities = async ({
   caseLawDb,
   countries,
   reads: [first, ...otherReads],
+  readingLanguages,
 }: LookupDecisionsByIdentitiesOptions): Promise<DecisionIdentityRow[]> =>
   await lookupDecisionsByIdentity({
     caseLawDb,
@@ -860,12 +891,14 @@ export const lookupDecisionsByIdentities = async ({
     locator: first.locator,
     ...(countries === undefined ? {} : { countries }),
     otherReads,
+    readingLanguages,
   });
 
 export const lookupDecisionsByIdentity = async ({
   caseLawDb,
   countries = CASE_LAW_SURFACE_COUNTRIES.pages,
   otherReads = [],
+  readingLanguages,
   ...first
 }: LookupDecisionsByIdentityOptions): Promise<DecisionIdentityRow[]> => {
   const reads: readonly [
@@ -880,6 +913,7 @@ export const lookupDecisionsByIdentity = async ({
       const caseNumberKeys = decisionDocketFamilySpellings(
         locator.value,
         country,
+        locator.reach ?? "every_case",
       )
         .flatMap((spelling) => docketCitationKeys(spelling, country))
         .filter((key) => key.length > 0);
@@ -1009,14 +1043,15 @@ export const lookupDecisionsByIdentity = async ({
     );
     // Translations share one decision identity; distinct language groups still
     // require the caller to choose between decisions. The version that stands
-    // for a group is the one a reader should get: the decision's own language,
-    // else English, never merely the translation that sorted first.
+    // for a group is the one the caller's reading order picks, never merely
+    // the translation that sorted first.
     const { representatives } = collapseByLanguageGroup(
-      preferredLanguageVersionsFirst(
+      caseLawLanguageVersionsFirst(
         decisions.map(({ authenticLanguageCode, ...decision }) => ({
           ...decision,
-          authenticLanguage: authenticLanguageTag(authenticLanguageCode),
+          caseLanguage: authenticLanguageTag(authenticLanguageCode),
         })),
+        { readingLanguages },
       ),
       (id) => {
         const group = groupById.get(id);
@@ -1029,7 +1064,7 @@ export const lookupDecisionsByIdentity = async ({
       ({
         languageGroupKey,
         courtId,
-        authenticLanguage: _authenticLanguage,
+        caseLanguage: _caseLanguage,
         exactDocketIdentity: _exactDocketIdentity,
         ...decision
       }): DecisionIdentityRow =>

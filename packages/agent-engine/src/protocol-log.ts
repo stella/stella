@@ -19,11 +19,14 @@ import {
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
 } from "@stll/api-contract/desktop-runner";
 import { hmacSha256Hex } from "@stll/sha256/node";
 
 import {
   ACP_CLIENT_INFO,
+  ACP_COMPACTION_STATUSES,
+  ACP_NOTICE_SEVERITIES,
   ACP_PERMISSION_OPTION_KINDS,
   ACP_STOP_REASONS,
   ACP_TOOL_KINDS,
@@ -332,6 +335,18 @@ const CLAUDE_SYSTEM_FIELDS: Readonly<Record<ClaudeSystemSubtype, Fields>> = {
     agents: SIZE,
     skills: SIZE,
     plugins: SIZE,
+    plugin_errors: list({
+      plugin: OPAQUE,
+      type: vocabulary([
+        "path-not-found",
+        "generic-error",
+        "manifest-validation-error",
+        "dependency-unsatisfied",
+        "hook-load-failed",
+      ]),
+      message: SIZE,
+      path: SIZE,
+    }),
   },
   api_retry: {
     attempt: NUMBER,
@@ -386,6 +401,7 @@ const CLAUDE_SYSTEM_FIELDS: Readonly<Record<ClaudeSystemSubtype, Fields>> = {
   permission_denied: { tool_name: CLAUDE_TOOLS, tool_use_id: IDENTIFIER },
   mirror_error: {},
   informational: {},
+  session_writes_lost: {},
 };
 
 /** Control requests in both directions, by subtype. */
@@ -425,6 +441,7 @@ const CLAUDE_CONTROL_REQUEST_FIELDS: Readonly<
   },
   interrupt: {},
   get_usage: { skip_behaviors: BOOLEAN },
+  get_settings: {},
   mcp_set_servers: { servers: SIZE },
   set_permission_mode: {
     mode: vocabulary([
@@ -473,6 +490,11 @@ const CLAUDE_CONTROL_RESPONSE_FIELDS = {
     five_hour: CLAUDE_USAGE_WINDOW,
     seven_day: CLAUDE_USAGE_WINDOW,
   }),
+  // `get_settings`: paths and rules, so only their size.
+  effective: SIZE,
+  sources: SIZE,
+  applied: SIZE,
+  withheld: BOOLEAN,
 } as const satisfies Fields;
 
 const CLAUDE_STREAM_EVENT = object({
@@ -540,8 +562,26 @@ const CLAUDE_LINE_FIELDS: Readonly<Record<ClaudeLineType, MessageShape>> = {
     error: CLAUDE_ASSISTANT_ERRORS,
     uuid: IDENTIFIER,
   }),
-  // `content` is a list of blocks or, written by Stella, one string.
-  user: shape({ message: object({ content: list(CLAUDE_CONTENT_BLOCK) }) }),
+  // `content` is a list of blocks or, written by Stella, one string. Who
+  // wrote it: a person (`origin`) or the host (`isSynthetic`).
+  user: shape({
+    message: object({ content: list(CLAUDE_CONTENT_BLOCK) }),
+    origin: object({
+      kind: vocabulary([
+        "human",
+        "channel",
+        "peer",
+        "coordinator",
+        "task-notification",
+        "observer",
+        "observer-activity",
+        "auto-continuation",
+        "unclassified",
+      ]),
+    }),
+    isSynthetic: BOOLEAN,
+    shouldQuery: BOOLEAN,
+  }),
   result: shape({
     subtype: vocabulary([
       "success",
@@ -562,6 +602,7 @@ const CLAUDE_LINE_FIELDS: Readonly<Record<ClaudeLineType, MessageShape>> = {
     errors: SIZE,
     modelUsage: SIZE,
     permission_denials: SIZE,
+    credential_expires_at: INSTANT,
   }),
   system: shape({}, { key: "subtype", cases: casesOf(CLAUDE_SYSTEM_FIELDS) }),
   stream_event: shape({ event: CLAUDE_STREAM_EVENT }),
@@ -978,6 +1019,36 @@ const ACP_SESSION_UPDATES = {
   available_commands_update: { availableCommands: SIZE },
   config_option_update: { configOptions: SIZE },
   session_info_update: { title: SIZE, updatedAt: SIZE },
+  compaction_update: {
+    compactionId: IDENTIFIER,
+    status: vocabulary(ACP_COMPACTION_STATUSES),
+    summary: SIZE,
+    error: SIZE,
+  },
+  compaction_summary_chunk: { compactionId: IDENTIFIER, content: SIZE },
+  notice: {
+    severity: vocabulary(ACP_NOTICE_SEVERITIES),
+    title: SIZE,
+    description: SIZE,
+  },
+  subagent_update: {
+    sessionId: IDENTIFIER,
+    title: SIZE,
+    description: SIZE,
+    capabilities: SIZE,
+    state: SIZE,
+    cwd: SIZE,
+    additionalDirectories: SIZE,
+  },
+  session_message: {
+    messageId: IDENTIFIER,
+    senderSessionId: IDENTIFIER,
+    recipientSessionId: IDENTIFIER,
+    senderMessageId: IDENTIFIER,
+    recipientMessageId: IDENTIFIER,
+    content: SIZE,
+  },
+  session_message_chunk: { messageId: IDENTIFIER, content: SIZE },
 } as const satisfies Record<string, Fields>;
 
 const ACP_SESSION = { sessionId: IDENTIFIER } as const;
@@ -986,6 +1057,7 @@ const ACP_OPEN_SESSION = {
   cwd: SIZE,
   mcpServers: SIZE,
   additionalDirectories: SIZE,
+  systemPrompt: SIZE,
 } as const satisfies Fields;
 
 const ACP_PARAMS: Readonly<Record<string, Fields>> = {
@@ -999,7 +1071,12 @@ const ACP_PARAMS: Readonly<Record<string, Fields>> = {
     }),
   },
   authenticate: { methodId: OPAQUE },
-  "session/new": { cwd: SIZE, mcpServers: SIZE, additionalDirectories: SIZE },
+  "session/new": {
+    cwd: SIZE,
+    mcpServers: SIZE,
+    additionalDirectories: SIZE,
+    systemPrompt: SIZE,
+  },
   "session/load": ACP_OPEN_SESSION,
   "session/resume": ACP_OPEN_SESSION,
   "session/prompt": { ...ACP_SESSION, prompt: SIZE },
@@ -1101,6 +1178,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
       type: vocabulary(Object.values(SIDECAR_RUN_SESSION)),
       sessionId: IDENTIFIER,
       boundary: IDENTIFIER,
+      reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
     }),
     ...SIDECAR_LAUNCH,
     model: OPAQUE,
@@ -1247,12 +1325,17 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
     outcome: vocabulary(DESKTOP_RUNNER_RUN_OUTCOMES),
     harnessSessionId: IDENTIFIER,
     harnessBoundary: IDENTIFIER,
+    harnessSessionLost: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
   },
   "folder.restored": {
     requestId: IDENTIFIER,
     outcome: vocabulary(SIDECAR_RESTORE_OUTCOMES),
   },
   "background.tasks": { runId: IDENTIFIER, count: NUMBER },
+  "run.session_lost": {
+    runId: IDENTIFIER,
+    reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
+  },
   rejected: {
     reason: vocabulary(SIDECAR_REJECTIONS),
     messageType: vocabulary(Object.values(SIDECAR_HOST_MESSAGE)),

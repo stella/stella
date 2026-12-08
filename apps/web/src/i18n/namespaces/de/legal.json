@@ -205,7 +205,8 @@
       "snapshot": "Rechtsprechung aus festem Datenstand",
       "sourcesBehind": "Nicht aktuelle Quellen",
       "unknown": "Aktualisierungszeit der Rechtsprechung unbekannt",
-      "updated": "Rechtsprechung aktualisiert {time}"
+      "updated": "Rechtsprechung aktualisiert {time}",
+      "updatedSourcesBehind": "Rechtsprechung aktualisiert {time} · {count, plural, one {# Quelle nicht aktuell} other {# Quellen nicht aktuell}}"
     },
     "languages": {
       "count": "{count, plural, one {# Sprache} other {# Sprachen}}",
@@ -424,6 +425,7 @@
       "textPending": "Der Entscheidungstext wird noch abgerufen",
       "textReadFailed": "Der Entscheidungstext konnte nicht geladen werden",
       "textUnavailable": "Für diese Entscheidung liegt kein Text vor",
+      "unnumberedParagraphReference": "Absatz ohne Nummer",
       "versionAtDecisionDateInferred": "Fassung zum Entscheidungsdatum (abgeleitet)",
       "versionBasisInferredCompact": "Entscheidungsdatum · abgeleitet",
       "versionBasisInferredExplanation": "Die Fassung wird aus dem Entscheidungsdatum abgeleitet. Die Entscheidung gibt nicht an, welche Fassung gilt."
@@ -868,11 +870,14 @@
           "loadFailed": "Vorlagen konnten nicht geladen werden."
         }
       },
+      "lastChangedBy": "Zuletzt geändert von {name}",
+      "mostUsed": "Am häufigsten verwendet",
       "new": "Neu",
       "newLabel": "Neues Element",
       "noMatches": "Nichts in der Bibliothek passt zu „{query}“",
       "searchPlaceholder": "Bibliothek durchsuchen",
-      "templateDetail": "{fields, plural, one {# Feld} other {# Felder}} · {uses, plural, =0 {noch nicht verwendet} one {einmal verwendet} other {#-mal verwendet}}",
+      "usage": "{uses, plural, one {# Verwendung} other {# Verwendungen}} durch {people, plural, one {# Person} other {# Personen}} in den letzten 90 Tagen",
+      "usageNone": "In den letzten 90 Tagen nicht verwendet",
       "viewAll": "Alle {count} anzeigen"
     },
     "mcp": {
@@ -1218,11 +1223,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Zu dieser Passage aus {citation}:\n\n„{quote}“\n\n",
-      "colorGreen": "Grün",
-      "colorRed": "Rot",
-      "colorSky": "Blau",
-      "colorViolet": "Violett",
-      "colorYellow": "Gelb",
       "commentPlaceholder": "Kommentar schreiben…",
       "commentText": "Kommentartext",
       "commentedPassage": "Kommentierte Textstelle",
@@ -1419,11 +1419,14 @@
     "viewOnGithub": "Auf GitHub ansehen"
   },
   "readerAnswers": {
+    "answerIn": "Antworten auf",
+    "answerInLanguage": "Antwortsprache: {language}",
     "answerLanguage": "Antwortsprache",
     "budgetError": "Das Budget für Antworten ist aufgebraucht.",
     "documentLanguage": "Dokumentsprache ({language})",
     "expand": "Antwort aufklappen",
     "explain": "Erklären",
+    "explainTurn": "Erkläre die markierte Textstelle.",
     "followUp": "Rückfrage stellen",
     "followUpRequired": "Geben Sie eine Rückfrage ein, um sie zu senden.",
     "invalidCitations": "{count, plural, one {# Fundstelle konnte nicht überprüft werden.} other {# Fundstellen konnten nicht überprüft werden.}}",

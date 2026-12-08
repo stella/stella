@@ -131,6 +131,7 @@
       "aiOutputInvalid": "The AI answer had an unexpected format. Try again.",
       "aiOutputModerated": "The AI provider moderated the output. Rephrase the request or choose another model.",
       "aiUnknown": "The AI request failed. Try again.",
+      "errorActionsUnchecked": "The coding agent on your computer could not check some of its actions, so they did not run. Choose another option under Permissions so it asks you about them, then send this again.",
       "errorFailed": "The agent on your computer ended this turn without saying why. Try again.",
       "errorFolderUnavailable": "The folder linked to this chat is not available on your computer. Check it in stella desktop, then send this again.",
       "errorLimitReached": "The coding agent on your computer reached its usage limit. Try again once the limit resets.",
@@ -139,6 +140,7 @@
       "errorNotReached": "Your computer did not pick up this turn. Make sure stella desktop is open and connected, then try again.",
       "errorRelinked": "stella desktop was linked again on your computer, so this turn stopped. Send it again.",
       "errorRestoring": "Your computer is still undoing file changes. Send this again in a moment.",
+      "errorToolsUnavailable": "The coding agent on your computer could not connect to stella's tools, so this turn did not run. Check that your computer can reach stella, then try again.",
       "errorUnavailable": "Your computer stopped running this turn. Make sure stella desktop is open and connected, then try again.",
       "refusalFolderNotApproved": "Allow the coding agent to work in the folder linked to this chat first.",
       "refusalHarnessUnavailable": "The coding agent on your computer cannot take this request right now. Check it in stella desktop.",
@@ -182,11 +184,14 @@
       "limitResumeContinue": "Continue automatically when it resets",
       "limitResumeScheduled": "Continues automatically at {time}.",
       "notices": {
+        "agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
         "browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
         "configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
         "recovered": "The model responded again after the coding agent on your computer retried.",
         "retrying": "The model is not responding. The coding agent on your computer is trying again.",
-        "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number})."
+        "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
+        "signInEnding": "The coding agent on your computer will need you to sign in again between {from} and {until}. Sign in through stella desktop before then.",
+        "skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them."
       },
       "output": {
         "arriving": "Still arriving from the computer that ran this step",

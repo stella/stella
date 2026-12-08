@@ -141,6 +141,26 @@ type DatabaseRuntimeOptions<BatchTransaction> = RuntimeOptions & {
   close: () => Promise<void>;
 };
 
+/** Every backfill checkpoint row starts from this seed; an existing row stays. */
+export const BACKFILL_SEED_SQL =
+  "INSERT INTO database_backfill_states (name, cursor, batch) VALUES ($1, $2, $3::text::jsonb) ON CONFLICT (name) DO NOTHING";
+
+export const backfillSeedParams = ({
+  name,
+  initialCursor,
+  config,
+  initialSize,
+}: {
+  name: string;
+  initialCursor: string | null;
+  config: HealthConfig;
+  initialSize: number;
+}): [string, string | null, string] => [
+  name,
+  initialCursor,
+  JSON.stringify({ ...initialBatchState(config), size: initialSize }),
+];
+
 export const decodeCheckpoint = (row: unknown) => {
   if (!isRecord(row) || !isRecord(row["batch"])) {
     return panic("Invalid backfill checkpoint");
@@ -521,12 +541,8 @@ const createRuntime = <BatchTransaction>({
       lockTimeoutMs: config.batchLockTimeoutMs,
     });
     await q(
-      "INSERT INTO database_backfill_states (name, cursor, batch) VALUES ($1, $2, $3::text::jsonb) ON CONFLICT (name) DO NOTHING",
-      [
-        name,
-        initialCursor,
-        JSON.stringify({ ...initialBatchState(config), size: initialSize }),
-      ],
+      BACKFILL_SEED_SQL,
+      backfillSeedParams({ name, initialCursor, config, initialSize }),
     );
     const checkpoint = decodeCheckpoint(
       (

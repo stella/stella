@@ -14,7 +14,14 @@ import { Script } from "node:vm";
 import * as v from "valibot";
 
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
+
+// Reviewed at this commit: a composite action whose commit.sh commits the
+// changed paths through the GitHub API with the token the step passes (git
+// add, diff and ls-files, gh api and gh pr, jq); it runs no repository code.
+const REVIEWED_SIGNED_COMMIT =
+  "stella/.github/.github/actions/signed-commit@192a7cefe4b5106b81f52b40ba70750847c36b68";
 
 const read = (name: string) =>
   readFileSync(
@@ -162,6 +169,21 @@ describe("screenshot regeneration trust boundary", () => {
 
   test("the publish job runs no branch code and mints the token last", () => {
     const publish = stepsOf(publishWorkflow, "publish");
+    // The push step runs the shared action with the App token: it is
+    // reviewed at one commit, and a stella-shared bump says how to move it.
+    const push =
+      publish.find((step) => step.name === "Push regenerated baselines")
+        ?.uses ?? "";
+    const shift = stellaSharedShift(REVIEWED_SIGNED_COMMIT, push);
+    expect(
+      push,
+      shift === undefined
+        ? "the push step must run the reviewed signed-commit action"
+        : stellaSharedBumpSteps(
+            shift,
+            "scripts/marketing-screenshots-publish.test.ts (REVIEWED_SIGNED_COMMIT)",
+          ),
+    ).toBe(REVIEWED_SIGNED_COMMIT);
     // An allowlist, not a denylist: the job holds the push key, so every
     // step is pinned by name and action, and shell steps may only call the
     // commands above. Anything new fails here until reviewed.
@@ -183,10 +205,7 @@ describe("screenshot regeneration trust boundary", () => {
         "Mint App token",
         "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
       ],
-      [
-        "Push regenerated baselines",
-        "stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca",
-      ],
+      ["Push regenerated baselines", REVIEWED_SIGNED_COMMIT],
     ]);
     for (const step of publish) {
       if (step.run !== undefined) {

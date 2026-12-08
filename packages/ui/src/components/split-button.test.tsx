@@ -47,3 +47,23 @@ test("a text primary gets no tooltip", () => {
   );
   expect(primaryHasTooltip(markup)).toBe(false);
 });
+
+test("a menu disabled with a reason keeps its chevron focusable and says why", () => {
+  const markup = renderToStaticMarkup(
+    <SplitButton
+      menu={null}
+      menuDisabledReason="Saving the answer language"
+      menuLabel="Answer language"
+      onPrimaryClick={() => undefined}
+    >
+      Explain
+    </SplitButton>,
+  );
+  const chevron = /<button[^>]*aria-label="Answer language"[^>]*>/u
+    .exec(markup)
+    ?.at(0);
+  expect(chevron).toBeDefined();
+  expect(chevron).toContain('aria-disabled="true"');
+  expect(chevron).not.toMatch(/\sdisabled(?:=""|\s|>)/u);
+  expect(markup).toContain("Saving the answer language");
+});

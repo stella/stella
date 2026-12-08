@@ -77,7 +77,7 @@ const renderForm = ({ signedIn }: RenderOptions) => {
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <ContactForm />
-        <ToastProvider />
+        <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
     </QueryClientProvider>,
   );

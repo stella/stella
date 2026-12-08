@@ -7,11 +7,11 @@
 import {
   POLARITY,
   POLARITY_PRECEDENCE,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 import type {
   ClassifiablePolarity,
   Polarity,
-} from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
 
 /** Which way a single mention leans towards the decision it names. */
 type MentionSide = "departs" | "relies" | "neither";

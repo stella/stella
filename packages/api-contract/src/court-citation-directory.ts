@@ -70,6 +70,22 @@ export type DirectoryCourt = {
    * abbreviation a publisher prints in its court field (`Bánovce n/B`).
    */
   extraAliases?: readonly string[] | undefined;
+  /**
+   * The whole name in the genitive, as a citation writes it after the
+   * decision (`rozsudek Krajského soudu v Brně`). Required on a Czech or
+   * Slovak court (`DeclinedDirectoryCourt`); absent elsewhere.
+   */
+  citationGenitive?: string | undefined;
+};
+
+/**
+ * A Czech or Slovak decision body: a citation names it in the genitive
+ * (`rozhodnutí Úřadu pro ochranu hospodářské soutěže`), so the directory
+ * cannot list one without that form. A court's is derived from its head's
+ * declension; a body without a court head writes it out.
+ */
+export type DeclinedDirectoryCourt = DirectoryCourt & {
+  citationGenitive: string;
 };
 
 /**
@@ -117,26 +133,43 @@ const slovakAdjective = (nominative: string): readonly string[] => {
 const CZECH_COURT_NOUN = ["soud", "soudu", "soudu", "soudu", "soudem"];
 const SLOVAK_COURT_NOUN = ["súd", "súdu", "súdu", "súde", "súdom"];
 
+/** The head phrase in one case: each adjective's form, then the noun's. */
+const headInCase = (
+  adjectives: readonly string[],
+  decline: (adjective: string) => readonly string[],
+  noun: readonly string[],
+  index: number,
+): string =>
+  [...adjectives.map((adjective) => decline(adjective)[index]), noun[index]]
+    .map((form) => form ?? panic(`A head without case ${String(index)}`))
+    .join(" ");
+
 /** A head phrase of adjectives and a noun, declined case by case. */
 const declinedHead = (
   adjectives: readonly string[],
   decline: (adjective: string) => readonly string[],
   noun: readonly string[],
 ): readonly [string, ...string[]] => {
-  const declined = adjectives.map(decline);
-  const forms = noun.map((nounForm, index) =>
-    [...declined.map((cases) => cases[index] ?? ""), nounForm].join(" "),
+  const forms = noun.map((_, index) =>
+    headInCase(adjectives, decline, noun, index),
   );
   const [first, ...rest] = [...new Set(forms)];
   return first === undefined ? panic("A head without forms") : [first, ...rest];
 };
 
+/** A Czech or Slovak head, with the genitive a citation names it in. */
+type DeclinedCourtHead = CourtHead & { genitive: string };
+
+/** The genitive's place in `czechAdjective`'s and `slovakAdjective`'s cases. */
+const GENITIVE = 1;
+
 const czechHead = (
   adjectives: readonly string[],
   codes: readonly string[],
   english?: readonly string[],
-): CourtHead => ({
+): DeclinedCourtHead => ({
   forms: declinedHead(adjectives, czechAdjective, CZECH_COURT_NOUN),
+  genitive: headInCase(adjectives, czechAdjective, CZECH_COURT_NOUN, GENITIVE),
   codes,
   english,
 });
@@ -145,8 +178,14 @@ const slovakHead = (
   adjectives: readonly string[],
   codes: readonly string[],
   english?: readonly string[],
-): CourtHead => ({
+): DeclinedCourtHead => ({
   forms: declinedHead(adjectives, slovakAdjective, SLOVAK_COURT_NOUN),
+  genitive: headInCase(
+    adjectives,
+    slovakAdjective,
+    SLOVAK_COURT_NOUN,
+    GENITIVE,
+  ),
   codes,
   english,
 });
@@ -305,8 +344,11 @@ const czCourt = (
   seat: CourtSeat | undefined,
   ecliCodes: readonly string[] = [],
   branch?: DirectoryCourt["branch"],
-): DirectoryCourt => {
-  const [nominativeHead] = COURT_HEADS.CZE[head].forms;
+): DeclinedDirectoryCourt => {
+  const {
+    forms: [nominativeHead],
+    genitive: genitiveHead,
+  } = COURT_HEADS.CZE[head];
   const seatText =
     seat === undefined
       ? ""
@@ -323,6 +365,9 @@ const czCourt = (
   const name = `${nominativeHead}${seatText}${branchText}`;
   return {
     name,
+    // The seat follows its preposition and the branch its noun, so only the
+    // head declines.
+    citationGenitive: `${genitiveHead}${seatText}${branchText}`,
     head,
     seat,
     branch,
@@ -337,14 +382,15 @@ const district = (
   form: string,
   preposition = "v",
   ecliCodes: readonly string[] = [],
-): DirectoryCourt =>
+): DeclinedDirectoryCourt =>
   czCourt("OS", seatIn(nominative, form, preposition), ecliCodes);
 
-const districtBare = (nominative: string): DirectoryCourt =>
+const districtBare = (nominative: string): DeclinedDirectoryCourt =>
   czCourt("OS", { nominative });
 
-const prague = (number: number): DirectoryCourt => ({
+const prague = (number: number): DeclinedDirectoryCourt => ({
   name: `Obvodní soud pro Prahu ${String(number)}`,
+  citationGenitive: `${COURT_HEADS.CZE.ObvS.genitive} pro Prahu ${String(number)}`,
   head: "ObvS",
   seat: seatIn(`Praha ${String(number)}`, `Prahu ${String(number)}`, "pro"),
   pragueDistrict: number,
@@ -356,7 +402,8 @@ const regional = (
   nominative: string,
   form: string,
   branch?: DirectoryCourt["branch"],
-): DirectoryCourt => czCourt("KS", seatIn(nominative, form), [], branch);
+): DeclinedDirectoryCourt =>
+  czCourt("KS", seatIn(nominative, form), [], branch);
 
 /**
  * District courts' ECLI codes, each read off that court's own published
@@ -445,7 +492,9 @@ const czObservedEcliCodes: ReadonlyMap<string, string> = new Map(
   Object.entries(CZ_OBSERVED_ECLI_CODES),
 );
 
-const withObservedCode = (court: DirectoryCourt): DirectoryCourt => {
+const withObservedCode = <Court extends DirectoryCourt>(
+  court: Court,
+): Court => {
   const observed = czObservedEcliCodes.get(court.name);
   return observed === undefined
     ? court
@@ -469,10 +518,10 @@ const CZ_IDS_WITHOUT_ECLI_CODE: Readonly<Record<string, string>> = {
  * declares for a court without one. A court with neither, or with several
  * codes and no declared id, stops the module from loading.
  */
-const withDirectoryId = (
-  court: DirectoryCourt,
+const withDirectoryId = <Court extends DirectoryCourt>(
+  court: Court,
   declared: Readonly<Record<string, string>>,
-): DirectoryCourt => {
+): Court => {
   const id =
     declared[court.name] ??
     (court.ecliCodes.length === 1 ? court.ecliCodes[0] : undefined);
@@ -486,7 +535,7 @@ const withDirectoryId = (
  * the apex courts, both high courts, the regional courts and their branches,
  * the Municipal Court in Prague, and the 86 district-level courts.
  */
-const CZE_COURTS: readonly DirectoryCourt[] = (
+const CZE_COURTS: readonly DeclinedDirectoryCourt[] = (
   [
     czCourt("US", undefined),
     czCourt("NS", undefined),
@@ -633,14 +682,12 @@ const CZE_COURTS: readonly DirectoryCourt[] = (
     // decline, so its name's cases are written out.
     {
       name: "Úřad pro ochranu hospodářské soutěže",
+      citationGenitive: "Úřadu pro ochranu hospodářské soutěže",
       head: "ÚOHS",
       ecliCodes: [],
-      extraAliases: [
-        "Úřadu pro ochranu hospodářské soutěže",
-        "Úřadem pro ochranu hospodářské soutěže",
-      ],
+      extraAliases: ["Úřadem pro ochranu hospodářské soutěže"],
     },
-  ] satisfies DirectoryCourt[]
+  ] satisfies DeclinedDirectoryCourt[]
 )
   .map(withObservedCode)
   .map((court) => withDirectoryId(court, CZ_IDS_WITHOUT_ECLI_CODE));
@@ -658,8 +705,8 @@ const SLOVAK_SEAT_NOMINATIVES: Readonly<Record<string, string>> = {
 };
 
 /** The head a Slovak registry name opens with; longest first. */
-const slovakHeadOf = (name: string): readonly [string, CourtHead] => {
-  const heads = Object.entries<CourtHead>(COURT_HEADS.SVK).toSorted(
+const slovakHeadOf = (name: string): readonly [string, DeclinedCourtHead] => {
+  const heads = Object.entries<DeclinedCourtHead>(COURT_HEADS.SVK).toSorted(
     ([, left], [, right]) => right.forms[0].length - left.forms[0].length,
   );
   return (
@@ -697,18 +744,29 @@ const SK_PUBLISHER_ABBREVIATIONS: Readonly<Record<string, readonly string[]>> =
  * head the name opens with, and the seat after it (`v Bratislave` or a bare
  * `Bratislava I`). The id is the court's ECLI code.
  */
-const SVK_COURTS: readonly DirectoryCourt[] = [
+const SVK_COURTS: readonly DeclinedDirectoryCourt[] = [
   ...Object.entries(SK_ECLI_COURT_REGISTRY).map(
     ([code, { name }]) => [code, name] as const,
   ),
   ...Object.entries(SK_OBSERVED_COURTS),
-].map(([code, name]) => {
-  const [head, { forms }] = slovakHeadOf(name);
+].map(([code, name]): DeclinedDirectoryCourt => {
+  const [head, { forms, genitive }] = slovakHeadOf(name);
   const rest = name.slice(forms[0].length).trim();
+  // What follows the head is a seat after its preposition, a bare seat
+  // (`Bratislava I`) or the country in the genitive, so only the head
+  // declines.
+  const citationGenitive = rest === "" ? genitive : `${genitive} ${rest}`;
   const apex = APEX_COUNTRY_SUFFIXES.SVK.some((suffix) => suffix === rest);
   const extraAliases = SK_PUBLISHER_ABBREVIATIONS[code];
   if (apex) {
-    return { id: code, name, head, ecliCodes: [code], extraAliases };
+    return {
+      id: code,
+      name,
+      citationGenitive,
+      head,
+      ecliCodes: [code],
+      extraAliases,
+    };
   }
   const located = rest.startsWith("v ") ? rest.slice(2).trim() : undefined;
   const seat: CourtSeat =
@@ -726,6 +784,7 @@ const SVK_COURTS: readonly DirectoryCourt[] = [
   return {
     id: code,
     name,
+    citationGenitive,
     head,
     seat,
     seatCode,
@@ -1892,3 +1951,64 @@ export const courtCitationGrammarOf = (
   ).find(([candidate]) => candidate === country)?.[1];
   return entry?.kind === "grammar" ? entry : undefined;
 };
+
+/** The jurisdictions whose citations name a decision body in the genitive. */
+const DECLINED_COURTS = {
+  CZE: CZE_COURTS,
+  SVK: SVK_COURTS,
+} as const satisfies Record<string, readonly DeclinedDirectoryCourt[]>;
+
+const citationGenitivesByName: ReadonlyMap<string, string> = new Map(
+  Object.entries(DECLINED_COURTS).flatMap(([country, courts]) =>
+    courts.map((court) => [`${country}:${court.name}`, court.citationGenitive]),
+  ),
+);
+
+/**
+ * How a Czech or Slovak court name declines when the directory does not list
+ * it: the adjectives before the court noun and the noun itself, through the
+ * same declension the directory's heads are built from.
+ */
+const COURT_NAME_DECLENSIONS = {
+  CZE: { decline: czechAdjective, noun: CZECH_COURT_NOUN, adjective: /[ýí]$/u },
+  SVK: {
+    decline: slovakAdjective,
+    noun: SLOVAK_COURT_NOUN,
+    adjective: /[ýyí]$/u,
+  },
+} as const satisfies Record<keyof typeof DECLINED_COURTS, unknown>;
+
+/**
+ * A court name that opens with adjectives and the court noun, in the
+ * genitive: the opening declines, the rest (`v Brně`, `ČSR`, `Bánovce n/B`)
+ * stands. Undefined where the name does not open that way.
+ */
+const genitiveOfCourtName = (
+  country: keyof typeof DECLINED_COURTS,
+  name: string,
+): string | undefined => {
+  const { adjective, decline, noun } = COURT_NAME_DECLENSIONS[country];
+  const words = name.split(" ");
+  const nounIndex = words.indexOf(noun[0] ?? panic("A noun without forms"));
+  const adjectives = words.slice(0, Math.max(nounIndex, 0));
+  if (nounIndex === -1 || !adjectives.every((word) => adjective.test(word))) {
+    return undefined;
+  }
+  return [
+    headInCase(adjectives, decline, noun, GENITIVE),
+    ...words.slice(nounIndex + 1),
+  ].join(" ");
+};
+
+/**
+ * The genitive a Czech or Slovak citation writes a decision body's name in
+ * (`Nejvyššího správního soudu`): the directory's own for an official name,
+ * else the name declined by its court noun and adjectives; undefined for a
+ * name that is neither.
+ */
+export const directoryCitationGenitive = (
+  country: keyof typeof DECLINED_COURTS,
+  name: string,
+): string | undefined =>
+  citationGenitivesByName.get(`${country}:${name}`) ??
+  genitiveOfCourtName(country, name);

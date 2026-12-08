@@ -256,7 +256,11 @@ export const AddMcpServerSheet = ({
         onOpenChange(next);
       }}
     >
-      <SheetPopup className="w-full sm:max-w-[460px]" side="inline-end">
+      <SheetPopup
+        className="w-full sm:max-w-[460px]"
+        side="inline-end"
+        closeLabel={t("common.close")}
+      >
         <SheetHeader>
           <SheetTitle>{t("knowledge.mcp.addServerCardTitle")}</SheetTitle>
         </SheetHeader>

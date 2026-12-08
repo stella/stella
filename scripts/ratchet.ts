@@ -456,8 +456,9 @@ const stringLiteralValue = (node: Node): string | null =>
 const keyText = (key: Node): string | null =>
   key.type === "Identifier" ? key.name : stringLiteralValue(key);
 
-const propertyNameText = (property: ObjectProperty): string | null =>
-  property.computed ? null : keyText(property.key);
+const propertyNameText = (
+  property: Pick<ObjectProperty, "computed" | "key">,
+): string | null => (property.computed ? null : keyText(property.key));
 
 // An identifier spells its name, or writes it with a `\u` escape.
 const mayNameIdentifier = (content: string, name: string): boolean =>
@@ -4038,7 +4039,7 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     exclude: (file) =>
       isExcludedSource(file) ||
       file === "apps/api/src/lib/db-pagination.ts" ||
-      file === "apps/api/src/handlers/case-law/citation-authority.ts",
+      file === "apps/api/src/lib/case-law/citation-authority.ts",
     count: countInlineTimestampCursorSql,
   },
   ...RESULT_BOUNDARY_METRICS,

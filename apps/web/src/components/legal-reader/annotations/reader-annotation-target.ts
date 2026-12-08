@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import type { Block } from "@stll/legal-ast/document-ast";
 
 import {
   activeLegalDocumentRef,
@@ -18,6 +19,7 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { openPublicLawChat } from "@/components/public-law-ask";
+import type { CitedParagraphs } from "@/features/case-law/citation-format";
 import { decisionChatKey } from "@/features/chat/legal-document-chat-key";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {
@@ -46,6 +48,9 @@ export type ReaderAnnotationTarget =
       /** Citable case name ("Brown v. Board of Education"); null when the
        * document does not state one. */
       name: string | null;
+      /** The number the court printed on each numbered paragraph, so a
+       * quotation is pinpointed the way the court's own text is cited. */
+      paragraphNumberByAnchorId: ReadonlyMap<string, number>;
     }
   | {
       type: "statute";
@@ -68,6 +73,44 @@ export const readerAnnotationTargetKey = (
   targetId: target.id,
   targetType: target.type,
 });
+
+/** The court's printed paragraph numbers, by the block they head. */
+export const courtParagraphNumbersByAnchor = (
+  blocks: readonly Block[],
+): ReadonlyMap<string, number> =>
+  new Map(
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number !== undefined
+        ? [[block.anchorId, block.number] as const]
+        : [],
+    ),
+  );
+
+/**
+ * The court's numbers on the first and last numbered paragraph a decision
+ * passage covers, the pinpoint Czech and Slovak practice cites ("bod 115",
+ * "body 115–116"): a heading or other unnumbered block the passage also
+ * covers adds nothing. Null for a statute, or where the court numbered none
+ * of the paragraphs.
+ */
+export const readerSpansParagraphs = ({
+  spans,
+  target,
+}: {
+  spans: readonly { blockAnchorId: string }[];
+  target: ReaderAnnotationTarget;
+}): CitedParagraphs | null => {
+  if (target.type !== "decision") {
+    return null;
+  }
+  const numbers = spans.flatMap(({ blockAnchorId }) => {
+    const number = target.paragraphNumberByAnchorId.get(blockAnchorId);
+    return number === undefined ? [] : [number];
+  });
+  const [first] = numbers;
+  const last = numbers.at(-1);
+  return first === undefined || last === undefined ? null : { first, last };
+};
 
 /**
  * What a citation points at inside the document, from the marked paragraphs

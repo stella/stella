@@ -12,17 +12,23 @@ import {
   getMcpToolDefinition,
   getMcpToolRequiredScopesHint,
   handleMcpToolCall,
+  type McpCallToolName,
+  type McpToolCall,
 } from "@/api/mcp/tools";
 import { createTestDemoActionBudget } from "@/api/tests/helpers/demo-action-budget";
 import { readTestJson } from "@/api/tests/helpers/test-tool-set";
 
-type McpHttpToolCallOptions = {
+type McpHttpToolCallOptions<
+  TName extends McpCallToolName,
+  TArgs extends object,
+> = {
   /** Replaces the admission step, so a test can observe whether it ran. */
   admitAction?: typeof withActionAdmission;
-  args: Record<string, unknown>;
+  /** What `handleMcpToolCall` takes for `TName`. */
+  args: McpToolCall<TName, TArgs>["args"];
   context: McpRequestResources;
   mode: McpMode;
-  toolName: string;
+  toolName: TName;
 };
 
 /**
@@ -32,13 +38,16 @@ type McpHttpToolCallOptions = {
  * is the one the server's own ordering produces. The session holds every scope: scope
  * refusals are covered elsewhere and would mask the decision under test.
  */
-export const callMcpToolOverHttp = async ({
+export const callMcpToolOverHttp = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>({
   admitAction,
   args,
   context,
   mode,
   toolName,
-}: McpHttpToolCallOptions): Promise<CallToolResult> => {
+}: McpHttpToolCallOptions<TName, TArgs>): Promise<CallToolResult> => {
   // The session's user is not the demo account, so its budget never counts.
   const demo = createTestDemoActionBudget({
     demoUserId: toSafeId<"user">("demo_user"),

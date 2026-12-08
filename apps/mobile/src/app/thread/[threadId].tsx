@@ -1,11 +1,10 @@
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import { ChatThreadView } from "@/components/chat-thread-view";
 import { screenStyles } from "@/components/empty-state-screen";
+import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
 import { useSession } from "@/connection/session-provider";
 import { useAppColors } from "@/theme";
 
@@ -13,13 +12,11 @@ import { useAppColors } from "@/theme";
  * One chat thread, opened from the Chat tab, which passes its title along so
  * the header shows it before the messages load, and its matter, which the
  * server asks for. A new conversation arrives `fresh`, under an id the phone
- * chose. The message box rides above the keyboard; the view sits under the
- * header, so the keyboard's offset counts from there.
+ * chose. The message box rides above the keyboard.
  */
 const ThreadScreen = () => {
   const colors = useAppColors();
   const t = useTranslations("chat");
-  const headerHeight = useHeaderHeight();
   const { state } = useSession();
   const { dictated, fresh, matterId, shareId, threadId, title } =
     useLocalSearchParams<{
@@ -48,11 +45,7 @@ const ThreadScreen = () => {
           title: title ?? t("threadTitle"),
         }}
       />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={headerHeight}
-        style={screenStyles.screen}
-      >
+      <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView
             dictated={dictated}
@@ -63,7 +56,7 @@ const ThreadScreen = () => {
             threadId={threadId}
           />
         ) : null}
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingPane>
     </SafeAreaView>
   );
 };

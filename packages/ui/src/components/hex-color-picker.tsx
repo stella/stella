@@ -30,11 +30,22 @@ type HsvaColor = { h: number; s: number; v: number; a: number };
 type RgbaColor = { r: number; g: number; b: number; a: number };
 type Interaction = { left: number; top: number };
 
+/** The picker's accessible names, in the consumer's language. */
+type HexColorPickerLabels = {
+  /** Names the saturation and brightness area. */
+  area: string;
+  /** Speaks the area's position, e.g. "Saturation 40%, brightness 80%". */
+  areaValue: (value: { brightness: number; saturation: number }) => string;
+  /** Names the hue strip. */
+  hue: string;
+};
+
 type HexColorPickerProps = {
   /** Hex color with or without # (e.g. "#ff0000" or "FF0000") */
   color?: string | undefined;
   onChange?: (hex: string) => void;
   className?: string;
+  labels: HexColorPickerLabels;
 };
 
 // ---------------------------------------------------------------------------
@@ -448,9 +459,11 @@ const Pointer = ({
 
 const Saturation = ({
   hsva,
+  labels,
   onChange,
 }: {
   hsva: HsvaColor;
+  labels: HexColorPickerLabels;
   onChange: (params: Partial<HsvaColor>) => void;
 }) => {
   const handleMove = (interaction: Interaction) => {
@@ -482,11 +495,14 @@ const Saturation = ({
       }}
     >
       <InteractiveArea
-        aria-label="Color"
+        aria-label={labels.area}
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={round(hsva.s)}
-        aria-valuetext={`Saturation ${round(hsva.s)}%, Brightness ${round(hsva.v)}%`}
+        aria-valuetext={labels.areaValue({
+          brightness: round(hsva.v),
+          saturation: round(hsva.s),
+        })}
         onKey={handleKey}
         onMove={handleMove}
       >
@@ -506,9 +522,11 @@ const Saturation = ({
 
 const HueStrip = ({
   hue,
+  label,
   onChange,
 }: {
   hue: number;
+  label: string;
   onChange: (params: Partial<HsvaColor>) => void;
 }) => {
   const handleMove = (interaction: Interaction) => {
@@ -528,7 +546,7 @@ const HueStrip = ({
       }}
     >
       <InteractiveArea
-        aria-label="Hue"
+        aria-label={label}
         aria-valuemax={360}
         aria-valuemin={0}
         aria-valuenow={round(hue)}
@@ -552,6 +570,7 @@ const HexColorPicker = ({
   color = "000000",
   onChange,
   className,
+  labels,
 }: HexColorPickerProps) => {
   const [hsva, updateHsva] = useColorManipulation(color, onChange);
 
@@ -562,10 +581,10 @@ const HexColorPicker = ({
         className,
       )}
     >
-      <Saturation hsva={hsva} onChange={updateHsva} />
-      <HueStrip hue={hsva.h} onChange={updateHsva} />
+      <Saturation hsva={hsva} labels={labels} onChange={updateHsva} />
+      <HueStrip hue={hsva.h} label={labels.hue} onChange={updateHsva} />
     </div>
   );
 };
 
-export { HexColorPicker, type HexColorPickerProps };
+export { HexColorPicker, type HexColorPickerLabels, type HexColorPickerProps };

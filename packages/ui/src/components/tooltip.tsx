@@ -8,6 +8,7 @@ import {
   OVERLAY_COLLISION_PADDING,
   OVERLAY_LAYER_CLASS_NAMES,
 } from "../lib/overlay-layer";
+import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import {
   CONTENT_SIZED_POSITIONER_CLASS_NAME,
   IN_FLOW_POPUP_CLASS_NAME,
@@ -109,7 +110,8 @@ const TooltipPopup = ({
       <TooltipPrimitive.Popup
         className={cn(
           IN_FLOW_POPUP_CLASS_NAME,
-          "bg-popover text-popover-foreground flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-md border text-xs text-balance shadow-md/5 transition-[width,height,scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:scale-98 data-ending-style:opacity-0 data-instant:duration-0 data-starting-style:scale-98 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          "bg-popover text-popover-foreground flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-md border text-xs text-balance shadow-md/5 transition-[width,height,scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-instant:duration-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          ANCHORED_POPUP_MOTION.popup,
           className,
         )}
         data-slot="tooltip-popup"

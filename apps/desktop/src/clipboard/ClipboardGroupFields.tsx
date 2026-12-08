@@ -68,7 +68,14 @@ export const ClipboardGroupFields = ({
         </legend>
         <div className="mt-2 overflow-visible px-0.5 py-1">
           <ColorPickerContent
-            moreLabel={t("customColor")}
+            labels={{
+              area: t("colorArea"),
+              areaValue: ({ brightness, saturation }) =>
+                t("colorAreaValue", { brightness, saturation }),
+              customHex: t("customHexColor"),
+              hue: t("hue"),
+              more: t("customColor"),
+            }}
             onSelect={(value) => {
               const picked = `#${value.toLowerCase()}`;
               if (!isClipboardGroupColor(picked)) {

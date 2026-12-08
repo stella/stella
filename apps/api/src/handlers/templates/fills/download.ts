@@ -6,7 +6,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { fileDeliveryTextQuery } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { fillByIdLogic } from "@/api/lib/templates/fill-by-id-logic";
 import { deliverTemplateFill } from "@/api/lib/templates/fill-delivery";
@@ -20,7 +20,7 @@ const fillByIdBodySchema = v.object({
 
 const fillByIdQuerySchema = v.object({
   format: v.exactOptional(v.picklist(["docx", "pdf"])),
-  ...fileDeliveryTextQuery,
+  ...fileDeliveryRestTextQuery,
 });
 
 const fillByIdParamsSchema = v.object({
@@ -81,8 +81,8 @@ const fillTemplateById = createSafeRootHandler(
         signal: request.signal,
         source: callerDownloadSource(session),
         userId: user.id,
-        includeText: query.include_text,
-        textCursor: query.text_cursor,
+        includeText: query.includeText,
+        textCursor: query.textCursor,
       }),
     );
     return Result.ok(delivered);

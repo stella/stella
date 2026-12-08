@@ -177,7 +177,7 @@ test.each(plausibilityCases)("plausibility: $name", (scenario) => {
 });
 
 test("an answer that breaks lines far more often than the dictation could ask is refused", () => {
-  const transcript = "ano ne ano ne ano ne ano ne";
+  const transcript = "ano to ano to ano to ano to";
   const words = transcript.split(" ");
   const answer = (breaks: number) =>
     words.flatMap((word, index) => [

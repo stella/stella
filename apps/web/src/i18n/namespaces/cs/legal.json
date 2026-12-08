@@ -205,7 +205,8 @@
       "snapshot": "Judikatura z jednorázového snímku",
       "sourcesBehind": "Neaktuální zdroje",
       "unknown": "Čas aktualizace judikatury není znám",
-      "updated": "Judikatura aktualizována {time}"
+      "updated": "Judikatura aktualizována {time}",
+      "updatedSourcesBehind": "Judikatura aktualizována {time} · {count, plural, one {# neaktuální zdroj} few {# neaktuální zdroje} many {# neaktuálního zdroje} other {# neaktuálních zdrojů}}"
     },
     "languages": {
       "count": "{count, plural, one {# jazyk} few {# jazyky} other {# jazyků} many {# jazyka}}",
@@ -424,6 +425,7 @@
       "textPending": "Text rozhodnutí se stále načítá",
       "textReadFailed": "Text rozhodnutí se nepodařilo načíst",
       "textUnavailable": "K tomuto rozhodnutí není k dispozici text",
+      "unnumberedParagraphReference": "Odstavec bez čísla",
       "versionAtDecisionDateInferred": "Znění k datu rozhodnutí (odvozené)",
       "versionBasisInferredCompact": "Datum rozhodnutí · odvozeno",
       "versionBasisInferredExplanation": "Znění je odvozeno z data rozhodnutí. Rozhodnutí neuvádí, které znění se použije."
@@ -868,11 +870,14 @@
           "loadFailed": "Vzory se nenačetly."
         }
       },
+      "lastChangedBy": "Poslední změna: {name}",
+      "mostUsed": "Nejpoužívanější",
       "new": "Vytvořit",
       "newLabel": "Vytvořit položku",
       "noMatches": "V knihovně nic neodpovídá „{query}“",
       "searchPlaceholder": "Hledat v knihovně",
-      "templateDetail": "{fields, plural, one {# pole} few {# pole} many {# pole} other {# polí}} · {uses, plural, =0 {zatím nepoužit} one {použit jednou} few {použit #krát} many {použit #krát} other {použit #krát}}",
+      "usage": "{uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}} od {people, plural, one {# osoby} few {# osob} many {# osoby} other {# osob}} za posledních 90 dní",
+      "usageNone": "Za posledních 90 dní nepoužito",
       "viewAll": "Zobrazit vše ({count})"
     },
     "mcp": {
@@ -1218,11 +1223,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "K této pasáži z {citation}:\n\n„{quote}“\n\n",
-      "colorGreen": "Zelená",
-      "colorRed": "Červená",
-      "colorSky": "Modrá",
-      "colorViolet": "Fialová",
-      "colorYellow": "Žlutá",
       "commentPlaceholder": "Napište komentář…",
       "commentText": "Text komentáře",
       "commentedPassage": "Okomentovaná pasáž",
@@ -1419,11 +1419,14 @@
     "viewOnGithub": "Zobrazit na GitHubu"
   },
   "readerAnswers": {
+    "answerIn": "Odpovídat v jazyce",
+    "answerInLanguage": "Jazyk odpovědi: {language}",
     "answerLanguage": "Jazyk odpovědi",
     "budgetError": "Rozpočet na odpovědi je vyčerpán.",
     "documentLanguage": "Jazyk dokumentu ({language})",
     "expand": "Rozbalit odpověď",
     "explain": "Vysvětlit",
+    "explainTurn": "Vysvětli vybranou pasáž.",
     "followUp": "Položit doplňující otázku",
     "followUpRequired": "Napište doplňující otázku, kterou chcete odeslat.",
     "invalidCitations": "{count, plural, one {# citaci se nepodařilo ověřit.} few {# citace se nepodařilo ověřit.} other {# citací se nepodařilo ověřit.} many {# citace se nepodařilo ověřit.}}",

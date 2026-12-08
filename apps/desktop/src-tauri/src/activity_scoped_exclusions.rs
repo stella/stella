@@ -71,10 +71,13 @@ pub(crate) fn hides_details(
   })
 }
 
-fn comparable(value: &str) -> String {
+/// Text as Activity compares it: case-, accent- and width-insensitive
+/// (compatibility decomposition folds full-width forms), so "Ｉｎｃｏｇｎｉｔｏ",
+/// "INCOGNITO" and "incognito" compare equal.
+pub(crate) fn comparable(value: &str) -> String {
   let diacritics = CodePointSetData::new::<Diacritic>();
   let categories = CodePointMapData::<GeneralCategory>::new();
-  let unaccented: String = DecomposingNormalizerBorrowed::new_nfd()
+  let unaccented: String = DecomposingNormalizerBorrowed::new_nfkd()
     .normalize_iter(value.chars())
     .filter(|&character| {
       !(diacritics.contains(character)

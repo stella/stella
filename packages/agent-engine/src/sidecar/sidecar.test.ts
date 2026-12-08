@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { harnessSessionIdEvent } from "@stll/api-contract/agent-harness";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import {
   DESKTOP_RUNNER_REQUEST_EVENT,
   desktopRunnerRequestEventSchema,
@@ -36,6 +38,7 @@ import {
   type FakeScenarioName,
 } from "../../scripts/fake-claude-code-cli";
 import {
+  FAKE_CODEX_VERSION,
   FAKE_FORKED_THREAD_ID,
   FAKE_OUTDATED_VERSION,
   FAKE_PRIVATE_TEXT,
@@ -44,6 +47,7 @@ import {
 } from "../../scripts/fake-codex-app-server";
 import { readCompleteLines } from "../../scripts/fake-harness-peer";
 import { bundledHarnessCompatibility } from "../harness/compatibility";
+import { HARNESS_CONTINUATION_EVENT } from "../harness/stream-chunks";
 import { PROTOCOL_LOG_OFF } from "../protocol-log";
 import type { LocalBrowserMcp } from "./browser/mcp-server";
 import {
@@ -636,7 +640,7 @@ describe("harness holder over its socket", () => {
       harness: "codex",
       outcome: {
         type: "ready",
-        version: "0.166.0",
+        version: FAKE_CODEX_VERSION,
         capabilities: [
           "approvals",
           "interrupt",
@@ -717,7 +721,7 @@ describe("harness holder over its socket", () => {
       );
     expect((await probed(signedOut)).outcome).toEqual({
       type: "needs_login",
-      version: "0.166.0",
+      version: FAKE_CODEX_VERSION,
     });
     expect((await probed(opencode)).outcome).toMatchObject({
       type: "failed",
@@ -846,6 +850,155 @@ describe("harness holder over its socket", () => {
     expect(holder.startups()).toEqual([]);
   });
 
+  test("a run whose Claude Code session was not saved finishes without it, and a restarted holder starts the next turn from the chat's messages", async () => {
+    const holder = await spawnHolder();
+    const first = await desktop(holder);
+    const runId = claudeRunStart(first.client, holder, "session_writes_lost");
+    const finished = await first.client.waitFor(is("run.finished", runId));
+    // The CLI says so only as it exits, after the turn completed.
+    expect(finished).toMatchObject({
+      outcome: "completed",
+      harnessSessionId: null,
+      harnessBoundary: null,
+      harnessSessionLost: "session_not_saved",
+    });
+    // The turn had named its session: the finish is what drops it.
+    expect(chunksOf(first.client, runId)).toContainEqual(
+      expect.objectContaining({
+        type: "CUSTOM",
+        name: harnessSessionIdEvent("claude-code"),
+      }),
+    );
+    first.client.send({ type: "shutdown" });
+    expect(await holder.exited).toBe(0);
+
+    // A new holder knows nothing of the first: the start alone says the
+    // chat's session was lost, as the API keeps it.
+    const restarted = await spawnHolder(holder);
+    const { client } = await desktop(restarted);
+    const nextId = startRun(
+      client,
+      restarted,
+      {
+        harness: "claude-code",
+        executable: fakeClaude(restarted.root, "session_writes_lost"),
+        model: "sonnet",
+      },
+      { session: { type: "lost", reason: "session_not_saved" } },
+    );
+    expect(await client.waitFor(is("run.finished", nextId))).toMatchObject({
+      outcome: "completed",
+    });
+    expect(chunksOf(client, nextId)).toContainEqual(
+      expect.objectContaining({
+        type: "CUSTOM",
+        name: HARNESS_CONTINUATION_EVENT,
+        value: expect.objectContaining({
+          type: "resume_unavailable",
+          reason: "session_not_saved",
+        }),
+      }),
+    );
+    const [, second] = restarted.startups();
+    const { args } = v.parse(v.object({ args: v.array(v.string()) }), second);
+    // A new session of its own, not the one the first holder lost.
+    expect(args.filter((arg) => arg.startsWith("--resume"))).toEqual([]);
+    expect(args.filter((arg) => arg.startsWith("--session-id="))).toHaveLength(
+      1,
+    );
+  });
+
+  test("a kept Claude Code process that could not save its session says so as it exits, and a restarted holder starts the chat's next turn fresh", async () => {
+    const holder = await spawnHolder();
+    const first = await desktop(holder);
+    const runId = claudeRunStart(
+      first.client,
+      holder,
+      "background_session_writes_lost",
+    );
+    // The turn left a server running: the process is kept, and the run
+    // finishes with its session.
+    const finished = await first.client.waitFor(is("run.finished", runId));
+    expect(finished).toMatchObject({
+      outcome: "completed",
+      harnessSessionLost: null,
+    });
+    expect(finished.harnessSessionId).toMatch(/^[0-9a-f-]{36}$/u);
+    // Only now does the server exit, the kept process with it, and the CLI
+    // says then that it could not save the session: after the run's finish.
+    writeFileSync(`${holder.fakeLog}.release`, "");
+    expect(await first.client.waitFor(is("run.session_lost", runId))).toEqual({
+      type: "run.session_lost",
+      runId,
+      reason: "session_not_saved",
+    });
+    const order = first.client.messages.flatMap((message) =>
+      "runId" in message &&
+      message.runId === runId &&
+      (message.type === "run.finished" ||
+        message.type === "background.tasks" ||
+        message.type === "run.session_lost")
+        ? [
+            message.type === "background.tasks"
+              ? `background ${String(message.count)}`
+              : message.type,
+          ]
+        : [],
+    );
+    expect(order).toEqual([
+      "background 1",
+      "run.finished",
+      "background 0",
+      "run.session_lost",
+    ]);
+    // A desktop that connects later hears it again.
+    const again = await desktop(holder);
+    expect(await again.client.waitFor(is("run.session_lost", runId))).toEqual({
+      type: "run.session_lost",
+      runId,
+      reason: "session_not_saved",
+    });
+    again.client.send({ type: "shutdown" });
+    expect(await holder.exited).toBe(0);
+
+    // A new holder knows nothing of the first: the start alone says the
+    // chat's session was lost, as the API keeps the late report.
+    const restarted = await spawnHolder(holder);
+    const { client } = await desktop(restarted);
+    const nextId = startRun(
+      client,
+      restarted,
+      {
+        harness: "claude-code",
+        executable: fakeClaude(
+          restarted.root,
+          "background_session_writes_lost",
+        ),
+        model: "sonnet",
+      },
+      { session: { type: "lost", reason: "session_not_saved" } },
+    );
+    expect(await client.waitFor(is("run.finished", nextId))).toMatchObject({
+      outcome: "completed",
+    });
+    expect(chunksOf(client, nextId)).toContainEqual(
+      expect.objectContaining({
+        type: "CUSTOM",
+        name: HARNESS_CONTINUATION_EVENT,
+        value: expect.objectContaining({
+          type: "resume_unavailable",
+          reason: "session_not_saved",
+        }),
+      }),
+    );
+    const [, second] = restarted.startups();
+    const { args } = v.parse(v.object({ args: v.array(v.string()) }), second);
+    expect(args.filter((arg) => arg.startsWith("--resume"))).toEqual([]);
+    expect(args.filter((arg) => arg.startsWith("--session-id="))).toHaveLength(
+      1,
+    );
+  });
+
   test("runs Claude Code on the loopback proxy and a run secret, never the run token", async () => {
     const holder = await spawnHolder();
     const { client } = await desktop(holder);
@@ -953,7 +1106,14 @@ describe("harness holder over its socket", () => {
       outcome: "completed",
     });
 
-    const userMessage = holder.received().find(({ type }) => type === "user");
+    // The member's own message carries the files they attached.
+    const userMessage = holder
+      .received()
+      .find(
+        (entry) =>
+          entry.type === "user" &&
+          JSON.stringify(Reflect.get(entry, "origin")) === '{"kind":"human"}',
+      );
     expect(userMessage).toMatchObject({
       message: {
         content: [
@@ -1452,7 +1612,7 @@ describe("harness holder over its socket", () => {
     );
     await client.waitFor(is("run.finished", claudeRunId));
     expect(JSON.stringify(holder.startups())).toContain(
-      '"--permission-mode","auto"',
+      '"--permission-mode=auto"',
     );
   });
 
@@ -1470,7 +1630,7 @@ describe("harness holder over its socket", () => {
       { reasoningEffort: "high" },
     );
     await client.waitFor(is("run.finished", runId));
-    expect(JSON.stringify(holder.startups())).toContain('"--effort","high"');
+    expect(JSON.stringify(holder.startups())).toContain('"--effort=high"');
   });
 
   test("relays an approval with one request id and returns the decision", async () => {
@@ -1743,7 +1903,7 @@ describe("harness holder over its socket", () => {
     });
     expect(chunksOf(client, runId).at(-1)).toMatchObject({
       type: "RUN_ERROR",
-      code: "harness.auth_required",
+      code: AI_FAILURE_CODES.local_runner_needs_login,
     });
   });
 
@@ -1765,6 +1925,7 @@ describe("harness holder over its socket", () => {
       outcome: "failed",
       harnessSessionId: null,
       harnessBoundary: null,
+      harnessSessionLost: null,
     });
     expect(chunksOf(client, runId).map((chunk) => chunk.type)).toEqual([
       "RUN_STARTED",
@@ -1940,6 +2101,7 @@ describe("harness holder over its socket", () => {
       outcome: "failed",
       harnessSessionId: FAKE_THREAD_ID,
       harnessBoundary: null,
+      harnessSessionLost: null,
     });
     // One refusal, and nothing of the run after it but its end.
     expect(refusedAt).toHaveLength(1);

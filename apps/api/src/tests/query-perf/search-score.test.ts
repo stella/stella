@@ -27,7 +27,10 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 import { withQueryPerfFixture } from "./fixture";
-import { callSearchCaseLawTool } from "./request-surfaces";
+import {
+  callSearchCaseLawTool,
+  type SearchCaseLawToolInput,
+} from "./request-surfaces";
 import { measureRequestWork } from "./request-work";
 import { seedRequestWorkCorpus } from "./request-work-seed";
 import {
@@ -124,7 +127,7 @@ test("each case makes a call of its own shape", () => {
 type ReadPage = { ids: string[]; nextCursor: string | null };
 
 const readPage = async (
-  args: Record<string, unknown>,
+  args: SearchCaseLawToolInput,
   caseLawDb: CaseLawPublicReadDb,
 ): Promise<ReadPage> => {
   resetPublicCaseLawConfigForTesting(caseLawDb);

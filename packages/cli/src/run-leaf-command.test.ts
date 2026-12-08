@@ -1100,7 +1100,7 @@ describe("scopePreflightFailure: the hint must survive a re-parse", () => {
     Buffer.from(JSON.stringify(value)).toString("base64url");
 
   const tokenGranting = (scope: string): string =>
-    `${segment({ alg: "none", typ: "JWT" })}.${segment({
+    `${segment({ alg: "EdDSA", typ: "JWT" })}.${segment({
       exp: Math.floor(Date.now() / 1000) + 3600,
       scope,
       sub: "user-1",

@@ -37,6 +37,12 @@ impl FocusedWindowTitle {
     crate::windows_browser_page::read(self)
   }
 
+  /// Ask the same worker for the labels of the browser window's own
+  /// controls, which Activity reads before deciding what the window keeps.
+  pub fn chrome_labels(&self) -> Option<Vec<String>> {
+    crate::windows_browser_page::chrome_labels(self)
+  }
+
   pub(crate) fn still_current(&self) -> bool {
     focused_window_title(self.process_id).is_some_and(|current| {
       current.window == self.window && current.title == self.title

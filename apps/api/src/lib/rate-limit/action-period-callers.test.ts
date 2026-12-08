@@ -11,7 +11,7 @@ import {
 } from "@stll/scripts/src/syntax-tree";
 
 const srcRoot = new URL("../../", import.meta.url);
-const propertyName = (property: ObjectProperty) => {
+const propertyName = (property: Pick<ObjectProperty, "computed" | "key">) => {
   if (property.computed) {
     return undefined;
   }

@@ -104,15 +104,16 @@ import type {
   Inline,
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
-import {
-  printedDateOf,
-  printedDatePattern,
-} from "@stll/legal-atlas/printed-date";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 
+import {
+  CZ_UOHS_LETTERHEAD_SPAN,
+  czUohsIdentity,
+  czUohsLetterheadDate,
+  type CzUohsListedNumbers,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-letterhead";
 import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
@@ -281,24 +282,16 @@ const publisherReadOptions = (
  * whole number at the head of the reference number
  * ("R0003/2018/HS-31751/310/MHf"). A serial alone repeats every year, so it
  * never stands for the file: two proceedings would share one identity.
+ *
+ * The decision's own letterhead and the export are read together
+ * (`czUohsIdentity`): the letterhead prints the file number at the head of its
+ * reference, in the old agenda form ("VZ/S9/05") too. Only a decision no
+ * vouched reading names keeps the export's stated value.
  */
 export const czUohsFileNumber = (
-  record: Pick<CzUohsRecord, "spisová_značka" | "číslo_jednací">,
-): string => {
-  const stated = record.spisová_značka.replace(/^ÚOHS-/u, "");
-  const reference = record.číslo_jednací.replace(/^ÚOHS-/u, "");
-  if (/\/\d{4}(?:\/|$)/u.test(stated) || !reference.startsWith(`${stated}/`)) {
-    return `ÚOHS-${stated}`;
-  }
-  // After the serial the reference states the year and, when the file has
-  // one, its section letters; whatever follows (the decision's own number,
-  // set off by a hyphen, a space or nothing) belongs to the decision.
-  const head = FILE_NUMBER_TAIL.exec(reference.slice(stated.length))?.[0];
-  return `ÚOHS-${stated}${head ?? ""}`;
-};
-
-/** `/2018/HS` in `R0003/2018/HS-31751/…`, `/2014/VZ` in `S817/2014/VZ 26112/…`. */
-const FILE_NUMBER_TAIL = /^\/\d{4}(?:\/\p{Lu}+)?/u;
+  record: CzUohsListedNumbers,
+  body?: string,
+): string => czUohsDecisionIdentifiers(record, body)[0].value;
 
 /**
  * The decision's citable identifiers: the file number, then the reference
@@ -306,25 +299,48 @@ const FILE_NUMBER_TAIL = /^\/\d{4}(?:\/\p{Lu}+)?/u;
  * keys them for lookup (`normalized_value`); a value stays the printed
  * spelling a reader is shown.
  *
+ * The two are different identifiers. The file number names the proceeding
+ * and every document in it; the reference number ("číslo jednací") is the
+ * office's number for this one document. Where the office prints the
+ * reference number after the file number ("ÚOHS-R0003/2018/HS-31751/…"), the
+ * whole is still this document's reference number, as the export states it:
+ * its file-number part is stored separately as the file number.
+ *
  * The reference number of a joined proceeding lists every joined file and
  * can run past the identifier storage bound. It is a secondary lookup key,
  * so one the corpus cannot hold is left out rather than truncated; the file
  * number stays the decision's identity.
  */
 export const czUohsDecisionIdentifiers = (
-  record: Pick<CzUohsRecord, "spisová_značka" | "číslo_jednací">,
+  record: CzUohsListedNumbers,
+  body?: string,
 ) => {
-  const identifier = (printed: string) =>
-    ({
-      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-      value: printed,
-    }) as const;
-  const reference = identifier(
-    `ÚOHS-${record.číslo_jednací.replace(/^ÚOHS-/u, "")}`,
-  );
+  const identity = czUohsIdentity(record, body);
+  // A joined file's full serial list can run past what an identifier holds;
+  // the export's shortened value then stays the file number.
+  const fileNumber = isDecisionIdentifier({
+    type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+    value: identity.fileNumber,
+  })
+    ? identity.fileNumber
+    : `ÚOHS-${record.spisová_značka.replace(/^ÚOHS-/u, "")}`;
+  // The letterhead's reference is the decision's own number; the export's
+  // stay beside it where they differ.
+  const references = identity.referenceNumbers
+    .map(
+      (value) =>
+        ({
+          type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+          value: `ÚOHS-${value}`,
+        }) as const,
+    )
+    .filter((reference) => isDecisionIdentifier(reference));
   return [
-    identifier(czUohsFileNumber(record)),
-    ...(isDecisionIdentifier(reference) ? [reference] : []),
+    {
+      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+      value: fileNumber,
+    },
+    ...references,
   ] as const;
 };
 
@@ -887,34 +903,6 @@ export const parseCzUohsDocument = async (
 };
 
 /**
- * The letterhead of every ÚOHS decision states its issue date beside the
- * place, in one of the layouts the office has used: labelled ("Datum, místo
- * 12. 10. 2026, Brno"), or after a labelled reference ("Č. j.:
- * ÚOHS-R0003/2018/HS-31751/310/MHf   Brno 1. listopadu 2018", "Číslo
- * jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024", "Spisová značka:
- * ÚOHS-S0876/2023/KS Brno 8. 1. 2024 Číslo jednací: …"). Body dates ("dne
- * 5. 8. 2026", "sp. zn. ÚOHS-… ze dne …") carry neither the label nor the
- * place, so only these shapes are read, and only from the head.
- */
-const LETTERHEAD_SPAN = 1500;
-const PRINTED_DATE = printedDatePattern(CZ_PROFILE.versionGrammar.monthNames);
-// The PDF text layer sometimes splits digits inside the numeric date.
-const HORIZONTAL_SPACE = "[\\t\\p{Zs}]";
-const SHORT_DATE_COMPONENT = `\\d(?:${HORIZONTAL_SPACE}*\\d)?`;
-const GAPPED_ISSUE_DATE = `(?<gappedDate>${SHORT_DATE_COMPONENT}\\.\\s*${SHORT_DATE_COMPONENT}\\.\\s*\\d(?:${HORIZONTAL_SPACE}*\\d){3})(?![\\p{L}\\p{N}/]|\\.\\d|${HORIZONTAL_SPACE}+\\d)`;
-const ISSUE_DATE = `(?:${PRINTED_DATE}|${GAPPED_ISSUE_DATE})`;
-const DATE_DIGIT_GAPS = new RegExp(`(?<=\\d)${HORIZONTAL_SPACE}+(?=\\d)`, "gu");
-const NORMALIZED_ISSUE_DATE = new RegExp(`^${PRINTED_DATE}$`, "u");
-// Each value must follow its own label: a date elsewhere in the head is not it.
-const LETTERHEAD_DATES = [
-  new RegExp(`Datum,\\s*místo\\s+${ISSUE_DATE},\\s*Brno`, "u"),
-  new RegExp(
-    `(?:Č\\.\\s?j\\.|Číslo jednací|Spisová značka):?\\s*ÚOHS-[^\\s]+\\s*Brno:?\\s*${ISSUE_DATE}`,
-    "u",
-  ),
-] as const;
-
-/**
  * The decision's own title line in the letterhead ("ROZHODNUTÍ", "USNESENÍ",
  * "PŘÍKAZ"), as its type in Czech; undefined when the head prints none.
  */
@@ -926,7 +914,7 @@ export const CZ_UOHS_PRINTED_DECISION_TYPES: ReadonlySet<string> = new Set([
 
 export const czUohsPrintedDecisionType = (text: string): string | undefined =>
   text
-    .slice(0, LETTERHEAD_SPAN)
+    .slice(0, CZ_UOHS_LETTERHEAD_SPAN)
     .split("\n")
     .map((line) => line.trim())
     .find((line) =>
@@ -952,23 +940,6 @@ const czUohsPrintedFacts = (
 
 /** Where a ÚOHS decision date was read from; the export states none. */
 export const CZ_UOHS_DECISION_DATE_SOURCE = "document";
-
-export const czUohsLetterheadDate = (text: string): string | undefined => {
-  const head = text.slice(0, LETTERHEAD_SPAN);
-  for (const pattern of LETTERHEAD_DATES) {
-    const match = pattern.exec(head);
-    if (match !== null) {
-      const gappedDate = match.groups?.["gappedDate"];
-      const groups =
-        gappedDate === undefined
-          ? match.groups
-          : NORMALIZED_ISSUE_DATE.exec(gappedDate.replace(DATE_DIGIT_GAPS, ""))
-              ?.groups;
-      return printedDateOf(groups, CZ_PROFILE.versionGrammar.monthNames);
-    }
-  }
-  return undefined;
-};
 
 /**
  * The reader's own miss, bound to the parser that missed. Nothing in the
@@ -1345,9 +1316,11 @@ const assembleCzUohsDecision = async ({
   } else if (documentFailures.length === 0 && record.dokument.length === 0) {
     textAbsence = TEXT_ABSENCE_REASON.NOT_PUBLISHED;
   }
-  const identifiers = czUohsDecisionIdentifiers(record);
-  const caseNumber = czUohsFileNumber(record);
-  const { decisionDate, decisionType } = czUohsPrintedFacts(canonical?.body);
+  // What the decision prints about itself is read from its own text.
+  const ownText = canonical?.body;
+  const identifiers = czUohsDecisionIdentifiers(record, ownText);
+  const caseNumber = identifiers[0].value;
+  const { decisionDate, decisionType } = czUohsPrintedFacts(ownText);
   const decision = plainTextIngestionResult({
     caseNumber,
     caseNumberType: "case-number",

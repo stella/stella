@@ -68,7 +68,6 @@ import {
   DEFAULT_SEARCH_SORT,
   RELEVANCE_ORDER,
 } from "@/api/lib/legal-search/corpus-search-order";
-import { loadDocumentContext } from "@/api/lib/legal-search/document-context";
 import { resolveExpandedCorpusQuery } from "@/api/lib/legal-search/expansion";
 import {
   blendStableCitationAuthority,
@@ -573,5 +572,4 @@ const search = async (
 export const corpusIndexProvider: LegalSearchProvider = {
   search,
   browseFacets: corpusIndexBrowseFacets,
-  getDocumentContext: loadDocumentContext,
 };

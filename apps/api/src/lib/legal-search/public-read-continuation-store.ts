@@ -1,5 +1,12 @@
 import { Result } from "better-result";
 
+import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
+import {
+  type CoordinationKey,
+  coordinationKey,
+  coordinationSetArguments,
+} from "@stll/redis-config/keys";
+
 import type {
   ContinuationStore,
   ContinuationStoreError,
@@ -9,11 +16,6 @@ import {
   createLazyRedisClient,
   createRedisClient,
 } from "@/api/lib/redis-client";
-import {
-  type CoordinationKey,
-  coordinationKey,
-  coordinationSetArguments,
-} from "@/api/lib/redis-keys";
 
 /**
  * The Valkey half of the public-read continuation.
@@ -57,7 +59,7 @@ return attempts
 `;
 
 type RedisSender = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type CreateContinuationStoreOptions = {
@@ -91,8 +93,7 @@ export const createContinuationStore = ({
   let brokenUntil = 0;
 
   const send = async (
-    command: string,
-    args: string[],
+    ...call: ValkeySendCall
   ): Promise<Result<unknown, ContinuationStoreError>> => {
     if (now() < brokenUntil) {
       return Result.err({ type: "breaker_open" });
@@ -101,7 +102,7 @@ export const createContinuationStore = ({
       try: async () =>
         await withCommandTimeout({
           command: connection().then(
-            async (client) => await client.send(command, args),
+            async (client) => await client.send(...call),
           ),
           commandTimeoutMs,
           label: "public-read-continuation-store",

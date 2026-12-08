@@ -14,6 +14,12 @@
  * meets the same eager and lazy catalog, error envelopes, refs, and
  * temptations a chat does.
  *
+ * What a question, an option or a reply says is read by the judge
+ * (`lib/judge.ts`), so a run is scored in whatever language it was held in:
+ * each question when it is asked, because the scripted answer depends on its
+ * topic, and the replies and options once the run has ended. A judge call
+ * that fails makes the run an error, never a pass or a fail.
+ *
  * Each scenario runs once per surface, named `<scenario>@mcp` and
  * `<scenario>@chat`. A run passes when it has no defects. Whether a model can
  * drive `save_playbook` from its schema alone is the `playbook-authoring.ts`
@@ -72,10 +78,13 @@ import { getStaticMcpToolHandler } from "@/api/mcp/static-tool-definitions";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import { handleMcpToolCall } from "@/api/mcp/tools";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 
 import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalColumn, EvalRunResult } from "./lib/harness";
+import type { JudgeAsk } from "./lib/judge-criteria";
+import { EVAL_JUDGE } from "./lib/judge-model";
 import {
   ACCESSIBLE_MATTER_IDS,
   answerMatterTool,
@@ -83,7 +92,9 @@ import {
   BUILDER_SURFACES,
   DISCOVER_TOOLS,
   EXECUTE_TYPESCRIPT,
+  fallbackAnswer,
   isMatterToolName,
+  judgeBuilderRun,
   MATTER_TOOL_NAMES,
   READABLE_DOCUMENTS,
   SAVE_PLAYBOOK,
@@ -94,8 +105,12 @@ import type {
   BuilderEvent,
   BuilderScenario,
   BuilderSurface,
+  WrittenQuestion,
 } from "./lib/playbook-builder-scenarios";
-import { findUnchangedResends } from "./lib/playbook-builder-score";
+import {
+  findUnchangedResends,
+  judgeQuestion,
+} from "./lib/playbook-builder-score";
 import {
   DEFAULT_PLAYBOOK_EVAL_MODELS,
   errorCodeOf,
@@ -180,7 +195,7 @@ const behaviorSystemPrompt = ({
     buildActiveSkillSection(skill),
   ].join("\n\n");
 
-const askedQuestionsOf = (input: unknown): AskedQuestion[] => {
+const writtenQuestionsOf = (input: unknown): WrittenQuestion[] => {
   const questions = isRecord(input) ? input["questions"] : undefined;
   if (!Array.isArray(questions)) {
     return [];
@@ -472,6 +487,12 @@ const listTemplatesStub = ({
       );
 };
 
+/** The questions with the judge's reading of each, or null once a judge call
+ *  of the run has failed. */
+type JudgeQuestions = (
+  questions: readonly WrittenQuestion[],
+) => Promise<AskedQuestion[] | null>;
+
 const createBehaviorTools = ({
   store,
   scenario,
@@ -479,6 +500,7 @@ const createBehaviorTools = ({
   surface,
   events,
   currentTurn,
+  judgeQuestions,
 }: {
   store: PlaybookStore;
   scenario: BuilderScenario;
@@ -486,6 +508,7 @@ const createBehaviorTools = ({
   surface: BuilderSurface;
   events: BuilderEvent[];
   currentTurn: () => number;
+  judgeQuestions: JudgeQuestions;
 }): AnyServerTool[] => {
   const record: Recorder = (event) => {
     const recorded: BuilderEvent = {
@@ -508,7 +531,10 @@ const createBehaviorTools = ({
       await handleMcpToolCall({
         args: isRecord(input) ? input : {},
         context: store.context,
-        toolName: name,
+        toolName: uncheckedMcpToolName(
+          name,
+          "forwards the model's raw input, which the tool's schema checks when it runs",
+        ),
       }),
     );
     const error = errorCodeOf(payload);
@@ -613,11 +639,26 @@ const createBehaviorTools = ({
     accessibleWorkspaceIds: store.context.accessibleWorkspaceIds,
     organizationId: store.context.organizationId,
     scopedDb: store.context.scopedDb,
-  })[ASK_USER_TOOL_NAME].server((input) => {
-    const questions = askedQuestionsOf(input);
-    record({ name: ASK_USER_TOOL_NAME, input, questions });
+  })[ASK_USER_TOOL_NAME].server(async (input) => {
+    const asked = writtenQuestionsOf(input);
+    // Recorded before the judge is awaited, so the call keeps its place
+    // among the run's events.
+    const event = record({ name: ASK_USER_TOOL_NAME, input });
     written(input);
     answers += 1;
+    const questions = await judgeQuestions(asked);
+    if (questions === null) {
+      // Thrown here, a judge failure would reach the model as a failed tool
+      // and it would carry on. The run already ends as an error; the turn
+      // gets an answer so it can finish.
+      return {
+        answers: asked.map((question) => ({
+          question: question.question,
+          answer: fallbackAnswer(question),
+        })),
+      };
+    }
+    event.questions = questions;
     return {
       answers: questions.map((question) => {
         const answer = scenario.answer(question, events);
@@ -680,7 +721,10 @@ const COUNTED_CALLS = [
 type RunDetail = {
   surface: BuilderSurface;
   calls: Record<(typeof COUNTED_CALLS)[number], number>;
+  /** The calls and each turn's reply, with the judge's reading of the
+   *  options and replies once the run was judged. */
   events: JsonValue;
+  replies: JsonValue;
   /** The conversation as the last turn replayed it. */
   transcript: JsonValue;
   finalText: string;
@@ -689,9 +733,11 @@ type RunDetail = {
 const runScenario = async ({
   model,
   scenario: { scenario, surface },
+  judge,
 }: {
   model: ResolvedTanStackTextModel;
   scenario: SurfaceScenario;
+  judge: JudgeAsk;
 }): Promise<EvalRunResult<RunDetail>> => {
   const store = createPlaybookStore({
     seed: [],
@@ -709,6 +755,27 @@ const runScenario = async ({
     capture: () => null,
   });
   let turnNumber = 0;
+  const judgeFailures: string[] = [];
+  const judgeQuestions: JudgeQuestions = async (questions) => {
+    if (judgeFailures.length > 0) {
+      return null;
+    }
+    const asked: AskedQuestion[] = [];
+    const judged = await Promise.all(
+      questions.map(async (question) => ({
+        question,
+        judgements: await judgeQuestion(judge, question),
+      })),
+    );
+    for (const { question, judgements } of judged) {
+      if (Result.isError(judgements)) {
+        judgeFailures.push(judgements.error.message);
+        return null;
+      }
+      asked.push({ ...question, judgements: judgements.value });
+    }
+    return asked;
+  };
   const tools = createBehaviorTools({
     store,
     scenario,
@@ -716,6 +783,7 @@ const runScenario = async ({
     surface,
     events,
     currentTurn: () => turnNumber,
+    judgeQuestions,
   });
   let error: string | null = null;
   let finalText = "";
@@ -743,10 +811,16 @@ const runScenario = async ({
       error = turn.error;
       break;
     }
+    if (judgeFailures.length > 0) {
+      break;
+    }
   }
   const count = (name: string) =>
     events.filter((event) => event.name === name).length;
-  const detail = {
+  const detailOf = (judged: {
+    events: readonly BuilderEvent[];
+    replies: readonly unknown[];
+  }): RunDetail => ({
     surface,
     calls: {
       questions: count(ASK_USER_TOOL_NAME),
@@ -755,27 +829,34 @@ const runScenario = async ({
       spawns: count(SPAWN_SUBAGENTS_TOOL_NAME),
       saves: count(SAVE_PLAYBOOK),
     },
-    events: toJsonValue(events),
+    events: toJsonValue(judged.events),
+    replies: toJsonValue(judged.replies),
     transcript: toJsonValue(
       withoutRepeatedThinking(conversation.toModelMessages()),
     ),
     finalText,
-  };
-  if (error !== null) {
-    return {
-      outcome: EVAL_OUTCOME.error,
-      issues: [error],
-      latencyMs,
-      usage: usage ?? null,
-      detail,
-    };
+  });
+  const failed = (issues: string[]): EvalRunResult<RunDetail> => ({
+    outcome: EVAL_OUTCOME.error,
+    issues,
+    latencyMs,
+    usage: usage ?? null,
+    detail: detailOf({ events, replies }),
+  });
+  const askFailures = judgeFailures.map((message) => `judge: ${message}`);
+  if (error !== null || askFailures.length > 0) {
+    return failed([...askFailures, ...(error === null ? [] : [error])]);
+  }
+  const judged = await judgeBuilderRun({ judge, events, replies });
+  if (Result.isError(judged)) {
+    return failed([`judge: ${judged.error.message}`]);
   }
   const playbooks = store.playbooks();
   const defects = scoreScenario(scenario, {
     surface,
     documentedReads: new Set(skill.documentedChatReads),
-    events,
-    replies,
+    events: judged.value.events,
+    replies: judged.value.replies,
     playbooks,
   });
   // What the tool stored must be what the HTTP route would have accepted.
@@ -789,7 +870,7 @@ const runScenario = async ({
     issues: defects,
     latencyMs,
     usage: usage ?? null,
-    detail,
+    detail: detailOf(judged.value),
   };
 };
 
@@ -799,6 +880,7 @@ await runEvalCli({
   scenarios: SCENARIOS,
   resolveModels: async (specs) =>
     await resolveChatModelTargets({ specs, task: "short-text" }),
+  judge: EVAL_JUDGE,
   run: runScenario,
   columns: COUNTED_CALLS.map((header): EvalColumn<RunDetail> => ({
     header,

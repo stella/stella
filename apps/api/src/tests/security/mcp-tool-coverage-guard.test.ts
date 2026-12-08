@@ -70,9 +70,6 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   read_capability: MCP_TOOL_EXEMPTION_REASON.capabilityGateway,
   write_capability: MCP_TOOL_EXEMPTION_REASON.capabilityGateway,
 
-  // Covered by `billing-visibility.test.ts` and `billing-visibility.postgres.test.ts`
-  resolve_rate: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
-
   // Covered by reformat-into-template-tool.test.ts.
   reformat_into_template_download:
     MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,

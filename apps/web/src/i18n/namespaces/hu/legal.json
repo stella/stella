@@ -205,7 +205,8 @@
       "snapshot": "Ítélkezési gyakorlat rögzített pillanatképből",
       "sourcesBehind": "Nem naprakész források",
       "unknown": "Az ítélkezési gyakorlat frissítésének ideje ismeretlen",
-      "updated": "Ítélkezési gyakorlat frissítve: {time}"
+      "updated": "Ítélkezési gyakorlat frissítve: {time}",
+      "updatedSourcesBehind": "Ítélkezési gyakorlat frissítve: {time} · {count, plural, one {# forrás nem naprakész} other {# forrás nem naprakész}}"
     },
     "languages": {
       "count": "{count, plural, one {# nyelv} other {# nyelv}}",
@@ -424,6 +425,7 @@
       "textPending": "A határozat szövege még betöltés alatt áll",
       "textReadFailed": "A határozat szövegét nem sikerült betölteni",
       "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
+      "unnumberedParagraphReference": "Számozatlan bekezdés",
       "versionAtDecisionDateInferred": "A határozat napján hatályos változat (következtetett)",
       "versionBasisInferredCompact": "Határozat dátuma · következtetett",
       "versionBasisInferredExplanation": "A változatot a határozat dátumából következtettük ki. A határozat nem jelöli meg az alkalmazandó szövegváltozatot."
@@ -868,11 +870,14 @@
           "loadFailed": "Nem sikerült betölteni a sablonokat."
         }
       },
+      "lastChangedBy": "Utoljára módosította: {name}",
+      "mostUsed": "Leggyakrabban használt",
       "new": "Új",
       "newLabel": "Új elem",
       "noMatches": "A könyvtárban semmi sem felel meg ennek: „{query}”",
       "searchPlaceholder": "Keresés a könyvtárban",
-      "templateDetail": "{fields, plural, one {# mező} other {# mező}} · {uses, plural, =0 {még nem használták} one {egyszer használták} other {# alkalommal használták}}",
+      "usage": "{people, plural, one {# személy} other {# személy}} {uses, plural, one {# alkalommal} other {# alkalommal}} használta az elmúlt 90 napban",
+      "usageNone": "Az elmúlt 90 napban nem használták",
       "viewAll": "Összes megtekintése ({count})"
     },
     "mcp": {
@@ -1218,11 +1223,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "A(z) {citation} alábbi részletéről:\n\n„{quote}”\n\n",
-      "colorGreen": "Zöld",
-      "colorRed": "Piros",
-      "colorSky": "Kék",
-      "colorViolet": "Lila",
-      "colorYellow": "Sárga",
       "commentPlaceholder": "Írjon megjegyzést…",
       "commentText": "Megjegyzés szövege",
       "commentedPassage": "Megjegyzéssel ellátott részlet",
@@ -1419,11 +1419,14 @@
     "viewOnGithub": "Megtekintés GitHubon"
   },
   "readerAnswers": {
+    "answerIn": "Válasz ezen a nyelven",
+    "answerInLanguage": "Válasz nyelve: {language}",
     "answerLanguage": "Válasz nyelve",
     "budgetError": "A válaszokra szánt keret kimerült.",
     "documentLanguage": "Dokumentum nyelve ({language})",
     "expand": "Válasz kibontása",
     "explain": "Magyarázat",
+    "explainTurn": "Magyarázd el a kijelölt részt.",
     "followUp": "Kiegészítő kérdés feltevése",
     "followUpRequired": "Az elküldéshez írja be a kiegészítő kérdést.",
     "invalidCitations": "{count, plural, one {# hivatkozást nem sikerült ellenőrizni.} other {# hivatkozást nem sikerült ellenőrizni.}}",

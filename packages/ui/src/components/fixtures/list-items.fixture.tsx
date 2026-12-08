@@ -35,7 +35,11 @@ const ListItemsFixture = () => {
   return (
     <main className="grid w-64 gap-4 p-8">
       <Combobox items={ITEMS}>
-        <ComboboxInput aria-label="Order" placeholder="Order" />
+        <ComboboxInput
+          aria-label="Order"
+          placeholder="Order"
+          triggerLabel="Show orders"
+        />
         <ComboboxPopup className="w-64">
           <ComboboxList>
             {(item: string) => (

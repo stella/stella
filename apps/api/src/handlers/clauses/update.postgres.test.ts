@@ -145,6 +145,7 @@ if (!databaseUrl || !runPostgresTests) {
             };
             const firstOperation = Result.gen(() =>
               updateClauseHandler({
+                editorId: userId,
                 safeDb: firstDb,
                 organizationId,
                 clauseId,
@@ -169,6 +170,7 @@ if (!databaseUrl || !runPostgresTests) {
             ]);
             const secondOperation = Result.gen(() =>
               updateClauseHandler({
+                editorId: userId,
                 safeDb: secondDb,
                 organizationId,
                 clauseId,

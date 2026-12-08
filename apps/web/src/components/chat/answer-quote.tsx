@@ -104,7 +104,10 @@ const QuoteAttribution = ({
       ast: parseDocumentAst(decision.documentAst),
       caseNumber: decision.caseNumber,
     }),
-    paragraph: located.paragraph,
+    paragraph:
+      located.paragraph === null
+        ? null
+        : { first: located.paragraph, last: located.paragraph },
     pincite: null,
   });
   const source =

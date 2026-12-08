@@ -205,7 +205,8 @@
       "snapshot": "Case law from a fixed snapshot",
       "sourcesBehind": "Sources not up to date",
       "unknown": "Case law update time unknown",
-      "updated": "Case law updated {time}"
+      "updated": "Case law updated {time}",
+      "updatedSourcesBehind": "Case law updated {time} · {count, plural, one {# source behind} other {# sources behind}}"
     },
     "languages": {
       "count": "{count, plural, one {# language} other {# languages}}",
@@ -424,6 +425,7 @@
       "textPending": "The decision text is still being retrieved",
       "textReadFailed": "The decision text could not be loaded",
       "textUnavailable": "No text is available for this decision",
+      "unnumberedParagraphReference": "Paragraph without a number",
       "versionAtDecisionDateInferred": "Version at decision date (inferred)",
       "versionBasisInferredCompact": "Decision date · inferred",
       "versionBasisInferredExplanation": "The version is inferred from the decision date. The decision does not state which wording applies."
@@ -868,11 +870,14 @@
           "loadFailed": "Templates didn't load."
         }
       },
+      "lastChangedBy": "Last changed by {name}",
+      "mostUsed": "Most used",
       "new": "New",
       "newLabel": "New item",
       "noMatches": "Nothing in the library matches “{query}”",
       "searchPlaceholder": "Search the library",
-      "templateDetail": "{fields, plural, one {# field} other {# fields}} · {uses, plural, =0 {not used yet} one {used once} other {used # times}}",
+      "usage": "{uses, plural, one {# use} other {# uses}} by {people, plural, one {# person} other {# people}} in the last 90 days",
+      "usageNone": "Not used in the last 90 days",
       "viewAll": "View all {count}"
     },
     "mcp": {
@@ -1218,11 +1223,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "About this passage of {citation}:\n\n“{quote}”\n\n",
-      "colorGreen": "Green",
-      "colorRed": "Red",
-      "colorSky": "Blue",
-      "colorViolet": "Violet",
-      "colorYellow": "Yellow",
       "commentPlaceholder": "Write a comment…",
       "commentText": "Comment text",
       "commentedPassage": "Commented passage",
@@ -1419,11 +1419,14 @@
     "viewOnGithub": "View on GitHub"
   },
   "readerAnswers": {
+    "answerIn": "Answer in",
+    "answerInLanguage": "Answer in {language}",
     "answerLanguage": "Answer language",
     "budgetError": "The answer budget is exhausted.",
     "documentLanguage": "Document language ({language})",
     "expand": "Expand answer",
     "explain": "Explain",
+    "explainTurn": "Explain the selected passage.",
     "followUp": "Ask a follow-up",
     "followUpRequired": "Type a follow-up question to send it.",
     "invalidCitations": "{count, plural, one {# citation could not be verified.} other {# citations could not be verified.}}",

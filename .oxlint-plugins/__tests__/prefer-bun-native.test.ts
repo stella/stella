@@ -6,7 +6,7 @@ import {
   type CallExpression,
   type Node,
   type ObjectExpression,
-  type ObjectProperty,
+  type ObjectLiteralProperty,
   parseSource,
   walk,
 } from "../../packages/scripts/src/syntax-tree.ts";
@@ -308,10 +308,12 @@ const fetchOptionsObject = ({ call, ancestors }: FetchCall) => {
   return undefined;
 };
 
+// A method or accessor is named by its key as well, so a `unix()` method
+// still takes the `unix` slot of the options object.
 const literalPropertyName = ({
   computed,
   key,
-}: ObjectProperty): string | undefined => {
+}: Pick<ObjectLiteralProperty, "computed" | "key">): string | undefined => {
   if (
     key.type === "Literal" &&
     (typeof key.value === "string" || typeof key.value === "number")

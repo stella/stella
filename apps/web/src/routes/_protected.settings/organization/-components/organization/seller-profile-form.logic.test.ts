@@ -1,9 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { SELLER_PROFILE_TEXT_FIELDS } from "@stll/api-contract";
+import {
+  DEFAULT_INVOICE_LAYOUT,
+  INVOICE_LAYOUTS,
+  SELLER_PROFILE_TEXT_FIELDS,
+} from "@stll/api-contract";
+import {
+  SELLER_LOGO_INVALID_CODE,
+  SELLER_LOGO_INVALID_REASON,
+  SELLER_LOGO_MAX_UPLOAD_BYTES,
+  SELLER_LOGO_REFUSAL_CODE,
+  SELLER_LOGO_UPLOAD_MIME_TYPES,
+} from "@stll/api-contract/seller-logo";
 
-import { sellerProfileFormSchema } from "./seller-profile-form.logic";
+import { toAPIError } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
+
+import {
+  SELLER_LOGO_ACCEPT,
+  sellerLogoUploadType,
+  sellerProfileFormSchema,
+} from "./seller-profile-form.logic";
 
 const schema = sellerProfileFormSchema({
   required: "Required",
@@ -33,6 +51,7 @@ const empty = {
   registerEntry: "",
   barRegistration: "",
   footerNotes: "",
+  invoiceLayout: DEFAULT_INVOICE_LAYOUT,
 } satisfies v.InferInput<typeof schema>;
 
 describe("seller profile form normalization", () => {
@@ -42,9 +61,11 @@ describe("seller profile form normalization", () => {
       legalName: "Legal Practice",
       defaultCurrency: "EUR",
       vatPayer: false,
+      invoiceLayout: DEFAULT_INVOICE_LAYOUT,
     });
     expect(Object.keys(values).toSorted()).toEqual([
       "defaultCurrency",
+      "invoiceLayout",
       "legalName",
       "vatPayer",
     ]);
@@ -74,6 +95,7 @@ describe("seller profile form normalization", () => {
       legalName: "Legal Practice",
       defaultCurrency: "EUR",
       vatPayer: false,
+      invoiceLayout: DEFAULT_INVOICE_LAYOUT,
       registrationId: "001234",
       vatId: "CZ001234",
       addressLine1: "First street",
@@ -98,10 +120,12 @@ describe("seller profile form normalization", () => {
         legalName: "Legal Practice",
         defaultCurrency: "EUR",
         vatPayer: false,
+        invoiceLayout: DEFAULT_INVOICE_LAYOUT,
       });
       expect(Object.hasOwn(result, name)).toBe(false);
       expect(Object.keys(result).toSorted()).toEqual([
         "defaultCurrency",
+        "invoiceLayout",
         "legalName",
         "vatPayer",
       ]);
@@ -148,5 +172,95 @@ describe("seller profile VAT payer", () => {
     expect(invalid.issues?.map((issue) => issue.message)).toContain(
       "Invalid email",
     );
+  });
+});
+
+describe("seller profile invoice layout", () => {
+  test("sends every layout the contract offers, on create and on update", () => {
+    for (const invoiceLayout of INVOICE_LAYOUTS) {
+      expect(v.parse(schema, { ...empty, invoiceLayout })).toMatchObject({
+        invoiceLayout,
+      });
+    }
+  });
+
+  test("refuses a layout the contract does not offer", () => {
+    const invalid = v.safeParse(schema, { ...empty, invoiceLayout: "modern" });
+    expect(invalid.success).toBe(false);
+    expect(invalid.issues?.map((issue) => issue.message)).toContain(
+      "Invalid field",
+    );
+  });
+});
+
+describe("seller logo file check", () => {
+  const SIZES = [
+    { size: 0, accepted: false },
+    { size: 1, accepted: true },
+    { size: SELLER_LOGO_MAX_UPLOAD_BYTES, accepted: true },
+    { size: SELLER_LOGO_MAX_UPLOAD_BYTES + 1, accepted: false },
+  ] as const;
+
+  test("accepts exactly the contract's types within its size limit", () => {
+    for (const type of SELLER_LOGO_UPLOAD_MIME_TYPES) {
+      for (const { size, accepted } of SIZES) {
+        expect(sellerLogoUploadType({ type, size })).toBe(
+          accepted ? type : null,
+        );
+      }
+    }
+  });
+
+  test("refuses any other type at every size", () => {
+    for (const type of [
+      "",
+      "image/webp",
+      "image/gif",
+      "image/svg",
+      "IMAGE/PNG",
+      "application/pdf",
+    ]) {
+      for (const { size } of SIZES) {
+        expect(sellerLogoUploadType({ type, size })).toBeNull();
+      }
+    }
+  });
+
+  test("every logo refusal and invalid-upload reason has its own localized message", () => {
+    const codes = [
+      ...Object.values(SELLER_LOGO_REFUSAL_CODE),
+      ...Object.values(SELLER_LOGO_INVALID_REASON).map(
+        (reason) => SELLER_LOGO_INVALID_CODE[reason],
+      ),
+    ];
+    const shownMessages = new Set<string>();
+    for (const code of codes) {
+      const error = toAPIError({
+        status: 422,
+        value: { code, message: "Server wording" },
+      });
+      const shown = userErrorFromThrown(error, "Fallback");
+      expect(shown).toBe(error.message);
+      expect(shown).not.toBe("Fallback");
+      expect(shown).not.toBe("Server wording");
+      shownMessages.add(shown);
+    }
+    expect(shownMessages.size).toBe(codes.length);
+  });
+
+  test("an unrelated refusal on the logo keeps the generic message", () => {
+    for (const code of ["conflict", "seller_profile_not_found"]) {
+      const error = toAPIError({
+        status: 409,
+        value: { code, message: "Server wording" },
+      });
+      expect(userErrorFromThrown(error, "Fallback")).toBe("Fallback");
+    }
+  });
+
+  test("the file chooser filters to the same types the check accepts", () => {
+    expect(SELLER_LOGO_ACCEPT.split(",")).toEqual([
+      ...SELLER_LOGO_UPLOAD_MIME_TYPES,
+    ]);
   });
 });

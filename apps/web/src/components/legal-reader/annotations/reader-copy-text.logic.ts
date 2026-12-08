@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 
+import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import {
   punctuateCitation,
@@ -44,9 +45,12 @@ export const cleanSelectionText = (range: Range): string => {
 /** The citation a copied quotation carries. */
 export const readerTargetCitation = ({
   locator,
+  spans,
   target,
 }: {
   locator: string | null;
+  /** The paragraphs the passage covers, first one first. */
+  spans: readonly { blockAnchorId: string }[];
   target: ReaderAnnotationTarget;
 }) => {
   switch (target.type) {
@@ -61,9 +65,7 @@ export const readerTargetCitation = ({
           decisionType: target.decisionType,
           ecli: target.ecli,
           name: target.name,
-          // The reader's locator is a reporter page; its selection does not
-          // carry the court's paragraph number.
-          paragraph: null,
+          paragraph: readerSpansParagraphs({ spans, target }),
           pincite: locator,
         }),
       );
@@ -87,7 +89,11 @@ export const readerTargetCitation = ({
 
 type CopyTextOptions = {
   mode: ReaderCopyMode;
-  selected: { cleanText: string; locator: string | null };
+  selected: {
+    cleanText: string;
+    locator: string | null;
+    spans: readonly { blockAnchorId: string }[];
+  };
   target: ReaderAnnotationTarget;
 };
 
@@ -97,7 +103,11 @@ export const copyTextFor = ({
   target,
 }: CopyTextOptions): SelectionCopyText =>
   selectionCopyText({
-    citation: readerTargetCitation({ locator: selected.locator, target }),
+    citation: readerTargetCitation({
+      locator: selected.locator,
+      spans: selected.spans,
+      target,
+    }),
     marks: jurisdictionQuotationMarks(target.country),
     mode,
     quote: selected.cleanText,

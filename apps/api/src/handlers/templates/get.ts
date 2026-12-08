@@ -72,8 +72,6 @@ const getTemplate = createSafeRootHandler(
             languages: true,
             whenToUse: true,
             whenNotToUse: true,
-            useCount: true,
-            lastUsedAt: true,
             origin: true,
             createdBy: true,
             createdAt: true,
@@ -131,25 +129,27 @@ const getTemplate = createSafeRootHandler(
         }),
       );
     }
-    const download = describeFileDelivery({
-      ...metadata,
-      fileName: result.record.fileName,
-      contentType: DOCX_MIME_TYPE,
-      downloadUrl: result.signedUrl,
-      owner: {
-        organizationId,
-        userId: user.id,
-        source: {
-          type: "stored",
-          workspaceId: null,
-          key: result.s3Key,
-          keyspace: "tenant",
+    const download = yield* Result.await(
+      describeFileDelivery({
+        ...metadata,
+        fileName: result.record.fileName,
+        contentType: DOCX_MIME_TYPE,
+        downloadUrl: result.signedUrl,
+        owner: {
+          organizationId,
+          userId: user.id,
+          source: {
+            type: "stored",
+            workspaceId: null,
+            key: result.s3Key,
+            keyspace: "tenant",
+          },
         },
-      },
-      expiresAt: Temporal.Now.instant()
-        .add({ seconds: PRESIGN_EXPIRES_IN })
-        .toString(),
-    });
+        expiresAt: Temporal.Now.instant()
+          .add({ seconds: PRESIGN_EXPIRES_IN })
+          .toString(),
+      }),
+    );
     return Result.ok({
       ...result.record,
       download,

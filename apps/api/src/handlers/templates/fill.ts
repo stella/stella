@@ -12,7 +12,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { fileDeliveryTextQuery } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -52,7 +52,7 @@ const fillBodySchema = v.object({
 
 const fillQuerySchema = v.object({
   format: v.exactOptional(v.picklist(["docx", "pdf"])),
-  ...fileDeliveryTextQuery,
+  ...fileDeliveryRestTextQuery,
 });
 
 type FillProps = {
@@ -342,8 +342,8 @@ const fillTemplateHandler = createSafeRootHandler(
               signal: request.signal,
               source: callerDownloadSource(session),
               userId: user.id,
-              includeText: query.include_text,
-              textCursor: query.text_cursor,
+              includeText: query.includeText,
+              textCursor: query.textCursor,
             }),
           ),
     );

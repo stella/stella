@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { desktopCspViolations, enforceDesktopCsp } from "./desktop-csp";
 import { docxBodyText } from "./docx-text";
+import { openPopover } from "./popover";
 import {
   emitTauriEvent,
   installTauriIpc,
@@ -260,6 +261,22 @@ const open = async (
   return { pageErrors };
 };
 
+/**
+ * Chooses MATTER in the matter picker. The only path every test takes, so the
+ * picker is always settled before its option is clicked, and a choice the
+ * picker did not take fails here instead of at a later step that needs it.
+ */
+const chooseMatter = async (page: Page) => {
+  await openPopover(
+    page.getByRole("button", { name: en.transcribe.matter.none }),
+  );
+  const matter = new RegExp(MATTER.name, "u");
+  await page.getByRole("button", { name: matter }).click();
+  await expect(
+    page.getByRole("button", { name: matter, expanded: false }),
+  ).toBeVisible();
+};
+
 const PIECES = [
   [
     0,
@@ -295,10 +312,7 @@ for (const scheme of ["light", "dark"] as const) {
         t.destination.cloudDescriptionModel.replace("{model}", "Scribe v3"),
       ),
     ).toBeVisible();
-    await page.getByRole("button", { name: t.matter.none }).click();
-    await page
-      .getByRole("button", { name: new RegExp(MATTER.name, "u") })
-      .click();
+    await chooseMatter(page);
     if (SCREENSHOTS) {
       await page.screenshot({ path: `${SCREENSHOTS}/choose-${scheme}.png` });
     }
@@ -682,10 +696,7 @@ test("the shipped CSP is in force while the editor runs", async ({ page }) => {
 
 /** Chooses the matter, then transcribes the recording into it. */
 const transcribeIntoMatter = async (page: Page) => {
-  await page.getByRole("button", { name: en.transcribe.matter.none }).click();
-  await page
-    .getByRole("button", { name: new RegExp(MATTER.name, "u") })
-    .click();
+  await chooseMatter(page);
   await transcribeAll(page);
 };
 

@@ -1,4 +1,4 @@
-import type { ModelMessage } from "@tanstack/ai";
+import type { InterruptSubmissionError, ModelMessage } from "@tanstack/ai";
 import { ChatClient } from "@tanstack/ai-client";
 import type {
   ChatClientState,
@@ -8,7 +8,7 @@ import type {
   RunAgentInputContext,
   UIMessage,
 } from "@tanstack/ai-client";
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
@@ -66,6 +66,7 @@ import {
   chatTurnResumeProbeSchema,
 } from "@stll/chat/resume-contract";
 import { sleep } from "@stll/concurrency/sleep";
+import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
@@ -665,6 +666,23 @@ export const isChatMessageStartError = (
   error: unknown,
 ): error is ChatMessageStartError => error instanceof ChatMessageStartError;
 
+const INTERRUPT_SUBMISSION_ALREADY_ACTIVE = "already-active";
+
+/** Telemetry drops error messages, so the TanStack code rides as `reason`. */
+class ChatInterruptSubmissionError extends TaggedError(
+  "ChatInterruptSubmissionError",
+)<{
+  message: string;
+  reason:
+    | InterruptSubmissionError["code"]
+    | typeof INTERRUPT_SUBMISSION_ALREADY_ACTIVE;
+  cause?: InterruptSubmissionError;
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
+
 const hasUserMessage = (
   messages: readonly PersistedChatMessage[],
   messageId: SafeId<"chatMessage">,
@@ -894,10 +912,10 @@ export const createChatRuntime = ({
     const firstError = errors.at(0);
     if (firstError !== undefined) {
       interruptSubmissionWaiter = undefined;
-      const error = new ClientOperationError({
-        action: `submit-chat-interrupt:${firstError.code}`,
+      const error = new ChatInterruptSubmissionError({
         cause: firstError,
         message: firstError.message,
+        reason: firstError.code,
       });
       for (const resolution of waiter.resolutions) {
         resolution.reject(error);
@@ -1511,9 +1529,9 @@ export const createChatRuntime = ({
     }
     let waiter = interruptSubmissionWaiter;
     if (waiter?.sawResuming) {
-      const error = new ClientOperationError({
-        action: "submit-chat-interrupt:already-active",
+      const error = new ChatInterruptSubmissionError({
         message: "Native interrupt submission is already active",
+        reason: INTERRUPT_SUBMISSION_ALREADY_ACTIVE,
       });
       for (const resolution of resolutions) {
         resolution.reject(error);

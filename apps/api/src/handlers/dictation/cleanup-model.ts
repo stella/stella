@@ -167,7 +167,13 @@ export const typedDictationText = (text: string): string =>
   text.replaceAll(DROPPED_CHARACTERS, "").replaceAll(SPACED_CHARACTERS, " ");
 
 export type DictationCleanupRejection =
-  "too-long" | "too-short" | "no-text" | "too-many-breaks" | "invalid";
+  | "too-long"
+  | "too-short"
+  | "no-text"
+  | "lost-number"
+  | "lost-negation"
+  | "too-many-breaks"
+  | "invalid";
 
 /** Code points, counted the way the desktop counts them, so both sides
  *  apply the same bounds to one answer. */
@@ -191,8 +197,10 @@ const phraseWords = (phrase: string): string[] =>
 
 const {
   correctionMarkers,
+  digitGroupSeparators,
   formattingCommands,
   minBreakAllowance,
+  negations,
   sentenceEndMarks,
   transcriptCharactersPerBreak,
 } = DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY;
@@ -201,31 +209,68 @@ const FORMATTING_COMMANDS = Object.values(formattingCommands).flatMap(
 );
 const CORRECTION_MARKERS = correctionMarkers.map(phraseWords);
 const SENTENCE_END_MARKS: ReadonlySet<string> = new Set(sentenceEndMarks);
+const NEGATION_WORDS: ReadonlySet<string> = new Set(
+  Object.values(negations).flatMap(({ words }) => words),
+);
+const NEGATION_PREFIXES: readonly string[] = [
+  ...new Set(Object.values(negations).flatMap(({ prefixes }) => prefixes)),
+];
+const DIGIT_GROUP_SEPARATORS: ReadonlySet<string> = new Set(
+  digitGroupSeparators,
+);
+/** What a negation prefix must leave of a word to read as its opposite. */
+const MIN_NEGATED_STEM_LENGTH = 2;
 
 const CONTENT_CHARACTER = /[\p{Alphabetic}\p{N}]/u;
+const CHUNK = /[^\p{White_Space}]+/gu;
 
-/** A word of the transcript, or `null` for a sentence end. */
-type Token = string | null;
+/** A run of the transcript between whitespace, by its UTF-16 offsets, and
+ *  whether punctuation opens or closes it ("42," closes with a comma). */
+type Chunk = { start: number; end: number; opens: boolean; closes: boolean };
 
-/** The transcript's words, lowercased and reduced to letters and digits,
- *  with a sentence end after each word that a sentence end mark follows
- *  ("weeks." ends a sentence, "3.5" does not). */
-const transcriptTokens = (transcript: string): Token[] =>
-  transcript
-    .toLowerCase()
-    .split(WHITESPACE)
-    .flatMap((chunk) => {
-      const word = chunk.replaceAll(NON_CONTENT_CHARACTERS, "");
-      let ends = false;
-      for (const character of chunk) {
-        if (CONTENT_CHARACTER.test(character)) {
-          ends = false;
-        } else if (SENTENCE_END_MARKS.has(character)) {
-          ends = true;
-        }
-      }
-      return [...(word.length > 0 ? [word] : []), ...(ends ? [null] : [])];
+/** A word of the transcript, lowercased and reduced to letters and digits,
+ *  with the chunk it came from; `null` for a sentence end. */
+type Token = { word: string; chunk: number } | null;
+
+const isContent = (character: string | undefined): boolean =>
+  character !== undefined && CONTENT_CHARACTER.test(character);
+
+/** The transcript's chunks and words, with a sentence end after each word
+ *  that a sentence end mark follows ("weeks." ends a sentence, "3.5" does
+ *  not). */
+const transcriptTokens = (
+  transcript: string,
+): { chunks: Chunk[]; tokens: Token[] } => {
+  const chunks: Chunk[] = [];
+  const tokens: Token[] = [];
+  for (const match of transcript.matchAll(CHUNK)) {
+    const text = match[0].toLowerCase();
+    const characters = Array.from(text);
+    const chunk = chunks.length;
+    chunks.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      opens: !isContent(characters[0]),
+      closes: !isContent(characters.at(-1)),
     });
+    let ends = false;
+    for (const character of characters) {
+      if (isContent(character)) {
+        ends = false;
+      } else if (SENTENCE_END_MARKS.has(character)) {
+        ends = true;
+      }
+    }
+    const word = text.replaceAll(NON_CONTENT_CHARACTERS, "");
+    if (word.length > 0) {
+      tokens.push({ word, chunk });
+    }
+    if (ends) {
+      tokens.push(null);
+    }
+  }
+  return { chunks, tokens };
+};
 
 /** The longest of `phrases` that the tokens from `start` spell, if any. */
 const longestMatch = (
@@ -237,7 +282,7 @@ const longestMatch = (
   for (const words of phrases) {
     if (
       words.length > longest.length &&
-      words.every((word, offset) => tokens[start + offset] === word)
+      words.every((word, offset) => tokens[start + offset]?.word === word)
     ) {
       longest = words;
     }
@@ -248,22 +293,32 @@ const longestMatch = (
 const wordsLength = (words: readonly string[]): number =>
   codePointCount(words.join(""));
 
-/** Dictated content or a correction marker, by its letters and digits;
- *  `null` for a formatting command or a sentence end. */
-type Spoken = { kind: "content" | "marker"; length: number } | null;
+/** Dictated content or a correction marker, by its words and the chunks
+ *  they came from; `null` for a formatting command or a sentence end. */
+type Spoken = {
+  kind: "content" | "marker";
+  words: readonly string[];
+  chunks: readonly number[];
+} | null;
 
-/**
- * What the transcript dictated outside complete formatting commands, and how
- * much of it a correct answer may drop: a correction marker with dictated
- * words on both sides within its sentence drops itself and at most as much
- * of the words before it as the correction after it holds. A formatting
- * command, another marker or a sentence end closes the words a marker
- * reaches.
- */
-const dictatedContent = (
-  transcript: string,
-): { dictated: number; discardable: number } => {
-  const tokens = transcriptTokens(transcript);
+/** The numeric value of a decimal digit (ASCII or Arabic-Indic), or
+ *  `null` for any other character. */
+const digitValue = (character: string | undefined): number | null => {
+  const code = character?.codePointAt(0);
+  if (code === undefined) {
+    return null;
+  }
+  for (const zero of [0x30, 0x6_60, 0x6_f0]) {
+    if (code >= zero && code <= zero + 9) {
+      return code - zero;
+    }
+  }
+  return null;
+};
+
+/** What the tokens said, in order; `null` for a formatting command or a
+ *  sentence end. */
+const spokenItems = (tokens: readonly Token[]): Spoken[] => {
   const spoken: Spoken[] = [];
   let index = 0;
   while (index < tokens.length) {
@@ -276,38 +331,239 @@ const dictatedContent = (
     } else if (command.length > 0 && command.length >= marker.length) {
       spoken.push(null);
       index += command.length;
-    } else if (marker.length > 0) {
-      spoken.push({ kind: "marker", length: wordsLength(marker) });
-      index += marker.length;
     } else {
-      spoken.push({ kind: "content", length: codePointCount(token) });
-      index += 1;
+      const words = marker.length > 0 ? marker : [token.word];
+      spoken.push({
+        kind: marker.length > 0 ? "marker" : "content",
+        words,
+        chunks: tokens
+          .slice(index, index + words.length)
+          .flatMap((spelled) => (spelled === null ? [] : [spelled.chunk])),
+      });
+      index += words.length;
     }
   }
+  return spoken;
+};
+
+const isNumber = (item: Spoken): boolean =>
+  item?.kind === "content" &&
+  item.words.every((word) =>
+    Array.from(word).every((character) => digitValue(character) !== null),
+  );
+
+/**
+ * The chunks the correction marker at `at` consumes: itself and the words
+ * before it back to the previous punctuation. A marker that is a negation
+ * word is a correction only when punctuation sets it off or numbers
+ * surround it ("42, ne, 24", "42 ne 24"); "no later than" is dictated.
+ */
+const consumedBy = (
+  spoken: readonly Spoken[],
+  chunks: readonly Chunk[],
+  at: number,
+): number[] => {
+  const marker = spoken[at] ?? null;
+  const opens = (item: Spoken): boolean =>
+    chunks[item?.chunks[0] ?? -1]?.opens === true;
+  const closes = (item: Spoken): boolean =>
+    chunks[item?.chunks.at(-1) ?? -1]?.closes === true;
+  const previous = spoken[at - 1] ?? null;
+  const explicit =
+    opens(marker) ||
+    closes(marker) ||
+    closes(previous) ||
+    (isNumber(previous) && isNumber(spoken[at + 1] ?? null));
+  if (
+    marker === null ||
+    (!explicit && marker.words.some((word) => NEGATION_WORDS.has(word)))
+  ) {
+    return [];
+  }
+  const consumed = [...marker.chunks];
+  for (let back = at - 1; back >= 0; back -= 1) {
+    const reached = spoken[back];
+    if (
+      reached?.kind !== "content" ||
+      (back < at - 1 && (closes(reached) || opens(spoken[back + 1] ?? null)))
+    ) {
+      break;
+    }
+    consumed.push(...reached.chunks);
+  }
+  return consumed;
+};
+
+/**
+ * What the transcript dictated outside complete formatting commands, how
+ * much of it a correct answer may drop, and the chunks an explicit
+ * correction consumes. A correction marker with dictated words on both
+ * sides within its sentence drops itself and at most as much of the words
+ * before it as the correction after it holds. A formatting command, another
+ * marker or a sentence end closes the words a marker reaches.
+ */
+const dictatedContent = (
+  transcript: string,
+): {
+  chunks: Chunk[];
+  tokens: Token[];
+  spoken: Spoken[];
+  dictated: number;
+  discardable: number;
+  consumed: ReadonlySet<number>;
+} => {
+  const { chunks, tokens } = transcriptTokens(transcript);
+  const spoken = spokenItems(tokens);
   /** The content next to `from`, walking by `step` until anything else. */
   const adjacent = (from: number, step: 1 | -1): number => {
     let total = 0;
-    for (let at = from + step; spoken[at]?.kind === "content"; at += step) {
-      total += spoken[at]?.length ?? 0;
+    for (let at = from + step; at >= 0 && at < spoken.length; at += step) {
+      const item = spoken[at];
+      if (item?.kind !== "content") {
+        break;
+      }
+      total += wordsLength(item.words);
     }
     return total;
   };
   let dictated = 0;
   let discardable = 0;
+  const consumed = new Set<number>();
   for (const [at, item] of spoken.entries()) {
     if (item === null) {
       continue;
     }
-    dictated += item.length;
-    if (item.kind === "marker") {
-      const before = adjacent(at, -1);
-      const after = adjacent(at, 1);
-      if (before > 0 && after > 0) {
-        discardable += item.length + Math.min(before, after);
+    const length = wordsLength(item.words);
+    dictated += length;
+    const before = item.kind === "marker" ? adjacent(at, -1) : 0;
+    const after = item.kind === "marker" ? adjacent(at, 1) : 0;
+    if (before > 0 && after > 0) {
+      discardable += length + Math.min(before, after);
+      for (const chunk of consumedBy(spoken, chunks, at)) {
+        consumed.add(chunk);
       }
     }
   }
-  return { dictated, discardable };
+  return { chunks, tokens, spoken, dictated, discardable, consumed };
+};
+
+/** The numbers of a text as their digits, each with the UTF-16 offset it
+ *  starts at. A group separator followed by exactly three digits joins
+ *  them to the number ("2 000" is 2000); any other character ends it, so
+ *  "20:24" is two numbers. */
+const digitRuns = (text: string): { digits: string; start: number }[] => {
+  const characters: { at: number; character: string }[] = [];
+  let offset = 0;
+  for (const character of text) {
+    characters.push({ at: offset, character });
+    offset += character.length;
+  }
+  const runs: { digits: string; start: number }[] = [];
+  let run: { digits: string; start: number } | null = null;
+  for (const [index, { at, character }] of characters.entries()) {
+    const value = digitValue(character);
+    if (value !== null) {
+      run ??= { digits: "", start: at };
+      run.digits += String(value);
+      continue;
+    }
+    const groups =
+      run !== null &&
+      DIGIT_GROUP_SEPARATORS.has(character) &&
+      [1, 2, 3].every(
+        (ahead) => digitValue(characters[index + ahead]?.character) !== null,
+      ) &&
+      digitValue(characters[index + 4]?.character) === null;
+    if (!groups && run !== null) {
+      runs.push(run);
+      run = null;
+    }
+  }
+  if (run !== null) {
+    runs.push(run);
+  }
+  return runs;
+};
+
+const tally = (values: Iterable<string>): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return counts;
+};
+
+/**
+ * Whether the answer kept what the dictation meant: every number the
+ * transcript holds outside an explicit correction survives as the same
+ * digits, every negation word survives (unless the answer is a
+ * translation), and no word a negation prefix opens gives way to the word
+ * without it. `null` when it did.
+ */
+const changedMeaning = (
+  transcript: string,
+  { chunks, tokens, spoken, consumed }: ReturnType<typeof dictatedContent>,
+  answer: string,
+  translated: boolean,
+): DictationCleanupRejection | null => {
+  const isConsumed = (offset: number): boolean =>
+    [...consumed].some(
+      (chunk) =>
+        offset >= (chunks[chunk]?.start ?? 0) &&
+        offset < (chunks[chunk]?.end ?? 0),
+    );
+  const answerNumbers = tally(digitRuns(answer).map(({ digits }) => digits));
+  const heldNumbers = tally(
+    digitRuns(transcript).flatMap(({ digits, start }) =>
+      isConsumed(start) ? [] : [digits],
+    ),
+  );
+  for (const [digits, count] of heldNumbers) {
+    if ((answerNumbers.get(digits) ?? 0) < count) {
+      return "lost-number";
+    }
+  }
+  const answerWords = tally(
+    answer
+      .split(WHITESPACE)
+      .map((chunk) =>
+        chunk.toLowerCase().replaceAll(NON_CONTENT_CHARACTERS, ""),
+      ),
+  );
+  const transcriptWords = tally(
+    tokens.flatMap((token) => (token === null ? [] : [token.word])),
+  );
+  const heldWords = tally(
+    spoken.flatMap((item) =>
+      item === null
+        ? []
+        : item.words.filter(
+            (_, offset) => !consumed.has(item.chunks[offset] ?? -1),
+          ),
+    ),
+  );
+  const negationCount = (words: Map<string, number>): number =>
+    [...words].reduce(
+      (total, [word, count]) => total + (NEGATION_WORDS.has(word) ? count : 0),
+      0,
+    );
+  if (!translated && negationCount(answerWords) < negationCount(heldWords)) {
+    return "lost-negation";
+  }
+  for (const [word, count] of heldWords) {
+    for (const prefix of NEGATION_PREFIXES) {
+      const stem = word.slice(prefix.length);
+      if (
+        word.startsWith(prefix) &&
+        codePointCount(stem) >= MIN_NEGATED_STEM_LENGTH &&
+        (answerWords.get(word) ?? 0) < count &&
+        (answerWords.get(stem) ?? 0) > (transcriptWords.get(stem) ?? 0)
+      ) {
+        return "lost-negation";
+      }
+    }
+  }
+  return null;
 };
 
 /** What an answer is measured against: the transcript, and how it was asked
@@ -320,8 +576,9 @@ export type DictationCleanupAsked = Pick<
 /**
  * Why an answer lost content, when it did: it keeps less than the contract's
  * share of the dictated letters and digits a correct answer keeps, has no
- * text although something besides formatting commands was dictated, or
- * breaks lines more often than the dictation could have asked for.
+ * text although something besides formatting commands was dictated, lost
+ * a number or a negation the dictation held, or breaks lines more often
+ * than the dictation could have asked for.
  */
 const implausibility = (
   segments: readonly DesktopDictationSegment[],
@@ -331,7 +588,8 @@ const implausibility = (
   const texts = segments.flatMap((segment) =>
     segment.type === "text" ? [segment.text] : [],
   );
-  const { dictated, discardable } = dictatedContent(transcript);
+  const parsed = dictatedContent(transcript);
+  const { dictated, discardable } = parsed;
   // Only a dictation of formatting commands alone ("nový řádek") may become
   // breaks alone; "No, sorry." is dictated text.
   if (texts.length === 0 && (dictated > 0 || segments.length === 0)) {
@@ -346,6 +604,19 @@ const implausibility = (
     (dictated - discardable) * dictationCleanupMinAnswerTextPercent(asked)
   ) {
     return "too-short";
+  }
+  // Breaks part the answer's words and numbers as they part its lines.
+  const answer = segments
+    .map((segment) => (segment.type === "text" ? segment.text : "\n"))
+    .join("");
+  const changed = changedMeaning(
+    transcript,
+    parsed,
+    answer,
+    asked.translateTo !== undefined,
+  );
+  if (changed !== null) {
+    return changed;
   }
   const breaks = segments.length - texts.length;
   const allowedBreaks = Math.max(

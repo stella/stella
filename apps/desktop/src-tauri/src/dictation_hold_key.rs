@@ -10,8 +10,10 @@
 //! A modifier is also part of shortcuts typed on it, so a press becomes a
 //! dictation only when it is the key alone and held long enough:
 //! - a hold shorter than [`MINIMUM_HOLD`] is discarded without transcribing;
-//! - a press while another modifier is already down does not record, and
-//!   another key changing while the hold key is down discards the recording;
+//! - a press while another modifier is already down does not record;
+//! - another key changing under the minimum discards the recording. Past
+//!   it, another modifier leaves the dictation going, and any other key
+//!   discards it, so a shortcut typed on the key never types into it;
 //! - Escape while the key is held past the minimum cancels the dictation,
 //!   once confirmed when it is long (`dictation_cancel_confirm`).
 //!
@@ -164,7 +166,7 @@ pub enum Input {
   /// The key went up.
   Up,
   /// Another key changed while the hold key was down.
-  OtherKey,
+  OtherKey(OtherKey),
   /// Escape went down while [`Gesture::claim`] claimed it.
   Escape,
   /// Space went down while [`Gesture::claim`] claimed it.
@@ -172,6 +174,16 @@ pub enum Input {
   /// The dictation ended without the key: it reached the length limit, or
   /// recording could not start or go on.
   Ended,
+}
+
+/// What kind of key changed while the hold key was down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherKey {
+  /// Another modifier: on its own it types nothing.
+  Modifier,
+  /// A key that types or completes a shortcut, or a change the listener may
+  /// have missed.
+  NonModifier,
 }
 
 /// What the tray menu asks of dictation. A dictation the menu starts is
@@ -387,7 +399,7 @@ impl Gesture {
       (State::Idle, Input::Down { others_held: true }) => (State::Ignoring, None),
       (
         State::Idle,
-        Input::Up | Input::OtherKey | Input::Escape | Input::Space | Input::Ended,
+        Input::Up | Input::OtherKey(_) | Input::Escape | Input::Space | Input::Ended,
       ) => (State::Idle, None),
 
       // Released under the minimum: a tap, unless a second press follows.
@@ -414,7 +426,7 @@ impl Gesture {
         Some(Action::Lock),
       ),
       // Under the minimum, Escape is another key on a tap.
-      (State::Pressed { .. }, Input::OtherKey | Input::Escape | Input::Space) => {
+      (State::Pressed { .. }, Input::OtherKey(_) | Input::Escape | Input::Space) => {
         (State::Ignoring, Some(Action::Discard))
       }
       (State::Pressed { .. } | State::Held { .. }, Input::Ended) => {
@@ -429,7 +441,12 @@ impl Gesture {
         (cancel, CancelStep::Ask) => (State::Held { cancel }, Some(Action::AskCancel)),
         (_, CancelStep::Cancel) => (State::Ignoring, Some(Action::Cancel)),
       },
-      (State::Held { .. }, Input::OtherKey | Input::Space) => {
+      // Past the minimum, another modifier on its own types nothing, so the
+      // dictation goes on; any other key may be a shortcut, so it discards.
+      (state @ State::Held { .. }, Input::OtherKey(OtherKey::Modifier)) => {
+        (state, None)
+      }
+      (State::Held { .. }, Input::OtherKey(OtherKey::NonModifier) | Input::Space) => {
         (State::Ignoring, Some(Action::Discard))
       }
 
@@ -447,7 +464,7 @@ impl Gesture {
       (State::TapPending { .. }, Input::Ended) => (State::Idle, None),
       (
         state @ State::TapPending { .. },
-        Input::Up | Input::OtherKey | Input::Space,
+        Input::Up | Input::OtherKey(_) | Input::Space,
       ) => (state, None),
 
       (
@@ -479,13 +496,15 @@ impl Gesture {
         (_, CancelStep::Cancel) => (Self::after_key(key), Some(Action::Cancel)),
       },
       (State::Locked { key, .. }, Input::Ended) => (Self::after_key(key), None),
-      (state @ State::Locked { .. }, Input::OtherKey | Input::Space) => (state, None),
+      (state @ State::Locked { .. }, Input::OtherKey(_) | Input::Space) => {
+        (state, None)
+      }
 
       (State::Ignoring, Input::Up) => (State::Idle, None),
       (
         State::Ignoring,
         Input::Down { .. }
-        | Input::OtherKey
+        | Input::OtherKey(_)
         | Input::Escape
         | Input::Space
         | Input::Ended,
@@ -642,6 +661,10 @@ mod tests {
 
   const ALONE: Input = Input::Down { others_held: false };
   const CHORD: Input = Input::Down { others_held: true };
+  /// Shift, say, changing while the key is down.
+  const MODIFIER: Input = Input::OtherKey(OtherKey::Modifier);
+  /// A letter, say, typed while the key is down.
+  const TYPED: Input = Input::OtherKey(OtherKey::NonModifier);
   const START: Duration = Duration::from_secs(10);
 
   fn ms(millis: u64) -> Duration {
@@ -787,7 +810,7 @@ mod tests {
     assert_eq!(gesture.claim(), Claim::Pressed);
     assert_eq!(gesture.handle(Input::Space, ms(150)), [Action::Lock]);
     // The keys typed while it was down still show up at the release.
-    assert_eq!(gesture.handle(Input::OtherKey, ms(400)), []);
+    assert_eq!(gesture.handle(TYPED, ms(400)), []);
     assert_eq!(gesture.handle(Input::Up, ms(400)), []);
     assert_eq!(gesture.claim(), Claim::Locked);
     assert_eq!(gesture.handle(ALONE, ms(9_000)), [Action::Finish]);
@@ -897,14 +920,53 @@ mod tests {
   }
 
   #[test]
-  fn another_key_while_held_discards_and_the_rest_of_the_hold_is_ignored() {
-    let mut gesture = locking(HoldChoice::Fn);
+  fn another_key_under_the_minimum_discards_and_the_rest_of_the_hold_is_ignored() {
+    for other in [MODIFIER, TYPED] {
+      let mut gesture = locking(HoldChoice::Fn);
+
+      gesture.handle(ALONE, START);
+      assert_eq!(
+        gesture.handle(other, ms(100)),
+        [Action::Discard],
+        "{other:?}"
+      );
+      assert_eq!(gesture.handle(other, ms(200)), []);
+      assert_eq!(gesture.handle(Input::Up, START + MINIMUM_HOLD * 3), []);
+      assert_eq!(gesture.handle(ALONE, ms(5_000)), [Action::Start]);
+    }
+  }
+
+  #[test]
+  fn another_modifier_past_the_minimum_leaves_the_dictation_going() {
+    for mode in KeyMode::OFFERED {
+      let mut gesture = Gesture::new(*mode, HoldChoice::Fn);
+
+      assert_eq!(gesture.handle(ALONE, START), [Action::Start]);
+      assert_eq!(gesture.handle(MODIFIER, ms(5_000)), [Action::Confirm]);
+      assert_eq!(gesture.claim(), Claim::Held);
+      assert_eq!(gesture.handle(MODIFIER, ms(5_100)), [], "Shift released");
+      assert_eq!(gesture.handle(Input::Up, ms(5_200)), [Action::Finish]);
+    }
+  }
+
+  #[test]
+  fn a_key_typed_past_the_minimum_discards_even_after_a_modifier() {
+    let mut gesture = locking(HoldChoice::RightCommand);
 
     gesture.handle(ALONE, START);
-    assert_eq!(gesture.handle(Input::OtherKey, START), [Action::Discard]);
-    assert_eq!(gesture.handle(Input::OtherKey, START), []);
-    assert_eq!(gesture.handle(Input::Up, START + MINIMUM_HOLD * 3), []);
-    assert_eq!(gesture.handle(ALONE, ms(5_000)), [Action::Start]);
+    assert_eq!(
+      gesture.handle(TYPED, ms(5_000)),
+      [Action::Confirm, Action::Discard]
+    );
+    assert_eq!(gesture.handle(Input::Up, ms(5_100)), []);
+
+    // Shift, then a letter: a shortcut typed on the key.
+    gesture.handle(ALONE, ms(10_000));
+    after_deadline(&mut gesture);
+    assert_eq!(gesture.handle(MODIFIER, ms(15_000)), []);
+    assert_eq!(gesture.handle(TYPED, ms(15_100)), [Action::Discard]);
+    assert_eq!(gesture.claim(), Claim::Nothing);
+    assert_eq!(gesture.handle(Input::Up, ms(15_200)), []);
   }
 
   #[test]
@@ -923,7 +985,7 @@ mod tests {
     gesture.handle(ALONE, ms(200));
     gesture.handle(Input::Up, ms(300));
     assert_eq!(gesture.handle(CHORD, ms(2_000)), []);
-    assert_eq!(gesture.handle(Input::OtherKey, ms(2_050)), []);
+    assert_eq!(gesture.handle(TYPED, ms(2_050)), []);
     assert_eq!(gesture.handle(Input::Up, ms(2_100)), []);
     assert_eq!(gesture.claim(), Claim::Locked);
     assert_eq!(gesture.handle(ALONE, ms(3_000)), [Action::Finish]);
@@ -1087,9 +1149,10 @@ mod tests {
   /// then a way out: whatever happened, the key comes up, time passes and
   /// Escape is pressed twice. Never two dictations at once, every one ends
   /// in exactly one of finish, cancel or discard, a tap shorter than the
-  /// minimum never types, a long dictation is cancelled only by a second
-  /// Escape within the window, and Escape is claimed only during a
-  /// dictation.
+  /// minimum never types, a key typed on the key down discards while a
+  /// modifier past the minimum does not, a long dictation is cancelled only
+  /// by a second Escape within the window, and Escape is claimed only
+  /// during a dictation.
   #[test]
   fn random_inputs_keep_one_dictation_at_a_time_and_end_each_once() {
     let mut random = SplitMix(0x5EED_D1C7_A710_0001);
@@ -1110,7 +1173,8 @@ mod tests {
             others_held: random.below(4) == 0,
           },
           2 | 3 => Input::Up,
-          4 => Input::OtherKey,
+          4 if random.below(2) == 0 => MODIFIER,
+          4 => TYPED,
           5 => Input::Escape,
           _ if random.below(2) == 0 => Input::Space,
           _ => Input::Ended,
@@ -1120,9 +1184,21 @@ mod tests {
           .as_ref()
           .is_some_and(|current| current.only_the_key && !current.confirmed);
         let before = dictation.as_ref().map(|current| current.started);
+        let claim = gesture.claim();
         let actions = gesture.handle(input, now);
         for action in &actions {
           check(&mut dictation, *action, now);
+        }
+        // A key typed on the key down discards; past the minimum, another
+        // modifier alone leaves the dictation going.
+        match (claim, input) {
+          (Claim::Pressed | Claim::Held, TYPED) => {
+            assert_eq!(actions, [Action::Discard], "a typed key on {gesture:?}");
+          }
+          (Claim::Held, MODIFIER) => {
+            assert_eq!(actions, [], "a late modifier on {gesture:?}");
+          }
+          _ => {}
         }
         if let Some(current) = dictation.as_mut()
           && Some(current.started) == before

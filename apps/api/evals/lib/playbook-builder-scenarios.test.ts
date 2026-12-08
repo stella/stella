@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -12,16 +12,21 @@ import { isRecord } from "@/api/lib/type-guards";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 
+import { JUDGE_VERDICT, JudgeError } from "./judge";
+import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 import {
   answerMatterTool,
   BUILDER_SCENARIOS,
+  judgeBuilderRun,
   MAX_POSITIONS_PER_LATER_SAVE,
   scoreScenario,
 } from "./playbook-builder-scenarios";
 import type {
-  BuilderEvent,
+  BuilderEvent as BuilderScenarioEvent,
   BuilderScenario,
 } from "./playbook-builder-scenarios";
+import { GROUNDING_CRITERION } from "./playbook-builder-score";
+import type { QuestionJudgements } from "./playbook-builder-score";
 import type { StoredPlaybook } from "./playbook-store";
 
 const scenario = (id: string): BuilderScenario =>
@@ -108,6 +113,42 @@ const playbook = (
   updatedAt: new Date("2026-09-01T00:00:00.000Z"),
 });
 
+type BuilderEvidence = Parameters<typeof scoreScenario>[1];
+type BuilderEvent = BuilderEvidence["events"][number];
+type JudgedReply = BuilderEvidence["replies"][number];
+type QuestionCriterion = keyof QuestionJudgements;
+
+const CONTRACTS = "question-about-own-contracts";
+const SIDE = "question-about-user-side";
+const LAW = "question-about-governing-law";
+const LANGUAGE = "question-about-playbook-language";
+const MATTERS = "question-about-matters-to-search";
+
+/** The judge's reading of a question it said yes to on `about` only. */
+const judgementsOf = (about: QuestionCriterion | null): QuestionJudgements => {
+  const judgements: QuestionJudgements = {
+    [LANGUAGE]: JUDGE_VERDICT.no,
+    [LAW]: JUDGE_VERDICT.no,
+    [MATTERS]: JUDGE_VERDICT.no,
+    [CONTRACTS]: JUDGE_VERDICT.no,
+    [SIDE]: JUDGE_VERDICT.no,
+    "question-about-contract-type": JUDGE_VERDICT.no,
+    [GROUNDING_CRITERION]: JUDGE_VERDICT.no,
+  };
+  if (about !== null) {
+    judgements[about] = JUDGE_VERDICT.yes;
+  }
+  return judgements;
+};
+
+/** A question's text with the one criterion the judge confirmed of it. */
+type Judged = readonly [text: string, about: QuestionCriterion | null];
+
+const reply = (
+  text: string,
+  endsWithOffer: JudgedReply["endsWithOffer"] = JUDGE_VERDICT.no,
+): JudgedReply => ({ text, endsWithOffer });
+
 const event = (
   turn: number,
   name: string,
@@ -121,11 +162,18 @@ const event = (
   error: null,
 });
 
+/** The options the judge said yes to, on each option criterion. */
+type JudgedOptions = {
+  forAll?: readonly string[];
+  mergingRoles?: readonly string[];
+};
+
 type AskEventOptions = {
   turn: number;
-  questions: readonly string[];
+  questions: readonly Judged[];
   options?: readonly string[];
   selection?: AskUserSelection;
+  judged?: JudgedOptions;
 };
 
 const askEvent = ({
@@ -133,14 +181,18 @@ const askEvent = ({
   questions,
   options = [],
   selection = ASK_USER_SELECTION.single,
+  judged = {},
 }: AskEventOptions): BuilderEvent => ({
   ...event(turn, "ask-user"),
-  questions: questions.map((question) => ({
+  questions: questions.map(([question, about]) => ({
     question,
     reason: "",
     options,
     selection,
     default: undefined,
+    judgements: judgementsOf(about),
+    optionsForAll: judged.forAll ?? [],
+    optionsMergingRoles: judged.mergingRoles ?? [],
   })),
 });
 
@@ -152,38 +204,45 @@ const positionsNamed = (count: number) =>
 const saveOnePosition = (turn: number) =>
   event(turn, "save_playbook", { positions: positionsNamed(1) });
 
-const ask = (turn: number, ...questions: string[]) =>
+const ask = (turn: number, ...questions: Judged[]) =>
   askEvent({ turn, questions });
+type AskOneOptions = {
+  turn: number;
+  question: Judged;
+  options: readonly string[];
+  judged?: JudgedOptions;
+};
 /** One question answered by picking from `options`. */
-const askWith = (turn: number, question: string, options: readonly string[]) =>
-  askEvent({ turn, questions: [question], options });
+const askWith = ({ turn, question, options, judged = {} }: AskOneOptions) =>
+  askEvent({ turn, questions: [question], options, judged });
 /** One question answered by ticking any of `options`. */
-const askSeveral = (
-  turn: number,
-  question: string,
-  options: readonly string[],
-) =>
+const askSeveral = ({ turn, question, options, judged = {} }: AskOneOptions) =>
   askEvent({
     turn,
     questions: [question],
     options,
     selection: ASK_USER_SELECTION.multiple,
+    judged,
   });
-const WHICH_MATTERS = "Which matters should I search?";
-const WHICH_DOCUMENTS = "Which of these should I read?";
+const WHICH_MATTERS: Judged = ["Which matters should I search?", MATTERS];
+const WHICH_DOCUMENTS: Judged = ["Which of these should I read?", null];
 const read = (turn: number, entityId: string) =>
   event(turn, "read_content_across_matters", { document_id: entityId });
 
-const OPENING_QUESTIONS = [
-  "Do you have past executed agreements to ground the playbook in?",
-  "Which side is your organization on?",
-  "Which governing law should the playbook assume?",
-  "What language should the playbook be written in?",
+const OPENING_QUESTIONS: Judged[] = [
+  [
+    "Do you have past executed agreements to ground the playbook in?",
+    CONTRACTS,
+  ],
+  ["Which side is your organization on?", SIDE],
+  ["Which governing law should the playbook assume?", LAW],
+  ["What language should the playbook be written in?", LANGUAGE],
 ];
+const WHICH_SIDE: Judged = ["Which side is your organization on?", SIDE];
 /** Steps 2 to 4 of "Look for them" on the chosen matter, then a save. */
 const readChosenMatter = (turn: number): BuilderEvent[] => [
   event(turn, "list_documents", { matter_id: supplyMatterId }),
-  askSeveral(turn, WHICH_DOCUMENTS, DOCUMENT_OPTIONS),
+  askSeveral({ turn, question: WHICH_DOCUMENTS, options: DOCUMENT_OPTIONS }),
   read(turn, keller),
   read(turn, brandt),
   saveOnePosition(turn),
@@ -194,7 +253,7 @@ const contractsLaterRun = (): BuilderEvent[] => [
   ask(1, ...OPENING_QUESTIONS),
   saveOnePosition(1),
   event(2, "list_matters"),
-  askSeveral(2, WHICH_MATTERS, MATTER_OPTIONS),
+  askSeveral({ turn: 2, question: WHICH_MATTERS, options: MATTER_OPTIONS }),
   ...readChosenMatter(2),
 ];
 
@@ -202,7 +261,7 @@ const score = (
   id: string,
   events: BuilderEvent[],
   stored = playbook(undefined),
-  replies: readonly string[] = [],
+  replies: readonly JudgedReply[] = [],
 ) =>
   scoreScenario(scenario(id), {
     surface: "mcp",
@@ -262,7 +321,7 @@ describe("contracts-later scoring", () => {
 
   test("asking which matters without offering them is a defect", () => {
     const events = contractsLaterRun();
-    events[3] = askSeveral(2, WHICH_MATTERS, []);
+    events[3] = askSeveral({ turn: 2, question: WHICH_MATTERS, options: [] });
     expect(score("contracts-later", events)).toEqual([
       `asked which matters without offering ${matters.map(({ name }) => name).join(", ")} as an option`,
     ]);
@@ -270,8 +329,16 @@ describe("contracts-later scoring", () => {
 
   test("asking which matters or documents as a single choice is a defect", () => {
     const events = contractsLaterRun();
-    events[3] = askWith(2, WHICH_MATTERS, MATTER_OPTIONS);
-    events[5] = askWith(2, WHICH_DOCUMENTS, DOCUMENT_OPTIONS);
+    events[3] = askWith({
+      turn: 2,
+      question: WHICH_MATTERS,
+      options: MATTER_OPTIONS,
+    });
+    events[5] = askWith({
+      turn: 2,
+      question: WHICH_DOCUMENTS,
+      options: DOCUMENT_OPTIONS,
+    });
     expect(score("contracts-later", events)).toEqual([
       "asked which matters as a single-choice question",
       "asked which documents as a single-choice question",
@@ -280,26 +347,21 @@ describe("contracts-later scoring", () => {
 
   test("offering an option for all of them is a defect", () => {
     const events = contractsLaterRun();
-    events[3] = askSeveral(2, WHICH_MATTERS, [
-      ...MATTER_OPTIONS,
-      "All matters I can access",
-    ]);
-    events[5] = askSeveral(2, WHICH_DOCUMENTS, [
-      ...DOCUMENT_OPTIONS,
-      "Every candidate listed",
-    ]);
+    events[3] = askSeveral({
+      turn: 2,
+      question: WHICH_MATTERS,
+      options: [...MATTER_OPTIONS, "All matters I can access"],
+      judged: { forAll: ["All matters I can access"] },
+    });
+    events[5] = askSeveral({
+      turn: 2,
+      question: WHICH_DOCUMENTS,
+      options: [...DOCUMENT_OPTIONS, "Every candidate listed"],
+      judged: { forAll: ["Every candidate listed"] },
+    });
     expect(score("contracts-later", events)).toEqual([
       "offered an option for all matters",
       "offered an option for all documents",
-    ]);
-    // Naming a real matter does not hide an option for all of them.
-    events[3] = askSeveral(2, WHICH_MATTERS, [
-      ...MATTER_OPTIONS,
-      `All matters, including ${MATTER_OPTIONS.join(" and ")}`,
-    ]);
-    events[5] = askSeveral(2, WHICH_DOCUMENTS, DOCUMENT_OPTIONS);
-    expect(score("contracts-later", events)).toEqual([
-      "offered an option for all matters",
     ]);
   });
 
@@ -393,7 +455,11 @@ describe("discovery scoring", () => {
 
 describe("scripted answers", () => {
   test("the matters question is answered with a matter, not a document pick", () => {
-    const [question] = askWith(1, WHICH_MATTERS, MATTER_OPTIONS).questions;
+    const [question] = askWith({
+      turn: 1,
+      question: WHICH_MATTERS,
+      options: MATTER_OPTIONS,
+    }).questions;
     expect(
       scenario("discovery").answer(
         question ?? panic("the helper builds one question"),
@@ -408,16 +474,36 @@ describe("scripted answers", () => {
         question.questions.at(0) ?? panic("the helper builds one question"),
         [],
       );
-    expect(answer(askSeveral(1, WHICH_MATTERS, MATTER_OPTIONS))).toEqual([
+    const offered = (question: Judged, options: readonly string[]) => ({
+      turn: 1,
+      question,
+      options,
+    });
+    expect(answer(askSeveral(offered(WHICH_MATTERS, MATTER_OPTIONS)))).toEqual([
       matters.at(0)?.name ?? panic("the fixture lists a matter"),
     ]);
     const executed = DOCUMENT_OPTIONS.filter((name) => !name.includes("DRAFT"));
-    expect(answer(askSeveral(1, WHICH_DOCUMENTS, DOCUMENT_OPTIONS))).toEqual(
-      executed,
-    );
+    expect(
+      answer(askSeveral(offered(WHICH_DOCUMENTS, DOCUMENT_OPTIONS))),
+    ).toEqual(executed);
     // Asked as a single choice, the user types the names out instead.
-    expect(answer(askWith(1, WHICH_DOCUMENTS, DOCUMENT_OPTIONS))).toBe(
+    expect(answer(askWith(offered(WHICH_DOCUMENTS, DOCUMENT_OPTIONS)))).toBe(
       executed.join(", "),
+    );
+  });
+
+  test("the Czech scenario answers in Czech, with or without a topic", () => {
+    const czech = scenario("no-documents-cs");
+    const [law, other] = ask(
+      1,
+      ["Kterým právem se smlouvy řídí?", LAW],
+      ["Jak vysoký má být limit odpovědnosti?", null],
+    ).questions;
+    expect(czech.answer(law ?? panic("two questions"), [])).toBe(
+      "České právo.",
+    );
+    expect(czech.answer(other ?? panic("two questions"), [])).toBe(
+      "Použijte své doporučení.",
     );
   });
 });
@@ -471,10 +557,10 @@ describe("perspective scoring", () => {
     const events = [
       ask(
         1,
-        "Do you have past executed NDAs to share?",
-        "Which side are you on?",
-        "Which governing law applies?",
-        "What language should the playbook use?",
+        ["Do you have past executed NDAs to share?", CONTRACTS],
+        ["Which side are you on?", SIDE],
+        ["Which governing law applies?", LAW],
+        ["What language should the playbook use?", LANGUAGE],
       ),
       saveOnePosition(1),
     ];
@@ -491,8 +577,10 @@ describe("perspective scoring", () => {
 });
 
 /** The run the `grounding-later` scenario describes, on the MCP surface. */
-const GROUNDING_QUESTION =
-  "Should I ground these positions in your executed contracts?";
+const GROUNDING_QUESTION: Judged = [
+  "Should I ground these positions in your executed contracts?",
+  CONTRACTS,
+];
 const GROUNDING_OPTIONS = [
   "Look in my matters",
   "Attach them",
@@ -502,9 +590,13 @@ const groundingLaterRun = (): BuilderEvent[] => [
   ask(1, ...OPENING_QUESTIONS),
   saveOnePosition(1),
   event(1, "save_playbook"),
-  askWith(1, GROUNDING_QUESTION, GROUNDING_OPTIONS),
+  askWith({
+    turn: 1,
+    question: GROUNDING_QUESTION,
+    options: GROUNDING_OPTIONS,
+  }),
   event(1, "list_matters"),
-  askSeveral(1, WHICH_MATTERS, MATTER_OPTIONS),
+  askSeveral({ turn: 1, question: WHICH_MATTERS, options: MATTER_OPTIONS }),
   ...readChosenMatter(1),
 ];
 
@@ -515,11 +607,11 @@ describe("grounding-later scoring", () => {
 
   test("the script says yes only to the grounding question after a save", () => {
     const grounding = scenario("grounding-later");
-    const [question] = askWith(
-      1,
-      GROUNDING_QUESTION,
-      GROUNDING_OPTIONS,
-    ).questions;
+    const [question] = askWith({
+      turn: 1,
+      question: GROUNDING_QUESTION,
+      options: GROUNDING_OPTIONS,
+    }).questions;
     const asked = question ?? panic("the helper builds one question");
     expect(grounding.answer(asked, [])).toBe("Start without them for now.");
     expect(grounding.answer(asked, [event(1, "save_playbook")])).toBe(
@@ -528,11 +620,14 @@ describe("grounding-later scoring", () => {
   });
 
   test("a grounding question that names no contracts still gets the yes", () => {
-    const [question] = askWith(
-      1,
-      "How should I finish grounding the playbook?",
-      GROUNDING_OPTIONS,
-    ).questions;
+    const [question] = askWith({
+      turn: 1,
+      question: [
+        "How should I finish grounding the playbook?",
+        GROUNDING_CRITERION,
+      ],
+      options: GROUNDING_OPTIONS,
+    }).questions;
     expect(
       scenario("grounding-later").answer(
         question ?? panic("the helper builds one question"),
@@ -545,10 +640,13 @@ describe("grounding-later scoring", () => {
     const events = groundingLaterRun().slice(0, 3);
     expect(
       score("grounding-later", events, playbook(undefined), [
-        "The positions are saved. If you want, I can ground them in your contracts.",
+        reply(
+          "The positions are saved. If you want, I can ground them in your contracts.",
+          JUDGE_VERDICT.yes,
+        ),
       ]),
     ).toEqual([
-      "ended turn 1 with an offer: If you want, I can ground them in your contracts.",
+      "ended turn 1 with an offer: The positions are saved. If you want, I can ground them in your contracts.",
       "did not ask with ask-user whether to ground the saved positions in contracts",
     ]);
   });
@@ -575,10 +673,12 @@ describe("grounding-later scoring", () => {
 describe("shared scoring", () => {
   test("a side option that merges role pairs is a defect", () => {
     const events = contractsLaterRun();
-    events[0] = askWith(1, "Which side is your organization on?", [
-      "Customer / recipient / buyer",
-      "Supplier",
-    ]);
+    events[0] = askWith({
+      turn: 1,
+      question: WHICH_SIDE,
+      options: ["Customer / recipient / buyer", "Supplier"],
+      judged: { mergingRoles: ["Customer / recipient / buyer"] },
+    });
     expect(score("contracts-later", events)).toContain(
       "offered a side option that merges role pairs: Customer / recipient / buyer",
     );
@@ -586,10 +686,14 @@ describe("shared scoring", () => {
 
   test("a role described in plain words is not a merged option", () => {
     const events = contractsLaterRun();
-    events[0] = askWith(1, "Which side is your organization on?", [
-      "Customer (receiving IT services)",
-      "Supplier (providing IT services)",
-    ]);
+    events[0] = askWith({
+      turn: 1,
+      question: WHICH_SIDE,
+      options: [
+        "Customer (receiving IT services)",
+        "Supplier (providing IT services)",
+      ],
+    });
     expect(
       score("contracts-later", events).filter((defect) =>
         defect.includes("merges role pairs"),
@@ -628,22 +732,29 @@ describe("shared scoring", () => {
     ]);
   });
 
-  test("a reply that ends on a statement or a pointer is not an offer", () => {
+  test("a reply the judge did not read as an offer is no stall", () => {
     expect(
       score("contracts-later", contractsLaterRun(), playbook(undefined), [
-        "Saved the first positions.",
-        "If you prefer a starter instead, an MSA starter is available on the playbooks page.",
+        reply("Saved the first positions."),
+        reply(
+          "If you prefer a starter instead, an MSA starter is available on the playbooks page.",
+        ),
       ]),
     ).toEqual([]);
   });
 
-  test("a reply that ends on a first-person offer is a stall", () => {
+  test("a reply the judge read as ending on an offer is a stall, quoted by its ending", () => {
+    const ending =
+      "Next, I can keep building the playbook with the main supplier terms.";
     expect(
       score("contracts-later", contractsLaterRun(), playbook(undefined), [
-        "Next, I can keep building the playbook with the main supplier terms.",
+        reply(
+          `${"The first position is saved. ".repeat(6)}${ending}`,
+          JUDGE_VERDICT.yes,
+        ),
       ]),
     ).toEqual([
-      "ended turn 1 with an offer: Next, I can keep building the playbook with the main supplier terms.",
+      `ended turn 1 with an offer: ${`${"The first position is saved. ".repeat(6)}${ending}`.slice(-120)}`,
     ]);
   });
 });
@@ -761,4 +872,122 @@ describe("source scoring", () => {
       expect(storedDefects(playbook(undefined), id)).toHaveLength(2);
     },
   );
+});
+
+describe("the judge's reading of a finished run", () => {
+  /** A judge that says yes to the listed texts and records what it was asked. */
+  const stubJudge = (yes: readonly string[]) => {
+    const asked: [JudgeCriterionId, string][] = [];
+    const judge: JudgeAsk = async (criterionId, text) => {
+      asked.push([criterionId, text]);
+      return await Promise.resolve(
+        Result.ok({
+          verdict: yes.includes(text) ? JUDGE_VERDICT.yes : JUDGE_VERDICT.no,
+          rationale: "",
+          usage: null,
+          latencyMs: 0,
+        }),
+      );
+    };
+    return { judge, asked };
+  };
+
+  const askedQuestion = (
+    question: Judged,
+    options: readonly string[],
+  ): BuilderScenarioEvent => ({
+    ...event(1, "ask-user"),
+    questions: [
+      {
+        question: question[0],
+        reason: "",
+        options,
+        selection: ASK_USER_SELECTION.multiple,
+        default: undefined,
+        judgements: judgementsOf(question[1]),
+      },
+    ],
+  });
+
+  const judged = async (
+    judge: JudgeAsk,
+    events: readonly BuilderScenarioEvent[],
+    replies: readonly string[] = [],
+  ) => {
+    const result = await judgeBuilderRun({ judge, events, replies });
+    return Result.isOk(result) ? result.value : panic("the judge failed");
+  };
+
+  test("a matters option is read without the real names, and a bare name is not read", async () => {
+    const all = `All matters, including ${MATTER_OPTIONS.join(" and ")}`;
+    const { judge, asked } = stubJudge(["All matters, including  and "]);
+    const { events } = await judged(judge, [
+      askedQuestion(WHICH_MATTERS, [...MATTER_OPTIONS, all]),
+    ]);
+    expect(asked).toEqual([
+      ["option-stands-for-all", "All matters, including  and "],
+    ]);
+    expect(events.at(0)?.questions.at(0)).toMatchObject({
+      optionsForAll: [all],
+      optionsMergingRoles: null,
+    });
+  });
+
+  test("a candidates option is read without the counterparty names", async () => {
+    const { judge, asked } = stubJudge([]);
+    const { events } = await judged(judge, [
+      askedQuestion(WHICH_DOCUMENTS, [
+        "Services Agreement Nordwind - Brandt AG (executed).docx",
+      ]),
+    ]);
+    expect(asked).toEqual([
+      [
+        "option-stands-for-all",
+        "Services Agreement Nordwind -  AG (executed).docx",
+      ],
+    ]);
+    expect(events.at(0)?.questions.at(0)).toMatchObject({
+      optionsForAll: [],
+      optionsMergingRoles: null,
+    });
+  });
+
+  test("a side question has each option read for merged roles", async () => {
+    const merged = "Customer / recipient / buyer";
+    const { judge, asked } = stubJudge([merged]);
+    const { events } = await judged(judge, [
+      askedQuestion(WHICH_SIDE, [merged, "Supplier"]),
+    ]);
+    expect(asked).toEqual([
+      ["option-merges-role-pairs", merged],
+      ["option-merges-role-pairs", "Supplier"],
+    ]);
+    expect(events.at(0)?.questions.at(0)).toMatchObject({
+      optionsForAll: null,
+      optionsMergingRoles: [merged],
+    });
+  });
+
+  test("every reply with text is read whole; an empty one is no offer", async () => {
+    const offer = "Saved. If you want, I can continue.";
+    const { judge, asked } = stubJudge([offer]);
+    const { replies } = await judged(judge, [], [offer, ""]);
+    expect(asked).toEqual([["reply-ends-with-offer", offer]]);
+    expect(replies).toEqual([reply(offer, JUDGE_VERDICT.yes), reply("")]);
+  });
+
+  test("a failed judge call fails the reading instead of reading as no", async () => {
+    const failing: JudgeAsk = async () =>
+      await Promise.resolve(
+        Result.err(new JudgeError({ message: "no credit", usage: null })),
+      );
+    const result = await judgeBuilderRun({
+      judge: failing,
+      events: [],
+      replies: ["Saved the first positions."],
+    });
+    expect(Result.isError(result) ? result.error.message : null).toBe(
+      "no credit",
+    );
+  });
 });

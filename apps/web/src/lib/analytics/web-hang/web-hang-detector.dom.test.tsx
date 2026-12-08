@@ -220,7 +220,7 @@ test("a stale boot reports once and resets layout before restoration, with a vis
   expect(hangs).toHaveLength(1);
   const view = render(
     <IntlProvider locale="en" messages={messages}>
-      <ToastProvider>
+      <ToastProvider closeLabel="Close notification">
         <WebHangRecoveryNotice detector={detector} />
       </ToastProvider>
     </IntlProvider>,

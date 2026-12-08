@@ -26,6 +26,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { pickDefined } from "@/api/lib/pick-defined";
@@ -81,6 +82,8 @@ type UpdateClauseProps = {
   organizationId: SafeId<"organization">;
   clauseId: SafeId<"clause">;
   body: UpdateClauseBody;
+  /** The person saving it, recorded as the clause's last editor. */
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -89,6 +92,7 @@ export const updateClauseHandler = async function* ({
   organizationId,
   clauseId,
   body,
+  editorId,
   recordAuditEvent,
 }: UpdateClauseProps) {
   if (body.body !== undefined && body.snapshotVersion === true) {
@@ -153,7 +157,6 @@ export const updateClauseHandler = async function* ({
     usageNotes: string | null;
     metadata: ClauseMetadata | null;
     currentVersion: number;
-    updatedAt: Date;
   }> = {
     ...pickDefined(body, [
       "title",
@@ -165,7 +168,6 @@ export const updateClauseHandler = async function* ({
     ...(body.metadata === undefined
       ? {}
       : { metadata: normalizeClauseMetadata(body.metadata) ?? null }),
-    updatedAt: new Date(),
   };
 
   const updated = yield* Result.await(
@@ -239,7 +241,7 @@ export const updateClauseHandler = async function* ({
 
       const [row] = await tx
         .update(clauses)
-        .set(updates)
+        .set({ ...updates, ...libraryEdit(editorId) })
         .where(
           and(
             eq(clauses.id, clauseId),
@@ -409,12 +411,13 @@ const config = {
 
 const updateClause = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     return yield* updateClauseHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       clauseId: params.clauseId,
       body,
+      editorId: user.id,
       recordAuditEvent,
     });
   },

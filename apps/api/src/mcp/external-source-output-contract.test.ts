@@ -18,7 +18,7 @@ import {
   replayRegistryLookup,
 } from "@/api/mcp/__fixtures__/external-source/replay";
 import { handleCourtProceedingTool } from "@/api/mcp/court-proceeding-tool";
-import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
+import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
   getStaticMcpToolHandler,
@@ -29,6 +29,7 @@ import { requiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { parseProvenance } from "@/api/tests/fixture-provenance";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -66,7 +67,10 @@ const replayBoeSearch = async (body: string) => {
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: { searchConsolidatedLegislation: async () => response },
   });
-  const result = await RESEARCH_ADMIN_TOOL_HANDLERS.search_boe_legislation({
+  const result = await mcpToolHandler(
+    RESEARCH_ADMIN_TOOL_SET,
+    "search_boe_legislation",
+  )({
     args: { query: "ley", limit: 5 },
     context,
   });

@@ -222,7 +222,6 @@ const startServer = async (): Promise<void> => {
     const { mode } = redisConnectionConfig({
       url: envBase.REDIS_URL,
       settings: envBase,
-      rejectUnauthorized: envBase.REDIS_TLS_REJECT_UNAUTHORIZED,
     }).unwrap("Redis connection configuration must be valid.");
     logger.info("redis.connection.mode", { mode });
     if (isDeploymentFeatureEnabled("FEATURE_ACTION_ADMISSION")) {
