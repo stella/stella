@@ -94,7 +94,7 @@ export const parseCorpusProjectionQuarantineMessage = (
  * Quarantined states one requeue returns at most. A revision bump requeues
  * the whole quarantine over successive cycles, never in one statement.
  */
-export const CORPUS_PROJECTION_QUARANTINE_REQUEUE_LIMIT = 64;
+const CORPUS_PROJECTION_QUARANTINE_REQUEUE_LIMIT = 64;
 
 type RequeueQuarantinedCorpusProjectionStatesOptions<
   Family extends CorpusFamily,
@@ -115,7 +115,7 @@ type RequeueQuarantinedCorpusProjectionStatesOptions<
  * that was refused stays cancelled. Reads the blocked states' index, skips a
  * row another transaction holds, and takes at most `limit`.
  */
-export const requeueQuarantinedCorpusProjectionStatesTx = async <
+const requeueQuarantinedCorpusProjectionStatesTx = async <
   Family extends CorpusFamily,
 >(
   tx: Transaction,
