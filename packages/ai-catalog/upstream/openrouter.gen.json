@@ -175,7 +175,7 @@
       }
     },
     {
-      "id": "baidu/ernie-5.5-flash-preview:free",
+      "id": "baidu/ernie-5.5-flash-preview",
       "reasoning": {
         "default_effort": "high"
       }
@@ -1141,6 +1141,12 @@
       }
     },
     {
+      "id": "qwen/qwen4-35b-a3b:tee",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "qwen/qwen4-max",
       "reasoning": {
         "default_effort": "high"
@@ -1231,6 +1237,12 @@
       }
     },
     {
+      "id": "thinkingmachines/inkling-2-mini:tee",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "thinkingmachines/inkling-2-small",
       "reasoning": {
         "default_effort": "high"
@@ -1316,6 +1328,12 @@
     },
     {
       "id": "z-ai/glm-5.2",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "z-ai/glm-5.2:tee",
       "reasoning": {
         "default_effort": "high"
       }

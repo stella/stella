@@ -51,6 +51,7 @@ const kept = (count: number) => {
     stopBackground: async () => {
       process.asked.push("stopBackground");
     },
+    sessionLost: () => null,
     detached: (operation) => {
       Promise.resolve(operation).catch((error: unknown) => {
         errors.push(error);
@@ -109,6 +110,7 @@ describe("a harness process kept for its background work", () => {
       stopBackground: async () => {
         await Promise.withResolvers<undefined>().promise;
       },
+      sessionLost: () => null,
       detached: () => undefined,
     });
     await session.session.end();
@@ -148,6 +150,7 @@ describe("a harness process kept for its background work", () => {
       stopBackground: async () => {
         throw new Error("The harness refused the stop.");
       },
+      sessionLost: () => null,
       detached: () => undefined,
     });
     await session.session.end();

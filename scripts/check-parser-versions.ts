@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { canonicalBaseRef } from "./canonical-base";
 import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
@@ -186,6 +187,118 @@ const readReplayDeclarations = (
     identities.add(identity);
   }
   return { declarations, errors };
+};
+
+export const IDENTIFIER_RETYPES_PATH =
+  "apps/api/src/lib/case-law/identifier-retypes.json";
+
+type IdentifierRetypeIdentity = {
+  adapterKey: string;
+  sinceParserVersion: number;
+  from: string;
+  to: string;
+};
+
+const isIdentifierRetype = (
+  value: unknown,
+): value is IdentifierRetypeIdentity =>
+  typeof value === "object" &&
+  value !== null &&
+  "adapterKey" in value &&
+  typeof value.adapterKey === "string" &&
+  "sinceParserVersion" in value &&
+  typeof value.sinceParserVersion === "number" &&
+  Number.isSafeInteger(value.sinceParserVersion) &&
+  "from" in value &&
+  typeof value.from === "string" &&
+  "to" in value &&
+  typeof value.to === "string";
+
+type ReadIdentifierRetypesResult = {
+  retypes: readonly IdentifierRetypeIdentity[];
+  errors: string[];
+};
+const readIdentifierRetypes = (
+  tree: SourceTree,
+): ReadIdentifierRetypesResult => {
+  const source = tree.get(IDENTIFIER_RETYPES_PATH);
+  // A tree without the list declares no retypes.
+  if (source === undefined) {
+    return { retypes: [], errors: [] };
+  }
+  // The guard imports no packages; the API module validates the full entry.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    return { retypes: [], errors: ["Identifier retypes must be valid JSON"] };
+  }
+  if (!Array.isArray(parsed)) {
+    return { retypes: [], errors: ["Identifier retypes must be an array"] };
+  }
+  const retypes = parsed.filter(isIdentifierRetype);
+  return {
+    retypes,
+    errors:
+      retypes.length === parsed.length
+        ? []
+        : [
+            "Every identifier retype requires an adapterKey, an integer sinceParserVersion, and from and to types",
+          ],
+  };
+};
+
+const retypeName = ({ adapterKey, from, to }: IdentifierRetypeIdentity) =>
+  `${adapterKey}:${from}->${to}`;
+
+/**
+ * A retype starts where its source's parser moved the value, so an added or
+ * moved entry must name the version this change bumps its source to. An
+ * unchanged entry keeps the version it was added at.
+ */
+const identifierRetypeErrors = (
+  base: SourceTree,
+  head: SourceTree,
+  before: ReadonlyMap<string, SourceOwner>,
+  after: ReadonlyMap<string, SourceOwner>,
+): string[] => {
+  const previous = readIdentifierRetypes(base);
+  const current = readIdentifierRetypes(head);
+  const earlier = new Map(
+    previous.retypes.map((retype) => [
+      retypeName(retype),
+      retype.sinceParserVersion,
+    ]),
+  );
+  const errors = [...current.errors];
+  const names = new Set<string>();
+  for (const retype of current.retypes) {
+    const name = retypeName(retype);
+    if (names.has(name)) {
+      errors.push(`Duplicate identifier retype ${name}`);
+    }
+    names.add(name);
+    if (earlier.get(name) === retype.sinceParserVersion) {
+      continue;
+    }
+    const headVersion = after.get(retype.adapterKey)?.version;
+    if (headVersion === undefined) {
+      errors.push(
+        `Identifier retype ${name} names unregistered source ${retype.adapterKey}`,
+      );
+      continue;
+    }
+    const baseVersion = before.get(retype.adapterKey)?.version;
+    if (
+      retype.sinceParserVersion !== headVersion ||
+      (baseVersion !== undefined && retype.sinceParserVersion <= baseVersion)
+    ) {
+      errors.push(
+        `${retype.adapterKey}: identifier retype ${name} since parser version ${retype.sinceParserVersion} must equal parser version ${headVersion} and exceed base ${baseVersion ?? "none"}`,
+      );
+    }
+  }
+  return errors;
 };
 
 const OUTPUT_SHAPING_ROOTS = [
@@ -1478,6 +1591,9 @@ export const readParserVersionCheck = ({
   ];
   const replay = readReplayDeclarations(head);
   errors.push(...replay.errors);
+  errors.push(
+    ...identifierRetypeErrors(base, head, before.owners, after.owners),
+  );
   const hasNewUnchangedMarker = addedUnchangedMarker(base, head);
   const sharedRules = compareSharedTextRules({
     base: sharedRuleTree(baseTree, before.owners),
@@ -1874,6 +1990,7 @@ export const readGitTree = (
       file.endsWith("/package.json") ||
       file === ROOT_MANIFEST ||
       file === PARSER_REPLAY_DECLARATIONS_PATH ||
+      file === IDENTIFIER_RETYPES_PATH ||
       file === SHARED_TEXT_RULE_VERSIONS_PATH
     ) {
       sources.push({ file, object });
@@ -1972,7 +2089,17 @@ export const comparisonBase = ({
       return runGit(["rev-parse", "--verify", `${head}^1^{commit}`]);
     }
   }
-  return runGit(["merge-base", base === "" ? "origin/main" : base, head]);
+  if (base !== "") {
+    return runGit(["merge-base", base, head]);
+  }
+  const canonical = canonicalBaseRef(REPOSITORY_ROOT);
+  if (canonical.type === "failed") {
+    return {
+      type: "failed",
+      detail: `${canonical.detail} (or set BASE_SHA)`,
+    };
+  }
+  return runGit(["merge-base", canonical.ref, head]);
 };
 
 type ParserVersionComparison = {

@@ -16,6 +16,7 @@ import {
   invoicePdfFileName,
   loadInvoiceDocument,
   renderInvoiceDocumentPdf,
+  UNREADABLE_LOGO,
 } from "@/api/lib/billing/invoice-pdf/document";
 import type { InvoicePdfRenderer } from "@/api/lib/billing/invoice-pdf/document";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
@@ -125,6 +126,7 @@ export const createInvoicePdfExport = (
             paidAmount: paidAmountOf(loaded.invoice.payments),
             creditedAmount: loaded.invoice.creditedAmount,
           },
+          unreadableLogo: UNREADABLE_LOGO.refuse,
           renderInvoice,
         }),
       );
@@ -184,22 +186,24 @@ export const createInvoicePdfExport = (
         );
       }
       return Result.ok(
-        await deliverFile({
-          downloadUrl,
-          fileName,
-          owner: {
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-            source: { type: "stored", workspaceId, key, keyspace: "exports" },
-          },
-          contentType: PDF_MIME_TYPE,
-          bytes: body,
-          includeText,
-          textCursor,
-          expiresAt: Temporal.Now.instant()
-            .add({ seconds: EXPORT_URL_TTL_SECONDS })
-            .toString(),
-        }),
+        yield* Result.await(
+          deliverFile({
+            downloadUrl,
+            fileName,
+            owner: {
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+              source: { type: "stored", workspaceId, key, keyspace: "exports" },
+            },
+            contentType: PDF_MIME_TYPE,
+            bytes: body,
+            includeText,
+            textCursor,
+            expiresAt: Temporal.Now.instant()
+              .add({ seconds: EXPORT_URL_TTL_SECONDS })
+              .toString(),
+          }),
+        ),
       );
     },
   );

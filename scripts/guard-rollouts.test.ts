@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { createTestState } from "@stll/test-state";
 
+import { canonicalBaseRef } from "./canonical-base.ts";
 import {
   GUARD_ROLLOUT_DIRECTORY,
   GUARD_ROLLOUTS,
@@ -356,4 +357,49 @@ test("a duplicate rollout id panics through the file name contract", () => {
       "b-guard": fullRollout("a-guard"),
     }),
   ).toThrow("guard rollout filename must match id: b-guard.json (a-guard)");
+});
+
+const CANONICAL_REMOTE = "https://github.com/stella/stella.git";
+const FORK_REMOTE = "https://github.com/someone/stella.git";
+
+const baseWithRemotes = (remotes: Record<string, string>) => {
+  const root = mkdtempSync(path.join(tmpdir(), "canonical-base-"));
+  try {
+    execFileSync("git", ["init", "--quiet"], { cwd: root, maxBuffer: 2 ** 30 });
+    for (const [name, url] of Object.entries(remotes)) {
+      execFileSync("git", ["remote", "add", name, url], {
+        cwd: root,
+        maxBuffer: 2 ** 30,
+      });
+    }
+    return canonicalBaseRef(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+test("the comparison base is main on the canonical remote, whatever its name", () => {
+  expect(baseWithRemotes({ origin: CANONICAL_REMOTE })).toEqual({
+    type: "ok",
+    ref: "origin/main",
+  });
+  expect(
+    baseWithRemotes({ origin: FORK_REMOTE, upstream: CANONICAL_REMOTE }),
+  ).toEqual({ type: "ok", ref: "upstream/main" });
+  // A fork's main is never a silent stand-in: the helper says how to add
+  // the remote instead.
+  expect(baseWithRemotes({ origin: FORK_REMOTE })).toEqual({
+    type: "failed",
+    detail: expect.stringMatching(/git remote add upstream/u),
+  });
+});
+
+test.each([
+  "scripts/guard-rollouts.ts",
+  "scripts/lint-oxlint-fixtures.sh",
+  "scripts/check-parser-versions.ts",
+])("%s resolves its base instead of naming origin/main", (file) => {
+  expect(readFileSync(path.join(ROOT, file), "utf-8")).not.toContain(
+    "origin/main",
+  );
 });

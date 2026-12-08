@@ -472,9 +472,17 @@
           "title": "Aiškus"
         }
       },
+      "invoiceLogo": "Sąskaitų logotipas",
       "legalName": "Oficialus pavadinimas",
+      "logoInvalidFile": "Pasirinkite iki {limit, number} MB dydžio SVG, PNG arba JPEG paveikslėlį.",
+      "logoNone": "Logotipo nėra. Sąskaitose vietoj jo nurodomas oficialus pavadinimas.",
+      "logoRemoved": "Logotipas pašalintas",
+      "logoRequirements": "SVG, PNG arba JPEG, iki {limit, number} MB.",
+      "logoSaved": "Logotipas išsaugotas",
+      "logoSet": "Logotipas nustatytas. Jis spausdinamas šio profilio sąskaitų viršuje.",
       "registerEntry": "Registro įrašas",
       "registrationId": "Registracijos numeris",
+      "replaceLogo": "Pakeisti logotipą",
       "replyEmail": "El. paštas atsakymams",
       "setDefault": "Nustatyti kaip numatytąjį",
       "title": "Pardavėjo profiliai",

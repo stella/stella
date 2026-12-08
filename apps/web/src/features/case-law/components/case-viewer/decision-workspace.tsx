@@ -158,6 +158,7 @@ import {
   readerAnswerFailureKind,
 } from "./reader-answers.logic";
 import type { ReaderAnswerFailureNotice } from "./reader-answers.logic";
+import { READER_NOTES_TOOLBAR_CLASS } from "./reader-notes-toolbar";
 import { useReaderAnswers } from "./use-reader-answers";
 
 type DecisionWorkspaceDecision = Pick<
@@ -734,6 +735,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
             panic("Every cited decision must have a read"),
         }),
       language: decision.language,
+      paragraphNumbers: annotationTarget.paragraphNumberByAnchorId,
       onCitation: (citation) =>
         detachedUserAction(
           jumpReaderAnswerCitation({
@@ -1123,7 +1125,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
           viewport={viewportElement}
           key={decisionId}
         />
-        <div className="bg-background/80 supports-[backdrop-filter]:bg-background/55 shadow-floating absolute start-3 bottom-3 z-30 flex items-center overflow-hidden rounded-lg border backdrop-blur-xl max-lg:hidden">
+        <div className={READER_NOTES_TOOLBAR_CLASS}>
           {notesFilterOptions.map((option) => (
             <ReaderPanelToggle
               icon={option.icon}

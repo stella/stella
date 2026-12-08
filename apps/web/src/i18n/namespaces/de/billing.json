@@ -472,9 +472,17 @@
           "title": "Übersichtlich"
         }
       },
+      "invoiceLogo": "Rechnungslogo",
       "legalName": "Offizieller Name",
+      "logoInvalidFile": "Wählen Sie ein SVG-, PNG- oder JPEG-Bild mit höchstens {limit, number} MB.",
+      "logoNone": "Kein Logo. Rechnungen zeigen stattdessen den offiziellen Namen.",
+      "logoRemoved": "Logo entfernt",
+      "logoRequirements": "SVG, PNG oder JPEG, höchstens {limit, number} MB.",
+      "logoSaved": "Logo gespeichert",
+      "logoSet": "Logo festgelegt. Es erscheint oben auf den Rechnungen dieses Profils.",
       "registerEntry": "Registereintrag",
       "registrationId": "Registrierungsnummer",
+      "replaceLogo": "Logo ersetzen",
       "replyEmail": "E-Mail für Antworten",
       "setDefault": "Als Standard festlegen",
       "title": "Verkäuferprofile",

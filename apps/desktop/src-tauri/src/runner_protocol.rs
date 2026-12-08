@@ -481,6 +481,18 @@ pub(crate) struct RunBackground {
   pub(crate) count: u32,
 }
 
+/// The harness process a finished run's completed turn kept could not save
+/// the run's session, as it said only when it exited, after the run's
+/// `run.finished`. Not sequenced: the desktop keeps it while the app runs and
+/// sends it again after each `welcome`; the API applies it once. The sidecar
+/// reports it in the same shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RunSessionLost {
+  pub(crate) run_id: String,
+  pub(crate) reason: SessionLossReason,
+}
+
 /// How a folder restore ended; it names no file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -500,6 +512,7 @@ wire_union!(DesktopMessage tagged "type" {
   FolderRestored(FolderRestored) => "folder.restored",
   LinkedFoldersStatus(LinkedFoldersStatus) => "linked_folders.status",
   RunBackground(RunBackground) => "run.background",
+  RunSessionLost(RunSessionLost) => "run.session_lost",
 });
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

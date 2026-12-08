@@ -44,11 +44,9 @@ export const stampDesktopRelease = (
 };
 
 const singleMatch = (
-  source: string,
-  pattern: RegExp,
+  matches: readonly RegExpMatchArray[],
   what: string,
 ): RegExpMatchArray => {
-  const matches = [...source.matchAll(pattern)];
   const [match] = matches;
   if (matches.length !== 1 || match === undefined) {
     throw new DesktopReleaseStepError(
@@ -70,19 +68,28 @@ export const stampCargoPackageVersion = (
   const manifest = readFileSync(manifestPath, "utf-8");
   const lock = readFileSync(lockPath, "utf-8");
   const packageHeader = singleMatch(
-    manifest,
-    /^\[package\]\r?\nname = "([^"]+)"\r?\nversion = "([^"]+)"/gmu,
+    [
+      ...manifest.matchAll(
+        /^\[package\]\r?\nname = "([^"]+)"\r?\nversion = "([^"]+)"/gmu,
+      ),
+    ],
     "[package] name and version in Cargo.toml",
   );
   const [, name, previous] = packageHeader;
   if (name === undefined || previous === undefined) {
     throw new DesktopReleaseStepInvariantError("Unmatched package header");
   }
+  // Every lockfile entry is matched and compared as text, so the crate name
+  // and version never need escaping into a pattern: this script runs outside
+  // the workspace and can import only Node built-ins.
   const lockEntry = singleMatch(
-    lock,
-    new RegExp(
-      `^\\[\\[package\\]\\]\\r?\\nname = "${RegExp.escape(name)}"\\r?\\nversion = "${RegExp.escape(previous)}"(?=\\r?\\n)`,
-      "gmu",
+    [
+      ...lock.matchAll(
+        /^\[\[package\]\]\r?\nname = "([^"]+)"\r?\nversion = "([^"]+)"(?=\r?\n)/gmu,
+      ),
+    ].filter(
+      ([, entryName, entryVersion]) =>
+        entryName === name && entryVersion === previous,
     ),
     `Cargo.lock entry for ${name} ${previous}`,
   );

@@ -30,6 +30,7 @@ import { authRoute } from "./commands/auth.js";
 import { buildBatchCommand } from "./commands/batch.js";
 import { compatibilityRoute } from "./commands/compatibility.js";
 import { doctorCommand } from "./commands/doctor.js";
+import { setSellerLogoCommand } from "./commands/seller-logo.js";
 import { updateCommand } from "./commands/update.js";
 import { uploadCommand } from "./commands/upload.js";
 import type { Context } from "./context.js";
@@ -663,6 +664,10 @@ const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
       doctor: doctorCommand,
       update: updateCommand,
       upload: uploadCommand,
+      "seller-profile": buildRouteMap({
+        docs: { brief: "Issuer profile files" },
+        routes: { "set-logo": setSellerLogoCommand },
+      }),
       tools: toolsRoute,
       reference: buildResourceRoutes(generatedResourceTree),
       ...buildGeneratedRoutes(tree),

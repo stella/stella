@@ -111,6 +111,14 @@ const CRIMINAL_CODE_SUCCESSION = {
   on: CRIMINAL_CODES_1962,
 };
 
+const OFFENCES_ACT_SUCCESSION = {
+  older: sb(200, 1990),
+  // § 98: in force from 1 July 1990.
+  olderFrom: "1990-07-01",
+  newer: sb(250, 2016),
+  on: "2017-07-01",
+};
+
 const TAX_PROCEDURE_SUCCESSION = {
   older: sb(337, 1992),
   olderFrom: TAX_ADMINISTRATION_1993,
@@ -670,6 +678,37 @@ export const CZ_PROFILE = {
       identifier: sb(428, 2012),
     },
     { spellings: actTitleForms("o rodině"), identifier: sb(94, 1963) },
+    // 250/2016 Sb. replaced 200/1990 Sb. (`o přestupcích`) on 1 July 2017;
+    // decisions call either by both names. One entry per name: an entry's
+    // spellings are the case forms of one name, and a decision may define
+    // the two names for different acts.
+    ...succession({
+      spellings: [
+        "přestupkový zákon",
+        "přestupkového zákona",
+        "přestupkovém zákoně",
+        "přestupkovému zákonu",
+        "přestupkovým zákonem",
+      ],
+      ...OFFENCES_ACT_SUCCESSION,
+    }),
+    ...succession({
+      spellings: actTitleForms("o přestupcích"),
+      ...OFFENCES_ACT_SUCCESSION,
+    }),
+    // 458/2000 Sb. took effect on 1 January 2001 and repealed 222/1994 Sb.
+    // (§ 99).
+    {
+      spellings: [
+        "energetický zákon",
+        "energetického zákona",
+        "energetickém zákoně",
+        "energetickému zákonu",
+        "energetickým zákonem",
+      ],
+      identifier: sb(458, 2000),
+      citedFrom: "2001-01-01",
+    },
     ...succession({
       spellings: ["zákoník práce", "zákoníku práce", "zákoníkem práce"],
       ...LABOUR_CODE_SUCCESSION,

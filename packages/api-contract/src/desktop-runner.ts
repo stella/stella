@@ -218,6 +218,7 @@ export const DESKTOP_RUNNER_DESKTOP_MESSAGE = {
   folderRestored: "folder.restored",
   linkedFoldersStatus: "linked_folders.status",
   runBackground: "run.background",
+  runSessionLost: "run.session_lost",
 } as const;
 
 /** Most background tasks one `run.background` reports. */
@@ -941,6 +942,18 @@ export const desktopRunnerDesktopMessageSchema = v.variant("type", [
       v.minValue(0),
       v.maxValue(DESKTOP_RUNNER_MAX_BACKGROUND_TASKS),
     ),
+  }),
+  /**
+   * The harness process a finished run's completed turn kept could not save
+   * the run's session, as it said only when it exited, after the run's
+   * `run.finished`: the run's session is lost, as if its finish had said
+   * so. Not sequenced: the desktop sends it again after each `welcome`, and
+   * the API applies it once the run has finished.
+   */
+  v.object({
+    type: v.literal(DESKTOP_RUNNER_DESKTOP_MESSAGE.runSessionLost),
+    runId: runIdSchema,
+    reason: v.picklist(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
   }),
 ]);
 export type DesktopRunnerDesktopMessage = v.InferOutput<
