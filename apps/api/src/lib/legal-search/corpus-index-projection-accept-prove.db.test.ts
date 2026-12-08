@@ -16,6 +16,7 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
 import {
   type CorpusIndexClient,
   CorpusIndexError,
@@ -24,9 +25,13 @@ import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-ind
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
+  corpusIndexRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { recoverExpiredCorpusProjectionIntentsTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
-import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import {
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+  CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
+} from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
@@ -842,15 +847,27 @@ const DELETE_OUTSTANDING = new Set<ObservedIntent["status"]>([
   "cleanup_committed",
 ]);
 
-/**
- * Quiescence: every revision whose append was accepted has a decided fate.
- * One still current and exactly published is applied; every other one is
- * cleanup work behind its barrier, with nothing left accepted or started.
- * Then healthy rounds (append, publication, drain) must leave every
- * entity that still wants a copy with exactly one applied copy of what it
- * wants, unless an older copy's delete, which this model does not run, was
- * outstanding before the round and may hold its append back.
- */
+/** How the model's generation answers: its hits do not carry their revision. */
+const RETRIEVAL = corpusIndexRevisionRetrieval(MANIFEST);
+
+const QUIESCENT = new Set<ObservedIntent["status"]>(
+  CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
+);
+
+/** Which hold the append gate puts on each entity (`corpusProjectionAppendHold`). */
+const appendHoldsOf = async (entityIds: readonly string[]) =>
+  new Map(
+    (
+      await db
+        .select({
+          entityId: corpusIndexProjectionStates.entityId,
+          hold: corpusProjectionAppendHold(RETRIEVAL),
+        })
+        .from(corpusIndexProjectionStates)
+        .where(inArray(corpusIndexProjectionStates.entityId, [...entityIds]))
+    ).map(({ entityId, hold }) => [entityId, hold]),
+  );
+
 /** Append, let the engine publish, and drain well past the barrier. */
 const healthyRound = async (run: ModelRun) => {
   await applyCommand(run, {
@@ -864,6 +881,19 @@ const healthyRound = async (run: ModelRun) => {
   await applyCommand(run, { type: "prove", crash: { type: "none" } });
 };
 
+/**
+ * Quiescence: every revision whose append was accepted has a decided fate.
+ * One still current and exactly published is applied; every other one is
+ * cleanup work behind its barrier, with nothing left accepted or started.
+ * Then healthy rounds (append, publication, drain) must leave every
+ * entity that still wants a copy with exactly one applied copy of what it
+ * wants, unless an older copy's delete, which this model does not run, was
+ * outstanding before the round and may hold its append back. In a
+ * generation whose hits do not carry their revision, readers cannot tell two
+ * copies apart, so a replacement is never appended beside the copy they are
+ * given: an entity whose desired state moved past its applied copy keeps
+ * that copy, still owes the replacement, and is held by that copy alone.
+ */
 const drainAndAssertConverged = async (run: ModelRun) => {
   await applyCommand(run, { type: "publish" });
   run.offsetMs += 30 * 60_000;
@@ -887,6 +917,7 @@ const drainAndAssertConverged = async (run: ModelRun) => {
   await applyCommand(run, { type: "read" });
   const intents = await readIntents(run.entityIds);
   const states = await readStates(run.entityIds);
+  const holds = await appendHoldsOf(run.entityIds);
   for (const state of states) {
     const own = intents.filter(({ entityId }) => entityId === state.entityId);
     const applied = own.filter(({ status }) => status === "applied");
@@ -897,14 +928,34 @@ const drainAndAssertConverged = async (run: ModelRun) => {
     }
     expect(own.some(({ status }) => status === "append_committed")).toBe(false);
     if (
-      state.desiredAction === "upsert" &&
-      state.workStatus !== "blocked" &&
-      !heldByDeletes.has(state.entityId)
+      state.desiredAction !== "upsert" ||
+      state.workStatus === "blocked" ||
+      heldByDeletes.has(state.entityId)
     ) {
-      expect(served?.fingerprint).toBe(
-        state.desiredFingerprint ?? panic("Upsert state has no fingerprint"),
-      );
+      continue;
     }
+    const wanted =
+      state.desiredFingerprint ?? panic("Upsert state has no fingerprint");
+    const replaced =
+      served !== undefined &&
+      (served.epoch !== state.desiredEpoch || served.fingerprint !== wanted);
+    if (RETRIEVAL.type === "query_only" && replaced) {
+      // Still owed (`corpusIndexProjectionNeedsWork`), held by the copy
+      // readers are given and by nothing else.
+      expect({
+        hold: holds.get(state.entityId),
+        owed: ["eligible", "retry_scheduled"].includes(state.workStatus),
+        outstanding: own
+          .filter(({ status }) => !QUIESCENT.has(status))
+          .map(({ id }) => id),
+      }).toEqual({
+        hold: "held_by_revision",
+        owed: true,
+        outstanding: [served.id],
+      });
+      continue;
+    }
+    expect(served?.fingerprint).toBe(wanted);
   }
 };
 
@@ -933,6 +984,30 @@ afterAll(async () => {
   await client.close();
 });
 
+/**
+ * One model run: fresh entities, `commands` with the step invariants after
+ * each, then the drain to quiescence.
+ */
+const runModel = async (commands: readonly Command[]) => {
+  const entityIds = await seedEntities(ENTITIES_PER_RUN);
+  const run: ModelRun = {
+    harness: freshHarness(),
+    entityIds,
+    indexId: await desiredIndexOf(
+      entityIds.at(0) ?? panic("Model run has no entity"),
+    ),
+    offsetMs: 0,
+  };
+  for (const step of commands) {
+    const before = await readIntents(run.entityIds);
+    run.harness.engine.censused.clear();
+    await applyCommand(run, step);
+    await assertStepInvariants(run, before, step);
+  }
+  await drainAndAssertConverged(run);
+  return run;
+};
+
 describe("accept, then prove", () => {
   test(
     "every accepted revision converges, applied only through an exact proof, under a crash at any step",
@@ -942,22 +1017,7 @@ describe("accept, then prove", () => {
         fc.asyncProperty(
           fc.array(command, { minLength: 1, maxLength: 10 }),
           async (commands) => {
-            const entityIds = await seedEntities(ENTITIES_PER_RUN);
-            const run: ModelRun = {
-              harness: freshHarness(),
-              entityIds,
-              indexId: await desiredIndexOf(
-                entityIds.at(0) ?? panic("Model run has no entity"),
-              ),
-              offsetMs: 0,
-            };
-            for (const step of commands) {
-              const before = await readIntents(run.entityIds);
-              run.harness.engine.censused.clear();
-              await applyCommand(run, step);
-              await assertStepInvariants(run, before, step);
-            }
-            await drainAndAssertConverged(run);
+            await runModel(commands);
           },
         ),
         { numRuns: 64 },
@@ -965,6 +1025,38 @@ describe("accept, then prove", () => {
     },
     propertyTestTimeout(300_000),
   );
+
+  // Seed 20260901, path 15:2:0:2:4:5, shrunk.
+  test("a desired state moved past a proven copy waits behind it, served at its current revision", async () => {
+    const run = await runModel([
+      {
+        type: "append",
+        publishOnAccept: true,
+        duplicate: false,
+        crash: { type: "census" },
+      },
+      { type: "double_prove" },
+      { type: "change_desired", entity: 0 },
+      { type: "advance", ms: PUBLISH_DELAY_MS + 1000 },
+    ]);
+    const entityId = run.entityIds.at(0) ?? panic("Model run has no entity");
+    const [state] = await readStates([entityId]);
+    const named = (await readIntents([entityId])).find(
+      ({ status }) => status === "applied",
+    );
+    // The copy the double proof applied is still the one readers are given;
+    // the moved desired state waits behind it, still owed.
+    expect(state).toMatchObject({
+      desiredEpoch: EPOCH + 1n,
+      desiredFingerprint: "c".repeat(64),
+      workStatus: "eligible",
+      appliedRevision: named?.id,
+    });
+    expect(named?.epoch).toBe(EPOCH);
+    expect((await appendHoldsOf([entityId])).get(entityId)).toBe(
+      "held_by_revision",
+    );
+  });
 });
 
 type AcceptedFixture = {
