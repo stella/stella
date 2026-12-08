@@ -397,7 +397,7 @@ export const readerAnswerCopyText = (
   let copied = "";
   let cursor = 0;
   // Where the text the last citation drew ends: the card reads a citation's
-  // prose from there, or from its line's start, as one text node.
+  // own words from there, or from its line's start, as one text node.
   let cited = 0;
   for (const match of text.matchAll(/\[\[[^[\]\n]+\]\]/gu)) {
     const before = text.slice(cursor, match.index);
@@ -406,8 +406,17 @@ export const readerAnswerCopyText = (
     if (citation !== undefined) {
       const start = Math.max(cited, written.lastIndexOf("\n") + 1);
       const { prose, citingText } = citingTextSplit(written.slice(start));
+      // The card's lead-in is the line's words before the citing text, the
+      // words of earlier citations included and what their chips drew not
+      // (`rehypeCitationLeadIn`), so it is read from the answer's text.
+      const lineWords = text
+        .slice(text.lastIndexOf("\n", match.index - 1) + 1, match.index)
+        .replaceAll(/\[\[[^[\]\n]+\]\]/gu, "");
+      const leadIn = lineWords
+        .slice(0, lineWords.length - citingText.length)
+        .slice(-LEAD_IN_MAX_LENGTH);
       copied = `${written.slice(0, start)}${prose}${citationText(citation, {
-        leadIn: prose,
+        leadIn,
         citingText,
       })}`;
       cited = copied.length;

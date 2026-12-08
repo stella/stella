@@ -295,6 +295,42 @@ test("Copy gives the answer as the card shows it, citations in words", () => {
   );
 });
 
+test("Copy reads each citation as the card draws it", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a cited decision in the fixture");
+  }
+  const marker = `[[${cited.decisionId}#${cited.paragraphId}]]`;
+  // The court named once in the sentence holds for both of its citations.
+  const content = `Podle Synthetic Supreme Court ${marker} a také ${marker}.`;
+  const view = mount({ answer: withAssistantContent(content) });
+  await waitFor(() =>
+    expect(
+      view.queryAllByRole("link", {
+        name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+      }).length,
+    ).toBe(2),
+  );
+  const copied = readerAnswerCopyTextOf(
+    withAssistantContent(content).messages,
+    citationTarget,
+    {
+      paragraphMark: (paragraph) =>
+        messages.caseLaw.citation.paragraphMark.replace(
+          "{paragraph}",
+          () => paragraph,
+        ),
+      formatNumber: String,
+    },
+  );
+  expect(copied).toMatch(
+    /^Podle Synthetic Supreme Court SYN 12\/2026 ¶\s6 a také SYN 12\/2026 ¶\s6\.$/u,
+  );
+  // Spacing aside, the card shows the same characters.
+  const shown = view.container.querySelector("p")?.textContent ?? "";
+  expect(shown.replaceAll(/\s/gu, "")).toBe(copied.replaceAll(/\s/gu, ""));
+});
+
 test("the card's Copy words a paragraph through the locale's messages and numbers", () => {
   const cited = answer.messages.at(0)?.citations.at(1);
   if (cited === undefined) {

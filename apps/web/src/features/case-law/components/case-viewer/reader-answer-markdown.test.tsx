@@ -174,15 +174,17 @@ test("a copied answer gives each citation its words, in the answer's blocks", ()
   ]);
 });
 
-test("a copied citation's prose starts after the citation before it", () => {
+test("a copied citation's words start after the citation before it, its lead-in does not", () => {
   const { copied, seen } = copiedWith(
     `Soud uvedl ${marker} a znovu ${marker}.`,
     "[3]",
   );
   expect(copied).toBe("Soud uvedl [3] a znovu [3].");
-  expect(seen.map((prose) => `${prose.leadIn}${prose.citingText}`)).toEqual([
-    "Soud uvedl ",
-    " a znovu ",
+  // As on the card: the lead-in holds the line's words before the citing
+  // text, an earlier citation's words included, never what a chip drew.
+  expect(seen).toEqual([
+    { leadIn: "", citingText: "Soud uvedl " },
+    { leadIn: "Soud uvedl ", citingText: " a znovu " },
   ]);
 });
 
