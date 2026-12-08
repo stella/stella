@@ -1,5 +1,15 @@
 # @stll/ui
 
+## 0.108.0
+
+### Minor Changes
+
+- [#10403](https://github.com/stella/stella/pull/10403) [`db769b3`](https://github.com/stella/stella/commit/db769b37ac9970ec543433bf0113d48b0427c396) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `EntityActionsButton` takes an optional `disabledReason`: when set, the actions trigger is disabled and states the reason.
+
+### Patch Changes
+
+- [#10350](https://github.com/stella/stella/pull/10350) [`91892f7`](https://github.com/stella/stella/commit/91892f7dd3bd31a794f4cfb877ec4d03d72ba2da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Modal backdrops (dialog, alert dialog, sheet and command dialog) cover the page under iOS Safari's translucent toolbars: on iOS WebKit they are `absolute` against the body, which the theme now makes `position: relative`. A textarea's border grows with a long placeholder in WebKit, its wrapper being an inline grid rather than an inline flex box. Pressing a composer's action button or a status-row button while typing keeps the text focused, so a phone's keyboard stays up; buttons that open a menu or another popup still take the focus.
+
 ## 0.107.0
 
 ### Minor Changes

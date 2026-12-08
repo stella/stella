@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { regExpEscape } from "@stll/text-normalize";
+
 import { AUTH_GRADIENT_START, authGradientEndAt } from "./auth-backdrop";
 
 const WEB_STYLES = readFileSync(
@@ -16,7 +18,7 @@ const UI_THEME = readFileSync(
 /** The sign-in tint the web's theme gives the root matched by `selector`. */
 const webTint = (selector: string) =>
   new RegExp(
-    `^${RegExp.escape(selector)} \\{[^}]*?--auth-gradient-end: (#[\\da-f]{6});`,
+    `^${regExpEscape(selector)} \\{[^}]*?--auth-gradient-end: (#[\\da-f]{6});`,
     "mu",
   ).exec(UI_THEME)?.[1];
 

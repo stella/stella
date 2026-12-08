@@ -242,6 +242,16 @@ export const SK_PROFILE = {
       ],
       identifier: zb(99, 1963),
     },
+    {
+      spellings: [
+        "Správny poriadok",
+        "Správneho poriadku",
+        "Správnemu poriadku",
+        "Správnom poriadku",
+        "Správnym poriadkom",
+      ],
+      identifier: SVK.administrativeProcedure.work,
+    },
     ...succession({
       spellings: ["Trestný zákon", "Trestného zákona", "Trestnom zákone"],
       ...CRIMINAL_CODE_SUCCESSION,
