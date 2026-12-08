@@ -106,10 +106,12 @@ type WithdrawInput = {
    * row there (`withdrawal-hold-store.ts`), so no mark exists that no hold
    * names.
    */
-  recordMark?: (
-    tx: WithdrawalTransaction,
-    mark: WithdrawalMark,
-  ) => Promise<void> | void;
+  recordMark?:
+    | ((
+        tx: WithdrawalTransaction,
+        mark: WithdrawalMark,
+      ) => Promise<void> | void)
+    | undefined;
   /**
    * Why the document is being taken back, recorded verbatim on the audit
    * row. The caller states it because only the caller knows: the row
