@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -10,6 +13,7 @@ import {
   caseLawDecisionIdentifierBackfills,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawHeldDecisionAttachments,
   caseLawSources,
 } from "@/api/db/schema";
 import { normalizeDecisionIdentifierValue } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -22,7 +26,9 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
+import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -334,3 +340,150 @@ test("verification retries preserve repairs and pause a poison row until bounded
   await completePass(new Date(new Date(paused.retryAfter).getTime() + 1));
   expect(await lastCompletedCounts()).toEqual({ repairs: 3, firstTyped: 1 });
 });
+
+test("a pass restores the identifiers an active attachment declares, and their citations resolve again", async () => {
+  const declaredEcli = "ECLI:CZ:US:2025:Pl.US.40.25.1";
+  const withdrawnEcli = "ECLI:CZ:US:2025:Pl.US.41.25.1";
+  const declared = (value: string) => ({
+    type: DECISION_IDENTIFIER_TYPES.ECLI,
+    value,
+    normalizedValue: normalizeDecisionIdentifierValue(
+      DECISION_IDENTIFIER_TYPES.ECLI,
+      value,
+    ),
+  });
+  const attachment = {
+    sourceId,
+    hostDecisionId: citedId,
+    matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+    sourceHash: "0".repeat(64),
+    observedAt: new Date("2026-10-01T00:00:00.000Z"),
+    observationOrder: 1n,
+  };
+  await completePass(startedAt);
+  // Declared by attachments and absent from the host; only the active
+  // attachment's claim holds.
+  await db.insert(caseLawHeldDecisionAttachments).values([
+    {
+      ...attachment,
+      sourceDocumentId: "declaring",
+      declaredIdentifiers: [declared(declaredEcli)],
+    },
+    {
+      ...attachment,
+      sourceDocumentId: "withdrawn",
+      hostWithdrawnAt: new Date("2026-10-02T00:00:00.000Z"),
+      declaredIdentifiers: [declared(withdrawnEcli)],
+    },
+  ]);
+  const declaredCitationId = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawCitations).values({
+    id: declaredCitationId,
+    citingDecisionId: citingId,
+    citationText: declaredEcli,
+    citationKey: citationFixtureKeyOf(declaredEcli),
+    identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+    normalizedIdentifierValue: declared(declaredEcli).normalizedValue,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    resolutionAttemptedAt: new Date("2026-10-03T00:00:00.000Z"),
+  });
+
+  await completePass(await afterCooldown());
+
+  expect(
+    await db
+      .select({
+        value: caseLawDecisionIdentifiers.value,
+        claims: caseLawDecisionIdentifiers.independentClaims,
+        declaredAt: caseLawDecisionIdentifiers.declaredAt,
+      })
+      .from(caseLawDecisionIdentifiers)
+      .where(
+        and(
+          eq(caseLawDecisionIdentifiers.decisionId, citedId),
+          inArray(caseLawDecisionIdentifiers.value, [
+            declaredEcli,
+            withdrawnEcli,
+          ]),
+        ),
+      ),
+  ).toEqual([
+    { value: declaredEcli, claims: [], declaredAt: attachment.observedAt },
+  ]);
+  // The restored identity reopened the citation that names it.
+  await resolveCitationBatch(scopedDb, { limit: 100, after: null });
+  expect(
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        cited: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, declaredCitationId)),
+  ).toEqual([{ status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: citedId }]);
+
+  // The claim keeps it: the next pass neither deletes nor duplicates it.
+  await completePass(await afterCooldown());
+  expect(
+    await db
+      .select({ claims: caseLawDecisionIdentifiers.independentClaims })
+      .from(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.value, declaredEcli)),
+  ).toEqual([{ claims: [] }]);
+});
+
+test.each([
+  { room: 1, restored: true },
+  { room: 0, restored: false },
+])(
+  "a host with room for $room more identifiers: restored $restored, and the pass completes",
+  async ({ room, restored }) => {
+    const declaredEcli = "ECLI:CZ:US:2025:Pl.US.42.25.1";
+    await completePass(startedAt);
+    const own = await db
+      .select({ type: caseLawDecisionIdentifiers.type })
+      .from(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, citedId));
+    // Aliases fill the host beside its own identifiers, leaving `room`.
+    await db.insert(caseLawDecisionIdentifiers).values(
+      Array.from(
+        { length: DECISION_IDENTIFIER_STORED_MAX_COUNT - own.length - room },
+        (_, i) => ({
+          decisionId: citedId,
+          type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+          value: `Sb. ${i + 1}/2025`,
+          normalizedValue: `sb-${i + 1}-2025`,
+          independentClaims: [DECISION_IDENTIFIER_CLAIM.RETIRED_ALIAS],
+        }),
+      ),
+    );
+    await db.insert(caseLawHeldDecisionAttachments).values({
+      sourceId,
+      sourceDocumentId: "declaring-past-limit",
+      hostDecisionId: citedId,
+      matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      sourceHash: "0".repeat(64),
+      observedAt: new Date("2026-10-01T00:00:00.000Z"),
+      observationOrder: 1n,
+      declaredIdentifiers: [
+        {
+          type: DECISION_IDENTIFIER_TYPES.ECLI,
+          value: declaredEcli,
+          normalizedValue: normalizeDecisionIdentifierValue(
+            DECISION_IDENTIFIER_TYPES.ECLI,
+            declaredEcli,
+          ),
+        },
+      ],
+    });
+
+    await completePass(await afterCooldown());
+
+    expect(
+      await db
+        .select({ value: caseLawDecisionIdentifiers.value })
+        .from(caseLawDecisionIdentifiers)
+        .where(eq(caseLawDecisionIdentifiers.value, declaredEcli)),
+    ).toEqual(restored ? [{ value: declaredEcli }] : []);
+  },
+);
