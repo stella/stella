@@ -74,6 +74,10 @@ import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-coun
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
 import { citationEvidenceWindowsValidSql } from "@/api/lib/case-law/citation-evidence";
 import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import {
+  CITATION_HOST_REOPEN_FAILURES,
+  CITATION_HOST_REOPEN_REASONS,
+} from "@/api/lib/case-law/citation-host-reopen-consts";
 import { citationIdentifierMatchKeyPendingSql } from "@/api/lib/case-law/citation-identifier-match-key";
 import {
   CITATION_RESOLUTION_RULES,
@@ -87,10 +91,6 @@ import {
   settledCitationSql,
   unsettledCitationSql,
 } from "@/api/lib/case-law/citation-resolution-status";
-import {
-  CITATION_HOST_REOPEN_FAILURES,
-  CITATION_HOST_REOPEN_REASONS,
-} from "@/api/lib/case-law/citation-host-reopen-consts";
 import {
   CITATION_DIRECTIONS,
   CITATION_POLARITY_SOURCES,
