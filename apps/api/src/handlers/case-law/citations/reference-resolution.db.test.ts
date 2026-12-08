@@ -29,29 +29,29 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import {
-  CITATION_DECISION_TYPE_HINT,
-  CITATION_DECISION_TYPE_HINT_FAMILIES,
-  CITATION_DECISION_TYPE_HINTS,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
-import {
-  classifyCitationsBeforeWrite,
-  resolveCitationsForDecision,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_CANDIDATE_SCAN_CAP,
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_RULES,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionStatus } from "@/api/handlers/case-law/citation-resolution-status";
 import type { DecisionReference } from "@/api/handlers/case-law/citations/decision-references";
 import { resolveDecisionReference } from "@/api/handlers/case-law/citations/reference-resolution";
 import type { ReferenceResolution } from "@/api/handlers/case-law/citations/reference-resolution";
 import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_DECISION_TYPE_HINT,
+  CITATION_DECISION_TYPE_HINT_FAMILIES,
+  CITATION_DECISION_TYPE_HINTS,
+} from "@/api/lib/case-law/citation-decision-type-hint";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  classifyCitationsBeforeWrite,
+  resolveCitationsForDecision,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_CANDIDATE_SCAN_CAP,
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_RULES,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";

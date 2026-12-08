@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { CITATION_COURT_COUNTRY } from "@/api/handlers/case-law/citation-court-country";
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
+import { CITATION_COURT_COUNTRY } from "@/api/lib/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import {
   detectCitationCourtCountry,
   detectCitationCourtHint,
-} from "@/api/handlers/case-law/citation-court-hint";
+} from "@/api/lib/case-law/citation-court-hint";
 
 const hintFor = (sentence: string, number: string): string | null => {
   const index = sentence.indexOf(number);

@@ -21,8 +21,8 @@
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
-import { effectiveCitationIdentifierValueSql } from "@/api/handlers/case-law/citation-resolution-status";
 import { caseNumberMatchKeySql } from "@/api/lib/case-law/case-number-match-key";
+import { effectiveCitationIdentifierValueSql } from "@/api/lib/case-law/citation-resolution-status";
 
 export const CITATION_IDENTIFIER_MATCH_KEY_TRIGGER =
   "case_law_citations_identifier_match_key";

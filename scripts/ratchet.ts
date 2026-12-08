@@ -4039,7 +4039,7 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     exclude: (file) =>
       isExcludedSource(file) ||
       file === "apps/api/src/lib/db-pagination.ts" ||
-      file === "apps/api/src/handlers/case-law/citation-authority.ts",
+      file === "apps/api/src/lib/case-law/citation-authority.ts",
     count: countInlineTimestampCursorSql,
   },
   ...RESULT_BOUNDARY_METRICS,

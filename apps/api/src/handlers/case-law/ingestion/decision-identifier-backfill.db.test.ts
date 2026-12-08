@@ -22,11 +22,6 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
-import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
   extractDecisionCitations,
@@ -47,6 +42,11 @@ import type { DecisionIdentifierBackfillProgress } from "@/api/handlers/case-law
 import { CITATION_CONTEXT_HEAP_COST } from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {

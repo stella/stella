@@ -39,12 +39,12 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
 } from "@/api/db/schema";
-import { reopenCitationsForKeys } from "@/api/handlers/case-law/citation-resolution";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { reopenCitationsForKeys } from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,

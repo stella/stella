@@ -106,16 +106,19 @@ export const readReplayWriterRegistry = (
 /**
  * Pending owners a file gained. Debt is counted per file, not per line: an
  * edit above a pending owner moves its line without adding debt, while a new
- * pending owner raises its file's count wherever it lands.
+ * pending owner raises its file's count wherever it lands. A file Git reports
+ * moved (`renames`, old path to new) keeps its prior count under its new path.
  */
 export const addedPendingOwners = (
   current: readonly ReplayWriterOwner[],
   previous: readonly ReplayWriterOwner[],
+  renames: ReadonlyMap<string, string> = new Map(),
 ) => {
   const priorCount = new Map<string, number>();
   for (const owner of previous) {
     if (owner.kind === "pending") {
-      priorCount.set(owner.file, (priorCount.get(owner.file) ?? 0) + 1);
+      const file = renames.get(owner.file) ?? owner.file;
+      priorCount.set(file, (priorCount.get(file) ?? 0) + 1);
     }
   }
   const seen = new Map<string, number>();

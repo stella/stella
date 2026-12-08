@@ -19,11 +19,6 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  reopenCitationsForKeys,
-  reopenCitationsFrom,
-  settleReopenedCitations,
-} from "@/api/handlers/case-law/citation-resolution";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   payloadChangedSql,
@@ -55,6 +50,11 @@ import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-pol
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  reopenCitationsForKeys,
+  reopenCitationsFrom,
+  settleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,

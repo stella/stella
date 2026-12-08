@@ -26,11 +26,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type { CitationPlan } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
-  POLARITY,
-  POLARITY_RULE_KIND,
-  RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   applyFormRepairs,
   planFormRepair,
   previewFormRepairs,
@@ -41,6 +36,11 @@ import { parseCitationEvidenceWindows } from "@/api/lib/case-law/citation-eviden
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { CITED_PART } from "@/api/lib/case-law/citation-vocabulary";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  POLARITY,
+  POLARITY_RULE_KIND,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 

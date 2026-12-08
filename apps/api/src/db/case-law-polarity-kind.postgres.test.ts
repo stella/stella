@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { POLARITY_RULE_KIND } from "@/api/handlers/case-law/polarity/consts";
 import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
+import { POLARITY_RULE_KIND } from "@/api/lib/case-law/polarity/consts";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
 import { CITATION_POLARITY_EVIDENCE_CONSTRAINTS } from "./citation-polarity-evidence-constraint-validation";
