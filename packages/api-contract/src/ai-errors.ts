@@ -32,6 +32,9 @@ export const AI_ERROR_KINDS = [
   "local_runner_folder_not_approved",
   "local_runner_tools_unavailable",
   "local_runner_actions_unchecked",
+  // The organization limits what a run on a computer may reach, and the
+  // computer or its coding agent cannot keep the turn to that limit.
+  "local_runner_network_policy_unavailable",
   "unknown",
 ] as const;
 
@@ -62,6 +65,7 @@ export const HARNESS_FAILURE_KINDS = [
   "local_runner_approvals_unavailable",
   "local_runner_tools_unavailable",
   "local_runner_actions_unchecked",
+  "local_runner_network_policy_unavailable",
   "provider_unavailable",
   "deadline_exceeded",
 ] as const satisfies readonly Exclude<AIErrorKind, "unknown">[];
@@ -102,6 +106,8 @@ export const AI_FAILURE_CODES = {
   local_runner_folder_not_approved: "ai_local_runner_folder_not_approved",
   local_runner_tools_unavailable: "ai_local_runner_tools_unavailable",
   local_runner_actions_unchecked: "ai_local_runner_actions_unchecked",
+  local_runner_network_policy_unavailable:
+    "ai_local_runner_network_policy_unavailable",
   unknown: "ai_unknown",
   role_not_configured: "ai_role_not_configured",
   own_key_required: "ai_own_key_required",

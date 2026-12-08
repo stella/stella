@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "L’agent de code de votre ordinateur a atteint sa limite d’utilisation. Vous pourrez réessayer à partir du {time}.",
       "errorLost": "Votre ordinateur a pris en charge cette réponse, puis a cessé de répondre. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "errorNeedsLogin": "L’agent de code de votre ordinateur vous demande de vous reconnecter. Connectez-vous depuis stella desktop, puis réessayez.",
+      "errorNetworkPolicyUnavailable": "Votre organisation limite ce que l’agent de code peut atteindre sur internet, et l’agent de votre ordinateur ne peut pas respecter cette limite, il n’a donc pas démarré. Mettez à jour Claude Code sur un Mac et choisissez-le pour cette conversation, ou interrogez un administrateur sur cette limite, puis renvoyez votre message.",
       "errorNotReached": "Votre ordinateur n'a pas pris en charge cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "errorRelinked": "stella desktop a été associé à nouveau sur votre ordinateur, cette réponse s'est donc arrêtée. Renvoyez-la.",
       "errorRestoring": "Votre ordinateur annule encore des modifications de fichiers. Renvoyez ceci dans un instant.",

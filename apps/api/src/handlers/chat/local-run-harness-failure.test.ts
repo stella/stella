@@ -57,6 +57,10 @@ const FAILURES = {
     type: "actions_unchecked",
     message: "Auto could not check some actions, so they did not run.",
   },
+  network_policy_unavailable: {
+    type: "network_policy_unavailable",
+    message: "The harness cannot keep to the organization's network limit.",
+  },
 } as const satisfies {
   [Type in HarnessFailure["type"]]: Extract<HarnessFailure, { type: Type }>;
 };
@@ -77,6 +81,7 @@ const EXPECTED = {
   request_unanswered: "deadline_exceeded",
   tools_unavailable: "local_runner_tools_unavailable",
   actions_unchecked: "local_runner_actions_unchecked",
+  network_policy_unavailable: "local_runner_network_policy_unavailable",
 } as const satisfies Record<HarnessFailure["type"], AIErrorKind>;
 
 describe("a local turn's harness failure in the chat", () => {

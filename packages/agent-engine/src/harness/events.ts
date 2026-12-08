@@ -286,7 +286,13 @@ export type HarnessFailure =
    * actions, so they did not run: not judged unsafe, only unchecked. The
    * member runs them at a level that asks about them.
    */
-  | { type: "actions_unchecked"; message: string };
+  | { type: "actions_unchecked"; message: string }
+  /**
+   * The organization limits what the run may reach on the network, and the
+   * harness cannot keep the turn to it here, or did not put the limit in
+   * effect; the turn ended before its prompt was sent.
+   */
+  | { type: "network_policy_unavailable"; message: string };
 
 /**
  * What the harness says about its turn that is neither output nor a failure:
@@ -392,4 +398,5 @@ export const HARNESS_FAILURE_OUTCOME = {
   request_unanswered: "failed",
   tools_unavailable: "failed",
   actions_unchecked: "failed",
+  network_policy_unavailable: "failed",
 } as const satisfies Record<HarnessFailure["type"], DesktopRunnerRunOutcome>;
