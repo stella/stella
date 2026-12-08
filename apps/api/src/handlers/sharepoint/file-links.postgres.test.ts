@@ -310,11 +310,16 @@ if (!databaseUrl || !runPostgresTests) {
     test("the migrated policies keep a link to its matter and organization", async () => {
       await withGatedTestClients(databaseUrl, async (scope) => {
         const firm = await seedMatter(scope);
-        const otherFirm = await seedMatter(scope);
         const { adminDb, matter } = firm;
         const colleague = mintAuthProviderId<"user">();
         const otherMatterId = createSafeId<"workspace">();
+        // Seeded inside the cleanup scope, so a failed second seed still
+        // removes the first firm.
+        const seeded: { otherFirm?: Awaited<ReturnType<typeof seedMatter>> } =
+          {};
         try {
+          const otherFirm = await seedMatter(scope);
+          seeded.otherFirm = otherFirm;
           await adminDb.insert(user).values({
             id: colleague,
             name: "Jonas Strand",
@@ -430,7 +435,7 @@ if (!databaseUrl || !runPostgresTests) {
           ]);
         } finally {
           await firm.cleanUp();
-          await otherFirm.cleanUp();
+          await seeded.otherFirm?.cleanUp();
           await adminDb.delete(user).where(eq(user.id, colleague));
         }
       });

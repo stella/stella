@@ -229,7 +229,11 @@ const entityIdOf = (result: SharepointImportResult) => {
   }
 };
 
-/** Holds every download until `count` of them have reached the drive. */
+/**
+ * Holds every download until `count` of them have reached the drive. An
+ * import that ends early releases the others (`release`), so none stays
+ * parked; the test still asserts that `count` arrived.
+ */
 const downloadBarrier = (count: number) => {
   const state = { arrived: 0 };
   const all = Promise.withResolvers<undefined>();
@@ -242,7 +246,21 @@ const downloadBarrier = (count: number) => {
       }
       await all.promise;
     },
+    release: () => all.resolve(undefined),
   };
+};
+
+/**
+ * Waits for imports that meet at `barrier` to settle, each releasing it when
+ * it ends, so none is left parked once the drive is restored.
+ */
+const settleAtBarrier = async (
+  barrier: ReturnType<typeof downloadBarrier>,
+  imports: readonly Promise<unknown>[],
+) => {
+  await Promise.allSettled(
+    imports.map((imported) => imported.finally(barrier.release)),
+  );
 };
 
 describe("importing a SharePoint file into a matter (database)", () => {
@@ -323,10 +341,11 @@ describe("importing a SharePoint file into a matter (database)", () => {
       },
     };
 
-    const results = await withFakeDrive(
-      drive,
-      async () => await Promise.all([importItem(itemId), importItem(itemId)]),
-    );
+    const results = await withFakeDrive(drive, async () => {
+      const imports = [importItem(itemId), importItem(itemId)] as const;
+      await settleAtBarrier(barrier, imports);
+      return await Promise.all(imports);
+    });
 
     // Each import looks the item up before it downloads, so both passed the
     // lookup with nothing linked, and both wrote their bytes: the race the
@@ -380,7 +399,9 @@ describe("importing a SharePoint file into a matter (database)", () => {
       // The import holding the newer bytes cannot end before this resolves,
       // so the first to end, however it ends, is the older one.
       const release = () => olderImported.resolve(undefined);
+      const settled = settleAtBarrier(barrier, imports);
       await Promise.race(imports).then(release, release);
+      await settled;
       return await Promise.all(imports);
     });
 
