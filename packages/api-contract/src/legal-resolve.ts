@@ -66,7 +66,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
       from: v.nullable(v.string()),
       to: v.nullable(v.string()),
     }),
-    versionStatus: v.picklist(["current", "outdated"]),
+    versionStatus: v.picklist(["current", "not_yet_in_force", "outdated"]),
     blocks: v.array(v.unknown()),
   }),
 ]);

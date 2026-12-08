@@ -1,8 +1,12 @@
+import { useRef } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { clampSelectedIndex } from "@/components/legal-reader/outline-jump-field.logic";
 
 type OutlineJumpFieldProps = {
@@ -39,6 +43,7 @@ export const OutlineJumpField = ({
   value,
 }: OutlineJumpFieldProps) => {
   const t = useTranslations();
+  const fieldRef = useRef<HTMLInputElement>(null);
 
   const moveSelection = (step: number) => {
     onSelectedIndexChange(
@@ -56,6 +61,7 @@ export const OutlineJumpField = ({
       role="search"
     >
       <Input
+        ref={fieldRef}
         aria-label={t("statutes.outlineJumpLabel")}
         className="h-7 text-xs"
         onChange={(event) => onValueChange(event.target.value)}
@@ -75,10 +81,20 @@ export const OutlineJumpField = ({
         type="search"
         value={value}
       />
-      {value.trim().length > 0 && matchCount === 0 && (
-        <p className="text-muted-foreground px-1 text-xs">
-          {t("common.noResults")}
-        </p>
+      {toSearchQuery(value) !== "" && matchCount === 0 && (
+        <div className="px-1">
+          <CollectionEmpty
+            filters={null}
+            layout="inline"
+            // Unreachable: only a search empties the outline's matches.
+            noRecords={t("common.noResults")}
+            search={{
+              query: toSearchQuery(value),
+              onClear: () => onValueChange(""),
+              field: fieldRef,
+            }}
+          />
+        </div>
       )}
       {/* The selection is a highlighted row in the panel, which says nothing
           to a screen reader as the arrow keys move it. */}
