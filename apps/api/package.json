@@ -323,6 +323,7 @@
       "gate": "SMOKE_TEST",
       "gateValue": "1",
       "runner": "scripts/run-smoke-tests.ts",
+      "requiredEnv": [],
       "testFileGlob": "src/**/*.smoke.test.ts"
     },
     "test:perf": {
