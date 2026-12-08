@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { apiDateTimeSchema } from "./api-date";
+
 // A leaf: the computer's sidecar writes a notice, the server keeps it on the
 // answer, and the web and the phone read it without the runner protocol.
 
@@ -60,9 +62,6 @@ const attemptSchema = v.nullable(
   v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
 );
 
-/** An instant the harness reported, as ISO 8601. */
-const instantSchema = v.pipe(v.string(), v.maxLength(32), v.isoTimestamp());
-
 export const chatLocalRunNoticeSchema = v.variant("kind", [
   v.strictObject({
     kind: v.literal("retrying"),
@@ -78,8 +77,8 @@ export const chatLocalRunNoticeSchema = v.variant("kind", [
   }),
   v.strictObject({
     kind: v.literal("sign_in_ending"),
-    from: instantSchema,
-    until: instantSchema,
+    from: apiDateTimeSchema,
+    until: apiDateTimeSchema,
   }),
 ]);
 export type ChatLocalRunNotice = v.InferOutput<typeof chatLocalRunNoticeSchema>;
