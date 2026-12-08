@@ -20,7 +20,6 @@ import {
 } from "@/api/db/schema";
 import { readCitationGraphFacts } from "@/api/handlers/case-law/analysis/significance";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
-import { courtWeightSql } from "@/api/handlers/case-law/citation-score";
 import {
   COURT_WEIGHT_SEED,
   courtWeightMapFromSeed,
@@ -29,6 +28,7 @@ import {
 import { selectShelfCourts } from "@/api/handlers/case-law/decisions/shelf-courts";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { courtWeightSql } from "@/api/lib/case-law/citation-score";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import {
   UNRANKED_COURT_RANK,

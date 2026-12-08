@@ -17,7 +17,6 @@ import {
   caseLawSourceArrivals,
   caseLawSources,
 } from "@/api/db/schema";
-import { recomputeCitationAuthorityBatch } from "@/api/handlers/case-law/citation-authority";
 import { listIncomingDecisionCitations } from "@/api/handlers/case-law/decisions/citations";
 import { readCaseLawArrivalsQuery } from "@/api/handlers/case-law/decisions/coverage-arrivals";
 import { readLatestDecisionsByCourt } from "@/api/handlers/case-law/decisions/latest";
@@ -34,6 +33,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
 import {
   CASE_LAW_SURFACE_COUNTRIES,
@@ -288,6 +288,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
 
         const latest = await readLatestDecisionsByCourt({
+          readingLanguages: ["en"],
           caseLawDb,
           country,
           courts: [{ court: COURT, tierLabel: "supreme" }],
@@ -357,6 +358,7 @@ if (!databaseUrl || !runPostgresTests) {
           .where(sql`${caseLawDecisions.id} = ${decisionId}`);
         expect(decisionCount.at(0)?.citationCount).toBe(1);
         const latestAfterRecompute = await readLatestDecisionsByCourt({
+          readingLanguages: ["en"],
           caseLawDb,
           country,
           courts: [{ court: COURT, tierLabel: "supreme" }],

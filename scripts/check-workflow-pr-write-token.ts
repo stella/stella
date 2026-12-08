@@ -4,6 +4,8 @@ import { panic, TaggedError } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
+
 class WorkflowPrivilegePolicyError extends TaggedError(
   "WorkflowPrivilegePolicyError",
 )<{ message: string; file: string }> {}
@@ -1395,6 +1397,26 @@ const exemptionKeyFor = (job: JobAnalysis): string | undefined => {
     : undefined;
 };
 
+// An entry approved for a stella/.github workflow at another commit, as a
+// stella-shared bump leaves it: the call moved, the review did not.
+const ALLOWLIST_FILE =
+  "scripts/check-workflow-pr-write-token.ts (WORKFLOW_PRIVILEGE_ALLOWLIST)";
+const sharedBumpFor = (job: JobAnalysis): string | undefined => {
+  for (const [entry, exemption] of WORKFLOW_PRIVILEGE_EXEMPTIONS) {
+    const applies =
+      entry === job.key ||
+      (entry.endsWith("*") && job.key.startsWith(entry.slice(0, -1)));
+    if (!applies || exemption.calls === undefined) {
+      continue;
+    }
+    const shift = stellaSharedShift(exemption.calls, job.calls);
+    if (shift !== undefined) {
+      return `${entry} approves ${exemption.calls}; ${stellaSharedBumpSteps(shift, ALLOWLIST_FILE)}`;
+    }
+  }
+  return undefined;
+};
+
 const conditionHolds = (
   requires: ExemptionCondition,
   condition: unknown,
@@ -1440,15 +1462,25 @@ const unexemptedFindings = (job: JobAnalysis): readonly Finding[] => {
     exemptionKey === undefined
       ? undefined
       : WORKFLOW_PRIVILEGE_EXEMPTIONS.get(exemptionKey);
+  const sharedBump = sharedBumpFor(job);
   if (exemption === undefined) {
-    return job.findings;
+    return sharedBump === undefined
+      ? job.findings
+      : job.findings.map((finding) => ({
+          ...finding,
+          step: `${finding.step} (${sharedBump})`,
+        }));
   }
   // A remote called workflow is approved only at the exact pinned revision.
   const callLapses =
     (exemption.calls !== undefined ||
       (job.calls !== "" && !job.calls.startsWith("./"))) &&
     exemption.calls !== job.calls
-      ? ["the called workflow is not the approved revision"]
+      ? [
+          sharedBump === undefined
+            ? "the called workflow is not the approved revision"
+            : `the called workflow is not the approved revision: ${sharedBump}`,
+        ]
       : [];
   const beyond = [
     ...callLapses,
@@ -1495,7 +1527,14 @@ export const unusedWorkflowPrivilegeExemptions = (
   return [...WORKFLOW_PRIVILEGE_EXEMPTIONS].flatMap(([key, exemption]) => {
     const covered = jobs.filter((job) => exemptionKeyFor(job) === key);
     if (covered.length === 0) {
-      return [`${key}: no job`];
+      const sharedBump = jobs
+        .map(sharedBumpFor)
+        .find((bump) => bump?.startsWith(`${key} `));
+      return [
+        sharedBump === undefined
+          ? `${key}: no job`
+          : `${key}: no job at the approved revision (${sharedBump})`,
+      ];
     }
     // Every covered job must produce each approved finding and hold each
     // approved privilege, so a pattern stays as narrow as its least

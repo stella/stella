@@ -8,22 +8,22 @@ import {
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
-import {
-  CITATION_COURT_COUNTRIES,
-  type CitationCourtCountry,
-} from "@/api/handlers/case-law/citation-court-country";
-import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
-import {
-  CITATION_COURT_COUNTRY_HOLDINGS,
-  heldWithin,
-} from "@/api/handlers/case-law/citation-jurisdiction-policy";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { resolveDecisionReference } from "@/api/handlers/case-law/citations/reference-resolution";
 import type {
   ReferenceHolder,
   ReferenceResolution,
 } from "@/api/handlers/case-law/citations/reference-resolution";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_COURT_COUNTRIES,
+  type CitationCourtCountry,
+} from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
+import {
+  CITATION_COURT_COUNTRY_HOLDINGS,
+  heldWithin,
+} from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 
 /**
  * A court-country marker decides which corpus a citation reaches; its absence

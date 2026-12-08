@@ -902,6 +902,51 @@ export const decisionProceduralKeys = (
   );
 
 /**
+ * What a write derives from its projection besides the decision's own row:
+ * the references it stores as citation rows, and the appeal reviews it
+ * records. The one owner of both derivations: the writer plans with it, and
+ * the parser-output proof derives its fixtures with it.
+ */
+export const planDecisionDerivations = async ({
+  citations,
+  citingDecisionId,
+  polarityRules,
+  result,
+  scopedDb,
+  sections,
+}: Pick<PlanDecisionWriteOptions, "polarityRules" | "scopedDb"> & {
+  citations: DecisionCitationExtraction["citations"];
+  /** The row the citations are stored under. */
+  citingDecisionId: SafeId<"caseLawDecision">;
+  result: Pick<IngestionResult, "country" | "language" | "metadata">;
+  sections: ReturnType<typeof decisionSections>;
+}) => {
+  const plannedCitations = readsUsReporterCitations(result.country)
+    ? Result.ok(annotationOnlyCitationPlan())
+    : await planDecisionCitations({
+        citations,
+        citingDecisionId,
+        citingJurisdiction: result.country,
+        language: result.language,
+        polarityRules,
+        proceduralKeys: decisionProceduralKeys(result.metadata),
+        scopedDb,
+        sections,
+      });
+  if (plannedCitations.isErr()) {
+    return Result.err(plannedCitations.error);
+  }
+  return Result.ok({
+    citations: plannedCitations.value,
+    reviews: planDecisionReviews({
+      country: result.country,
+      sections,
+      metadata: result.metadata,
+    }),
+  });
+};
+
+/**
  * Everything the row write needs, computed before its transaction opens:
  * the payload and where it is stored, the identifiers, and the references
  * read out of the document.
@@ -991,8 +1036,6 @@ export const planDecisionWrite = async ({
     sections,
   } = projected.value;
 
-  const proceduralKeys = decisionProceduralKeys(result.metadata);
-
   const payloadPlan = planDecisionPayload({
     result: preparedResult,
     existing,
@@ -1021,28 +1064,19 @@ export const planDecisionWrite = async ({
   // lock across that read. The citing row is either the one identity
   // resolution found or the one this attempt is about to insert under
   // the id it already reserved.
-  const plannedCitations = readsUsReporterCitations(result.country)
-    ? Result.ok(annotationOnlyCitationPlan())
-    : await planDecisionCitations({
-        citations,
-        citingDecisionId: existing?.id ?? decisionId,
-        citingJurisdiction: result.country,
-        language: result.language,
-        polarityRules,
-        proceduralKeys,
-        scopedDb,
-        sections,
-      });
-  if (plannedCitations.isErr()) {
-    return Result.err(plannedCitations.error);
+  const derived = await planDecisionDerivations({
+    citations,
+    citingDecisionId: existing?.id ?? decisionId,
+    polarityRules,
+    result,
+    scopedDb,
+    sections,
+  });
+  if (derived.isErr()) {
+    return Result.err(derived.error);
   }
   return Result.ok({
-    citations: plannedCitations.value,
-    reviews: planDecisionReviews({
-      country: result.country,
-      sections,
-      metadata: result.metadata,
-    }),
+    ...derived.value,
     caseNumberType,
     docketColumns,
     preparedMetadata,

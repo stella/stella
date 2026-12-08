@@ -26,11 +26,6 @@ import type { SQL } from "drizzle-orm";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
-  POLARITY,
-  POLARITY_AUTHORITY_WEIGHT,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
-import {
   citingCourtWeight,
   courtWeightFromMap,
   directoryCourtRankSql,
@@ -40,6 +35,11 @@ import type {
   CourtWeightEntry,
   CourtWeightMap,
 } from "@/api/lib/case-law/court-weights";
+import {
+  POLARITY,
+  POLARITY_AUTHORITY_WEIGHT,
+} from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 import { sqlCaseExpression } from "@/api/lib/sql-case-expression";
 
 /** Average (Julian) year, used for citation-age decay. A duration. */

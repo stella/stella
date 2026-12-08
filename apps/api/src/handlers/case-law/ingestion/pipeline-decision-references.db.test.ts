@@ -30,8 +30,6 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionStatus } from "@/api/handlers/case-law/citation-resolution-status";
 import { resolveDecisionReference } from "@/api/handlers/case-law/citations/reference-resolution";
 import {
   citationKeyOf,
@@ -47,15 +45,17 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import {
   CITATION_REVIEW_ORIGIN,
   POLARITY,
   POLARITY_RULE_KIND,
   RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/polarity/consts";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   atRisFixture,

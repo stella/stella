@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -550,6 +551,112 @@ describe("Dependabot dependency groups", () => {
         `/${file.split("/").slice(0, -1).join("/")}`,
       );
     }
+  });
+
+  // "/" covers only .github/workflows, so composite actions need their own
+  // entry; without it their action pins never move. Dependabot opens one pull
+  // request per listed directory, so only the "/" entry may move a
+  // stella/.github pin: the stella-shared group then moves every call at once.
+  test("updates every composite action's pins and shared pins only from /", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const actionUpdates = dependabot["updates"]
+      .filter(isRecord)
+      .filter((update) => update["package-ecosystem"] === "github-actions");
+    expect(actionUpdates).toHaveLength(2);
+    const workflows = actionUpdates.find(
+      (update) => update["directory"] === "/" && !("directories" in update),
+    );
+    const actions = actionUpdates.find(
+      (update) => "directories" in update && !("directory" in update),
+    );
+    expect(workflows).toBeDefined();
+    expect(actions).toBeDefined();
+    expect(workflows).toHaveProperty("groups.stella-shared");
+    // The same cadence and minor-and-patch grouping as the workflows entry,
+    // so composite actions are never updated on a different footing.
+    for (const setting of ["schedule", "cooldown"] as const) {
+      expect(workflows).toHaveProperty(setting);
+      expect(actions?.[setting], setting).toEqual(workflows?.[setting]);
+    }
+    expect(actions).toHaveProperty(
+      "groups.minor-and-patch",
+      isRecord(workflows?.["groups"])
+        ? workflows["groups"]["minor-and-patch"]
+        : undefined,
+    );
+    expect(workflows).toHaveProperty("groups.minor-and-patch");
+    const watched = readStringArray(
+      actions?.["directories"],
+      "composite action directories",
+    ).map((directory) => new Bun.Glob(directory));
+    const covered = (directory: string) =>
+      watched.some((glob) => glob.match(directory));
+    expect(covered("/")).toBe(false);
+
+    const tracked = Bun.spawnSync(
+      ["git", "ls-files", "-z", "--", ".github/actions"],
+      { cwd: repositoryRoot },
+    );
+    expect(tracked.exitCode).toBe(0);
+    const pinning = tracked.stdout
+      .toString()
+      .split("\0")
+      .filter((file) => /(^|\/)action\.ya?ml$/u.test(file))
+      .filter((file) => {
+        const action: unknown = Bun.YAML.parse(
+          readFileSync(`${repositoryRoot}${file}`, "utf-8"),
+        );
+        const steps =
+          isRecord(action) && isRecord(action["runs"])
+            ? action["runs"]["steps"]
+            : undefined;
+        return (
+          Array.isArray(steps) &&
+          steps.some(
+            (step) =>
+              isRecord(step) &&
+              typeof step["uses"] === "string" &&
+              !step["uses"].startsWith("./") &&
+              !step["uses"].startsWith("docker://"),
+          )
+        );
+      })
+      .map((file) => `/${file.split("/").slice(0, -1).join("/")}`);
+    // Actions known to pin one, so an empty scan cannot pass.
+    expect(pinning).toEqual(
+      expect.arrayContaining([
+        "/.github/actions/build-web-image",
+        "/.github/actions/ci-install",
+        "/.github/actions/provenance",
+      ]),
+    );
+    expect(pinning.filter((directory) => !covered(directory))).toEqual([]);
+
+    // The patterns that gather every shared call into the stella-shared
+    // group, so this entry ignores exactly what that group moves.
+    const sharedPatterns = readStringArray(
+      isRecord(workflows?.["groups"]) &&
+        isRecord(workflows["groups"]["stella-shared"])
+        ? workflows["groups"]["stella-shared"]["patterns"]
+        : undefined,
+      "stella-shared patterns",
+    );
+    expect(sharedPatterns.length).toBeGreaterThan(0);
+    const ignored = Array.isArray(actions?.["ignore"])
+      ? actions["ignore"].flatMap((rule) =>
+          isRecord(rule) && typeof rule["dependency-name"] === "string"
+            ? [rule["dependency-name"]]
+            : [],
+        )
+      : [];
+    expect(ignored).toEqual(expect.arrayContaining(sharedPatterns));
   });
 
   test("leaves prod-mirrored image majors to the infrastructure change", async () => {

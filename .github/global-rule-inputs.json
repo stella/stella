@@ -257,6 +257,7 @@
     "scripts/product-media.ts",
     "scripts/promote-desktop-release.test.sh",
     "scripts/promote-dispatch.test.ts",
+    "scripts/prove-unchanged-parser-output.ts",
     "scripts/publish-manifest.test.ts",
     "scripts/published-export-guards.test.ts",
     "scripts/pull-base-images.test.sh",
