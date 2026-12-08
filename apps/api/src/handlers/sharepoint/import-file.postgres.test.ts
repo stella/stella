@@ -681,7 +681,9 @@ describe("importing a SharePoint file into a matter (database)", () => {
 });
 
 const databaseUrl = process.env["DATABASE_URL"];
-const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const runPostgresTests =
+  process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" &&
+  databaseUrl !== undefined;
 
 type GatedSession = ReturnType<GatedTestClientScope["openClient"]>;
 
@@ -740,7 +742,7 @@ const seedGatedMatter = async (adminDb: GatedSession["db"]) => {
   return { matter, cleanUp };
 };
 
-describe.skipIf(!databaseUrl || !runPostgresTests)(
+describe.skipIf(!runPostgresTests)(
   "importing one SharePoint file from two sessions at once (postgres)",
   () => {
     test("the second session waits on the first's document, then converges on it", async () => {
