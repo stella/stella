@@ -68,7 +68,14 @@ describe("extension popup theme", () => {
     const theme = popupTheme(APP_CSS, PALETTE);
     expect(Object.keys(theme.light)).toEqual(Object.keys(POPUP_APP_TOKENS));
     expect(theme.light["--background"]).toBe("#fff");
-    expect(theme.dark["--background"]).toBe("#0a0a0a");
+    // Spelled out in the app's own colour functions, for Chrome to paint.
+    expect(theme.dark["--background"]).toBe("oklch(14.5% 0 0)");
+    expect(theme.light["--muted-foreground"]).toBe(
+      "color-mix(in srgb, oklch(55.6% 0 0) 90%, #000)",
+    );
+    expect(theme.light["--border"]).toBe(
+      "color-mix(in oklab, #000 10%, transparent)",
+    );
     // A dark scheme inherits what `.dark` does not set.
     expect(theme.dark["--primary"]).toBe(theme.light["--primary"]);
     // The idle dot takes the muted text colour.

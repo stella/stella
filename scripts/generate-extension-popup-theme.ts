@@ -2,8 +2,10 @@
 //
 // The popup loads no app stylesheet, so it reads its colours from a small
 // token sheet. This writes that sheet from `packages/ui/src/styles/theme.css`
-// for the light and the dark scheme, resolved to plain sRGB, so the popup
-// shows the app's colours and a change to the app theme fails the
+// for the light and the dark scheme, each value with its `var()`s spelled out
+// in the colour functions the app uses (oklch, color-mix), so Chrome paints
+// the popup exactly as it paints the app (lowering to sRGB here would map
+// out-of-gamut colours differently). A change to the app theme fails the
 // generated-files check until the popup takes it too.
 
 import { readFile } from "node:fs/promises";
@@ -56,10 +58,14 @@ export const popupTheme = (
   const dark = new Map([...light, ...declarationsOf(uiCss, ".dark")]);
   const colorsFor = (scope: ReadonlyMap<string, string>) =>
     Object.fromEntries(
-      Object.entries(POPUP_APP_TOKENS).map(([popupToken, appToken]) => [
-        popupToken,
-        toSrgb(substitute(`var(${appToken})`, [scope, palette])),
-      ]),
+      Object.entries(POPUP_APP_TOKENS).map(([popupToken, appToken]) => {
+        const value = substitute(`var(${appToken})`, [scope, palette])
+          .replaceAll(/\(\s+/gu, "(")
+          .replaceAll(/\s+\)/gu, ")");
+        // Fails unless the spelled-out value is one static colour.
+        toSrgb(value);
+        return [popupToken, value];
+      }),
     ) as PopupColors;
   return { light: colorsFor(light), dark: colorsFor(dark) };
 };
