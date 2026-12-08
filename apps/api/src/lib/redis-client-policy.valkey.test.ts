@@ -64,7 +64,11 @@ describe.skipIf(!enabled)("classified clients over Valkey", () => {
     await allowed.send("SET", [key, "allowed"]);
     expect(await allowed.send("GET", [key])).toBe("allowed");
     // Native pub/sub bypasses send internally; the factory must guard it too.
-    expect(await allowed.publish(channel, "allowed")).toBe(0);
+    // Another process on the same server may subscribe to the channel, so
+    // the reply is any receiver count.
+    const receivers = await allowed.publish(channel, "allowed");
+    expect(Number.isInteger(receivers)).toBe(true);
+    expect(receivers).toBeGreaterThanOrEqual(0);
     reported = "allkeys-lru";
     const queue = new Queue(`store-policy-${Bun.randomUUIDv7()}`, {
       connection: queueConnection,
