@@ -1,8 +1,8 @@
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_TOOL_SCOPE } from "@stll/api-contract";
-import type { ChatThreadPinState } from "@stll/api-contract/chat";
 import type { DocxSuggestionSurface } from "@stll/api-contract/chat-docx-suggestions";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
 import type { SearchQuery } from "@/components/collection-empty.logic";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";

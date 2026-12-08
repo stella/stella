@@ -3,6 +3,8 @@ import type { ComponentProps } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/ar.json" with { type: "json" };
@@ -109,6 +111,47 @@ test("a call its turn cut off reads as stopped, not as a failure", () => {
     true,
   );
   expect(container.innerHTML.includes("bg-destructive")).toBe(false);
+});
+
+test("an approved call its turn ended before it started reads as not run, without the failure tint", () => {
+  const queryClient = new QueryClient();
+  const card = (ended: ApprovedCallStart) =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <FormattingProvider locale="en" timeZone="UTC">
+            <ToolCallCard
+              activeOrganizationId="test-org"
+              failureOutcome="terminal"
+              part={{
+                type: "tool-call",
+                id: `${ended}-save`,
+                name: "search-chat-history",
+                arguments: '{"query":"synthetic"}',
+                input: { query: "synthetic" },
+                output: endedApprovedCallOutput(ended),
+                state: "error",
+              }}
+            />
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+  const notRun = card("not-started").container;
+  expect(notRun.innerHTML.includes(enMessages.chat.toolCall.notStarted)).toBe(
+    true,
+  );
+  expect(notRun.innerHTML.includes("bg-destructive")).toBe(false);
+  cleanup();
+  const mayHaveRun = card("may-have-started").container;
+  expect(mayHaveRun.innerHTML.includes(enMessages.chat.toolCall.failed)).toBe(
+    true,
+  );
+  expect(
+    mayHaveRun.innerHTML.includes(enMessages.chat.toolCall.notStarted),
+  ).toBe(false);
+  queryClient.clear();
 });
 
 test("a connector call that failed with a plain-text error reads as failed, not as stopped", () => {

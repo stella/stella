@@ -354,6 +354,8 @@ describe("reading the organization time zone", () => {
         managedAIResidency: "eu",
         memoryExtractionEnabled: false,
         localRunMaxApprovalMode: "full_auto",
+        localRunNetworkMode: "open",
+        localRunNetworkDomains: [],
         desktopAIActions: "preferred",
         timeMinimumUnitMinutes: 6,
         timeEditWindowDays: 90,

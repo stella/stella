@@ -11,11 +11,11 @@ import {
 } from "bun:test";
 
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
 import type {
   ChatLocalFilesUndoAnswer,
   ChatLocalFilesUndoRead,
 } from "@stll/api-contract/chat-local-files-undo";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 

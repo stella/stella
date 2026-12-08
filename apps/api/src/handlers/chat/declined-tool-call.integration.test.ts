@@ -5,7 +5,7 @@ import { inArray } from "drizzle-orm";
 import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-declined-call";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";

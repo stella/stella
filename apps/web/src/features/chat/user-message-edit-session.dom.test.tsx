@@ -11,12 +11,10 @@ import {
   test,
 } from "bun:test";
 
-import {
-  CHAT_MESSAGE_EDIT_ERROR_CODE,
-  CHAT_TURN_ID_HEADER,
-  CHAT_TURN_INTENT,
-} from "@stll/api-contract";
+import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
@@ -173,7 +171,7 @@ const acceptedTurn = (runId: string): Response => {
     events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
     {
       headers: {
-        [CHAT_TURN_ID_HEADER]: TURN_ID,
+        [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
         "Content-Type": "text/event-stream",
       },
     },

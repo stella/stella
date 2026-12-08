@@ -4,6 +4,7 @@ import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import {
   CHAT_THREAD_ORIGIN,
   CHAT_THREAD_PIN_STATE,
@@ -11,8 +12,7 @@ import {
   type ChatThreadOrigin,
   type ChatThreadPinState,
   type ChatThreadReadState,
-} from "@stll/api-contract/chat";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
+} from "@stll/api-contract/chat-thread-state";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 

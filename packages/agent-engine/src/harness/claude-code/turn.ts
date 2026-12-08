@@ -449,6 +449,14 @@ type ClaudeCodeTurnSessionOptions = {
    */
   sandboxNetworkHosts: ReadonlySet<string>;
   /**
+   * The organization's network for the turn. `limited`: the sandbox itself
+   * refuses every host it does not allow, and a request to reach one anyway
+   * is refused here, never put to the member, who cannot lift the limit.
+   * `ask`: every request to reach a host is put to the member, once, with no
+   * rule to remember; so is every command, which may name hosts.
+   */
+  network: ClaudeTurnNetwork;
+  /**
    * The `--plugin-dir` the member's skills reach the CLI through, or `null`
    * for a turn without skills.
    */
@@ -469,6 +477,38 @@ type ClaudeCodeTurnSessionOptions = {
   structuredAnswer?: boolean;
 };
 
+/** How the organization's network policy reaches the turn. */
+export type ClaudeTurnNetwork = "open" | "limited" | "ask";
+
+/**
+ * The tool whose calls may name hosts for the sandbox to let through
+ * (`allowed_domains`); under an `ask` network each call is asked about once,
+ * with no rule to remember.
+ */
+const BASH_TOOL = "Bash";
+
+/** The input field a command names hosts for the sandbox in. */
+const COMMAND_HOSTS_FIELD = "allowed_domains";
+
+/**
+ * An approval's reason, naming the hosts a command asks the sandbox to let
+ * through, so the member approves them with the command.
+ */
+const withNamedHosts = (
+  reason: string | null,
+  input: Readonly<Record<string, unknown>>,
+) => {
+  const named = input[COMMAND_HOSTS_FIELD];
+  const hosts = Array.isArray(named)
+    ? named.filter((host): host is string => typeof host === "string")
+    : [];
+  if (hosts.length === 0) {
+    return reason;
+  }
+  const line = `It would also reach: ${hosts.join(", ")}.`;
+  return reason === null ? line : `${reason} ${line}`;
+};
+
 /** The message id a completion's structured answer is sent under. */
 const STRUCTURED_ANSWER_MESSAGE_ID = "structured-output";
 
@@ -477,6 +517,10 @@ const STRUCTURED_ANSWER_MESSAGE_ID = "structured-output";
  * sandbox has not allowed yet. Not a model tool: no tool call carries it.
  */
 const SANDBOX_NETWORK_TOOL = "SandboxNetworkAccess";
+
+/** What the agent reads when a host outside the organization's limit is refused. */
+const NETWORK_LIMITED_MESSAGE =
+  "The organization does not let commands reach this host. Continue without it.";
 
 export class ClaudeCodeTurnSession {
   private began = false;
@@ -541,6 +585,7 @@ export class ClaudeCodeTurnSession {
   private readonly lifecycle: HarnessTurnLifecycle<ClaudeCliClient>;
   private readonly stellaServer: string;
   private readonly sandboxNetworkHosts: ReadonlySet<string>;
+  private readonly network: ClaudeTurnNetwork;
   private readonly skillPluginDir: string | null;
   private readonly approvedPlanMode: string | null;
   private readonly structuredAnswer: boolean;
@@ -551,6 +596,7 @@ export class ClaudeCodeTurnSession {
     detached,
     stellaServer,
     sandboxNetworkHosts,
+    network,
     skillPluginDir,
     approvedPlanMode,
     background,
@@ -564,6 +610,7 @@ export class ClaudeCodeTurnSession {
     });
     this.stellaServer = stellaServer;
     this.sandboxNetworkHosts = sandboxNetworkHosts;
+    this.network = network;
     this.skillPluginDir = skillPluginDir;
     this.approvedPlanMode = approvedPlanMode;
     this.structuredAnswer = structuredAnswer;
@@ -1451,6 +1498,40 @@ export class ClaudeCodeTurnSession {
     return host !== null && this.sandboxNetworkHosts.has(host);
   }
 
+  /**
+   * The answer to a sandboxed command's request to reach a host, given
+   * without asking the member: refused under the organization's limit,
+   * allowed for a host a skill declared outside an `ask` network, else
+   * `null`, put to the member.
+   */
+  private sandboxNetworkAnswer(input: Record<string, unknown>) {
+    switch (this.network) {
+      case "limited":
+        return { behavior: "deny", message: NETWORK_LIMITED_MESSAGE } as const;
+      case "ask":
+        return null;
+      case "open":
+        return this.isDeclaredHost(input)
+          ? ({ behavior: "allow", updatedInput: input } as const)
+          : null;
+      default:
+        this.network satisfies never;
+        return panic("Unknown turn network");
+    }
+  }
+
+  /**
+   * Whether an approval is given once only: a proposed plan, and under an
+   * `ask` network a host request or a command, which may name hosts.
+   */
+  private approvesOnce(toolName: string) {
+    return (
+      toolName === EXIT_PLAN_MODE_TOOL ||
+      (this.network === "ask" &&
+        (toolName === SANDBOX_NETWORK_TOOL || toolName === BASH_TOOL))
+    );
+  }
+
   private permission(controlId: string, request: unknown) {
     const parsed = this.parse(
       CanUseToolRequestSchema,
@@ -1460,14 +1541,12 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
-    if (
-      parsed.tool_name === SANDBOX_NETWORK_TOOL &&
-      this.isDeclaredHost(parsed.input)
-    ) {
-      this.client?.respond(controlId, {
-        behavior: "allow",
-        updatedInput: parsed.input,
-      });
+    const networkAnswer =
+      parsed.tool_name === SANDBOX_NETWORK_TOOL
+        ? this.sandboxNetworkAnswer(parsed.input)
+        : null;
+    if (networkAnswer !== null) {
+      this.client?.respond(controlId, networkAnswer);
       return;
     }
     const requestId = requestIdFor(controlId);
@@ -1515,8 +1594,9 @@ export class ClaudeCodeTurnSession {
       });
       return;
     }
-    // A plan is approved once: no rule from it outlives this call.
-    const suggestions = proposesPlan
+    // A plan, and under an ask network a host or a command, is approved
+    // once: no rule from it outlives this call.
+    const suggestions = this.approvesOnce(parsed.tool_name)
       ? []
       : (parsed.permission_suggestions ?? []).filter(
           ({ type }) => type !== SET_MODE_SUGGESTION,
@@ -1529,8 +1609,9 @@ export class ClaudeCodeTurnSession {
       planToolUseId:
         proposesPlan && parentCallId === null ? parsed.tool_use_id : null,
     });
-    const reason =
+    const stated =
       parsed.decision_reason ?? parsed.description ?? parsed.title ?? null;
+    const reason = withNamedHosts(stated, parsed.input);
     this.emit({
       type: "approval.requested",
       request: {
