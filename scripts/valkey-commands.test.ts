@@ -271,6 +271,54 @@ test("a module an identity loads that loads modules the graph cannot follow fail
   );
 });
 
+// Each identity loads only its entrypoints, whose sources a test supplies.
+const ENTRYPOINTS_ONLY = {
+  closure: (start: string) => new Set([start]),
+  computedImports: new Set<string>(),
+  failed: new Set<string>(),
+};
+
+const sourcesOf =
+  (sources: Readonly<Record<string, string>>) => (file: string) =>
+    sources[file] ?? "";
+
+test("a raw client's method called by a computed name fails until declared", () => {
+  const collab = [
+    'import Redis from "ioredis";',
+    "const client = new Redis(url);",
+    "export const run = async (method: string) => await client[method](key);",
+  ].join("\n");
+  expect(moduleCommands("sample.ts", collab).computedCalls).toEqual([
+    "sample.ts: client[method]",
+  ]);
+  // Collaboration runs no BullMQ, so only the raw client makes it count.
+  expect(() =>
+    identityCommands(
+      ENTRYPOINTS_ONLY,
+      sourcesOf({ "apps/collab/src/index.ts": collab }),
+    ),
+  ).toThrow(
+    "declare the call in COMPUTED_CALLS in scripts/valkey-commands.ts: apps/collab/src/index.ts: client[method]",
+  );
+});
+
+test("a declaration a read outside the scan used still counts as unused", () => {
+  // A read made on its own uses the declaration for that read only.
+  expect(
+    moduleCommands(
+      "apps/collab/src/server.ts",
+      [
+        'import { createCollabRedisClient } from "./redis-client";',
+        "peer.send(data);",
+      ].join("\n"),
+    ).undeclaredSends,
+  ).toEqual([]);
+  // A scan whose modules send nothing uses none of the repository's sends.
+  expect(() => identityCommands(ENTRYPOINTS_ONLY, sourcesOf({}))).toThrow(
+    "apps/collab/src/server.ts: peer.send",
+  );
+});
+
 test("Lua with an interpolated command fails", () => {
   expect(() =>
     moduleCommands(

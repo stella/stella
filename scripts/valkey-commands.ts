@@ -87,9 +87,12 @@ export const DYNAMIC_LUA_COMMANDS: Record<string, readonly string[]> = {
   "bullmq:commands/includes/addJobInTargetList.lua:pushCmd": ["LPUSH", "RPUSH"],
 };
 
-// The entries of the declarations the stale check in identityCommands lists
-// that a scan has used.
-const usedDeclarations = new Set<string>();
+/**
+ * The declaration entries one scan has used. identityCommands passes its own
+ * to every read it makes and fails on an entry it never added; a read called
+ * on its own records into a set nobody checks.
+ */
+type UsedDeclarations = Set<string>;
 
 const LUA_CALL = /\bredis\s*\.\s*p?call\b/gu;
 // Text that may be Lua calling Valkey: `redis.` or `redis[`, or the `rcall`
@@ -116,6 +119,7 @@ export const luaCommands = (
   text: string,
   // Aliases an including script defines for the included one.
   inheritedAliases: readonly string[] = [],
+  used: UsedDeclarations = new Set(),
 ): string[] => {
   const definitions = [...text.matchAll(LUA_ALIAS)];
   // Where each alias definition names its alias and redis.call.
@@ -173,7 +177,7 @@ export const luaCommands = (
     if (!Object.hasOwn(DYNAMIC_LUA_COMMANDS, key)) {
       panic(`${key}: a Lua call's command is not a literal; declare it`);
     }
-    usedDeclarations.add(key);
+    used.add(key);
     commands.push(
       ...(DYNAMIC_LUA_COMMANDS[key] ?? []).map((name) => commandName(name)),
     );
@@ -438,9 +442,11 @@ const BULLMQ_CLIENT_ONLY = new Set([
 ]);
 
 /**
- * Calls in a process that reaches BullMQ whose method is computed, keyed by
- * `<file>: <callee>`, with why the method cannot be one of BullMQ's. Any
- * other such call fails, since the BullMQ method it may call is unknown.
+ * Calls whose method is computed, in a process that reaches BullMQ or in a
+ * module that reaches a raw client, keyed by `<file>: <callee>` (see
+ * calleeText), with why the method cannot be a BullMQ or client method that
+ * sends a command. Any other such call fails, since the method it may call
+ * is unknown.
  */
 export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
   "apps/api/scripts/seed-export-review.ts: copy.statements[fieldSuffix]":
@@ -706,6 +712,7 @@ const moduleImports = (
 export const moduleCommands = (
   file: string,
   source: string,
+  used: UsedDeclarations = new Set(),
 ): ModuleCommands => {
   const code = source.replace(/^#![^\n]*/u, "");
   const parsed = parseSource(file, code);
@@ -715,7 +722,7 @@ export const moduleCommands = (
     .map((callee) => `${file}: ${calleeText(code, callee)}`)
     .filter((key) => {
       if (Object.hasOwn(COMPUTED_CALLS, key)) {
-        usedDeclarations.add(key);
+        used.add(key);
         return false;
       }
       return true;
@@ -740,7 +747,7 @@ export const moduleCommands = (
       if (declared === undefined) {
         undeclaredSends.push(key);
       } else {
-        usedDeclarations.add(key);
+        used.add(key);
         commands.push(...declared.commands.map((each) => commandName(each)));
       }
     }
@@ -754,7 +761,7 @@ export const moduleCommands = (
         ? node.quasis.map(({ value }) => value.raw).join("(interpolation)")
         : stringValue(node);
     if (text !== undefined && LUA_SUSPECT.test(text)) {
-      commands.push(...luaCommands(file, text));
+      commands.push(...luaCommands(file, text, [], used));
     }
     if (text !== undefined && SEND_COMMANDS.has(text)) {
       commands.push(text);
@@ -1275,7 +1282,10 @@ const LUA_INCLUDE = /^--- @include "(?<include>[^"]+)"/gmu;
  * The commands a BullMQ script calls, with every script it includes: they
  * call through the alias the including script defines.
  */
-const bullMqScriptCommands = (name: string): string[] => {
+const bullMqScriptCommands = (
+  name: string,
+  used: UsedDeclarations,
+): string[] => {
   const matches = readdirSync(BULLMQ_LUA).filter((file) =>
     new RegExp(`^${name}-\\d+\\.lua$`, "u").test(file),
   );
@@ -1305,7 +1315,7 @@ const bullMqScriptCommands = (name: string): string[] => {
     [...text.matchAll(LUA_ALIAS)].map(([, alias]) => alias ?? ""),
   );
   return [...texts].flatMap(([file, text]) =>
-    luaCommands(`bullmq:commands/${file}`, text, aliases),
+    luaCommands(`bullmq:commands/${file}`, text, aliases, used),
   );
 };
 
@@ -1313,7 +1323,7 @@ const bullMqScriptCommands = (name: string): string[] => {
  * Every BullMQ script, read whether or not a process runs it, so that a call
  * this scan cannot read fails and every Lua declaration stays in use.
  */
-const checkBullMqScripts = () => {
+const checkBullMqScripts = (used: UsedDeclarations) => {
   const scripts = readdirSync(BULLMQ_LUA, {
     recursive: true,
     encoding: "utf-8",
@@ -1332,7 +1342,7 @@ const checkBullMqScripts = () => {
     ),
   ];
   for (const { label, text } of scripts) {
-    luaCommands(label, text, aliases);
+    luaCommands(label, text, aliases, used);
   }
 };
 
@@ -1360,6 +1370,8 @@ type BullMqReach = {
   constructed: (name: string) => void;
   script: (name: string) => void;
   command: (name: string) => void;
+  // The declarations the reach uses.
+  used: UsedDeclarations;
 };
 
 /**
@@ -1418,7 +1430,7 @@ const isPropertyName = (node: Node, parent: Node | undefined): boolean =>
     (parent.id === node || parent.superClass === node));
 
 const memberReach = (
-  graph: BullMqGraph,
+  { graph, used }: Pick<BullMqReach, "graph" | "used">,
   fn: BullMqFunction,
   node: Node & { type: "MemberExpression" },
   parent: Node | undefined,
@@ -1432,7 +1444,7 @@ const memberReach = (
   }
   const key = `${fn.file}: ${(graph.sources.get(fn.file) ?? "").slice(node.start, node.end).replace(/\s+/gu, "")}`;
   if (Object.hasOwn(BULLMQ_DATA_READS, key)) {
-    usedDeclarations.add(key);
+    used.add(key);
     return "data-read";
   }
   return "read";
@@ -1445,7 +1457,7 @@ const reachBullMqMember = (
   node: Node & { type: "MemberExpression" },
   parent: Node | undefined,
 ) => {
-  const how = memberReach(reach.graph, fn, node, parent);
+  const how = memberReach(reach, fn, node, parent);
   if (!node.computed && node.property.type === "Identifier") {
     // A capitalized receiver is a class or a namespace: one of BullMQ's
     // classes, or a global such as `Object` or `JSON`, whose methods are
@@ -1610,6 +1622,7 @@ const classMethods = (graph: BullMqGraph, name: string): Set<string> => {
 export const bullMqCommands = (
   roots: BullMqRoots,
   graph: BullMqGraph = (bullMqGraphCache ??= bullMqGraph(bullMqSources())),
+  used: UsedDeclarations = new Set(),
 ): string[] => {
   const loaded = loadedBullMqFiles(graph, roots.imports);
   const commands: string[] = [];
@@ -1683,6 +1696,7 @@ export const bullMqCommands = (
     },
     script: (name) => scripts.add(name),
     command: (name) => commands.push(name),
+    used,
   };
   for (const name of roots.imports) {
     reach.reference("index.js", name);
@@ -1727,7 +1741,7 @@ export const bullMqCommands = (
     }
   }
   for (const script of [...scripts].toSorted(compareCodeUnit)) {
-    commands.push(...bullMqScriptCommands(script));
+    commands.push(...bullMqScriptCommands(script, used));
   }
   return commands;
 };
@@ -1766,6 +1780,7 @@ type IdentityGraph = Pick<
 export const unreadImports = (
   graph: IdentityGraph,
   closures: Iterable<ReadonlySet<string>>,
+  used: UsedDeclarations = new Set(),
 ): string[] => {
   const unread = new Set<string>();
   for (const closure of closures) {
@@ -1782,7 +1797,7 @@ export const unreadImports = (
         continue;
       }
       if (Object.hasOwn(UNREAD_IMPORTS, file)) {
-        usedDeclarations.add(file);
+        used.add(file);
       } else {
         unread.add(`${file} (${why.join("; ")})`);
       }
@@ -1795,8 +1810,8 @@ export const unreadImports = (
  * The commands of every identity, from its entrypoints' closures. Fails on
  * a module the closure cannot follow that UNREAD_IMPORTS does not declare,
  * on a raw send DYNAMIC_SENDS does not declare, on a computed call in a
- * process that runs BullMQ that COMPUTED_CALLS does not declare, and on a
- * declaration no call uses.
+ * process that runs BullMQ or in a module that reaches a raw client that
+ * COMPUTED_CALLS does not declare, and on a declaration this run never used.
  */
 export const identityCommands = (
   // Any graph that holds every identity entrypoint.
@@ -1804,7 +1819,12 @@ export const identityCommands = (
     ROOT,
     Object.values(IDENTITY_ENTRYPOINTS).flat(),
   ),
+  // A module's source by its repository path.
+  readModule: (file: string) => string = (file) =>
+    readFileSync(path.join(ROOT, file), "utf-8"),
 ): Record<ValkeyIdentity, string[]> => {
+  // This run's own record, so no read made elsewhere counts toward it.
+  const used: UsedDeclarations = new Set();
   const closureOf = (starts: readonly string[]): ReadonlySet<string> =>
     new Set(starts.flatMap((start) => [...graph.closure(start)]));
   const closures: Record<ValkeyIdentity, ReadonlySet<string>> = {
@@ -1815,7 +1835,7 @@ export const identityCommands = (
     ),
     "plane-worker": closureOf(IDENTITY_ENTRYPOINTS["plane-worker"]),
   };
-  const unread = unreadImports(graph, Object.values(closures));
+  const unread = unreadImports(graph, Object.values(closures), used);
   if (unread.length > 0) {
     panic(
       `Modules a Valkey identity loads that load modules this scan cannot follow; import them by a literal name, or declare them in UNREAD_IMPORTS in scripts/valkey-commands.ts: ${unread.join(", ")}`,
@@ -1826,7 +1846,7 @@ export const identityCommands = (
     let result = perModule.get(file);
     if (result === undefined) {
       result = SOURCE_FILE.test(file)
-        ? moduleCommands(file, readFileSync(path.join(ROOT, file), "utf-8"))
+        ? moduleCommands(file, readModule(file), used)
         : NO_COMMANDS;
       perModule.set(file, result);
     }
@@ -1865,13 +1885,24 @@ export const identityCommands = (
         methodNames.add(name);
       }
       computedCalls.push(...result.computedCalls);
+      // A module that reaches a raw client may call any of its command
+      // methods by a computed name.
+      if (result.client !== undefined) {
+        for (const call of result.computedCalls) {
+          computed.add(call);
+        }
+      }
     }
     if (bullMqImports.size > 0) {
       for (const call of computedCalls) {
         computed.add(call);
       }
       found.push(
-        ...bullMqCommands({ imports: bullMqImports, names: methodNames }),
+        ...bullMqCommands(
+          { imports: bullMqImports, names: methodNames },
+          undefined,
+          used,
+        ),
       );
     }
     return [...new Set(found)].toSorted(compareCodeUnit);
@@ -1889,17 +1920,17 @@ export const identityCommands = (
   }
   if (computed.size > 0) {
     panic(
-      `Computed calls in a process that runs BullMQ, which may call a BullMQ method by a name this cannot read; call the method by name, or declare the call in COMPUTED_CALLS in scripts/valkey-commands.ts: ${[...computed].toSorted(compareCodeUnit).join(", ")}`,
+      `Computed calls in a process that runs BullMQ or in a module that reaches a raw client, which may call a BullMQ or client method by a name this cannot read; call the method by name, or declare the call in COMPUTED_CALLS in scripts/valkey-commands.ts: ${[...computed].toSorted(compareCodeUnit).join(", ")}`,
     );
   }
-  checkBullMqScripts();
+  checkBullMqScripts(used);
   const stale = [
     ...Object.keys(DYNAMIC_SENDS),
     ...Object.keys(UNREAD_IMPORTS),
     ...Object.keys(DYNAMIC_LUA_COMMANDS),
     ...Object.keys(COMPUTED_CALLS),
     ...Object.keys(BULLMQ_DATA_READS),
-  ].filter((key) => !usedDeclarations.has(key));
+  ].filter((key) => !used.has(key));
   if (stale.length > 0) {
     panic(
       `Declarations in scripts/valkey-commands.ts that no call uses any more; remove them: ${stale.join(", ")}`,
