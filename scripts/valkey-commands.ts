@@ -626,16 +626,32 @@ const FUNCTION_METHODS: ReadonlySet<string> = new Set([
   "call",
 ]);
 
+// Parents that only inspect a value: an operator, a conditional's test, a
+// sequence's discarded expression, or a statement that discards it. A
+// conditional's branch and a sequence's last value pass it on first.
+const DATA_PARENTS: ReadonlySet<string> = new Set([
+  "BinaryExpression",
+  "ConditionalExpression",
+  "ExpressionStatement",
+  "SequenceExpression",
+  "UnaryExpression",
+  "UpdateExpression",
+]);
+
 /** The arguments `.apply(self, [a, b])` passes, where they are spelled out. */
 const appliedArguments = (
   array: Node | undefined,
 ): readonly Node[] | undefined => {
   const value = unwrapExpression(array);
-  return value?.type === "ArrayExpression" &&
-    value.elements.every(
-      (element) => element !== null && element.type !== "SpreadElement",
-    )
-    ? value.elements.flatMap((element) => (element === null ? [] : [element]))
+  if (value?.type !== "ArrayExpression") {
+    return undefined;
+  }
+  const { elements } = value;
+  // A hole or a spread passes arguments the code does not spell out.
+  return elements.every(
+    (element) => element !== null && element.type !== "SpreadElement",
+  )
+    ? elements
     : undefined;
 };
 
@@ -667,70 +683,99 @@ const valueUse = (
     depth -= 1;
     parent = ancestors[depth];
   }
-  const outer = ancestors.slice(0, depth);
-  switch (parent?.type) {
-    case "CallExpression":
-      if (parent.callee === value) {
-        return { kind: "call", args: parent.arguments };
-      }
-      return isReflectCall(parent, "apply") && parent.arguments.at(0) === value
-        ? { kind: "call", args: appliedArguments(parent.arguments.at(2)) }
-        : { kind: "value" };
-    case "MemberExpression": {
-      if (parent.object !== value) {
-        return { kind: "data" };
-      }
-      const method = staticName(parent.computed, parent.property);
-      if (method === undefined && parent.computed && computedMayCall) {
-        // A computed name may be `call`, `apply` or `bind`.
-        return valueUse(parent, outer, computedMayCall).kind === "call"
-          ? { kind: "call", args: undefined }
-          : { kind: "data" };
-      }
-      if (method === undefined || !FUNCTION_METHODS.has(method)) {
-        return { kind: "data" };
-      }
-      const use = valueUse(parent, outer, computedMayCall);
-      if (use.kind !== "call" || method === "bind") {
-        return { kind: "call", args: undefined };
-      }
-      return {
-        kind: "call",
-        args:
-          method === "call"
-            ? use.args?.slice(1)
-            : appliedArguments(use.args?.at(1)),
-      };
+  return parent === undefined
+    ? { kind: "value" }
+    : parentUse({
+        value,
+        parent,
+        ancestors: ancestors.slice(0, depth),
+        computedMayCall,
+      });
+};
+
+/** How `parent` uses `value`, one of its children, given its ancestors. */
+const parentUse = ({
+  value,
+  parent,
+  ancestors: outer,
+  computedMayCall,
+}: {
+  value: Node;
+  parent: Node;
+  ancestors: readonly Node[];
+  computedMayCall: boolean;
+}): ValueUse => {
+  if (parent.type === "CallExpression") {
+    if (parent.callee === value) {
+      return { kind: "call", args: parent.arguments };
     }
-    case "LogicalExpression":
-      return valueUse(parent, outer, computedMayCall);
-    case "ConditionalExpression":
-      return parent.test === value
-        ? { kind: "data" }
-        : valueUse(parent, outer, computedMayCall);
-    case "SequenceExpression":
-      return parent.expressions.at(-1) === value
-        ? valueUse(parent, outer, computedMayCall)
-        : { kind: "data" };
-    case "AssignmentExpression":
-      return parent.left === value ? { kind: "data" } : { kind: "value" };
-    case "TemplateLiteral":
-      // A tag receives the expressions themselves.
-      return outer.at(-1)?.type === "TaggedTemplateExpression"
-        ? { kind: "value" }
-        : { kind: "data" };
-    case "BinaryExpression":
-    case "ExpressionStatement":
-    case "UnaryExpression":
-    case "UpdateExpression":
-      return { kind: "data" };
-    case "DoWhileStatement":
-    case "IfStatement":
-    case "WhileStatement":
-      return parent.test === value ? { kind: "data" } : { kind: "value" };
-    default:
-      return { kind: "value" };
+    return isReflectCall(parent, "apply") && parent.arguments.at(0) === value
+      ? { kind: "call", args: appliedArguments(parent.arguments.at(2)) }
+      : { kind: "value" };
   }
+  if (parent.type === "MemberExpression") {
+    return parent.object === value
+      ? propertyUse(parent, outer, computedMayCall)
+      : { kind: "data" };
+  }
+  if (
+    parent.type === "LogicalExpression" ||
+    (parent.type === "ConditionalExpression" && parent.test !== value) ||
+    (parent.type === "SequenceExpression" &&
+      parent.expressions.at(-1) === value)
+  ) {
+    return valueUse(parent, outer, computedMayCall);
+  }
+  if (parent.type === "AssignmentExpression") {
+    return parent.left === value ? { kind: "data" } : { kind: "value" };
+  }
+  if (parent.type === "TemplateLiteral") {
+    // A tag receives the expressions themselves.
+    return outer.at(-1)?.type === "TaggedTemplateExpression"
+      ? { kind: "value" }
+      : { kind: "data" };
+  }
+  if (
+    parent.type === "DoWhileStatement" ||
+    parent.type === "IfStatement" ||
+    parent.type === "WhileStatement"
+  ) {
+    return parent.test === value ? { kind: "data" } : { kind: "value" };
+  }
+  return DATA_PARENTS.has(parent.type) ? { kind: "data" } : { kind: "value" };
+};
+
+/**
+ * How the code uses a value through a property it reads off it: its
+ * `.call`, `.apply` or `.bind` called is a call of it; any other property
+ * only inspects it, unless `computedMayCall` and a computed one is called.
+ */
+const propertyUse = (
+  member: Node & { type: "MemberExpression" },
+  ancestors: readonly Node[],
+  computedMayCall: boolean,
+): ValueUse => {
+  const method = staticName(member.computed, member.property);
+  if (method === undefined && member.computed && computedMayCall) {
+    // A computed name may be `call`, `apply` or `bind`.
+    return valueUse(member, ancestors, computedMayCall).kind === "call"
+      ? { kind: "call", args: undefined }
+      : { kind: "data" };
+  }
+  if (method === undefined || !FUNCTION_METHODS.has(method)) {
+    return { kind: "data" };
+  }
+  const use = valueUse(member, ancestors, computedMayCall);
+  if (use.kind !== "call" || method === "bind") {
+    return { kind: "call", args: undefined };
+  }
+  return {
+    kind: "call",
+    args:
+      method === "call"
+        ? use.args?.slice(1)
+        : appliedArguments(use.args?.at(1)),
+  };
 };
 
 // The nodes a `let` or `const` is visible in, and those a `var` or a
@@ -783,6 +828,19 @@ const isFunctionLike = (
   node?.type === "FunctionDeclaration" ||
   node?.type === "FunctionExpression";
 
+// Parents whose identifier never reads a binding: a pattern's names, a
+// label, an import's names.
+const NON_READING_PARENTS: ReadonlySet<string> = new Set([
+  "ArrayPattern",
+  "BreakStatement",
+  "ContinueStatement",
+  "ImportDefaultSpecifier",
+  "ImportNamespaceSpecifier",
+  "ImportSpecifier",
+  "LabeledStatement",
+  "RestElement",
+]);
+
 /**
  * Whether an identifier reads the binding it names, rather than declaring
  * it, naming a property or a type, or labelling a statement.
@@ -795,43 +853,37 @@ const readsBinding = (node: Node, ancestors: readonly Node[]): boolean => {
   if (isWrapper(parent)) {
     return true;
   }
-  switch (parent.type) {
-    case "MemberExpression":
-      return parent.object === node || parent.computed;
-    case "Property":
-      // `{ name }` passes the binding on; a pattern's names declare.
-      return parent.computed && parent.key === node
-        ? true
-        : ancestors.at(-2)?.type !== "ObjectPattern" && parent.value === node;
-    case "ClassDeclaration":
-    case "ClassExpression":
-      return parent.superClass === node;
-    case "VariableDeclarator":
-      return parent.init === node;
-    case "AssignmentPattern":
-      return parent.right === node;
-    case "ArrayPattern":
-    case "BreakStatement":
-    case "ContinueStatement":
-    case "ImportDefaultSpecifier":
-    case "ImportNamespaceSpecifier":
-    case "ImportSpecifier":
-    case "LabeledStatement":
-    case "RestElement":
-      return false;
-    case "MethodDefinition":
-    case "PropertyDefinition":
-      // A field's value, or a computed key, reads the binding.
-      return parent.computed && parent.key === node
-        ? true
-        : parent.type === "PropertyDefinition" && parent.value === node;
-    case "ArrowFunctionExpression":
-    case "FunctionDeclaration":
-    case "FunctionExpression":
-      return parent.body === node;
-    default:
-      return !parent.type.startsWith("TS");
+  if (parent.type === "MemberExpression") {
+    return parent.object === node || parent.computed;
   }
+  if (parent.type === "Property") {
+    // `{ name }` passes the binding on; a pattern's names declare.
+    return parent.computed && parent.key === node
+      ? true
+      : ancestors.at(-2)?.type !== "ObjectPattern" && parent.value === node;
+  }
+  if (parent.type === "ClassDeclaration" || parent.type === "ClassExpression") {
+    return parent.superClass === node;
+  }
+  if (parent.type === "VariableDeclarator") {
+    return parent.init === node;
+  }
+  if (parent.type === "AssignmentPattern") {
+    return parent.right === node;
+  }
+  if (
+    parent.type === "MethodDefinition" ||
+    parent.type === "PropertyDefinition"
+  ) {
+    // A field's value, or a computed key, reads the binding.
+    return parent.computed && parent.key === node
+      ? true
+      : parent.type === "PropertyDefinition" && parent.value === node;
+  }
+  if (isFunctionLike(parent)) {
+    return parent.body === node;
+  }
+  return !NON_READING_PARENTS.has(parent.type) && !parent.type.startsWith("TS");
 };
 
 /**

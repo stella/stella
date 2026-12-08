@@ -382,7 +382,10 @@ test("a table or symbol exempts a computed call only where every declaration of 
   ).toEqual(["fixture.ts: HANDLERS[kind]"]);
 });
 
-test.each([
+const METHOD_READS: readonly {
+  read: string;
+  commands: readonly string[];
+}[] = [
   { read: "client.incr(key)", commands: ["INCR"] },
   { read: "client.incr!(key)", commands: ["INCR"] },
   { read: "(client.incr as Incr)(key)", commands: ["INCR"] },
@@ -407,11 +410,16 @@ test.each([
   // Inspected or replaced, never called.
   { read: 'typeof client.incr === "function"', commands: [] },
   { read: "client.incr.length", commands: [] },
+  { read: "client.incr ? 1 : 0", commands: [] },
+  { read: "(client.incr, 0)", commands: [] },
+  { read: "flag ? client.incr : undefined", commands: ["INCR"] },
   {
     read: "(client.incr = wrap(client.incr.bind(client)))",
     commands: ["INCR"],
   },
-])(
+];
+
+test.each(METHOD_READS)(
   "a raw client's method read as $read counts its command",
   ({ read, commands }) => {
     expect(
@@ -421,7 +429,7 @@ test.each([
           [...RAW_IOREDIS, `export const run = () => ${read};`].join("\n"),
         ).commands,
       ),
-    ).toEqual(commands);
+    ).toEqual([...commands]);
   },
 );
 

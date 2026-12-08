@@ -51,7 +51,7 @@ export const API_ALL_RULES = {
   // Keep this list aligned with the local actions used by the API-running jobs
   // in ci.yml. api-test-impact.test.ts fails when a new action is wired there.
   github:
-    /^\.github\/(?:workflows\/ci\.yml|actions\/(?:ci-install|flaky-test-quarantine)(?:\/.*)?)$/u,
+    /^\.github\/(?:workflows\/ci\.yml|actions\/(?:ci-install|docker-login|flaky-test-quarantine)(?:\/.*)?)$/u,
   migrations: /^apps\/api\/drizzle\//u,
   database: /^apps\/api\/src\/db\//u,
   runner:
@@ -312,43 +312,48 @@ const memberName = (node: Node & { type: "MemberExpression" }) => {
  */
 const isScannedRequire = (node: Node, ancestors: readonly Node[]): boolean => {
   const parent = ancestors.at(-1);
-  switch (parent?.type) {
-    case "CallExpression":
-      return (
-        parent.callee === node && isLiteralSpecifier(parent.arguments.at(0))
-      );
-    case "MemberExpression":
-      return parent.object === node
-        ? memberName(parent) === "resolve"
-        : // `x.require` is a member the caller reads on its own.
-          true;
-    case "UnaryExpression":
-      return parent.operator === "typeof";
-    case "VariableDeclarator":
-      return parent.id === node;
-    case "Property":
-      // `{ require }` passes the loader on, and `const { require } = x`
-      // takes one.
-      return (
-        parent.key === node &&
-        !parent.computed &&
-        !parent.shorthand &&
-        ancestors.at(-2)?.type !== "ObjectPattern"
-      );
-    case "FunctionDeclaration":
-    case "FunctionExpression":
-    case "ArrowFunctionExpression":
-      return parent.params.some((param) => param === node);
-    case "MethodDefinition":
-    case "PropertyDefinition":
-    case "TSPropertySignature":
-    case "TSMethodSignature":
-      return parent.key === node;
-    case "TSTypeQuery":
-      return true;
-    default:
-      return false;
+  if (parent === undefined) {
+    return false;
   }
+  if (parent.type === "CallExpression") {
+    return parent.callee === node && isLiteralSpecifier(parent.arguments.at(0));
+  }
+  if (parent.type === "MemberExpression") {
+    // `x.require` is a member the caller reads on its own.
+    return parent.object !== node || memberName(parent) === "resolve";
+  }
+  if (parent.type === "UnaryExpression") {
+    return parent.operator === "typeof";
+  }
+  if (parent.type === "VariableDeclarator") {
+    return parent.id === node;
+  }
+  if (parent.type === "Property") {
+    // `{ require }` passes the loader on, and `const { require } = x`
+    // takes one.
+    return (
+      parent.key === node &&
+      !parent.computed &&
+      !parent.shorthand &&
+      ancestors.at(-2)?.type !== "ObjectPattern"
+    );
+  }
+  if (
+    parent.type === "FunctionDeclaration" ||
+    parent.type === "FunctionExpression" ||
+    parent.type === "ArrowFunctionExpression"
+  ) {
+    return parent.params.some((param) => param === node);
+  }
+  if (
+    parent.type === "MethodDefinition" ||
+    parent.type === "PropertyDefinition" ||
+    parent.type === "TSPropertySignature" ||
+    parent.type === "TSMethodSignature"
+  ) {
+    return parent.key === node;
+  }
+  return parent.type === "TSTypeQuery";
 };
 
 /** The specifier a call spells out as its first argument, if any. */

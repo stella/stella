@@ -167,6 +167,7 @@ test("only GitHub readers used to execute API tests widen the suite", () => {
     ".github/workflows/ci.yml",
     ".github/actions/ci-install/action.yml",
     ".github/actions/ci-install/install.ts",
+    ".github/actions/docker-login/action.yml",
   ]) {
     expect(githubRule.test(file), file).toBe(true);
   }
