@@ -163,4 +163,64 @@ describe("no-nested-interactive", () => {
       ),
     ).toEqual([3]);
   });
+
+  test("a tree item exempts only when every role it can take is treeitem", async () => {
+    expect(
+      await lint(
+        [
+          '<div role={tree ? "treeitem" : "button"}>',
+          '  <div role="treeitem" />',
+          "</div>;",
+        ].join("\n"),
+      ),
+    ).toEqual([2]);
+  });
+
+  test("a render or asChild owner holds everything inside its merged element", async () => {
+    expect(
+      await lint(
+        [
+          "const page = <>",
+          '  <PopoverTrigger render={<div><Link to="/x" /></div>} />',
+          '  <SidebarMenuButton asChild role="button" onClick={toggle}>',
+          '    <span><Link to="/x" /></span>',
+          "  </SidebarMenuButton>",
+          "</>;",
+        ].join("\n"),
+      ),
+    ).toEqual([2, 4]);
+  });
+
+  test("what a render function returns is the owner's control, not its content", async () => {
+    expect(
+      await lint(
+        [
+          "const field = <Field.Input render={(props) => <input {...props} />} />;",
+          "const block = <Field.Input",
+          "  render={(props) => {",
+          '    return <input {...props} role="spinbutton" />;',
+          "  }}",
+          "/>;",
+          "const nested = <Field.Input",
+          '  render={(props) => <div {...props}><a href="/x" /></div>}',
+          "/>;",
+        ].join("\n"),
+      ),
+    ).toEqual([8]);
+  });
+
+  test("each branch of a conditional asChild child is the owner's control", async () => {
+    expect(
+      await lint(
+        [
+          "const page = <SidebarMenuButton asChild>",
+          '  {open ? <Link to="/a" /> : <Link to="/b" />}',
+          "</SidebarMenuButton>;",
+          "const mapped = <SidebarMenuButton asChild>",
+          "  {items.map((item) => <Link to={item} />)}",
+          "</SidebarMenuButton>;",
+        ].join("\n"),
+      ),
+    ).toEqual([5]);
+  });
 });

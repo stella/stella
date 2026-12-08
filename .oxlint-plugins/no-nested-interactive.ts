@@ -216,11 +216,6 @@ const hasActivationHandler = (opening: AstNode): boolean =>
     (handler) => attributeValue(opening, handler) !== undefined,
   );
 
-const roleOf = (opening: AstNode): string | null => {
-  const [role] = literalValuesOf(attributeValue(opening, "role"));
-  return typeof role === "string" ? role : null;
-};
-
 const hasControlRole = (opening: AstNode): boolean =>
   literalValuesOf(attributeValue(opening, "role")).some(
     (role) => typeof role === "string" && CONTROL_ROLES.has(role),
@@ -284,16 +279,61 @@ const hasFlag = (opening: AstNode, flag: string): boolean => {
   );
 };
 
+/** Nodes an element passes through and stays its parent's one element: the
+ *  branches `jsxElementsOf` reads, and what a `render` function returns. A
+ *  map callback in the children is not one: its call is no branch. */
+const isElementBranch = (node: AstNode, from: AstNode): boolean => {
+  switch (node.type) {
+    case "ParenthesizedExpression":
+    case "LogicalExpression":
+    case "JSXExpressionContainer":
+    case "ReturnStatement":
+    case "BlockStatement":
+      return true;
+    case "ConditionalExpression":
+      return node.test !== from;
+    case "ArrowFunctionExpression":
+    case "FunctionExpression":
+      return node.body === from;
+    default:
+      return false;
+  }
+};
+
 /**
- * The nearest control whose content holds `element`. Content is the children,
- * reached through any expression (a map callback, a ternary); an attribute is
- * not content, except `render`, whose element IS its owner, so the search
- * continues above the owner. The one child of an `asChild` owner is that
- * owner too.
+ * Whether `element` is its owner's own control: a branch of the owner's
+ * `render` element, or of the one child of an `asChild` owner. The owner is
+ * reported for both; content inside that element stays checked against it.
+ */
+const isOwnersControl = (element: AstNode): boolean => {
+  let from: AstNode = element;
+  let current: unknown = element.parent;
+  while (isAstNode(current) && isElementBranch(current, from)) {
+    from = current;
+    current = current.parent;
+  }
+  if (!isAstNode(current)) {
+    return false;
+  }
+  if (current.type === "JSXAttribute") {
+    return jsxName(current.name) === "render";
+  }
+  return (
+    current.type === "JSXElement" &&
+    isAstNode(current.openingElement) &&
+    hasFlag(current.openingElement, "asChild")
+  );
+};
+
+/**
+ * The nearest control whose content holds `element`, which is not its owner's
+ * own control. Content is the children, reached through any expression (a map
+ * callback, a ternary); an attribute is not content, except `render`, whose
+ * element IS its owner, so the owner holds everything inside that element.
+ * An `asChild` owner likewise holds everything inside its merged child.
  */
 const enclosingControl = (element: AstNode): AstNode | null => {
   let current: unknown = element.parent;
-  let child: unknown = element;
   while (isAstNode(current)) {
     if (current.type === "JSXAttribute") {
       if (jsxName(current.name) !== "render") {
@@ -301,45 +341,31 @@ const enclosingControl = (element: AstNode): AstNode | null => {
       }
       // JSXAttribute -> JSXOpeningElement -> JSXElement (the owner).
       const owner = isAstNode(current.parent) ? current.parent.parent : null;
-      child = owner;
-      current = isAstNode(owner) ? owner.parent : null;
+      if (!isAstNode(owner) || !isAstNode(owner.openingElement)) {
+        return null;
+      }
+      if (controlName(owner.openingElement) !== null) {
+        return owner.openingElement;
+      }
+      current = owner.parent;
       continue;
     }
-    if (current.type === "JSXElement" && isAstNode(current.openingElement)) {
-      const mergesWithChild =
-        isAstNode(child) &&
-        child.type === "JSXElement" &&
-        hasFlag(current.openingElement, "asChild");
-      if (!mergesWithChild && controlName(current.openingElement) !== null) {
-        return current.openingElement;
-      }
+    if (
+      current.type === "JSXElement" &&
+      isAstNode(current.openingElement) &&
+      controlName(current.openingElement) !== null
+    ) {
+      return current.openingElement;
     }
-    child = current;
     current = current.parent;
   }
   return null;
 };
 
-/**
- * Whether `element` is its owner's own control (the owner's `render` element,
- * or the one child of an `asChild` owner): the owner is reported for both.
- */
-const isOwnersControl = (element: AstNode): boolean => {
-  const container = element.parent;
-  if (
-    isAstNode(container) &&
-    container.type === "JSXExpressionContainer" &&
-    isAstNode(container.parent) &&
-    container.parent.type === "JSXAttribute"
-  ) {
-    return jsxName(container.parent.name) === "render";
-  }
-  return (
-    isAstNode(container) &&
-    container.type === "JSXElement" &&
-    isAstNode(container.openingElement) &&
-    hasFlag(container.openingElement, "asChild")
-  );
+/** Whether every role the element can take is `treeitem`. */
+const isTreeItem = (opening: AstNode): boolean => {
+  const roles = literalValuesOf(attributeValue(opening, "role"));
+  return roles.length > 0 && roles.every((role) => role === "treeitem");
 };
 
 export default eslintCompatPlugin({
@@ -394,10 +420,7 @@ export default eslintCompatPlugin({
               return;
             }
             // A tree item owns the group of tree items under it.
-            if (
-              roleOf(outer) === "treeitem" &&
-              roleOf(opening) === "treeitem"
-            ) {
+            if (isTreeItem(outer) && isTreeItem(opening)) {
               return;
             }
             context.report({

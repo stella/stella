@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { parseSync } from "oxc-parser";
 
 import config from "../../oxlint.config.ts";
 import { DESIGN_LINT_BACKLOG_RULES } from "../../scripts/design-lint-policy.ts";
@@ -56,15 +57,36 @@ describe("no-unwaivable-suppression", () => {
   // A directive silences what is reported on the lines it covers, so one
   // naming this rule would silence the waiver after it, and a same-line or
   // block directive silences its own report. The tree is read for every
-  // directive shape instead, comment by comment.
+  // directive shape instead, comment by comment, from the parser's comments
+  // (a `//` inside a string, such as a URL, starts none).
+  const forbidden = new Set([
+    ...Object.keys(UNWAIVABLE_RULES),
+    "suppression-hygiene/no-unwaivable-suppression",
+  ]);
+  const waivers = (file: string, source: string): string[] =>
+    parseSync(file, source)
+      .comments.map((comment) => comment.value)
+      .filter((comment) =>
+        directiveRuleIds(comment).some((rule) => forbidden.has(rule)),
+      )
+      .map((comment) => comment.trim());
+
+  test("a waiver after a URL on its line is still read", () => {
+    const directive = `oxlint-disable-line ${[...forbidden].join(", ")} -- x`;
+    expect(
+      waivers(
+        "source.tsx",
+        [
+          `const a = <Button><a href="https://example.com">Open</a></Button>; // ${directive}`,
+          'const b = <a href="https://example.com">Open</a>;',
+        ].join("\n"),
+      ),
+    ).toEqual([directive]);
+  });
+
   test("no file in scope waives an unwaivable rule or this rule", () => {
     const root = path.resolve(import.meta.dir, "../..");
-    const forbidden = new Set([
-      ...Object.keys(UNWAIVABLE_RULES),
-      "suppression-hygiene/no-unwaivable-suppression",
-    ]);
     const excluded = /(?:^|\/)(?:__tests__|__fixtures__|node_modules)\//u;
-    const comments = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu;
     const offenders = [
       ...DESIGN_SYSTEM_CONSUMER_FILES,
       "packages/ui/src/**/*.tsx",
@@ -72,12 +94,9 @@ describe("no-unwaivable-suppression", () => {
       [...new Bun.Glob(pattern).scanSync(root)]
         .filter((file) => !excluded.test(file))
         .flatMap((file) =>
-          [...readFileSync(path.join(root, file), "utf-8").matchAll(comments)]
-            .map((match) => match[0].replace(/^\/[/*]/u, ""))
-            .filter((comment) =>
-              directiveRuleIds(comment).some((rule) => forbidden.has(rule)),
-            )
-            .map((comment) => `${file}: ${comment.trim()}`),
+          waivers(file, readFileSync(path.join(root, file), "utf-8")).map(
+            (comment) => `${file}: ${comment}`,
+          ),
         ),
     );
     expect(offenders).toEqual([]);
@@ -111,18 +130,15 @@ describe("no-unwaivable-suppression", () => {
       const level = Array.isArray(setting) ? setting[0] : setting;
       return level === "off" || level === 0 || level === "allow";
     };
-    const forbidden = [
-      ...Object.keys(UNWAIVABLE_RULES),
-      "suppression-hygiene/no-unwaivable-suppression",
-    ];
+    const rules = [...forbidden];
     // The backlog's exemptions are overrides of this config too.
     const offenders = [
-      ...forbidden
+      ...rules
         .filter((rule) => isOff(Reflect.get(config.rules, rule)))
         .map((rule) => `${rule} off everywhere`),
-      ...config.overrides.flatMap(({ files, rules }) =>
-        forbidden
-          .filter((rule) => isOff(Reflect.get(rules ?? {}, rule)))
+      ...config.overrides.flatMap(({ files, rules: overrideRules }) =>
+        rules
+          .filter((rule) => isOff(Reflect.get(overrideRules ?? {}, rule)))
           .filter(
             () =>
               !files.every((glob) =>
