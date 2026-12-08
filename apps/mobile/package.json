@@ -96,14 +96,14 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.16",
+    "@babel/core": "^7.29.17",
     "@expo/fingerprint": "~0.22.0",
     "@stll/property-testing": "workspace:*",
     "@stll/scripts": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/react": "catalog:react19",
-    "agent-device": "0.21.44",
+    "agent-device": "0.21.46",
     "bun-types": "catalog:",
     "expo-doctor": "1.21.9",
     "fast-check": "catalog:",
