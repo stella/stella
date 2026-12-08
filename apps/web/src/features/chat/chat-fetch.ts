@@ -1,4 +1,5 @@
 import { Result, TaggedError } from "better-result";
+import * as v from "valibot";
 
 import {
   CHAT_INTERRUPTS_COMMITTED_HEADER,
@@ -185,6 +186,29 @@ const boundedChatStream = (
   );
 };
 
+const resumingRequestBodySchema = v.object({
+  resume: v.array(v.object({ interruptId: v.string() })),
+});
+
+/** The interrupts a chat request answers: none for a body that resumes
+ *  nothing, or one this page cannot read. */
+const resumedInterruptIdsOf = (
+  init: RequestInit | undefined,
+): ReadonlySet<string> => {
+  const body = init?.body;
+  if (typeof body !== "string") {
+    return new Set();
+  }
+  const json = Result.try((): unknown => JSON.parse(body));
+  if (Result.isError(json)) {
+    return new Set();
+  }
+  const parsed = v.safeParse(resumingRequestBodySchema, json.value);
+  return parsed.success
+    ? new Set(parsed.output.resume.map(({ interruptId }) => interruptId))
+    : new Set();
+};
+
 /**
  * What the page reads from a refused chat request. A refused continuation
  * whose answers the server kept (`CHAT_INTERRUPTS_COMMITTED_HEADER`: it
@@ -192,11 +216,17 @@ const boundedChatStream = (
  * (`INTERRUPTS_COMMITTED_EVENT`) and then fails with `refusal`, as a
  * continuation that fails once its stream is open does. The SDK then keeps
  * those answers, as a reload shows them, where a plain rejection would put
- * them back. Every other refusal rejects with `refusal`.
+ * them back. Only answers `init`, the request, gave count: a header naming
+ * any other is not believed. Every other refusal rejects with `refusal`.
  */
-const refusedChatResponse = (response: Response, refusal: APIError) => {
+const refusedChatResponse = (
+  response: Response,
+  refusal: APIError,
+  init: RequestInit | undefined,
+) => {
   const interruptIds = parseCommittedInterruptsHeader(
     response.headers.get(CHAT_INTERRUPTS_COMMITTED_HEADER),
+    resumedInterruptIdsOf(init),
   );
   if (interruptIds.length === 0) {
     throw refusal;
@@ -230,7 +260,11 @@ export const chatFetchClient = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchChatResponse(input, init);
     if (!response.ok) {
-      return refusedChatResponse(response, await chatResponseError(response));
+      return refusedChatResponse(
+        response,
+        await chatResponseError(response),
+        init,
+      );
     }
     return boundedChatStream(response, requestSignalOf(input, init));
   },
@@ -298,7 +332,7 @@ export const chatCommandFetchClient = Object.assign(
         turnId: toSafeId<"chatTurn">(outcome.turnId),
       });
     }
-    return refusedChatResponse(response, refusal);
+    return refusedChatResponse(response, refusal, commandInit);
   },
   { preconnect: () => undefined },
 ) satisfies typeof globalThis.fetch;

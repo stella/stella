@@ -324,20 +324,47 @@ export const formatCommittedInterruptsHeader = (
 ): string => interruptIds.map((id) => encodeURIComponent(id)).join(",");
 
 /**
- * The interrupt ids `CHAT_INTERRUPTS_COMMITTED_HEADER` names; none for an
- * absent or unreadable value, which leaves every answer to be put back.
+ * How much one continuation may resume: its interrupts, and the length of
+ * each id. The API refuses a request past either; the page reads no more
+ * back from `CHAT_INTERRUPTS_COMMITTED_HEADER`.
+ */
+export const CHAT_RESUME_LIMITS = {
+  interruptIdMaxLength: 512,
+  interruptsMax: 128,
+} as const;
+
+/**
+ * The interrupts `CHAT_INTERRUPTS_COMMITTED_HEADER` names that `resumed`, the
+ * request's own answers, holds. A value that is absent, empty, unreadable,
+ * holds an empty id, or names more ids or longer ones than a continuation may
+ * resume (`CHAT_RESUME_LIMITS`) names none, which leaves every answer to be
+ * put back.
  */
 export const parseCommittedInterruptsHeader = (
   value: string | null,
+  resumed: ReadonlySet<string>,
 ): string[] => {
   if (value === null || value === "") {
     return [];
   }
-  try {
-    return value.split(",").map((id) => decodeURIComponent(id));
-  } catch {
+  const segments = value.split(",");
+  if (segments.length > CHAT_RESUME_LIMITS.interruptsMax) {
     return [];
   }
+  const ids: string[] = [];
+  for (const segment of segments) {
+    let id: string;
+    try {
+      id = decodeURIComponent(segment);
+    } catch {
+      return [];
+    }
+    if (id === "" || id.length > CHAT_RESUME_LIMITS.interruptIdMaxLength) {
+      return [];
+    }
+    ids.push(id);
+  }
+  return ids.filter((id) => resumed.has(id));
 };
 
 /** Response header carrying the per-request correlation id (receipt). */

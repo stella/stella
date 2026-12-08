@@ -16,6 +16,7 @@ import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_EDIT_APPLY_MODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
+  CHAT_RESUME_LIMITS,
   CHAT_RICH_PART_LIMITS,
   CHAT_RUN_MODE,
   CHAT_TURN_INTENT,
@@ -274,18 +275,26 @@ const agUiResumeSchema = v.pipe(
   v.array(
     v.union([
       v.strictObject({
-        interruptId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+        interruptId: v.pipe(
+          v.string(),
+          v.minLength(1),
+          v.maxLength(CHAT_RESUME_LIMITS.interruptIdMaxLength),
+        ),
         status: v.literal("resolved"),
         payload: v.exactOptional(v.unknown()),
       }),
       v.strictObject({
-        interruptId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+        interruptId: v.pipe(
+          v.string(),
+          v.minLength(1),
+          v.maxLength(CHAT_RESUME_LIMITS.interruptIdMaxLength),
+        ),
         status: v.literal("cancelled"),
       }),
     ]),
   ),
   v.minLength(1),
-  v.maxLength(128),
+  v.maxLength(CHAT_RESUME_LIMITS.interruptsMax),
 );
 
 const sendMessageCommonProperties = {

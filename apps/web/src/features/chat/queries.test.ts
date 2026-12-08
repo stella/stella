@@ -2623,9 +2623,9 @@ describe("chat runtime", () => {
   });
 
   test("keeps an answer the server kept when it refuses the continuation, and puts back one it did not", async () => {
-    const answerRefused = async (keptByServer: boolean) => {
+    const answerRefused = async (run: number, kept: string | undefined) => {
       const threadId = toChatThreadId(
-        `thread-refused-continuation-${String(keptByServer)}`,
+        `thread-refused-continuation-${String(run)}`,
       );
       const requests: unknown[] = [];
       globalThis.fetch = createFetchMock(async (_input, init) => {
@@ -2652,9 +2652,9 @@ describe("chat runtime", () => {
           {
             headers: {
               [CHAT_TURN_ID_HEADER]: "turn-refused-continuation",
-              ...(keptByServer
-                ? { [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval_tool-save" }
-                : {}),
+              ...(kept === undefined
+                ? {}
+                : { [CHAT_INTERRUPTS_COMMITTED_HEADER]: kept }),
             },
             status: 500,
           },
@@ -2675,9 +2675,7 @@ describe("chat runtime", () => {
       await sendThreadChatMessage(
         runtime,
         createOutgoingMessage(
-          keptByServer
-            ? "22222222-2222-4222-8222-222222222207"
-            : "22222222-2222-4222-8222-222222222208",
+          `22222222-2222-4222-8222-22222222220${String(run)}`,
         ),
       );
       await runtime.resolveToolApproval({
@@ -2697,8 +2695,10 @@ describe("chat runtime", () => {
       };
     };
 
-    const kept = await answerRefused(true);
-    const putBack = await answerRefused(false);
+    const kept = await answerRefused(7, "approval_tool-save");
+    const putBack = await answerRefused(8, undefined);
+    // A header naming an answer this request did not give keeps nothing.
+    const misnamed = await answerRefused(9, "approval_tool-other");
 
     // The kept answer stays on its card, as a reload shows it; the other is
     // put back for the member to give again.
@@ -2713,6 +2713,7 @@ describe("chat runtime", () => {
     expect(putBack.approvalCard).not.toMatchObject({
       approval: { approved: true },
     });
+    expect(misnamed.approvalCard).toEqual(putBack.approvalCard);
     // Either way the page shows the server's refusal once, as the same
     // error, and asks nothing more of the server.
     expect(kept.status).toBe("error");
