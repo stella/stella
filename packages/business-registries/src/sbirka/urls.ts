@@ -8,7 +8,7 @@ const DOWNLOAD_PAGE = new URL("/ias/content/download", JUSTICE_ORIGIN);
 const DECIMAL_ID = /^[1-9]\d{0,14}$/u;
 const TOKEN = /^[0-9a-f]{32}$/iu;
 /** A filing id: the portal's document, subject and record numbers. */
-export const SBIRKA_FILING_ID_PATTERN =
+export const SBIRKA_FILING_ID_PATTERN: RegExp =
   /^cz-sbirka:([1-9]\d{0,14}):([1-9]\d{0,14}):([1-9]\d{0,14})$/u;
 const FILING_ID = SBIRKA_FILING_ID_PATTERN;
 const ATTACHMENT_ID = /^cz-sbirka-attachment:[0-9a-f]{64}$/u;
