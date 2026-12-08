@@ -570,11 +570,28 @@ describe("Dependabot dependency groups", () => {
       .filter(isRecord)
       .filter((update) => update["package-ecosystem"] === "github-actions");
     expect(actionUpdates).toHaveLength(2);
-    const [workflows, actions] = actionUpdates;
-    expect(workflows).toHaveProperty("directory", "/");
-    expect(workflows).not.toHaveProperty("directories");
+    const workflows = actionUpdates.find(
+      (update) => update["directory"] === "/" && !("directories" in update),
+    );
+    const actions = actionUpdates.find(
+      (update) => "directories" in update && !("directory" in update),
+    );
+    expect(workflows).toBeDefined();
+    expect(actions).toBeDefined();
     expect(workflows).toHaveProperty("groups.stella-shared");
-    expect(actions).not.toHaveProperty("directory");
+    // The same cadence and minor-and-patch grouping as the workflows entry,
+    // so composite actions are never updated on a different footing.
+    for (const setting of ["schedule", "cooldown"] as const) {
+      expect(workflows).toHaveProperty(setting);
+      expect(actions?.[setting], setting).toEqual(workflows?.[setting]);
+    }
+    expect(actions).toHaveProperty(
+      "groups.minor-and-patch",
+      isRecord(workflows?.["groups"])
+        ? workflows["groups"]["minor-and-patch"]
+        : undefined,
+    );
+    expect(workflows).toHaveProperty("groups.minor-and-patch");
     const watched = readStringArray(
       actions?.["directories"],
       "composite action directories",
