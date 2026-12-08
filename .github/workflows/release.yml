@@ -442,10 +442,9 @@ jobs:
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |
-          echo 'contexts<<CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
           bun .workflow-tooling/scripts/ci-service-images.ts --pull apps/api/Dockerfile
-          bun .workflow-tooling/scripts/ci-service-images.ts --build-contexts apps/api/Dockerfile >> "$GITHUB_OUTPUT"
-          echo 'CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
+          contexts="$(bun .workflow-tooling/scripts/ci-service-images.ts --build-contexts apps/api/Dockerfile)"
+          printf 'contexts<<CI_IMAGE_CONTEXTS\n%s\nCI_IMAGE_CONTEXTS\n' "$contexts" >> "$GITHUB_OUTPUT"
           rm -rf .workflow-tooling
 
       - name: Build and push by digest
