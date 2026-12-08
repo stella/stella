@@ -2386,6 +2386,10 @@ const CONTRACT_CORPUS = {
   ).map(([mode, response]) => ({
     mode,
     buildArgs: () => ({ country: "CZE", identifier: "22 Cdo 1000/2020" }),
+    // The reading order reads the organization's practice jurisdictions.
+    tx: () => ({
+      query: { organizationSettings: { findFirst: async () => undefined } },
+    }),
     setup: () => {
       resolveDecisionMock.mockResolvedValue(response);
     },

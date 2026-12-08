@@ -33,7 +33,6 @@ import {
   CITATION_SUMMARY_SCAN_LIMIT,
   treatmentOf,
 } from "@/api/handlers/case-law/decisions/citation-graph";
-import { POLARITY } from "@/api/handlers/case-law/polarity/consts";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
@@ -44,6 +43,7 @@ import {
   readDecisionWork,
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
+import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 
 /**

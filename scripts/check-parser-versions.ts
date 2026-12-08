@@ -200,6 +200,9 @@ const OUTPUT_SHAPING_ROOTS = [
   "packages/text-normalize/",
   "packages/sha256/",
 ];
+// A new marker stands in for a bump only once prove-unchanged-parser-output.ts
+// (the parser-output-proof CI step) shows every source it speaks for parsing
+// its fixtures identically; a source without fixtures takes the bump.
 const OUTPUT_UNCHANGED =
   /^\s*\/\/\s*parser-output-unchanged:\s+(?:\[([a-z\d-]+)\]\s+\S.*|(?!\[)(\S.*))$/u;
 const transpiler = new Bun.Transpiler({ loader: "ts" });
@@ -255,6 +258,8 @@ type RecordVersionOwner = SourceOwner & {
   name: string;
   /** The file that declares the constant. */
   file: string;
+  /** The registered source modules whose output carries these records. */
+  stampedIn: readonly string[];
 };
 
 /** A dependency patch that `patchedDependencies` applies. */
@@ -1132,6 +1137,7 @@ class StaticTree {
         ...this.outputOf(file),
         name,
         file,
+        stampedIn: [...stampedIn].toSorted(),
       });
     }
     errors.push(...this.importErrors, ...this.schemaErrors);
@@ -1434,14 +1440,32 @@ type OwnerComparison = {
   previous: SourceOwner;
   current: SourceOwner;
   scope: "source" | "record";
+  /** A record stream's stamping source modules, whose output carries it. */
+  stampedIn?: readonly string[];
 };
 
-export const checkParserVersions = ({
+type ParserVersionCheck = {
+  errors: string[];
+  /**
+   * Sources whose version stayed while a changed file they reach carries a
+   * new unchanged-output marker. Each is a claim the fixture diff must prove.
+   */
+  unchangedClaims: string[];
+  /** Record streams whose marker no source that kept its version can prove. */
+  unprovableClaims: string[];
+};
+
+export const checkParserVersions = (
+  options: CheckParserVersionsOptions,
+): string[] => readParserVersionCheck(options).errors;
+
+export const readParserVersionCheck = ({
   base,
   head,
   boundaries = PARSER_OUTPUT_BOUNDARIES,
   packageBoundaries = PARSER_PACKAGE_BOUNDARIES,
-}: CheckParserVersionsOptions): string[] => {
+}: CheckParserVersionsOptions): ParserVersionCheck => {
+  const claims = unchangedClaimLedger();
   const baseTree = new StaticTree(base, { boundaries, packageBoundaries });
   const headTree = new StaticTree(head, { boundaries, packageBoundaries });
   const before = baseTree.owners();
@@ -1479,13 +1503,8 @@ export const checkParserVersions = ({
   const headPatches = headTree.dependencyPatches();
   errors.push(...basePatches.errors, ...headPatches.errors);
 
-  const compare = ({
-    key,
-    label,
-    previous,
-    current,
-    scope,
-  }: OwnerComparison): void => {
+  const compare = (comparison: OwnerComparison): void => {
+    const { key, label, previous, current, scope } = comparison;
     if (current.version < previous.version) {
       errors.push(
         `${label}: parser version ${current.version} must not be lower than base ${previous.version}`,
@@ -1555,6 +1574,7 @@ export const checkParserVersions = ({
             : [];
         });
     });
+    const claim = (marked: string) => claims.add({ ...comparison, marked });
     const unexempted = changed.filter((file) => {
       if (scope === "source" && sharedRules.accountsFor(key, file)) {
         return false;
@@ -1566,6 +1586,11 @@ export const checkParserVersions = ({
         !head.has(file) &&
         externalizedRoots.some((root) => file.startsWith(root))
       ) {
+        for (const marked of current.parsers) {
+          if (hasNewUnchangedMarker(marked, key)) {
+            claim(marked);
+          }
+        }
         return false;
       }
       const movedDestination =
@@ -1581,9 +1606,14 @@ export const checkParserVersions = ({
           return marker !== null && (owner === undefined || owner === key);
         })
       ) {
+        claim(movedDestination);
         return false;
       }
-      return !hasNewUnchangedMarker(file, key);
+      if (hasNewUnchangedMarker(file, key)) {
+        claim(file);
+        return false;
+      }
+      return true;
     });
     const unexplained = [...unexempted, ...changedPatches, ...changedReads];
     if (unexplained.length > 0) {
@@ -1623,6 +1653,7 @@ export const checkParserVersions = ({
         previous,
         current,
         scope: "record",
+        stampedIn: current.stampedIn,
       });
     }
   }
@@ -1633,7 +1664,71 @@ export const checkParserVersions = ({
       );
     }
   }
-  return errors;
+  return { errors, ...claims.read(before.owners, after.owners) };
+};
+
+type UnchangedClaim = Pick<
+  OwnerComparison,
+  "scope" | "key" | "label" | "stampedIn"
+> & {
+  /** The file whose marker waived the change. */
+  marked: string;
+};
+
+type OwnerVersions = ReadonlyMap<string, SourceOwner>;
+
+/**
+ * Every change a marker waived is a claim the fixture diff proves; this keeps
+ * them and names the sources that must prove them.
+ */
+const unchangedClaimLedger = () => {
+  const markedFiles = new Set<string>();
+  const claimedSources = new Set<string>();
+  // Per record stream with a waived change: the modules stamping it.
+  const recordClaims = new Map<string, readonly string[]>();
+  return {
+    add: ({ scope, key, label, marked, stampedIn }: UnchangedClaim): void => {
+      markedFiles.add(marked);
+      if (scope === "source") {
+        claimedSources.add(key);
+      } else {
+        recordClaims.set(label, stampedIn ?? []);
+      }
+    },
+    read: (before: OwnerVersions, after: OwnerVersions) => {
+      // A marker on a file speaks for every source reaching it that kept its
+      // version, so each such source must prove it, as must a source whose
+      // own marker waived a change.
+      const provers = [...after].filter(
+        ([key, owner]) => before.get(key)?.version === owner.version,
+      );
+      // A record stream is proven through the sources whose output carries
+      // it: those stamping it that kept their version. With none, nothing
+      // can prove its marker.
+      const carriers = [...recordClaims].map(([label, stampedIn]) => ({
+        label,
+        keys: provers
+          .filter(([, owner]) => stampedIn.includes(owner.module))
+          .map(([key]) => key),
+      }));
+      const unchangedClaims = [
+        ...new Set([
+          ...claimedSources,
+          ...provers
+            .filter(([, owner]) =>
+              [...owner.parsers].some((file) => markedFiles.has(file)),
+            )
+            .map(([key]) => key),
+          ...carriers.flatMap(({ keys }) => keys),
+        ]),
+      ].toSorted();
+      const unprovableClaims = carriers
+        .filter(({ keys }) => keys.length === 0)
+        .map(({ label }) => label)
+        .toSorted();
+      return { unchangedClaims, unprovableClaims };
+    },
+  };
 };
 
 type GitResult =
@@ -1653,7 +1748,7 @@ const gitIn =
       : { type: "failed", detail: result.stderr.toString().trim() };
   };
 
-const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
+export const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const git = gitIn(REPOSITORY_ROOT);
 
 /**
@@ -1716,6 +1811,22 @@ const fetchMissingObjects = (
     ],
     `${missing.join("\n")}\n`,
   );
+};
+
+/** Fetches every blob of a commit in one round trip, so it can be checked out. */
+export const prefetchCommit = (
+  ref: string,
+  runGit: typeof git = git,
+): GitResult => {
+  const listing = runGit(["ls-tree", "-r", "-z", ref]);
+  if (listing.type === "failed") {
+    return listing;
+  }
+  const blobs = new TextDecoder()
+    .decode(listing.output)
+    .split("\0")
+    .flatMap((row) => /^\d+ blob ([a-f0-9]+)\t/u.exec(row)?.slice(1, 2) ?? []);
+  return fetchMissingObjects(blobs, runGit);
 };
 
 type ReadGitTreeResult =
@@ -1864,7 +1975,18 @@ export const comparisonBase = ({
   return runGit(["merge-base", base === "" ? "origin/main" : base, head]);
 };
 
-const main = (): number => {
+type ParserVersionComparison = {
+  /** The resolved base commit. */
+  base: string;
+  head: string;
+  before: SourceTree;
+  after: SourceTree;
+};
+
+/** The base and head trees the guard compares, from the CI run's event. */
+export const readParserVersionComparison = ():
+  | { type: "ok"; comparison: ParserVersionComparison }
+  | { type: "failed"; detail: string } => {
   const head = process.env["HEAD_SHA"] ?? "HEAD";
   const base = comparisonBase({
     event: process.env["EVENT_NAME"] ?? "workflow_dispatch",
@@ -1873,21 +1995,37 @@ const main = (): number => {
     pullRequestHead: process.env["PR_HEAD_SHA"] ?? "",
   });
   if (base.type === "failed") {
-    console.error(base.detail);
-    return 1;
+    return base;
   }
-  const before = readGitTree(new TextDecoder().decode(base.output).trim());
-  const after = readGitTree(head);
+  const baseRevision = new TextDecoder().decode(base.output).trim();
+  const before = readGitTree(baseRevision);
   if (before.type === "failed") {
-    console.error(before.detail);
-    return 1;
+    return before;
   }
+  const after = readGitTree(head);
   if (after.type === "failed") {
-    console.error(after.detail);
+    return after;
+  }
+  return {
+    type: "ok",
+    comparison: {
+      base: baseRevision,
+      head,
+      before: before.files,
+      after: after.files,
+    },
+  };
+};
+
+const main = (): number => {
+  const read = readParserVersionComparison();
+  if (read.type === "failed") {
+    console.error(read.detail);
     return 1;
   }
+  const { before, after } = read.comparison;
   if (Bun.argv.includes("--print-shared-rule-consumers")) {
-    const tree = new StaticTree(after.files, {
+    const tree = new StaticTree(after, {
       boundaries: PARSER_OUTPUT_BOUNDARIES,
       packageBoundaries: PARSER_PACKAGE_BOUNDARIES,
     });
@@ -1902,7 +2040,13 @@ const main = (): number => {
     console.log(JSON.stringify(consumers, null, 2));
     return 0;
   }
-  const errors = checkParserVersions({ base: before.files, head: after.files });
+  const check = readParserVersionCheck({ base: before, head: after });
+  const { errors } = check;
+  if (check.unchangedClaims.length > 0) {
+    console.log(
+      `parser-version-guard: unchanged-output markers for ${check.unchangedClaims.join(", ")} are proven by parser-output-proof`,
+    );
+  }
   for (const error of errors) {
     console.error(`parser-version-guard: ${error}`);
   }

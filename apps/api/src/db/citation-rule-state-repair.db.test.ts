@@ -11,17 +11,17 @@ import {
   databaseBackfillStates,
   systemAuditRuns,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
   CITATION_RULE_REQUIRES_RESOLVED,
-} from "@/api/handlers/case-law/citation-resolution-status";
+} from "@/api/lib/case-law/citation-resolution-status";
 import type {
   CitationResolutionRule,
   CitationResolutionStatus,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { SafeId } from "@/api/lib/branded-types";
-import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { createTestPglite } from "@/api/tests/pglite-test-db";

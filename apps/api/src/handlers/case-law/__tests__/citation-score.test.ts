@@ -5,6 +5,7 @@ import {
   type DecisionInstance,
 } from "@stll/api-contract/decision-instance";
 
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
   citationScore,
   courtNameWeightSql,
@@ -12,14 +13,13 @@ import {
   polarityWeightSql,
   recencyFactor,
   weightedCitationSum,
-} from "@/api/handlers/case-law/citation-score";
-import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
+} from "@/api/lib/case-law/citation-score";
+import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
 import {
   POLARITIES,
   POLARITY,
   POLARITY_AUTHORITY_WEIGHT,
-} from "@/api/handlers/case-law/polarity/consts";
-import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
+} from "@/api/lib/case-law/polarity/consts";
 
 /** The seeded weights, as production reads them from the migrated table. */
 const SEED_MAP = courtWeightMapFromSeed();

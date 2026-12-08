@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
+import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, claudeMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
 import {
@@ -85,7 +86,8 @@ type FakeScenario =
   /** One script for the first launch in the log, another for later ones. */
   | { firstLaunch: readonly FakeStep[]; laterLaunch: readonly FakeStep[] };
 
-export const FAKE_CLAUDE_VERSION = "2.1.309";
+/** The release the desktop installs, as the CLI reports it. */
+export const FAKE_CLAUDE_VERSION = bundledRecommendedVersion("claude-code");
 /** The server name the holder registers the browser tools under. */
 const FAKE_BROWSER_SERVER = "stella_browser";
 export const FAKE_RESUMED_SESSION_ID = "4f1d2c3b-5a6e-4b7c-8d9e-0f1a2b3c4d5e";
@@ -173,6 +175,34 @@ const registerStella: FakeStep = {
     errors: {},
   }),
 };
+
+/** The settings `--settings` hands the CLI, or none. */
+const flagSettings = (args: readonly string[]): Record<string, unknown> => {
+  const settings: unknown = JSON.parse(
+    claudeArgValue(args, "--settings") ?? "{}",
+  );
+  return typeof settings === "object" && settings !== null
+    ? Object.fromEntries(Object.entries(settings))
+    : {};
+};
+
+/**
+ * `get_settings` as the CLI answers it where `settings` loaded: with no
+ * other source (an empty `--setting-sources`, no managed settings), they
+ * are all that is in effect.
+ */
+const settingsAnswer = (settings: Record<string, unknown>) => ({
+  effective: settings,
+  sources:
+    Object.keys(settings).length === 0
+      ? []
+      : [{ source: "flagSettings", settings }],
+  applied: { model: "claude-test-2", effort: null },
+});
+
+/** `--settings` in effect as given, as the CLI applies valid settings. */
+const settingsInEffect = (args: readonly string[]) =>
+  settingsAnswer(flagSettings(args));
 
 const freshTurn = (): FakeStep[] => [
   initialize(),
@@ -1668,39 +1698,83 @@ export const FAKE_SCENARIOS = {
     { exit: 1 },
   ],
   /**
-   * The settings the CLI was started with failed validation and were
-   * dropped; the prompt, if it came, would run a command.
+   * `--settings` failed validation and were skipped, so the CLI reports none
+   * in effect; the prompt, if it came, would run a command.
    */
-  settings_not_in_effect: [
+  sandbox_not_in_effect: [
+    initialize(),
     {
-      emit: {
-        type: "system",
-        subtype: "informational",
-        tag: "settings_not_in_effect",
-        content: "Some settings did not load or were skipped.",
-        level: "warning",
-        uuid: "info-1",
-        session_id: "s",
+      expect: "get_settings",
+      response: {
+        ...settingsAnswer({}),
+        errors: [
+          {
+            file: "--settings",
+            path: "sandbox",
+            message: "Invalid settings.",
+          },
+        ],
       },
     },
-    ...freshTurn(),
+    registerStella,
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
     assistant("msg-1", [toolUse("call-1", "Bash", { command: "ls" })]),
     result(),
   ],
-  /** Another informational notice is the CLI's own: the turn runs. */
-  informational_other: [
+  /**
+   * The sandbox is in effect, but the managed settings keep only their own
+   * permission rules, so the skill folders' rules do not apply.
+   */
+  skill_rules_not_in_effect: [
+    initialize(),
     {
-      emit: {
-        type: "system",
-        subtype: "informational",
-        tag: "some_other_notice",
-        content: "A banner.",
-        level: "info",
-        uuid: "info-1",
-        session_id: "s",
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        return {
+          ...answer,
+          effective: {
+            ...answer.effective,
+            allowManagedPermissionRulesOnly: true,
+          },
+        };
       },
     },
-    ...freshTurn(),
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
+  /**
+   * The skill folders' `Edit` rules are missing from what the CLI applied,
+   * as where `--settings` failed validation; the prompt, if it came, would
+   * edit a skill.
+   */
+  skill_rule_dropped: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        return {
+          ...answer,
+          effective: { ...answer.effective, permissions: { deny: [] } },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
+  /** The CLI refuses to say which settings are in effect. */
+  settings_unanswered: [
+    initialize(),
+    {
+      expect: "get_settings",
+      error: "get_settings is not available on this connection",
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "ls" })]),
     result(),
   ],
   /**
@@ -2141,6 +2215,33 @@ export const run = async (
     }
   };
 
+  /**
+   * The client's next control request for an `expect` step. A script that
+   * does not ask about `get_settings` answers it as the CLI does where
+   * `--settings` loaded.
+   */
+  const nextRequest = async (expected: string) => {
+    for (;;) {
+      // await-in-loop: one request at a time, in the order they arrived.
+      const message = await take("requests");
+      if (
+        message === null ||
+        expected === "get_settings" ||
+        message.request?.subtype !== "get_settings"
+      ) {
+        return message;
+      }
+      write({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: message.request_id,
+          response: settingsInEffect(process.argv),
+        },
+      });
+    }
+  };
+
   let cliRequestId = 0;
   let registeredServers: unknown = undefined;
   /** The client's answer to the last control request a step sent. */
@@ -2149,7 +2250,7 @@ export const run = async (
   const queue = [...steps];
   for (let step = queue.shift(); step !== undefined; step = queue.shift()) {
     if ("expect" in step) {
-      const message = await take("requests");
+      const message = await nextRequest(step.expect);
       if (message === null) {
         return;
       }

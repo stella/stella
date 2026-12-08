@@ -19,12 +19,15 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import { executedRows } from "@/api/lib/db/executed-rows";
 import { escapeLike } from "@/api/lib/escape-like";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import {
+  disableSortedPlansOtherThanIndexes,
+  expectSourceLedCanaryPlan,
+} from "@/api/tests/helpers/document-canary-plan";
 
 import {
   buildEuCompletionPageQuery,
@@ -176,9 +179,9 @@ if (!databaseUrl || !enabled) {
         reason: "Fixture document is unavailable",
       } as const;
       await db.transaction(async (tx) => {
-        // Prove the index can supply the filter and order independently of table statistics.
-        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        await tx.execute(sql`SET LOCAL enable_sort = off`);
+        // Prove an index can supply the filter and order independently of table
+        // statistics.
+        await disableSortedPlansOtherThanIndexes(tx);
         for (const skippedCanaries of [
           [],
           [{ id: lastId, reason: "removed" as const }],
@@ -191,14 +194,9 @@ if (!databaseUrl || !enabled) {
               skippedCanaries,
             },
           });
-          const plan = JSON.stringify(
-            executedRows(await tx.execute(sql`EXPLAIN (COSTS OFF) ${query}`)),
+          expectSourceLedCanaryPlan(
+            await tx.execute(sql`EXPLAIN (COSTS OFF) ${query}`),
           );
-          expect(plan).toContain(
-            "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
-          );
-          expect(plan).not.toContain("Seq Scan");
-          expect(plan).not.toContain("Sort");
         }
       });
     });

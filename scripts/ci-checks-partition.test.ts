@@ -2888,6 +2888,8 @@ const conditionEvaluator = ({
   const context = createContext({
     cancelled: () => cancelled,
     github: { event_name: event },
+    // A pull request or merge group run carries no workflow inputs.
+    inputs: {},
     steps: outcomes,
     // This oracle proves continuation under full selection; root selection has
     // its own package enumeration and workflow gate census.

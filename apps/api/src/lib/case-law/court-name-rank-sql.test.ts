@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
   courtNameWeightSql,
   courtWeightSql,
-} from "@/api/handlers/case-law/citation-score";
-import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
+} from "@/api/lib/case-law/citation-score";
 import {
   courtNameTierSql,
   courtTierSqlFromMap,

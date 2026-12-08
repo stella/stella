@@ -165,6 +165,7 @@
   "chat.localRun.notices.recovered": "The model responded again after the coding agent on your computer retried.",
   "chat.localRun.notices.retrying": "The model is not responding. The coding agent on your computer is trying again.",
   "chat.localRun.notices.retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
+  "chat.localRun.notices.signInEnding": "The coding agent on your computer will need you to sign in again between {from} and {until}. Sign in through stella desktop before then.",
   "chat.localRun.notices.skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them.",
   "chat.localRun.output.arriving": "Still arriving from the computer that ran this step",
   "chat.localRun.output.command": "Output",

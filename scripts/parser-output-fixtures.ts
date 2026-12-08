@@ -6,6 +6,7 @@ import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-
 import { assembleAtRisDecision } from "@stll/case-law-adapters/at-courts";
 import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
+import { markPublisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import {
   type DecisionSupplement,
   decodeSourceRawEnvelope,
@@ -1049,6 +1050,8 @@ const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
 export const collectParserOutputs = async (
   fixtureRoot: string,
 ): Promise<Record<string, Record<string, unknown>>> => {
+  // Adapter fixtures answer over HTTP without a corpus row, as under bun test.
+  markPublisherGateTestRunner();
   const warnings: LogRecord[] = [];
   setLogSinkForTesting((record) => {
     if (record.severityText === "WARN" || record.severityText === "ERROR") {

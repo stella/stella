@@ -30,6 +30,8 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 // reads, in a later step of the same subagent (the agent engine's ACP turn).
 // Each step has one result, so the later step is an ordinary one: it must
 // stream and reload alike, and the earlier step must keep what it showed.
+// A subagent that works on after the prompt's answer keeps the turn open:
+// its step ends after the call that started it, and after the answer's text.
 
 const SUBAGENT = "child-a";
 const FIRST_STEP = `${SUBAGENT}:subagent:1`;
@@ -104,6 +106,39 @@ const turnEvents: readonly HarnessEvent[] = [
     messageId: "answer",
     text: "The leases end in 2027.",
   },
+  { type: "turn.completed", usage: null, boundary: null },
+];
+
+/**
+ * The ACP turn's events when the agent answers while a subagent it started
+ * in the background still works: the subagent's step ends last.
+ */
+const afterAnswerEvents: readonly HarnessEvent[] = [
+  {
+    type: "session.started",
+    sessionId: harnessSessionId("session-after-answer"),
+    continuation: { type: "fresh" },
+  },
+  { type: "tool.started", toolCall: task },
+  {
+    type: "tool.completed",
+    toolCall: task,
+    result: {
+      content: chatLocalRunToolResultContent({
+        name: CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool,
+        result: { status: "completed" },
+      }),
+      status: "succeeded",
+    },
+  },
+  { type: "text.delta", messageId: "answer", delta: "A subagent reads " },
+  {
+    type: "text.completed",
+    messageId: "answer",
+    text: "A subagent reads the leases.",
+  },
+  { type: "tool.started", toolCall: subagentStep(FIRST_STEP) },
+  completedStep(FIRST_STEP, "Both leases end in 2027."),
   { type: "turn.completed", usage: null, boundary: null },
 ];
 
@@ -190,6 +225,32 @@ describe("a subagent's message that changes after its step ended", () => {
     expect(toolCalls(stored)).toEqual(toolCalls(live));
     expect(toolResultIds(stored)).toEqual(toolResultIds(live));
     expect(toolResultIds(live)).toHaveLength(3);
+    expect(
+      diffLiveAgainstReload({
+        live: [live],
+        reload: [asTestRaw<UIMessage>(stored)],
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("a subagent that works on after the prompt's answer", () => {
+  test("shows its step after the answer's text, streamed and reloaded alike", async () => {
+    const computer = createComputer();
+    computer.events(await harnessChunks([...afterAnswerEvents]));
+    computer.finish();
+    const read = await readAll(
+      localSource(computer)(new AbortController().signal),
+    );
+    const live = liveAnswer(read);
+    const stored = reloaded(live);
+
+    expect(
+      toolCalls(live).map(({ id }) => String(id).split("_").at(-1)),
+    ).toEqual(["task-1", FIRST_STEP]);
+    expect(toolCalls(stored)).toEqual(toolCalls(live));
+    expect(toolResultIds(stored)).toEqual(toolResultIds(live));
+    expect(toolResultIds(live)).toHaveLength(2);
     expect(
       diffLiveAgainstReload({
         live: [live],

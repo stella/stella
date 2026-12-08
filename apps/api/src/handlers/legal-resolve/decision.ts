@@ -13,6 +13,7 @@ import {
   PUBLIC_COUNTRY_CAPABILITIES,
   PUBLIC_COUNTRY_SURFACE_OPEN,
 } from "@stll/api-contract/public-country-capability";
+import type { PublicCountry } from "@stll/api-contract/public-country-capability";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { compareByLocale, compareCodeUnit } from "@stll/collation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -301,7 +302,35 @@ type ResolveDecisionOptions = {
   admission: LawReadAdmission;
   country: string;
   identifier: string;
+  /**
+   * The caller's reading languages (`caseLawReadingLanguages`): which
+   * language version the resolved decision is read as.
+   */
+  readingLanguages: readonly string[];
   dependencies?: DecisionResolverDependencies;
+};
+
+const COUNTRY_UNAVAILABLE = { status: "country_unavailable" } as const;
+
+/**
+ * The country a decision is resolved in, as its alpha-3 code, or the
+ * `country_unavailable` answer when the input names no country or one whose
+ * identity surface is not open.
+ */
+const identityCountry = (
+  countryInput: string,
+): PublicCountry | typeof COUNTRY_UNAVAILABLE => {
+  const normalized = normalizeCountry(countryInput);
+  if (!normalized.ok) {
+    return COUNTRY_UNAVAILABLE;
+  }
+  const country = normalized.value.alpha3;
+  return isPublicCountry(country) &&
+    PUBLIC_COUNTRY_SURFACE_OPEN.identity[
+      PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw
+    ]
+    ? country
+    : COUNTRY_UNAVAILABLE;
 };
 
 /**
@@ -313,6 +342,7 @@ const resolveConstrainedDecision = async ({
   admission: _admission,
   country: countryInput,
   identifier,
+  readingLanguages,
   dependencies: {
     lookup = lookupDecisionsByIdentity,
     read = readDecisionReaderSource,
@@ -323,20 +353,9 @@ const resolveConstrainedDecision = async ({
   if (identifier.trim().length === 0) {
     return { status: "incomplete_identifier", missing: ["identifier"] };
   }
-  const normalized = normalizeCountry(countryInput);
-  if (!normalized.ok) {
-    return { status: "country_unavailable" };
-  }
-  const country = normalized.value.alpha3;
-  if (!isPublicCountry(country)) {
-    return { status: "country_unavailable" };
-  }
-  if (
-    !PUBLIC_COUNTRY_SURFACE_OPEN.identity[
-      PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw
-    ]
-  ) {
-    return { status: "country_unavailable" };
+  const country = identityCountry(countryInput);
+  if (typeof country !== "string") {
+    return country;
   }
   const grammar = decisionDocketGrammarForCountry(country);
   const reporters = decisionReporterGrammarForJurisdiction(country);
@@ -352,6 +371,7 @@ const resolveConstrainedDecision = async ({
     country,
     countries: CASE_LAW_SURFACE_COUNTRIES.identity,
     locator: decisionIdentityLocatorOf(intent),
+    readingLanguages,
   });
   const named = namesCourt(
     decisionConstraints({
@@ -377,6 +397,7 @@ const resolveConstrainedDecision = async ({
             family: intent.family,
             selector: { kind: "none" },
           },
+          readingLanguages,
         })
       : [];
   const holders = [
