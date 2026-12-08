@@ -27,6 +27,18 @@ const acceptLanguageTags = (header: string): string[] =>
     .map((part) => part.split(";")[0]?.trim().replace("_", "-") ?? "")
     .filter((tag) => tag.length > 0);
 
+/**
+ * The first language an Accept-Language header lists, as sent, whether or
+ * not the UI is translated into it: the caller's own reading language.
+ * Clients list their languages most preferred first.
+ */
+export const acceptLanguagePrimaryTag = (
+  request: Request | undefined,
+): string | null => {
+  const header = request?.headers.get("Accept-Language");
+  return header ? (acceptLanguageTags(header)[0] ?? null) : null;
+};
+
 export const extractLangFromRequest = (
   request: Request | undefined,
 ): SupportedLang =>

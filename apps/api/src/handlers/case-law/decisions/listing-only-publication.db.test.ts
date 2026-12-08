@@ -311,6 +311,7 @@ test(
     );
 
     const shelf = await readLatestDecisionsByCourt({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       courts: [{ court: COURT, tierLabel: "supreme" }],
