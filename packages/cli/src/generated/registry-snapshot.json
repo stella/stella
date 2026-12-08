@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26936,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -9419,7 +9419,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4154,
+          "maxLength": 512,
           "description": "Opaque cursor from the previous page"
         },
         "limit": {
@@ -10015,7 +10015,8 @@
             {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
             },
             {
               "type": "null"
@@ -10028,7 +10029,8 @@
             {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
             },
             {
               "type": "null"

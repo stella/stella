@@ -209,9 +209,9 @@
       "name": "list_contacts",
       "nameChars": 13,
       "descriptionChars": 233,
-      "inputSchemaChars": 577,
-      "totalChars": 823,
-      "estimatedTokens": 323
+      "inputSchemaChars": 576,
+      "totalChars": 822,
+      "estimatedTokens": 322
     },
     {
       "name": "list_documents",
@@ -545,9 +545,9 @@
       "name": "save_contact",
       "nameChars": 12,
       "descriptionChars": 172,
-      "inputSchemaChars": 7926,
-      "totalChars": 8110,
-      "estimatedTokens": 3364
+      "inputSchemaChars": 7996,
+      "totalChars": 8180,
+      "estimatedTokens": 3394
     },
     {
       "name": "save_document",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157428,
-    "estimatedTokens": 62675
+    "characters": 157497,
+    "estimatedTokens": 62704
   }
 }
