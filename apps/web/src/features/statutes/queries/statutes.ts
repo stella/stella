@@ -6,6 +6,10 @@ import {
   LEGISLATION_WINDOW_DISPOSITION_BASES,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
+import {
+  clampSearchQueryParam,
+  STATUTE_TITLE_QUERY_MAX_BYTES,
+} from "@stll/api-contract/limits";
 import { PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX } from "@stll/api-contract/search";
 import type { StatuteListSort } from "@stll/api-contract/statute-list-sort";
 
@@ -127,7 +131,12 @@ const readStatutesPage = async ({
       }),
       ...(filters.language !== undefined && { language: filters.language }),
       ...(filters.number !== undefined && { number: filters.number }),
-      ...(filters.query !== undefined && { query: filters.query }),
+      ...(filters.query !== undefined && {
+        query: clampSearchQueryParam(
+          filters.query,
+          STATUTE_TITLE_QUERY_MAX_BYTES,
+        ),
+      }),
       ...(filters.sort !== undefined && { sort: filters.sort }),
       ...(filters.validity !== undefined && { validity: filters.validity }),
       ...(filters.year !== undefined && { year: Number(filters.year) }),

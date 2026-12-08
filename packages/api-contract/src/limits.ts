@@ -178,21 +178,29 @@ const utf8ByteLengthOf = (codePoint: number): number => {
 };
 
 /**
- * A search query cut to what a URL parameter admits: at most
- * `SEARCH_QUERY_MAX_LENGTH` UTF-16 units and `SEARCH_QUERY_PARAM_MAX_BYTES`
- * UTF-8 bytes, never splitting a character. A lone surrogate counts as the
- * three-byte replacement character it is encoded as.
+ * A statute list's title filter, in UTF-8 bytes: the list's other filters and
+ * its cursor take the rest of what a query string carries. A title matches a
+ * fragment of itself, so a cut filter still finds what the whole one would.
  */
-export const clampSearchQueryParam = (text: string): string => {
+export const STATUTE_TITLE_QUERY_MAX_BYTES = 128;
+
+/**
+ * A search query cut to what a URL parameter admits: at most
+ * `SEARCH_QUERY_MAX_LENGTH` UTF-16 units and `maxBytes` UTF-8 bytes
+ * (`SEARCH_QUERY_PARAM_MAX_BYTES` unless the parameter takes fewer), never
+ * splitting a character. A lone surrogate counts as the three-byte
+ * replacement character it is encoded as.
+ */
+export const clampSearchQueryParam = (
+  text: string,
+  maxBytes: number = SEARCH_QUERY_PARAM_MAX_BYTES,
+): string => {
   let units = 0;
   let bytes = 0;
   for (const character of text) {
     const nextBytes = bytes + utf8ByteLengthOf(character.codePointAt(0) ?? 0);
     const nextUnits = units + character.length;
-    if (
-      nextUnits > SEARCH_QUERY_MAX_LENGTH ||
-      nextBytes > SEARCH_QUERY_PARAM_MAX_BYTES
-    ) {
+    if (nextUnits > SEARCH_QUERY_MAX_LENGTH || nextBytes > maxBytes) {
       break;
     }
     units = nextUnits;

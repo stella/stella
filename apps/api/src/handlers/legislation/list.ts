@@ -9,6 +9,7 @@ import { LAW_YEAR_BOUNDS } from "@stll/api-contract/law-year";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-status";
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
+import { STATUTE_TITLE_QUERY_MAX_BYTES } from "@stll/api-contract/limits";
 import { MAGYAR_KOZLONY_NUMBERED_WORK_PATTERN } from "@stll/api-contract/magyar-kozlony-designation";
 import { STATUTE_ELI_IDENTITY_PATTERN } from "@stll/api-contract/statute-identity";
 import {
@@ -132,7 +133,13 @@ const LIST_CURSOR_MAX_CHARS = Math.max(
 
 export const listStatutesQuerySchema = v.object({
   country: tPublicLawCountry,
-  query: v.optional(v.pipe(v.string(), v.maxLength(256))),
+  query: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(STATUTE_TITLE_QUERY_MAX_BYTES),
+      v.maxBytes(STATUTE_TITLE_QUERY_MAX_BYTES),
+    ),
+  ),
   /** Year in the act number, not the consolidation date. */
   year: v.optional(
     numberFromString(
