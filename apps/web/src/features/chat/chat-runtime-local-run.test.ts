@@ -735,6 +735,7 @@ describe("a step the run asks the member to approve", () => {
       const rejoined = installRunningTurn();
       rejoined.send(
         ...openedCall(CALL_ID, "command_execution"),
+        restated(approvalRequest),
         restated({
           ...approvalRequest,
           status: "expired",

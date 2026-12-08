@@ -3505,7 +3505,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
               );
             }}
             turnStatus={turnStatus}
-            key={`${message.id}-process-${group.startIndex}`}
+            // Keyed by its place (`runDisclosureIds`), so a run its intent
+            // joins keeps its state.
+            key={`${message.id}-process-${String(disclosureIds.at(-1))}`}
             liveStep={
               isLiveGroup && lastVisibleEntry
                 ? getProcessStepTitle(lastVisibleEntry)
