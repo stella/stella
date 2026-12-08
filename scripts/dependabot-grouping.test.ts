@@ -553,10 +553,11 @@ describe("Dependabot dependency groups", () => {
     }
   });
 
-  // "/" covers only .github/workflows; a composite action outside the watched
-  // directories keeps its action pins forever, and a stale stella/.github pin
-  // there splits the one commit the stella-shared group moves.
-  test("watches every composite action that pins an action", async () => {
+  // "/" covers only .github/workflows, so composite actions need their own
+  // entry; without it their action pins never move. Dependabot opens one pull
+  // request per listed directory, so only the "/" entry may move a
+  // stella/.github pin: the stella-shared group then moves every call at once.
+  test("updates every composite action's pins and shared pins only from /", async () => {
     const dependabot: unknown = Bun.YAML.parse(
       await Bun.file(
         new URL("../.github/dependabot.yml", import.meta.url),
@@ -568,15 +569,19 @@ describe("Dependabot dependency groups", () => {
     const actionUpdates = dependabot["updates"]
       .filter(isRecord)
       .filter((update) => update["package-ecosystem"] === "github-actions");
-    expect(actionUpdates).toHaveLength(1);
-    expect(actionUpdates[0]).not.toHaveProperty("directory");
+    expect(actionUpdates).toHaveLength(2);
+    const [workflows, actions] = actionUpdates;
+    expect(workflows).toHaveProperty("directory", "/");
+    expect(workflows).not.toHaveProperty("directories");
+    expect(workflows).toHaveProperty("groups.stella-shared");
+    expect(actions).not.toHaveProperty("directory");
     const watched = readStringArray(
-      actionUpdates[0]?.["directories"],
-      "github-actions directories",
+      actions?.["directories"],
+      "composite action directories",
     ).map((directory) => new Bun.Glob(directory));
     const covered = (directory: string) =>
       watched.some((glob) => glob.match(directory));
-    expect(covered("/")).toBe(true);
+    expect(covered("/")).toBe(false);
 
     const tracked = Bun.spawnSync(
       ["git", "ls-files", "-z", "--", ".github/actions"],
@@ -607,15 +612,34 @@ describe("Dependabot dependency groups", () => {
         );
       })
       .map((file) => `/${file.split("/").slice(0, -1).join("/")}`);
-    // The pins the review named, so an empty scan cannot pass.
+    // Actions known to pin one, so an empty scan cannot pass.
     expect(pinning).toEqual(
       expect.arrayContaining([
-        "/.github/actions/marketing-capture",
         "/.github/actions/build-web-image",
         "/.github/actions/ci-install",
+        "/.github/actions/provenance",
       ]),
     );
     expect(pinning.filter((directory) => !covered(directory))).toEqual([]);
+
+    // The patterns that gather every shared call into the stella-shared
+    // group, so this entry ignores exactly what that group moves.
+    const sharedPatterns = readStringArray(
+      isRecord(workflows?.["groups"]) &&
+        isRecord(workflows["groups"]["stella-shared"])
+        ? workflows["groups"]["stella-shared"]["patterns"]
+        : undefined,
+      "stella-shared patterns",
+    );
+    expect(sharedPatterns.length).toBeGreaterThan(0);
+    const ignored = Array.isArray(actions?.["ignore"])
+      ? actions["ignore"].flatMap((rule) =>
+          isRecord(rule) && typeof rule["dependency-name"] === "string"
+            ? [rule["dependency-name"]]
+            : [],
+        )
+      : [];
+    expect(ignored).toEqual(expect.arrayContaining(sharedPatterns));
   });
 
   test("leaves prod-mirrored image majors to the infrastructure change", async () => {

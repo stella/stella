@@ -2,12 +2,7 @@ version: 2
 
 updates:
   - package-ecosystem: "github-actions"
-    # "/" scans only .github/workflows (and a root action.yml); each composite
-    # action under .github/actions pins its own actions, so the glob watches
-    # those too. The dependabot config test fails when an action is missed.
-    directories:
-      - "/"
-      - "/.github/actions/*"
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -25,6 +20,40 @@ updates:
         patterns:
           - "stella/.github/*"
           - "stella/.github/.github/workflows/*"
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+    reviewers:
+      - "jan-kubica"
+      - "nnad3N"
+
+  # "/" above scans only .github/workflows, so the actions each composite
+  # action pins are updated here. Dependabot opens a pull request per listed
+  # directory, so this entry never moves a stella/.github pin: those live only
+  # in workflows, where the stella-shared group moves them together. The
+  # dependabot config test fails when a pinning action falls outside it.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/.github/actions/*"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    # Match minimumReleaseAge (5 days) in bunfig.toml
+    cooldown:
+      default-days: 5
+    ignore:
+      - dependency-name: "stella/.github/*"
+      - dependency-name: "stella/.github/.github/workflows/*"
+    groups:
       minor-and-patch:
         patterns:
           - "*"
