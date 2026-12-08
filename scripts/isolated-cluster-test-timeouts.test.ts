@@ -10,7 +10,14 @@ import {
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const CLUSTER_FIXTURE = "withIsolatedPostgresCluster";
-const TEST_CALLS = new Set(["test", "it", "beforeAll", "beforeEach"]);
+const TEST_CALLS = new Set([
+  "test",
+  "it",
+  "beforeAll",
+  "beforeEach",
+  "afterAll",
+  "afterEach",
+]);
 
 const calleeRoot = (callee: Node): string | undefined => {
   if (callee.type === "Identifier") {
@@ -46,6 +53,28 @@ const callsFixture = (node: Node) => {
  */
 const findUnbudgetedClusterTests = (file: string, source: string) => {
   const parsed = parseSource(file, source);
+  // A test or hook may pass a function declared elsewhere in the file by
+  // name; a name bound to any function that boots a cluster counts.
+  const bootingNames = new Set<string>();
+  walk(parsed.program, (node) => {
+    if (
+      node.type === "FunctionDeclaration" &&
+      node.id !== null &&
+      callsFixture(node)
+    ) {
+      bootingNames.add(node.id.name);
+    }
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init !== null &&
+      (node.init.type === "ArrowFunctionExpression" ||
+        node.init.type === "FunctionExpression") &&
+      callsFixture(node.init)
+    ) {
+      bootingNames.add(node.id.name);
+    }
+  });
   const violations: string[] = [];
   walk(parsed.program, (node) => {
     if (node.type !== "CallExpression") {
@@ -57,10 +86,12 @@ const findUnbudgetedClusterTests = (file: string, source: string) => {
     }
     const callback = node.arguments.find(
       (argument) =>
-        argument.type === "ArrowFunctionExpression" ||
-        argument.type === "FunctionExpression",
+        ((argument.type === "ArrowFunctionExpression" ||
+          argument.type === "FunctionExpression") &&
+          callsFixture(argument)) ||
+        (argument.type === "Identifier" && bootingNames.has(argument.name)),
     );
-    if (callback === undefined || !callsFixture(callback)) {
+    if (callback === undefined) {
       return;
     }
     const callbackIndex = node.arguments.indexOf(callback);
@@ -86,6 +117,33 @@ test("unrelated", async () => {});
 `;
   expect(findUnbudgetedClusterTests("fixture.test.ts", source)).toEqual([
     `fixture.test.ts:3: a test that calls ${CLUSTER_FIXTURE} passes an explicit timeout with a "// timeout: <reason>" comment`,
+  ]);
+});
+
+test("reports teardown hooks and callbacks passed by name", () => {
+  const source = `
+import { afterAll, afterEach, test } from "bun:test";
+const boot = async () => {
+  await withIsolatedPostgresCluster({}, async () => {});
+};
+async function teardown() {
+  await withIsolatedPostgresCluster({}, async () => {});
+}
+const quiet = async () => {};
+afterAll(async () => {
+  await withIsolatedPostgresCluster({}, async () => {});
+});
+test("by name", boot);
+afterEach(teardown);
+test("budgeted by name", boot, 120_000); // timeout: boots a cluster
+test("quiet by name", quiet);
+`;
+  const message = (line: number, name: string) =>
+    `fixture.test.ts:${line}: a ${name} that calls ${CLUSTER_FIXTURE} passes an explicit timeout with a "// timeout: <reason>" comment`;
+  expect(findUnbudgetedClusterTests("fixture.test.ts", source)).toEqual([
+    message(10, "afterAll"),
+    message(13, "test"),
+    message(14, "afterEach"),
   ]);
 });
 
