@@ -77,14 +77,21 @@ const frames = rerecordFullOutputFrames(reference, {
     return current.fullOutput;
   },
 });
-const hydrations = new Map(
-  [...reference.hydrations.keys()].map((cell) => [
-    cell,
-    rowOf(cell).result.fetchStarts,
-  ]),
+// The recorded hydration counters are expectations, not rendered output: a
+// re-record keeps them, and a replay that starts a different number of
+// hydrations is a behaviour change the oracle must report, never re-record.
+const changedHydrations = [...reference.hydrations].filter(
+  ([cell, starts]) => rowOf(cell).result.fetchStarts !== starts,
 );
+if (changedHydrations.length > 0) {
+  panic(
+    `Hydration starts changed for cells ${changedHydrations
+      .map(([cell]) => cell)
+      .join(", ")}; run the oracle and fix the reader instead of re-recording`,
+  );
+}
 
-const encoded = encodeFullOutputReference(frames, hydrations);
+const encoded = encodeFullOutputReference(frames, reference.hydrations);
 const digest = sha256Hex(new TextEncoder().encode(encoded));
 if (digest === FULL_OUTPUT_REFERENCE_SHA256) {
   console.log(`full outputs unchanged (${digest})`);

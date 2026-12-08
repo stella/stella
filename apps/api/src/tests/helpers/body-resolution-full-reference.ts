@@ -46,7 +46,7 @@ export const FULL_OUTPUT_REFERENCE_SHA256 =
 const IDENTITY_TOKEN = "@@DECISION_ID@@";
 
 export type FullOutputReferencePhase = "stored" | "hydrated";
-export type FullOutputReferenceScope = "preserve" | "supplemented";
+type FullOutputReferenceScope = "preserve" | "supplemented";
 export type FullOutputReferenceFrame = {
   cell: number;
   phase: FullOutputReferencePhase;
