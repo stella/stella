@@ -1766,19 +1766,6 @@ describe("Claude Code adapter over stream-json stdio", () => {
     });
   });
 
-  test("settings the CLI dropped end the turn before its prompt is sent", async () => {
-    const { events, received } = await run("settings_not_in_effect");
-    expect(terminal(events)).toMatchObject({
-      type: "turn.failed",
-      failure: { type: "provider_error", code: "start_rejected" },
-    });
-    expect(received().some(({ type }) => type === "user")).toBe(false);
-    expect(events.map(({ type }) => type)).not.toContain("tool.started");
-    // Any other notice is the CLI's own banner.
-    const other = await run("informational_other");
-    expect(terminal(other.events)?.type).toBe("turn.completed");
-  });
-
   test("a malformed line fails the turn as a protocol violation", async () => {
     const { events } = await run("malformed");
     expect(terminal(events)).toMatchObject({
@@ -2517,6 +2504,74 @@ describe("Claude Code approval modes", () => {
     });
   });
 
+  test("full auto runs once the CLI says its sandbox is in effect, asked once before stella's tools and the prompt", async () => {
+    const { events, received } = await run("tool_calls", {
+      overrides: {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const sent = received().flatMap(({ type, request }) =>
+      type === "control_request" || type === "user"
+        ? [request?.subtype ?? type]
+        : [],
+    );
+    expect(sent.slice(0, 4)).toEqual([
+      "initialize",
+      "get_settings",
+      "mcp_set_servers",
+      "user",
+    ]);
+    expect(sent.filter((subtype) => subtype === "get_settings")).toHaveLength(
+      1,
+    );
+  });
+
+  test.each(["plan", "ask", "auto"] as const)(
+    "%s never asks which settings are in effect",
+    async (approvals) => {
+      const { events, controlRequests } = await run("tool_calls", {
+        overrides: {
+          policy: { network: "open", fs: "workspace", approvals },
+        },
+      });
+      expect(terminal(events)?.type).toBe("turn.completed");
+      expect(controlRequests("get_settings")).toEqual([]);
+    },
+  );
+
+  test("full auto whose sandbox the CLI did not put in effect never sends the prompt, so no tool runs", async () => {
+    const harness = harnessFor("sandbox_not_in_effect");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("did not turn on the sandbox"),
+    });
+    // The script runs a command once the prompt arrives; it never does.
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+    expect(harness.controlRequests("mcp_set_servers")).toEqual([]);
+    // A refusal is not a slow start: no second process.
+    expect(harness.startups()).toHaveLength(1);
+  });
+
+  test("full auto whose CLI does not say which settings are in effect does not run", async () => {
+    const harness = harnessFor("settings_unanswered");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("did not say which settings"),
+    });
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+  });
+
   test("where the CLI has no sandbox, full auto is not offered and never starts the CLI", async () => {
     for (const platform of ["win32", "linux"] as const) {
       const harness = harnessFor("probe", { platform });
@@ -2988,6 +3043,22 @@ describe("Claude Code skill folders", () => {
       },
     });
     await finished();
+  });
+
+  test("in full auto, skill folder rules the CLI does not apply stop the turn before its prompt", async () => {
+    const skill = skillFolder("fixture-skill");
+    const harness = harnessFor("skill_rules_not_in_effect");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skill],
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("editing your skills"),
+    });
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
   });
 
   test("every flag's value is attached to it, except the settings object", async () => {

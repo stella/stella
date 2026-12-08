@@ -265,7 +265,7 @@ export type HarnessFailure =
   | { type: "protocol_violation"; message: string }
   /**
    * The run's approval mode needs the harness's OS sandbox and the sandbox
-   * could not start; the run never runs without it.
+   * could not start or is not in effect; the run never runs without it.
    */
   | { type: "sandbox_unavailable"; message: string }
   /**
