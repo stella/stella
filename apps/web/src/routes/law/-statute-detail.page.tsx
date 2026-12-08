@@ -196,10 +196,10 @@ const usePreparedStatuteDocument = (
   statuteTitle: string,
 ) => {
   const document = useStatuteDocument(statute);
-  const shownBlocks = document?.blocks ?? null;
-  const laterHeadings = document?.laterHeadings ?? [];
+  const shownBlocks = document === null ? null : document.blocks;
+  const laterHeadings = document === null ? [] : document.laterHeadings;
   const preparedReader = prepareStatuteReader({
-    blocks: shownBlocks ?? [],
+    blocks: shownBlocks === null ? [] : shownBlocks,
     laterHeadings,
     statuteTitle,
   });

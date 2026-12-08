@@ -99,7 +99,8 @@ export const boundedJsonBytes = (
           if (bytes > limit) {
             return null;
           }
-          stack.push((next as Record<string, unknown>)[key]);
+          const entry: unknown = Reflect.get(next, key);
+          stack.push(entry);
         }
       }
     }
