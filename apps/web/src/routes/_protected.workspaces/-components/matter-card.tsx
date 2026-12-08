@@ -309,18 +309,14 @@ export const MatterCard = ({
   );
 };
 
-/** Color-code recency: today = foreground, this week = muted, older = faded. */
+/** Color-code recency: today = foreground, anything older = muted. */
 const getRecencyClass = (date: string): string => {
   const timestamp = Temporal.Instant.from(date);
   const age =
     Temporal.Now.instant().epochMilliseconds - timestamp.epochMilliseconds;
-  if (age < DAY_IN_MS) {
-    return "text-foreground text-xs";
-  }
-  if (age < 7 * DAY_IN_MS) {
-    return "text-muted-foreground text-xs";
-  }
-  return "text-foreground-subtle text-xs";
+  return age < DAY_IN_MS
+    ? "text-foreground text-xs"
+    : "text-muted-foreground text-xs";
 };
 
 type DeadlineUrgency = "overdue" | "soon" | "thisWeek" | "later";

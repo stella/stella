@@ -575,7 +575,6 @@
       "back": "Zurück zur Liste",
       "download": "{fileName} herunterladen",
       "noFilesInside": "Darin sind keine Dateien.",
-      "noMatches": "Keine Datei entspricht „{query}“.",
       "noPreview": "Für diesen Dateityp gibt es keine Vorschau. Laden Sie die Datei herunter oder speichern Sie sie in einer Akte.",
       "notConverted": "Diese Datei konnte nicht für die Vorschau umgewandelt werden. Laden Sie sie herunter oder speichern Sie sie in einer Akte.",
       "open": "{fileName} öffnen",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Dies ist die letzte Quelle.",
     "mailbox": {
       "messages": "Nachrichten",
-      "noMatches": "Keine Nachricht entspricht „{query}“.",
       "noMessages": "Dieses Postfach enthält keine Nachrichten.",
       "search": "Nachrichten durchsuchen",
       "truncated": "Nur die ersten {count, number} Nachrichten werden angezeigt.",
@@ -625,7 +623,6 @@
       "description": "Wählen Sie die Akten aus, auf die dieser Chat zurückgreifen kann.",
       "empty": "Keine Akten verfügbar.",
       "noMatter": "Keine Akte",
-      "noResults": "Keine Akte stimmt mit „{query}“ überein.",
       "searchPlaceholder": "Akten oder Mandanten suchen…",
       "title": "Aktenkontext"
     },

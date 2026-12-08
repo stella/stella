@@ -210,6 +210,10 @@ const mount = async (
   return client;
 };
 
+// What a search for `query` that matched nothing says.
+const searchMissLine = (query: string) =>
+  messages.search.noResults.replace("{query}", () => query);
+
 const expectReadError = async () => {
   await testing.waitFor(() =>
     expect(testing.screen.getByRole("alert")).toBeTruthy(),
@@ -217,6 +221,7 @@ const expectReadError = async () => {
   expect(
     testing.screen.queryByText(messages.contacts.noContactsFound),
   ).toBeNull();
+  expect(testing.screen.queryByText(searchMissLine("Eva"))).toBeNull();
   expect(testing.screen.queryByText(messages.contacts.emptyTitle)).toBeNull();
   expect(capturedErrors.length).toBeGreaterThan(0);
 };
@@ -273,11 +278,13 @@ test("contacts filtered search offers recovery and authoritative empty results",
       queryKey: contactsKeys.lists(ORGANIZATION),
     });
   });
+  // A search that matched nothing names the query, not the first-use copy.
   await testing.waitFor(() =>
-    expect(
-      testing.screen.getByText(messages.contacts.noContactsFound),
-    ).toBeTruthy(),
+    expect(testing.screen.getByText(searchMissLine("Eva"))).toBeTruthy(),
   );
+  expect(
+    testing.screen.queryByText(messages.contacts.noContactsFound),
+  ).toBeNull();
 });
 
 test("contacts failed refresh retains authoritative rows with recovery", async () => {

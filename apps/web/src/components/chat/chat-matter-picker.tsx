@@ -1,5 +1,5 @@
 import { useDeferredValue, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -28,6 +28,8 @@ import {
   MatterPickerTriggerPendingContent,
 } from "@/components/chat/chat-matter-picker.pending";
 import { COMPOSER_LIST_VIEWPORT_CLASS_NAME } from "@/components/chat/composer-submenu-search";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -167,16 +169,20 @@ const MatterPickerSearch = ({
         clearLabel={t("common.clearSearch")}
         dir={contentDir(search)}
         onKeyDown={(e) => {
-          // base-ui's Menu listens for keystrokes (typeahead
-          // jumps to items, arrows move focus, etc.) which
-          // hijacks the user's typing in this search input.
-          // Stop every non-closing key so typed characters
-          // actually land here. Escape closes the picker from
-          // inside the field: SearchField would otherwise spend
-          // it on clearing a typed query and keep it from the
-          // menu.
+          // base-ui's Menu listens for keystrokes (typeahead jumps to
+          // items, arrows move focus), which would hijack typing in this
+          // field. A plain arrow goes on to the menu, so it moves from the
+          // field into its rows (and a miss's Clear search); every other
+          // key stays here: typed characters land in the field, a modified
+          // arrow edits the selection, and an arrow during composition
+          // picks an input-method candidate. Escape closes the picker from
+          // inside the field: SearchField would otherwise spend it on
+          // clearing a typed query and keep it from the menu.
           if (e.key === "Escape") {
             onDismiss();
+            return;
+          }
+          if (isMenuArrow(e)) {
             return;
           }
           e.stopPropagation();
@@ -195,6 +201,15 @@ const MatterPickerSearch = ({
  *  it, as on a link: the platform's command key with Enter or a click. */
 const OPEN_IN_NEW_TAB_KEYS = "Control+Enter Meta+Enter";
 const MIDDLE_BUTTON = 1;
+
+/** A plain arrow, meant for the menu's rows rather than the field's text. */
+const isMenuArrow = (event: KeyboardEvent<HTMLInputElement>) =>
+  (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+  !event.nativeEvent.isComposing &&
+  !event.altKey &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.shiftKey;
 
 /** One matter in the picker: one menu item, so a matter is one arrow-key
  *  stop. A press toggles it; a press with the command key, or a middle
@@ -330,7 +345,7 @@ export const ChatMatterPicker = ({
   const filtered = filterMatterPickerItems({
     getClientLabel: (matter) => matter.clientLabel,
     items: matters,
-    query: deferredSearch,
+    query: toSearchQuery(deferredSearch),
   });
 
   const mattersByClient = (() => {
@@ -544,13 +559,17 @@ export const ChatMatterPicker = ({
                 return null;
               }
               return (
-                <div className="text-muted-foreground p-3 text-center text-xs">
-                  {search.length > 0
-                    ? t("inspector.matterPicker.noResults", {
-                        query: search,
-                      })
-                    : t("inspector.matterPicker.empty")}
-                </div>
+                <CollectionEmpty
+                  filters={null}
+                  layout="menu"
+                  noRecords={t("inspector.matterPicker.empty")}
+                  search={{
+                    // The search the groups answer.
+                    query: toSearchQuery(deferredSearch),
+                    onClear: () => setSearch(""),
+                    field: searchRef,
+                  }}
+                />
               );
             }
             return groups.map((group) => (

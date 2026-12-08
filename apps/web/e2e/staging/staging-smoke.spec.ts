@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { setFixedBrowserTime } from "@stll/ui/browser-clock";
 
+import { RECOVERABLE_ERROR_ECHO_TAG } from "../../src/lib/analytics/recoverable-error-event";
 import {
   appShellNavigationLink,
   ROUTE_ERROR_HEADING,
@@ -10,6 +11,7 @@ import {
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
 import { openGlobalSearchDatePicker } from "../helpers/global-search";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
+import { installRecoverableErrorEcho } from "../helpers/recoverable-error-echo";
 import { contractJson, respond } from "../helpers/route-mock";
 import { STAGING_CHECKS } from "../helpers/staging-state";
 import { test } from "../helpers/storm-watch-fixture";
@@ -181,9 +183,12 @@ test.describe("public hydration", () => {
       // locale, and the account itself is never written.
       await preferLocaleInBrowserSession(page, HYDRATION_LOCALE);
 
-      // Hydration mismatches surface as pageerrors (React #418 + a router
-      // invariant) and end in the error boundary; collect them explicitly
-      // so the failure names the real exception instead of a timeout.
+      // Hydration mismatches end in the error boundary: React's recovered
+      // error (#418) reaches the page as the tagged echo of the root's
+      // recoverable-error event, a router invariant as a pageerror. Collect
+      // both explicitly so the failure names the real exception instead of
+      // a timeout.
+      await installRecoverableErrorEcho(page);
       const pageErrors: string[] = [];
       const hydrationConsoleErrors: string[] = [];
       const failedAssets: string[] = [];
@@ -195,7 +200,8 @@ test.describe("public hydration", () => {
         const normalizedText = text.toLowerCase();
         if (
           message.type() === "error" &&
-          (normalizedText.includes("hydrated") ||
+          (text.startsWith(`[${RECOVERABLE_ERROR_ECHO_TAG}]`) ||
+            normalizedText.includes("hydrated") ||
             normalizedText.includes("hydration"))
         ) {
           hydrationConsoleErrors.push(text);
