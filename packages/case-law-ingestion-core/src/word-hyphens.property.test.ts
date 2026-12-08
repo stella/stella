@@ -200,10 +200,9 @@ describe("Word's hyphen codes at the plain-text boundary", () => {
           expect(decision.documentAst).toEqual(
             ast(blocks.map(({ read }, index) => paragraph(read, index))),
           );
-          expect(Object.keys(decision.metadata)).toEqual(["title"]);
-          expect(String(decision.metadata["title"])).toBe(
-            normalizePlainTextInput(label.read).unwrap(),
-          );
+          expect(decision.metadata).toEqual({
+            title: normalizePlainTextInput(label.read).unwrap(),
+          });
           expect(toPlainTextIngestionResult(decision).unwrap()).toEqual(
             decision,
           );
