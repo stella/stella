@@ -376,8 +376,10 @@
     "scripts/package-api-report.test.ts": ["**"],
     "scripts/parse-memo.test.ts": ["**"],
     "scripts/parser-output-derived.test.ts": [
+      "apps/api/package.json",
       "apps/api/src/**",
       "bun.lock",
+      "package.json",
       "packages/**",
       "scripts/derived-output-streams.ts",
       "scripts/parser-output-*.ts",

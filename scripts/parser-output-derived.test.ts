@@ -20,30 +20,32 @@ const git = async (cwd: string, args: string[]) => {
     stderr: "pipe",
   });
   const stderr = await new Response(child.stderr).text();
-  expect(await child.exited, stderr).toBe(0);
+  return { status: await child.exited, stderr };
 };
 
 type SourceEdit = { file: string; from: string; to: string };
 
 /**
- * This checkout's head in a scratch worktree, with writer sources edited in
- * its working tree: what `compareCheckouts` compares against the head commit,
- * the base. An edit whose source text is gone fails rather than comparing two
+ * This checkout's head commit in a scratch worktree, with writer sources
+ * edited in its working tree: what `compareCheckouts` compares against the
+ * head commit, the base. Uncommitted changes in this checkout take no part.
+ * An edit whose source text is gone fails rather than comparing two
  * identical trees.
  */
 const compareEditedWriter = async (edits: readonly SourceEdit[]) => {
   const parent = await mkdtemp(path.join(tmpdir(), "derived-output-proof-"));
   const tree = path.join(parent, "tree");
-  await git(REPOSITORY_ROOT, [
-    "-c",
-    "core.hooksPath=/dev/null",
-    "worktree",
-    "add",
-    "--detach",
-    tree,
-    "HEAD",
-  ]);
   try {
+    const added = await git(REPOSITORY_ROOT, [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "worktree",
+      "add",
+      "--detach",
+      tree,
+      "HEAD",
+    ]);
+    expect(added.status, added.stderr).toBe(0);
     await symlink(
       path.join(REPOSITORY_ROOT, "node_modules"),
       path.join(tree, "node_modules"),
@@ -63,6 +65,7 @@ const compareEditedWriter = async (edits: readonly SourceEdit[]) => {
       adapters: Object.values(DERIVED_OUTPUT_STREAM),
     });
   } finally {
+    // Runs even after a failed add, and never masks the test's own failure.
     await git(REPOSITORY_ROOT, ["worktree", "remove", "--force", tree]);
     await rm(parent, { recursive: true, force: true });
   }

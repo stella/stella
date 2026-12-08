@@ -28,6 +28,7 @@ import { compileRules } from "../apps/api/src/handlers/case-law/polarity/rule-en
 import type { RuleCache } from "../apps/api/src/handlers/case-law/polarity/rule-engine";
 import { SEED_RULES } from "../apps/api/src/handlers/case-law/polarity/seed-rules";
 import { brandDerivedSampleId } from "../apps/api/src/lib/safe-id-boundaries";
+import { isRecord } from "../apps/api/src/lib/type-guards";
 // Through the tree's `scripts/`: the harness runs from a copy beside it.
 import { DERIVED_OUTPUT_STREAM } from "../scripts/derived-output-streams";
 import type { DerivedOutputStream } from "../scripts/derived-output-streams";
@@ -83,25 +84,38 @@ const seedRuleCache = (languages: Iterable<string>): RuleCache =>
     ]),
   );
 
-type DeriveOneOptions = {
+/** What one stream derives from a document, and the log records it wrote. */
+type StreamOutput = { derived: unknown; warnings: unknown[] };
+
+type DeriveOneOptions = Omit<DeriveFixtureOutputsOptions, "derivations"> & {
   input: DerivationInput;
   polarityRules: RuleCache;
-  diagnostic: (value: unknown) => unknown;
 };
 
+/**
+ * A document's two streams. The projection feeds both, so its log records
+ * belong to both. Only the citation plan reads polarity rules and logs; the
+ * review plan writes no record, so the derivation's records belong to the
+ * citation stream.
+ */
 const deriveOne = async ({
   input: { adapter, result },
   polarityRules,
   diagnostic,
-}: DeriveOneOptions): Promise<Record<DerivedOutputStream, unknown>> => {
+  drainWarnings,
+}: DeriveOneOptions): Promise<Record<DerivedOutputStream, StreamOutput>> => {
   const projected = planDecisionProjection({
     languageIdentity: languageIdentityForAdapter(adapter),
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapter),
     result,
     sourceId: FIXTURE_SOURCE_ID,
   });
+  const projection = drainWarnings().map(diagnostic);
   if (projected.isErr()) {
-    const rejected = { rejected: diagnostic(projected.error) };
+    const rejected = {
+      derived: { rejected: diagnostic(projected.error) },
+      warnings: projection,
+    };
     return {
       [DERIVED_OUTPUT_STREAM.CITATIONS]: rejected,
       [DERIVED_OUTPUT_STREAM.REVIEWS]: rejected,
@@ -115,17 +129,27 @@ const deriveOne = async ({
     scopedDb: noDatabase,
     sections: projected.value.sections,
   });
+  const citationWarnings = [...projection, ...drainWarnings().map(diagnostic)];
   if (derived.isErr()) {
     const rejected = { rejected: diagnostic(derived.error) };
     return {
-      [DERIVED_OUTPUT_STREAM.CITATIONS]: rejected,
-      [DERIVED_OUTPUT_STREAM.REVIEWS]: rejected,
+      [DERIVED_OUTPUT_STREAM.CITATIONS]: {
+        derived: rejected,
+        warnings: citationWarnings,
+      },
+      [DERIVED_OUTPUT_STREAM.REVIEWS]: {
+        derived: rejected,
+        warnings: projection,
+      },
     };
   }
   const { citations, reviews } = derived.value;
   return {
-    [DERIVED_OUTPUT_STREAM.CITATIONS]: citationStream(citations, diagnostic),
-    [DERIVED_OUTPUT_STREAM.REVIEWS]: reviews,
+    [DERIVED_OUTPUT_STREAM.CITATIONS]: {
+      derived: citationStream(citations, diagnostic),
+      warnings: citationWarnings,
+    },
+    [DERIVED_OUTPUT_STREAM.REVIEWS]: { derived: reviews, warnings: projection },
   };
 };
 
@@ -144,27 +168,61 @@ const citationStream = (
 };
 
 /**
- * Both derived streams of every fixture document, keyed `adapter / fixture`.
- * The log records a derivation writes belong to both of its streams.
+ * Whether a stream derived nothing a write would store: no citation rows, or
+ * no review plan (`null`, which keeps the stored reviews; an empty plan
+ * clears them, so it counts). Such a document leaves no entry, so a stream
+ * no fixture exercises is uncovered rather than proven by empty entries.
+ */
+const derivesNothing = ({ derived, warnings }: StreamOutput) =>
+  warnings.length === 0 &&
+  (derived === null ||
+    (isRecord(derived) &&
+      derived["disposition"] === "legacy-graph" &&
+      Array.isArray(derived["rows"]) &&
+      derived["rows"].length === 0));
+
+/**
+ * The derived streams of every fixture document, keyed `adapter / fixture`.
+ * Records the seed rules' compilation writes form an entry of their own in
+ * the citation stream, the stream the rules shape.
  */
 export const deriveFixtureOutputs = async ({
   derivations,
   diagnostic,
   drainWarnings,
 }: DeriveFixtureOutputsOptions): Promise<DerivedFixtureOutput[]> => {
+  // Records a collector wrote after its last document belong to no derived
+  // stream; the parser output never attributed them either.
+  drainWarnings();
   const polarityRules = seedRuleCache(
     derivations.map(({ result }) => result.language),
   );
-  const outputs: DerivedFixtureOutput[] = [];
+  const ruleWarnings = drainWarnings().map(diagnostic);
+  const outputs: DerivedFixtureOutput[] =
+    ruleWarnings.length === 0
+      ? []
+      : [
+          {
+            stream: DERIVED_OUTPUT_STREAM.CITATIONS,
+            fixture: "seed polarity rules",
+            output: { derived: null, warnings: ruleWarnings },
+          },
+        ];
   for (const input of derivations) {
-    const derived = await deriveOne({ input, polarityRules, diagnostic });
-    const warnings = drainWarnings().map(diagnostic);
+    const derived = await deriveOne({
+      input,
+      polarityRules,
+      diagnostic,
+      drainWarnings,
+    });
     for (const stream of Object.values(DERIVED_OUTPUT_STREAM)) {
-      outputs.push({
-        stream,
-        fixture: `${input.adapter} / ${input.fixture}`,
-        output: { derived: derived[stream], warnings },
-      });
+      if (!derivesNothing(derived[stream])) {
+        outputs.push({
+          stream,
+          fixture: `${input.adapter} / ${input.fixture}`,
+          output: derived[stream],
+        });
+      }
     }
   }
   return outputs;
