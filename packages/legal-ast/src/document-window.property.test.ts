@@ -172,7 +172,7 @@ const windowAst = (ast: DocumentAst, limits: DocumentWindowBudget) => {
 describe("windowDocumentAst", () => {
   test("a head and its later headings never serialize past the budget", () => {
     assertProperty(
-      "bounded by construction",
+      "a head and its later headings never serialize past the budget",
       fc.property(documentAst, budget, (ast, limits) => {
         const { ast: windowed, window } = windowAst(ast, limits);
         expect(v.is(documentWindowSchema, window)).toBe(true);
@@ -204,7 +204,7 @@ describe("windowDocumentAst", () => {
 
   test("a head is the document's opening, and the later headings follow it in order", () => {
     assertProperty(
-      "prefix and later headings",
+      "a head is the document's opening, and the later headings follow it in order",
       fc.property(documentAst, budget, (ast, limits) => {
         const { ast: windowed, window } = windowAst(ast, limits);
         const { head, laterHeadings } = documentHeadParts(
@@ -243,7 +243,7 @@ describe("windowDocumentAst", () => {
 describe("windowDocumentText", () => {
   test("blocks and text together stay within the head budget", () => {
     assertProperty(
-      "text gets what the blocks leave",
+      "blocks and text together stay within the head budget",
       fc.property(
         fc.option(documentAst, { nil: null }),
         fc.option(text(30_000), { nil: null }),
@@ -279,7 +279,7 @@ describe("windowDocumentText", () => {
 
   test("a text without line breaks keeps every code point that fits", () => {
     assertProperty(
-      "the cut is the longest prefix within the budget",
+      "a text without line breaks keeps every code point that fits",
       fc.property(
         text(30_000).map((value) => value.replaceAll("\n", " ")),
         fc.integer({ min: 0, max: 20_000 }),

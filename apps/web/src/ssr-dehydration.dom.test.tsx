@@ -332,7 +332,7 @@ describe("boundedJsonBytes", () => {
 
   test("never counts less than the JSON a value serializes to", () => {
     assertProperty(
-      "an upper bound on the wire size",
+      "never counts less than the JSON a value serializes to",
       fc.property(plainJson, (value) => {
         const exact = new TextEncoder().encode(
           JSON.stringify(value),
@@ -347,7 +347,7 @@ describe("boundedJsonBytes", () => {
 
   test("answers null exactly when the count passes the limit", () => {
     assertProperty(
-      "a cut at the limit",
+      "answers null exactly when the count passes the limit",
       fc.property(plainJson, fc.nat(400), (value, limit) => {
         const total = boundedJsonBytes(value, Number.MAX_SAFE_INTEGER) ?? 0;
         expect(boundedJsonBytes(value, limit)).toBe(
