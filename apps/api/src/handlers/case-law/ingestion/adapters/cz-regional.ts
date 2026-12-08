@@ -90,10 +90,7 @@ import type {
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
-import {
-  parseRegionalDecision,
-  withWordHyphens,
-} from "@stll/case-law-parsers/cz-regional";
+import { parseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { classifyFailure } from "@stll/errors";
@@ -1148,10 +1145,8 @@ type DocumentText = {
 };
 
 const documentTextOf = (doc: CzRegionalFinaldoc | null): DocumentText => {
-  const verdict = withWordHyphens(toOptionalValue(doc?.verdictText) ?? "");
-  const justification = withWordHyphens(
-    toOptionalValue(doc?.justificationText) ?? "",
-  );
+  const verdict = toOptionalValue(doc?.verdictText) ?? "";
+  const justification = toOptionalValue(doc?.justificationText) ?? "";
   const parts = [verdict, justification].filter((part) => part.length > 0);
   return {
     plain: parts.length > 0 ? parts.join("\n\n") : undefined,

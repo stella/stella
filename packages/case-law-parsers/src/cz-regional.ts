@@ -46,20 +46,7 @@ import {
   isRunningHeaderLine,
   withoutSoftHyphens,
 } from "@stll/legal-ast/page-furniture";
-
-/**
- * Word stores its two hyphen characters under codes of its own, and the
- * publisher's text keeps them: 0x1E is the non-breaking hyphen (`není-li`)
- * and 0x1F the optional hyphen. The first is read as U+2011, as the RTF and
- * DOCX readers read it; the second prints nothing, like the soft hyphen.
- */
-const WORD_NON_BREAKING_HYPHEN = String.fromCodePoint(0x1e);
-const WORD_OPTIONAL_HYPHEN = String.fromCodePoint(0x1f);
-
-export const withWordHyphens = (text: string): string =>
-  text
-    .replaceAll(WORD_NON_BREAKING_HYPHEN, "\u2011")
-    .replaceAll(WORD_OPTIONAL_HYPHEN, "");
+import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 
 // ── Types for the finaldoc JSON ────────────────────────────
 
@@ -122,7 +109,9 @@ export const parseRegionalDecision = (
     paragraphs: FinaldocParagraph[],
     sectionText: string,
   ) => {
-    const fallbackText = withWordHyphens(sectionText);
+    // Word's hyphen codes are read before the lines are joined and the page
+    // furniture is matched, which the ingestion boundary runs after.
+    const fallbackText = normalizeWordHyphens(sectionText);
     const content = withoutPageFurniture(
       joinSoftBreaks(
         paragraphs
@@ -431,7 +420,7 @@ type SpanTextRun = { text: string; span: TextSpan };
 
 const spanTexts = (spans: readonly TextSpan[]): SpanTextRun[] => {
   const chars = spans.flatMap((span) =>
-    Array.from(withoutSoftHyphens(withWordHyphens(span.text)), (char) => ({
+    Array.from(withoutSoftHyphens(normalizeWordHyphens(span.text)), (char) => ({
       char,
       span,
     })),

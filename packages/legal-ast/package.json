@@ -235,6 +235,10 @@
       "types": "./src/text-spans.ts",
       "import": "./src/text-spans.ts"
     },
+    "./word-hyphens": {
+      "types": "./src/word-hyphens.ts",
+      "import": "./src/word-hyphens.ts"
+    },
     "./separate-opinion-heading": {
       "types": "./src/separate-opinion-heading.ts",
       "import": "./src/separate-opinion-heading.ts"

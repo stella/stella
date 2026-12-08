@@ -902,6 +902,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-source-relative-runtime-path.fixture.ts", [
     "no-source-relative-runtime-path/no-source-relative-runtime-path",
   ]),
+  fixtureRuleOverride("no-local-word-hyphens.fixture.ts", [
+    "no-local-word-hyphens/no-local-word-hyphens",
+  ]),
   fixtureRuleOverride("require-worker-database-login-posture.fixture.ts", [
     "require-worker-database-login-posture/require-worker-database-login-posture",
   ]),
@@ -2404,6 +2407,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-model-timeout-abort-signal.ts",
     "./.oxlint-plugins/no-module-url-pathname.ts",
     "./.oxlint-plugins/no-source-relative-runtime-path.ts",
+    "./.oxlint-plugins/no-local-word-hyphens.ts",
     "./.oxlint-plugins/require-audit-on-mutation.ts",
     "./.oxlint-plugins/require-library-last-editor.ts",
     "./.oxlint-plugins/require-running-entry-guard.ts",
@@ -6037,6 +6041,35 @@ const config = defineConfig({
         "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
       ],
       rules: { "no-raw-parser-html/no-raw-parser-html": "error" },
+    },
+    {
+      // Word's hyphen codes and the non-breaking hyphen they read as are
+      // spelled once, in @stll/legal-ast/word-hyphens, for every reader.
+      files: [
+        "packages/legal-ast/src/**/*.ts",
+        "packages/case-law-parsers/src/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
+        "packages/case-law-ingestion-core/src/**/*.ts",
+        "apps/api/src/handlers/case-law/**/*.ts",
+        "apps/api/src/lib/legal-search/**/*.ts",
+      ],
+      excludeFiles: [
+        "**/*.test.ts",
+        "**/*.fixtures.ts",
+        "**/{__fixtures__,fixtures,__goldens__,__tests__}/**",
+        // The owner.
+        "packages/legal-ast/src/word-hyphens.ts",
+        // The C0 range these strip or refuse, and the cell and row
+        // separators of a table's anchor hash: the codes as controls, not
+        // as hyphens.
+        "packages/legal-ast/src/text-sanitize.ts",
+        "packages/legal-ast/src/stable-block-anchors.ts",
+        // Retention projections read the stored raw without any parser or
+        // AST module (retention-source-independence), so they spell what
+        // Word's forms print on their own.
+        "apps/api/src/handlers/case-law/ingestion/retention/sources/**",
+      ],
+      rules: { "no-local-word-hyphens/no-local-word-hyphens": "error" },
     },
     {
       files: [".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts"],
