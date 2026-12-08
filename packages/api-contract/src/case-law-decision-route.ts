@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import {
   normalizeUnicode,
@@ -102,6 +103,25 @@ const normalizeCaseLawStoredSlug = (
   slug: string | null | undefined,
   fold: CaseLawSlugFold,
 ): string | null => (slug?.trim() ? fold(slug) : null);
+
+/**
+ * The shape of every slug `createCaseLawDecisionSlug` and its collision
+ * suffix mint: runs of `[a-z0-9]` joined by single hyphens, at most the
+ * column's 256 characters.
+ */
+const CASE_LAW_DECISION_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+
+/** Whether a route param is a slug the corpus could have minted. */
+export const isCaseLawDecisionSlug = (value: string): boolean =>
+  value.length <= CASE_LAW_DECISION_SLUG_MAX_LENGTH &&
+  CASE_LAW_DECISION_SLUG_PATTERN.test(value);
+
+/** The by-slug route param: a minted decision slug. */
+export const caseLawDecisionSlugSchema = v.pipe(
+  v.string(),
+  v.maxLength(CASE_LAW_DECISION_SLUG_MAX_LENGTH),
+  v.regex(CASE_LAW_DECISION_SLUG_PATTERN),
+);
 
 export const isCaseLawDecisionId = (value: string): boolean =>
   isUuid(value.trim());

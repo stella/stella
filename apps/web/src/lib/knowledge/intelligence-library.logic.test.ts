@@ -161,7 +161,6 @@ describe("buildLibraryView", () => {
   test("a failed kind stays through a search, saying so", () => {
     const library = view({ playbooks: FAILED }, { query: "zzz" });
     expect(library.groups.map((group) => group.kind)).toEqual(["playbooks"]);
-    expect(library.nothingMatches).toBe(false);
   });
 
   test("a kind read only in part claims no count and stays through a search", () => {

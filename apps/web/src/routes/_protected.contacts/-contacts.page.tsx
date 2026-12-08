@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, useState } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
@@ -52,6 +52,11 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import {
+  searchQueryParam,
+  toSearchQuery,
+} from "@/components/collection-empty.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -107,9 +112,11 @@ const ARES_NATIVE_TOOL_SLUG = "ares";
 
 /** The contacts search, in the box its pending face reserves. */
 const ContactsSearchField = ({
+  fieldRef,
   value,
   onValueChange,
 }: {
+  fieldRef: RefObject<HTMLInputElement | null>;
   value: string;
   onValueChange: (value: string) => void;
 }) => {
@@ -123,6 +130,7 @@ const ContactsSearchField = ({
       maxLength={SEARCH_QUERY_MAX_LENGTH}
       onValueChange={onValueChange}
       placeholder={t("contacts.search")}
+      ref={fieldRef}
       value={value}
     />
   );
@@ -191,6 +199,7 @@ export function ContactsPage() {
   const [filter, setFilter] = useState<ContactFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
   const updateSearch = useDebouncedCallback((value: string) => {
@@ -203,6 +212,15 @@ export function ContactsPage() {
     setSelectedIds([]);
   };
 
+  const changeSearch = (value: string) => {
+    setSearchQuery(value);
+    updateSearch(value);
+    // A selection the new results hide must not be deleted unseen.
+    setSelectedIds([]);
+  };
+
+  // The search that ran: what the request sends and the empty state names.
+  const query = toSearchQuery(debouncedQuery);
   const typeFilter = filter === "all" ? undefined : filter;
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
@@ -211,7 +229,7 @@ export function ContactsPage() {
   const contactsQuery = useInfiniteQuery(
     contactsOptions(activeOrganizationId, {
       type: typeFilter,
-      q: debouncedQuery || undefined,
+      q: searchQueryParam(query),
     }),
   );
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = contactsQuery;
@@ -231,9 +249,6 @@ export function ContactsPage() {
         return panic("Unhandled contacts query state");
     }
   })();
-  const isFirstUseEmpty =
-    view.type === "empty" && searchQuery.trim() === "" && filter === "all";
-
   const columns = contactColumns(canDeleteContact);
   const columnDefs = contactColumnDefs({
     columns,
@@ -325,26 +340,43 @@ export function ContactsPage() {
         }
         search={
           <ContactsSearchField
-            onValueChange={(value) => {
-              setSearchQuery(value);
-              updateSearch(value);
-              // A selection the new results hide must not be deleted unseen.
-              setSelectedIds([]);
-            }}
+            fieldRef={searchRef}
+            onValueChange={changeSearch}
             value={searchQuery}
           />
         }
       />
 
-      {isFirstUseEmpty && canCreateContact ? (
-        <EmptyScreen
-          description={tContacts("emptyDescription")}
-          primaryAction={{
-            label: tContacts("newContact"),
-            icon: PlusIcon,
-            onClick: () => setCreateContactOpen(true),
+      {view.type === "empty" ? (
+        <CollectionEmpty
+          filters={{
+            active: filter !== "all",
+            onClear: () => changeFilter("all"),
           }}
-          title={tContacts("emptyTitle")}
+          layout="page"
+          noRecords={
+            canCreateContact ? (
+              <EmptyScreen
+                description={tContacts("emptyDescription")}
+                primaryAction={{
+                  label: tContacts("newContact"),
+                  icon: PlusIcon,
+                  onClick: () => setCreateContactOpen(true),
+                }}
+                title={tContacts("emptyTitle")}
+              />
+            ) : (
+              tContacts("noContactsFound")
+            )
+          }
+          search={{
+            query,
+            onClear: () => {
+              changeSearch("");
+              setDebouncedQuery("");
+            },
+            field: searchRef,
+          }}
         />
       ) : (
         <>
@@ -372,14 +404,6 @@ export function ContactsPage() {
                         }
                       />
                     }
-                  />
-                );
-              case "empty":
-                return (
-                  <ContactsTable
-                    columns={columns}
-                    state="empty"
-                    table={table}
                   />
                 );
               case "items":
@@ -614,14 +638,14 @@ const ContactTableRow = ({
 type ContactsTableProps = {
   columns: readonly ContactColumn[];
   table: ReactTable<ContactTableFeatures, ContactItem>;
-  state: QueryView<unknown, unknown>["type"];
+  /** An empty result is the page's `CollectionEmpty`, never a table. */
+  state: Exclude<QueryView<unknown, unknown>["type"], "empty">;
   notice?: ReactNode;
 };
 
 // The loaded table inside the pending module's frame: the header and the
 // loading rows come off the same column list as the route's pending view.
 function ContactsTable({ columns, table, state, notice }: ContactsTableProps) {
-  const t = useTranslations();
   const rows = table.getRowModel().rows;
 
   return (
@@ -635,17 +659,6 @@ function ContactsTable({ columns, table, state, notice }: ContactsTableProps) {
         <ContactsSkeletonRows columns={columns} />
       ) : (
         rows.map((row) => <ContactTableRow key={row.id} row={row} />)
-      )}
-      {state === "empty" && (
-        <TableRow>
-          <TableCell
-            className="text-muted-foreground py-8 text-center"
-            colSpan={columns.length}
-          >
-            <p>{t("contacts.noContactsFound")}</p>
-            <p className="text-sm">{t("contacts.noContactsDescription")}</p>
-          </TableCell>
-        </TableRow>
       )}
     </ContactsTableFrame>
   );
