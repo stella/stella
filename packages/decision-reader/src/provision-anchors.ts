@@ -146,7 +146,7 @@ const referencePattern = ({
   if (letter !== null) {
     const point = escapeRegExp(letter);
     parts.push(
-      String.raw`(?:\s*(?:(?:(?:${EU_POINT_LABEL_SOURCE})|písmeno)\s*${point}\)?|\(${point}\)|${point}\)\s*pont))`,
+      String.raw`(?:\s*(?:(?:(?:${EU_POINT_LABEL_SOURCE})|písmeno)\s*${point}(?:\)|(?![\p{L}\p{N}]))|\(${point}\)|${point}\)\s*pont))`,
     );
   }
   return new RegExp(parts.join(""), REFERENCE_PATTERN_FLAGS);
@@ -259,13 +259,23 @@ type ProvisionAnchorPlacements<T> = {
   anchorsByPieceId: Record<string, ProvisionAnchorSpan<T>[]>;
   failures: ProvisionPlacementFailure[];
   /**
-   * Rows stored at the same span of the same sentence are one printed
-   * occurrence ("§ 219 odst. 1 písm. a) až e)" is stored once per letter).
-   * The first row that places owns the anchor; each other row is listed
-   * here with the row whose anchor covers it, never silently dropped.
+   * Rows stored at the same span of the same sentence, naming the same
+   * section, are one printed occurrence ("§ 219 odst. 1 písm. a) až e)" is
+   * stored once per letter). The first row that places owns the anchor;
+   * a row whose own subdivision is not printed there is listed here with
+   * that owner. It gets no anchor of its own and is never silently dropped.
    */
   merged: { id: string; into: string }[];
 };
+
+/** Rows of one printed list name one section and differ only below it. */
+const sameProvisionHead = (
+  { reference: left }: Pick<ProvisionAnchorSource, "reference">,
+  { reference: right }: Pick<ProvisionAnchorSource, "reference">,
+): boolean =>
+  left.unit === right.unit &&
+  left.section === right.section &&
+  left.sectionSuffix === right.sectionSuffix;
 
 const printedOccurrenceKey = ({
   sentenceText,
@@ -290,14 +300,15 @@ const sentenceLocator = ({
         : [],
     ),
   );
-  // A sentence printed in two numbered paragraphs ("87. Dle § 60 …" and
-  // "117. Dle § 60 …") keeps the occurrence that carries every ordinal the
-  // stored sentence printed, in its text or as its paragraphs' numbers.
+  // A stored sentence's paragraph ordinals are optional in the pattern but
+  // never ignored: a match places only when it carries every one, printed
+  // in its text or as its paragraphs' numbers. "14. Dle § 60 …" therefore
+  // cannot land on "87. Dle § 60 …", nor "1. ledna …" on "2. ledna …".
   const byOrdinals = (
     matches: readonly RegExpExecArray[],
     ordinals: readonly number[],
-  ): RegExpExecArray[] => {
-    const carrying = matches.filter((match) => {
+  ): RegExpExecArray[] =>
+    matches.filter((match) => {
       const numbers = new Set(
         texts.flatMap(({ pieceId, start, end }) => {
           const number = numberByPiece.get(pieceId);
@@ -313,8 +324,6 @@ const sentenceLocator = ({
           match[index + 1] !== undefined || numbers.has(ordinal),
       );
     });
-    return carrying.length === 0 ? [...matches] : carrying;
-  };
   return (
     sentenceText: string,
     printing: ProvisionOccurrenceContext["printing"],
@@ -328,13 +337,17 @@ const sentenceLocator = ({
     if (pattern === null) {
       return { type: "failed", reason: "sentence-unlocatable" };
     }
-    const everyMatch = [...joined.matchAll(new RegExp(pattern.source, "gu"))];
-    const ordinals = sentenceOrdinals(sentenceText);
-    const sentences =
-      everyMatch.length > 1 && ordinals.length > 0
-        ? byOrdinals(everyMatch, ordinals)
-        : everyMatch;
-    if (sentences.length > 1 && printing.count !== sentences.length) {
+    const sentences = byOrdinals(
+      [...joined.matchAll(new RegExp(pattern.source, "gu"))],
+      sentenceOrdinals(sentenceText),
+    );
+    // Printings pair only when the stored and rendered counts agree; one
+    // rendered printing of a sentence stored twice could be either.
+    if (
+      sentences.length > 0 &&
+      (sentences.length > 1 || printing.count > 1) &&
+      printing.count !== sentences.length
+    ) {
       return { type: "failed", reason: "ambiguous-placement" };
     }
     const sentence = sentences.at(sentences.length > 1 ? printing.index : 0);
@@ -466,7 +479,7 @@ export const locateProvisionAnchors = <T>({
     }
   }
   const anchorsByPieceId = new Map<string, ProvisionAnchorSpan<T>[]>();
-  const anchorByOccurrence = new Map<string, string>();
+  const anchorByOccurrence = new Map<string, ProvisionAnchorSource<T>>();
   for (const [pieceId, spans] of hitsByPiece) {
     const kept = dropOverlappingSpans(spans);
     const keptSources = new Set(kept.map(({ source }) => source));
@@ -478,18 +491,18 @@ export const locateProvisionAnchors = <T>({
     for (const { source } of kept) {
       const key = printedOccurrenceKey(source);
       if (!anchorByOccurrence.has(key)) {
-        anchorByOccurrence.set(key, source.id);
+        anchorByOccurrence.set(key, source);
       }
     }
     anchorsByPieceId.set(pieceId, kept);
   }
   const merged: { id: string; into: string }[] = [];
   for (const source of unlocated) {
-    const into = anchorByOccurrence.get(printedOccurrenceKey(source));
-    if (into === undefined) {
+    const owner = anchorByOccurrence.get(printedOccurrenceKey(source));
+    if (owner === undefined || !sameProvisionHead(owner, source)) {
       failures.push({ id: source.id, reason: "reference-unlocatable" });
     } else {
-      merged.push({ id: source.id, into });
+      merged.push({ id: source.id, into: owner.id });
     }
   }
   return {

@@ -887,6 +887,20 @@ describe("every stored provision is accounted for exactly once", () => {
         later: "second:§ 60 odst. 1",
       });
     }
+    // Without its own paragraph the row places nowhere, never on another.
+    for (const blocks117 of [
+      [paragraph("second", `117. ${text}`)],
+      [numbered("second", 117, text)],
+      [paragraph("plain", text)],
+    ]) {
+      const { rendered, failures } = placeAll(blocks117, [
+        row("earlier", `87. ${text}`, "§ 60", reference(60, "1")),
+      ]);
+      expect(rendered).toEqual({});
+      expect(failures).toEqual([
+        { id: "earlier", reason: "sentence-unlocatable" },
+      ]);
+    }
   });
 
   test("a sentence printed twice pairs its rows in document order", () => {
@@ -909,6 +923,19 @@ describe("every stored provision is accounted for exactly once", () => {
       first: "first:§ 66 odst. 1 písm. g)",
       second: "second:§ 66 odst. 1 písm. g)",
     });
+    // One rendered printing of a sentence stored twice could be either.
+    const single = placeAll(
+      [paragraph("only", sentence)],
+      [
+        row("second", sentence, "§ 66", lettered(66, "1", "g"), 400),
+        row("first", sentence, "§ 66", lettered(66, "1", "g")),
+      ],
+    );
+    expect(single.rendered).toEqual({});
+    expect(single.failures.map(({ reason }) => reason)).toEqual([
+      "ambiguous-placement",
+      "ambiguous-placement",
+    ]);
   });
 
   test("rows stored at one printed list share its anchor", () => {
@@ -936,9 +963,21 @@ describe("every stored provision is accounted for exactly once", () => {
     );
     expect(failures).toEqual([]);
     expect(rendered).toEqual({ fine: "text:§120 odst.1 písm.a)" });
+    // The letter itself must still end where the word does.
+    for (const text of [
+      "Podle § 120 odst. 1 písm.avšak zákona.",
+      "Podle § 120 odst. 1 písm. avšak zákona.",
+    ]) {
+      expect(
+        placeAll(
+          [paragraph("text", text)],
+          [row("fine", text, "§ 120", lettered(120, "1", "a"))],
+        ).failures,
+      ).toEqual([{ id: "fine", reason: "reference-unlocatable" }]);
+    }
   });
 
-  test("an unprinted row merges only into an anchor at its own span", () => {
+  test("an unprinted row merges only into an anchor of its section at its own span", () => {
     const sentence =
       "Obviněný spáchal přečin podle § 207 ods. 1, ods. 3 písm. b) Trestného zákona.";
     const { rendered, merged, failures } = placeAll(
@@ -947,12 +986,14 @@ describe("every stored provision is accounted for exactly once", () => {
         row("first", sentence, "§ 207", { ...reference(207, "1") }),
         row("distributed", sentence, "§ 207", lettered(207, "3", "b")),
         row("elsewhere", sentence, "Trestného", lettered(207, "2", "c")),
+        row("other-section", sentence, "§ 207", lettered(999, "4", "z")),
       ],
     );
     expect(rendered).toEqual({ first: "text:§ 207 ods. 1" });
     expect(merged).toEqual([{ id: "distributed", into: "first" }]);
     expect(failures).toEqual([
       { id: "elsewhere", reason: "reference-unlocatable" },
+      { id: "other-section", reason: "reference-unlocatable" },
     ]);
   });
 });
