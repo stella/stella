@@ -1,9 +1,14 @@
 import * as v from "valibot";
 
+import {
+  caseLawCourtFilterSchema,
+  caseLawDecisionTypeFilterSchema,
+} from "./case-law-decision-filters";
+
 export const caseLawScopedFiltersSchema = v.object({
-  court: v.optional(v.pipe(v.string(), v.maxLength(512))),
+  court: v.optional(caseLawCourtFilterSchema),
   lang: v.optional(v.pipe(v.string(), v.maxLength(16))),
-  type: v.optional(v.pipe(v.string(), v.maxLength(128))),
+  type: v.optional(caseLawDecisionTypeFilterSchema),
   sourceId: v.optional(v.pipe(v.string(), v.maxLength(36), v.uuid())),
 });
 export const CASE_LAW_SCOPED_FILTER_FIELDS = v.keyof(

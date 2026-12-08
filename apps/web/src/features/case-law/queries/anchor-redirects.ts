@@ -25,10 +25,10 @@ export const decisionAnchorRedirectsOptions = (
       const decision = api.case.decisions({
         decisionId: toSafeId<"caseLawDecision">(decisionId),
       });
-      const response = await decision["anchor-redirects"].get({
-        query: { anchors: anchors.join(",") },
-        fetch: { signal },
-      });
+      const response = await decision["anchor-redirects"].post(
+        { anchors: [...anchors] },
+        { fetch: { signal } },
+      );
       return unwrapPublicLawResponse(response, "readDecisionAnchorRedirects");
     },
     staleTime: ROUTE_QUERY_STALE_TIME_MS,

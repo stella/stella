@@ -44,18 +44,26 @@ const responsePage = {
   nextCursor: null,
   snapshot: null,
 } satisfies PublicLawData<
-  (typeof api.case.provisions)["citing-decisions"]["get"]
+  (typeof api.case.provisions)["citing-decisions"]["post"]
 >;
 
 test("citing filters update route search and the next API request, then clear both", async () => {
-  const requests: URL[] = [];
+  const requests: URLSearchParams[] = [];
   globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body: unknown = await new Request(input, init).json();
+      const sent = new URLSearchParams(
+        Object.entries(
+          typeof body === "object" && body !== null ? body : {},
+        ).map(([key, value]): [string, string] => [
+          key,
+          typeof value === "string" ? value : JSON.stringify(value),
+        ]),
+      );
       // The leading-decisions read (one, filter-independent) asks for
       // excerpts; only the filtered list's requests are under test.
-      if (url.searchParams.get("excerpt") !== "required") {
-        requests.push(url);
+      if (sent.get("excerpt") !== "required") {
+        requests.push(sent);
       }
       return Response.json(responsePage);
     },
@@ -152,8 +160,8 @@ test("citing filters update route search and the next API request, then clear bo
   );
   expect(appliedUrlSearch.get("citingCourt")).toBe("Supreme Court");
   expect(appliedUrlSearch.get("citingYear")).toBe("2020");
-  expect(requests.at(1)?.searchParams.get("court")).toBe("Supreme Court");
-  expect(requests.at(1)?.searchParams.get("year")).toBe("2020");
+  expect(requests.at(1)?.get("court")).toBe("Supreme Court");
+  expect(requests.at(1)?.get("year")).toBe("2020");
 
   fireEvent.change(ui.getByRole("searchbox", { name: messages.common.court }), {
     target: { value: "" },
@@ -175,6 +183,6 @@ test("citing filters update route search and the next API request, then clear bo
   );
   expect(clearedUrlSearch.has("citingCourt")).toBe(false);
   expect(clearedUrlSearch.has("citingYear")).toBe(false);
-  expect(requests.at(2)?.searchParams.has("court")).toBe(false);
-  expect(requests.at(2)?.searchParams.has("year")).toBe(false);
+  expect(requests.at(2)?.has("court")).toBe(false);
+  expect(requests.at(2)?.has("year")).toBe(false);
 });

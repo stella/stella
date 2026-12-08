@@ -400,6 +400,13 @@ export const SOFT_LAW_AUTHORITIES = {
   },
 } as const satisfies Record<string, SoftLawAuthorityDefinition>;
 export type SoftLawAuthority = keyof typeof SOFT_LAW_AUTHORITIES;
+
+/**
+ * How an authority above is named: a lowercase slug, country first
+ * (`cz-uoou`). Ingestion writes only these names, so a filter is one of them.
+ */
+export const SOFT_LAW_AUTHORITY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+export const SOFT_LAW_AUTHORITY_MAX_CHARS = 64;
 export type SoftLawStated<T> =
   { state: "stated"; value: T } | { state: "not_stated" };
 export type SoftLawEvidence = {

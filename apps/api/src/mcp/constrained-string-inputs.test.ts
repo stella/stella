@@ -103,6 +103,26 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
     "POST /v1/case/decisions/search/facets.body.provision.point",
     "provision path value bounded in size; the filter canonicalises case and leading zeros",
   ],
+  // A publisher's own code vocabulary (`xs:integer` in its schema): there is
+  // no other spelling of a code to normalise.
+  [
+    "GET /v1/legislation/search.query.departmentCode",
+    "a BOE code is the publisher's integer; no other spelling names it",
+  ],
+  [
+    "GET /v1/legislation/search.query.legalRangeCode",
+    "a BOE code is the publisher's integer; no other spelling names it",
+  ],
+  [
+    "GET /v1/legislation/search.query.matterCode",
+    "a BOE code is the publisher's integer; no other spelling names it",
+  ],
+  // Clients send the reading order the shared owner builds, already
+  // normalised to primary subtags; the pattern bounds its size.
+  [
+    "GET /v1/case/decisions.query.readingLanguages",
+    "comma-separated primary subtags from caseLawReadingLanguages; the parser normalises each",
+  ],
   // A BCP-47 language tag bounded at 8 characters instead of bound to the
   // locale kind, so `cs_CZ` and `Czech` are rejected before it runs.
   ["read_statute.language", "language tag length-bounded, not the locale kind"],
@@ -120,7 +140,7 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   ],
   // This public projection reuses the authenticated search's language schema.
   [
-    "GET /v1/law/statutes/search.query.language",
+    "POST /v1/law/statutes/search.body.language",
     "language tag length-bounded, not the locale kind",
   ],
   [

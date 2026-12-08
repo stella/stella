@@ -72,8 +72,8 @@ import {
   statuteCitationCountsQuerySchema,
 } from "@/api/handlers/case-law/provisions/citation-counts";
 import {
+  listCitingDecisionsBodySchema,
   listCitingDecisionsHandler,
-  listCitingDecisionsQuerySchema,
 } from "@/api/handlers/case-law/provisions/citing-decisions";
 import {
   listDecisionProvisionsHandler,
@@ -424,13 +424,13 @@ const listCitingDecisions = createSafeBoundedPublicHandler(
         citingDecisionsSuccessResponseSchema,
       ),
     ),
-    query: listCitingDecisionsQuerySchema,
+    body: listCitingDecisionsBodySchema,
   },
-  async function* ({ query }) {
+  async function* ({ body }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await listCitingDecisionsHandler(query, {
+          await listCitingDecisionsHandler(body, {
             caseLawDb: caseLawPublicReadDb,
             courtRegistry: await readCourtRegistry(loadPublicCourtWeights),
           }),
@@ -642,7 +642,7 @@ export const publicCaseLawRoute = routes(
     "/decisions/by-slug/:slug": { GET: readDecisionBySlug },
     "/decisions/:decisionId": { GET: readDecision },
     "/decisions/:decisionId/anchor-redirects": {
-      GET: readDecisionAnchorRedirectsRoute,
+      POST: readDecisionAnchorRedirectsRoute,
     },
     "/decisions/:decisionId/citations": { GET: listDecisionCitations },
     "/decisions/:decisionId/citations/summary": {
@@ -652,7 +652,7 @@ export const publicCaseLawRoute = routes(
     "/decisions/:decisionId/provisions": { GET: listDecisionProvisions },
     "/decisions/:decisionId/summary": { GET: readDecisionSummaryRoute },
     "/judges/:judgeId/portrait": { GET: readJudgePortrait },
-    "/provisions/citing-decisions": { GET: listCitingDecisions },
+    "/provisions/citing-decisions": { POST: listCitingDecisions },
     "/provisions/citation-counts": { GET: readStatuteCitationCounts },
     "/decisions/search": { POST: searchDecisions },
     "/decisions/quotes/verify": { POST: verifyQuotation },

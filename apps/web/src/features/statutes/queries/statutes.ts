@@ -187,19 +187,21 @@ const readStatuteSearchPage = async ({
   filters: StatuteSearchFilters;
   signal: AbortSignal;
 }) => {
-  const response = await api.law.statutes.search.get({
-    query: {
+  const response = await api.law.statutes.search.post(
+    {
       ...filters,
       limit: PUBLIC_STATUTE_SEARCH_PAGE_SIZE,
       ...(cursor === null ? {} : { cursor }),
     },
-    fetch: {
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-      ]),
+    {
+      fetch: {
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+        ]),
+      },
     },
-  });
+  );
   return unwrapPublicLawResponse(response, "searchPublicStatutes");
 };
 

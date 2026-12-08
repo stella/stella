@@ -70,8 +70,8 @@ export const topCitingDecisionsOptions = (key: CitingDecisionsKey) =>
   queryOptions({
     queryKey: [...citingDecisionKeys.forProvision(key), "top"],
     queryFn: async ({ signal }) => {
-      const response = await api.case.provisions["citing-decisions"].get({
-        query: {
+      const response = await api.case.provisions["citing-decisions"].post(
+        {
           anchor: key.anchor,
           eli: key.eli,
           excerpt: "required",
@@ -79,8 +79,8 @@ export const topCitingDecisionsOptions = (key: CitingDecisionsKey) =>
           limit: TOP_CITING_LIMIT,
           sort: "authority",
         },
-        fetch: { signal },
-      });
+        { fetch: { signal } },
+      );
 
       const data = unwrapPublicLawResponse(
         response,
@@ -101,8 +101,8 @@ export const citingDecisionsInfiniteOptions = (
     queryKey,
     queryFn: async ({ pageParam, signal }) => {
       const isCitationsSnapshot = filters.citingSort === "citations";
-      const response = await api.case.provisions["citing-decisions"].get({
-        query: {
+      const response = await api.case.provisions["citing-decisions"].post(
+        {
           anchor: key.anchor,
           eli: key.eli,
           jurisdiction: key.jurisdiction,
@@ -117,8 +117,8 @@ export const citingDecisionsInfiniteOptions = (
           ...(!isCitationsSnapshot &&
             pageParam !== null && { cursor: pageParam }),
         },
-        fetch: { signal },
-      });
+        { fetch: { signal } },
+      );
 
       const data = unwrapPublicLawResponse(
         response,

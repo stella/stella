@@ -127,12 +127,6 @@
       }
     },
     {
-      "id": "GET /v1/case/provisions/citing-decisions",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/case/research/columns",
       "reason": {
         "type": "awaits-read-scenario"
@@ -596,12 +590,6 @@
     },
     {
       "id": "GET /v1/law/statutes/facets",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/law/statutes/search",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1513,6 +1501,12 @@
       }
     },
     {
+      "id": "POST /v1/case/provisions/citing-decisions",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "POST /v1/case/research/answers/lookup",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1586,6 +1580,12 @@
     },
     {
       "id": "POST /v1/law/statutes/resolve",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/law/statutes/search",
       "reason": {
         "type": "awaits-read-scenario"
       }

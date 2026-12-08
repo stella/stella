@@ -50,9 +50,7 @@ const config = {
     anchor: provisionAnchorParam,
   }),
   query: v.object({
-    citedAnchor: v.optional(
-      v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
-    ),
+    citedAnchor: v.optional(provisionAnchorParam),
   }),
 } satisfies PublicHandlerConfig;
 

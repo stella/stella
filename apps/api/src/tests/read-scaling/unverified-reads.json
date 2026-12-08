@@ -34,7 +34,6 @@
   "GET /v1/case/admin/ingestion/status",
   "GET /v1/case/coverage",
   "GET /v1/case/decisions/:decisionId",
-  "GET /v1/case/decisions/:decisionId/anchor-redirects",
   "GET /v1/case/decisions/:decisionId/citations",
   "GET /v1/case/decisions/:decisionId/citations/leading",
   "GET /v1/case/decisions/:decisionId/citations/summary",
@@ -47,7 +46,6 @@
   "GET /v1/case/judges/:judgeId/portrait",
   "GET /v1/case/matter-links/:workspaceId",
   "GET /v1/case/provisions/citation-counts",
-  "GET /v1/case/provisions/citing-decisions",
   "GET /v1/case/research/columns",
   "GET /v1/case/sitemap/decisions/shard",
   "GET /v1/case/sitemap/shards",
@@ -151,7 +149,6 @@
   "GET /v1/law/statutes/by-eli",
   "GET /v1/law/statutes/by-slug/:slug",
   "GET /v1/law/statutes/facets",
-  "GET /v1/law/statutes/search",
   "GET /v1/law/statutes/shelf",
   "GET /v1/legislation/borme/:date",
   "GET /v1/legislation/corpus/:documentId",
@@ -328,5 +325,8 @@
   "GET /v1/workspaces/member-previews",
   "GET /v1/workspaces/navigation",
   "GET /visual-sandbox",
-  "POST /v1/law/statutes/resolve"
+  "POST /v1/case/decisions/:decisionId/anchor-redirects",
+  "POST /v1/case/provisions/citing-decisions",
+  "POST /v1/law/statutes/resolve",
+  "POST /v1/law/statutes/search"
 ]

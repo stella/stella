@@ -94,7 +94,7 @@ const leadingDecision = makeDecision(
   "2 C 12/2020",
 );
 type CitingPage = PublicLawData<
-  (typeof api.case.provisions)["citing-decisions"]["get"]
+  (typeof api.case.provisions)["citing-decisions"]["post"]
 >;
 const page = (
   items: CitingDecisionRow[],

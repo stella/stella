@@ -33,7 +33,7 @@ import { detached } from "@/lib/detached";
 import type { PublicLawData } from "@/lib/public-law-api";
 
 export type CitingDecisionRow = PublicLawData<
-  (typeof api.case.provisions)["citing-decisions"]["get"]
+  (typeof api.case.provisions)["citing-decisions"]["post"]
 >["items"][number];
 
 type ProvisionCitingDecisionsProps = {

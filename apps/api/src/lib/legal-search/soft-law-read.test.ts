@@ -2,12 +2,37 @@ import { describe, expect, test } from "bun:test";
 
 import { encodePaginationCursor } from "@/api/lib/pagination";
 
-import { decodeSoftLawCursor, encodeSoftLawCursor } from "./soft-law-read";
+import {
+  decodeSoftLawCursor,
+  encodeSoftLawCursor,
+  SOFT_LAW_CURSOR_MAX_CHARS,
+} from "./soft-law-read";
+import {
+  SOFT_LAW_AUTHORITIES,
+  SOFT_LAW_AUTHORITY_MAX_CHARS,
+  SOFT_LAW_AUTHORITY_PATTERN,
+} from "./soft-law-types";
+
+describe("soft-law authority names", () => {
+  test("every authority a filter can name fits the filter's grammar", () => {
+    const names = Object.keys(SOFT_LAW_AUTHORITIES);
+    expect(names.length).toBeGreaterThan(0);
+    expect(
+      names.filter(
+        (name) =>
+          name.length > SOFT_LAW_AUTHORITY_MAX_CHARS ||
+          !SOFT_LAW_AUTHORITY_PATTERN.test(name),
+      ),
+    ).toEqual([]);
+  });
+});
 
 describe("soft-law search cursor", () => {
   test("round-trips an offset the search can issue", () => {
     for (const offset of [0, 20, 1000]) {
-      expect(decodeSoftLawCursor(encodeSoftLawCursor(offset))).toBe(offset);
+      const cursor = encodeSoftLawCursor(offset);
+      expect(cursor.length).toBeLessThanOrEqual(SOFT_LAW_CURSOR_MAX_CHARS);
+      expect(decodeSoftLawCursor(cursor)).toBe(offset);
     }
   });
 
