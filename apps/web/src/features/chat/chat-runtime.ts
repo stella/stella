@@ -519,10 +519,12 @@ type CreateChatRuntimeProps = {
   context: ChatThreadOptionsContext | undefined;
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
+  /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
   onFinish: () => void;
   /** Reload the thread from what the server stored: once a stop has settled,
-   *  or once the page has left a turn that was still running. */
+   *  once the page has left a turn that was still running, or once a request
+   *  failed. */
   reloadThread: () => void;
   /** When subscribers hear about messages that changed while a response
    *  streams. Defaults to `STREAM_EMIT_INTERVAL_MS` later. */
@@ -857,6 +859,21 @@ export const createChatRuntime = ({
       withProviderDiagnostic(error, providerDiagnostic),
       localRunLimitResetsAt,
     );
+  /**
+   * Show `error`, then read the thread as the server stored it. The server
+   * stores a failed turn's outcome before it answers with the error, so the
+   * page shows that, as a reload does, not its own view of the failed
+   * request. A reconnect the server refused (an ended session, lost access)
+   * keeps what the page shows: reading the thread is refused for the same
+   * reason.
+   */
+  const reportError = (error: Error): void => {
+    onError(error);
+    setSnapshot({ error });
+    if (!(ChatReconnectError.is(error) && error.code === "refused")) {
+      reloadThread();
+    }
+  };
   const captureRuntimeError = (error: unknown): Error => {
     const normalized = withRunErrorDetails(toError(error));
     // Interrupt submission reports the same transport failure again after
@@ -868,8 +885,7 @@ export const createChatRuntime = ({
       return snapshot.error;
     }
     if (snapshot.error !== normalized) {
-      onError(normalized);
-      setSnapshot({ error: normalized });
+      reportError(normalized);
     }
     return normalized;
   };
@@ -1334,8 +1350,7 @@ export const createChatRuntime = ({
       if (keepsShownChatError(snapshot.error, normalized)) {
         return;
       }
-      onError(normalized);
-      setSnapshot({ error: normalized });
+      reportError(normalized);
     },
     onErrorChange: (error) => {
       // The SDK can replay a transport failure as a generic RUN_ERROR after

@@ -370,9 +370,11 @@ export const createWebChatClient = async ({
     }
   };
   const releaseInFlightSubscription = subscribeInFlight(notify);
-  /** The page's reload after a stop or a leave, until its runtime is
-   *  rebuilt. */
+  /** The page's reload after a stop, a leave or a failure, until its
+   *  runtime is rebuilt. */
   let reloading: Promise<void> | undefined;
+  /** What the runtime shows was read from: its seed, or the last reload. */
+  let shownPage = JSON.stringify(page);
   const createRuntime = (seed: WebChatPage): WebChatRuntime =>
     web.createChatRuntime({
       activeTurnId: seed.activeTurnId,
@@ -384,14 +386,21 @@ export const createWebChatClient = async ({
         notify();
       },
       onFinish: () => undefined,
+      // As the page's thread query does: a read that holds nothing newer
+      // than what the runtime was read from keeps the runtime, and its
+      // error; any other rebuilds it from the read.
       reloadThread: () => {
         reloading = (async () => {
           const reloadedPage = await reload();
-          releaseSubscription();
-          runtime = createRuntime(reloadedPage);
-          releaseSubscription = disposed
-            ? () => undefined
-            : runtime.subscribe(notify);
+          const read = JSON.stringify(reloadedPage);
+          if (read !== shownPage) {
+            shownPage = read;
+            releaseSubscription();
+            runtime = createRuntime(reloadedPage);
+            releaseSubscription = disposed
+              ? () => undefined
+              : runtime.subscribe(notify);
+          }
           reloading = undefined;
           notify();
         })();
@@ -545,17 +554,32 @@ export const createWebChatClient = async ({
       // A failed turn refetches the stored page before the user retries.
       if (runtime.getSnapshot().error !== undefined) {
         releaseSubscription();
-        runtime = createRuntime(await reload());
+        const reloadedPage = await reload();
+        shownPage = JSON.stringify(reloadedPage);
+        runtime = createRuntime(reloadedPage);
         releaseSubscription = runtime.subscribe(notify);
         notify();
       }
       await act(async () => await runtime.reload());
     },
     runtimeState: () => {
-      const { error, isLoading, status, stop } = runtime.getSnapshot();
+      const {
+        error,
+        isLoading,
+        messages: shown,
+        status,
+        stop,
+      } = runtime.getSnapshot();
       return {
         error,
-        hasError: error !== undefined,
+        // What the page shows: the runtime's own error, or, once it was
+        // rebuilt from the stored thread, the failed turn its last answer
+        // stores.
+        hasError:
+          error !== undefined ||
+          web.getChatAssistantTurnError(
+            shown.findLast(({ role }) => role === "assistant") ?? null,
+          ) !== undefined,
         requestActive:
           isLoading || status === "submitted" || status === "streaming",
         stopStatus: stop.status,

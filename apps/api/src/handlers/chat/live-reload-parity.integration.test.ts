@@ -6,6 +6,7 @@ import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";
+import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -2341,27 +2342,48 @@ describe("a conversation's live view", () => {
             .limit(1),
         ).toEqual([{ failureCode: "unsupported-input", status: "failed" }]);
 
+        // Every oracle holds: the page shows what a reload shows, with the
+        // refusal reported once as the turn's failure.
+        expect(
+          await real.harness.checkWebClient({
+            client: real.client,
+            expected: { refusal: true, runFailure: true },
+            threadId: real.threadId,
+          }),
+        ).toEqual([]);
         // The server kept both answers, so the page keeps them on their
-        // cards, as a reload shows them, instead of asking again.
-        const answersOf = (messages: readonly UIMessage[]) =>
+        // cards instead of asking again, and says the approved one never
+        // ran: its turn ended before production began.
+        const callsOf = (messages: readonly UIMessage[]) =>
           messages.flatMap(({ parts }) =>
-            parts.flatMap((part) =>
-              part.type === "tool-call"
-                ? [{ approved: part.approval?.approved, id: part.id }]
-                : [],
-            ),
+            parts.flatMap((part) => (part.type === "tool-call" ? [part] : [])),
           );
-        const live = answersOf(real.client.messages());
-        real.client.dispose();
-        real.client = await real.harness.openWebClient(real.threadId);
-        expect(live).toEqual(answersOf(real.client.messages()));
-        expect(live).toEqual(
+        const calls = callsOf(real.client.messages());
+        expect(
+          calls.map((part) => ({
+            approved: part.approval?.approved,
+            id: part.id,
+          })),
+        ).toEqual(
           expect.arrayContaining(
             batch.map(({ decision, id }) => ({
               approved: decision !== "deny",
               id,
             })),
           ),
+        );
+        const approved = batch.flatMap(({ decision, id }) =>
+          decision === "deny" ? [] : [id],
+        );
+        expect(
+          calls
+            .filter(({ id }) => approved.includes(id))
+            .map(({ output, state }) => ({ output, state })),
+        ).toEqual(
+          approved.map(() => ({
+            output: { error: CHAT_APPROVED_CALL_ENDED_ERROR["not-started"] },
+            state: "error",
+          })),
         );
       } finally {
         await closeConversation(conversation);

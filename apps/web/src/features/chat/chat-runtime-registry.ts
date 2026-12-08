@@ -885,10 +885,8 @@ export const acquireChatRuntime = ({
           },
         });
       }
-      // The server persists a failed terminal outcome before emitting
-      // RUN_ERROR. Reconcile the ephemeral TanStack error runtime with that
-      // durable message metadata just as a successful finish does.
-      refreshPersistedThread();
+      // The runtime then reloads the thread (`reloadThread`), as stored with
+      // the failed turn's outcome.
     },
     onFinish: () => {
       // Invalidate only — do NOT evict the registry entry here. The
