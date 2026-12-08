@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifiers,
   DecisionPrimaryReferenceType,
@@ -58,6 +61,7 @@ import { retypeLinkedTypesSql } from "@/api/lib/case-law/identifier-retypes";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
@@ -693,6 +697,66 @@ type DecisionIdentifierProjection = {
   identifiers: DecisionIdentifiers;
 };
 
+/**
+ * The `attached`, `restorable` and `restored` steps of the page write, over
+ * its `page` and `expected` steps. An active attachment's declared
+ * identifiers are stored on its host with the attachment's claim, as the
+ * attachment write stores them: the first-observed spelling, its observation
+ * as the declaration, and nothing past the stored limit (a host that could
+ * reach it keeps what it holds). `restored` returns what it stored.
+ */
+const attachmentIdentifierRestoreCtes = sql`attached AS (
+    SELECT DISTINCT ON (attachment.host_decision_id, declared.type, declared."normalizedValue")
+      attachment.host_decision_id AS decision_id, declared.type,
+      declared.value, declared."normalizedValue" AS normalized_value,
+      attachment.observed_at AS declared_at
+    FROM page
+    JOIN case_law_held_decision_attachments attachment
+      ON attachment.host_decision_id = page.decision_id
+    CROSS JOIN LATERAL jsonb_to_recordset(attachment.declared_identifiers)
+      AS declared(type varchar, value varchar, "normalizedValue" varchar)
+    WHERE attachment.host_withdrawn_at IS NULL
+      AND declared.type IS NOT NULL
+      AND declared.value <> ''
+      AND declared."normalizedValue" <> ''
+      AND NOT EXISTS (
+        SELECT 1 FROM expected
+        WHERE expected.decision_id = attachment.host_decision_id
+          AND expected.type = declared.type
+          AND ${sameStoredCaseNumberKeySql(
+            sql.raw("expected.normalized_value"),
+            sql.raw('declared."normalizedValue"'),
+          )}
+      )
+    ORDER BY attachment.host_decision_id, declared.type,
+      declared."normalizedValue", attachment.observed_at,
+      attachment.source_id, attachment.source_document_id
+  ), restorable AS (
+    SELECT attached.* FROM attached
+    WHERE (
+      SELECT count(*) FROM (
+        SELECT held.type, held.normalized_value
+          FROM case_law_decision_identifiers held
+         WHERE held.decision_id = attached.decision_id
+        UNION
+        SELECT expected.type, expected.normalized_value FROM expected
+         WHERE expected.decision_id = attached.decision_id
+        UNION
+        SELECT sibling.type, sibling.normalized_value FROM attached sibling
+         WHERE sibling.decision_id = attached.decision_id
+      ) AS would_hold
+    ) <= ${DECISION_IDENTIFIER_STORED_MAX_COUNT}
+  ), restored AS (
+    INSERT INTO case_law_decision_identifiers (
+      decision_id, type, value, normalized_value, declared_at,
+      independent_claims
+    ) SELECT decision_id, type, value, normalized_value, declared_at,
+      ARRAY[]::varchar[]
+    FROM restorable
+    ON CONFLICT ON CONSTRAINT case_law_decision_identifiers_pk DO NOTHING
+    RETURNING decision_id, type, normalized_value
+  )`;
+
 const writeDecisionIdentifierPage = async (
   tx: CitationGraphTransaction<Transaction>,
   projections: readonly DecisionIdentifierProjection[],
@@ -791,10 +855,12 @@ const writeDecisionIdentifierPage = async (
     SET value = EXCLUDED.value
     WHERE case_law_decision_identifiers.value IS DISTINCT FROM EXCLUDED.value
     RETURNING decision_id, type, normalized_value, (xmax = 0) AS added
-  ), changed_identifiers AS (
+  ), ${attachmentIdentifierRestoreCtes}, changed_identifiers AS (
     SELECT decision_id, type, normalized_value FROM deleted
     UNION
     SELECT decision_id, type, normalized_value FROM inserted
+    UNION
+    SELECT decision_id, type, normalized_value FROM restored
   ), moved_identities AS (
     -- Who answers a citation changes only with an identity. A new spelling
     -- of a stored identity changes nobody's answer, and neither does
@@ -806,6 +872,8 @@ const writeDecisionIdentifierPage = async (
       SELECT decision_id, type, normalized_value FROM deleted
       UNION
       SELECT decision_id, type, normalized_value FROM inserted WHERE added
+      UNION
+      SELECT decision_id, type, normalized_value FROM restored
     ) moved
     JOIN case_law_decisions holder ON holder.id = moved.decision_id
     WHERE NOT (
@@ -926,8 +994,13 @@ const projectDecisionPage = async (
   });
   let repairs: DecisionIdentifierRepairDiagnostic | undefined;
   if (projections.length > 0) {
+    // Attachment claims are readable as the ingestion role only (the held
+    // attachments force row security), so the page runs as that role.
     const rewrittenIds = new Set(
-      await writeDecisionIdentifierPage(tx, projections, version),
+      await asIngestionRole(
+        tx,
+        async () => await writeDecisionIdentifierPage(tx, projections, version),
+      ),
     );
     const graceBoundary =
       now.getTime() - DECISION_IDENTIFIER_RECONCILIATION_GRACE_MS;
