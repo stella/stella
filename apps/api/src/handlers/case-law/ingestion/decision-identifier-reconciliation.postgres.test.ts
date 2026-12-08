@@ -34,7 +34,8 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
  * The reconciliation runs on the scheduler's connection, the table owner, and
  * the held attachments force row security for the ingestion role only. One
  * decision page over the fixture host, as that owner, keeps the identifier
- * only an active attachment declares.
+ * only an active attachment declares, whether or not the owner's ingestion
+ * membership inherits.
  */
 describe.skipIf(!enabled)(
   "decision identifier reconciliation (postgres)",
@@ -52,11 +53,14 @@ describe.skipIf(!enabled)(
                 rolsuper: v.boolean(),
                 rolbypassrls: v.boolean(),
                 forced: v.boolean(),
+                inherits: v.boolean(),
               }),
               executedRows(
                 await tx.execute(sql`
                 SELECT current_user AS actor, r.rolsuper, r.rolbypassrls,
-                       c.relforcerowsecurity AS forced
+                       c.relforcerowsecurity AS forced,
+                       pg_has_role(current_user, 'stella_ingestion', 'USAGE')
+                         AS inherits
                   FROM pg_catalog.pg_class c
                   JOIN pg_catalog.pg_roles r ON r.rolname = current_user
                  WHERE c.oid = 'public.case_law_held_decision_attachments'::regclass
@@ -118,14 +122,18 @@ describe.skipIf(!enabled)(
             await tx.execute(
               sql`SELECT set_config('role', ${owner.actor}, true)`,
             );
-            // The owner holds no ingestion rights of its own here: the claim is
-            // readable only through the role the page takes.
+            // Whether the owner reads the claim itself depends on whether its
+            // ingestion membership inherits, which databases set differently;
+            // the page takes the role either way, so it keeps the identifier
+            // in both. Only a non-inheriting owner shows the role switch is
+            // what makes the claim visible; an inheriting one shows the page
+            // still works and hands its role back.
             expect(
               await tx
                 .select({ id: caseLawHeldDecisionAttachments.sourceDocumentId })
                 .from(caseLawHeldDecisionAttachments)
                 .where(eq(caseLawHeldDecisionAttachments.hostDecisionId, host)),
-            ).toEqual([]);
+            ).toEqual(owner.inherits ? [{ id: "declaring" }] : []);
 
             // One decision page whose only row is the host: the checkpoint
             // starts just below it, whatever else the database holds. (A

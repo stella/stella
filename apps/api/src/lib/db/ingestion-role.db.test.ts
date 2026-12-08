@@ -66,7 +66,7 @@ test("a handle outside a transaction is refused before the work runs", async () 
   let ran = false;
   const thrown = await asIngestionRole(db, async () => {
     ran = true;
-    return await Promise.resolve();
+    return await Promise.resolve(ran);
   }).catch((error: unknown) => error);
   expect(getPgErrorCode(thrown)).toBe(PG_ERROR.NO_ACTIVE_SQL_TRANSACTION);
   expect(ran).toBe(false);
