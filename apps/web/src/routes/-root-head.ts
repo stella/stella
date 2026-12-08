@@ -20,8 +20,9 @@ export const PUBLIC_KNOWLEDGE_META = {
 } as const;
 
 export const createRootHead = (publicKnowledgeEnabled: boolean) => ({
+  // The charset is __root.tsx's first head child, ahead of the inline
+  // scripts; head meta renders after them.
   meta: [
-    { charSet: "utf-8" },
     {
       name: "viewport",
       // `viewport-fit=cover` lets the shell paint under the notch and home

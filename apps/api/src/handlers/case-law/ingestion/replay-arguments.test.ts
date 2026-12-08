@@ -7,6 +7,14 @@ import {
   parseReplayArguments,
   REPLAY_USAGE,
 } from "@/api/handlers/case-law/ingestion/replay-arguments";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
+
+const FIRST = brandPersistedCaseLawDecisionId(
+  "00000000-0000-4000-8000-0000000000a1",
+);
+const SECOND = brandPersistedCaseLawDecisionId(
+  "00000000-0000-4000-8000-0000000000b2",
+);
 
 const parse = (...argv: readonly string[]) => parseReplayArguments(argv);
 
@@ -141,13 +149,56 @@ describe("the rest of a replay's command line", () => {
         "X",
       ),
     ).toBe(
-      "--celex, --court and --parser-version are mutually exclusive replay scopes",
+      "--celex, --court, --parser-version and --decision are mutually exclusive replay scopes",
     );
     expect(
       rejection("--adapter", "sk-us", "--parser-version", "12", "--court", "X"),
     ).toBe(
-      "--celex, --court and --parser-version are mutually exclusive replay scopes",
+      "--celex, --court, --parser-version and --decision are mutually exclusive replay scopes",
     );
+    expect(
+      rejection("--adapter", "cz-uohs", "--decision", FIRST, "--court", "X"),
+    ).toBe(
+      "--celex, --court, --parser-version and --decision are mutually exclusive replay scopes",
+    );
+  });
+
+  test("named decisions narrow the scope to exactly those ids", () => {
+    expect(parsed("--adapter", "cz-uohs", "--decision", FIRST).scope).toEqual({
+      type: "decisions",
+      decisionIds: [FIRST],
+    });
+    expect(
+      parsed(
+        "--adapter",
+        "cz-uohs",
+        "--decision",
+        `${FIRST}, ${SECOND.toUpperCase()}`,
+      ).scope,
+    ).toEqual({ type: "decisions", decisionIds: [FIRST, SECOND] });
+  });
+
+  test.each([
+    ["not-a-uuid", "--decision takes decision ids (UUIDs), comma-separated"],
+    [`${FIRST},`, "--decision takes decision ids (UUIDs), comma-separated"],
+    [`${FIRST},${FIRST}`, "--decision names a decision more than once"],
+  ])("--decision %s is refused", (value, message) => {
+    expect(rejection("--adapter", "cz-uohs", "--decision", value)).toBe(
+      message,
+    );
+  });
+
+  test("--decision given twice is refused rather than one read", () => {
+    expect(
+      rejection(
+        "--adapter",
+        "cz-uohs",
+        "--decision",
+        FIRST,
+        "--decision",
+        SECOND,
+      ),
+    ).toBe("--decision was given more than once");
   });
 
   test("a parser version narrows the scope to the decisions it wrote", () => {

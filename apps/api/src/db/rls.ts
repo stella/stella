@@ -1474,6 +1474,17 @@ export const corpusSampleReaderDecisionPolicies = () => [
   }),
 ];
 
+// FORCE RLS applies to the table owner, which runs the definer the public
+// citation reads call (`workCitationStream`): without this policy it reads an
+// empty queue and every queued host's citations show. Only the owner gains
+// SELECT; writers take the ingestion role.
+export const citationHostReopenOwnerReadPolicy = () =>
+  p.pgPolicy("case_law_citation_host_reopens_owner_select", {
+    for: "select",
+    to: "public",
+    using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_citation_host_reopens'::regclass)`,
+  });
+
 /** Case-law relations retain the v0.7.22 policy during the rollout window. */
 export const publicCaseLawReaderPolicies = () => [
   p.pgPolicy("case_law_reader_access", {

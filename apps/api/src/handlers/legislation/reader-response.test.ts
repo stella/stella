@@ -8,6 +8,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -99,6 +100,7 @@ test("reader metadata is byte bounded while complete official text survives", ()
         sections: [{ index: 0, type: "unknown" as const, title: text, text }],
         documentAst: {},
         fulltext: text,
+        documentWindow: WHOLE_DOCUMENT_WINDOW,
       };
       const result = projectStatuteReader(body);
       expect(v.is(statuteReaderSuccessResponseSchema, result)).toBe(true);
@@ -360,6 +362,7 @@ test("reader response serialization preserves the complete official AST and text
     allowsDerivedAi: true,
     documentAst,
     fulltext: officialText,
+    documentWindow: WHOLE_DOCUMENT_WINDOW,
     sections: [
       { index: 0, type: "unknown", title: officialText, text: officialText },
     ],

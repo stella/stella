@@ -160,6 +160,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawCitationArrivals: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationAuthoritySweep: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationDoctrineReviews: RESEARCH_CORPUS_EXCLUSION,
+  caseLawCitationHostReopens: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationResolutionCensus: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationResolutionCensusRuns: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationResolutionProgress: RESEARCH_CORPUS_EXCLUSION,

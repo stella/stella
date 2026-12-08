@@ -1,0 +1,16 @@
+[
+  "AbortSignal.any",
+  "AbortSignal.timeout",
+  "ArrayBuffer.prototype.transferToFixedLength",
+  "Intl.Segmenter",
+  "Iterator.prototype.filter",
+  "Iterator.prototype.find",
+  "Iterator.prototype.some",
+  "Iterator.prototype.toArray",
+  "Map.groupBy",
+  "Promise.withResolvers",
+  "Set.prototype.intersection",
+  "String.prototype.isWellFormed",
+  "String.prototype.toWellFormed",
+  "URL.canParse"
+]

@@ -39,7 +39,7 @@ export const ActionAdmissionOutcome = ({
             rel="noreferrer"
             target="_blank"
           >
-            {t("errors.actionAdmission.contact")}
+            {t("common.contactUs")}
           </a>
         )}
         {outcome.retryable && onRetry && (
