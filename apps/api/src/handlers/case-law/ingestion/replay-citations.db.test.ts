@@ -26,6 +26,7 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import {
   CASE_LAW_REPLAY_SCOPE,
@@ -616,6 +617,48 @@ test("a row proved under an older review derivation is written again, and a curr
   const settled = await replay(fixture, { adapter: parser, apply: true });
   expect(settled.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
   expect(await storedReviewedCaseNumbers(fixture.id)).toEqual([]);
+});
+
+test("a stale row taken down between the walk and its write is not reported rederived", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const parser = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: parser, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+
+  // The walk reads the row stale and compares it, and it is taken down as
+  // its write marks the source: the pipeline completes without writing it.
+  let marks = 0;
+  const takenDown = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            const redacted = await redactCaseLawDecision({
+              decisionId: fixture.id,
+              scopedDb,
+            });
+            expect(redacted.isOk()).toBe(true);
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: parser, apply: true },
+  );
+  expect(takenDown.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  expect(takenDown.report.outcomes[REPLAY_ROW_OUTCOME.REDERIVED]).toBe(0);
+  expect(takenDown.report.writeOutcomes.rewritten).toBe(0);
+  expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
+    null,
+  );
 });
 
 test("a named decision the run cannot visit is reported with why", async () => {

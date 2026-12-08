@@ -2986,6 +2986,7 @@ const replayRow = async ({
       changed,
       citations: citationVerdict.report.citations,
       rederives: unchanged?.rederives === true,
+      wrote: processed.inserted,
     }),
     ...citationVerdict.report,
   });
@@ -2994,21 +2995,25 @@ const replayRow = async ({
 /**
  * A write that changed only the row's references still changed the row; one
  * that derived its citations or reviews again, with its fields equal, is no
- * `unchanged` row either.
+ * `unchanged` row either. Whether it derived them again is the write's own
+ * disposition: the pipeline completes without writing a row taken down or
+ * settled by another writer since the walk read it (`wrote` false).
  */
 const writtenRowOutcome = ({
   changed,
   citations,
   rederives,
+  wrote,
 }: {
   changed: boolean;
   citations: ReplayRowReport["citations"];
   rederives: boolean;
+  wrote: boolean;
 }): ReplayRowOutcome => {
   if (changed || citationsRewritten(citations)) {
     return REPLAY_ROW_OUTCOME.APPLIED;
   }
-  return rederives
+  return rederives && wrote
     ? REPLAY_ROW_OUTCOME.REDERIVED
     : REPLAY_ROW_OUTCOME.UNCHANGED;
 };
