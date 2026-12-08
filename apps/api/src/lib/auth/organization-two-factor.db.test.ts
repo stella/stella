@@ -209,9 +209,7 @@ const settingAudits = async (organizationId: string) =>
   ).filter(
     ({ action, metadata }) =>
       action !== AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED &&
-      typeof metadata === "object" &&
-      metadata !== null &&
-      metadata["setting"] === "two_factor_policy",
+      metadata?.["setting"] === "two_factor_policy",
   );
 
 const refusalAudits = async (organizationId: string, userId: string) =>

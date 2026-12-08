@@ -4,10 +4,11 @@ SET statement_timeout = '5s';--> statement-breakpoint
 -- An organization's two-factor policy, additive: no row means two-factor is
 -- optional, which is every organization today.
 CREATE TABLE "organization_two_factor_policy" (
-  "organization_id" text PRIMARY KEY NOT NULL REFERENCES "organization"("id") ON DELETE CASCADE,
+  "organization_id" text PRIMARY KEY NOT NULL,
   "requirement" text NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "org_two_factor_policy_org_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
   CONSTRAINT "organization_two_factor_policy_requirement_check" CHECK ("requirement" IN ('optional', 'required'))
 );--> statement-breakpoint
 

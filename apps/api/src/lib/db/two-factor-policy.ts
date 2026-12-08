@@ -138,7 +138,9 @@ export const readOrganizationTwoFactorSettings = async (
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .where(eq(member.organizationId, organizationId))
-    .groupBy(memberStatusColumn);
+    // By position: the status literals are bind parameters, so a repeated
+    // expression would not match the selected one.
+    .groupBy(sql`1`);
   const countOf = new Map(counts.map((row) => [row.status, row.members]));
   const memberCounts: Record<MemberTwoFactorStatus, number> = {
     enrolled: countOf.get(MEMBER_TWO_FACTOR_STATUS.enrolled) ?? 0,
@@ -321,6 +323,37 @@ export const resetMemberTwoFactor = async (
   }: ResetMemberTwoFactorParams,
 ): Promise<Result<ResetMemberTwoFactorOutcome, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
+    const memberNotFound = () =>
+      Result.err(
+        new TwoFactorPolicyError({
+          message: "Member not found",
+          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberNotFound,
+        }),
+      );
+    // The account's lock ranks before the organization's, so the member's
+    // account is found first and both are locked in that order; the member
+    // row is then read again under both.
+    const targetAccount = (
+      await tx
+        .select({ userId: member.userId })
+        .from(member)
+        .where(
+          and(
+            eq(member.id, memberId),
+            eq(member.organizationId, organizationId),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    if (targetAccount === undefined) {
+      return memberNotFound();
+    }
+    await withAggregateLock({
+      tx,
+      aggregate: "account",
+      id: brandPersistedUserId(targetAccount.userId),
+      mode: "no key update",
+    });
     await withAggregateLock({
       tx,
       aggregate: "organization",
@@ -347,13 +380,8 @@ export const resetMemberTwoFactor = async (
         )
         .limit(1)
     ).at(0);
-    if (target === undefined) {
-      return Result.err(
-        new TwoFactorPolicyError({
-          message: "Member not found",
-          reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberNotFound,
-        }),
-      );
+    if (target === undefined || target.userId !== targetAccount.userId) {
+      return memberNotFound();
     }
     if (target.userId === actorUserId) {
       return Result.err(

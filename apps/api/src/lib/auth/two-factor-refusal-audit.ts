@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { recordOrgTwoFactorRefusal } from "@/api/db/root";
+import { runOutsideRouteEffect } from "@/api/http/route-effect-probe";
 import { createAuditRecorder, recordAuditGroups } from "@/api/lib/audit-log";
 import type { AsyncAuditRecorder } from "@/api/lib/audit-log";
 import type { TwoFactorRefusal } from "@/api/lib/db/two-factor-policy";
@@ -56,12 +57,17 @@ const refusalRecorder = ({
 export const recordTwoFactorRefusal = async (
   audit: TwoFactorRefusalAudit,
 ): Promise<void> => {
+  // The refusal is the credential's own bookkeeping, recorded whatever the
+  // refused route declares about its own effect.
   const recorded = await Result.tryPromise(
     async () =>
-      await recordOrgTwoFactorRefusal({
-        refusal: audit,
-        recordAuditEvent: refusalRecorder(audit),
-      }),
+      await runOutsideRouteEffect(
+        async () =>
+          await recordOrgTwoFactorRefusal({
+            refusal: audit,
+            recordAuditEvent: refusalRecorder(audit),
+          }),
+      ),
   );
   if (Result.isError(recorded)) {
     observeFailure(recorded.error, { sink: TWO_FACTOR_REFUSAL_AUDIT_FAILED });

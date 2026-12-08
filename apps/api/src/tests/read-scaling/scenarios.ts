@@ -4,6 +4,7 @@ import {
   listOrgSsoProvidersForMember,
   listRecentSecurityEmailsForUser,
   readUserSsoSignIn,
+  rootDb,
 } from "@/api/db/root";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
@@ -13,15 +14,18 @@ import readEntities from "@/api/handlers/entities/list";
 import readVersions from "@/api/handlers/entities/versions/list";
 import listSecurityEmails from "@/api/handlers/me/security-emails";
 import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
+import readTwoFactorRequirement from "@/api/handlers/me/two-factor-requirement";
 import {
   listBillingKnowledgeFiles,
   readBillingKnowledgeFile,
 } from "@/api/handlers/organization-settings/billing-drafts";
 import readBillingDraftConfiguration from "@/api/handlers/organization-settings/billing-drafts/get";
 import readOrganizationSsoHandler from "@/api/handlers/organization-settings/sso/get";
+import readOrganizationTwoFactorHandler from "@/api/handlers/organization-settings/two-factor/get";
 import readMatterNumbering from "@/api/handlers/workspaces/matter-numbering/get";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
+import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -193,6 +197,69 @@ export const readScalingScenarios = [
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
           responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: 1,
+        };
+      }),
+  },
+  {
+    name: "organization two-factor settings",
+    expectedRows: 1,
+    definition: readOrganizationTwoFactorHandler,
+    measure: async (fixture: ReadFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await readOrganizationTwoFactorHandler.handler(
+          asTestRaw<
+            Parameters<typeof readOrganizationTwoFactorHandler.handler>[0]
+          >({
+            safeDb: fixture.safeDb,
+            user: { id: fixture.userId },
+            session: { activeOrganizationId: fixture.organizationId },
+            memberRole: sessionMemberRole("owner"),
+            request: new Request(
+              "https://example.test/v1/organization-settings/two-factor",
+            ),
+            route:
+              "/v1/organization-settings/two-factor" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          return panic(
+            "Organization two-factor settings scaling requires a successful handler response",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: 1,
+        };
+      }),
+  },
+  {
+    // The route's database work is the member lookup it decides with; the
+    // session it reads first is the auth library's own.
+    name: "account two-factor requirement",
+    expectedRows: 1,
+    definition: readTwoFactorRequirement,
+    measure: async (fixture: ReadFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const authorization = await resolveMemberAuthorization(
+          {
+            organizationId: fixture.organizationId,
+            userId: fixture.userId,
+            authentication: {
+              kind: "browser_session",
+              sessionId: Bun.randomUUIDv7(),
+            },
+          },
+          rootDb,
+        );
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(
+            JSON.stringify({ status: authorization?.twoFactorAccess.status }),
+          ),
           rows: 1,
         };
       }),
