@@ -87,7 +87,8 @@ export const DYNAMIC_LUA_COMMANDS: Record<string, readonly string[]> = {
   "bullmq:commands/includes/addJobInTargetList.lua:pushCmd": ["LPUSH", "RPUSH"],
 };
 
-// The DYNAMIC_LUA_COMMANDS and DYNAMIC_SENDS entries a scan has used.
+// The entries of the declarations the stale check in identityCommands lists
+// that a scan has used.
 const usedDeclarations = new Set<string>();
 
 const LUA_CALL = /\bredis\s*\.\s*p?call\b/gu;
@@ -97,9 +98,12 @@ const LUA_SUSPECT = /\bredis\s*[.[]|\brcall\b/u;
 const LUA_ALIAS =
   /\blocal\s+([A-Za-z_]\w*)\s*=\s*redis\s*\.\s*p?call\b(?!\s*\()/gu;
 // The command argument, a quoted name or anything up to the next separator,
-// and a quoted subcommand after it.
+// and a quoted subcommand after it. A quoted name is the whole argument only
+// where a separator follows it; anything else, such as `"GET" .. "RANGE"`,
+// is an expression. A subcommand that is not a whole argument is left out,
+// which grants the container command with every subcommand.
 const LUA_FIRST_ARGUMENT =
-  /^\s*\(\s*(?:(?<quote>["'])(?<literal>[A-Za-z]+)\k<quote>\s*|(?<expression>[^\s,)][^,)]*)?)(?:,\s*(?<subquote>["'])(?<subcommand>[A-Za-z-]+)\k<subquote>)?/u;
+  /^\s*\(\s*(?:(?<quote>["'])(?<literal>[A-Za-z]+)\k<quote>\s*(?=[,)])|(?<expression>[^\s,)][^,)]*)?)(?:,\s*(?<subquote>["'])(?<subcommand>[A-Za-z-]+)\k<subquote>\s*(?=[,)]))?/u;
 
 /**
  * The commands the Lua in a file calls through `redis.call`, `redis.pcall`
@@ -191,35 +195,52 @@ const DIRECT_METHODS: Readonly<Record<string, string>> = VALKEY_CLIENT_METHODS;
 
 /**
  * Sends on a raw client whose command is not a literal at the call: the
- * commands each can send, and why. A raw client takes any string, so such a
- * send missing here fails. (Coordination clients take only the listed
- * literals, which count where the code writes them.)
+ * commands each can send, and why, keyed by `<file>: <callee>` (see
+ * calleeText). A raw client takes any string, so such a send missing here
+ * fails, and so does another send in the same file through a different
+ * callee. (Coordination clients take only the listed literals, which count
+ * where the code writes them.)
  */
 export const DYNAMIC_SENDS: Readonly<
   Record<string, { commands: readonly string[]; reason: string }>
 > = {
-  "apps/api/src/lib/document-processing-queue.ts": {
-    commands: ["EVAL"],
-    reason: "the repair cursor writer's sender takes only EVAL",
-  },
-  "apps/api/src/lib/push/push-delivery-worker.ts": {
+  "apps/api/src/lib/document-processing-queue.ts: (await reconciliationRedis.ready()).send":
+    {
+      commands: ["EVAL"],
+      reason: "the repair cursor writer's sender takes only EVAL",
+    },
+  "apps/api/src/lib/push/push-delivery-worker.ts: client.send": {
     commands: [],
-    reason: "sends push alerts to the push service, not to Valkey",
+    reason: "sends a push alert through the APNs client",
   },
-  "apps/api/src/lib/push/timer-activity-worker.ts": {
+  "apps/api/src/lib/push/push-delivery-worker.ts: deps.send": {
     commands: [],
-    reason: "sends push alerts to the push service, not to Valkey",
+    reason: "sends a push alert through the injected push sender",
   },
-  "apps/collab/src/redis-client.ts": {
+  "apps/api/src/lib/push/timer-activity-worker.ts: deps.send": {
+    commands: [],
+    reason: "sends a push alert through the injected push sender",
+  },
+  "apps/collab/src/redis-client.ts: super.sendCommand": {
     commands: [],
     reason:
       "forwards the commands ioredis builds for the client's own methods and for the Redis extension",
   },
-  "apps/collab/src/server.ts": {
+  "apps/collab/src/server.ts: peer.send": {
     commands: [],
     reason: "sends to a WebSocket peer, not to Valkey",
   },
 };
+
+/**
+ * A callee as the declarations key it: its source, with whitespace kept
+ * only where it separates two words, so formatting cannot change the key.
+ */
+const calleeText = (code: string, callee: Node): string =>
+  code
+    .slice(callee.start, callee.end)
+    .replace(/\s+/gu, " ")
+    .replace(/ ?([^\w$ ]) ?/gu, "$1");
 
 /**
  * The values that hand a module a raw client, on which any command method
@@ -255,6 +276,20 @@ const stringValue = (node: Node | undefined): string | undefined =>
     ? node.value
     : undefined;
 
+/** A string the code spells out: a literal, or a template with no substitution. */
+const literalString = (node: Node | undefined): string | undefined =>
+  node?.type === "TemplateLiteral" && node.expressions.length === 0
+    ? (node.quasis.at(0)?.value.cooked ?? undefined)
+    : stringValue(node);
+
+/** A property's name where the code spells it: `a.name`, `a["name"]`. */
+const staticName = (computed: boolean, key: Node): string | undefined => {
+  if (!computed && key.type === "Identifier") {
+    return key.name;
+  }
+  return literalString(key);
+};
+
 /**
  * Whether a method call's receiver can be a client. A `super` call is an
  * override passing on its callers' call, which is counted where the caller
@@ -265,16 +300,124 @@ const mayBeClient = (object: Node): boolean =>
   object.type !== "Super" &&
   !(object.type === "Identifier" && /^[A-Z]/u.test(object.name));
 
-/** The name a call calls: a function's, or a non-computed method's. */
+/**
+ * The name a call calls: a function's, or a method's the code spells out,
+ * `client.incr` or `client["incr"]`.
+ */
 const calledName = (callee: Node): string | undefined => {
   if (callee.type === "Identifier") {
     return callee.name;
   }
-  return callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier"
-    ? callee.property.name
+  return callee.type === "MemberExpression"
+    ? staticName(callee.computed, callee.property)
     : undefined;
+};
+
+// Built-in classes that keep `get`, `set`, `append` or `keys` methods of
+// their own. A binding only ever made by one of them is not a client.
+const NON_CLIENT_CLASSES: ReadonlySet<string> = new Set([
+  "FormData",
+  "Headers",
+  "Map",
+  "Set",
+  "URLSearchParams",
+  "WeakMap",
+  "WeakSet",
+]);
+
+/** The names a binding pattern binds: `a`, `{ a, b: [c] }`, `...d`. */
+const patternNames = (pattern: Node | null | undefined): string[] => {
+  switch (pattern?.type) {
+    case "Identifier":
+      return [pattern.name];
+    case "ObjectPattern":
+      return pattern.properties.flatMap((property) =>
+        patternNames(
+          property.type === "RestElement" ? property.argument : property.value,
+        ),
+      );
+    case "ArrayPattern":
+      return pattern.elements.flatMap((element) => patternNames(element));
+    case "AssignmentPattern":
+      return patternNames(pattern.left);
+    case "RestElement":
+      return patternNames(pattern.argument);
+    case "TSParameterProperty":
+      return patternNames(pattern.parameter);
+    default:
+      return [];
+  }
+};
+
+/**
+ * The bindings a module declares only as `const name = new Map()` or
+ * another built-in of NON_CLIENT_CLASSES, which no code can make a client:
+ * every declaration of the name in the module is such a `const`, and the
+ * module declares or imports nothing named like the class. A name declared
+ * any other way anywhere in the module, a parameter or `let` included, may
+ * hold a client and stays a possible receiver.
+ */
+const nonClientBindings = (program: Node): ReadonlySet<string> => {
+  const builtIn = new Map<string, boolean>();
+  const declared = new Set<string>();
+  const mark = (name: string, isBuiltIn: boolean) => {
+    builtIn.set(name, isBuiltIn && builtIn.get(name) !== false);
+    declared.add(name);
+  };
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (node.type === "VariableDeclarator") {
+      const init = unwrapExpression(node.init);
+      const made =
+        node.id.type === "Identifier" &&
+        parent?.type === "VariableDeclaration" &&
+        parent.kind === "const" &&
+        init?.type === "NewExpression" &&
+        init.callee.type === "Identifier" &&
+        NON_CLIENT_CLASSES.has(init.callee.name);
+      for (const name of patternNames(node.id)) {
+        mark(name, made);
+      }
+    } else if (
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression" ||
+      node.type === "ArrowFunctionExpression"
+    ) {
+      for (const name of [
+        ...patternNames(node.id),
+        ...node.params.flatMap((param) => patternNames(param)),
+      ]) {
+        mark(name, false);
+      }
+    } else if (
+      node.type === "ClassDeclaration" ||
+      node.type === "ClassExpression" ||
+      node.type === "TSEnumDeclaration" ||
+      node.type === "TSImportEqualsDeclaration"
+    ) {
+      for (const name of patternNames(node.id)) {
+        mark(name, false);
+      }
+    } else if (node.type === "CatchClause") {
+      for (const name of patternNames(node.param)) {
+        mark(name, false);
+      }
+    } else if (
+      node.type === "ImportSpecifier" ||
+      node.type === "ImportDefaultSpecifier" ||
+      node.type === "ImportNamespaceSpecifier"
+    ) {
+      mark(node.local.name, false);
+    }
+  });
+  // A class the module declares or imports under a built-in's name is not
+  // the built-in.
+  if ([...NON_CLIENT_CLASSES].some((name) => declared.has(name))) {
+    return new Set();
+  }
+  return new Set(
+    [...builtIn].filter(([, isBuiltIn]) => isBuiltIn).map(([name]) => name),
+  );
 };
 
 /** A subcommand: the next literal argument, or an args array's first. */
@@ -367,14 +510,6 @@ const isCalledMember = (node: Node, ancestors: readonly Node[]): boolean => {
   );
 };
 
-/** A property's name where the code spells it: `a.name`, `a["name"]`. */
-const staticName = (computed: boolean, key: Node): string | undefined => {
-  if (!computed && key.type === "Identifier") {
-    return key.name;
-  }
-  return stringValue(key);
-};
-
 const isSymbolKey = (node: Node): boolean =>
   node.type === "MemberExpression" &&
   node.object.type === "Identifier" &&
@@ -389,7 +524,7 @@ const computedReadOf = (init: Node | undefined): ComputedRead | undefined => {
     init?.type === "LogicalExpression" ? unwrapExpression(init.left) : init;
   return value?.type === "MemberExpression" &&
     value.computed &&
-    stringValue(value.property) === undefined &&
+    literalString(value.property) === undefined &&
     !isSymbolKey(value.property)
     ? { node: value, object: value.object, key: value.property }
     : undefined;
@@ -520,8 +655,11 @@ export type ModuleCommands = {
    * table the module defines.
    */
   computedCalls: string[];
-  /** Raw sends of a run-time command that DYNAMIC_SENDS does not declare. */
-  undeclaredSends: number;
+  /**
+   * Raw sends of a run-time command that DYNAMIC_SENDS does not declare, as
+   * `<file>: <callee>`.
+   */
+  undeclaredSends: string[];
 };
 
 type ModuleImports = Pick<ModuleCommands, "bullMq" | "client" | "hocuspocus">;
@@ -574,10 +712,7 @@ export const moduleCommands = (
   const facts = moduleImports(parsed.module.staticImports);
   const methods = methodReferences(parsed.program);
   const computedCalls = methods.computed
-    .map(
-      (callee) =>
-        `${file}: ${code.slice(callee.start, callee.end).replace(/\s+/gu, "")}`,
-    )
+    .map((callee) => `${file}: ${calleeText(code, callee)}`)
     .filter((key) => {
       if (Object.hasOwn(COMPUTED_CALLS, key)) {
         usedDeclarations.add(key);
@@ -590,22 +725,23 @@ export const moduleCommands = (
       entries.map(({ localName }) => localName.value),
     ),
   );
+  const nonClients = nonClientBindings(parsed.program);
   const commands: string[] = [];
-  let undeclaredSends = 0;
+  const undeclaredSends: string[] = [];
   const rawSend = (node: Node & { type: "CallExpression" }) => {
     const name = stringValue(node.arguments.at(0));
     if (name !== undefined && isValkeyCommand(name)) {
       commands.push(commandName(name, subcommandOf(node.arguments.at(1))));
     } else if (name === undefined && facts.client !== undefined) {
-      if (Object.hasOwn(DYNAMIC_SENDS, file)) {
-        usedDeclarations.add(file);
-        commands.push(
-          ...(DYNAMIC_SENDS[file]?.commands ?? []).map((each) =>
-            commandName(each),
-          ),
-        );
+      const key = `${file}: ${calleeText(code, node.callee)}`;
+      const declared = Object.hasOwn(DYNAMIC_SENDS, key)
+        ? DYNAMIC_SENDS[key]
+        : undefined;
+      if (declared === undefined) {
+        undeclaredSends.push(key);
       } else {
-        undeclaredSends += 1;
+        usedDeclarations.add(key);
+        commands.push(...declared.commands.map((each) => commandName(each)));
       }
     }
   };
@@ -659,8 +795,12 @@ export const moduleCommands = (
       isValkeyCommand(method) &&
       takesArguments(method, node.arguments.length) &&
       // An imported module value, such as a logger or a schema library, is
-      // not the client the module builds.
-      !(callee.object.type === "Identifier" && imported.has(callee.object.name))
+      // not the client the module builds, and neither is a binding only ever
+      // made as a Map, Headers or another such built-in.
+      !(
+        callee.object.type === "Identifier" &&
+        (imported.has(callee.object.name) || nonClients.has(callee.object.name))
+      )
     ) {
       // A module that reaches a raw client can call any of its methods.
       commands.push(commandName(method, subcommandOf(node.arguments.at(0))));
@@ -1320,14 +1460,12 @@ const reachBullMqMember = (
     }
     return;
   }
-  const literal = stringValue(node.property);
+  const literal = literalString(node.property);
   if (literal !== undefined) {
     reach.method(literal, how);
     return;
   }
-  const text = (reach.graph.sources.get(fn.file) ?? "")
-    .slice(node.start, node.end)
-    .replace(/\s+/gu, "");
+  const text = calleeText(reach.graph.sources.get(fn.file) ?? "", node);
   if (
     (how === "arguments" || how === "no-arguments") &&
     !Object.hasOwn(BULLMQ_COMPUTED_CALLS, text)
@@ -1601,7 +1739,7 @@ const SOURCE_FILE = /\.[cm]?tsx?$/u;
 const NO_COMMANDS: ModuleCommands = {
   commands: [],
   client: undefined,
-  undeclaredSends: 0,
+  undeclaredSends: [],
   bullMq: [],
   hocuspocus: false,
   methodNames: [],
@@ -1609,18 +1747,80 @@ const NO_COMMANDS: ModuleCommands = {
 };
 
 /**
+ * Modules an identity loads that load another module by a computed name,
+ * or whose imports the import graph cannot read or resolve, with why the
+ * modules they load send no command this scan would miss. The scan reads
+ * only the modules the graph follows, so any other such module fails.
+ */
+export const UNREAD_IMPORTS: Readonly<Record<string, string>> = {};
+
+type IdentityGraph = Pick<
+  ReturnType<typeof buildImportGraph>,
+  "closure" | "computedImports" | "failed"
+>;
+
+/**
+ * The modules in the identities' closures that load modules the graph does
+ * not follow, as `<file> (<why>)`, other than those UNREAD_IMPORTS declares.
+ */
+export const unreadImports = (
+  graph: IdentityGraph,
+  closures: Iterable<ReadonlySet<string>>,
+): string[] => {
+  const unread = new Set<string>();
+  for (const closure of closures) {
+    for (const file of closure) {
+      const why = [
+        ...(graph.computedImports.has(file)
+          ? ["imports a module by a computed name"]
+          : []),
+        ...(graph.failed.has(file)
+          ? ["has an import the graph cannot read or resolve"]
+          : []),
+      ];
+      if (why.length === 0) {
+        continue;
+      }
+      if (Object.hasOwn(UNREAD_IMPORTS, file)) {
+        usedDeclarations.add(file);
+      } else {
+        unread.add(`${file} (${why.join("; ")})`);
+      }
+    }
+  }
+  return [...unread].toSorted(compareCodeUnit);
+};
+
+/**
  * The commands of every identity, from its entrypoints' closures. Fails on
- * a raw send DYNAMIC_SENDS does not declare, on a computed call in a process
- * that runs BullMQ that COMPUTED_CALLS does not declare, and on a
+ * a module the closure cannot follow that UNREAD_IMPORTS does not declare,
+ * on a raw send DYNAMIC_SENDS does not declare, on a computed call in a
+ * process that runs BullMQ that COMPUTED_CALLS does not declare, and on a
  * declaration no call uses.
  */
 export const identityCommands = (
   // Any graph that holds every identity entrypoint.
-  graph: Pick<
-    ReturnType<typeof buildImportGraph>,
-    "closure"
-  > = buildImportGraph(ROOT, Object.values(IDENTITY_ENTRYPOINTS).flat()),
+  graph: IdentityGraph = buildImportGraph(
+    ROOT,
+    Object.values(IDENTITY_ENTRYPOINTS).flat(),
+  ),
 ): Record<ValkeyIdentity, string[]> => {
+  const closureOf = (starts: readonly string[]): ReadonlySet<string> =>
+    new Set(starts.flatMap((start) => [...graph.closure(start)]));
+  const closures: Record<ValkeyIdentity, ReadonlySet<string>> = {
+    api: closureOf(IDENTITY_ENTRYPOINTS.api),
+    collaboration: closureOf(IDENTITY_ENTRYPOINTS.collaboration),
+    "document-processing": closureOf(
+      IDENTITY_ENTRYPOINTS["document-processing"],
+    ),
+    "plane-worker": closureOf(IDENTITY_ENTRYPOINTS["plane-worker"]),
+  };
+  const unread = unreadImports(graph, Object.values(closures));
+  if (unread.length > 0) {
+    panic(
+      `Modules a Valkey identity loads that load modules this scan cannot follow; import them by a literal name, or declare them in UNREAD_IMPORTS in scripts/valkey-commands.ts: ${unread.join(", ")}`,
+    );
+  }
   const perModule = new Map<string, ModuleCommands>();
   const analyze = (file: string) => {
     let result = perModule.get(file);
@@ -1636,18 +1836,16 @@ export const identityCommands = (
   let ioredis: string[] | undefined;
   const undeclared = new Set<string>();
   const computed = new Set<string>();
-  const commandsOf = (starts: readonly string[]): string[] => {
+  const commandsOf = (closure: ReadonlySet<string>): string[] => {
     const found: string[] = [];
     const bullMqImports = new Set<string>();
     const methodNames = new Set<string>();
     const computedCalls: string[] = [];
-    for (const file of new Set(
-      starts.flatMap((start) => [...graph.closure(start)]),
-    )) {
+    for (const file of closure) {
       const result = analyze(file);
       found.push(...result.commands);
-      if (result.undeclaredSends > 0) {
-        undeclared.add(`${file}: ${result.undeclaredSends}`);
+      for (const send of result.undeclaredSends) {
+        undeclared.add(send);
       }
       if (result.client === "bun") {
         found.push(...BUN_CLIENT_HANDSHAKE);
@@ -1679,12 +1877,10 @@ export const identityCommands = (
     return [...new Set(found)].toSorted(compareCodeUnit);
   };
   const commands: Record<ValkeyIdentity, string[]> = {
-    api: commandsOf(IDENTITY_ENTRYPOINTS.api),
-    collaboration: commandsOf(IDENTITY_ENTRYPOINTS.collaboration),
-    "document-processing": commandsOf(
-      IDENTITY_ENTRYPOINTS["document-processing"],
-    ),
-    "plane-worker": commandsOf(IDENTITY_ENTRYPOINTS["plane-worker"]),
+    api: commandsOf(closures.api),
+    collaboration: commandsOf(closures.collaboration),
+    "document-processing": commandsOf(closures["document-processing"]),
+    "plane-worker": commandsOf(closures["plane-worker"]),
   };
   if (undeclared.size > 0) {
     panic(
@@ -1699,6 +1895,7 @@ export const identityCommands = (
   checkBullMqScripts();
   const stale = [
     ...Object.keys(DYNAMIC_SENDS),
+    ...Object.keys(UNREAD_IMPORTS),
     ...Object.keys(DYNAMIC_LUA_COMMANDS),
     ...Object.keys(COMPUTED_CALLS),
     ...Object.keys(BULLMQ_DATA_READS),

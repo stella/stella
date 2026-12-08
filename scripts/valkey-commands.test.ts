@@ -4,9 +4,11 @@ import {
   bullMqCommands,
   bullMqGraph,
   hocuspocusRedisCommands,
+  identityCommands,
   ioredisHandshake,
   luaCommands,
   moduleCommands,
+  unreadImports,
 } from "./valkey-commands.ts";
 
 const unique = (commands: readonly string[]) =>
@@ -50,6 +52,18 @@ test("Lua whose command is not a literal fails until it is declared", () => {
   expect(() => luaCommands("sample", 'redis.call("GETT", KEYS[1])')).toThrow(
     'sample: Lua calls "GETT", which is not a command',
   );
+});
+
+test("Lua that builds its command from parts is not a literal", () => {
+  expect(() =>
+    luaCommands("sample", 'redis.call("GET" .. "RANGE", KEYS[1], 0, 1)'),
+  ).toThrow(
+    'sample:"GET" .. "RANGE": a Lua call\'s command is not a literal; declare it',
+  );
+  // A subcommand built from parts grants the container command whole.
+  expect(
+    luaCommands("sample", 'redis.call("CLIENT", "SETNAME" .. suffix, ARGV[1])'),
+  ).toEqual(["CLIENT"]);
 });
 
 test("Lua calling through an alias it does not define, or by index, fails", () => {
@@ -118,6 +132,59 @@ const FIXTURES: readonly {
     commands: ["HSET", "INCR"],
   },
   {
+    name: "command methods called by a quoted name on a raw client",
+    source: [
+      'import Redis from "ioredis";',
+      "const client = new Redis(url);",
+      'await client["incr"](key);',
+      "await client[`hset`](key, field, value);",
+      'await client["publish"](channel, message);',
+      // Not a client: an imported module value and a global.
+      'import { logger } from "@/api/lib/observability/logger";',
+      'logger["set"]("level", "debug");',
+      'Reflect["set"](target, "onclose", handler);',
+    ],
+    commands: ["HSET", "INCR", "PUBLISH"],
+  },
+  {
+    name: "a raw client module's maps and headers",
+    source: [
+      'import { createCollabRedisClient } from "./redis-client";',
+      "const client = createCollabRedisClient(options);",
+      "await client.incr(key);",
+      'const headers = new Headers({ "Content-Type": "application/json" });',
+      'headers.set("Authorization", token);',
+      'headers.append("Accept", "application/json");',
+      "const peers = new Map<string, Peer>();",
+      "peers.get(id);",
+      "peers.set(id, peer);",
+    ],
+    commands: ["INCR"],
+  },
+  {
+    // Each receiver here may hold a client, so its methods count.
+    name: "a raw client module's receivers that are not only a built-in",
+    source: [
+      'import Redis from "ioredis";',
+      "let headers = new Headers();",
+      'headers.set("Authorization", token);',
+      "const peers = new Map();",
+      "export const read = (peers: Redis) => peers.get(key);",
+      'request.headers.append("Accept", "application/json");',
+    ],
+    commands: ["APPEND", "GET", "SET"],
+  },
+  {
+    name: "a raw client module whose built-in name is its own class",
+    source: [
+      'import Redis from "ioredis";',
+      "class Map extends Redis {}",
+      "const store = new Map();",
+      "await store.incr(key);",
+    ],
+    commands: ["INCR"],
+  },
+  {
     name: "maps, headers and globals that share a command's name",
     source: [
       "const seen = new Map<string, string>();",
@@ -161,7 +228,47 @@ test("a raw client's send of a run-time command is counted until declared", () =
       "export const run = (command: string) => client.send(command, []);",
     ].join("\n"),
   );
-  expect(sample).toMatchObject({ client: "bun", undeclaredSends: 1 });
+  expect(sample).toMatchObject({
+    client: "bun",
+    undeclaredSends: ["sample.ts: client.send"],
+  });
+});
+
+test("a declared run-time send covers its own callee, not another send in the file", () => {
+  const server = moduleCommands(
+    "apps/collab/src/server.ts",
+    [
+      'import { createCollabRedisClient } from "./redis-client";',
+      "peer.send(data);",
+      "const client = createCollabRedisClient(options);",
+      "export const run = async (command: string) =>",
+      "  await client.send(command, []);",
+    ].join("\n"),
+  );
+  expect(server.undeclaredSends).toEqual([
+    "apps/collab/src/server.ts: client.send",
+  ]);
+});
+
+test("a module an identity loads that loads modules the graph cannot follow fails", () => {
+  const graph = {
+    closure: (start: string) => new Set([start]),
+    computedImports: new Set(["apps/collab/src/index.ts", "computed.ts"]),
+    failed: new Set(["unresolved.ts"]),
+  };
+  expect(
+    unreadImports(graph, [
+      new Set(["computed.ts", "literal.ts"]),
+      new Set(["unresolved.ts"]),
+    ]),
+  ).toEqual([
+    "computed.ts (imports a module by a computed name)",
+    "unresolved.ts (has an import the graph cannot read or resolve)",
+  ]);
+  expect(unreadImports(graph, [new Set(["literal.ts"])])).toEqual([]);
+  expect(() => identityCommands(graph)).toThrow(
+    "Modules a Valkey identity loads that load modules this scan cannot follow; import them by a literal name, or declare them in UNREAD_IMPORTS in scripts/valkey-commands.ts: apps/collab/src/index.ts (imports a module by a computed name)",
+  );
 });
 
 test("Lua with an interpolated command fails", () => {
