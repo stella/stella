@@ -12,24 +12,33 @@
 # in turbo's affected-packages graph.
 set -euo pipefail
 
+# CI hands the base over; a local run compares against the canonical `main`,
+# because in a fork clone `origin` is the fork.
+base_ref="${RATCHET_BASE_REF:-}"
+if [[ -z "$base_ref" ]]; then
+  script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  source "$script_dir/canonical-base.sh"
+  base_ref="$(canonical_base_ref)"
+fi
+
 bun scripts/check-swallowed-item-error-ledger.ts --self-test
 bun scripts/check-swallowed-item-error-ledger.ts
-bun scripts/check-test-state-baseline.ts --kind ambient-time --base "${RATCHET_BASE_REF:-origin/main}"
-bun scripts/check-test-state-baseline.ts --kind real-timers --base "${RATCHET_BASE_REF:-origin/main}"
-bun scripts/check-rust-test-determinism.ts --base "${RATCHET_BASE_REF:-origin/main}"
+bun scripts/check-test-state-baseline.ts --kind ambient-time --base "$base_ref"
+bun scripts/check-test-state-baseline.ts --kind real-timers --base "$base_ref"
+bun scripts/check-rust-test-determinism.ts --base "$base_ref"
 bun test ./scripts/check-rust-test-determinism.test.ts
 bun scripts/check-concurrency-exceptions.ts
 bun test ./scripts/check-concurrency-exceptions.test.ts
 bun scripts/check-contract-domain-ledger.ts --self-test
 bun scripts/check-contract-domain-ledger.ts
-bun scripts/check-audit-mutation-ledger.ts --base "${RATCHET_BASE_REF:-origin/main}"
+bun scripts/check-audit-mutation-ledger.ts --base "$base_ref"
 bun scripts/calendar-day-ledger.ts --self-test
 bun scripts/calendar-day-ledger.ts
 bun scripts/fill-diagnostics-ledger.ts --self-test
 bun scripts/test-timing-ledger.ts --self-test
-bun scripts/test-timing-ledger.ts --base "${RATCHET_BASE_REF:-origin/main}"
+bun scripts/test-timing-ledger.ts --base "$base_ref"
 bun scripts/refusal-code-ledger.ts --self-test
-bun scripts/refusal-code-ledger.ts --base "${RATCHET_BASE_REF:-origin/main}"
+bun scripts/refusal-code-ledger.ts --base "$base_ref"
 
 bash scripts/check-oxlint-node-loader.test.sh
 bash scripts/check-oxlint-node-loader.sh oxlint.design.config.ts
