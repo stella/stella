@@ -1290,13 +1290,27 @@ describe("invoice lines", () => {
 
   test("releasing an invoice's expenses changes only the expenses still on it", async () => {
     const invoiceId = await seedInvoice();
+    const otherInvoiceId = await seedInvoice();
     const onInvoice = await seedExpense({ amount: 1000, markup: 0 });
     const elsewhere = await seedExpense({ amount: 500, markup: 0 });
-    await expectCreated(invoiceId, {
-      source: { type: "expense", expenseId: onInvoice },
-      vatRateBps: STANDARD_RATE,
-      vatTreatment: "domestic_vat",
-    });
+    for (const [target, expenseId] of [
+      [invoiceId, onInvoice],
+      [otherInvoiceId, elsewhere],
+    ] as const) {
+      await expectCreated(target, {
+        source: { type: "expense", expenseId },
+        vatRateBps: STANDARD_RATE,
+        vatTreatment: "domestic_vat",
+      });
+    }
+    const readExpense = async (id: SafeId<"expense">) =>
+      await testDb.query.expenses.findFirst({
+        where: { id: { eq: id } },
+        columns: { status: true, invoiceId: true },
+      });
+    // The expense billed on another invoice keeps exactly this state.
+    const elsewhereBefore = await readExpense(elsewhere);
+    expect(elsewhereBefore?.invoiceId).toBe(otherInvoiceId);
     const release = async () => {
       const events: AuditEvent[] = [];
       const released = await createScopedDb(
@@ -1329,21 +1343,11 @@ describe("invoice lines", () => {
     ]);
     // Replayed, the release finds no expense left on the invoice.
     expect(await release()).toEqual({ released: [], events: [] });
-    const rows = await testDb
-      .select({
-        id: expenses.id,
-        status: expenses.status,
-        invoiceId: expenses.invoiceId,
-      })
-      .from(expenses)
-      .where(inArray(expenses.id, [onInvoice, elsewhere]));
-    expect(rows).toHaveLength(2);
-    expect(rows).toEqual(
-      expect.arrayContaining([
-        { id: onInvoice, status: BILLING_STATUS.APPROVED, invoiceId: null },
-        { id: elsewhere, status: BILLING_STATUS.APPROVED, invoiceId: null },
-      ]),
-    );
+    expect(await readExpense(onInvoice)).toEqual({
+      status: BILLING_STATUS.APPROVED,
+      invoiceId: null,
+    });
+    expect(await readExpense(elsewhere)).toEqual(elsewhereBefore);
   });
 
   test("expense overrides preserve the source and can be reset", async () => {
