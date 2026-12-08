@@ -1,3 +1,4 @@
+// parser-output-unchanged: the non-breaking hyphen is read from its shared owner; the emitted character is the same U+2011.
 import { Result, TaggedError } from "better-result";
 import { type Element, parseXmlDocument } from "slimdom";
 
@@ -25,6 +26,7 @@ import {
 } from "@stll/legal-ast/inline-line";
 import { continuesAcrossPageBreak } from "@stll/legal-ast/page-furniture";
 import { positionalBlockAnchor } from "@stll/legal-ast/stable-block-anchors";
+import { WORD_NON_BREAKING_HYPHEN } from "@stll/legal-ast/word-hyphens";
 
 import { createWordNoteReader } from "./coe-echr-notes";
 import {
@@ -188,7 +190,7 @@ const readDocxInlines = (
       case "ptab":
         return [{ type: "text", text: "\t" }];
       case "noBreakHyphen":
-        return [{ type: "text", text: "‑" }];
+        return [{ type: "text", text: WORD_NON_BREAKING_HYPHEN }];
       case "softHyphen":
         return [{ type: "text", text: "\u00ad" }];
       case "br":
