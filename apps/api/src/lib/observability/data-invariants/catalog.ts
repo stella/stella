@@ -81,6 +81,10 @@ export const productionDataInvariants = (
       string,
       typeof DATA_INVARIANT_ID.caseLawRedistributionWithheldListed
     >;
+    [DATA_INVARIANT_ID.schedulerParkedJobs]: DataInvariant<
+      string,
+      typeof DATA_INVARIANT_ID.schedulerParkedJobs
+    >;
   },
 ): readonly DataInvariant[] => {
   // The system connection: aggregates span tenants and return counts only.
