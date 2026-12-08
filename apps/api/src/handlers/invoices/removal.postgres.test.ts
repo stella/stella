@@ -161,6 +161,16 @@ if (!databaseUrl || !runPostgres) {
             padding: 3,
             isDefault: true,
           },
+          {
+            id: createSafeId<"numberSeries">(),
+            organizationId: orgId,
+            sellerProfileId: null,
+            documentType: "credit_note",
+            name: "Credit notes",
+            pattern: "CN-{SEQ}",
+            padding: 3,
+            isDefault: true,
+          },
         ]);
       });
       return { orgId, userId, wsId, vatSeller, plainSeller, seriesId };
@@ -756,6 +766,10 @@ if (!databaseUrl || !runPostgres) {
         documentType: "credit_note",
         originalInvoiceId: id,
         sellerProfileId: scenario.vatSeller,
+        buyerName: ISSUABLE_BUYER_PARTICULARS.buyerName,
+        buyerCity: ISSUABLE_BUYER_PARTICULARS.buyerCity,
+        invoiceDate: "2026-12-08",
+        taxableSupplyDate: "2026-12-08",
         totalAmount: -12_100,
       });
       expect(replacement).toMatchObject({

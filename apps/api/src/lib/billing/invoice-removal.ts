@@ -646,6 +646,8 @@ export const correctInvoiceAsAllowed = async (
       documentType: "credit_note",
       originalInvoiceId: invoiceId,
       invoiceDate: creditNoteDate,
+      // The correction is made on the day its credit note is issued.
+      taxableSupplyDate: creditNoteDate,
       currency: invoice.currency,
       language: invoice.language,
       timeEntryIds: [],
