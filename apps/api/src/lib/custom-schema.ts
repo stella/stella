@@ -1,7 +1,11 @@
 import * as v from "valibot";
 
 import { INVOICE_LANGUAGES } from "@stll/api-contract";
-import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import {
+  DEFAULT_VARCHAR_MAX_LENGTH,
+  SEARCH_QUERY_MAX_LENGTH,
+  SEARCH_QUERY_PARAM_MAX_BYTES,
+} from "@stll/api-contract/limits";
 import {
   AUTH_PROVIDER_ID_PATTERN,
   safeIdSchema,
@@ -173,6 +177,19 @@ export const paginationCursorSchema = ({
     v.regex(PAGINATION_CURSOR_PATTERN),
     v.description(description),
   );
+
+/**
+ * Search text a GET route reads from its query string: the shared search
+ * length, and a UTF-8 byte bound so the parameter fits the edge's query-string
+ * limit whatever the script. Clients cut their input with
+ * `clampSearchQueryParam`. A route whose matched field is shorter narrows it
+ * further with its own `maxLength`.
+ */
+export const searchQueryParamSchema = v.pipe(
+  v.string(),
+  v.maxLength(SEARCH_QUERY_MAX_LENGTH),
+  v.maxBytes(SEARCH_QUERY_PARAM_MAX_BYTES),
+);
 
 export const workspaceParams = <TEntries extends v.ObjectEntries>(
   extra: TEntries,
