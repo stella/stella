@@ -11,6 +11,12 @@ export class McpOrganizationAccessError extends TaggedError(
   "McpOrganizationAccessError",
 )<{
   message: string;
+  /**
+   * Set when the member can restore access themselves: the organization
+   * requires two-factor and they have not set it up. The client is told
+   * the message, which says where; every other refusal stays generic.
+   */
+  refusal?: "two_factor_setup_required";
 }> {}
 
 /**

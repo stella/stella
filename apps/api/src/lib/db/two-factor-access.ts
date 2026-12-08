@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 import type { TwoFactorAccessStatus } from "@stll/api-contract/two-factor-policy";
@@ -18,10 +19,12 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import type { SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
 import { providerOfOrganization } from "@/api/lib/db/sso-access";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { typedPgArray } from "@/api/lib/search/sql";
+import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * The one two-factor decision. Every surface that admits a member of an
@@ -35,16 +38,31 @@ import { typedPgArray } from "@/api/lib/search/sql";
  *   the credential; or
  * - the organization's own identity provider signed the member in
  *   (`sso_covered`): for a browser session, the provider recorded on that
- *   live session; for a credential, which carries no session, an identity
- *   the account holds from one of the organization's providers. A grant
- *   is decided again against its own session when it is issued or
- *   refreshed (`readSessionTwoFactorAccess`).
+ *   live session; for an app's token, the provider recorded on the session
+ *   that granted it, as when it was issued or refreshed
+ *   (`readSessionTwoFactorAccess`); for any other credential, which
+ *   carries no session, an identity the account holds from one of the
+ *   organization's providers.
  *
  * Every other member is `setup_required`: the organization refuses them
  * until they set up two-factor. Setting it up goes through the account's
  * own security endpoints, which no organization decision gates, so no
  * member can be refused the way out.
  */
+
+/**
+ * The tables the predicates below read, each under a name of its own. The
+ * predicates are composed into queries that already read `member`, `session`
+ * and `user` (the member lookup, the event streams), and a column of the
+ * caller's row passed in must never bind to a row of the predicate's own
+ * table of the same name.
+ */
+const policyRow = alias(organizationTwoFactorPolicy, "two_factor_policy_row");
+const enrolledUser = alias(user, "two_factor_enrolled_user");
+const enrolledMember = alias(member, "two_factor_enrolled_member");
+const enrolledFactor = alias(twoFactor, "two_factor_enrolled_factor");
+const ssoAccount = alias(account, "two_factor_sso_account");
+const coveringSession = alias(session, "two_factor_covering_session");
 
 /** Whether the organization's two-factor requirement admits this caller. */
 export type TwoFactorAccess = { status: TwoFactorAccessStatus };
@@ -54,9 +72,9 @@ const organizationRequiresTwoFactor = (
   organizationId: SQLWrapper | SafeId<"organization">,
 ): SQL =>
   sql`exists (
-    select 1 from ${organizationTwoFactorPolicy}
-    where ${organizationTwoFactorPolicy.organizationId} = ${organizationId}
-      and ${organizationTwoFactorPolicy.requirement} = 'required'
+    select 1 from ${organizationTwoFactorPolicy} as ${policyRow}
+    where ${policyRow.organizationId} = ${organizationId}
+      and ${policyRow.requirement} = 'required'
   )`;
 
 /**
@@ -73,15 +91,16 @@ const memberHasVerifiedTwoFactor = ({
   organizationId: SQLWrapper | SafeId<"organization">;
 }): SQL =>
   sql`(exists (
-    select 1 from ${user}
-    inner join ${member} on ${member.userId} = ${user.id}
-      and ${member.organizationId} = ${organizationId}
-    where ${user.id} = ${userId}
-      and ${user.twoFactorEnabled}
+    select 1 from ${user} as ${enrolledUser}
+    inner join ${member} as ${enrolledMember}
+      on ${enrolledMember.userId} = ${enrolledUser.id}
+      and ${enrolledMember.organizationId} = ${organizationId}
+    where ${enrolledUser.id} = ${userId}
+      and ${enrolledUser.twoFactorEnabled}
   ) and exists (
-    select 1 from ${twoFactor}
-    where ${twoFactor.userId} = ${userId}
-      and ${twoFactor.verified}
+    select 1 from ${twoFactor} as ${enrolledFactor}
+    where ${enrolledFactor.userId} = ${userId}
+      and ${enrolledFactor.verified}
   ))`;
 
 /** Whether the account holds an identity from one of the organization's providers. */
@@ -90,9 +109,9 @@ const accountHasOrganizationSsoIdentity = (
   organizationId: SQLWrapper | SafeId<"organization">,
 ): SQL =>
   sql`exists (
-    select 1 from ${account}
-    where ${account.userId} = ${userId}
-      and ${providerOfOrganization(account.ssoProviderId, organizationId)}
+    select 1 from ${account} as ${ssoAccount}
+    where ${ssoAccount.userId} = ${userId}
+      and ${providerOfOrganization(ssoAccount.ssoProviderId, organizationId)}
   )`;
 
 type SessionCoverage = {
@@ -116,14 +135,14 @@ const sessionCreatedByOrganizationProvider = ({
 }: SessionCoverage): SQL => {
   const live =
     liveness === "live"
-      ? sql`and ${liveSessionPredicate(new Date(), session)}`
+      ? sql`and ${liveSessionPredicate(new Date(), coveringSession)}`
       : sql``;
   return sql`exists (
-    select 1 from ${session}
-    where ${session.id} = ${sessionId}
-      and ${session.userId} = ${userId}
+    select 1 from ${session} as ${coveringSession}
+    where ${coveringSession.id} = ${sessionId}
+      and ${coveringSession.userId} = ${userId}
       ${live}
-      and ${providerOfOrganization(session.ssoProviderId, organizationId)}
+      and ${providerOfOrganization(coveringSession.ssoProviderId, organizationId)}
   )`;
 };
 
@@ -162,6 +181,17 @@ export const twoFactorAccessColumn = (
           member.userId,
           member.organizationId,
         ),
+      });
+    case "app_grant":
+      return statusCase({
+        organizationId: member.organizationId,
+        userId: member.userId,
+        ssoCovered: sessionCreatedByOrganizationProvider({
+          sessionId: authentication.sessionId,
+          userId: member.userId,
+          organizationId: member.organizationId,
+          liveness: "recorded",
+        }),
       });
     case "browser_session":
       return statusCase({
@@ -225,6 +255,20 @@ export const twoFactorAdmitsSession = (
 
 type TwoFactorDecisionDb = Pick<Transaction, "execute">;
 
+/** The first row's column, under either driver's `execute` shape. */
+const firstColumn = (result: unknown, column: string): unknown => {
+  const row = executedRows(result).at(0);
+  return isRecord(row) ? row[column] : undefined;
+};
+
+/** The decision one `status` row carries; no row is a defect, not a pass. */
+const decidedStatus = (result: unknown): TwoFactorAccess => {
+  const status = firstColumn(result, "status");
+  return typeof status === "string"
+    ? twoFactorAccessOf(status)
+    : panic("The two-factor decision returned no row");
+};
+
 export type SessionTwoFactorLookup = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -248,7 +292,7 @@ export const readSessionTwoFactorAccess = async (
     session: liveness,
   }: SessionTwoFactorLookup,
 ): Promise<TwoFactorAccess> => {
-  const rows = await db.execute<{ status: string }>(sql`
+  const rows = await db.execute(sql`
     select ${statusCase({
       organizationId,
       userId,
@@ -260,10 +304,32 @@ export const readSessionTwoFactorAccess = async (
       }),
     })} as status
   `);
-  const status = rows.at(0)?.status;
-  return status === undefined
-    ? panic("The two-factor decision returned no row")
-    : twoFactorAccessOf(status);
+  return decidedStatus(rows);
+};
+
+/**
+ * The decision for work the server starts for a member, which carries no
+ * session: read in the caller's transaction, so it sees the requirement the
+ * transaction's locks have settled.
+ */
+export const readCredentialTwoFactorAccess = async (
+  db: TwoFactorDecisionDb,
+  {
+    organizationId,
+    userId,
+  }: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+  },
+): Promise<TwoFactorAccess> => {
+  const rows = await db.execute(sql`
+    select ${statusCase({
+      organizationId,
+      userId,
+      ssoCovered: accountHasOrganizationSsoIdentity(userId, organizationId),
+    })} as status
+  `);
+  return decidedStatus(rows);
 };
 
 /**
@@ -279,7 +345,7 @@ export const readSessionTwoFactorCoverage = async (
     sessionId,
   }: Omit<SessionTwoFactorLookup, "session">,
 ): Promise<boolean> => {
-  const rows = await db.execute<{ covered: boolean }>(sql`
+  const rows = await db.execute(sql`
     select (${memberHasVerifiedTwoFactor({ userId, organizationId })}
       or ${sessionCreatedByOrganizationProvider({
         sessionId,
@@ -288,9 +354,10 @@ export const readSessionTwoFactorCoverage = async (
         liveness: "live",
       })}) as covered
   `);
-  return (
-    rows.at(0)?.covered ?? panic("The two-factor coverage returned no row")
-  );
+  const covered = firstColumn(rows, "covered");
+  return typeof covered === "boolean"
+    ? covered
+    : panic("The two-factor coverage returned no row");
 };
 
 /** The organizations one request names, see `SsoRequestLookup`. */
@@ -326,7 +393,7 @@ export const twoFactorRefusingOrganization = async (
     return null;
   }
   const requested = sql`requested.organization_id`;
-  const rows = await db.execute<{ organization_id: string }>(sql`
+  const rows = await db.execute(sql`
     with requested(organization_id) as (
       select unnest(${typedPgArray(organizationIds, "text")})
       union
@@ -354,6 +421,8 @@ export const twoFactorRefusingOrganization = async (
     order by requested.organization_id
     limit 1
   `);
-  const refused = rows.at(0)?.organization_id;
-  return refused === undefined ? null : brandPersistedOrganizationId(refused);
+  const refused = firstColumn(rows, "organization_id");
+  return typeof refused === "string"
+    ? brandPersistedOrganizationId(refused)
+    : null;
 };

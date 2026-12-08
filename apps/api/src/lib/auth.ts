@@ -1954,11 +1954,14 @@ export const createAuth = (
         // its own connection, and every request with the token is decided
         // again, so this check only keeps a refused grant from being minted.
         if (grant !== undefined && grant.organizationId !== null) {
-          await refuseGrantUnlessTwoFactorAdmits({
-            organizationId: grant.organizationId,
-            userId: grant.userId,
-            sessionId: grant.sessionId,
-          });
+          await refuseGrantUnlessTwoFactorAdmits(
+            {
+              organizationId: grant.organizationId,
+              userId: grant.userId,
+              sessionId: grant.sessionId,
+            },
+            tryGetCurrentAuthEndpointContext()?.request ?? null,
+          );
         }
         return await rootDb.transaction(async (tx) => {
           // The provider writes each token on its own; the fence makes an
@@ -3063,7 +3066,10 @@ export const createAuth = (
                       sessionId: input.sessionId ?? null,
                     };
                     await refuseSignedAccessTokenUnlessSsoAdmits(grantLookup);
-                    await refuseGrantUnlessTwoFactorAdmits(grantLookup);
+                    await refuseGrantUnlessTwoFactorAdmits(
+                      grantLookup,
+                      tryGetCurrentAuthEndpointContext()?.request ?? null,
+                    );
                   }
                   const claims = await getServiceOAuthClaims(input);
                   if (Result.isError(claims)) {
@@ -3954,11 +3960,18 @@ export const resolveMemberAuthorization = async (
  * `twoFactorAccess`, refused or not. Reads through the same connection as
  * the session resolve in this module.
  */
-export const resolveCredentialMemberAdmission = async (
-  lookup: CredentialMemberAuthorizationLookup,
-): Promise<MemberAuthorization | null> =>
+export const resolveCredentialMemberAdmission = async ({
+  appGrant,
+  ...lookup
+}: CredentialMemberAuthorizationLookup): Promise<MemberAuthorization | null> =>
   await resolveMemberAuthorization(
-    { ...lookup, authentication: { kind: "credential" } },
+    {
+      ...lookup,
+      authentication:
+        appGrant === undefined
+          ? { kind: "credential" }
+          : { kind: "app_grant", sessionId: appGrant.sessionId },
+    },
     rootDb,
   );
 
@@ -4497,6 +4510,10 @@ const resolveAccessTokenIdentity = async ({
 
   const userId = toSafeId<"user">(tokenSession.userId);
   const organizationId = toSafeId<"organization">(tokenSession.organizationId);
+  // Single sign-on covers the token only through the session that granted it.
+  const appGrant = {
+    sessionId: tokenSession.credential.grantSessionId ?? null,
+  };
   // The two-factor refusal is answered by resolveValidateAuth, with its body.
   const authorizationResult = await Result.tryPromise(
     async () =>
@@ -4504,6 +4521,7 @@ const resolveAccessTokenIdentity = async ({
         userId,
         organizationId,
         workspaceId: initialWorkspaceId ?? undefined,
+        appGrant,
       }),
   );
   if (Result.isError(authorizationResult)) {
@@ -4565,6 +4583,7 @@ const resolveAccessTokenIdentity = async ({
             userId,
             organizationId,
             workspaceId: undefined,
+            appGrant,
           });
           return current?.memberId === tokenSession.memberId;
         },

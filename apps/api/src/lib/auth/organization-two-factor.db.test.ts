@@ -48,6 +48,7 @@ import { defineEndpoint } from "@/api/lib/endpoints";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
+import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
   signInHuman,
@@ -273,11 +274,12 @@ describe("an organization's two-factor requirement", () => {
     await addMember(testDb, organization.id, person.userId);
     const domain = `tfa-${unique()}.test`;
     const provider = await registerProvider(testDb, organization.id, [domain]);
+    const ssoEmail = `sso-${unique()}@${domain}`;
     const ssoPerson = signedInBrowser(
       await signInWithSso(
         idp,
         provider.providerId,
-        verifiedClaims(`tfa-${unique()}`, `sso-${unique()}@${domain}`),
+        verifiedClaims(`tfa-${unique()}`, ssoEmail),
       ),
     );
     await addMember(testDb, organization.id, ssoPerson.userId);
@@ -333,6 +335,8 @@ describe("an organization's two-factor requirement", () => {
         ],
       }),
     );
+    /** The body of the latest refused refresh, read by the assertions. */
+    let refusedRefresh: unknown = null;
     const surfaces = async (browser: HumanBrowser): Promise<Surfaces> => {
       const sessionId =
         (await sessionIdOf(browser)) ?? panic("the person's session ended");
@@ -360,6 +364,9 @@ describe("an organization's two-factor requirement", () => {
         grants.get(browser) ??
         panic("the fixture has no grant for this person");
       const refreshed = await refreshOAuthGrant(grant);
+      if (refreshed.status === 400) {
+        refusedRefresh = await refreshed.clone().json();
+      }
       if (refreshed.ok) {
         const body: unknown = await refreshed.json();
         if (
@@ -418,6 +425,67 @@ describe("an organization's two-factor requirement", () => {
         admitted(TWO_FACTOR_ACCESS_STATUS.ssoCovered),
       );
       expect(await surfaces(person)).toEqual(refused);
+      // The refused refresh ends the grant with the OAuth error and says
+      // what to do next.
+      expect(refusedRefresh).toEqual({
+        error: "invalid_grant",
+        error_description: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+      });
+
+      // A verified authenticator row alone does not count: the account's
+      // own two-factor flag must be set too, even while another member of
+      // the organization (the owner) has theirs set.
+      const unflaggedFactor = Bun.randomUUIDv7();
+      await testDb.insert(twoFactor).values({
+        id: unflaggedFactor,
+        userId: person.userId,
+        secret: `unflagged-${unique()}`,
+        backupCodes: `unflagged-${unique()}`,
+        verified: true,
+      });
+      expect(await surfaces(person)).toEqual(refused);
+      await testDb.delete(twoFactor).where(eq(twoFactor.id, unflaggedFactor));
+
+      // An app's token is covered by the organization's single sign-on only
+      // through the session that granted it: the same member's grant from an
+      // email sign-in, or one naming no session, is refused, though the
+      // account holds the organization's identity.
+      const ssoEmailSession = await signInHuman(ssoEmail);
+      const appTokenContext = async (grantSessionId: string | null) =>
+        await Result.tryPromise({
+          try: async () =>
+            await resolveMcpSessionContext(
+              {
+                userId: ssoPerson.userId,
+                organizationId: organization.id,
+                scopes: [],
+                credential: {
+                  ...(await admittedOAuthCredentialForTest(
+                    `two-factor-app-${unique()}`,
+                  )),
+                  ...(grantSessionId === null ? {} : { grantSessionId }),
+                },
+              },
+              { request: new Request("https://example.test/mcp") },
+            ),
+          catch: (cause) => cause,
+        });
+      const refusedAppToken = (
+        outcome: Awaited<ReturnType<typeof appTokenContext>>,
+      ) =>
+        Result.isError(outcome) &&
+        outcome.error instanceof McpOrganizationAccessError &&
+        outcome.error.message === TWO_FACTOR_SETUP_REQUIRED_MESSAGE;
+      expect(
+        Result.isOk(await appTokenContext(await sessionIdOf(ssoPerson))),
+      ).toBe(true);
+      expect(
+        refusedAppToken(
+          await appTokenContext(await sessionIdOf(ssoEmailSession)),
+        ),
+      ).toBe(true);
+      expect(refusedAppToken(await appTokenContext(null))).toBe(true);
+
       // A new grant cannot be minted around the requirement.
       expect(
         String(
@@ -451,6 +519,7 @@ describe("an organization's two-factor requirement", () => {
         expect(mcpRefusal.error).toBeInstanceOf(McpOrganizationAccessError);
         expect(mcpRefusal.error).toMatchObject({
           message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+          refusal: "two_factor_setup_required",
         });
       }
 

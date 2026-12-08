@@ -58,13 +58,15 @@ export const refuseConsentUnlessTwoFactorAdmits = async (
 /**
  * A token, stored or signed, carries the two-factor standing of the
  * session that granted it: refused when that session would be refused, or
- * when its row is gone and the account has not set up two-factor.
+ * when its row is gone and the account has not set up two-factor. The
+ * request is the token endpoint's, when one is being served.
  */
 export const refuseGrantUnlessTwoFactorAdmits = async (
   lookup: GrantLookup,
+  request: Request | null,
 ): Promise<void> => {
   if (twoFactorRefuses(await readGrantTwoFactorAccess(lookup))) {
-    await recordGrantRefusal(lookup, null);
+    await recordGrantRefusal(lookup, request);
     throw new APIError("BAD_REQUEST", {
       error: "invalid_grant",
       error_description: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,

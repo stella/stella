@@ -12,7 +12,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import {
+  member,
+  organization,
+  organizationTwoFactorPolicy,
+  user,
+} from "@/api/db/auth-schema";
 import {
   flowDefinitions,
   flowRuns,
@@ -44,6 +49,8 @@ const capDatabase =
 
 type EnqueuedStep = { runId: string; stepIndex: number };
 const enqueuedSteps: EnqueuedStep[] = [];
+/** What each gated insert decided, in order. */
+const insertOutcomes: string[] = [];
 
 const AI_STEP: FlowStep = {
   kind: "ai",
@@ -129,7 +136,12 @@ describe("startAutomatedFlowRun authorization gate", () => {
       .from(flowRuns)
       .where(eq(flowRuns.workspaceId, workspaceId));
 
-  const startForWorkspace = async (workspaceId: SafeId<"workspace">) => {
+  const startForWorkspace = async (
+    workspaceId: SafeId<"workspace">,
+    {
+      beforeInsert = async () => {},
+    }: { beforeInsert?: () => Promise<void> } = {},
+  ) => {
     await startAutomatedFlowRun(
       {
         definitionId,
@@ -154,11 +166,15 @@ describe("startAutomatedFlowRun authorization gate", () => {
             { ...args, authentication: { kind: "credential" } },
             authorizationDatabase,
           ),
-        insertWithinCap: async (input) =>
-          await insertAutomatedFlowRunWithinCap({
+        insertWithinCap: async (input) => {
+          await beforeInsert();
+          const result = await insertAutomatedFlowRunWithinCap({
             ...input,
             database: capDatabase,
-          }),
+          });
+          insertOutcomes.push(result.outcome);
+          return result;
+        },
         enqueueStep: async ({ runId, stepIndex }) => {
           enqueuedSteps.push({ runId, stepIndex });
         },
@@ -166,9 +182,33 @@ describe("startAutomatedFlowRun authorization gate", () => {
     );
   };
 
+  test("skips the run when the organization requires two-factor between the author's check and the insert", async () => {
+    const before = (await runsForWorkspace(authorizedWorkspaceId)).length;
+    // The author has no second factor: the requirement commits after the
+    // author's access was read and before the run is written.
+    await startForWorkspace(authorizedWorkspaceId, {
+      beforeInsert: async () => {
+        await testDb
+          .insert(organizationTwoFactorPolicy)
+          .values({ organizationId, requirement: "required" });
+      },
+    });
+    try {
+      expect(insertOutcomes.at(-1)).toBe("actor_refused");
+      expect(await runsForWorkspace(authorizedWorkspaceId)).toHaveLength(
+        before,
+      );
+    } finally {
+      await testDb
+        .delete(organizationTwoFactorPolicy)
+        .where(eq(organizationTwoFactorPolicy.organizationId, organizationId));
+    }
+  });
+
   test("starts the run when the author can access the upload workspace", async () => {
     await startForWorkspace(authorizedWorkspaceId);
 
+    expect(insertOutcomes.at(-1)).toBe("started");
     expect(await runsForWorkspace(authorizedWorkspaceId)).toHaveLength(1);
     expect(enqueuedSteps.some((step) => step.stepIndex === 0)).toBe(true);
   });

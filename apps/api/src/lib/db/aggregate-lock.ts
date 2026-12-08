@@ -2873,15 +2873,28 @@ export async function withAggregateRowQuery<Row>(
 
 type AutomatedFlowRunCapLockOptions = {
   definitionId: SafeId<"flowDefinition">;
+  /** The definition's organization. */
+  organizationId: SafeId<"organization">;
   database: Pick<Transaction, "transaction">;
 };
 
-/** Own the cap transaction so the decision and insert share its advisory fence. */
+/**
+ * Own the cap transaction so the decision and insert share its advisory fence.
+ * The organization's row is held first: a change of its sign-in requirements
+ * holds it for update, so a run's actor is decided in this transaction against
+ * the requirement as committed, never one a concurrent change is replacing.
+ */
 export const withAutomatedFlowRunCapLock = async <T>(
-  { definitionId, database }: AutomatedFlowRunCapLockOptions,
+  { definitionId, organizationId, database }: AutomatedFlowRunCapLockOptions,
   run: (tx: Transaction) => Promise<T>,
 ): Promise<T> =>
   await withAggregateTransaction(database, async (tx) => {
+    await withAggregateLock({
+      aggregate: "organization",
+      id: organizationId,
+      mode: "key share",
+      tx,
+    });
     await withAggregateLock({
       aggregate: "automatedFlowRunCap",
       id: definitionId,
