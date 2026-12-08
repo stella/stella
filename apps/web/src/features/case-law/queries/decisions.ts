@@ -760,16 +760,20 @@ const readDecisionBySlug = async (
   );
 
 export const decisionOptions = (decisionId: string, caseFileCursor?: string) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.byId(decisionId, caseFileCursor),
-    queryFn: async ({ signal }) =>
-      await readDecisionById(
-        { caseFileCursor, decisionId },
-        DOCUMENT_WINDOW_KIND.whole,
-        signal,
-      ),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.byId(decisionId, caseFileCursor),
+      queryFn: async ({ signal }) =>
+        await readDecisionById(
+          { caseFileCursor, decisionId },
+          DOCUMENT_WINDOW_KIND.whole,
+          signal,
+        ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no write of this client changes it.
+    { type: "independent" },
+  );
 
 export const decisionCardSummaryOptions = (decisionId: string) =>
   queryOptions({
@@ -826,18 +830,22 @@ export type DecisionPageSource =
  * once, in the dehydrated cache, never in the route's loader data.
  */
 export const decisionPageOptions = (source: DecisionPageSource) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.pageRead(source),
-    queryFn: async ({ signal }) =>
-      source.kind === "id"
-        ? await readDecisionById(source, DOCUMENT_WINDOW_KIND.head, signal)
-        : await readDecisionBySlug(
-            source.key,
-            DOCUMENT_WINDOW_KIND.head,
-            signal,
-          ),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.pageRead(source),
+      queryFn: async ({ signal }) =>
+        source.kind === "id"
+          ? await readDecisionById(source, DOCUMENT_WINDOW_KIND.head, signal)
+          : await readDecisionBySlug(
+              source.key,
+              DOCUMENT_WINDOW_KIND.head,
+              signal,
+            ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no write of this client changes it.
+    { type: "independent" },
+  );
 
 export const decisionBySlugOptions = ({
   caseFileCursor,
@@ -845,18 +853,22 @@ export const decisionBySlugOptions = ({
   language,
   slug,
 }: DecisionBySlugKey) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.bySlug({
-      caseFileCursor,
-      country,
-      ...(language === undefined ? {} : { language }),
-      slug,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.bySlug({
+        caseFileCursor,
+        country,
+        ...(language === undefined ? {} : { language }),
+        slug,
+      }),
+      queryFn: async ({ signal }) =>
+        await readDecisionBySlug(
+          { caseFileCursor, country, language, slug },
+          DOCUMENT_WINDOW_KIND.whole,
+          signal,
+        ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
-    queryFn: async ({ signal }) =>
-      await readDecisionBySlug(
-        { caseFileCursor, country, language, slug },
-        DOCUMENT_WINDOW_KIND.whole,
-        signal,
-      ),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+    // The public law corpus: no write of this client changes it.
+    { type: "independent" },
+  );
