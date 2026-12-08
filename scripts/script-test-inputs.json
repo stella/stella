@@ -576,7 +576,8 @@
     "scripts/workflow-runner-labels.test.ts": ["**"],
     "scripts/workflow-skipped-needs.test.ts": ["**"],
     "scripts/workflow-step-references.test.ts": ["**"],
-    "scripts/workflow-steps.test.ts": ["**"]
+    "scripts/workflow-steps.test.ts": ["**"],
+    "scripts/write-cli-version-tag.test.ts": [".github/workflows/release.yml"]
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",
