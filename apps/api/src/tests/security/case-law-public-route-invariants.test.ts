@@ -1133,7 +1133,7 @@ describe("public case-law route boundary", () => {
       "redistributionEligible: isRedistributable(sourceDescriptor)",
     );
     expect(corpusIndexProjectionDescriptorSource).toContain(
-      "!input.redistributionEligible",
+      "!gate.redistributionEligible",
     );
     expect(nonRedistributableSourcesSource).toContain(
       "redistributableCaseLawSource",

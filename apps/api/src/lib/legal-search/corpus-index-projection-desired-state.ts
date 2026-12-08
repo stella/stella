@@ -63,7 +63,6 @@ import {
   type CorpusProjectionCanonicalInvalid,
   corpusProjectionQuarantineMessage,
   groupCaseLawIdentifiersByDecision,
-  logCorpusProjectionQuarantined,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import type {
@@ -79,6 +78,7 @@ import {
   corpusProjectionAcceptedAppendCleanupFence,
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { lockCorpusIndexProjectionWriterTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {

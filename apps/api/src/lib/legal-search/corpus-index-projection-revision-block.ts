@@ -23,7 +23,6 @@ import {
 import {
   type CorpusProjectionCanonicalInvalid,
   corpusProjectionQuarantineMessage,
-  logCorpusProjectionQuarantined,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   CORPUS_PROJECTION_REPAIR_BATCH_SIZE,
@@ -41,6 +40,7 @@ import {
   type CorpusProjectionMaterialsResult,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import {
   cancelCorpusProjectionReservationsTx,
   classifyCorpusProjectionReservationFailureTx,

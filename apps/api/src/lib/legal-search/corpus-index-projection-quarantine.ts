@@ -13,10 +13,10 @@ import {
   type CorpusProjectionQuarantine,
   corpusProjectionQuarantineMessage,
   CURRENT_CORPUS_PROJECTION_DERIVATION,
-  logCorpusProjectionQuarantined,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { deriveLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
 import { lockCorpusIndexProjectionMutationsTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
   CORPUS_PROJECTION_GENERATION_SCOPE,
