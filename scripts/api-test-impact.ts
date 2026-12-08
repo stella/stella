@@ -212,8 +212,17 @@ const transpilers = {
 // runs a script with `cwd` under another app), so starting one counts as a
 // read: its reach is the paths the module names, like any other reader. The
 // shell is `Bun.$` or a `$` imported from "bun".
-const READER_PATTERN =
-  /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|Glob|child_process)\b|\bBun\s*\.\s*(?:(?:file|spawn(?:Sync)?)\b|\$)|\bspawn(?:Sync)?\s*\(|\{[^}]*(?<![\w$])\$(?![\w$])[^}]*\}\s*from\s*["']bun["']/u;
+const READER_CALL_PATTERN =
+  /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|Glob|child_process)\b|\bBun\s*\.\s*(?:(?:file|spawn(?:Sync)?)\b|\$)|\bspawn(?:Sync)?\s*\(/u;
+const BUN_NAMED_IMPORTS = /\{([^{}]*)\}\s*from\s*["']bun["']/gu;
+const SHELL_SPECIFIER = /(?:^|[^\w$])\$(?![\w$])/u;
+const READER_PATTERN = {
+  test: (source: string): boolean =>
+    READER_CALL_PATTERN.test(source) ||
+    [...source.matchAll(BUN_NAMED_IMPORTS)].some(([, names = ""]) =>
+      SHELL_SPECIFIER.test(names),
+    ),
+};
 // Computed imports cannot appear in scanImports; directory scanners and
 // computed module loaders therefore run whenever source files change.
 const SCANNER_PATTERN =

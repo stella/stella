@@ -179,6 +179,10 @@ const inputCoversFile = (file: string, declared: readonly string[]) =>
     );
   });
 
+// A module that reads files, scans a directory or starts a process (`git`,
+// `bun fmt`, a script) reaches files its imports do not name; each one is
+// listed here, so a new one is a change a reviewer checks against the
+// check's declared inputs.
 const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test staging proof readiness": [
     "scripts/staging-ecs-readiness.ts",
@@ -201,6 +205,8 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-browser-scope.ts",
     "scripts/ci-browser-suites.ts",
     "scripts/ci-check-pool-registry.ts",
+    "scripts/ci-comparison-base.ts",
+    "scripts/ci-dependency-scope.ts",
     "scripts/ci-install-store.ts",
     "scripts/ci-package-scope.ts",
     "scripts/ci-plan-scope.ts",
@@ -213,6 +219,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/e2e-spec-shards-core.ts",
     "scripts/generated-files.ts",
     "scripts/install-free-ci.ts",
+    "scripts/landing-deploy-scope.ts",
     "scripts/main-heavy-plan.ts",
     "scripts/production-e2e-inputs.mjs",
     "scripts/run-unlisted-script-tests.ts",
@@ -228,6 +235,8 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test oxlint plugins": [
     "oxlint.config.ts",
+    // Starts `bun fmt` at the root; bunfig.toml already plans every check.
+    "packages/scripts/src/generated-artifact-format.ts",
     "scripts/check-oxlint-rule-coverage.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-artifacts.ts",
@@ -244,6 +253,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test capability shard merge and package parity": [
     "packages/scripts/src/tree-base-revision.ts",
     "scripts/borrowed-dependencies.ts",
+    "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/capability-shard-merge.test.ts",
     "scripts/capability-shard-pack.test.ts",
@@ -258,6 +268,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/React Compiler bailout guard": ["scripts/rc-bailouts.ts"],
   "ci-checks-rest/Oxlint rule decisions": [
     "oxlint.config.ts",
+    "packages/scripts/src/generated-artifact-format.ts",
     "scripts/check-oxlint-rule-decisions.ts",
     "scripts/generated-artifacts.ts",
     "scripts/ownership-loader.ts",
@@ -293,12 +304,14 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-api-test-plan.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-files.ts",
+    "scripts/landing-deploy-scope.ts",
     "scripts/test-shards.test.ts",
     "scripts/test-shards.ts",
   ],
   "ci-checks-rest/Landing deploy scope": [
     "scripts/generated-files.ts",
     "scripts/landing-deploy-scope.test.ts",
+    "scripts/landing-deploy-scope.ts",
   ],
   "ci-checks-rest/Workflow cache policy": [
     "scripts/ci-check-pool-registry.ts",
@@ -316,6 +329,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-store-save.ts",
   ],
   "ci-checks-rest/Module ownership": [
+    "packages/scripts/src/generated-artifact-format.ts",
     "scripts/generated-artifacts.ts",
     "scripts/ownership-loader.ts",
     "scripts/ownership.ts",
@@ -323,6 +337,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Module ownership invariants": [
     ".oxlint-plugins/__tests__/lint-single-rule.ts",
+    "packages/scripts/src/generated-artifact-format.ts",
     "scripts/generated-artefact-provenance.ts",
     "scripts/generated-artifacts.ts",
     "scripts/ownership-loader.ts",
@@ -331,9 +346,11 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/schema-introspection.ts",
   ],
   "ci-checks-rest/Generated artifact formatting invariants": [
+    "packages/scripts/src/generated-artifact-format.ts",
     "scripts/generated-artifacts.ts",
   ],
   "ci-checks-rest/Schema introspection invariants": [
+    "packages/scripts/src/generated-artifact-format.ts",
     "packages/scripts/src/tree-base-revision.ts",
     "packages/scripts/src/typescript-program.ts",
     "scripts/generated-artifacts.ts",
@@ -348,6 +365,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/status-write-shapes.ts",
   ],
   "ci-checks-rest/Design token docs": [
+    "packages/scripts/src/generated-artifact-format.ts",
     "scripts/design-tokens-doc.ts",
     "scripts/generated-artifacts.ts",
   ],
@@ -355,6 +373,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/check-marketing-recordings.test.ts",
     "scripts/check-marketing-recordings.ts",
     "scripts/product-media.ts",
+    "scripts/verify-marketing-recordings.ts",
   ],
   "ci-checks-rest/Test web container platform boundary": [
     "scripts/check-web-docker-platform.test.ts",
@@ -368,6 +387,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test published export artifact guard": [
     "scripts/check-published-exports.test.ts",
+    "scripts/published-export-guards.test.ts",
   ],
   "ci-checks-rest/Test publish manifest transformation": [
     "scripts/publish-manifest.test.ts",
@@ -399,6 +419,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/property-testing/src/pinned-seeds.ts",
     "scripts/check-desktop-support-floor.ts",
     "scripts/check-marketing-recordings.ts",
+    "scripts/check-release-queue-history.ts",
     "scripts/prepare-maintenance-release.property.test.ts",
     "scripts/prepare-maintenance-release.ts",
     "scripts/product-media.ts",
@@ -406,6 +427,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test release queue history guard": [
     "packages/property-testing/src/pinned-seeds.ts",
     "scripts/check-release-queue-history.test.ts",
+    "scripts/check-release-queue-history.ts",
   ],
   "ci-checks-rest/Test promoted release resolution": [
     "scripts/resolve-promoted-release.test.ts",
@@ -417,13 +439,16 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-browser-scope.ts",
     "scripts/ci-browser-suites.ts",
     "scripts/ci-check-pool-registry.ts",
+    "scripts/ci-dependency-scope.ts",
     "scripts/ci-package-scope.ts",
     "scripts/ci-plan-scope.ts",
+    "scripts/detect-route-smoke-changes.test.ts",
     "scripts/detect-route-smoke-changes.ts",
     "scripts/detect-service-suite-changes.ts",
     "scripts/e2e-spec-shards-core.ts",
     "scripts/generated-files.ts",
     "scripts/install-free-ci.ts",
+    "scripts/landing-deploy-scope.ts",
     "scripts/production-e2e-inputs.mjs",
     "scripts/test-input-readers.ts",
     "scripts/ui-playground-selection.ts",
@@ -470,6 +495,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-browser-scope.ts",
     "scripts/ci-browser-suites.ts",
     "scripts/ci-check-pool-registry.ts",
+    "scripts/ci-dependency-scope.ts",
     "scripts/ci-install-store.ts",
     "scripts/ci-package-scope.ts",
     "scripts/ci-plan-scope.ts",
@@ -482,6 +508,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/e2e-spec-shards-core.ts",
     "scripts/generated-files.ts",
     "scripts/install-free-ci.ts",
+    "scripts/landing-deploy-scope.ts",
     "scripts/network-baseline-scope.test.ts",
     "scripts/network-baseline-scope.ts",
     "scripts/production-e2e-inputs.mjs",
@@ -511,9 +538,11 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
     "scripts/prepare-typecheck-base.test.ts",
     "scripts/verify-admission.ts",
+    "scripts/verify-fast.ts",
     "scripts/verify-workflow.test.ts",
     "scripts/verify-workflow.ts",
     "scripts/verify.test.ts",
+    "scripts/verify.ts",
   ],
   "ci-checks-rest/Typecheck cache contract": [
     "packages/scripts/src/api-typecheck-config.ts",
@@ -532,6 +561,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
     "packages/scripts/src/process-memory.ts",
+    "packages/scripts/src/process-spawn.ts",
     "packages/scripts/src/tree-base-revision.ts",
     "scripts/api-test-impact.ts",
     "scripts/ci-check-pool-registry.ts",
@@ -568,12 +598,14 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test CLI release coupling gate": [
     "packages/property-testing/src/pinned-seeds.ts",
     "scripts/borrowed-dependencies.ts",
+    "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-guard.ts",
     "scripts/check-cli-release-coupling.test.ts",
     "scripts/check-cli-release-coupling.ts",
     "scripts/check-desktop-support-floor.ts",
     "scripts/check-marketing-recordings.ts",
+    "scripts/check-release-queue-history.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-files.ts",
     "scripts/prepare-maintenance-release.ts",
@@ -581,6 +613,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CLI contract changeset guard": [
     "scripts/borrowed-dependencies.ts",
+    "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-guard.ts",
     "scripts/check-cli-contract-changeset.test.ts",
@@ -590,6 +623,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CLI contract changeset guard over derived catalogs": [
     "scripts/borrowed-dependencies.ts",
+    "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-guard.ts",
     "scripts/check-cli-release-coupling.ts",
@@ -625,13 +659,16 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test public document fetch": [
     "packages/property-testing/src/external-state.ts",
     "scripts/fetch-public-documents.test.ts",
+    "scripts/fetch-public-documents.ts",
   ],
   "ci-checks-rest/Test migration identity logic": [
     "scripts/check-migration-order.test.ts",
     "scripts/check-migration-order.ts",
+    "scripts/migration-stamps.ts",
   ],
   "ci-checks-rest/Check migration identity against the base branch": [
     "scripts/check-migration-order.ts",
+    "scripts/migration-stamps.ts",
   ],
   "ci-checks-rest/Test dead-columns reference matching": [
     "scripts/check-dead-columns.ts",
