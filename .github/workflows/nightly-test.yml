@@ -625,7 +625,10 @@ jobs:
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Test exact-base rehearsal contracts
-        run: bun test scripts/migration-catalog.test.ts scripts/rehearse-exact-base-upgrade.test.ts
+        # The catalog test seeds the API test environment: its own process.
+        run: |
+          bun test scripts/migration-catalog.test.ts
+          bun test scripts/rehearse-exact-base-upgrade.test.ts
 
       - name: Rehearse exact-base migration upgrade
         timeout-minutes: 12
