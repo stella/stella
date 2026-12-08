@@ -7,7 +7,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "indexes-document-open-outstanding-indexes",
-  introducedBy: "20261208220600_case_law_document_open_outstanding_idx",
+  introducedBy: "20261208234306_case_law_document_open_outstanding_idx",
   lifecycle: "pending",
   type: "indexes",
   values: [
