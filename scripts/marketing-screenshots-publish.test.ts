@@ -185,7 +185,7 @@ describe("screenshot regeneration trust boundary", () => {
       ],
       [
         "Push regenerated baselines",
-        "stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca",
+        "stella/.github/.github/actions/signed-commit@192a7cefe4b5106b81f52b40ba70750847c36b68",
       ],
     ]);
     for (const step of publish) {

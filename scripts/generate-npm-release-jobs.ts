@@ -7,7 +7,7 @@ import { assertOfflineCheckPreload } from "./offline-check-startup";
 import { ALL_PACKAGE_ORDER, npmReleaseJobId } from "./publish-packages";
 
 export const NPM_RELEASE_WORKFLOW =
-  "stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca";
+  "stella/.github/.github/workflows/npm-independent-release.yml@192a7cefe4b5106b81f52b40ba70750847c36b68";
 const START = "  # npm-release-jobs:start";
 const END = "  # npm-release-jobs:end";
 const SUMMARY_NEEDS = "    # npm-release-summary-needs";

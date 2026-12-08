@@ -327,7 +327,6 @@ export { PROPERTY_SORT_KINDS } from "./property-sort";
 export { ENTITY_KINDS, isEntityKind } from "./entity-kinds";
 export type { EntityKind } from "./entity-kinds";
 export {
-  FOLIO_COLLAB_REDIS_SCOPE,
   parseFolioCollabRoomName,
   toFolioCollabRoomName,
 } from "./folio-collab";
