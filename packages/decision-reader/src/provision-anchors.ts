@@ -801,11 +801,14 @@ export const locateProvisionAnchors = <T>({
       );
       // A subsection or letter stored in the same sentence owns its longer
       // span; a section-only pattern must not count that span a second time.
-      const occurrences = [
+      // Every printing of the row's words, including the longer ones another
+      // stored row owns: offset recovery still weighs those (see `own`).
+      const printings = [
         ...sentence[0].matchAll(
           new RegExp(reference.source, REFERENCE_PATTERN_FLAGS),
         ),
-      ].filter(
+      ];
+      const occurrences = printings.filter(
         (match) =>
           !competingMatches.some(
             (competing) =>
@@ -859,7 +862,7 @@ export const locateProvisionAnchors = <T>({
       if (occurrences.length > occurrence.count) {
         deferred.push({
           source,
-          candidates: occurrences.map((match) => ({
+          candidates: printings.map((match) => ({
             start: sentence.index + match.index,
             end: sentence.index + match.index + match[0].length,
             own: ownDepth.includes(match),
