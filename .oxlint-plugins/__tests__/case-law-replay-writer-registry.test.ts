@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -11,27 +12,41 @@ import {
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { REPLAY_WRITER_REGISTRY } from "../case-law-replay-writer-registry.ts";
+import type { ReplayWriterOwner } from "../case-law-replay-writer-registry.ts";
 import { getPropertyName, isAstNode, staticStringValue } from "../utils.ts";
 import { auditReplayWriters } from "./case-law-replay-census.ts";
+import { lintSingleRule } from "./lint-single-rule.ts";
 import {
-  addedPendingOwners,
-  readReplayWriterRegistry,
+  addedPendingSites,
+  readReplayWriterDebt,
+  replayWriterDebt,
 } from "./read-replay-writer-registry.ts";
 
 const root = path.resolve(import.meta.dir, "../..");
 
 setDefaultTimeout(30_000);
 
-const key = ({ file, line }: { file: string; line: number }) =>
-  `${file}:${line}`;
+const key = ({ file, owner }: { file: string; owner: string }) =>
+  `${file}::${owner}`;
+
+const registered: readonly ReplayWriterOwner[] = REPLAY_WRITER_REGISTRY;
 
 describe.serial("replay writer classifications", () => {
   test("every unguarded replay owner has exactly one current classification", async () => {
     const actual = await auditReplayWriters(root);
-    expect(REPLAY_WRITER_REGISTRY.map(key)).toEqual(actual.map(key));
-    expect(new Set(REPLAY_WRITER_REGISTRY.map(key)).size).toBe(
-      REPLAY_WRITER_REGISTRY.length,
-    );
+    // Sorted like the census: a missing, extra or miscounted owner shows up
+    // as one differing row.
+    expect(
+      registered.map(({ file, owner, sites }) => ({
+        file,
+        owner,
+        sites: sites ?? 1,
+      })),
+    ).toEqual(actual);
+    expect(new Set(registered.map(key)).size).toBe(registered.length);
+    for (const { sites } of registered) {
+      expect(sites === undefined || sites > 1).toBe(true);
+    }
   });
   test("pending owners cannot be added against the merge base", () => {
     const relative = ".oxlint-plugins/case-law-replay-writer-registry.ts";
@@ -57,61 +72,68 @@ describe.serial("replay writer classifications", () => {
       }),
     );
     expect(
-      addedPendingOwners(
-        REPLAY_WRITER_REGISTRY,
-        readReplayWriterRegistry(previous),
+      addedPendingSites(
+        replayWriterDebt(registered),
+        readReplayWriterDebt(previous),
         new Map(renames.map(({ from, to }) => [from, to])),
       ),
     ).toEqual([]);
   });
   test("adding pending debt fails while resolving it can only shrink the registry", () => {
-    const original = [...REPLAY_WRITER_REGISTRY];
-    const extra = {
-      file: "apps/api/src/lib/new-replay-writer.ts",
-      line: 1,
-      kind: "pending",
-    } as const;
-    expect(addedPendingOwners([...original, extra], original)).toEqual([extra]);
-    expect(addedPendingOwners(original.slice(1), original)).toEqual([]);
-    // An edit above a pending owner moves its line; that adds no debt.
-    const moved = original.map((owner, index) =>
-      index === 0 ? { ...owner, line: owner.line + 3 } : owner,
+    const original = replayWriterDebt(registered);
+    const newFile = "apps/api/src/lib/new-replay-writer.ts";
+    const extra = { file: newFile, kind: "pending", sites: 1 } as const;
+    expect(addedPendingSites([...original, extra], original)).toEqual([
+      { file: newFile, added: 1 },
+    ]);
+    expect(addedPendingSites(original.slice(1), original)).toEqual([]);
+    const firstPending =
+      original.find(({ kind }) => kind === "pending") ??
+      panic("The registry has no pending debt to exercise");
+    const firstFile = firstPending.file;
+    // A pending write that moves to another owner in its file adds no debt;
+    // one more in an owner already listed does.
+    const regrouped = [
+      ...original.filter(({ file }) => file !== firstFile),
+      {
+        file: firstFile,
+        kind: "pending",
+        sites: original
+          .filter(({ file, kind }) => file === firstFile && kind === "pending")
+          .reduce((total, { sites }) => total + sites, 0),
+      } as const,
+    ];
+    expect(addedPendingSites(regrouped, original)).toEqual([]);
+    const grown = original.map((debt) =>
+      debt === firstPending ? { ...debt, sites: debt.sites + 1 } : debt,
     );
-    expect(addedPendingOwners(moved, original)).toEqual([]);
-    const sameFile = { ...extra, file: original[0]?.file ?? extra.file };
-    expect(addedPendingOwners([...original, sameFile], original)).toHaveLength(
-      1,
-    );
+    expect(addedPendingSites(grown, original)).toEqual([
+      { file: firstFile, added: 1 },
+    ]);
     // A moved file keeps its debt under its new path, and gains none.
-    const firstFile = original[0]?.file ?? extra.file;
-    const movedFile = original.map((owner) =>
-      owner.file === firstFile
-        ? { ...owner, file: "apps/api/src/lib/moved-owner.ts" }
-        : owner,
+    const movedPath = "apps/api/src/lib/moved-owner.ts";
+    const movedFile = original.map((debt) =>
+      debt.file === firstFile ? { ...debt, file: movedPath } : debt,
     );
-    const firstFilePending = original.filter(
-      (owner) => owner.file === firstFile && owner.kind === "pending",
-    ).length;
+    const firstFilePending = original
+      .filter(({ file, kind }) => file === firstFile && kind === "pending")
+      .reduce((total, { sites }) => total + sites, 0);
     expect(firstFilePending).toBeGreaterThan(0);
-    expect(addedPendingOwners(movedFile, original)).toHaveLength(
-      firstFilePending,
-    );
+    expect(addedPendingSites(movedFile, original)).toEqual([
+      { file: movedPath, added: firstFilePending },
+    ]);
+    const renamed = new Map([[firstFile, movedPath]]);
+    expect(addedPendingSites(movedFile, original, renamed)).toEqual([]);
     expect(
-      addedPendingOwners(
-        movedFile,
+      addedPendingSites(
+        [...movedFile, { ...extra, file: movedPath }],
         original,
-        new Map([[firstFile, "apps/api/src/lib/moved-owner.ts"]]),
+        renamed,
       ),
-    ).toEqual([]);
+    ).toEqual([{ file: movedPath, added: 1 }]);
+    // The source reader agrees with the registry it reads.
     expect(
-      addedPendingOwners(
-        [...movedFile, { ...extra, file: "apps/api/src/lib/moved-owner.ts" }],
-        original,
-        new Map([[firstFile, "apps/api/src/lib/moved-owner.ts"]]),
-      ),
-    ).toHaveLength(1);
-    expect(
-      readReplayWriterRegistry(
+      readReplayWriterDebt(
         readFileSync(
           path.join(root, ".oxlint-plugins/case-law-replay-writer-registry.ts"),
           "utf-8",
@@ -119,8 +141,60 @@ describe.serial("replay writer classifications", () => {
       ),
     ).toEqual(original);
   });
+  test("the rule lets through only the writes an owner lists, wherever they sit", async () => {
+    const listed =
+      registered.find(
+        ({ owner, sites }) => sites === 2 && !owner.includes("."),
+      ) ?? panic("The registry lists no top-level owner with two writes");
+    const lint = async (source: string) =>
+      await lintSingleRule("no-unguarded-case-law-replay-write", source, {
+        sourcePath: listed.file,
+        ruleOptions: { mode: "enforce" },
+      });
+    const owner = (writes: number, padding: number) =>
+      [
+        ...Array.from({ length: padding }, () => ""),
+        `export const ${listed.owner} = async (tx, table) => {`,
+        ...Array.from(
+          { length: writes },
+          (_, index) => `  await tx.update(table).set({ column${index}: 1 });`,
+        ),
+        "};",
+      ].join("\n");
+    // The listed count passes at any line; one more write is reported.
+    expect(await lint(owner(2, 0))).toEqual([]);
+    expect(await lint(owner(2, 40))).toEqual([]);
+    expect(await lint(owner(3, 0))).toEqual([4]);
+    // A same-named function nested elsewhere is another owner.
+    expect(
+      await lint(
+        [
+          "export const other = async (tx, table) => {",
+          `  const ${listed.owner} = async () => {`,
+          "    await tx.update(table).set({ column: 1 });",
+          "  };",
+          `  await ${listed.owner}();`,
+          "};",
+        ].join("\n"),
+      ),
+    ).toEqual([3]);
+  });
+  test("a stated site count is above one", () => {
+    const registry = (entry: string) =>
+      `export const REPLAY_WRITER_REGISTRY = [${entry}] as const;`;
+    expect(() =>
+      readReplayWriterDebt(
+        registry(`{ file: "a.ts", owner: "f", sites: 1, kind: "pending" }`),
+      ),
+    ).toThrow("sites must be an integer above one");
+    expect(
+      readReplayWriterDebt(
+        registry(`{ file: "a.ts", owner: "f", sites: 2, kind: "pending" }`),
+      ),
+    ).toEqual([{ file: "a.ts", kind: "pending", sites: 2 }]);
+  });
   test("each permanent transition names a real executable invariant", () => {
-    for (const owner of REPLAY_WRITER_REGISTRY) {
+    for (const owner of registered) {
       switch (owner.kind) {
         case "pending":
           break;

@@ -2,6 +2,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 import type { Context } from "@oxlint/plugins";
 import path from "node:path";
 
+import { enclosingScopePath } from "./budget-ledger.ts";
 import {
   REPLAY_CLOSURE_ROOTS,
   replayImportClosure,
@@ -454,6 +455,8 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
+        // Registered writes reported so far in this file, per registry entry.
+        let reported = new Map<ReplayWriterOwner, number>();
         const report: ReportWrite = (input) => {
           if (!isAstNode(input)) {
             return;
@@ -465,18 +468,24 @@ export default eslintCompatPlugin({
               ? option.mode
               : "enforce";
           const filename = filenameForContext(context);
-          const line = context.sourceCode.getLocFromIndex(node.range[0]).line;
+          const scope = enclosingScopePath(node);
           const owners: readonly ReplayWriterOwner[] = REPLAY_WRITER_REGISTRY;
           const registered = owners.find(
-            (owner) => filename.endsWith(owner.file) && owner.line === line,
+            (owner) => filename.endsWith(owner.file) && owner.owner === scope,
           );
           if (mode !== "audit" && registered !== undefined) {
-            return;
+            // An owner covers the writes it lists; one more is reported.
+            const count = (reported.get(registered) ?? 0) + 1;
+            reported.set(registered, count);
+            if (count <= (registered.sites ?? 1)) {
+              return;
+            }
           }
           context.report({ node, messageId: "unguarded" });
         };
         return {
           before() {
+            reported = new Map();
             return isReplayWriterFile(filenameForContext(context));
           },
           ReturnStatement(node) {
