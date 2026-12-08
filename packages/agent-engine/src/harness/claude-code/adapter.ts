@@ -74,7 +74,7 @@ import {
   McpSetServersResponseSchema,
   StartupResultSchema,
 } from "./protocol";
-import { settingsNotInEffect } from "./settings-in-effect";
+import { confines, settingsNotInEffect } from "./settings-in-effect";
 import {
   openSkillPlugin,
   removeSkillPlugin,
@@ -321,8 +321,9 @@ const approvalModes = (
  * The turn's `--settings`, which load even with an empty `--setting-sources`:
  * the sandbox in full auto and the rules for its skill folders. They stay on
  * the command line: the CLI reads settings from `initialize` only behind an
- * internal launch flag, and applies them exactly as `--settings`. A full
- * auto turn checks they are in effect before it runs (see `openSession`).
+ * internal launch flag, and applies them exactly as `--settings`. A turn
+ * that sends any checks they are in effect before it runs (see
+ * `openSession`).
  */
 const turnSettings = (
   options: ClaudeCodeHarnessAdapterOptions,
@@ -935,18 +936,18 @@ const openSession = async (
       }),
     );
   }
-  // Full auto runs only with its sandbox in effect: the CLI says which
-  // settings it applied before anything is sent that could run a tool.
+  // A turn runs only with what confines it in effect (full auto's sandbox,
+  // the skill folders' rules at every level): the CLI says which settings
+  // it applied before anything is sent that could run a tool.
   const { sandbox, permissions } = turnSettings(options, input, skills);
-  if (sandbox !== undefined) {
+  const sent = { sandbox, permissions };
+  if (confines(sent)) {
     const applied = await client.request("get_settings");
-    const notInEffect = Result.isOk(applied)
-      ? settingsNotInEffect(
-          { sandbox, permissions },
-          applied.value,
-          options.platform,
-        )
-      : "The harness did not say which settings are in effect, so full auto did not start. Choose another permission level.";
+    const notInEffect = settingsNotInEffect(
+      sent,
+      Result.isOk(applied) ? applied.value : undefined,
+      options.platform,
+    );
     if (notInEffect !== null) {
       return fail(
         new HarnessStartError({

@@ -145,8 +145,8 @@ export const claudeSystemHandling = (
       return "ignore";
     case "informational":
     case "notification":
-      // Banners for the CLI's own interface. Whether full auto's settings
-      // are in effect is asked before the turn runs (`get_settings`).
+      // Banners for the CLI's own interface. Whether a turn's settings are
+      // in effect is asked before the turn runs (`get_settings`).
       return "ignore";
     case "files_persisted":
     case "mirror_error":
