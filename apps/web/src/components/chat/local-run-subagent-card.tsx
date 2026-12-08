@@ -52,7 +52,9 @@ const localRunStepStanding = ({
   switch (failure) {
     case "chat.toolCall.failed":
       return "failed";
+    // A step whose turn ended before it started stopped as one cut off does.
     case "chat.toolCall.interrupted":
+    case "chat.toolCall.notStarted":
       return "interrupted";
     case undefined:
       return "done";

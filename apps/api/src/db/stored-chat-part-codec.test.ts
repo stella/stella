@@ -23,7 +23,10 @@ import {
   isProviderVisibleChatPart,
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
-import { settleOpenToolCallsForOutcome } from "@/api/handlers/chat/chat-turn-settlement";
+import {
+  NO_UNSTARTED_APPROVALS,
+  settleOpenToolCallsForOutcome,
+} from "@/api/handlers/chat/chat-turn-settlement";
 import { clientVisibleStreamChunk } from "@/api/handlers/chat/client-visible-chat-part";
 import { assembleMessageMarkdown } from "@/api/handlers/chat/export/export-shared";
 import { clientMessageFromPageRow } from "@/api/handlers/chat/message-page";
@@ -481,6 +484,7 @@ const SAVES = {
         parts: settleOpenToolCallsForOutcome({
           outcome: "cancelled",
           parts: message.parts,
+          unstarted: NO_UNSTARTED_APPROVALS,
         }),
       }),
     ),

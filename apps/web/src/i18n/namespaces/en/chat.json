@@ -1086,6 +1086,7 @@
         "runBudgetReached": "Not stored: this run had already stored as much as one run may"
       },
       "lookupCount": "{count, plural, one {# lookup} other {# lookups}}",
+      "notStarted": "This step did not run.",
       "output": "Output",
       "patternInPath": "{pattern} in {path}",
       "proposedPlan": "Proposing a plan",

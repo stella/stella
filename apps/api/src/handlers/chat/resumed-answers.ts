@@ -1,5 +1,4 @@
 import { EventType } from "@tanstack/ai";
-import type { RunAgentResumeItem } from "@tanstack/ai";
 import { Result } from "better-result";
 
 import {
@@ -11,9 +10,13 @@ import type { ChatMemberWait } from "@stll/api-contract/chat-member-wait";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { persistTerminalAssistantTurn } from "@/api/handlers/chat/chat-message-persistence";
-import type { PersistMessageProps } from "@/api/handlers/chat/chat-message-persistence";
+import { persistRestoredAwaitingTurn } from "@/api/handlers/chat/chat-message-persistence";
+import type {
+  PersistMessageProps,
+  StoredContinuationAnswers,
+} from "@/api/handlers/chat/chat-message-persistence";
 import type { ChatTurnExecution } from "@/api/handlers/chat/chat-turn-persistence";
+import type { UnstartedApprovals } from "@/api/handlers/chat/chat-turn-settlement";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import type { ResponseHeaders } from "@/api/http/context";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -21,11 +24,30 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 
 /**
+ * A continuation's return to the checkpoint it resumed: the turn awaits
+ * `interaction` on `checkpoint` again. Only `ResumedAnswers` makes one, and
+ * only a restore stores a turn as awaiting its member again
+ * (`persistRestoredAwaitingTurn`), so no restore leaves the page believing
+ * its answers are kept.
+ */
+class CheckpointRestore {
+  readonly checkpoint: PersistableChatMessage;
+  readonly interaction: ChatMemberWait;
+
+  constructor(checkpoint: PersistableChatMessage, interaction: ChatMemberWait) {
+    this.checkpoint = checkpoint;
+    this.interaction = interaction;
+  }
+}
+
+export type { CheckpointRestore };
+
+/**
  * Whether the server keeps the answers a continuation resumed with, and the
  * one place that tells the page. Accepting the turn stores them
- * (`persistClaimedReplayMessage`, then `ChatSendLifecycle.claimTurn`), and
- * only a return to the awaiting checkpoint (`restoreAwaitingCheckpoint`)
- * takes them back. While they are kept, every answer to the request names
+ * (`persistClaimedReplayMessage`, whose proof `ChatSendLifecycle.claimTurn`
+ * hands to `kept`), and only a return to the awaiting checkpoint
+ * (`restoreAwaitingCheckpoint`) takes them back. While they are kept, every answer to the request names
  * them: the response headers carry them, which the route adds to a refusal
  * as to any other answer (`toResponse`), and a stream opens production with
  * `INTERRUPTS_COMMITTED_EVENT`. The page then keeps those answers when the
@@ -33,44 +55,48 @@ import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
  */
 export class ResumedAnswers {
   readonly #headers: ResponseHeaders;
-  readonly #interruptIds: readonly string[];
-  #kept = false;
+  #kept: readonly string[] = [];
 
   constructor({
     headers,
-    resume,
   }: {
     /** The response headers of the request that sent the answers. */
     headers: ResponseHeaders;
-    resume: readonly RunAgentResumeItem[] | undefined;
   }) {
     this.#headers = headers;
-    this.#interruptIds = (resume ?? []).map(({ interruptId }) => interruptId);
   }
 
-  /** Accepting the turn stored the answers. */
-  kept(): void {
-    if (this.#interruptIds.length === 0) {
-      return;
+  /** Accepting the continuation stored the answers `stored` names. */
+  kept(stored: StoredContinuationAnswers): void {
+    this.#kept = stored.interruptIds;
+    if (this.#kept.length > 0) {
+      this.#headers[CHAT_INTERRUPTS_COMMITTED_HEADER] =
+        formatCommittedInterruptsHeader(this.#kept);
     }
-    this.#kept = true;
-    this.#headers[CHAT_INTERRUPTS_COMMITTED_HEADER] =
-      formatCommittedInterruptsHeader(this.#interruptIds);
+  }
+
+  /**
+   * The approvals among the kept answers, whose calls none started while the
+   * turn's production has not begun: what a settlement before production
+   * stores as never run.
+   */
+  unstarted(): UnstartedApprovals {
+    return new Set(this.#kept);
   }
 
   /** The turn awaits its interaction again: no answer is kept. */
   private restored(): void {
-    this.#kept = false;
+    this.#kept = [];
     Reflect.deleteProperty(this.#headers, CHAT_INTERRUPTS_COMMITTED_HEADER);
   }
 
   /** The event a continuation's stream opens production with, if any. */
   committedChunk(): PublicStreamChunk | null {
-    return this.#kept
+    return this.#kept.length > 0
       ? {
           type: EventType.CUSTOM,
           name: INTERRUPTS_COMMITTED_EVENT,
-          value: { interruptIds: [...this.#interruptIds] },
+          value: { interruptIds: [...this.#kept] },
           timestamp: Temporal.Now.instant().epochMilliseconds,
         }
       : null;
@@ -79,7 +105,9 @@ export class ResumedAnswers {
   /**
    * Store `checkpoint`, the turn as it awaited `interaction` before this
    * continuation, as the turn's outcome. Once it is stored the answers are
-   * no longer kept; a write that fails leaves them so.
+   * no longer kept. A write that fails, or that another owner's settlement
+   * fenced out (not owned), restored nothing: the stored message still holds
+   * the answers, so they stay kept.
    */
   static async restoreAwaitingCheckpoint(
     answers: ResumedAnswers,
@@ -100,18 +128,19 @@ export class ResumedAnswers {
         workspaceId: SafeId<"workspace"> | null;
       };
     },
-  ): ReturnType<typeof persistTerminalAssistantTurn> {
-    const restored = await persistTerminalAssistantTurn({
-      indexThread: owner.indexThread,
-      execution: owner.execution,
-      outcome: { type: "awaiting-user", interaction },
-      owningAssistantMessage: checkpoint,
-      recordAuditEvent: owner.recordAuditEvent,
-      safeDb: owner.safeDb,
-      threadId: owner.threadId,
-      userId: owner.userId,
-      workspaceId: owner.workspaceId,
-    });
+  ): ReturnType<typeof persistRestoredAwaitingTurn> {
+    const restored = await persistRestoredAwaitingTurn(
+      new CheckpointRestore(checkpoint, interaction),
+      {
+        indexThread: owner.indexThread,
+        execution: owner.execution,
+        recordAuditEvent: owner.recordAuditEvent,
+        safeDb: owner.safeDb,
+        threadId: owner.threadId,
+        userId: owner.userId,
+        workspaceId: owner.workspaceId,
+      },
+    );
     if (Result.isOk(restored)) {
       answers.restored();
     }

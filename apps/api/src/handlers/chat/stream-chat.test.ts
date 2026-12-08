@@ -75,6 +75,7 @@ import { cutShortAssistantMessage } from "@/api/handlers/chat/chat-turn-persiste
 import { CHAT_TURN_OWNER_LOST_REASON } from "@/api/handlers/chat/chat-turn-run-cut";
 import {
   findUnsettledStoredToolCalls,
+  NO_UNSTARTED_APPROVALS,
   settleHistoryForRun,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import {
@@ -1638,6 +1639,7 @@ describe("transient visual preview fault persistence", () => {
             ? cutShortAssistantMessage({
                 message: toPersistableChatMessage(finish.responseMessage),
                 outcome: finish.outcome,
+                unstarted: NO_UNSTARTED_APPROVALS,
               })
             : toPersistableChatMessage(finish.responseMessage);
         const persisted = toPersistedChatMessageContentV3({

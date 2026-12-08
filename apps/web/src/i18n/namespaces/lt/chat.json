@@ -1086,6 +1086,7 @@
         "runBudgetReached": "Neišsaugota: šis vykdymas jau išsaugojo tiek, kiek leidžiama vienam vykdymui"
       },
       "lookupCount": "{count, plural, one {# užklausa} few {# užklausos} many {# užklausos} other {# užklausų}}",
+      "notStarted": "Šis žingsnis nebuvo vykdytas.",
       "output": "Išvestis",
       "patternInPath": "{pattern} ({path})",
       "proposedPlan": "Siūlomas planas",

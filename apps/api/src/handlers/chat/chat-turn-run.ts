@@ -33,6 +33,8 @@ import {
   CHAT_TURN_PRODUCTION_FAILED_REASON,
   isCutByStopOrOwnerLoss,
 } from "@/api/handlers/chat/chat-turn-run-cut";
+import { NO_UNSTARTED_APPROVALS } from "@/api/handlers/chat/chat-turn-settlement";
+import type { UnstartedApprovals } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
@@ -742,6 +744,16 @@ export class ChatTurnRun {
       : undefined;
   }
 
+  /** The approvals whose calls this run knows never started: its
+   *  continuation's answers, while its production never began. */
+  private get unstartedApprovals(): UnstartedApprovals {
+    const { continuation } = this.options;
+    return this.continuationProduction === "not-started" &&
+      continuation !== undefined
+      ? continuation.answers.unstarted()
+      : NO_UNSTARTED_APPROVALS;
+  }
+
   /** The event a continuation's stream opens production with, if any. */
   committedAnswersChunk(): PublicStreamChunk | null {
     return this.options.continuation?.answers.committedChunk() ?? null;
@@ -999,6 +1011,7 @@ export class ChatTurnRun {
             retryable,
             safeDb: owner.safeDb,
             threadId: owner.threadId,
+            unstarted: this.unstartedApprovals,
             userId: owner.userId,
             workspaceId: owner.workspaceId,
           })

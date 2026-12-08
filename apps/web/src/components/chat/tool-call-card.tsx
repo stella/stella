@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat";
 import {
   getCodeToolSource,
   isCodeToolName,
@@ -413,10 +414,11 @@ const TOOL_CALL_STATUS_LABEL_KEYS = {
 export type ToolCallAction = { label: string; onClick: () => void };
 
 /**
- * How a call that did not complete reads: interrupted only when it ended
- * with no result at all (its stream died mid call) or with the explicit
- * cancellation result; any other error result, an envelope, a step
- * reporting `failed` or a connector's plain-text error, reads as failed.
+ * How a call that did not complete reads: not run when it was approved and
+ * its turn ended before it started; interrupted only when it ended with no
+ * result at all (its stream died mid call) or with the explicit cancellation
+ * result; any other error result, an envelope, a step reporting `failed` or
+ * a connector's plain-text error, reads as failed.
  */
 export const toolFailureLabelKey = ({
   name,
@@ -427,10 +429,12 @@ export const toolFailureLabelKey = ({
   output: unknown;
   state: ToolPart["state"];
 }) => {
-  if (
-    getToolOutputError(output) !== undefined ||
-    localRunStepFailed(name, output)
-  ) {
+  const error = getToolOutputError(output);
+  // An approved call whose turn ended before it started never ran.
+  if (error === CHAT_APPROVED_CALL_ENDED_ERROR["not-started"]) {
+    return "chat.toolCall.notStarted";
+  }
+  if (error !== undefined || localRunStepFailed(name, output)) {
     return "chat.toolCall.failed";
   }
   if (state !== "error") {

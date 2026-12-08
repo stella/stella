@@ -1086,6 +1086,7 @@
         "runBudgetReached": "لم يُحفظ: كان هذا التشغيل قد حفظ بالفعل أقصى ما يُسمح به لتشغيل واحد"
       },
       "lookupCount": "{count, plural, zero {# استعلام} one {استعلام واحد} two {استعلامان} few {# استعلامات} many {# استعلامًا} other {# استعلام}}",
+      "notStarted": "لم تُنفَّذ هذه الخطوة.",
       "output": "المخرجات",
       "patternInPath": "{pattern} في {path}",
       "proposedPlan": "اقتراح خطة",

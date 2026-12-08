@@ -3,9 +3,11 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  CHAT_APPROVED_CALL_ENDED_ERROR,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat";
+import type { ApprovedCallStart } from "@stll/api-contract/chat";
 
 import {
   declineToolCall,
@@ -18,9 +20,9 @@ import {
   findDroppedParts,
   findUnsettledStoredToolCalls,
   findUnsettledToolCallsForOutcome,
+  NO_UNSTARTED_APPROVALS,
   settleHistoryForRun,
   settleOpenToolCallsForOutcome,
-  UNFINISHED_APPROVED_CALL_ERROR,
   UNRESOLVED_CALL_ERROR,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import { answerHistoryCallsInTheirStep } from "@/api/handlers/chat/step-answers";
@@ -157,29 +159,64 @@ describe("parts a continuation may not drop", () => {
 });
 
 describe("settling the calls a turn left open", () => {
-  const unfinished = [
-    call("approved", {
-      approval: {
-        approved: true,
-        id: "approval_approved",
-        needsApproval: true,
-      },
-      output: { error: UNFINISHED_APPROVED_CALL_ERROR },
-      state: "error",
-    }),
-    errorToolResult("approved", UNFINISHED_APPROVED_CALL_ERROR),
-  ] satisfies ChatPart[];
+  const endedAs = (start: ApprovedCallStart) =>
+    [
+      call("approved", {
+        approval: {
+          approved: true,
+          id: "approval_approved",
+          needsApproval: true,
+        },
+        output: { error: CHAT_APPROVED_CALL_ENDED_ERROR[start] },
+        state: "error",
+      }),
+      errorToolResult("approved", CHAT_APPROVED_CALL_ENDED_ERROR[start]),
+    ] satisfies ChatPart[];
 
   test.each(["cancelled", "completed", "failed", "interrupted"] as const)(
-    "a %s turn turns an approved call without its result into a stored error",
+    "a %s turn turns an approved call without its result into a stored error that it may have run",
     (outcome) => {
       const settled = settleOpenToolCallsForOutcome({
         outcome,
         parts: [approvedWithoutOutput, streaming],
+        unstarted: NO_UNSTARTED_APPROVALS,
       });
 
-      expect(settled).toEqual([...unfinished, streaming]);
+      expect(settled).toEqual([...endedAs("may-have-started"), streaming]);
       expect(openIds(outcome, settled)).not.toContain("approved");
+    },
+  );
+
+  test.each(["cancelled", "completed", "failed", "interrupted"] as const)(
+    "a %s turn stores an approved call its run never started as not run, and only that one",
+    (outcome) => {
+      const other = call("other", {
+        approval: { approved: true, id: "approval_other", needsApproval: true },
+        state: "approval-responded",
+      });
+      const settled = settleOpenToolCallsForOutcome({
+        outcome,
+        parts: [approvedWithoutOutput, other],
+        unstarted: new Set(["approval_approved"]),
+      });
+
+      expect(settled.slice(0, 2)).toEqual(endedAs("not-started"));
+      expect(settled.slice(2)).toEqual([
+        call("other", {
+          approval: {
+            approved: true,
+            id: "approval_other",
+            needsApproval: true,
+          },
+          output: { error: CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"] },
+          state: "error",
+        }),
+        errorToolResult(
+          "other",
+          CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"],
+        ),
+      ]);
+      expect(openIds(outcome, settled)).toEqual([]);
     },
   );
 
@@ -187,7 +224,11 @@ describe("settling the calls a turn left open", () => {
     const parts = [approvedWithoutOutput, pendingApproval];
 
     expect(
-      settleOpenToolCallsForOutcome({ outcome: "awaiting-user", parts }),
+      settleOpenToolCallsForOutcome({
+        outcome: "awaiting-user",
+        parts,
+        unstarted: new Set(["approval_approved"]),
+      }),
     ).toEqual(parts);
   });
 
@@ -213,9 +254,13 @@ describe("settling the calls a turn left open", () => {
       resultPart,
     ];
 
-    expect(settleOpenToolCallsForOutcome({ outcome: "failed", parts })).toEqual(
-      parts,
-    );
+    expect(
+      settleOpenToolCallsForOutcome({
+        outcome: "failed",
+        parts,
+        unstarted: new Set(["approval_resulted"]),
+      }),
+    ).toEqual(parts);
   });
 });
 
@@ -256,7 +301,7 @@ describe("the stored message of a cut-short turn", () => {
       expect(
         findUnsettledStoredToolCalls({
           outcome,
-          parts: closeCutShortCalls(produced).parts,
+          parts: closeCutShortCalls(produced, NO_UNSTARTED_APPROVALS).parts,
         }),
       ).toEqual([]);
     },
@@ -433,6 +478,7 @@ describe("the settled history the engine converts", () => {
             parts: [cutOff],
             role: "assistant",
           }),
+          NO_UNSTARTED_APPROVALS,
         ).parts[0] ?? panic("The cut-short message lost its call");
       // The stored call keeps the partial text: the fixture reaches the fault.
       expect(storedCall).toMatchObject({ arguments: partial, state: "error" });
@@ -507,6 +553,7 @@ describe("the settled history the engine converts", () => {
         parts,
         role: "assistant",
       }),
+      NO_UNSTARTED_APPROVALS,
     ).parts;
 
     const declined = ["first", "second"].map((id) => {

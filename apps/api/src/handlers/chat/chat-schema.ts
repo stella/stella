@@ -642,6 +642,13 @@ type ValidateMessageInput = {
 type ValidateMessageResult = Result<
   {
     message: PersistableChatMessage;
+    /**
+     * The interrupts the continuation answers, as the stored message it
+     * continues awaited them: exactly the request's `resume` ids, which
+     * validation matched one for one. None for a message that continues
+     * nothing.
+     */
+    resumedInterruptIds: readonly string[];
     storedFileRefs: StoredFileRef[];
   },
   HandlerError<400 | 403 | 404> | SafeDbError
@@ -802,7 +809,7 @@ export const validateMessage = async ({
       parts: partsResult.value.parts,
       ...(metadata === undefined ? {} : { metadata }),
     });
-    const { clientAuthoredCallIds } = partsResult.value;
+    const { clientAuthoredCallIds, resumedInterruptIds } = partsResult.value;
     const toolValidationResult = validateToolCallParts({
       clientAuthoredCallIds,
       message: candidateMessage,
@@ -841,6 +848,7 @@ export const validateMessage = async ({
     if (storedFileRefs.length === 0) {
       return Result.ok({
         message: validatedMessage,
+        resumedInterruptIds,
         storedFileRefs,
       });
     }
@@ -874,6 +882,7 @@ export const validateMessage = async ({
 
     return Result.ok({
       message: validatedMessage,
+      resumedInterruptIds,
       storedFileRefs,
     });
   });
@@ -911,6 +920,7 @@ const resolveValidatedChatMetadata = ({
 type ValidatedIncomingChatParts = {
   clientAuthoredCallIds: ReadonlySet<string> | undefined;
   parts: ChatPart[];
+  resumedInterruptIds: readonly string[];
 };
 
 const validateIncomingChatParts = ({
@@ -969,8 +979,9 @@ const validateIncomingChatParts = ({
     if (Result.isError(continuationResult)) {
       return Result.err(continuationResult.error);
     }
+    const { callsById, resumedInterruptIds } = continuationResult.value;
     const clientAuthoredCallIds = new Set<string>();
-    for (const [callId, validatedCall] of continuationResult.value) {
+    for (const [callId, validatedCall] of callsById) {
       if (validatedCall.type === "transitioned") {
         clientAuthoredCallIds.add(callId);
       }
@@ -980,11 +991,16 @@ const validateIncomingChatParts = ({
       parts: applyValidatedContinuationTransitions({
         incomingParts: validatedParts,
         persistedParts,
-        validatedCallsById: continuationResult.value,
+        validatedCallsById: callsById,
       }),
+      resumedInterruptIds,
     });
   }
-  return Result.ok({ clientAuthoredCallIds: undefined, parts: validatedParts });
+  return Result.ok({
+    clientAuthoredCallIds: undefined,
+    parts: validatedParts,
+    resumedInterruptIds: [],
+  });
 };
 
 const applyValidatedContinuationTransitions = ({
@@ -1107,6 +1123,72 @@ type ValidatedContinuationToolCall =
   | { type: "transitioned"; call: ChatToolCallPart }
   | { type: "unchanged"; call: ChatToolCallPart };
 
+/**
+ * The interrupts a stored message awaits its member's answers to, one per
+ * awaited interaction it can still answer, and the questions a harness
+ * question interrupt is checked against.
+ */
+const awaitedInterruptsOf = ({
+  answerableCallsById,
+  awaitedInteractions,
+  persistedMessage,
+}: {
+  answerableCallsById: ReadonlyMap<string, ChatToolCallPart>;
+  awaitedInteractions: ReturnType<typeof memberWaitsOf>;
+  persistedMessage: ChatMessage;
+}) => {
+  const pendingInterrupts =
+    persistedMessage.metadata?.resumeSnapshot?.pendingInterrupts;
+  const awaitedInterrupts: {
+    interaction: (typeof awaitedInteractions)[number];
+    interruptId: string;
+  }[] = [];
+  const harnessQuestions = new Map<
+    string,
+    Parameters<typeof questionReplyOf>[1]
+  >();
+  for (const awaited of awaitedInteractions) {
+    const call = answerableCallsById.get(awaited.toolCallId);
+    if (call === undefined) {
+      continue;
+    }
+    if (awaited.type === "harness-question") {
+      // The question the stored turn paused on, from its server-owned
+      // resume snapshot: the request id an answer names and the questions
+      // the answer is checked against.
+      // A turn stored without a resume snapshot paused on no question.
+      const pause =
+        pendingInterrupts === undefined
+          ? ({ type: "none" } as const)
+          : questionInterruptOf(pendingInterrupts);
+      if (pause.type !== "question" || pause.toolCallId !== call.id) {
+        continue;
+      }
+      awaitedInterrupts.push({
+        interaction: awaited,
+        interruptId: pause.requestId,
+      });
+      harnessQuestions.set(pause.requestId, pause.questions);
+      continue;
+    }
+    if (awaited.type === "approval") {
+      if (!("approval" in call)) {
+        continue;
+      }
+      awaitedInterrupts.push({
+        interaction: awaited,
+        interruptId: call.approval.id,
+      });
+      continue;
+    }
+    awaitedInterrupts.push({
+      interaction: awaited,
+      interruptId: `client_tool_${call.id}`,
+    });
+  }
+  return { awaitedInterrupts, harnessQuestions };
+};
+
 const validateContinuationToolCallIntegrity = ({
   incomingParts,
   persistedMessage,
@@ -1122,7 +1204,10 @@ const validateContinuationToolCallIntegrity = ({
   toolCallOwnership: ChatToolCallOwnership;
   tools: ChatToolMap;
 }): Result<
-  ReadonlyMap<string, ValidatedContinuationToolCall>,
+  {
+    callsById: ReadonlyMap<string, ValidatedContinuationToolCall>;
+    resumedInterruptIds: readonly string[];
+  },
   HandlerError<400>
 > => {
   const canonicalCalls = persistedMessage.parts.filter(
@@ -1192,6 +1277,7 @@ const validateContinuationToolCallIntegrity = ({
   ) {
     return invalidContinuationToolCall();
   }
+  let resumedInterruptIds: readonly string[] = [];
   if (resume !== undefined) {
     const nestedResult = validateNestedContinuationCalls({
       nestedAwaited,
@@ -1205,55 +1291,11 @@ const validateContinuationToolCallIntegrity = ({
     for (const [callId, validatedCall] of nestedResult.value) {
       validatedCallsById.set(callId, validatedCall);
     }
-    const pendingInterrupts =
-      persistedMessage.metadata?.resumeSnapshot?.pendingInterrupts;
-    const awaitedInterrupts: {
-      interaction: (typeof awaitedInteractions)[number];
-      interruptId: string;
-    }[] = [];
-    const harnessQuestions = new Map<
-      string,
-      Parameters<typeof questionReplyOf>[1]
-    >();
-    for (const awaited of awaitedInteractions) {
-      const call = answerableCallsById.get(awaited.toolCallId);
-      if (call === undefined) {
-        continue;
-      }
-      if (awaited.type === "harness-question") {
-        // The question the stored turn paused on, from its server-owned
-        // resume snapshot: the request id an answer names and the questions
-        // the answer is checked against.
-        // A turn stored without a resume snapshot paused on no question.
-        const pause =
-          pendingInterrupts === undefined
-            ? ({ type: "none" } as const)
-            : questionInterruptOf(pendingInterrupts);
-        if (pause.type !== "question" || pause.toolCallId !== call.id) {
-          continue;
-        }
-        awaitedInterrupts.push({
-          interaction: awaited,
-          interruptId: pause.requestId,
-        });
-        harnessQuestions.set(pause.requestId, pause.questions);
-        continue;
-      }
-      if (awaited.type === "approval") {
-        if (!("approval" in call)) {
-          continue;
-        }
-        awaitedInterrupts.push({
-          interaction: awaited,
-          interruptId: call.approval.id,
-        });
-        continue;
-      }
-      awaitedInterrupts.push({
-        interaction: awaited,
-        interruptId: `client_tool_${call.id}`,
-      });
-    }
+    const { awaitedInterrupts, harnessQuestions } = awaitedInterruptsOf({
+      answerableCallsById,
+      awaitedInteractions,
+      persistedMessage,
+    });
     const resumedInteractions = [...validatedCallsById.values()].flatMap(
       (validatedCall) => {
         if (validatedCall.type === "unchanged") {
@@ -1310,8 +1352,11 @@ const validateContinuationToolCallIntegrity = ({
     ) {
       return invalidContinuationToolCall();
     }
+    resumedInterruptIds = awaitedInterrupts.map(
+      ({ interruptId }) => interruptId,
+    );
   }
-  return Result.ok(validatedCallsById);
+  return Result.ok({ callsById: validatedCallsById, resumedInterruptIds });
 };
 
 const invalidContinuationToolCall = (): Result<never, HandlerError<400>> =>

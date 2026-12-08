@@ -74,6 +74,7 @@ import {
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
+import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildChatPromptCacheKey,
@@ -779,6 +780,7 @@ export class ChatSendLifecycle {
   claimTurn(
     execution: ChatTurnExecution,
     owningAssistantMessage: PersistableChatMessage | undefined,
+    storedAnswers: StoredContinuationAnswers | undefined,
   ): void {
     this.claimedTurn = {
       status: "preflight",
@@ -791,9 +793,11 @@ export class ChatSendLifecycle {
       execution,
       safeDb: this.options.safeDb,
     });
-    // Accepting the turn stored the member's answers: from here every
+    // Accepting a continuation stored the member's answers: from here every
     // answer to the request, a refusal included, says they are kept.
-    this.options.resumedAnswers.kept();
+    if (storedAnswers !== undefined) {
+      this.options.resumedAnswers.kept(storedAnswers);
+    }
   }
 
   async admitExecution({
@@ -976,6 +980,7 @@ export class ChatSendLifecycle {
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
     });
@@ -1036,6 +1041,7 @@ export class ChatSendLifecycle {
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
       indexThread: this.options.indexThread,
@@ -1065,6 +1071,7 @@ export class ChatSendLifecycle {
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
     });
@@ -1089,6 +1096,7 @@ export class ChatSendLifecycle {
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
     });
@@ -1140,6 +1148,7 @@ export class ChatSendLifecycle {
           retryable: failureToPersist.failure.retryable,
           safeDb: this.options.safeDb,
           threadId: this.options.threadId,
+          unstarted: this.options.resumedAnswers.unstarted(),
           userId: this.options.userId,
           workspaceId: this.options.workspaceId,
         });
@@ -1543,6 +1552,8 @@ type AcceptIncomingTurnOptions = {
   organizationId: SafeId<"organization">;
   managedAIResidency: ManagedAIResidency;
   recordAuditEvent: AuditRecorder;
+  /** The interrupts a continuation answers (`validateMessage`). */
+  resumedInterruptIds: readonly string[];
   safeDb: SafeDb;
   thread: ChatThreadState;
   uploadedMessage: PersistableChatMessage;
@@ -1565,6 +1576,7 @@ const acceptIncomingTurn = async ({
   organizationId,
   managedAIResidency,
   recordAuditEvent,
+  resumedInterruptIds,
   safeDb,
   thread,
   uploadedMessage,
@@ -1808,6 +1820,7 @@ const acceptIncomingTurn = async ({
     } as const;
 
     let turnExecution: ChatTurnExecution | null;
+    let storedAnswers: StoredContinuationAnswers | undefined;
     let superseded: PersistableTerminalAssistantMessage | undefined;
     if (parsedMessage.message.role === "assistant") {
       if (latestMessagePlan.persistencePlan.type !== "update") {
@@ -1821,6 +1834,7 @@ const acceptIncomingTurn = async ({
       const replayResult = await persistClaimedReplayMessage({
         ...persistenceProps,
         command,
+        resumedInterruptIds,
         claim: {
           acceptedTurnId: null,
           continuationInteraction:
@@ -1848,7 +1862,8 @@ const acceptIncomingTurn = async ({
       if (Result.isError(replayResult)) {
         return Result.err(replayResult.error);
       }
-      turnExecution = replayResult.value;
+      ({ answers: storedAnswers, execution: turnExecution } =
+        replayResult.value);
       if (turnExecution !== null) {
         lifecycle.releaseSideEffects();
       }
@@ -1928,7 +1943,7 @@ const acceptIncomingTurn = async ({
       parsedMessage.message.role === "assistant"
         ? parsedMessage.message
         : undefined;
-    lifecycle.claimTurn(turnExecution, owningAssistantMessage);
+    lifecycle.claimTurn(turnExecution, owningAssistantMessage, storedAnswers);
     const supersededMessage = superseded;
     return Result.ok({
       dataScopeAfterIncomingMessage,
@@ -2484,6 +2499,7 @@ const prepareValidatedIncomingMessage = async ({
       chatReasoningEffort,
       effectiveContextMatterIds,
       initialThreadTitle,
+      resumedInterruptIds: validatedMessage.resumedInterruptIds,
       thirdPartyBoundary,
       thread,
       turnLane,
@@ -3015,7 +3031,7 @@ export const createSendMessage = (
         mode: CHAT_TURN_BOUNDARY_MODE[body.sendMode],
         organizationId: session.activeOrganizationId,
         recordAuditEvent,
-        resumedAnswers: new ResumedAnswers({ headers: set.headers, resume }),
+        resumedAnswers: new ResumedAnswers({ headers: set.headers }),
         safeDb,
         scopedDb,
         threadId: body.threadId,
@@ -3094,6 +3110,7 @@ export const createSendMessage = (
           chatReasoningEffort,
           effectiveContextMatterIds,
           initialThreadTitle,
+          resumedInterruptIds,
           thirdPartyBoundary,
           thread,
           turnLane,
@@ -3203,6 +3220,7 @@ export const createSendMessage = (
           organizationId: session.activeOrganizationId,
           recordAuditEvent,
           safeDb,
+          resumedInterruptIds,
           thread,
           uploadedMessage,
           userId: user.id,

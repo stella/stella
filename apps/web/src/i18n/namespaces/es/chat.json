@@ -1086,6 +1086,7 @@
         "runBudgetReached": "No se guardó: esta ejecución ya había guardado todo lo que puede guardar una ejecución"
       },
       "lookupCount": "{count, plural, one {# consulta} many {# consultas} other {# consultas}}",
+      "notStarted": "Este paso no se ejecutó.",
       "output": "Salida",
       "patternInPath": "{pattern} en {path}",
       "proposedPlan": "Proponiendo un plan",

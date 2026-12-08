@@ -177,6 +177,24 @@ export const isBrowserResolvedChatToolCall = (part: unknown): boolean => {
  */
 export const CHAT_TOOL_DECLINED_ERROR = "User declined tool execution";
 
+/**
+ * The error an approved call stores when its turn ended without its result,
+ * on its `output.error` and on its `tool-result`, for the model and the
+ * member to read. Which one depends on whether the run could have started
+ * it: one whose run never began production did not run, and asking again is
+ * safe; any other may have taken effect.
+ */
+export const CHAT_APPROVED_CALL_ENDED_ERROR = {
+  "may-have-started":
+    "This approved action did not finish and its result was not saved. It may have taken effect; check before asking to run it again.",
+  "not-started":
+    "This approved action did not run: its turn ended before it started. Ask to run it again if it is still needed.",
+} as const;
+
+/** Whether an approved call whose turn ended without its result could have
+ *  started (`CHAT_APPROVED_CALL_ENDED_ERROR`). */
+export type ApprovedCallStart = keyof typeof CHAT_APPROVED_CALL_ENDED_ERROR;
+
 /** The parts of a tool call that decide whether it was declined. */
 type DecidedChatToolCall = {
   type: string;

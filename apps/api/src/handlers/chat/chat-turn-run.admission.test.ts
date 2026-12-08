@@ -783,7 +783,7 @@ describe("chat run admission follows owned settlement", () => {
           },
         },
         continuation: {
-          answers: new ResumedAnswers({ headers: {}, resume: undefined }),
+          answers: new ResumedAnswers({ headers: {} }),
           checkpoint,
         },
         connectors: undefined,
@@ -824,9 +824,11 @@ describe("chat run admission follows owned settlement", () => {
   });
 
   test("restores the original pending checkpoint after loss before either failure or empty-stream settlement", async () => {
-    for (const exit of [
-      "pre-stream-failure",
-      "empty-aborted-stream",
+    for (const { exit, owned } of [
+      { exit: "pre-stream-failure", owned: true },
+      { exit: "empty-aborted-stream", owned: true },
+      // Another owner settled the turn first: the restore stores nothing.
+      { exit: "pre-stream-failure", owned: false },
     ] as const) {
       const checkpoint = toPersistableChatMessage({
         id: toSafeId<"chatMessage">("11111111-1111-4111-8111-111111111111"),
@@ -883,35 +885,29 @@ describe("chat run admission follows owned settlement", () => {
               }
               return {
                 returning: async () =>
-                  await Promise.resolve([
-                    {
-                      id: "turn_checkpoint",
-                      organizationId: "organization_checkpoint",
-                      runId: null,
-                      userId: "user_checkpoint",
-                    },
-                  ]),
+                  await Promise.resolve(
+                    table === chatTurns && !owned
+                      ? []
+                      : [
+                          {
+                            id: "turn_checkpoint",
+                            organizationId: "organization_checkpoint",
+                            runId: null,
+                            userId: "user_checkpoint",
+                          },
+                        ],
+                  ),
               };
             },
           }),
         }),
       });
-      // The page's answer, which accepting the continuation kept.
-      const headers: ResponseHeaders = {};
-      const answers = new ResumedAnswers({
-        headers,
-        resume: [
-          {
-            interruptId: "approval-1",
-            status: "resolved",
-            payload: { approved: true },
-          },
-        ],
-      });
-      answers.kept();
-      expect(headers).toEqual({
+      // The page's answer, which accepting the continuation stored: the
+      // response says so as `ResumedAnswers.kept` writes it.
+      const headers: ResponseHeaders = {
         [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval-1",
-      });
+      };
+      const answers = new ResumedAnswers({ headers });
       const admission = new AbortController();
       let releases = 0;
       let discardedPersistence = 0;
@@ -1008,8 +1004,12 @@ describe("chat run admission follows owned settlement", () => {
       });
       expect(releases).toBe(1);
       // Restoring the checkpoint took the answer back: the response no
-      // longer says it is kept, and no stream would open with it.
-      expect(headers).toEqual({});
+      // longer says it is kept, and no stream would open with it. A restore
+      // another owner fenced out took nothing back: the stored message still
+      // holds the answer, and the response still says so.
+      expect(headers).toEqual(
+        owned ? {} : { [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval-1" },
+      );
       expect(run.committedAnswersChunk()).toBeNull();
     }
   });

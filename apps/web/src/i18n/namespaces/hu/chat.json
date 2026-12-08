@@ -1086,6 +1086,7 @@
         "runBudgetReached": "Nincs mentve: ez a futtatás már annyit mentett, amennyit egy futtatás menthet"
       },
       "lookupCount": "{count, plural, one {# lekérdezés} other {# lekérdezés}}",
+      "notStarted": "Ez a lépés nem futott le.",
       "output": "Kimenet",
       "patternInPath": "{pattern} itt: {path}",
       "proposedPlan": "Terv javaslata",

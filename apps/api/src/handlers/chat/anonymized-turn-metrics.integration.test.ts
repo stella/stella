@@ -389,7 +389,7 @@ describe("a turn's settlement count", () => {
         return await safeDb(work, retry);
       };
       lifecycle = new ChatSendLifecycle({
-        resumedAnswers: new ResumedAnswers({ headers: {}, resume: undefined }),
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: ids.orgA,
         scopedDb,
         startAdmission: async () =>
@@ -411,7 +411,7 @@ describe("a turn's settlement count", () => {
         userId: ids.userA1,
         workspaceId: null,
       });
-      lifecycle.claimTurn(execution, checkpoint);
+      lifecycle.claimTurn(execution, checkpoint, undefined);
       unwrap(
         await lifecycle.admitExecution({
           organizationId: ids.orgA,
@@ -655,7 +655,7 @@ describe("a turn's settlement count", () => {
           return await work(tx);
         }, retry);
       const lifecycle = new ChatSendLifecycle({
-        resumedAnswers: new ResumedAnswers({ headers: {}, resume: undefined }),
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: ids.orgA,
         scopedDb,
         externalMcpToolsLoader: createLazyExternalMcpToolsLoader(
@@ -671,7 +671,7 @@ describe("a turn's settlement count", () => {
         userId: ids.userA1,
         workspaceId: ids.wsA1,
       });
-      lifecycle.claimTurn(execution, undefined);
+      lifecycle.claimTurn(execution, undefined, undefined);
       const lines = collectMetricLines();
 
       await lifecycle.failCurrentTurn(code, retryable);
