@@ -206,22 +206,6 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     process.exit(1);
   }
 
-  // Opened before the object stores and the lease. A path that already
-  // exists is refused rather than appended to, so one file never mixes two
-  // runs.
-  const resultsFile =
-    resultsOut === null ? null : await open(resultsOut, "wx", 0o600);
-
-  const recordRow =
-    resultsFile === null
-      ? undefined
-      : async (row: ReplayRowReport): Promise<void> => {
-          await resultsFile.appendFile(replayResultLine(row));
-        };
-
-  await refreshS3();
-  await refreshCorpusS3();
-
   const source = (
     await ingestionDb((tx) =>
       tx
@@ -263,6 +247,23 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
       process.exit(1);
     }
   }
+
+  // Opened once the source and any named decisions are known, so a refused
+  // run leaves no empty file behind, and before the object stores and the
+  // lease. A path that already exists is refused rather than appended to,
+  // so one file never mixes two runs.
+  const resultsFile =
+    resultsOut === null ? null : await open(resultsOut, "wx", 0o600);
+
+  const recordRow =
+    resultsFile === null
+      ? undefined
+      : async (row: ReplayRowReport): Promise<void> => {
+          await resultsFile.appendFile(replayResultLine(row));
+        };
+
+  await refreshS3();
+  await refreshCorpusS3();
 
   const split = await countReplayability({
     scopedDb: ingestionDb,
