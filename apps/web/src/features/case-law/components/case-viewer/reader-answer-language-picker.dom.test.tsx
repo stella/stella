@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { displayLanguageName } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register();
@@ -12,10 +13,15 @@ const messages = (await import("@/i18n/langs/en.json")).default;
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());
 
+// Languages are named as the interface speaks: "Czech" in English, never the
+// language's own "Čeština".
+const englishLanguageName = (language: string) =>
+  displayLanguageName(language, { prefer: "localized", displayLocale: "en" });
+
 test.each([
-  ["sk", "Slovenčina"],
-  ["cs", "Čeština"],
-  ["pl", "Polski"],
+  ["sk", "Slovak"],
+  ["cs", "Czech"],
+  ["pl", "Polish"],
 ])(
   "offers document and every shipped UI language for an English UI over %s",
   async (documentLanguage, documentLanguageName) => {
@@ -32,9 +38,9 @@ test.each([
         />
       </IntlProvider>,
     );
-    const { supportedLanguages, LANG_ENDONYMS } =
-      await import("@/i18n/i18n-store");
-    // The trigger names what it sets, then the language it is set to.
+    const { supportedLanguages } = await import("@/i18n/i18n-store");
+    // The icon trigger's name (and tooltip) says what it sets, then the
+    // language it is set to.
     fireEvent.click(
       view.getByRole("button", {
         name: `Answer in ${documentLanguageName}`,
@@ -47,7 +53,9 @@ test.each([
     expect(documentOption.getAttribute("aria-checked")).toBe("true");
     for (const language of supportedLanguages) {
       expect(
-        view.getByRole("menuitemradio", { name: LANG_ENDONYMS[language] }),
+        view.getByRole("menuitemradio", {
+          name: englishLanguageName(language),
+        }),
       ).toBeTruthy();
     }
     fireEvent.click(view.getByRole("menuitemradio", { name: "English" }));
@@ -83,7 +91,7 @@ test("keeps an active override reachable when UI and document languages match", 
       />
     </IntlProvider>,
   );
-  fireEvent.click(view.getByRole("button", { name: "Answer in Français" }));
+  fireEvent.click(view.getByRole("button", { name: "Answer in French" }));
   fireEvent.click(
     await view.findByRole("menuitemradio", { name: /Document language/u }),
   );

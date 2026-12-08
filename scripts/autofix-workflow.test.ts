@@ -1,5 +1,16 @@
-import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
@@ -56,7 +67,7 @@ const autofixTriggerPaths = (): string[] | undefined => {
   }
   if (
     !Array.isArray(paths) ||
-    !paths.every((path): path is string => typeof path === "string")
+    !paths.every((entry): entry is string => typeof entry === "string")
   ) {
     throw new TypeError("autofix pull_request paths must be strings");
   }
@@ -357,6 +368,275 @@ describe("Dependabot Bun autofix boundary", () => {
     expect(workflow.indexOf(checkCall)).toBeLessThan(pushStep);
     expect(restrictionStep).toBeGreaterThan(changesetStep);
     expect(pushStep).toBeGreaterThan(restrictionStep);
+  });
+});
+
+describe("Dependabot image autofix boundary", () => {
+  const JOB = "dependabot-docker-autofix";
+  const INVENTORY = "scripts/ci-service-images.json";
+  const workflow = (): unknown =>
+    Bun.YAML.parse(readFileSync(WORKFLOW_URL, "utf-8"));
+  const job = (id: string) => {
+    const jobs = (() => {
+      const parsed = workflow();
+      return isRecord(parsed) ? parsed["jobs"] : undefined;
+    })();
+    const definition = isRecord(jobs) ? jobs[id] : undefined;
+    if (!isRecord(definition)) {
+      throw new TypeError(`autofix must declare ${id}`);
+    }
+    return definition;
+  };
+  const steps = () => workflowJobSteps(workflow(), JOB);
+  const stepIndex = (name: string) => {
+    const all = steps();
+    return all.indexOf(workflowStepByName(all, name));
+  };
+  const runOf = (name: string) => {
+    const run = workflowStepByName(steps(), name)["run"];
+    if (typeof run !== "string") {
+      throw new TypeError(`${name} must run a command`);
+    }
+    return run;
+  };
+
+  // Every module a script loads at run time, from Bun's own import scan:
+  // static, side-effect, re-export and literal dynamic imports. A call it
+  // cannot follow (a computed import or a require) and any import that is
+  // neither relative nor built in fail, so no loaded module goes unlisted.
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+  const importClosure = (
+    entry: string,
+    root = path.resolve(import.meta.dir, ".."),
+  ) => {
+    const seen = new Set<string>();
+    const pending = [entry];
+    for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+      if (seen.has(file)) {
+        continue;
+      }
+      seen.add(file);
+      if (!file.endsWith(".ts")) {
+        continue;
+      }
+      const text = readFileSync(path.join(root, file), "utf-8");
+      const { imports } = transpiler.scan(text);
+      const calls = [...text.matchAll(/\b(?:import|require)\s*\(/gu)].length;
+      const followed = imports.filter(
+        ({ kind }) => kind === "dynamic-import",
+      ).length;
+      if (calls !== followed) {
+        throw new TypeError(
+          `${file} loads ${calls - followed} module(s) the closure cannot follow`,
+        );
+      }
+      for (const { path: specifier } of imports) {
+        if (/^(?:node|bun):/u.test(specifier)) {
+          continue;
+        }
+        if (!/^\.{1,2}\//u.test(specifier)) {
+          throw new TypeError(
+            `${file} imports ${specifier}, outside the repository`,
+          );
+        }
+        const target = path.join(path.dirname(file), specifier);
+        const resolved = [target, `${target}.ts`, `${target}/index.ts`].find(
+          (candidate) =>
+            existsSync(path.join(root, candidate)) &&
+            statSync(path.join(root, candidate)).isFile(),
+        );
+        if (resolved === undefined) {
+          throw new TypeError(`${file} imports a missing ${specifier}`);
+        }
+        pending.push(resolved);
+      }
+    }
+    return [...seen].toSorted();
+  };
+
+  test("the import closure follows every import form and refuses what it cannot follow", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "autofix-import-closure-"));
+    try {
+      const files: Record<string, string> = {
+        "entry.ts": [
+          'import { a } from "./static";',
+          'import "./side-effect";',
+          'export { b } from "./re-export";',
+          'export * from "./star";',
+          'import data from "./data.json" with { type: "json" };',
+          'import type { T } from "./type-only";',
+          'import path from "node:path";',
+          'const lazy = await import("./dynamic");',
+          "console.log(a, data, path, lazy);",
+        ].join("\n"),
+        "static.ts": "export const a = 1;\n",
+        "side-effect.ts": "\n",
+        "re-export.ts": 'export const b = 2;\nimport "./nested/index";\n',
+        "nested/index.ts": "\n",
+        "star.ts": "export const c = 3;\n",
+        "data.json": "{}\n",
+        "type-only.ts": "export type T = 1;\n",
+        "dynamic.ts": "export const d = 4;\n",
+        "computed.ts": "const name = './static';\nawait import(name);\n",
+        "required.ts": "require('./static');\n",
+        "package.ts": 'import { x } from "some-package";\nconsole.log(x);\n',
+      };
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      }
+      expect(importClosure("entry.ts", root)).toEqual([
+        "data.json",
+        "dynamic.ts",
+        "entry.ts",
+        "nested/index.ts",
+        "re-export.ts",
+        "side-effect.ts",
+        "star.ts",
+        "static.ts",
+      ]);
+      expect(() => importClosure("computed.ts", root)).toThrow("cannot follow");
+      expect(() => importClosure("required.ts", root)).toThrow("cannot follow");
+      expect(() => importClosure("package.ts", root)).toThrow(
+        "outside the repository",
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("runs only for Dependabot's Docker and Compose updates of this repository", () => {
+    const condition = job(JOB)["if"];
+    expect(typeof condition).toBe("string");
+    for (const clause of [
+      "github.actor != 'autofix-ci[bot]'",
+      "github.event.pull_request.user.login == 'dependabot[bot]'",
+      "github.event.pull_request.head.repo.full_name == github.repository",
+      // Dependabot names a branch after the ecosystem's package manager.
+      "startsWith(github.event.pull_request.head.ref, 'dependabot/docker/')",
+      "startsWith(github.event.pull_request.head.ref, 'dependabot/docker_compose/')",
+    ]) {
+      expect(condition).toContain(clause);
+    }
+    expect(condition).not.toContain("dependabot/bun/");
+    expect(job("dependabot-bun-autofix")["if"]).not.toContain(
+      "dependabot/docker",
+    );
+    expect(job(JOB)["permissions"]).toBeUndefined();
+    expect(JSON.stringify(job(JOB))).not.toContain("secrets.");
+    expect(
+      workflowStepByName(steps(), "Checkout Dependabot head")["with"],
+    ).toMatchObject({
+      "persist-credentials": false,
+      ref: `\${{ github.event.pull_request.head.sha }}`,
+    });
+  });
+
+  test("runs the base's inventory code and pushes only after the change guard", () => {
+    const trusted = runOf("Verify trusted inventory sources");
+    expect(trusted).toContain(`git diff --quiet "$BASE_SHA" "$HEAD_SHA" --`);
+    // bun reads bunfig.toml and tsconfig files before it runs any script.
+    for (const file of [
+      "bunfig.toml",
+      "':(glob)**/tsconfig*.json'",
+      "':(glob)**/jsconfig*.json'",
+      ...importClosure("scripts/ci-service-images.ts"),
+    ]) {
+      expect(trusted.split(/\s+/u), file).toContain(file);
+    }
+    expect(runOf("Sync CI image inventory")).toBe(
+      "bun --no-install --no-env-file scripts/ci-service-images.ts --sync-sources",
+    );
+    expect(runOf("Validate CI image inventory")).toBe(
+      "bun --no-install --no-env-file scripts/ci-service-images.ts",
+    );
+    const order = [
+      "Checkout Dependabot head",
+      "Verify trusted inventory sources",
+      "Sync CI image inventory",
+      "Validate CI image inventory",
+      "Restrict inventory changes",
+      "Push inventory sync",
+    ].map(stepIndex);
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+    expect(order.at(-1)).toBe(steps().length - 1);
+    expect(workflowStepByName(steps(), "Push inventory sync")["uses"]).toBe(
+      "autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a",
+    );
+  });
+
+  describe("the change guard", () => {
+    const roots: string[] = [];
+    afterEach(() => {
+      for (const root of roots.splice(0)) {
+        rmSync(root, { force: true, recursive: true });
+      }
+    });
+    const guard = (change: (root: string) => void) => {
+      const root = mkdtempSync(path.join(tmpdir(), "autofix-image-guard-"));
+      roots.push(root);
+      const git = (...args: string[]) => {
+        const result = Bun.spawnSync(["git", ...args], { cwd: root });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        return result.stdout.toString().trim();
+      };
+      git("init", "-q");
+      mkdirSync(path.join(root, "scripts"));
+      writeFileSync(path.join(root, INVENTORY), "[]\n");
+      writeFileSync(path.join(root, "docker-compose.yml"), "services: {}\n");
+      git("add", ".");
+      git(
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "head",
+      );
+      const head = git("rev-parse", "HEAD");
+      change(root);
+      return Bun.spawnSync(
+        ["bash", "-c", runOf("Restrict inventory changes")],
+        {
+          cwd: root,
+          env: { ...process.env, HEAD_SHA: head },
+        },
+      );
+    };
+
+    test("admits a synced inventory and nothing else", () => {
+      expect(guard(() => undefined).exitCode).toBe(0);
+      expect(
+        guard((root) => {
+          writeFileSync(path.join(root, INVENTORY), "[\n]\n");
+        }).exitCode,
+      ).toBe(0);
+      for (const [label, change] of [
+        [
+          "a tracked file",
+          (root: string) => {
+            writeFileSync(path.join(root, "docker-compose.yml"), "services:\n");
+          },
+        ],
+        [
+          "an untracked file",
+          (root: string) => {
+            writeFileSync(path.join(root, "scripts/extra.json"), "{}\n");
+          },
+        ],
+        [
+          "trailing whitespace in the inventory",
+          (root: string) => {
+            writeFileSync(path.join(root, INVENTORY), "[] \n");
+          },
+        ],
+      ] as const) {
+        const result = guard(change);
+        expect(result.exitCode, label).not.toBe(0);
+      }
+    });
   });
 });
 

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { sleep } from "@stll/concurrency/sleep";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
@@ -11,7 +12,6 @@ import {
 } from "@/api/lib/admission-redis";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 

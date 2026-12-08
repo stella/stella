@@ -8,13 +8,16 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { CITATION_DECISION_TYPE_HINT } from "@/api/handlers/case-law/citation-decision-type-hint";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   type CitationResolutionCursor,
   readjudicateAmbiguousCitations,
   reopenCitations,
   resolveCitationsForDecision,
-} from "@/api/handlers/case-law/citation-resolution";
+} from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
   CITATION_RESOLUTION_RULE,
@@ -22,10 +25,7 @@ import {
   countsByRule,
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -359,6 +359,7 @@ const byRule = (counts: {
   uniqueKey?: number;
   typeHint?: number;
   oneFileMerits?: number;
+  orderExemptDocumentNumber?: number;
 }) =>
   countsByRule(
     (rule) =>
@@ -369,6 +370,8 @@ const byRule = (counts: {
         [CITATION_RESOLUTION_RULE.TYPE_HINT]: counts.typeHint,
         [CITATION_RESOLUTION_RULE.COURT_HINT]: counts.courtHint,
         [CITATION_RESOLUTION_RULE.ONE_FILE_MERITS]: counts.oneFileMerits,
+        [CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER]:
+          counts.orderExemptDocumentNumber,
       })[rule] ?? 0,
   );
 

@@ -49,7 +49,6 @@ import {
   extractContexts,
   persistPolarity,
 } from "@/api/handlers/case-law/polarity/classifier";
-import { RULE_SOURCE } from "@/api/handlers/case-law/polarity/consts";
 import { recheckCitationPolarity } from "@/api/handlers/case-law/polarity/recheck";
 import { loadRules } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
@@ -61,6 +60,7 @@ import type {
   CaseLawIngestionHandle,
   CaseLawRootHandle,
 } from "@/api/lib/case-law/maintenance-lane";
+import { RULE_SOURCE } from "@/api/lib/case-law/polarity/consts";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 
 type Args = {

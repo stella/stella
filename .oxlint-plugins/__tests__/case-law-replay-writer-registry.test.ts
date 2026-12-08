@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
 
+import {
+  gitRenameArguments,
+  parseGitRenames,
+} from "@stll/scripts/src/git-renames";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { REPLAY_WRITER_REGISTRY } from "../case-law-replay-writer-registry.ts";
@@ -45,10 +49,18 @@ describe.serial("replay writer classifications", () => {
       encoding: "utf-8",
       maxBuffer: 2 ** 30,
     });
+    const renames = parseGitRenames(
+      execFileSync("git", gitRenameArguments(base), {
+        cwd: root,
+        encoding: "utf-8",
+        maxBuffer: 2 ** 30,
+      }),
+    );
     expect(
       addedPendingOwners(
         REPLAY_WRITER_REGISTRY,
         readReplayWriterRegistry(previous),
+        new Map(renames.map(({ from, to }) => [from, to])),
       ),
     ).toEqual([]);
   });
@@ -70,6 +82,34 @@ describe.serial("replay writer classifications", () => {
     expect(addedPendingOwners([...original, sameFile], original)).toHaveLength(
       1,
     );
+    // A moved file keeps its debt under its new path, and gains none.
+    const firstFile = original[0]?.file ?? extra.file;
+    const movedFile = original.map((owner) =>
+      owner.file === firstFile
+        ? { ...owner, file: "apps/api/src/lib/moved-owner.ts" }
+        : owner,
+    );
+    const firstFilePending = original.filter(
+      (owner) => owner.file === firstFile && owner.kind === "pending",
+    ).length;
+    expect(firstFilePending).toBeGreaterThan(0);
+    expect(addedPendingOwners(movedFile, original)).toHaveLength(
+      firstFilePending,
+    );
+    expect(
+      addedPendingOwners(
+        movedFile,
+        original,
+        new Map([[firstFile, "apps/api/src/lib/moved-owner.ts"]]),
+      ),
+    ).toEqual([]);
+    expect(
+      addedPendingOwners(
+        [...movedFile, { ...extra, file: "apps/api/src/lib/moved-owner.ts" }],
+        original,
+        new Map([[firstFile, "apps/api/src/lib/moved-owner.ts"]]),
+      ),
+    ).toHaveLength(1);
     expect(
       readReplayWriterRegistry(
         readFileSync(

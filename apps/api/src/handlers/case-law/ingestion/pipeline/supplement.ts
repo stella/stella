@@ -221,7 +221,8 @@ export const processSupplement = async (
     scopedDb,
   ),
 ): Promise<Result<ProcessSupplementResult, unknown>> => {
-  const { metadataUrlSchema } = await resolveSourceContract(sourceId);
+  const { metadataUrlSchema, languageIdentity } =
+    await resolveSourceContract(sourceId);
   const { sourceDocumentId } = supplement.document;
   const expectedRole = DECISION_SUPPLEMENT_DOCUMENT_ROLE[supplement.kind];
   if (
@@ -237,7 +238,7 @@ export const processSupplement = async (
     return sanitized;
   }
   const document = sanitized.value;
-  assertDocketKeyedSupplementAllowed(document.country);
+  assertDocketKeyedSupplementAllowed(languageIdentity);
   const key: SupplementTargetKey = {
     sourceId,
     court: document.court,

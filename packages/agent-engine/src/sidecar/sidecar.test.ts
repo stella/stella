@@ -17,6 +17,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { harnessSessionIdEvent } from "@stll/api-contract/agent-harness";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import {
   DESKTOP_RUNNER_REQUEST_EVENT,
   desktopRunnerRequestEventSchema,
@@ -37,6 +38,7 @@ import {
   type FakeScenarioName,
 } from "../../scripts/fake-claude-code-cli";
 import {
+  FAKE_CODEX_VERSION,
   FAKE_FORKED_THREAD_ID,
   FAKE_OUTDATED_VERSION,
   FAKE_PRIVATE_TEXT,
@@ -638,7 +640,7 @@ describe("harness holder over its socket", () => {
       harness: "codex",
       outcome: {
         type: "ready",
-        version: "0.166.0",
+        version: FAKE_CODEX_VERSION,
         capabilities: [
           "approvals",
           "interrupt",
@@ -719,7 +721,7 @@ describe("harness holder over its socket", () => {
       );
     expect((await probed(signedOut)).outcome).toEqual({
       type: "needs_login",
-      version: "0.166.0",
+      version: FAKE_CODEX_VERSION,
     });
     expect((await probed(opencode)).outcome).toMatchObject({
       type: "failed",
@@ -1810,7 +1812,7 @@ describe("harness holder over its socket", () => {
     });
     expect(chunksOf(client, runId).at(-1)).toMatchObject({
       type: "RUN_ERROR",
-      code: "harness.auth_required",
+      code: AI_FAILURE_CODES.local_runner_needs_login,
     });
   });
 

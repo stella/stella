@@ -41,8 +41,17 @@ export type {
   SkillDraftNameKind,
   SkillProposalReviewRefusal,
 } from "./agent-skills";
-export { AI_ERROR_KINDS, AI_FAILURE_CODES, isAIFailureCode } from "./ai-errors";
-export type { AIErrorKind, AIFailureCode } from "./ai-errors";
+export {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  HARNESS_FAILURE_KINDS,
+  isAIFailureCode,
+} from "./ai-errors";
+export type {
+  AIErrorKind,
+  AIFailureCode,
+  HarnessFailureKind,
+} from "./ai-errors";
 export {
   caseLawAnalysisProgressSchema,
   CASE_LAW_ANALYSIS_FAILURE_CODES,
@@ -327,7 +336,6 @@ export { PROPERTY_SORT_KINDS } from "./property-sort";
 export { ENTITY_KINDS, isEntityKind } from "./entity-kinds";
 export type { EntityKind } from "./entity-kinds";
 export {
-  FOLIO_COLLAB_REDIS_SCOPE,
   parseFolioCollabRoomName,
   toFolioCollabRoomName,
 } from "./folio-collab";

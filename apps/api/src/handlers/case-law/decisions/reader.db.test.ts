@@ -559,6 +559,7 @@ describe("public decision reader database boundary", () => {
         throw new TypeError("Reader fixture admission failed");
       }
       const resolved = await resolveDecision({
+        readingLanguages: ["en"],
         admission: admitted.value,
         country: "CZE",
         identifier: result.decision.caseNumber,

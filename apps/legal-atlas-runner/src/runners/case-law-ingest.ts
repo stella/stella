@@ -49,15 +49,6 @@ import { Temporal } from "@stll/time";
 import { caseLawIngestionEvents } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
-  hasResolvedCitations,
-  loadCitationCourtWeightEntries,
-  tryAdvanceCitationAuthoritySweep,
-} from "@/api/handlers/case-law/citation-authority";
-import {
-  countPendingCitations,
-  tryResolveCitationBatch as tryResolveCitationBatchInTransaction,
-} from "@/api/handlers/case-law/citation-resolution";
-import {
   getAdapter,
   listAdapters,
   listDeferredDocumentDrains,
@@ -83,6 +74,15 @@ import {
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
+import {
+  hasResolvedCitations,
+  loadCitationCourtWeightEntries,
+  tryAdvanceCitationAuthoritySweep,
+} from "@/api/lib/case-law/citation-authority";
+import {
+  countPendingCitations,
+  tryResolveCitationBatch as tryResolveCitationBatchInTransaction,
+} from "@/api/lib/case-law/citation-resolution";
 import {
   IngestionStallError,
   ingestionStopKindOf,

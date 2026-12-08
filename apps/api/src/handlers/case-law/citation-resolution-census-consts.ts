@@ -4,7 +4,7 @@
  * importing the module that reads the schema.
  */
 
-import { CITATION_RESOLUTION_RULES } from "@/api/handlers/case-law/citation-resolution-status";
+import { CITATION_RESOLUTION_RULES } from "@/api/lib/case-law/citation-resolution-status";
 
 /**
  * Shapes of an ambiguous key's bounded candidate set, shared with the schema.

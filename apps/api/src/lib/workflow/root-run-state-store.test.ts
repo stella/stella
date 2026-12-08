@@ -1,10 +1,13 @@
 import { describe, expect, jest, test } from "bun:test";
 
+import type { ValkeySendCall } from "@stll/redis-config/commands";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { deferred } from "@stll/test-kit";
 
 import { createRootRunStateSend } from "@/api/lib/workflow/root-run-state-store";
 
 const COMMAND_TIMEOUT_MS = 20;
+const RUN_KEY = coordinationKey({ scope: "workflow-run", slot: "workspace" });
 
 /**
  * The class this pins: run state is a lock and its bookkeeping, so a command
@@ -23,14 +26,14 @@ describe("the root run-state command path", () => {
       const send = createRootRunStateSend(async () => {
         await connectGate.promise;
         return {
-          send: async (command: string) => {
+          send: async (...[command]: ValkeySendCall) => {
             sent.push(command);
             return await Promise.resolve("OK");
           },
         };
       }, COMMAND_TIMEOUT_MS);
 
-      const pending = send("DEL", ["key"]).then(
+      const pending = send("DEL", [RUN_KEY]).then(
         () => null,
         (error: unknown) => error,
       );
@@ -54,14 +57,14 @@ describe("the root run-state command path", () => {
     const send = createRootRunStateSend(
       async () =>
         await Promise.resolve({
-          send: async (command: string) => {
+          send: async (...[command]: ValkeySendCall) => {
             sent.push(command);
             return await Promise.resolve("OK");
           },
         }),
     );
 
-    expect(await send("DEL", ["key"])).toBe("OK");
+    expect(await send("DEL", [RUN_KEY])).toBe("OK");
     expect(sent).toEqual(["DEL"]);
   });
 

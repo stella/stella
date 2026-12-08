@@ -722,6 +722,23 @@ checks:
       bun test scripts/codemod-icons.test.ts
       bun --preload ./scripts/offline-network-preload.ts scripts/codemod-icons.ts --check
 
+  - name: Valkey ACL manifest
+    env:
+      CI_CHECK_KIND: STATIC
+      CI_CHECK_INPUTS: tracked-tree+generated-inputs
+      STELLA_VERIFY: check
+    id: static_check_133
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Valkey ACL manifest')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_133 != 'true') }}
+    timeout-minutes: 2
+    # packages/redis-config/valkey-acl.gen.json grants each Valkey identity
+    # the key and channel globs the registries in packages/redis-config and
+    # apps/api/src/bullmq-queue-identities.ts declare for it. A new key
+    # scope, queue or channel that skips the regeneration fails here.
+    # Regenerate: `bun scripts/valkey-acl-manifest.ts --write`.
+    run: |
+      bun test scripts/valkey-acl-manifest.test.ts
+      bun --preload ./scripts/offline-network-preload.ts scripts/valkey-acl-manifest.ts --check
+
   - name: Suppression waiver ledger
     env:
       CI_CHECK_KIND: STATIC

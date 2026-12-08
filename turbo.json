@@ -1631,6 +1631,7 @@
         "$TURBO_ROOT$/packages/portable-path/**",
         "$TURBO_ROOT$/packages/property-testing/**",
         "$TURBO_ROOT$/packages/pst-reader/**",
+        "$TURBO_ROOT$/packages/redis-config/**",
         "$TURBO_ROOT$/packages/runtime-mode/**",
         "$TURBO_ROOT$/packages/scripts/**",
         "$TURBO_ROOT$/packages/sha256/**",
@@ -2062,6 +2063,10 @@
         "$TURBO_ROOT$/packages/scripts/src/dev-docker.ts",
         "$TURBO_ROOT$/docker/postgres/**",
         "$TURBO_ROOT$/scripts/generate-online-migration-entries.ts",
+        "$TURBO_ROOT$/scripts/check-online-migration-legacy-revisions.ts",
+        "$TURBO_ROOT$/scripts/ledger-membership.ts",
+        "$TURBO_ROOT$/scripts/online-migration-legacy-revisions.json",
+        "$TURBO_ROOT$/scripts/online-migration-legacy-revisions.ts",
         "$TURBO_ROOT$/.github/workflows/ai-provider-canary.yml",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/apps/landing/public/schemas/**",
@@ -2220,6 +2225,13 @@
     "@stll/deadlines#test": {
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/generate-holidays.ts"]
+    },
+    "@stll/legal-atlas#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts"
+      ]
     },
     "@stll/catalogue#test": {
       "dependsOn": ["transit"],

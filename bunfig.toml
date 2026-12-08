@@ -205,6 +205,7 @@ excludeFiles = [".oxlint-plugins/__fixtures__/**"]
 # shared helper.
 [[lint.overrides]]
 files = [
+  "scripts/ci-service-images.test.ts",
   "scripts/cli-runtime-pack.test.ts",
   "scripts/download-run-artifact.test.ts",
   "scripts/flake-gate.test.ts",

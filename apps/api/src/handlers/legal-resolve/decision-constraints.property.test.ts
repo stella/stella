@@ -173,6 +173,7 @@ const resolveWith = async (
   rows: readonly DecisionIdentityRow[],
 ): Promise<LegalResolveResponse> =>
   await resolveDecision({
+    readingLanguages: ["en"],
     admission,
     country,
     identifier,

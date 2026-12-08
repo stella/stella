@@ -96,6 +96,8 @@ const GENERATED_CONFLICTS =
 
 /** Keys are `<workflow file>:<job>#<step name>`. */
 export const DIFF_SCOPED_STEPS = {
+  "autofix.yml:dependabot-docker-autofix#Verify trusted inventory sources":
+    diffComplete("Verifies the provenance of the commits being fixed."),
   "autofix.yml:dependabot-bun-autofix#Verify trusted autofix sources":
     diffComplete("Verifies the provenance of the commits being fixed."),
   "autofix.yml:dependabot-bun-autofix#Align Tauri counterparts": diffComplete(
@@ -222,6 +224,8 @@ export const DIFF_SCOPED_STEPS = {
     diffComplete(DATED_WAIVER),
   "ci.yml:pr-heavy-gate#Check workflow job classifications":
     fullTree(JOB_CLASSIFICATION),
+  "ci.yml:ci-checks-generated#parser-output-proof: Prove unchanged parser output":
+    expands(PARSER_VERSIONS),
   "ci.yml:ci-checks-generated#Load merge base measurement": operational(
     "Loads the type-cost measurement of the merge base.",
   ),

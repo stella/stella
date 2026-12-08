@@ -1,6 +1,8 @@
 import { Result, TaggedError } from "better-result";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -23,7 +25,6 @@ import {
 } from "@/api/lib/rate-limit/redis-command-timeout";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { type CoordinationKey, coordinationKey } from "@/api/lib/redis-keys";
 import { isUnknownArray } from "@/api/lib/type-guards";
 
 const REQUEST_KEY_SEPARATOR = "\u001f";
@@ -90,7 +91,7 @@ type RedisRateLimitClient = {
    * settles successfully, later commands are sent without awaiting it again.
    */
   connect?: () => Promise<void>;
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type RedisRateLimitOperation =
@@ -494,7 +495,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     return Result.ok(connection.client);
   }
 
-  private async sendCommand(command: string, args: string[]): Promise<unknown> {
+  private async sendCommand(...call: ValkeySendCall): Promise<unknown> {
     const redisResult = await this.getRedis();
     const redis = Result.isOk(redisResult) ? redisResult.value : null;
     const result =
@@ -503,7 +504,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
         : await Result.tryPromise({
             try: async () =>
               await withCommandTimeout({
-                command: redis.send(command, args),
+                command: redis.send(...call),
                 commandTimeoutMs: this.commandTimeoutMs,
                 label: "api-rate-limit-redis-command",
                 scheduleTimeout: this.scheduleTimeout,

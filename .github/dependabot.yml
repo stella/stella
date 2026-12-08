@@ -34,6 +34,40 @@ updates:
       - "jan-kubica"
       - "nnad3N"
 
+  # "/" above scans only .github/workflows, so the actions each composite
+  # action pins are updated here. Dependabot opens a pull request per listed
+  # directory, so this entry never moves a stella/.github pin: those live only
+  # in workflows, where the stella-shared group moves them together. The
+  # dependabot config test fails when a pinning action falls outside it.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/.github/actions/*"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    # Match minimumReleaseAge (5 days) in bunfig.toml
+    cooldown:
+      default-days: 5
+    ignore:
+      - dependency-name: "stella/.github/*"
+      - dependency-name: "stella/.github/.github/workflows/*"
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+    reviewers:
+      - "jan-kubica"
+      - "nnad3N"
+
   # Every directory holding a tracked Dockerfile, sorted; the dependabot
   # config test fails when a Dockerfile is added or removed without this list.
   - package-ecosystem: "docker"

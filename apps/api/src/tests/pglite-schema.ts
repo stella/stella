@@ -2254,26 +2254,33 @@ export const installPgliteDecisionAliases = async (
   }
 };
 
-/** Use the committed SQL for the projection that schema push cannot install. */
+/**
+ * Use the committed SQL for the projection that schema push cannot install:
+ * the migration that created it, then each one that replaced its functions or
+ * triggers, in order.
+ */
 export const installPgliteDecisionCitationStats = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  for (const statement of readMigrationStatements(
-    nodePath.join(
-      DRIZZLE_DIR,
-      "20261005120200_decision_citation_stats",
-      "migration.sql",
-    ),
-  ).filter((candidate) => {
-    const text = executableSql(candidate);
-    return (
-      text.startsWith("CREATE FUNCTION") ||
-      text.startsWith("CREATE TRIGGER") ||
-      text.startsWith("REVOKE ALL ON FUNCTION") ||
-      text.startsWith("GRANT EXECUTE ON FUNCTION")
-    );
-  })) {
-    await db.execute(sql.raw(statement));
+  for (const migration of [
+    "20261005120200_decision_citation_stats",
+    "20261207230000_decision_citation_stats_published",
+  ]) {
+    for (const statement of readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((candidate) => {
+      const text = executableSql(candidate);
+      return (
+        text.startsWith("CREATE FUNCTION") ||
+        text.startsWith("CREATE OR REPLACE FUNCTION") ||
+        text.startsWith("CREATE TRIGGER") ||
+        text.startsWith("CREATE OR REPLACE TRIGGER") ||
+        text.startsWith("REVOKE ALL ON FUNCTION") ||
+        text.startsWith("GRANT EXECUTE ON FUNCTION")
+      );
+    })) {
+      await db.execute(sql.raw(statement));
+    }
   }
 };
 

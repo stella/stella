@@ -265,7 +265,7 @@ export type HarnessFailure =
   | { type: "protocol_violation"; message: string }
   /**
    * The run's approval mode needs the harness's OS sandbox and the sandbox
-   * could not start; the run never runs without it.
+   * could not start or is not in effect; the run never runs without it.
    */
   | { type: "sandbox_unavailable"; message: string }
   /**
@@ -301,6 +301,8 @@ export type HarnessFailure =
  *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
  *   be started, so the agent works without it.
+ * - `sign_in_ending`: the harness's sign-in ends soon, at some instant from
+ *   `from` to `until` (ISO 8601); the member signs in again before then.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
@@ -309,7 +311,8 @@ export type HarnessNotice =
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
-    };
+    }
+  | { kind: "sign_in_ending"; from: string; until: string };
 
 export type HarnessEvent =
   | {
