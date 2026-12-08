@@ -36,6 +36,7 @@ import { caseLawCorpusDependencies } from "./pipeline/dependencies";
 import { DECISION_REFRESH } from "./pipeline/types";
 import {
   parsedReplayInputPredicate,
+  previewAdmitsWrite,
   REPLAY_NOT_COMPARED,
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
@@ -421,12 +422,7 @@ export const createBackgroundReplayRunner = ({
       if (preview.report.haltReason !== null) {
         return preview.report;
       }
-      if (
-        !apply ||
-        (preview.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY] !== 1 &&
-          preview.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_REDERIVE] !== 1 &&
-          preview.report.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED] !== 1)
-      ) {
+      if (!apply || !previewAdmitsWrite(preview.report.outcomes)) {
         log({
           event: "case_law.replay.preview",
           sourceId: batch.source.id,

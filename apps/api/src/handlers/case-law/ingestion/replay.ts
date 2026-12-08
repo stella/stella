@@ -1611,6 +1611,35 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]: "problem",
 } as const satisfies Record<ReplayRowOutcome, "ok" | "problem">;
 
+/**
+ * Which outcome of a dry run over one row lets a background apply write it:
+ * a row the write would change, derive again, or stamp unchanged. Total over
+ * the outcomes, so a new one fails to compile until it is decided here.
+ */
+const PREVIEW_ADMITS_WRITE = {
+  [REPLAY_ROW_OUTCOME.APPLIED]: false,
+  [REPLAY_ROW_OUTCOME.UNCHANGED]: true,
+  [REPLAY_ROW_OUTCOME.WOULD_APPLY]: true,
+  [REPLAY_ROW_OUTCOME.REDERIVED]: false,
+  [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: true,
+  [REPLAY_ROW_OUTCOME.REJECTED]: false,
+  [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: false,
+  [REPLAY_ROW_OUTCOME.RETRYABLE]: false,
+  [REPLAY_ROW_OUTCOME.FAILED]: false,
+  [REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS]: false,
+  [REPLAY_ROW_OUTCOME.WITHDRAWN]: false,
+  [REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE]: false,
+  [REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]: false,
+} as const satisfies Record<ReplayRowOutcome, boolean>;
+
+/** Whether a one-row dry run's outcomes let the write that follows it run. */
+export const previewAdmitsWrite = (
+  outcomes: ReplayRunReport["outcomes"],
+): boolean =>
+  Object.values(REPLAY_ROW_OUTCOME).some(
+    (outcome) => PREVIEW_ADMITS_WRITE[outcome] && outcomes[outcome] === 1,
+  );
+
 const storedInputFor = (
   row: ReplayDecisionRow,
   raw: Uint8Array,
