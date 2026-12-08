@@ -27,6 +27,7 @@ import {
   corpusProjectionAppendGateIsClear,
   corpusProjectionReservationQueue,
   type CorpusProjectionReservationQueueKey,
+  corpusProjectionStateNamesStalledCopy,
   lockCorpusProjectionAcceptedRows,
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
@@ -1960,7 +1961,10 @@ export type CorpusProjectionStateWorkMove =
 /**
  * The one writer of a state's work outside a reservation
  * (`CorpusProjectionStateWorkMove`). The caller holds the states' row locks;
- * returns the states it moved.
+ * returns the states it moved. A state that names a copy whose cleanup
+ * stalled is passed by: the database guard refuses its every write
+ * (`corpusProjectionStateNamesStalledCopy`), and one such state must not fail
+ * the statement that moves the others.
  */
 export const moveCorpusProjectionStatesWorkTx = async (
   tx: Transaction,
@@ -2016,6 +2020,7 @@ export const moveCorpusProjectionStatesWorkTx = async (
         eq(states.family, family),
         inArray(states.generation, [...generations]),
         inArray(states.entityId, [...entityIds]),
+        sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
         quarantine === null
           ? undefined
           : and(

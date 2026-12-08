@@ -290,7 +290,9 @@ Options (register, serve, parity, seed, prove, retire, wake-deferred,
          projection-quarantine):
   --family <family>      ${CORPUS_FAMILIES.join(" | ")}
   --generation <name>    A generation declared in code, e.g. case_law_v7.
-  --apply                Perform the change. Omitted, the run only reports.
+
+Options (register, serve, retire, wake-deferred; refused by the others):
+  --apply             Perform the change. Omitted, the run only reports.
   --dry-run              Report only, the default; contradicts --apply.
 
 Options (serve, retire):

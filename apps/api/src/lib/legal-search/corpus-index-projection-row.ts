@@ -168,6 +168,26 @@ export const deriveCorpusProjectionRow = <
 const QUARANTINED_SEED_FINGERPRINT = "0".repeat(64);
 
 /**
+ * The desired upsert a writer records for a generation whose upsert the row
+ * cannot become (`QUARANTINED_SEED_FINGERPRINT`, on the row's index). Every
+ * writer that must account for such a generation writes this one descriptor:
+ * the seeder, and the canonical writers that quarantine a generation whose
+ * state is missing, desires an erasure the row no longer owes, or desires an
+ * upsert derived from an earlier row. The index is resolved from the manifest
+ * and the jurisdiction alone, as `deriveCorpusProjectionRow` resolves it
+ * before it judges the row, so a jurisdiction the manifest cannot place has
+ * already failed the caller.
+ */
+export const corpusProjectionQuarantineSeed = (
+  manifest: CorpusIndexManifest,
+  jurisdiction: string,
+): Extract<CorpusIndexProjectionDescriptor, { action: "upsert" }> => ({
+  action: "upsert",
+  fingerprint: QUARANTINED_SEED_FINGERPRINT,
+  indexId: corpusIndexIdFromManifest(manifest, jurisdiction),
+});
+
+/**
  * What a seeder (the bootstrap page) writes for a row it must account for.
  * A row that cannot become input is seeded on its index under
  * `QUARANTINED_SEED_FINGERPRINT`, and `invalid` says why, for the seeder to
@@ -191,11 +211,7 @@ export const corpusProjectionSeedDescriptor = (
       return { descriptor: outcome.descriptor, invalid: undefined };
     case "invalid":
       return {
-        descriptor: {
-          action: "upsert",
-          fingerprint: QUARANTINED_SEED_FINGERPRINT,
-          indexId: corpusIndexIdFromManifest(manifest, row.jurisdiction),
-        },
+        descriptor: corpusProjectionQuarantineSeed(manifest, row.jurisdiction),
         invalid: outcome.invalid,
       };
     default:

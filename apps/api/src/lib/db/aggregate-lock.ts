@@ -5550,13 +5550,28 @@ export const lockCorpusProjectionIntentsById = async (
     .for("update");
 
 /**
+ * The state, correlated to `corpus_index_projection_states`, names a copy
+ * whose cleanup stalled. The database guard refuses every write of such a
+ * state until an operator requeues the cleanup (`stalled_cleanup`), so a
+ * writer that must not fail its other rows over this one passes it by.
+ */
+export const corpusProjectionStateNamesStalledCopy = sql`EXISTS (
+      SELECT 1
+      FROM ${corpusIndexProjectionIntents} stalled_copy
+      WHERE stalled_copy.id = ${corpusIndexProjectionStates.appliedRevision}
+        AND stalled_copy.status = 'cleanup_stalled'
+    )`;
+
+/**
  * Lock the quarantined states a requeue may return: blocked as
  * `canonical_invalid` under a failure message that starts with none of
  * `currentStarts` (the current derivation's records,
  * `corpusProjectionCurrentQuarantineStarts`), a missing message included, in
  * entity order after the generation's mutation fence, passing over a row
  * another transaction holds. Spelled so the blocked states' partial index
- * answers the walk.
+ * answers the walk. A state that names a copy whose cleanup stalled is not
+ * returned: no write can move it (`corpusProjectionStateNamesStalledCopy`),
+ * and it would hold a place in every walk until the stall is requeued.
  */
 export const lockRequeueableQuarantinedCorpusProjectionStates = async (
   tx: Transaction,
@@ -5603,6 +5618,7 @@ export const lockRequeueableQuarantinedCorpusProjectionStates = async (
         indexId === null
           ? undefined
           : eq(corpusIndexProjectionStates.desiredIndexId, indexId),
+        sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
       ),
     )
     .orderBy(asc(corpusIndexProjectionStates.entityId))

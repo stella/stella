@@ -29,3 +29,27 @@ export const logCorpusProjectionQuarantined = ({
     ...CURRENT_CORPUS_PROJECTION_DERIVATION,
   });
 };
+
+/**
+ * A state a writer would have quarantined but could not write: it names a
+ * copy whose cleanup stalled, which the database guard keeps from every
+ * write until an operator requeues the cleanup. The writer's other rows
+ * commit; the next writer of the row quarantines it once the stall clears.
+ */
+export const logCorpusProjectionQuarantineHeld = ({
+  generation,
+  entityId,
+  reason,
+}: {
+  generation: string;
+  entityId: string;
+  reason: CorpusProjectionCanonicalInvalidReason;
+}): void => {
+  logger.warn("corpus_projection.quarantine_held", {
+    generation,
+    entityId,
+    reason,
+    hold: "stalled_cleanup",
+    ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+  });
+};

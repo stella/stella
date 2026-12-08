@@ -569,10 +569,13 @@ type SettleRejectedCorpusProjectionMaterialsOptions = {
  *   re-derivation finds cannot become projection input is canonically
  *   invalid, below;
  * - an unreadable one is scheduled for a retry under the same limit;
- * - a canonically invalid one is blocked at once (quarantined): no retry
- *   changes its row. Its message records the derivation revision and
- *   identifier cap that refused it, so a derivation under either changed
- *   queues it again;
+ * - a canonically invalid one has its row re-derived under the canonical
+ *   locks first, as a mismatch has, since a canonical writer may have
+ *   repaired the row after the read. One still invalid is blocked at once
+ *   (quarantined): no retry changes its row. Its message records the
+ *   derivation revision and identifier cap that refused it, so a derivation
+ *   under either changed queues it again. One that derives again is held as
+ *   a mismatch is;
  * - one whose lease is gone needs nothing.
  */
 export const settleRejectedCorpusProjectionMaterials = async ({
@@ -595,24 +598,36 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     errorMessage: "projection material is no longer current",
     testNow,
   });
-  const rederived = await rederive(
-    runInTransaction,
-    mismatched.map(({ lease }) => lease),
+  // A row the material read found canonically invalid may have been repaired
+  // by a canonical writer since: it is re-derived under the canonical locks
+  // with the mismatches, and quarantined only if it still cannot become
+  // input. The re-derivation writes every erasure the row owes.
+  const readInvalid = rejected.flatMap((entry) =>
+    entry.status === "canonical_invalid" ? [entry] : [],
   );
-  // A mismatch whose re-derivation found the row cannot become projection
-  // input is that row's quarantine, as if the material read had found it.
-  const rederivedInvalid = mismatched.flatMap(({ lease }) => {
+  const rederived = await rederive(runInTransaction, [
+    ...mismatched.map(({ lease }) => lease),
+    ...readInvalid.map(({ lease }) => lease),
+  ]);
+  const stillInvalid = ({ lease }: { lease: CorpusProjectionIntentLease }) =>
+    rederived.invalid.has(`${lease.family}:${lease.entityId}`);
+  // A lease whose re-derivation found the row cannot become projection
+  // input is that row's quarantine, under the re-derivation's reason.
+  const invalid = [...mismatched, ...readInvalid].flatMap(({ lease }) => {
     const found = rederived.invalid.get(`${lease.family}:${lease.entityId}`);
     return found === undefined ? [] : [{ lease, ...found }];
   });
-  const held = mismatched.filter(
-    ({ lease }) => !rederived.invalid.has(`${lease.family}:${lease.entityId}`),
-  );
-  const invalid = [
-    ...rejected.flatMap((entry) =>
-      entry.status === "canonical_invalid" ? [entry] : [],
-    ),
-    ...rederivedInvalid,
+  // A repaired row's lease is held as a mismatch is: its desired state, moved
+  // or not, is runnable again once the retry is due.
+  const held = [
+    ...mismatched.filter((entry) => !stillInvalid(entry)),
+    ...readInvalid
+      .filter((entry) => !stillInvalid(entry))
+      .map(({ lease }) => ({
+        lease,
+        reason:
+          "projection reservation rejected: its canonical row derives again",
+      })),
   ];
   const mismatches = await classifyCorpusProjectionReservationFailures({
     runInTransaction,

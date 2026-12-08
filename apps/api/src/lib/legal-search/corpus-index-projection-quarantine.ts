@@ -30,11 +30,15 @@ import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
 /**
- * Quarantine the states of entities whose canonical rows a desired-state
- * derivation found cannot become projection input, as the material read's
+ * Quarantine the upsert states, in `generations`, of entities whose
+ * canonical rows cannot become projection input, as the material read's
  * settlement does for a reservation: blocked as `canonical_invalid` under
  * the running derivation's message, logged, and counted. Their desired states
- * stay as they were. Returns how many entities had a state quarantined.
+ * stay as they were: the caller wrote them, as the bootstrap page writes its
+ * seeds (`corpusProjectionSeedDescriptor`) in the generation it seeds. A
+ * canonical writer quarantines through its own write instead
+ * (`deriveLockedCaseLawProjectionBatchTx`). Returns how many entities had a
+ * state quarantined.
  */
 export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
   tx: Transaction,
@@ -77,31 +81,17 @@ export const quarantineCanonicalInvalidCorpusProjectionStatesTx = async (
 };
 
 /**
- * `deriveLockedCaseLawProjectionBatchTx`, quarantining the decisions whose
- * rows cannot become projection input: one such decision holds back only
- * itself, and the rest of the batch is written. Every caller that
- * re-derives a source batch goes through here, so none of them fails on one
- * row. Returns how many decisions it quarantined.
+ * `deriveLockedCaseLawProjectionBatchTx`, which quarantines each generation
+ * whose upsert a decision's row cannot become, that generation alone: one
+ * such decision holds back only itself, and the rest of the batch is
+ * written. Every caller that re-derives a source batch goes through here, so
+ * none of them fails on one row. Returns how many decisions it quarantined.
  */
 export const synchronizeLockedCaseLawProjectionBatchTx = async (
   tx: Transaction,
   options: Parameters<typeof deriveLockedCaseLawProjectionBatchTx>[1],
-): Promise<{ quarantined: number }> => {
-  const { generations, invalid } = await deriveLockedCaseLawProjectionBatchTx(
-    tx,
-    options,
-  );
-  return {
-    quarantined:
-      invalid.size === 0
-        ? 0
-        : await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
-            family: "case_law",
-            generations,
-            invalid,
-          }),
-  };
-};
+): Promise<{ quarantined: number }> =>
+  await deriveLockedCaseLawProjectionBatchTx(tx, options);
 
 /**
  * Quarantined states one requeue returns at most. A new derivation requeues
@@ -125,7 +115,13 @@ type RequeueQuarantinedCorpusProjectionStatesOptions<
  * judge otherwise: those recorded under another derivation revision or
  * another identifier cap. Each becomes a fresh eligible state, and the next
  * reservation takes it at its unchanged desired state, under a new revision
- * of its own; the revision that was refused stays cancelled. Reads the
+ * of its own; the revision that was refused stays cancelled. A canonical
+ * writer quarantines on a seed no derivation produces
+ * (`owedQuarantineSeedsTx`), so a state it quarantined is left with work
+ * even when it names a copy: the reservation's material read finds the row's
+ * current derivation and settlement re-derives it, while the copy is served
+ * until a new one replaces it. A state naming a copy whose cleanup stalled is
+ * passed by (`corpusProjectionStateNamesStalledCopy`). Reads the
  * blocked states' index, skips a row another transaction holds, and takes at
  * most `limit`.
  */
