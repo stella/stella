@@ -768,17 +768,31 @@ const expectNotWritten = ({ report, row }: ReplayRun) => {
 
 test("a row taken down before its re-parse is compared reads not written, not applied", async () => {
   const fixture = await storeDecision();
+  expect(
+    (
+      await replay(fixture, {
+        adapter: parserReading(BOTH_REFERENCES, 5),
+        apply: true,
+      })
+    ).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  // The write would drop a reference the run accepts losing: unwritten, it
+  // counts neither the loss nor its citations.
   const run = await replay(fixture, {
-    adapter: parserReading(BOTH_REFERENCES, 5),
+    adapter: parserReading(ONE_REFERENCE, 6),
     apply: true,
+    citationLossPolicy: REPLAY_CITATION_LOSS_POLICY.ACCEPT,
     afterWalk: async () => {
       await takeDown(fixture.id);
     },
   });
   expectNotWritten(run);
+  expect(run.row.citations).toBeUndefined();
+  expect(run.row.citationLossAccepted).toBeUndefined();
+  expect(run.report.citations).toMatchObject({ losing: 0, accepted: 0 });
   const stored = await storedDecision(fixture.id);
   expect(stored?.redactedAt).not.toBeNull();
-  expect(stored?.parserVersion).not.toBe(5);
+  expect(stored?.parserVersion).toBe(5);
 });
 
 test("a stale row taken down as its write starts reads not written, not rederived", async () => {

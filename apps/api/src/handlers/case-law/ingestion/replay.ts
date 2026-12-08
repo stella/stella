@@ -104,7 +104,6 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import {
   PROCESS_DECISION_KEPT,
   PROCESS_DECISION_STATUS,
-  type ProcessDecisionKept,
   type ProcessResult,
   processResultForCorpusOutcome,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -3011,111 +3010,130 @@ const replayRow = async ({
     return written;
   }
   return Result.ok(
-    rowAfterWrite(
-      {
-        ...base,
-        outcome: claimedWriteOutcome({
-          changed,
-          citations: citationVerdict.report.citations,
-          rederives: unchanged?.rederives === true,
-        }),
-        ...citationVerdict.report,
+    rowAfterWrite({
+      row: base,
+      claim: {
+        changed,
+        citations: citationVerdict.report,
+        rederives: unchanged?.rederives === true,
       },
-      written.value,
-    ),
+      disposition: written.value,
+    }),
   );
 };
 
 /**
- * What a row's write claims, should it write the row: a write that changed
- * only the row's references still changed the row; one that derived its
- * citations or reviews again, with its fields equal, is no `unchanged` row
- * either. Only {@link rowAfterWrite} reads it, against the write's own
- * disposition.
+ * What a row's write would do, should it write the row: change its fields,
+ * rewrite its citations (with the loss it accepted), derive its citations
+ * or reviews again.
  */
-const claimedWriteOutcome = ({
-  changed,
-  citations,
-  rederives,
-}: {
+type ReplayWriteClaim = {
   changed: boolean;
-  citations: ReplayRowReport["citations"];
+  citations: Pick<ReplayRowReport, "citations" | "citationLossAccepted">;
   rederives: boolean;
-}) => {
-  if (changed || citationsRewritten(citations)) {
-    return REPLAY_ROW_OUTCOME.APPLIED;
-  }
-  return rederives
-    ? REPLAY_ROW_OUTCOME.REDERIVED
-    : REPLAY_ROW_OUTCOME.UNCHANGED;
-};
-
-type ClaimedWriteReport = ReplayRowReport & {
-  outcome: ReturnType<typeof claimedWriteOutcome>;
-};
-
-const claimsWrite = (report: ReplayRowReport): report is ClaimedWriteReport =>
-  report.outcome === REPLAY_ROW_OUTCOME.APPLIED ||
-  report.outcome === REPLAY_ROW_OUTCOME.REDERIVED ||
-  report.outcome === REPLAY_ROW_OUTCOME.UNCHANGED;
-
-/**
- * What a claimed outcome reads as once the write kept no row. A write that
- * moved only the row's observation wrote what an `applied` or `unchanged`
- * row claims, but not the derivations a `rederived` one does; a write that
- * kept nothing (the row taken down, or settled by another writer, since
- * the walk read it) wrote none of them.
- */
-const outcomeWithoutRow = (
-  claimed: ReturnType<typeof claimedWriteOutcome>,
-  kept: ProcessDecisionKept,
-): ReplayRowOutcome => {
-  switch (kept) {
-    case PROCESS_DECISION_KEPT.OBSERVATION:
-      return claimed === REPLAY_ROW_OUTCOME.REDERIVED
-        ? REPLAY_ROW_OUTCOME.NOT_WRITTEN
-        : claimed;
-    case PROCESS_DECISION_KEPT.NOTHING:
-      return REPLAY_ROW_OUTCOME.NOT_WRITTEN;
-    default:
-      kept satisfies never;
-      return panic("Unhandled kept decision write");
-  }
 };
 
 /**
- * The one place a replay row reads as written: its claimed outcome stands
- * only on the write's own disposition, given once the write returns and
- * again once the page pack settled its payloads. A retryable write reads
- * `retryable`, and its citations are counted when it is read again.
+ * A row whose citations no write rewrote: it carries no citation verdict,
+ * so the run counts no reference, and no accepted loss, for it. A retryable
+ * row's citations are counted when it is read again.
  */
-const rowAfterWrite = (
-  claimed: ClaimedWriteReport,
-  disposition: ProcessResult,
+const withoutCitationVerdict = (
+  report: Omit<ReplayRowReport, "outcome">,
+  outcome: ReplayRowOutcome,
+  detail?: string,
 ): ReplayRowReport => {
+  const {
+    citations: _citations,
+    citationLossAccepted: _accepted,
+    ...kept
+  } = report;
+  return { ...kept, outcome, ...(detail === undefined ? {} : { detail }) };
+};
+
+/**
+ * The one place a replay write's row reads as written, from the write's
+ * own disposition:
+ * - the row written: a write that changed only the row's references still
+ *   changed it, and one that derived its citations or reviews again, with
+ *   its fields equal, is no `unchanged` row either;
+ * - only its source observation moved: what the observation records is
+ *   written (the dry run compares a less detailed observation as that
+ *   write settles it), but no citation and no derivation;
+ * - nothing kept (the row taken down, or settled by another writer, since
+ *   the walk read it): `not-written`;
+ * - retryable: `retryable`.
+ */
+const rowAfterWrite = ({
+  row,
+  claim,
+  disposition,
+}: {
+  row: Omit<ReplayRowReport, "outcome">;
+  claim: ReplayWriteClaim;
+  disposition: ProcessResult;
+}): ReplayRowReport => {
   switch (disposition.status) {
     case PROCESS_DECISION_STATUS.COMPLETE:
-      return disposition.inserted
-        ? claimed
-        : {
-            ...claimed,
-            outcome: outcomeWithoutRow(claimed.outcome, disposition.kept),
-          };
-    case PROCESS_DECISION_STATUS.RETRYABLE: {
-      const {
-        citations: _citations,
-        citationLossAccepted: _accepted,
-        ...kept
-      } = claimed;
-      return {
-        ...kept,
-        outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
-        detail: disposition.reason,
-      };
-    }
+      if (disposition.inserted) {
+        let outcome: ReplayRowOutcome = REPLAY_ROW_OUTCOME.UNCHANGED;
+        if (claim.changed || citationsRewritten(claim.citations.citations)) {
+          outcome = REPLAY_ROW_OUTCOME.APPLIED;
+        } else if (claim.rederives) {
+          outcome = REPLAY_ROW_OUTCOME.REDERIVED;
+        }
+        return { ...row, outcome, ...claim.citations };
+      }
+      switch (disposition.kept) {
+        case PROCESS_DECISION_KEPT.OBSERVATION: {
+          let outcome: ReplayRowOutcome = REPLAY_ROW_OUTCOME.UNCHANGED;
+          if (claim.changed) {
+            outcome = REPLAY_ROW_OUTCOME.APPLIED;
+          } else if (claim.rederives) {
+            outcome = REPLAY_ROW_OUTCOME.NOT_WRITTEN;
+          }
+          return withoutCitationVerdict(row, outcome);
+        }
+        case PROCESS_DECISION_KEPT.NOTHING:
+          return withoutCitationVerdict(row, REPLAY_ROW_OUTCOME.NOT_WRITTEN);
+        default:
+          disposition.kept satisfies never;
+          return panic("Unhandled kept decision write");
+      }
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return withoutCitationVerdict(
+        row,
+        REPLAY_ROW_OUTCOME.RETRYABLE,
+        disposition.reason,
+      );
     default:
       disposition satisfies never;
       return panic("Unhandled replay write disposition");
+  }
+};
+
+/**
+ * A written row once the page pack settled its payloads: written still, or
+ * taken down meanwhile (nothing of the write is kept), or retryable.
+ */
+const rowAfterSettlement = (
+  report: ReplayRowReport,
+  settled: ProcessResult,
+): ReplayRowReport => {
+  switch (settled.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return settled.inserted
+        ? report
+        : withoutCitationVerdict(report, REPLAY_ROW_OUTCOME.NOT_WRITTEN);
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return withoutCitationVerdict(
+        report,
+        REPLAY_ROW_OUTCOME.RETRYABLE,
+        settled.reason,
+      );
+    default:
+      settled satisfies never;
+      return panic("Unhandled replay settlement");
   }
 };
 
@@ -3548,10 +3566,13 @@ const settleQueuedReplayRow = ({
 }): ReplayRowReport => {
   // A row its write already settled otherwise (retryable, or kept nothing)
   // claims no write for the pack to confirm.
-  if (!claimsWrite(report)) {
+  if (
+    report.outcome === REPLAY_ROW_OUTCOME.RETRYABLE ||
+    report.outcome === REPLAY_ROW_OUTCOME.NOT_WRITTEN
+  ) {
     return report;
   }
-  return rowAfterWrite(
+  return rowAfterSettlement(
     report,
     processResultForCorpusOutcome(
       Result.isError(flushed)
@@ -4010,7 +4031,11 @@ export const replayCaseLawSource = async ({
     await onRow?.({ row, report: rowReport });
 
     visited += 1;
-    visitedIds.add(row.id);
+    // Only a named run lists what it did not visit; a whole source holds
+    // no set of its rows.
+    if (scope.type === "decisions") {
+      visitedIds.add(row.id);
+    }
     rowFailure ??= rowReport.failure;
     countRow(counts, rowReport);
     if (!listProblem({ listedProblems, problems, report: rowReport })) {
