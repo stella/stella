@@ -4939,7 +4939,7 @@ describe("a listed item whose read stays unavailable", () => {
     });
   });
 
-  test("a canary whose text is withdrawn while still in its row is skipped as removed", async () => {
+  test("a decision withdrawn while its text is still in its row is never a canary and spends no skip", async () => {
     resetPublisherGateFixtures();
     const cursor = "2025-09:0+0";
     const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
@@ -4979,10 +4979,16 @@ describe("a listed item whose read stays unavailable", () => {
       .select({ config: caseLawSources.config })
       .from(caseLawSources)
       .where(eq(caseLawSources.id, sourceId));
-    expect(source?.config).toMatchObject({
-      [ORDERED_DOCUMENT_HOLD_KEY]: {
-        skippedCanaries: [{ id: inline.id, reason: "removed" }],
-      },
+    expect(JSON.stringify(source?.config ?? null)).not.toContain(inline.id);
+
+    // Once the withdrawal ends, the same row is a canary again.
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: null })
+      .where(eq(caseLawDecisions.id, inline.id));
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      outcome: "completed",
     });
   });
 

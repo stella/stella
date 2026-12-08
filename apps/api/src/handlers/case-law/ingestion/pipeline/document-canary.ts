@@ -53,6 +53,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   decisionTextAvailabilitySelection,
   decisionTextShown,
+  decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -159,6 +160,9 @@ export const selectDocumentCanary = (
     .where(
       and(
         eq(row.sourceId, sourceId),
+        // A withdrawn or redacted decision is never a canary: it is neither
+        // read nor asked of its publisher, and spends no skip.
+        decisionTextShownSql(row),
         requiredPart === undefined
           ? storedDecisionReadInFullFor(row)
           : and(
@@ -472,7 +476,7 @@ const readStoredText = async ({
   readTombstones: CorpusTombstoneReader;
   rereadTextKey: (id: CanaryCandidate["id"]) => Promise<string | null>;
 }): Promise<CanaryRead | undefined> => {
-  // A withdrawn or redacted document is neither read nor asked of its
+  // Marked after the selection read it: neither read nor asked of its
   // publisher, whether or not its text is still inline.
   if (!decisionTextShown(candidate)) {
     return REMOVED;
