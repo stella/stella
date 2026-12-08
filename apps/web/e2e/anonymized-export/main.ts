@@ -28,6 +28,15 @@ const PRIVATE_TERMS = ["Secret Person", "secret@example.test"] as const;
 const UNDETECTED_SECRET = "Undetected 4711";
 const READER_SCALE = 1.5;
 
+// The harness runs in a browser with every API PDF.js needs.
+const requirePdfjs = async () => {
+  const loaded = await loadPdfjs();
+  if (loaded.isErr()) {
+    throw new TypeError(loaded.error.message);
+  }
+  return loaded.value;
+};
+
 type PagePixelResult = {
   blackMaskPixelRatio: number;
   height: number;
@@ -155,7 +164,7 @@ window.runAnonymizedExportCheck = async () => {
   ).unwrap();
   const output = await PDF.load(outputBytes);
 
-  const pdfjs = await loadPdfjs();
+  const pdfjs = await requirePdfjs();
   const sourceLoadingTask = pdfjs.getDocument({ data: input.slice() });
   const outputLoadingTask = pdfjs.getDocument({ data: outputBytes.slice() });
   const [sourceDocument, outputDocument] = await Promise.all([
@@ -408,7 +417,7 @@ window.showManualRedactionPages = async () => {
     extraction: extractPdfAnonymizationText((await PDF.load(input)).getPages()),
     terms: [UNDETECTED_SECRET],
   }).unwrap();
-  const pdfjs = await loadPdfjs();
+  const pdfjs = await requirePdfjs();
   const loadingTask = pdfjs.getDocument({ data: input.slice() });
   const pdfDocument = await loadingTask.promise;
   const row = document.createElement("div");
@@ -496,7 +505,7 @@ window.runManualRedactionExportCheck = async () => {
   if (input === null) {
     throw new TypeError("Show the pages before exporting");
   }
-  const pdfjs = await loadPdfjs();
+  const pdfjs = await requirePdfjs();
   const sourceLoadingTask = pdfjs.getDocument({ data: input.slice() });
   const sourceDocument = await sourceLoadingTask.promise;
   const documentKey = pdfDocumentKey(sourceDocument.fingerprints);
