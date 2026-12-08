@@ -9,6 +9,8 @@ defaults:
 # commits. This weekly job moves each pin to the newest upstream version
 # published at least 5 days earlier (scripts/refresh-upstream-pins.ts),
 # regenerates what it feeds, and proposes the result on a reserved branch.
+# A pin in PIN_HOLDS there (the Snowball release) is not moved; the refresh
+# body names it with the reason.
 # Bot Refresh Auto Merge arms the proposal once its CI passes; a refresh whose
 # generators or package tests failed stays a draft and fails this run.
 # When nothing moved, the run stops after resolution: no install, no branch,
