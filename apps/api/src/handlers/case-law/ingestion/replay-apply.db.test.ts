@@ -79,6 +79,7 @@ import {
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
   replayRowResult,
+  UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import type {
   ReplayCaseLawSourceOptions,
@@ -1895,6 +1896,54 @@ test("an unchanged replay preserves a version written after the row was selected
     0,
   );
   await lease.release();
+});
+
+test("a named run that halts on a retryable row leaves that row to the resume", async () => {
+  const fixture = await replayConvergenceFixture("Unchanged body text.");
+  await db
+    .update(caseLawDecisions)
+    .set({ parserVersion: 3 })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const lease = await acquireCaseLawSourceIngestionLease({
+    scopedDb,
+    sourceId: fixture.sourceId,
+  });
+  if (lease === null) {
+    throw new TypeError("Expected the source ingestion lease to be free");
+  }
+  try {
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: stubAdapter(() => ({ type: "parsed", result: fixture.result })),
+      scopedDb,
+      sourceId: fixture.sourceId,
+      sourceLease: lease,
+      scope: { type: "decisions", decisionIds: [fixture.id] },
+      // A writer moves the row while it is read: the replay's write is
+      // retryable, and the walk halts on it.
+      readStoredRaw: async () => {
+        await db
+          .update(caseLawDecisions)
+          .set({
+            parserVersion: 9,
+            updatedAt: sql`${caseLawDecisions.updatedAt}`,
+          })
+          .where(eq(caseLawDecisions.id, fixture.id));
+        return new TextEncoder().encode(STORED_PAYLOAD);
+      },
+      bound: { type: "at-most", limit: 10 },
+      pageSize: 10,
+    });
+    if (run.type !== "ran") {
+      throw new TypeError("Expected replay to run");
+    }
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.RETRYABLE]).toBe(1);
+    expect(run.report.unvisitedNamed).toEqual([
+      { id: fixture.id, reason: UNVISITED_NAMED_REASON.NOT_REACHED },
+    ]);
+  } finally {
+    await lease.release();
+  }
 });
 
 test("a version bump that changes only a described column goes through the pipeline", async () => {

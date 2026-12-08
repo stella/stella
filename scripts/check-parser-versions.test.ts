@@ -2729,6 +2729,44 @@ test.each(["case-law-courts", "case-law-reviews"])(
   },
 );
 
+test("a change to only the primary reference the extractor reads needs its derivation version bumped", () => {
+  const reference =
+    "apps/api/src/lib/legal-search/decision-primary-reference.ts";
+  const withReference = (rule: string, version = 1) => {
+    const files = derivedFixture({
+      version,
+      extractor:
+        'import { isDocket } from "../../../lib/legal-search/decision-primary-reference";\nexport const extract = () => isDocket();\n',
+    });
+    files.set(reference, rule);
+    return files;
+  };
+  const base = withReference("export const isDocket = () => true;\n");
+  const edited = "export const isDocket = () => false;\n";
+  const errors = checkParserVersions({ base, head: withReference(edited) });
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("case-law-citations");
+  expect(errors[0]).toContain(reference);
+  expect(checkParserVersions({ base, head: withReference(edited, 2) })).toEqual(
+    [],
+  );
+});
+
+test("an unresolved import only a derived producer reaches fails the check", () => {
+  const head = derivedFixture({
+    extractor:
+      'import { rule } from "./citation-rule-missing";\nexport const extract = () => rule;\n',
+  });
+  const errors = checkParserVersions({ base: derivedFixture(), head });
+  expect(
+    errors.some((error) =>
+      error.includes(
+        `Unresolved repository import ./citation-rule-missing in ${CITATION_EXTRACTOR}`,
+      ),
+    ),
+  ).toBe(true);
+});
+
 test("only a marker naming the derived output waives its bump", () => {
   const marked = (owner: string) =>
     `// parser-output-unchanged: ${owner}the extractor is only reorganized\nexport const extract = () => 'reorganized';\n`;

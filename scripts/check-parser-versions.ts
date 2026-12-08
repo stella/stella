@@ -101,6 +101,9 @@ export const DERIVED_OUTPUT_VERSIONS = Object.values(DERIVED_OUTPUT_STREAM).map(
 const DERIVED_OUTPUT_ROOTS = [
   "apps/api/src/handlers/case-law/",
   "apps/api/src/lib/case-law/",
+  // The decision identifiers and primary reference a citation key is read
+  // from, outside the case-law roots.
+  "apps/api/src/lib/legal-search/decision-",
   // The contract's docket grammars, court identities and registry, review
   // outcomes and US reporter rule, not the whole barrel the closure also
   // reaches through shared limits.
@@ -1396,6 +1399,9 @@ class StaticTree {
   derivedOwners(): DerivedOwnersResult {
     const owners = new Map<string, DerivedOutputOwner>();
     const errors: string[] = [];
+    // `owners()` reports the import errors its traversals found; these
+    // closures can reach files it never read.
+    const reported = new Set(this.importErrors);
     for (const { key, producer, version } of DERIVED_OUTPUT_VERSIONS) {
       if (!this.files.has(producer) && !this.files.has(version.file)) {
         continue;
@@ -1423,6 +1429,9 @@ class StaticTree {
         file: version.file,
       });
     }
+    errors.push(
+      ...[...this.importErrors].filter((error) => !reported.has(error)),
+    );
     return { owners, errors };
   }
 }

@@ -738,6 +738,13 @@ if (!databaseUrl || !enabled) {
         panic("Expected reserved replay receipt");
       }
       await persistParsedFixture(batch.batch);
+      await db
+        .update(caseLawDecisions)
+        .set({
+          citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+          reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+        })
+        .where(eq(caseLawDecisions.id, batch.batch.decisionId));
       await withSlots({
         run: async ([slot]) => {
           const canonical = {
@@ -758,6 +765,45 @@ if (!databaseUrl || !enabled) {
           ).toMatchObject({ status: "completed", applied: 1 });
         },
       });
+    });
+
+    test("a crash-recovered row whose citations no stamp proves is parsed again", async () => {
+      const state = await fixture(3);
+      const batch = await state.store.reserveBatch(
+        state.source,
+        "2026-10-01",
+        healthy(),
+      );
+      if (batch.type !== "reserved") {
+        panic("Expected reserved replay receipt");
+      }
+      const rawKey =
+        batch.batch.sourceRawS3Key ?? panic("Expected a reserved raw input");
+      // The parse stamps of a write that recorded no citation version.
+      await persistParsedFixture(batch.batch);
+      const reads: string[] = [];
+      const fake = startReplayFixtureStorage();
+      try {
+        await withSlots({
+          run: async ([slot]) => {
+            const canonical = {
+              ...canonicalReplay(),
+              readStoredRaw: async (key: string) => {
+                reads.push(key);
+                return new TextEncoder().encode(
+                  "<html>stored fixture judgment</html>",
+                );
+              },
+            };
+            expect(
+              await tick({ fixture: state, slot, maxRows: 1, canonical }),
+            ).toMatchObject({ attempted: 1 });
+            expect(reads).toContain(rawKey);
+          },
+        });
+      } finally {
+        fake.stop();
+      }
     });
 
     test("homing a legacy input requires a separately charged parse of its canonical key", async () => {

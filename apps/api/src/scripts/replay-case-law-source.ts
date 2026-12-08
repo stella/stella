@@ -65,6 +65,7 @@ import {
   type ReplayRunReport,
   type ReplayVisitBound,
   runWithReplayLease,
+  UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
@@ -151,8 +152,24 @@ const printReplayReport = ({
   console.log(
     `visited:             ${report.visited} of ${bound.type === "all" ? "all" : `at most ${bound.limit}`}`,
   );
-  if (report.resumeAfter !== null) {
-    console.log(`resume with:         --after ${report.resumeAfter}`);
+  if (report.unvisitedNamed === undefined) {
+    if (report.resumeAfter !== null) {
+      console.log(`resume with:         --after ${report.resumeAfter}`);
+    }
+  } else {
+    // A named run resumes by naming what it did not reach (or could not
+    // check): a cursor over the same list would report the visited ones as
+    // not reached.
+    const remaining = report.unvisitedNamed
+      .filter(
+        ({ reason }) =>
+          reason === UNVISITED_NAMED_REASON.NOT_REACHED ||
+          reason === UNVISITED_NAMED_REASON.UNCHECKED,
+      )
+      .map(({ id }) => id);
+    if (remaining.length > 0) {
+      console.log(`resume with:         --decision ${remaining.join(",")}`);
+    }
   }
   if (report.haltReason !== null) {
     console.log(`halted:              ${report.haltReason}`);

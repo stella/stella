@@ -44,6 +44,7 @@ import {
   type ReplayCaseLawSourceOptions,
   type ReplayRowReport,
   replaySingleRowReport,
+  storedCitationsCurrent,
 } from "./replay";
 import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 
@@ -100,6 +101,9 @@ const readReservedReplayInput = async (
             redactedAt: caseLawDecisions.redactedAt,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
+            country: caseLawDecisions.country,
+            citationExtractionVersion:
+              caseLawDecisions.citationExtractionVersion,
             parsedInputCurrent: parsedReplayInputPredicate(
               batch.targetParserVersion,
             ),
@@ -354,10 +358,13 @@ export const createBackgroundReplayRunner = ({
         return replaySingleRowReport(report);
       }
       const row = await readReservedReplayInput(rootDb, batch);
+      // Recorded without a parse only when the row proves the whole write,
+      // its citations included; any other row replays as usual.
       const recovered =
         row?.redactedAt === null &&
         row.rawKey === expectedRawS3Key &&
         row.parsedInputCurrent &&
+        storedCitationsCurrent(row) &&
         row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
       if (!row || row.redactedAt !== null || row.rawKey === null || recovered) {
         const report: ReplayRowReport = {

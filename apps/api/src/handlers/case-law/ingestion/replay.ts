@@ -1418,8 +1418,9 @@ export const UNVISITED_NAMED_REASON = {
   /** The row's document was taken down; a replay never restores it. */
   REDACTED: "redacted",
   /**
-   * Replayable, but the run did not get to it: it stopped, its bound ran
-   * out, or its `after` lay past the row.
+   * Replayable, but the run did not get past it: it stopped (on this row's
+   * retryable outcome too), its bound ran out, or its `after` lay past the
+   * row.
    */
   NOT_REACHED: "not-reached",
   /** The row could not be read back to say why (the database failed). */
@@ -2102,6 +2103,30 @@ const derivationsBehind = (
       versions.reviewExtractionVersion,
       CASE_LAW_REVIEW_EXTRACTION_VERSION,
     ));
+
+/**
+ * Whether a stored row proves its citations without a parse: a complete
+ * write of a document rewrites them wherever its country reads them from
+ * the document, and records their version. A row that does not prove it
+ * (an older writer recorded none) is parsed again.
+ */
+export const storedCitationsCurrent = (row: {
+  country: string;
+  citationExtractionVersion: number | null;
+}): boolean =>
+  !derivationsBehind(
+    {
+      citationExtractionVersion: row.citationExtractionVersion,
+      reviewExtractionVersion: null,
+    },
+    {
+      citations: writeRewritesCitations({
+        country: row.country,
+        incomingCarriesDocument: true,
+      }),
+      reviews: false,
+    },
+  );
 
 /**
  * What the write derives beside the parse: its citations, and its reviews.
@@ -3097,13 +3122,6 @@ const replayRow = async ({
           }),
         );
   }
-  if (heldOnDryRun({ reading: reading.value, writes: sourceLease !== null })) {
-    return Result.ok({
-      ...base,
-      outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
-      detail: HELD_UNTIL_COMPLETE_DETAIL,
-    });
-  }
   const changed = rowChangeApplies(reading.value.change);
   // A dry run's reading reads the page snapshot and the live row; a row
   // written in between would mix two versions in its answer. Said so,
@@ -3115,6 +3133,15 @@ const replayRow = async ({
         ? REPLAY_ROW_OUTCOME.WOULD_APPLY
         : REPLAY_ROW_OUTCOME.UNCHANGED,
       fieldPreview: { type: "row-changed" },
+    });
+  }
+  // Read after the revision check, so the hold a dry run reports comes
+  // from a row still as the walk read it.
+  if (heldOnDryRun({ reading: reading.value, writes: sourceLease !== null })) {
+    return Result.ok({
+      ...base,
+      outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+      detail: HELD_UNTIL_COMPLETE_DETAIL,
     });
   }
 
@@ -4242,11 +4269,6 @@ export const replayCaseLawSource = async ({
     await onRow?.({ row, report: rowReport });
 
     visited += 1;
-    // Only a named run lists what it did not visit; a whole source holds
-    // no set of its rows.
-    if (scope.type === "decisions") {
-      visitedIds.add(row.id);
-    }
     rowFailure ??= rowReport.failure;
     countRow(counts, rowReport);
     if (!listProblem({ listedProblems, problems, report: rowReport })) {
@@ -4270,6 +4292,12 @@ export const replayCaseLawSource = async ({
       return { type: "halted" };
     }
     resumeAfter = row.id;
+    // Only a named run lists what it did not visit; a whole source holds
+    // no set of its rows. A row counts once the walk moves past it, so a
+    // retryable halt leaves its row to the resume.
+    if (scope.type === "decisions") {
+      visitedIds.add(row.id);
+    }
     if (Result.isError(recorded)) {
       failure = replayFailure("receipt-write");
       haltReason = `result of ${row.caseNumber} (${row.language}) could not be recorded (${failureDetail(recorded.error)}): ${JSON.stringify(rowReport)}`;
