@@ -12,8 +12,6 @@
  * outlasts {@link RELINK_MAX_WAIT_MS} pauses the pass at its saved checkpoint,
  * where the next run resumes it.
  */
-// Paces the court-site requests against the decision crawl through the shared gate.
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { Result } from "better-result";
 
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
