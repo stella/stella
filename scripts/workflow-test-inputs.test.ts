@@ -376,6 +376,21 @@ describe("checks require the artifacts they read", () => {
         ]),
       ),
     ).toEqual(["Tests <- Download unnamed"]);
+    expect(
+      violations(
+        job([
+          {
+            name: "Download plan and sources",
+            run: [
+              `bash scripts/download-run-artifact.sh --name ${String(plan)} --path "$RUNNER_TEMP"`,
+              "bash scripts/download-run-artifact.sh \\",
+              '  --pattern "generated-*" --path "$RUNNER_TEMP/generated"',
+            ].join("\n"),
+          },
+          { name: "Tests", if: "!cancelled()", run: "bun test" },
+        ]),
+      ),
+    ).toEqual(["Tests <- Download plan and sources"]);
   });
 
   test("every plan artifact is one a workflow downloads", () => {

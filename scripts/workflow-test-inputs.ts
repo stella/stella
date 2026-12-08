@@ -127,25 +127,45 @@ const runsBun = (command: string): boolean =>
     );
   });
 
-/** The artifact names a download names with `--name`. */
-const downloadedArtifacts = (command: string): string[] =>
-  command.split("\n").flatMap((line) => {
-    const words = shellWords(line);
-    return words.flatMap((word, index) =>
-      word === "--name" && words[index + 1] !== undefined
-        ? [words[index + 1] ?? ""]
-        : [],
-    );
-  });
+/**
+ * Each command of a run block as its words: continued lines join, and a shell
+ * operator (`&&`, `;`, `|`) ends a command.
+ */
+const shellCommands = (script: string): string[][] =>
+  script
+    .replaceAll("\\\n", " ")
+    .split("\n")
+    .flatMap((line) => {
+      const commands: string[][] = [[]];
+      for (const word of shellWords(line)) {
+        if (word === "") {
+          commands.push([]);
+        } else {
+          commands.at(-1)?.push(word);
+        }
+      }
+      return commands.filter((words) => words.length > 0);
+    });
 
-/** A download is an input unless every artifact it names is a plan. */
-const downloadsInput = (command: string): boolean => {
-  if (!ARTIFACT_DOWNLOAD_SCRIPT.test(command)) {
-    return false;
-  }
-  const names = downloadedArtifacts(command);
-  return names.length === 0 || !names.every((name) => PLAN_ARTIFACTS.has(name));
+/** A download that names only plan artifacts, each with `--name`. */
+const downloadsOnlyPlans = (words: readonly string[]): boolean => {
+  const names = words.flatMap((word, index) =>
+    word === "--name" ? [words[index + 1] ?? ""] : [],
+  );
+  return (
+    names.length > 0 &&
+    names.every((name) => PLAN_ARTIFACTS.has(name)) &&
+    !words.some((word) => word.startsWith("--pattern"))
+  );
 };
+
+/** A run block downloads an input unless each of its downloads is a plan. */
+const downloadsInput = (script: string): boolean =>
+  shellCommands(script).some(
+    (words) =>
+      words.some((word) => ARTIFACT_DOWNLOAD_SCRIPT.test(word)) &&
+      !downloadsOnlyPlans(words),
+  );
 
 const stepLabel = (step: Step, index: number): string => {
   const name = step["name"];
