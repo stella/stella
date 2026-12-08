@@ -276,21 +276,6 @@ const paceDirectionOf = (
 };
 
 /**
- * Send one request through the publisher read IO, honouring the dispatch
- * fence. It returns the IO promise itself, so a fixed-interval gate's send
- * takes no more steps than the call it replaces.
- */
-const sendPublisherRequest = (
-  target: string | URL,
-  requestOptions: FetchWithTimeoutInit,
-  dispatchFence: PublisherFetchInit["dispatchFence"] | undefined,
-): Promise<Response> =>
-  withPublisherReadIo(async (io) => {
-    dispatchFence?.signal.throwIfAborted();
-    return await io.fetchStream(target, requestOptions);
-  });
-
-/**
  * Send one request on a gate with an adaptive pace and feed its outcome to the
  * gate's pacing before the caller sees it, so the next reservation already
  * paces by it.
@@ -311,7 +296,10 @@ const sendPacedPublisherRequest = async (
 ): Promise<Response> => {
   const sent = await Result.tryPromise({
     try: async () =>
-      await sendPublisherRequest(target, requestOptions, dispatchFence),
+      await withPublisherReadIo(async (io) => {
+        dispatchFence?.signal.throwIfAborted();
+        return await io.fetchStream(target, requestOptions);
+      }),
     catch: (cause) => cause,
   });
   const evidence = publisherPaceEvidenceOf(
@@ -334,19 +322,51 @@ const sendPacedPublisherRequest = async (
 };
 
 /**
- * A gate with an adaptive pace sends through its pacing; a fixed-interval gate
- * sends exactly as it did before pacing existed. Returning the chosen promise
- * itself keeps the fixed path free of extra steps.
+ * The sender for one gated fetch: each send, a redirect hop included, is
+ * observed. A gate with an adaptive pace sends through its pacing; a
+ * fixed-interval gate sends exactly as it did before pacing existed.
  */
-const sendGatedPublisherRequest = (
-  gateId: PublisherGateId,
-  target: string | URL,
-  requestOptions: FetchWithTimeoutInit,
-  options: Parameters<typeof sendPacedPublisherRequest>[3],
-): Promise<Response> =>
-  publisherGatePaceLimit(gateId) === undefined
-    ? sendPublisherRequest(target, requestOptions, options.dispatchFence)
-    : sendPacedPublisherRequest(gateId, target, requestOptions, options);
+const publisherRequestSender =
+  ({
+    gateId,
+    adapterKey,
+    fetchStage,
+    expectedContentType,
+    dispatchFence,
+    isRateLimitRedirect,
+    attempt,
+  }: {
+    gateId: PublisherGateId;
+    adapterKey: PublisherFetchInit["adapterKey"];
+    fetchStage: PublisherFetchInit["fetchStage"] | undefined;
+    expectedContentType: PublisherFetchInit["expectedContentType"] | undefined;
+    dispatchFence: PublisherFetchInit["dispatchFence"] | undefined;
+    isRateLimitRedirect: PublisherFetchInit["isRateLimitRedirect"] | undefined;
+    attempt: PublisherFetchInit["attempt"] | undefined;
+  }) =>
+  async (target: string | URL, requestOptions: FetchWithTimeoutInit) => {
+    const sendRequest =
+      publisherGatePaceLimit(gateId) === undefined
+        ? async () =>
+            await withPublisherReadIo(async (io) => {
+              dispatchFence?.signal.throwIfAborted();
+              return await io.fetchStream(target, requestOptions);
+            })
+        : async () =>
+            await sendPacedPublisherRequest(gateId, target, requestOptions, {
+              dispatchFence,
+              isRateLimitRedirect,
+              attempt,
+            });
+    if (fetchStage === "listing") {
+      return await sendRequest();
+    }
+    return await observePublisherDocumentFetch({
+      source: adapterKey,
+      fetch: sendRequest,
+      expectedContentType,
+    });
+  };
 
 /**
  * A store failure while recording is not the request's failure, so the
@@ -450,26 +470,15 @@ const fetchPublisherRequest = async (
   const controls = publisherRunControls(gateId);
   const reserve = async () =>
     await reservePublisherDispatch(gateId, gateSignal, dispatchFence);
-  const request = async (
-    target: string | URL,
-    requestOptions: FetchWithTimeoutInit,
-  ) => {
-    // Each send, a redirect hop included, is observed.
-    const sendRequest = async () =>
-      await sendGatedPublisherRequest(gateId, target, requestOptions, {
-        dispatchFence,
-        isRateLimitRedirect: _isRateLimitRedirect,
-        attempt,
-      });
-    if (fetchStage === "listing") {
-      return await sendRequest();
-    }
-    return await observePublisherDocumentFetch({
-      source: adapterKey,
-      fetch: sendRequest,
-      expectedContentType,
-    });
-  };
+  const request = publisherRequestSender({
+    gateId,
+    adapterKey,
+    fetchStage,
+    expectedContentType,
+    dispatchFence,
+    isRateLimitRedirect: _isRateLimitRedirect,
+    attempt,
+  });
   if (controls === undefined) {
     const reservation = await reserve();
     if (reservation.isErr()) {
