@@ -228,7 +228,7 @@ const CASE_NUMBER_BODY_COMMA = String.raw`(?<caseNumber>\d{1,3}\s{0,3}\p{L}{1,6}
 // (a dropped diacritic, likely an encoding fallback) is the same class.
 const US_MARK_SOURCE = String.raw`[ÚU]\p{Mn}*S`;
 
-export const CZECH_REPORTER_CITATION_SOURCE = String.raw`(?:${CZ_NSS_REPORTER_SOURCE}|[čc]\.\s*\d{1,5}\/\d{4}\s+Sb\.\s*(?:rozh\.\s*(?:tr|ob)\.?|NS(?![\p{L}\d])))`;
+export const CZECH_REPORTER_CITATION_SOURCE = String.raw`(?:${CZ_NSS_REPORTER_SOURCE}|[čc]\.\s*\d{1,5}\/\d{4}\s+Sb\.\s*(?:rozh\.\s*(?:tr|obč|ob)\.?|NS(?![\p{L}\d])))`;
 
 const CZECH_REPORTER_CITATION_RE = new RegExp(
   `^${CZECH_REPORTER_CITATION_SOURCE}$`,
@@ -2055,12 +2055,14 @@ type CitationPosition = {
 
 /**
  * What may sit between a docket and the collection number naming the same
- * decision: the docket's own sheet suffix, then the comma that joins them.
- * "č.j. 3 Ads 110/2009-49, č. 2018/2010 Sb. NSS" is one citation written
- * twice over; a collection number further away in the sentence is not.
+ * decision: the docket's own sheet suffix, the comma that joins them, and
+ * the words saying the decision was published under that number.
+ * "č.j. 3 Ads 110/2009-49, č. 2018/2010 Sb. NSS" and "sp. zn. 31 Cdo
+ * 3511/2010, uveřejněný pod č. 4/2014 Sb. rozh. obč." are each one citation
+ * written twice over; a collection number further away in the sentence is not.
  */
 const COLLECTION_AFTER_DOCKET = new RegExp(
-  String.raw`^(?: ?[${CITATION_DASH_CLASS}] ?\d{1,4})?\s*[,;]\s*$`,
+  String.raw`^(?: ?[${CITATION_DASH_CLASS}] ?\d{1,4})?\s*[,;]\s*(?:(?:(?:který|jenž)\s+(?:byl\s+)?)?(?:uveřejněn|publikov[aá]n)\p{L}{0,3}\s+pod\s+)?$`,
   "u",
 );
 
