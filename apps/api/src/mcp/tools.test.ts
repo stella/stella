@@ -15697,24 +15697,26 @@ const OWNED_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 test("reports the text size limit for an owned file delivery", async () => {
   const context = createContext();
-  const delivery = describeFileDelivery({
-    fileName: "agreement.pdf",
-    contentType: "application/pdf",
-    sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
-    sha256: "a".repeat(64),
-    downloadUrl: "https://files.example.test/agreement",
-    expiresAt: OWNED_DELIVERY_FIXTURE_EXPIRY,
-    owner: {
-      organizationId: context.organizationId,
-      userId: context.userId,
-      source: {
-        type: "temporary",
-        uploadId: toSafeId<"fileComparisonUpload">(
-          "00000000-0000-4000-8000-000000000001",
-        ),
+  const delivery = (
+    await describeFileDelivery({
+      fileName: "agreement.pdf",
+      contentType: "application/pdf",
+      sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+      sha256: "a".repeat(64),
+      downloadUrl: "https://files.example.test/agreement",
+      expiresAt: OWNED_DELIVERY_FIXTURE_EXPIRY,
+      owner: {
+        organizationId: context.organizationId,
+        userId: context.userId,
+        source: {
+          type: "temporary",
+          uploadId: toSafeId<"fileComparisonUpload">(
+            "00000000-0000-4000-8000-000000000001",
+          ),
+        },
       },
-    },
-  });
+    })
+  ).unwrap();
   const result = await handleMcpToolCall({
     args: { download_url: delivery.downloadUrl, text_cursor: 0 },
     context,

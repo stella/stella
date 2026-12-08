@@ -2295,6 +2295,61 @@ if (!databaseUrl || !enabled) {
       }
     });
 
+    test("a row whose citations or reviews were derived again completes as applied, with a changed receipt", async () => {
+      const { source, store } = await fixture(1);
+      const reserved = await store.reserveBatch(
+        source,
+        "2026-10-01",
+        verdict(),
+      );
+      if (reserved.type !== "reserved") {
+        throw new TypeError("Expected a rederived reservation");
+      }
+      // The canonical writer's complete proof, as for any successful parse.
+      await persistParsedFixture(reserved.batch);
+      const completion = {
+        ...applied(reserved.batch),
+        report: {
+          ...applied(reserved.batch).report,
+          outcome: REPLAY_ROW_OUTCOME.REDERIVED,
+        } satisfies ReplayRowReport,
+      };
+      expect(await store.completeBatch(reserved.batch, completion)).toBe(
+        "applied",
+      );
+      // Completed again, it reads the stored receipt and says the same.
+      expect(await store.completeBatch(reserved.batch, completion)).toBe(
+        "applied",
+      );
+      expect(
+        (
+          await db
+            .select()
+            .from(caseLawReplayBatches)
+            .where(eq(caseLawReplayBatches.id, reserved.batch.id))
+        ).at(0),
+      ).toMatchObject({
+        status: "completed",
+        outcome: REPLAY_ROW_OUTCOME.APPLIED,
+        applied: 1,
+        blocked: 0,
+      });
+      expect(
+        await db
+          .select()
+          .from(caseLawReplayBlocked)
+          .where(
+            eq(caseLawReplayBlocked.decisionId, reserved.batch.decisionId),
+          ),
+      ).toMatchObject([
+        {
+          decisionId: reserved.batch.decisionId,
+          outcome: "changed",
+          reason: null,
+        },
+      ]);
+    });
+
     test("rejected completion is idempotent and removes only the current blocked generation from selection", async () => {
       const { source, store } = await fixture(3);
       const reserved = await store.reserveBatch(

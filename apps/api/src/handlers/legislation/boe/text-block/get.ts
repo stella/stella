@@ -8,7 +8,8 @@ import { boeClient } from "@/api/lib/legal-search/boe-client";
 
 const paramsSchema = v.object({
   lawId: v.pipe(v.string(), v.maxLength(64), v.regex(/^BOE-[A-Z]-\d{4}-\d+$/u)),
-  blockId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+  // BOE types block ids as plain strings; bound them in UTF-8 bytes.
+  blockId: v.pipe(v.string(), v.minLength(1), v.maxBytes(128)),
 });
 
 const boeTextBlock = createSafeRootHandler(

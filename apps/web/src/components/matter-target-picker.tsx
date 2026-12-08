@@ -31,6 +31,8 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   withDragAnnouncementData,
   withDropAnnouncementData,
@@ -441,6 +443,7 @@ export const MatterTargetPicker = ({
 }: MatterTargetPickerProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const dataQuery = useQuery(workspacesOptions(activeOrganizationId));
   const dataView = queryView(dataQuery);
@@ -460,7 +463,7 @@ export const MatterTargetPicker = ({
   const visibleMatters = filterMatterPickerItems({
     getClientLabel: (workspace) => workspace.client?.displayName ?? "",
     items: matters,
-    query: search,
+    query: toSearchQuery(search),
     selectedId: selectedMatter?.id,
   });
 
@@ -470,6 +473,7 @@ export const MatterTargetPicker = ({
       <div className="space-y-2">
         <Label>{t("workspaces.copyToMatter.targetMatter")}</Label>
         <Input
+          ref={searchFieldRef}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("inspector.matterPicker.searchPlaceholder")}
           type="search"
@@ -486,18 +490,20 @@ export const MatterTargetPicker = ({
               if (data === undefined) {
                 return null;
               }
-              if (matters.length === 0) {
-                return (
-                  <p className="text-muted-foreground p-2 text-sm">
-                    {t("workspaces.copyToMatter.noOtherMatters")}
-                  </p>
-                );
-              }
               if (visibleMatters.length === 0) {
                 return (
-                  <p className="text-muted-foreground p-2 text-sm">
-                    {t("inspector.matterPicker.noResults", { query: search })}
-                  </p>
+                  <div className="p-2">
+                    <CollectionEmpty
+                      filters={null}
+                      layout="inline"
+                      noRecords={t("workspaces.copyToMatter.noOtherMatters")}
+                      search={{
+                        query: toSearchQuery(search),
+                        onClear: () => setSearch(""),
+                        field: searchFieldRef,
+                      }}
+                    />
+                  </div>
                 );
               }
               return visibleMatters.map((workspace) => {

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -41,17 +42,30 @@ test.each(Object.values(PROCESS_DECISION_RETRY_REASON))(
   },
 );
 
-test.each([true, false])(
-  "a completed pipeline result with inserted=%s is written",
-  (inserted) => {
-    expect(
-      classifyVariantWrite(
-        Result.ok({
-          status: PROCESS_DECISION_STATUS.COMPLETE,
-          inserted,
-          searchVectorFailed: false,
-        }),
-      ),
-    ).toEqual({ type: "written" });
-  },
-);
+test.each([
+  { inserted: true },
+  ...[true, false].map(
+    (changed) =>
+      ({
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed,
+        derived: {
+          citationExtractionVersion: null,
+          reviewExtractionVersion: null,
+        },
+      }) as const,
+  ),
+  { inserted: false, kept: PROCESS_DECISION_KEPT.TAKEN_DOWN },
+  { inserted: false, kept: PROCESS_DECISION_KEPT.NOTHING },
+] as const)("a completed pipeline result %o is written", (written) => {
+  expect(
+    classifyVariantWrite(
+      Result.ok({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        ...written,
+        searchVectorFailed: false,
+      }),
+    ),
+  ).toEqual({ type: "written" });
+});

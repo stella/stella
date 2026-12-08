@@ -12,6 +12,7 @@ import {
   DECISION_SECTION_TYPES,
   emptyAstSchema,
 } from "@stll/legal-ast/document-types";
+import { documentWindowSchema } from "@stll/legal-ast/document-window";
 import { GOVERNING_WORDING_POSITIONS } from "@stll/legal-ast/provision-preview";
 import type { StatuteChangeCounts } from "@stll/legal-ast/statute-compare";
 
@@ -542,8 +543,10 @@ export const statuteReaderSuccessResponseSchema = v.object({
     ),
     v.null(),
   ]),
-  // The reader deliberately returns the complete official document AST/text.
-  // The wire carries it opaque; reading it back yields the parsed AST.
+  // A whole read returns the complete official document AST/text; a `head`
+  // read (`documentWindow`) returns its opening within a fixed budget, then
+  // the headings after it. The wire carries it opaque; reading it back
+  // yields the parsed AST.
   documentAst: v.pipe(
     v.unknown(),
     v.transform((value) =>
@@ -551,6 +554,7 @@ export const statuteReaderSuccessResponseSchema = v.object({
     ),
   ),
   fulltext: v.union([v.string(), v.null()]),
+  documentWindow: documentWindowSchema,
 });
 
 const provisionHistoryVersionFields = {
@@ -696,6 +700,7 @@ export const projectStatuteReader = (row: ReaderRow): Reader => {
     pendingChanges: row.pendingChanges ?? null,
     documentAst: row.documentAst,
     fulltext: row.fulltext,
+    documentWindow: row.documentWindow,
     citationCaseCount: row.citationCaseCount,
     allowsDerivedAi: row.allowsDerivedAi,
     createdAt: row.createdAt.toISOString(),

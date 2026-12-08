@@ -4,235 +4,238 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## contacts · `contacts` · contacts.ts:69 · rls
+## contacts · `contacts` · contacts.ts:70 · rls
 
 ```text
-contacts.id                              pUuid               pk,not null             contacts.ts:72
-contacts.organization_id                 safeOrganizationId  fk,not null             contacts.ts:73
-contacts.type                            text                not null                contacts.ts:76
-contacts.prefix                          varchar             null                    contacts.ts:79   Person fields (null for organizations)
-contacts.first_name                      varchar             null                    contacts.ts:80
-contacts.middle_name                     varchar             null                    contacts.ts:81
-contacts.last_name                       varchar             null                    contacts.ts:82
-contacts.suffix                          varchar             null                    contacts.ts:83
-contacts.date_of_birth_year              integer             null                    contacts.ts:84
-contacts.date_of_birth_month             integer             null                    contacts.ts:85
-contacts.date_of_birth_day               integer             null                    contacts.ts:86
-contacts.nationality_codes               text                array,default,not null  contacts.ts:87
-contacts.organization_name               varchar             null                    contacts.ts:90   Organization fields (null for persons)
-contacts.sanctions_monitoring_mode       text                default,not null        contacts.ts:94
-contacts.display_name                    varchar             not null                contacts.ts:100  Shared fields
-contacts.notes                           text                null                    contacts.ts:101
-contacts.emails                          jsonb               null                    contacts.ts:102
-contacts.phones                          jsonb               null                    contacts.ts:103
-contacts.addresses                       jsonb               null                    contacts.ts:104
-contacts.tags                            text                array,null              contacts.ts:105
-contacts.metadata                        jsonb               null                    contacts.ts:106
-contacts.color                           varchar             null                    contacts.ts:107
-contacts.time_billing_format             text                default,not null        contacts.ts:109
-contacts.registration_number             varchar             null                    contacts.ts:114  Billing fields
-contacts.tax_id                          varchar             null                    contacts.ts:117
-contacts.vat_id                          varchar             null                    contacts.ts:118
-contacts.vat_payer                       boolean             null                    contacts.ts:120  Null means the payer status has not been established.
-contacts.bank_accounts                   jsonb               null                    contacts.ts:121
-contacts.billing_address                 jsonb               null                    contacts.ts:122
-contacts.default_hourly_rate             centsColumn         null                    contacts.ts:123
-contacts.currency                        varchar             null                    contacts.ts:124
-contacts.payment_term_days               integer             null                    contacts.ts:125
-contacts.invoice_language                text                null                    contacts.ts:127  Language preferred for invoices sent to this contact; null uses the issuer default.
-contacts.originating_attorney_id         text                fk,null                 contacts.ts:130  Attorney responsibility
-contacts.responsible_attorney_id         text                fk,null                 contacts.ts:133
-contacts.{...importProvenanceColumns()}  spread                                      contacts.ts:138  Import provenance: external_source, external_id, external_change_key, imported_at.
-contacts.created_by                      text                fk,null                 contacts.ts:140
-contacts.created_at                      timestamptz         default,not null        contacts.ts:143
-contacts.updated_at                      timestamptz         default,not null        contacts.ts:144
+contacts.id                              pUuid               pk,not null             contacts.ts:73
+contacts.organization_id                 safeOrganizationId  fk,not null             contacts.ts:74
+contacts.type                            text                not null                contacts.ts:77
+contacts.prefix                          varchar             null                    contacts.ts:80   Person fields (null for organizations)
+contacts.first_name                      varchar             null                    contacts.ts:81
+contacts.middle_name                     varchar             null                    contacts.ts:82
+contacts.last_name                       varchar             null                    contacts.ts:83
+contacts.suffix                          varchar             null                    contacts.ts:84
+contacts.date_of_birth_year              integer             null                    contacts.ts:85
+contacts.date_of_birth_month             integer             null                    contacts.ts:86
+contacts.date_of_birth_day               integer             null                    contacts.ts:87
+contacts.nationality_codes               text                array,default,not null  contacts.ts:88
+contacts.organization_name               varchar             null                    contacts.ts:91   Organization fields (null for persons)
+contacts.sanctions_monitoring_mode       text                default,not null        contacts.ts:95
+contacts.display_name                    varchar             not null                contacts.ts:101  Shared fields
+contacts.notes                           text                null                    contacts.ts:102
+contacts.emails                          jsonb               null                    contacts.ts:103
+contacts.phones                          jsonb               null                    contacts.ts:104
+contacts.addresses                       jsonb               null                    contacts.ts:105
+contacts.tags                            text                array,null              contacts.ts:106
+contacts.metadata                        jsonb               null                    contacts.ts:107
+contacts.color                           varchar             null                    contacts.ts:108
+contacts.time_billing_format             text                default,not null        contacts.ts:110
+contacts.registration_number             varchar             null                    contacts.ts:115  Billing fields
+contacts.tax_id                          varchar             null                    contacts.ts:118
+contacts.vat_id                          varchar             null                    contacts.ts:119
+contacts.vat_payer                       boolean             null                    contacts.ts:121  Null means the payer status has not been established.
+contacts.bank_accounts                   jsonb               null                    contacts.ts:122
+contacts.billing_address                 jsonb               null                    contacts.ts:123
+contacts.default_hourly_rate             centsColumn         null                    contacts.ts:124
+contacts.currency                        varchar             null                    contacts.ts:125
+contacts.payment_term_days               integer             null                    contacts.ts:126
+contacts.invoice_language                text                null                    contacts.ts:128  Language preferred for invoices sent to this contact; null uses the issuer default.
+contacts.originating_attorney_id         text                fk,null                 contacts.ts:131  Attorney responsibility
+contacts.responsible_attorney_id         text                fk,null                 contacts.ts:134
+contacts.{...importProvenanceColumns()}  spread                                      contacts.ts:139  Import provenance: external_source, external_id, external_change_key, imported_at.
+contacts.created_by                      text                fk,null                 contacts.ts:141
+contacts.created_at                      timestamptz         default,not null        contacts.ts:144
+contacts.updated_at                      timestamptz         default,not null        contacts.ts:145
 ```
 
-## contact_import_requests · `contactImportRequests` · contacts.ts:262 · rls
+## contact_import_requests · `contactImportRequests` · contacts.ts:263 · rls
 
 ```text
-contact_import_requests.id                   pUuid               pk,not null       contacts.ts:265
-contact_import_requests.organization_id      safeOrganizationId  fk,not null       contacts.ts:266
-contact_import_requests.user_id              text                fk,not null       contacts.ts:269
-contact_import_requests.idempotency_key      varchar             not null          contacts.ts:273
-contact_import_requests.request_fingerprint  varchar             not null          contacts.ts:274
-contact_import_requests.result               jsonb               not null          contacts.ts:277
-contact_import_requests.created_at           timestamptz         default,not null  contacts.ts:278
+contact_import_requests.id                   pUuid               pk,not null       contacts.ts:266
+contact_import_requests.organization_id      safeOrganizationId  fk,not null       contacts.ts:267
+contact_import_requests.user_id              text                fk,not null       contacts.ts:270
+contact_import_requests.idempotency_key      varchar             not null          contacts.ts:274
+contact_import_requests.request_fingerprint  varchar             not null          contacts.ts:275
+contact_import_requests.result               jsonb               not null          contacts.ts:278
+contact_import_requests.created_at           timestamptz         default,not null  contacts.ts:279
 ```
 
-## contact_extraction_uploads · `contactExtractionUploads` · contacts.ts:296 · rls
+## contact_extraction_uploads · `contactExtractionUploads` · contacts.ts:297 · rls
 
 ```text
-contact_extraction_uploads.id                     pUuid               pk,not null       contacts.ts:299
-contact_extraction_uploads.organization_id        safeOrganizationId  fk,not null       contacts.ts:300
-contact_extraction_uploads.user_id                text                fk,not null       contacts.ts:303
-contact_extraction_uploads.declared_name          varchar             not null          contacts.ts:307
-contact_extraction_uploads.declared_mime          varchar             not null          contacts.ts:308
-contact_extraction_uploads.declared_size          bigint              not null          contacts.ts:309
-contact_extraction_uploads.declared_sha256        varchar             not null          contacts.ts:310
-contact_extraction_uploads.status                 text                default,not null  contacts.ts:311
-contact_extraction_uploads.claim_token            uuid                null              contacts.ts:315
-contact_extraction_uploads.processing_started_at  timestamptz         null              contacts.ts:316
-contact_extraction_uploads.expires_at             timestamptz         not null          contacts.ts:317
-contact_extraction_uploads.created_at             timestamptz         default,not null  contacts.ts:318
-contact_extraction_uploads.used_at                timestamptz         null              contacts.ts:319
+contact_extraction_uploads.id                     pUuid               pk,not null       contacts.ts:300
+contact_extraction_uploads.organization_id        safeOrganizationId  fk,not null       contacts.ts:301
+contact_extraction_uploads.user_id                text                fk,not null       contacts.ts:304
+contact_extraction_uploads.declared_name          varchar             not null          contacts.ts:308
+contact_extraction_uploads.declared_mime          varchar             not null          contacts.ts:309
+contact_extraction_uploads.declared_size          bigint              not null          contacts.ts:310
+contact_extraction_uploads.declared_sha256        varchar             not null          contacts.ts:311
+contact_extraction_uploads.status                 text                default,not null  contacts.ts:312
+contact_extraction_uploads.claim_token            uuid                null              contacts.ts:316
+contact_extraction_uploads.processing_started_at  timestamptz         null              contacts.ts:317
+contact_extraction_uploads.expires_at             timestamptz         not null          contacts.ts:318
+contact_extraction_uploads.created_at             timestamptz         default,not null  contacts.ts:319
+contact_extraction_uploads.used_at                timestamptz         null              contacts.ts:320
 ```
 
-## contact_relationships · `contactRelationships` · contacts.ts:341 · rls
+## contact_relationships · `contactRelationships` · contacts.ts:342 · rls
 
 ```text
-contact_relationships.id                  pUuid               pk,not null       contacts.ts:344
-contact_relationships.organization_id     safeOrganizationId  fk,not null       contacts.ts:345
-contact_relationships.person_id           safeUuid            fk,not null       contacts.ts:348
-contact_relationships.related_contact_id  safeUuid            fk,not null       contacts.ts:351
-contact_relationships.relationship_type   text                not null          contacts.ts:354
-contact_relationships.title               varchar             null              contacts.ts:359
-contact_relationships.is_primary          boolean             default,not null  contacts.ts:360
-contact_relationships.start_date          date                null              contacts.ts:361
-contact_relationships.end_date            date                null              contacts.ts:362
-contact_relationships.created_at          timestamptz         default,not null  contacts.ts:363
+contact_relationships.id                  pUuid               pk,not null       contacts.ts:345
+contact_relationships.organization_id     safeOrganizationId  fk,not null       contacts.ts:346
+contact_relationships.person_id           safeUuid            fk,not null       contacts.ts:349
+contact_relationships.related_contact_id  safeUuid            fk,not null       contacts.ts:352
+contact_relationships.relationship_type   text                not null          contacts.ts:355
+contact_relationships.title               varchar             null              contacts.ts:360
+contact_relationships.is_primary          boolean             default,not null  contacts.ts:361
+contact_relationships.start_date          date                null              contacts.ts:362
+contact_relationships.end_date            date                null              contacts.ts:363
+contact_relationships.created_at          timestamptz         default,not null  contacts.ts:364
 ```
 
-## workspaces · `workspaces` · contacts.ts:381 · rls
+## workspaces · `workspaces` · contacts.ts:382 · rls
 
 -- Workspaces --
 
 ```text
-workspaces.id                              pUuid               pk,not null       contacts.ts:384
-workspaces.organization_id                 safeOrganizationId  fk,not null       contacts.ts:385
-workspaces.{...importProvenanceColumns()}  spread                                contacts.ts:389  Import provenance: external_source, external_id, external_change_key, imported_at.
-workspaces.name                            varchar             not null          contacts.ts:390
-workspaces.reference                       varchar             not null          contacts.ts:391
-workspaces.client_id                       safeUuid            fk,null           contacts.ts:395  The matter's client, if it has one.
-workspaces.lead_user_id                    text                fk,null           contacts.ts:402  Optional per-matter lead.
-workspaces.billing_narrative_language      varchar             null              contacts.ts:405
-workspaces.billing_reference               varchar             null              contacts.ts:408
-workspaces.color                           varchar             null              contacts.ts:411
-workspaces.visibility                      text                null              contacts.ts:421  Who can see the matter without an assignment: `all_members` (every internal member), `admins_and_assigned` (owners and admins) or `assigned_only` (nobody).
-workspaces.document_naming_enabled         boolean             default,not null  contacts.ts:423  Rename new uploads to the organization's document name pattern.
-workspaces.status                          text                default,not null  contacts.ts:427
-workspaces.last_activity_at                timestamptz         default,not null  contacts.ts:431
-workspaces.created_at                      timestamptz         default,not null  contacts.ts:432
+workspaces.id                              pUuid               pk,not null       contacts.ts:385
+workspaces.organization_id                 safeOrganizationId  fk,not null       contacts.ts:386
+workspaces.{...importProvenanceColumns()}  spread                                contacts.ts:390  Import provenance: external_source, external_id, external_change_key, imported_at.
+workspaces.name                            varchar             not null          contacts.ts:391
+workspaces.reference                       varchar             not null          contacts.ts:392
+workspaces.client_id                       safeUuid            fk,null           contacts.ts:396  The matter's client, if it has one.
+workspaces.lead_user_id                    text                fk,null           contacts.ts:403  Optional per-matter lead.
+workspaces.billing_narrative_language      varchar             null              contacts.ts:406
+workspaces.billing_reference               varchar             null              contacts.ts:409
+workspaces.color                           varchar             null              contacts.ts:412
+workspaces.visibility                      text                null              contacts.ts:422  Who can see the matter without an assignment: `all_members` (every internal member), `admins_and_assigned` (owners and admins) or `assigned_only` (nobody).
+workspaces.document_naming_enabled         boolean             default,not null  contacts.ts:424  Rename new uploads to the organization's document name pattern.
+workspaces.status                          text                default,not null  contacts.ts:428
+workspaces.last_activity_at                timestamptz         default,not null  contacts.ts:432
+workspaces.created_at                      timestamptz         default,not null  contacts.ts:433
 ```
 
-## workspace_members · `workspaceMembers` · contacts.ts:496
+## workspace_members · `workspaceMembers` · contacts.ts:497
 
 ```text
-workspace_members.id            pUuid            pk,not null       contacts.ts:499
-workspace_members.workspace_id  safeWorkspaceId  fk,not null       contacts.ts:500
-workspace_members.user_id       varchar          fk,not null       contacts.ts:503
-workspace_members.created_at    timestamptz      default,not null  contacts.ts:507
+workspace_members.id            pUuid            pk,not null       contacts.ts:500
+workspace_members.workspace_id  safeWorkspaceId  fk,not null       contacts.ts:501
+workspace_members.user_id       varchar          fk,not null       contacts.ts:504
+workspace_members.created_at    timestamptz      default,not null  contacts.ts:508
 ```
 
-## workspace_contacts · `workspaceContacts` · contacts.ts:518
+## workspace_contacts · `workspaceContacts` · contacts.ts:519
 
 ```text
-workspace_contacts.id               pUuid               pk,not null       contacts.ts:521
-workspace_contacts.organization_id  safeOrganizationId  fk,not null       contacts.ts:522
-workspace_contacts.workspace_id     safeWorkspaceId     fk,not null       contacts.ts:525
-workspace_contacts.contact_id       safeUuid            fk,not null       contacts.ts:528
-workspace_contacts.role             text                not null          contacts.ts:531
-workspace_contacts.is_primary       boolean             default,not null  contacts.ts:536
-workspace_contacts.notes            text                null              contacts.ts:537
-workspace_contacts.created_at       timestamptz         default,not null  contacts.ts:538
+workspace_contacts.id               pUuid               pk,not null       contacts.ts:522
+workspace_contacts.organization_id  safeOrganizationId  fk,not null       contacts.ts:523
+workspace_contacts.workspace_id     safeWorkspaceId     fk,not null       contacts.ts:526
+workspace_contacts.contact_id       safeUuid            fk,not null       contacts.ts:529
+workspace_contacts.role             text                not null          contacts.ts:532
+workspace_contacts.is_primary       boolean             default,not null  contacts.ts:537
+workspace_contacts.notes            text                null              contacts.ts:538
+workspace_contacts.created_at       timestamptz         default,not null  contacts.ts:539
 ```
 
-## audit_logs · `auditLogs` · contacts.ts:666 · rls
+## audit_logs · `auditLogs` · contacts.ts:667 · rls
 
 ```text
-audit_logs.id                   pUuid               pk,not null       contacts.ts:669
-audit_logs.organization_id      safeOrganizationId  fk,not null       contacts.ts:670
-audit_logs.workspace_id         safeWorkspaceId     null              contacts.ts:673
-audit_logs.user_id              text                not null          contacts.ts:674
-audit_logs.action               text                not null          contacts.ts:675
-audit_logs.resource_type        text                not null          contacts.ts:676
-audit_logs.resource_id          text                not null          contacts.ts:677
-audit_logs.metadata             jsonb               null              contacts.ts:678
-audit_logs.changes              jsonb               null              contacts.ts:679
-audit_logs.performer_type       text                default,not null  contacts.ts:680
-audit_logs.performer_id         text                null              contacts.ts:684
-audit_logs.performer_name       text                null              contacts.ts:685
-audit_logs.trigger_type         text                default,not null  contacts.ts:686
-audit_logs.trigger_user_id      text                null              contacts.ts:690
-audit_logs.trigger_source       text                null              contacts.ts:691
-audit_logs.trigger_source_id    text                null              contacts.ts:692
-audit_logs.run_id               text                null              contacts.ts:693
-audit_logs.group_id             uuid                null              contacts.ts:694
-audit_logs.approval_status      text                default,not null  contacts.ts:695
-audit_logs.approved_by_user_id  text                null              contacts.ts:699
-audit_logs.activity_category    text                null              contacts.ts:700
-audit_logs.created_at           timestamptz         default,not null  contacts.ts:703
+audit_logs.id                   pUuid               pk,not null       contacts.ts:670
+audit_logs.organization_id      safeOrganizationId  fk,not null       contacts.ts:671
+audit_logs.workspace_id         safeWorkspaceId     null              contacts.ts:674
+audit_logs.user_id              text                not null          contacts.ts:675
+audit_logs.action               text                not null          contacts.ts:676
+audit_logs.resource_type        text                not null          contacts.ts:677
+audit_logs.resource_id          text                not null          contacts.ts:678
+audit_logs.metadata             jsonb               null              contacts.ts:679
+audit_logs.changes              jsonb               null              contacts.ts:680
+audit_logs.performer_type       text                default,not null  contacts.ts:681
+audit_logs.performer_id         text                null              contacts.ts:685
+audit_logs.performer_name       text                null              contacts.ts:686
+audit_logs.trigger_type         text                default,not null  contacts.ts:687
+audit_logs.trigger_user_id      text                null              contacts.ts:691
+audit_logs.trigger_source       text                null              contacts.ts:692
+audit_logs.trigger_source_id    text                null              contacts.ts:693
+audit_logs.run_id               text                null              contacts.ts:694
+audit_logs.group_id             uuid                null              contacts.ts:695
+audit_logs.approval_status      text                default,not null  contacts.ts:696
+audit_logs.approved_by_user_id  text                null              contacts.ts:700
+audit_logs.activity_category    text                null              contacts.ts:701
+audit_logs.created_at           timestamptz         default,not null  contacts.ts:704
 ```
 
-## account_audit_logs · `accountAuditLogs` · contacts.ts:817 · rls
+## account_audit_logs · `accountAuditLogs` · contacts.ts:818 · rls
 
 Account audit history belongs to its user, independently of organization membership.
 
 ```text
-account_audit_logs.id                uuid         pk,not null       contacts.ts:820
-account_audit_logs.user_id           text         fk,not null       contacts.ts:821
-account_audit_logs.event_type        text         not null          contacts.ts:826
-account_audit_logs.resource_id       text         not null          contacts.ts:829
-account_audit_logs.request_metadata  jsonb        null              contacts.ts:830
-account_audit_logs.group_id          uuid         not null          contacts.ts:835
-account_audit_logs.created_at        timestamptz  default,not null  contacts.ts:836
+account_audit_logs.id                uuid         pk,not null       contacts.ts:821
+account_audit_logs.user_id           text         fk,not null       contacts.ts:822
+account_audit_logs.event_type        text         not null          contacts.ts:827
+account_audit_logs.resource_id       text         not null          contacts.ts:830
+account_audit_logs.request_metadata  jsonb        null              contacts.ts:831
+account_audit_logs.group_id          uuid         not null          contacts.ts:836
+account_audit_logs.created_at        timestamptz  default,not null  contacts.ts:837
 ```
 
-## scheduler_jobs · `schedulerJobs` · contacts.ts:885 · rls
+## scheduler_jobs · `schedulerJobs` · contacts.ts:886 · rls
 
 -- Scheduler --
 
 ```text
-scheduler_jobs.id               varchar      pk,not null       contacts.ts:888
-scheduler_jobs.task             varchar      not null          contacts.ts:889
-scheduler_jobs.description      text         null              contacts.ts:890
-scheduler_jobs.schedule         jsonb        not null          contacts.ts:891
-scheduler_jobs.payload          jsonb        null              contacts.ts:892
-scheduler_jobs.enabled          boolean      default,not null  contacts.ts:893
-scheduler_jobs.paused_by        text         null              contacts.ts:894
-scheduler_jobs.paused_since     timestamptz  null              contacts.ts:895
-scheduler_jobs.paused_until     timestamptz  null              contacts.ts:896
-scheduler_jobs.pause_reason     text         null              contacts.ts:897
-scheduler_jobs.next_run_at      timestamptz  not null          contacts.ts:898
-scheduler_jobs.last_run_at      timestamptz  null              contacts.ts:899
-scheduler_jobs.last_success_at  timestamptz  null              contacts.ts:900
-scheduler_jobs.last_failure_at  timestamptz  null              contacts.ts:901
-scheduler_jobs.last_error       text         null              contacts.ts:902
-scheduler_jobs.locked_at        timestamptz  null              contacts.ts:903
-scheduler_jobs.locked_until     timestamptz  null              contacts.ts:904
-scheduler_jobs.locked_by        varchar      null              contacts.ts:905
-scheduler_jobs.created_at       timestamptz  default,not null  contacts.ts:906
-scheduler_jobs.updated_at       timestamptz  default,not null  contacts.ts:907
+scheduler_jobs.id                              varchar      pk,not null       contacts.ts:889
+scheduler_jobs.task                            varchar      not null          contacts.ts:890
+scheduler_jobs.description                     text         null              contacts.ts:891
+scheduler_jobs.schedule                        jsonb        not null          contacts.ts:892
+scheduler_jobs.payload                         jsonb        null              contacts.ts:893
+scheduler_jobs.enabled                         boolean      default,not null  contacts.ts:894
+scheduler_jobs.paused_by                       text         null              contacts.ts:895
+scheduler_jobs.paused_since                    timestamptz  null              contacts.ts:896
+scheduler_jobs.paused_until                    timestamptz  null              contacts.ts:897
+scheduler_jobs.pause_reason                    text         null              contacts.ts:898
+scheduler_jobs.next_run_at                     timestamptz  not null          contacts.ts:899
+scheduler_jobs.last_run_at                     timestamptz  null              contacts.ts:900
+scheduler_jobs.last_success_at                 timestamptz  null              contacts.ts:901
+scheduler_jobs.last_failure_at                 timestamptz  null              contacts.ts:902
+scheduler_jobs.last_error                      text         null              contacts.ts:903
+scheduler_jobs.consecutive_statement_timeouts  smallint     default,not null  contacts.ts:905  Runs in a row that ended on a statement timeout; any other outcome resets it.
+scheduler_jobs.parked_reason                   text         null              contacts.ts:910  Set when the job parked: it does not run again until another release claims it.
+scheduler_jobs.parked_release                  text         null              contacts.ts:911
+scheduler_jobs.locked_at                       timestamptz  null              contacts.ts:912
+scheduler_jobs.locked_until                    timestamptz  null              contacts.ts:913
+scheduler_jobs.locked_by                       varchar      null              contacts.ts:914
+scheduler_jobs.created_at                      timestamptz  default,not null  contacts.ts:915
+scheduler_jobs.updated_at                      timestamptz  default,not null  contacts.ts:916
 ```
 
-## scheduler_job_runs · `schedulerJobRuns` · contacts.ts:949 · rls
+## scheduler_job_runs · `schedulerJobRuns` · contacts.ts:966 · rls
 
 ```text
-scheduler_job_runs.id           pUuid        pk,not null       contacts.ts:952
-scheduler_job_runs.job_id       varchar      fk,not null       contacts.ts:953
-scheduler_job_runs.task         varchar      not null          contacts.ts:957
-scheduler_job_runs.runner_id    varchar      not null          contacts.ts:958
-scheduler_job_runs.status       text         default,not null  contacts.ts:959
-scheduler_job_runs.started_at   timestamptz  default,not null  contacts.ts:963
-scheduler_job_runs.finished_at  timestamptz  null              contacts.ts:964
-scheduler_job_runs.duration_ms  integer      null              contacts.ts:965
-scheduler_job_runs.error        text         null              contacts.ts:966
+scheduler_job_runs.id           pUuid        pk,not null       contacts.ts:969
+scheduler_job_runs.job_id       varchar      fk,not null       contacts.ts:970
+scheduler_job_runs.task         varchar      not null          contacts.ts:974
+scheduler_job_runs.runner_id    varchar      not null          contacts.ts:975
+scheduler_job_runs.status       text         default,not null  contacts.ts:976
+scheduler_job_runs.started_at   timestamptz  default,not null  contacts.ts:980
+scheduler_job_runs.finished_at  timestamptz  null              contacts.ts:981
+scheduler_job_runs.duration_ms  integer      null              contacts.ts:982
+scheduler_job_runs.error        text         null              contacts.ts:983
 ```
 
-## infosoud_tracked_cases · `infoSoudTrackedCases` · contacts.ts:986
+## infosoud_tracked_cases · `infoSoudTrackedCases` · contacts.ts:1003
 
 -- InfoSoud Tracking --
 
 ```text
-infosoud_tracked_cases.id                    pUuid            pk,not null       contacts.ts:989
-infosoud_tracked_cases.workspace_id          safeWorkspaceId  fk,not null       contacts.ts:990
-infosoud_tracked_cases.court_code            varchar          not null          contacts.ts:993
-infosoud_tracked_cases.spis_zn               varchar          not null          contacts.ts:994
-infosoud_tracked_cases.enabled               boolean          default,not null  contacts.ts:995
-infosoud_tracked_cases.created_by            text             fk,null           contacts.ts:996
-infosoud_tracked_cases.last_sync_attempt_at  timestamptz      null              contacts.ts:999
-infosoud_tracked_cases.last_synced_at        timestamptz      null              contacts.ts:1000
-infosoud_tracked_cases.last_sync_error       text             null              contacts.ts:1001
-infosoud_tracked_cases.created_at            timestamptz      default,not null  contacts.ts:1002
-infosoud_tracked_cases.updated_at            timestamptz      default,not null  contacts.ts:1003
+infosoud_tracked_cases.id                    pUuid            pk,not null       contacts.ts:1006
+infosoud_tracked_cases.workspace_id          safeWorkspaceId  fk,not null       contacts.ts:1007
+infosoud_tracked_cases.court_code            varchar          not null          contacts.ts:1010
+infosoud_tracked_cases.spis_zn               varchar          not null          contacts.ts:1011
+infosoud_tracked_cases.enabled               boolean          default,not null  contacts.ts:1012
+infosoud_tracked_cases.created_by            text             fk,null           contacts.ts:1013
+infosoud_tracked_cases.last_sync_attempt_at  timestamptz      null              contacts.ts:1016
+infosoud_tracked_cases.last_synced_at        timestamptz      null              contacts.ts:1017
+infosoud_tracked_cases.last_sync_error       text             null              contacts.ts:1018
+infosoud_tracked_cases.created_at            timestamptz      default,not null  contacts.ts:1019
+infosoud_tracked_cases.updated_at            timestamptz      default,not null  contacts.ts:1020
 ```

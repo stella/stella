@@ -12,18 +12,15 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldLabel } from "@stll/ui/field";
-import {
-  List,
-  ListEmpty,
-  ListItem,
-  ListItemContent,
-  ListItemTitle,
-} from "@stll/ui/list";
+import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SearchField } from "@stll/ui/search-field";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
+import type { SearchQuery } from "@/components/collection-empty.logic";
 import { ContactPicker } from "@/components/contact-picker";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -80,7 +77,7 @@ const useBillingDraftsQueries = ({
   activeOrganizationId: string;
   userId: string;
   clientId: NonNullable<BillingConfigurationUpdate["clientId"]> | undefined;
-  search: string;
+  search: SearchQuery;
   cursor: string | undefined;
   editingId: KnowledgeFile["id"] | undefined;
 }) => {
@@ -180,6 +177,8 @@ export const BillingDraftsCard = () => {
     displayName: string;
   } | null>(null);
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
+  const query = toSearchQuery(search);
   const [cursor, setCursor] = useState<string | undefined>();
   const [editing, setEditing] = useState<KnowledgeFile | null>(null);
   const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
@@ -189,7 +188,7 @@ export const BillingDraftsCard = () => {
     activeOrganizationId,
     userId,
     clientId: client?.id,
-    search,
+    search: query,
     cursor,
     editingId: editing?.id,
   });
@@ -322,6 +321,7 @@ export const BillingDraftsCard = () => {
         {t("navigation.knowledge")}
       </Link>
       <SearchField
+        ref={searchFieldRef}
         value={search}
         onValueChange={(value) => {
           setSearch(value);
@@ -362,22 +362,19 @@ export const BillingDraftsCard = () => {
         {!files.isPending &&
           !files.isError &&
           files.data.items.length === 0 && (
-            <ListEmpty>
-              <span>{t("common.noResults")}</span>
-              {search.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setSearch("");
-                    setCursor(undefined);
-                  }}
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              )}
-            </ListEmpty>
+            <CollectionEmpty
+              filters={null}
+              layout="list"
+              noRecords={t("workspaces.filesystem.noFilesYet")}
+              search={{
+                query,
+                onClear: () => {
+                  setSearch("");
+                  setCursor(undefined);
+                },
+                field: searchFieldRef,
+              }}
+            />
           )}
       </List>
       {(cursor !== undefined || nextCursor) && (

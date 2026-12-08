@@ -8,13 +8,13 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import {
   resetAwsS3ClientForTesting,
   setScopedS3ClientFactoryForTesting,
   setScopedSigningEnabledForTesting,
 } from "@/api/lib/s3-presign";
 import type { S3SigningScope } from "@/api/lib/s3-presign";
+import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 import { getTemplateVersionHandler } from "../versions";
@@ -143,7 +143,7 @@ describe("template version download", () => {
       .split("/")
       .at(-1);
     const upstream =
-      sealed === undefined ? null : redeemFileDeliveryLink(sealed);
+      sealed === undefined ? null : await redeemFileDeliveryLink(sealed);
     if (upstream === null) {
       throw new TypeError("expected a sealed storage link");
     }

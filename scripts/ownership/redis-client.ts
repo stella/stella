@@ -26,6 +26,11 @@ export default {
           "Which sign-in attempt sent a code mail and whether it bounced, kept for the code's lifetime; an outage answers every follow-up with no report and the sign-in proceeds.",
       },
       {
+        path: "apps/api/src/lib/file-delivery/valkey-grant-store.ts",
+        reason:
+          "Sealed file delivery grants, each expiring with its download link; an outage answers the issuing request and the link with a retryable unavailable error, and the file stays in storage.",
+      },
+      {
         path: "apps/api/src/lib/legal-search/public-read-continuation-store.ts",
         reason:
           "Continuation leases and stored answers of public-law reads, all reproducible from the request; an outage trips a breaker and each read answers on its own task.",

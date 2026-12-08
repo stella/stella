@@ -16,6 +16,8 @@ import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { comparisonBase } from "./ci-comparison-base";
 import {
+  API_TEST_ENVIRONMENT_PATH,
+  apiEnvironmentTests,
   balanceTestFiles,
   changedDeclarations,
   decodeTraceString,
@@ -32,6 +34,7 @@ import {
   scriptTestDeclarationError,
   selectAffectedScriptTests,
   selectScriptTests,
+  SHARED_PROCESS_PRELOAD as RUNNER_SHARED_PROCESS_PRELOAD,
   tracedAllowance,
   uncoveredScans,
   undeclaredTracedFiles,
@@ -39,6 +42,56 @@ import {
   unlistedTests,
 } from "./run-unlisted-script-tests";
 import scriptTestInputs from "./script-test-inputs.json" with { type: "json" };
+
+describe("apiEnvironmentTests", () => {
+  test("isolates every test that reaches the API test environment, however indirectly", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "api-environment-tests-"));
+    try {
+      const write = (file: string, text: string) => {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      };
+      write(API_TEST_ENVIRONMENT_PATH, "export {};\n");
+      write("apps/api/src/runtime-mode.ts", "export const mode = 1;\n");
+      write(
+        "scripts/helper.ts",
+        'export const load = () => import("../apps/api/src/tests/setup-env");\n',
+      );
+      write(
+        "scripts/direct.test.ts",
+        'await import("../apps/api/src/tests/setup-env");\n',
+      );
+      write(
+        "scripts/indirect.test.ts",
+        'import { load } from "./helper";\nvoid load;\n',
+      );
+      write(
+        "scripts/api-module.test.ts",
+        'import { mode } from "../apps/api/src/runtime-mode";\nvoid mode;\n',
+      );
+      write("scripts/plain.test.ts", "export {};\n");
+      write("scripts/plain.sh", "true\n");
+      const files = [
+        "scripts/direct.test.ts",
+        "scripts/indirect.test.ts",
+        "scripts/api-module.test.ts",
+        "scripts/plain.test.ts",
+        "scripts/plain.sh",
+      ];
+      const graph = buildImportGraph(
+        root,
+        files.filter((file) => file.endsWith(".ts")),
+      );
+      // A test that only loads an API module shares a process safely; the
+      // tests that seed the environment for the API modules cannot.
+      expect([...apiEnvironmentTests(files, graph.closure)].toSorted()).toEqual(
+        ["scripts/direct.test.ts", "scripts/indirect.test.ts"],
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("balanceTestFiles", () => {
   const weights: Record<string, number> = {
@@ -78,6 +131,7 @@ describe("balanceTestFiles", () => {
       unlistedTestCommands({
         files: ["scripts/a.test.ts", "scripts/b.test.ts", "scripts/check.sh"],
         timeout: 35_000,
+        shared: false,
         groups: 2,
         weightOf,
       }),
@@ -235,6 +289,7 @@ describe("unlistedTestCommands", () => {
           "scripts/check.sh",
         ],
         timeout: 35_000,
+        shared: false,
       }),
     ).toEqual([
       [
@@ -254,11 +309,80 @@ describe("unlistedTestCommands", () => {
       unlistedTestCommands({
         files: ["scripts/first.test.ts", "scripts/check.sh"],
         timeout: undefined,
+        shared: false,
       }),
     ).toEqual([
       ["bun", "test", "./scripts/first.test.ts"],
       ["bash", "scripts/check.sh"],
     ]);
+  });
+});
+
+const repositoryRoot = path.resolve(import.meta.dir, "..");
+/** The runner's shared-process preload, named here by its literal path. */
+const SHARED_PROCESS_PRELOAD = path.join(
+  repositoryRoot,
+  "scripts/shared-script-test-preload.ts",
+);
+
+describe("shared script test processes", () => {
+  test("the preload named here is the runner's", () => {
+    expect(SHARED_PROCESS_PRELOAD).toBe(RUNNER_SHARED_PROCESS_PRELOAD);
+  });
+
+  test("preload the shared-process guard before any test file", () => {
+    expect(
+      unlistedTestCommands({
+        files: ["scripts/a.test.ts", "scripts/b.test.ts", "scripts/check.sh"],
+        timeout: 35_000,
+        shared: true,
+      }),
+    ).toEqual([
+      [
+        "bun",
+        "test",
+        "--preload",
+        SHARED_PROCESS_PRELOAD,
+        "--timeout",
+        "35000",
+        "./scripts/a.test.ts",
+        "./scripts/b.test.ts",
+      ],
+      ["bash", "scripts/check.sh"],
+    ]);
+  });
+
+  test("refuse the API test environment loaded through a computed path", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "shared-process-"));
+    try {
+      // A computed path: the import graph cannot see this load, so the
+      // runner would have placed the test in a shared process.
+      const environment = path.join(
+        repositoryRoot,
+        ["apps", "api", "src", "tests", "setup-env.ts"].join("/"),
+      );
+      const testFile = path.join(directory, "computed.test.ts");
+      writeFileSync(
+        testFile,
+        `import { test } from "bun:test";\nconst target = ${JSON.stringify(environment)};\nawait import(target);\ntest("loaded", () => {});\n`,
+      );
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          "test",
+          "--preload",
+          SHARED_PROCESS_PRELOAD,
+          testFile,
+        ],
+        { cwd: directory, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(result.exitCode).not.toBe(0);
+      expect(
+        `${result.stdout.toString()}${result.stderr.toString()}`,
+      ).toContain("was loaded in a Bun process shared by several script tests");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 
@@ -434,6 +558,41 @@ describe("script test impact selection", () => {
         skipped: 0,
         reason: "shared test configuration or runner changed",
       });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a change to the shared-process preload or its imports runs every test", () => {
+    const root = makeFixture();
+    writeFileSync(
+      path.join(root, "scripts/shared-script-test-preload.ts"),
+      'import { environment } from "./api-test-environment"; void environment;\n',
+    );
+    writeFileSync(
+      path.join(root, "scripts/api-test-environment.ts"),
+      "export const environment = 1;\n",
+    );
+    const tests = ["scripts/subject.test.ts", "scripts/reader.test.ts"];
+    try {
+      for (const changed of [
+        "scripts/shared-script-test-preload.ts",
+        "scripts/api-test-environment.ts",
+      ]) {
+        expect(
+          selectAffectedScriptTests({
+            tests,
+            changed: [changed],
+            root,
+            inputs: { "scripts/reader.test.ts": ["data/**"] },
+            exemptions: subjectExemption,
+          }),
+        ).toEqual({
+          files: tests,
+          skipped: 0,
+          reason: "shared test configuration or runner changed",
+        });
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

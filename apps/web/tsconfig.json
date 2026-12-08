@@ -1,6 +1,27 @@
 {
   "extends": "@stll/typescript-config/react-library.json",
   "compilerOptions": {
+    // Only the built-ins every browser of the pinned floor has
+    // (src/lib/browser-support/browser-floor.gen.json: Chrome and Edge 126, Firefox 131,
+    // Safari 18.4), so code in the web program cannot call a newer one.
+    // Left out: ES2024.SharedMemory (Atomics.waitAsync), ES2025.Promise,
+    // ES2025.Regexp, ES2025.Float16, ES2025.Intl and the rest of ESNext.
+    // Moving the floor (scripts/browser-range.ts --write) is when this list
+    // moves.
+    "lib": [
+      "ES2023",
+      "ES2024.ArrayBuffer",
+      "ES2024.Collection",
+      "ES2024.Object",
+      "ES2024.Promise",
+      "ES2024.Regexp",
+      "ES2024.String",
+      "ES2025.Collection",
+      "ES2025.Iterator",
+      "ESNext.Array",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "types": ["bun-types", "vite/client"],
     "verbatimModuleSyntax": false,
     "paths": {

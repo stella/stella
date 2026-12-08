@@ -575,7 +575,6 @@
       "back": "Voltar para a lista",
       "download": "Baixar {fileName}",
       "noFilesInside": "Não há arquivos dentro.",
-      "noMatches": "Nenhum arquivo corresponde a “{query}”.",
       "noPreview": "Este tipo de arquivo não tem pré-visualização. Baixe-o ou salve-o em um caso.",
       "notConverted": "Não foi possível converter este arquivo para pré-visualização. Baixe-o ou salve-o em um caso.",
       "open": "Abrir {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Esta é a última fonte.",
     "mailbox": {
       "messages": "Mensagens",
-      "noMatches": "Nenhuma mensagem corresponde a “{query}”.",
       "noMessages": "Esta caixa de correio não contém mensagens.",
       "search": "Pesquisar mensagens",
       "truncated": "Somente as primeiras {count, number} mensagens são exibidas.",
@@ -625,7 +623,6 @@
       "description": "Escolha os casos que este chat pode usar.",
       "empty": "Nenhum caso disponível.",
       "noMatter": "Nenhum caso",
-      "noResults": "Nenhum caso corresponde a “{query}”.",
       "searchPlaceholder": "Pesquisar casos ou clientes…",
       "title": "Contexto do caso"
     },

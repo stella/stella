@@ -1587,6 +1587,7 @@ export const classifyCitationsBeforeWrite = async (
 const NOTHING_REOPENED: ReopenedCitations = {
   reopened: 0,
   citationIds: [],
+  queuedHosts: 0,
 };
 
 /**
@@ -1618,6 +1619,9 @@ const reopenedOf = (result: unknown): ReopenedCitations => {
           typeof id === "string" ? [brandPersistedCaseLawCitationId(id)] : [],
         )
       : [],
+    // Key and citing-side reopens queue no host: what they leave past the
+    // cap stays pending for the resolution walk.
+    queuedHosts: 0,
   };
 };
 

@@ -79,7 +79,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Each file is written through the document create and version owners, which lock the rows they change; a repeated import converges on the stored content digest.",
+      "Each file is written through the document create and version owners, which lock the rows they change; the file's SharePoint link is written in the same transaction, and its unique item key keeps one document per file when imports race. A repeated import converges on the stored content digest.",
   },
 } satisfies WorkspaceHandlerConfig;
 

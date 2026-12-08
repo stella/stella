@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplicar con contenido",
     "duplicatingRow": "Duplicando la fila…",
     "duplicatingWorkspace": "Duplicando asunto",
+    "emptyArchivedMatters": "No hay asuntos archivados",
     "emptyDocuments": {
       "description": "Suba documentos para habilitar la extracción de tablas, la organización de documentos, la edición en el navegador y la búsqueda en este asunto.",
       "title": "Suba sus primeros documentos"
@@ -919,6 +920,7 @@
     },
     "newFolder": "Nueva carpeta",
     "noDocuments": "Aún no hay documentos",
+    "noDocxOrPdfFiles": "Este asunto no tiene archivos DOCX ni PDF",
     "noGrouping": "No agrupar",
     "noItems": "Aún no hay elementos",
     "overview": {
@@ -1390,7 +1392,6 @@
       "newView": "{layoutType, select, overview {Nuevo {layout}} kanban {Nuevo {layout}} calendar {Nuevo {layout}} other {Nueva {layout}}}",
       "noFilterResults": "Ningún elemento coincide con estos filtros",
       "noFilterResultsHint": "Aparecerían aquí si quitaras algunos filtros.",
-      "noFindResults": "Nada coincide con «{term}»",
       "noFindResultsHint": "Pruebe con un término más corto o busque en más columnas.",
       "removeAdvancedFilter": "Eliminar filtro avanzado",
       "reportExport": {
