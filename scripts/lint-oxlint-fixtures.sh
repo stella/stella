@@ -18,7 +18,10 @@ base_ref="${RATCHET_BASE_REF:-}"
 if [[ -z "$base_ref" ]]; then
   script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   source "$script_dir/canonical-base.sh"
-  base_ref="$(canonical_base_ref)"
+  if ! base_ref="$(canonical_base_ref)"; then
+    echo "This script takes no --base: set RATCHET_BASE_REF=<ref> instead." >&2
+    exit 1
+  fi
 fi
 
 bun scripts/check-swallowed-item-error-ledger.ts --self-test

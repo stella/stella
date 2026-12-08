@@ -197,6 +197,8 @@
       "outputs": []
     },
     "@stll/web#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": [
         "transit",
         "tailwind-cache",
@@ -291,6 +293,8 @@
       ]
     },
     "@stll/web#lint:fix": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": [
         "transit",
         "generate:api-types",
@@ -531,6 +535,8 @@
       "outputs": [".wxt/**"]
     },
     "lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       // A package type-checking @stll/api source needs its generated capability
       // runtime modules first.
       "dependsOn": [
@@ -694,6 +700,8 @@
       "dependsOn": ["transit"]
     },
     "@stll/landing#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       // Astro check generates the content types consumed by type-aware Oxlint.
       // Running a second astro sync concurrently races on the same temp file.
       "dependsOn": ["typecheck", "tailwind-cache"],
@@ -776,6 +784,8 @@
       ]
     },
     "@stll/extension#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       // Type-checking lint reads the `.wxt` declarations `wxt prepare` writes.
       "dependsOn": ["typecheck"],
       "inputs": [
@@ -856,6 +866,8 @@
       ]
     },
     "lint:fix": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -1052,6 +1064,8 @@
       ]
     },
     "@stll/cli#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": ["typecheck"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -1247,6 +1261,8 @@
       "outputs": []
     },
     "@stll/mcp-apps#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": ["typecheck"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -1913,7 +1929,9 @@
       "outputs": []
     },
     "@stll/api#lint": {
-      "env": ["API_LINT_SHARD"],
+      // RATCHET_BASE_REF: the changed-line rollouts compare against it
+      // (scripts/guard-rollouts.ts).
+      "env": ["API_LINT_SHARD", "RATCHET_BASE_REF"],
       "dependsOn": [
         "@stll/cli#codegen:runtime",
         "generate:capability-runtime",
