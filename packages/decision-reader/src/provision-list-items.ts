@@ -1,0 +1,162 @@
+/** A provision as one item of a printed list names it. */
+export type ListReference = {
+  section: number;
+  sectionSuffix: string | null;
+  subsection: string | null;
+  letter: string | null;
+};
+
+export type ListItem = ListReference & {
+  start: number;
+  end: number;
+  /** The item closes a range opened by the item before it ("§ 26 až 29"). */
+  range: boolean;
+};
+
+const MAX_ITEMS = 32;
+/** The largest number a bare list item may continue subsections with. */
+const MAX_BARE_SUBSECTION = 30;
+const SEPARATOR =
+  /\s*(?<comma>[,;])?\s*(?:(?<word>a|i|nebo|či|alebo|resp\.|až)\s+|(?<dash>[–-])\s*)?/uy;
+const SECTION =
+  /(?<sign>§\s*)?(?<number>\d{1,4})(?<suffix>[a-z]{1,2})?(?![\p{L}\p{N}])/uy;
+const SUBSECTION =
+  /\s*(?:odst\.?|ods\.?|odstav\p{Ll}*|odsek\p{Ll}*)\s*(?<subsection>\d{1,3}[a-z]?)(?![\p{L}\p{N}])/uy;
+const LETTER = /\s*(?:písm\.?|pism\.?|písmeno|pismeno)\s*(?<letter>[a-z])\)/uy;
+const BARE_LETTER = /(?<letter>[a-z])\)/uy;
+
+const level = ({
+  subsection,
+  letter,
+}: ListReference): "section" | "subsection" | "letter" => {
+  if (letter !== null) {
+    return "letter";
+  }
+  return subsection === null ? "section" : "subsection";
+};
+
+const sticky = (pattern: RegExp, text: string, at: number) => {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+};
+
+/** Reads an optional subsection and letter after `at`, inheriting the rest. */
+const subdivisions = (
+  text: string,
+  at: number,
+  base: ListReference,
+): { reference: ListReference; end: number } => {
+  let end = at;
+  let { subsection, letter } = base;
+  const subsectionMatch = sticky(SUBSECTION, text, end);
+  if (subsectionMatch?.groups?.["subsection"] !== undefined) {
+    subsection = subsectionMatch.groups["subsection"];
+    letter = null;
+    end += subsectionMatch[0].length;
+  }
+  const letterMatch = sticky(LETTER, text, end);
+  if (letterMatch?.groups?.["letter"] !== undefined) {
+    letter = letterMatch.groups["letter"];
+    end += letterMatch[0].length;
+  }
+  return { reference: { ...base, subsection, letter }, end };
+};
+
+/** One list item at `at`, read against the item before it, or null. */
+const listItem = (
+  text: string,
+  at: number,
+  previous: ListReference,
+): { reference: ListReference; end: number } | null => {
+  const section = sticky(SECTION, text, at);
+  if (section?.groups !== undefined) {
+    const number = Number(section.groups["number"]);
+    const suffix = section.groups["suffix"] ?? null;
+    const end = at + section[0].length;
+    if (section.groups["sign"] !== undefined || level(previous) === "section") {
+      return subdivisions(text, end, {
+        section: number,
+        sectionSuffix: suffix,
+        subsection: null,
+        letter: null,
+      });
+    }
+    // A bare number after a subsection continues the subsections
+    // ("§ 49 odst. 4 a 5") only when it reads as the next of them: larger,
+    // and within a subsection count. "§ 142 odst. 1 a 145 o. s. ř." names
+    // § 145, so the list ends there. After a letter a bare number names
+    // nothing certain.
+    if (
+      level(previous) === "subsection" &&
+      suffix === null &&
+      number > Number.parseInt(previous.subsection ?? "", 10) &&
+      number <= MAX_BARE_SUBSECTION
+    ) {
+      return subdivisions(text, end, {
+        ...previous,
+        subsection: String(number),
+        letter: null,
+      });
+    }
+    return null;
+  }
+  if (sticky(SUBSECTION, text, at) !== null) {
+    return subdivisions(text, at, { ...previous, letter: null });
+  }
+  if (sticky(LETTER, text, at) !== null) {
+    return subdivisions(text, at, previous);
+  }
+  const bare = sticky(BARE_LETTER, text, at);
+  if (bare?.groups?.["letter"] !== undefined && level(previous) === "letter") {
+    return {
+      reference: { ...previous, letter: bare.groups["letter"] },
+      end: at + bare[0].length,
+    };
+  }
+  return null;
+};
+
+/**
+ * The items that continue a printed provision list after its head, as
+ * Czech and Slovak decisions print them: "§ 45 a 46", "§ 49 odst. 4 a 5",
+ * "písm. g) a k)", "§ 26 až 29", "ods. 1, ods. 3 písm. b)". An item prints
+ * only what changes; it inherits the rest from the item before it. Each
+ * item follows a comma, a conjunction or a range dash; anything else ends
+ * the list.
+ */
+export const listContinuationItems = (
+  text: string,
+  from: number,
+  head: ListReference,
+): ListItem[] => {
+  const items: ListItem[] = [];
+  let previous = head;
+  let at = from;
+  while (items.length < MAX_ITEMS) {
+    const separator = sticky(SEPARATOR, text, at);
+    const groups = separator?.groups;
+    if (
+      separator === null ||
+      groups === undefined ||
+      (groups["comma"] === undefined &&
+        groups["word"] === undefined &&
+        groups["dash"] === undefined)
+    ) {
+      break;
+    }
+    const start = at + separator[0].length;
+    const item = listItem(text, start, previous);
+    if (item === null) {
+      break;
+    }
+    items.push({
+      ...item.reference,
+      start,
+      end: item.end,
+      range: groups["word"] === "až" || groups["dash"] !== undefined,
+    });
+    previous = item.reference;
+    at = item.end;
+  }
+  return items;
+};

@@ -19,6 +19,27 @@ import {
 } from "@stll/legal-atlas/eu-provision-citations";
 import { escapeRegExp } from "@stll/text-normalize";
 
+import {
+  listContinuationItems,
+  type ListReference,
+} from "./provision-list-items";
+
+/** A printing that continues below the row's own depth names a deeper provision. */
+const deeperSubdivision = ({
+  subsection,
+  letter,
+}: Pick<ProvisionReference, "subsection" | "letter">): RegExp => {
+  const subsectionLabel = String.raw`odst\.?|ods\.?|odstav\p{Ll}*|odsek\p{Ll}*`;
+  const letterLabel = String.raw`písm\.?|pism\.?|písmeno|pismeno`;
+  if (letter !== null) {
+    // Nothing is printed below a letter.
+    return /(?!)/u;
+  }
+  const labels =
+    subsection === null ? `${subsectionLabel}|${letterLabel}` : letterLabel;
+  return new RegExp(String.raw`^\s*(?:${labels})`, "u");
+};
+
 type ProvisionOccurrenceContext = {
   ordinal: number;
   count: number;
@@ -266,23 +287,13 @@ type ProvisionAnchorPlacements<T> = {
   anchorsByPieceId: Record<string, ProvisionAnchorSpan<T>[]>;
   failures: ProvisionPlacementFailure[];
   /**
-   * Rows stored at the same span of the same sentence, naming the same
-   * section, are one printed occurrence ("§ 219 odst. 1 písm. a) až e)" is
-   * stored once per letter). The first row that places owns the anchor;
-   * a row whose own subdivision is not printed there is listed here with
-   * that owner. It gets no anchor of its own and is never silently dropped.
+   * Rows inside a printed range ("§ 219 odst. 1 písm. a) až e)" stores
+   * b), c) and d) at the span of a)), listed with the row placed at the
+   * range's opening item. They get no anchor of their own and are never
+   * silently dropped (see `placeRemainingRows`).
    */
   merged: { id: string; into: string }[];
 };
-
-/** Rows of one printed list name one section and differ only below it. */
-const sameProvisionHead = (
-  { reference: left }: Pick<ProvisionAnchorSource, "reference">,
-  { reference: right }: Pick<ProvisionAnchorSource, "reference">,
-): boolean =>
-  left.unit === right.unit &&
-  left.section === right.section &&
-  left.sectionSuffix === right.sectionSuffix;
 
 const printedOccurrenceKey = ({
   sentenceText,
@@ -373,6 +384,303 @@ const sentenceLocator = ({
   };
 };
 
+type PieceText = { pieceId: string; text: string; start: number; end: number };
+type UnlocatedRow<T> = {
+  source: ProvisionAnchorSource<T>;
+  reason: "reference-unlocatable" | "ambiguous-placement";
+};
+type DeferredRow<T> = {
+  source: ProvisionAnchorSource<T>;
+  /** Every printing of the row's reference in its sentence, in joined-text offsets. */
+  candidates: { start: number; end: number }[];
+};
+type PlacedAnchor<T> = { pieceId: string; span: ProvisionAnchorSpan<T> };
+
+const addHit = <T>(
+  hitsByPiece: Map<string, ProvisionAnchorSpan<T>[]>,
+  pieceId: string,
+  span: ProvisionAnchorSpan<T>,
+) => {
+  const hits = hitsByPiece.get(pieceId);
+  if (hits === undefined) {
+    hitsByPiece.set(pieceId, [span]);
+  } else {
+    hits.push(span);
+  }
+};
+
+/**
+ * How far, in characters, a row's printing may sit from where its stored
+ * offset predicts, and how far every other printing must be. A placed row
+ * predicts: its rendered position plus the difference of stored offsets.
+ * Measured on the uniquely placed rows of 121 decisions:
+ * - from the nearest placed row (1,869 rows), the prediction misses by 0 at
+ *   the median, 26 at p99 and 73 at most, so another printing must be 96 or
+ *   more away;
+ * - when the placed rows before and after agree within 8 (1,271 rows), the
+ *   worse of the two misses by 23 at p99 and 31 at most, so 48 suffices.
+ */
+const OFFSET_REACH = 24;
+const OFFSET_MARGIN = 96;
+const OFFSET_AGREEMENT = 8;
+const OFFSET_AGREED_MARGIN = 48;
+
+/** The predicted positions of a stored offset, and the margin they allow. */
+const offsetPredictions = (
+  placed: readonly { stored: number; rendered: number }[],
+  spanStart: number,
+): { predicted: number[]; margin: number } | undefined => {
+  const predict = ({
+    stored,
+    rendered,
+  }: {
+    stored: number;
+    rendered: number;
+  }) => rendered + spanStart - stored;
+  const others = placed.filter(({ stored }) => stored !== spanStart);
+  const before = others
+    .filter(({ stored }) => stored < spanStart)
+    .toSorted((left, right) => right.stored - left.stored)
+    .at(0);
+  const after = others
+    .filter(({ stored }) => stored > spanStart)
+    .toSorted((left, right) => left.stored - right.stored)
+    .at(0);
+  if (before !== undefined && after !== undefined) {
+    const both = [predict(before), predict(after)];
+    if (Math.abs((both[0] ?? 0) - (both[1] ?? 0)) <= OFFSET_AGREEMENT) {
+      return { predicted: both, margin: OFFSET_AGREED_MARGIN };
+    }
+  }
+  const nearest = [before, after]
+    .filter((candidate) => candidate !== undefined)
+    .toSorted(
+      (left, right) =>
+        Math.abs(left.stored - spanStart) - Math.abs(right.stored - spanStart),
+    )
+    .at(0);
+  return nearest === undefined
+    ? undefined
+    : { predicted: [predict(nearest)], margin: OFFSET_MARGIN };
+};
+
+/**
+ * A row whose reference its sentence prints more often than rows are
+ * stored ("§ 11 odst. 1 písm. d)" printed twice, stored once) takes the
+ * printing its stored offset points at, when exactly one is that close.
+ */
+const placeByOffset = <T>({
+  deferred,
+  hitsByPiece,
+  texts,
+  unlocated,
+}: {
+  deferred: readonly DeferredRow<T>[];
+  hitsByPiece: Map<string, ProvisionAnchorSpan<T>[]>;
+  texts: readonly PieceText[];
+  unlocated: UnlocatedRow<T>[];
+}) => {
+  const startOf = new Map(texts.map(({ pieceId, start }) => [pieceId, start]));
+  const placed = [...hitsByPiece].flatMap(([pieceId, spans]) =>
+    spans.map(({ source, start }) => ({
+      stored: source.spanStart,
+      rendered: (startOf.get(pieceId) ?? 0) + start,
+    })),
+  );
+  for (const { source, candidates } of deferred) {
+    const prediction = offsetPredictions(placed, source.spanStart);
+    // A candidate is as far as the farther prediction puts it.
+    const [best, next] = candidates
+      .map((candidate) => ({
+        candidate,
+        distance:
+          prediction === undefined
+            ? Number.POSITIVE_INFINITY
+            : Math.max(
+                ...prediction.predicted.map((predicted) =>
+                  Math.abs(candidate.start - predicted),
+                ),
+              ),
+      }))
+      .toSorted((left, right) => left.distance - right.distance);
+    const piece =
+      best === undefined
+        ? undefined
+        : texts.find(
+            ({ start, end }) =>
+              start <= best.candidate.start && best.candidate.end <= end,
+          );
+    if (
+      prediction === undefined ||
+      best === undefined ||
+      piece === undefined ||
+      best.distance > OFFSET_REACH ||
+      (next !== undefined && next.distance < prediction.margin)
+    ) {
+      unlocated.push({ source, reason: "ambiguous-placement" });
+      continue;
+    }
+    addHit(hitsByPiece, piece.pieceId, {
+      source,
+      start: best.candidate.start - piece.start,
+      end: best.candidate.end - piece.start,
+    });
+  }
+};
+
+/**
+ * Whether `row` lies strictly inside the printed range from `opening` to
+ * `closing`, at the level both ends name: letters of one subsection
+ * ("písm. a) až e)"), subsections of one section ("ods. 1 až 4"), or
+ * sections ("§ 26 až 29").
+ */
+const insideRange = (
+  opening: ListReference,
+  closing: ListReference,
+  row: ListReference,
+): boolean => {
+  const sameSection =
+    opening.section === closing.section &&
+    opening.sectionSuffix === closing.sectionSuffix &&
+    row.section === opening.section &&
+    row.sectionSuffix === opening.sectionSuffix;
+  if (opening.letter !== null && closing.letter !== null) {
+    return (
+      sameSection &&
+      opening.subsection === closing.subsection &&
+      row.subsection === opening.subsection &&
+      row.letter !== null &&
+      opening.letter < row.letter &&
+      row.letter < closing.letter
+    );
+  }
+  if (closing.letter !== null || row.letter !== null) {
+    return false;
+  }
+  if (opening.subsection !== null && closing.subsection !== null) {
+    const [from, to, at] = [opening, closing, row].map(({ subsection }) =>
+      Number(subsection),
+    );
+    return (
+      sameSection &&
+      row.subsection !== null &&
+      Number.isInteger(at) &&
+      (from ?? 0) < (at ?? 0) &&
+      (at ?? 0) < (to ?? 0)
+    );
+  }
+  return (
+    opening.subsection === null &&
+    closing.subsection === null &&
+    row.subsection === null &&
+    row.sectionSuffix === null &&
+    opening.section < row.section &&
+    row.section < closing.section
+  );
+};
+
+const sameListReference = (
+  row: ProvisionAnchorSource["reference"],
+  item: ListReference,
+): boolean =>
+  row.section === item.section &&
+  row.sectionSuffix === item.sectionSuffix &&
+  row.subsection === item.subsection &&
+  row.letter === item.letter;
+
+/**
+ * Rows the passes before could not place, stored at the span of a placed
+ * list head:
+ * - an item the list prints without its sign ("§ 45 a 46", "§ 49 odst. 4
+ *   a 5", "písm. g) a k)") anchors on that item's own words;
+ * - a row strictly inside a printed range ("§ 26 až 29" stores 27 and 28,
+ *   "písm. a) až e)" stores b) to d)) merges into the row placed at the
+ *   range's opening item (see `merged`).
+ * Anything else is a reported failure, never merged into a neighbour.
+ */
+const placeRemainingRows = <T>({
+  anchorByOccurrence,
+  anchorsByPieceId,
+  failures,
+  texts,
+  unlocated,
+}: {
+  anchorByOccurrence: ReadonlyMap<string, PlacedAnchor<T>>;
+  anchorsByPieceId: Map<string, ProvisionAnchorSpan<T>[]>;
+  failures: ProvisionPlacementFailure[];
+  texts: readonly PieceText[];
+  unlocated: readonly UnlocatedRow<T>[];
+}): { id: string; into: string }[] => {
+  const merged: { id: string; into: string }[] = [];
+  const byOccurrence = Map.groupBy(unlocated, ({ source }) =>
+    printedOccurrenceKey(source),
+  );
+  for (const [key, rows] of byOccurrence) {
+    const owner = anchorByOccurrence.get(key);
+    if (owner === undefined) {
+      for (const { source, reason } of rows) {
+        failures.push({ id: source.id, reason });
+      }
+      continue;
+    }
+    const pieceText =
+      texts.find(({ pieceId }) => pieceId === owner.pieceId)?.text ?? "";
+    const items = listContinuationItems(
+      pieceText,
+      owner.span.end,
+      owner.span.source.reference,
+    );
+    const kept = anchorsByPieceId.get(owner.pieceId) ?? [];
+    // The source placed at each item, or at the head, for range merges.
+    const itemOwners: (ProvisionAnchorSource<T> | undefined)[] = [];
+    const pending = [...rows];
+    for (const item of items) {
+      const placedHere = kept.find(
+        ({ start, end }) => start <= item.start && item.end <= end,
+      );
+      const index = pending.findIndex(
+        ({ source }) =>
+          source.reference.unit === owner.span.source.reference.unit &&
+          sameListReference(source.reference, item),
+      );
+      const row = pending[index];
+      if (placedHere !== undefined || row === undefined) {
+        itemOwners.push(placedHere?.source);
+        continue;
+      }
+      if (kept.some(({ start, end }) => start < item.end && item.start < end)) {
+        itemOwners.push(undefined);
+        continue;
+      }
+      pending.splice(index, 1);
+      const span = { source: row.source, start: item.start, end: item.end };
+      kept.push(span);
+      itemOwners.push(row.source);
+    }
+    kept.sort((left, right) => left.start - right.start);
+    for (const { source, reason } of pending) {
+      const into = items.flatMap((item, index) => {
+        const opening =
+          index === 0 ? owner.span.source.reference : items[index - 1];
+        const opener = index === 0 ? owner.span.source : itemOwners[index - 1];
+        return item.range &&
+          opening !== undefined &&
+          opener !== undefined &&
+          source.reference.unit === owner.span.source.reference.unit &&
+          insideRange(opening, item, source.reference)
+          ? [opener]
+          : [];
+      })[0];
+      if (into === undefined) {
+        failures.push({ id: source.id, reason });
+      } else {
+        merged.push({ id: source.id, into: into.id });
+      }
+    }
+  }
+  return merged;
+};
+
 /** Exact sentence context may cross pieces; competing occurrences remain explicit. */
 export const locateProvisionAnchors = <T>({
   blocks,
@@ -394,9 +702,12 @@ export const locateProvisionAnchors = <T>({
   const failures: ProvisionPlacementFailure[] = [];
   const hitsByPiece = new Map<string, ProvisionAnchorSpan<T>[]>();
   const contexts = provisionOccurrenceContexts(provisions);
-  // Rows whose own reference is not printed; a row stored at the same span
-  // may still cover them (see `merged`).
-  const unlocated: ProvisionAnchorSource<T>[] = [];
+  // Rows not placed by their own sentence and reference; the passes after
+  // the loop may still place or merge them (see `placeRemainingRows`).
+  const unlocated: UnlocatedRow<T>[] = [];
+  // Rows whose reference the sentence prints more or fewer times than rows
+  // are stored, with every printing as a candidate.
+  const deferred: DeferredRow<T>[] = [];
   for (const source of provisions) {
     let pieceId: string;
     let start: number;
@@ -454,11 +765,49 @@ export const locateProvisionAnchors = <T>({
           ),
       );
       if (occurrences.length === 0) {
-        unlocated.push(source);
+        unlocated.push({ source, reason: "reference-unlocatable" });
         continue;
       }
+      // More printings than rows: a printing that goes on to a deeper
+      // subdivision ("§ 56 odst. 1 písm. e)" for a § 56 odst. 1 row) is
+      // another provision; when the rest match the stored count, they pair.
+      const ownDepth =
+        occurrences.length > occurrence.count
+          ? occurrences.filter(
+              (match) =>
+                !deeperSubdivision(source.reference).test(
+                  sentence[0].slice(match.index + match[0].length),
+                ),
+            )
+          : occurrences;
+      const ownMatch =
+        ownDepth.length === occurrence.count
+          ? ownDepth.at(occurrence.ordinal)
+          : undefined;
+      if (ownMatch !== undefined && ownDepth !== occurrences) {
+        const globalStart = sentence.index + ownMatch.index;
+        const piece = texts.find(
+          (candidate) =>
+            candidate.start <= globalStart &&
+            globalStart + ownMatch[0].length <= candidate.end,
+        );
+        if (piece !== undefined) {
+          addHit(hitsByPiece, piece.pieceId, {
+            source,
+            start: globalStart - piece.start,
+            end: globalStart - piece.start + ownMatch[0].length,
+          });
+          continue;
+        }
+      }
       if (occurrences.length !== occurrence.count) {
-        failures.push({ id: source.id, reason: "ambiguous-placement" });
+        deferred.push({
+          source,
+          candidates: occurrences.map((match) => ({
+            start: sentence.index + match.index,
+            end: sentence.index + match.index + match[0].length,
+          })),
+        });
         continue;
       }
       const match = occurrences.at(occurrence.ordinal);
@@ -480,16 +829,11 @@ export const locateProvisionAnchors = <T>({
       start = globalStart - piece.start;
       end = globalEnd - piece.start;
     }
-    const span = { end, source, start };
-    const hits = hitsByPiece.get(pieceId);
-    if (hits === undefined) {
-      hitsByPiece.set(pieceId, [span]);
-    } else {
-      hits.push(span);
-    }
+    addHit(hitsByPiece, pieceId, { end, source, start });
   }
+  placeByOffset({ deferred, hitsByPiece, texts, unlocated });
   const anchorsByPieceId = new Map<string, ProvisionAnchorSpan<T>[]>();
-  const anchorByOccurrence = new Map<string, ProvisionAnchorSource<T>>();
+  const anchorByOccurrence = new Map<string, PlacedAnchor<T>>();
   for (const [pieceId, spans] of hitsByPiece) {
     const kept = dropOverlappingSpans(spans);
     const keptSources = new Set(kept.map(({ source }) => source));
@@ -498,23 +842,21 @@ export const locateProvisionAnchors = <T>({
         failures.push({ id: source.id, reason: "span-overlap" });
       }
     }
-    for (const { source } of kept) {
-      const key = printedOccurrenceKey(source);
+    for (const span of kept) {
+      const key = printedOccurrenceKey(span.source);
       if (!anchorByOccurrence.has(key)) {
-        anchorByOccurrence.set(key, source);
+        anchorByOccurrence.set(key, { pieceId, span });
       }
     }
     anchorsByPieceId.set(pieceId, kept);
   }
-  const merged: { id: string; into: string }[] = [];
-  for (const source of unlocated) {
-    const owner = anchorByOccurrence.get(printedOccurrenceKey(source));
-    if (owner === undefined || !sameProvisionHead(owner, source)) {
-      failures.push({ id: source.id, reason: "reference-unlocatable" });
-    } else {
-      merged.push({ id: source.id, into: owner.id });
-    }
-  }
+  const merged = placeRemainingRows({
+    anchorByOccurrence,
+    anchorsByPieceId,
+    failures,
+    texts,
+    unlocated,
+  });
   return {
     anchorsByPieceId: Object.fromEntries(anchorsByPieceId),
     failures,
