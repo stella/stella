@@ -269,7 +269,8 @@ export class HarnessStartError extends TaggedError("HarnessStartError")<{
     | "start_rejected"
     /**
      * The run's approval mode needs a sandbox the harness cannot start, or
-     * did not put in effect.
+     * the harness did not put the turn's confining settings (the sandbox,
+     * the skill folders' rules) in effect.
      */
     | "sandbox_unavailable";
   message: string;

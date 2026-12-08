@@ -2528,7 +2528,7 @@ describe("Claude Code approval modes", () => {
   });
 
   test.each(["plan", "ask", "auto"] as const)(
-    "%s never asks which settings are in effect",
+    "%s without skills never asks which settings are in effect",
     async (approvals) => {
       const { events, controlRequests } = await run("tool_calls", {
         overrides: {
@@ -3059,6 +3059,47 @@ describe("Claude Code skill folders", () => {
       message: expect.stringContaining("editing your skills"),
     });
     expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+  });
+
+  test("in auto, a turn with skills asks once that their rules are in effect, before stella's tools and the prompt", async () => {
+    const { received, finished } = await startedWith(
+      [skillFolder("fixture-skill")],
+      "auto",
+    );
+    await finished();
+    const sent = received().flatMap(({ type, request }) =>
+      type === "control_request" || type === "user"
+        ? [request?.subtype ?? type]
+        : [],
+    );
+    expect(sent.slice(0, 4)).toEqual([
+      "initialize",
+      "get_settings",
+      "mcp_set_servers",
+      "user",
+    ]);
+    expect(sent.filter((subtype) => subtype === "get_settings")).toHaveLength(
+      1,
+    );
+  });
+
+  test("in auto, a skill folder rule the CLI dropped stops the turn before its prompt", async () => {
+    const skill = skillFolder("fixture-skill");
+    const harness = harnessFor("skill_rule_dropped");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        skillFolders: [skill],
+        policy: { network: "open", fs: "workspace", approvals: "auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: expect.stringContaining("editing your skills"),
+    });
+    // The script edits a skill once the prompt arrives; it never does.
+    expect(harness.received().some(({ type }) => type === "user")).toBe(false);
+    expect(harness.controlRequests("mcp_set_servers")).toEqual([]);
+    expect(harness.startups()).toHaveLength(1);
   });
 
   test("every flag's value is attached to it, except the settings object", async () => {
