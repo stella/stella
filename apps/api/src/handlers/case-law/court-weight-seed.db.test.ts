@@ -76,7 +76,7 @@ const GBR_SEED = migrationPath("20261024190100_case_law_court_weight_seed_gbr");
 const BRA_SEED = migrationPath("20261111150400_case_law_court_weight_seed_bra");
 const USA_SEED = migrationPath("20260927200200_case_law_court_weight_seed_usa");
 const SVK_SEED = migrationPath("20261003122700_case_law_court_weight_seed_svk");
-const CZE_SEED = migrationPath("20261208061240_case_law_court_weight_seed_cze");
+const CZE_SEED = migrationPath("20261208193146_case_law_court_weight_seed_cze");
 
 type TestDb = ReturnType<typeof drizzle>;
 
