@@ -5,6 +5,7 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import {
@@ -90,6 +91,11 @@ const caseArbitrary = fc.record({
   citing: fc.constantFrom(...CASE_LAW_JURISDICTIONS),
   citingDate: fc.constantFrom(null, "2010-01-01", "2021-01-01"),
   citingLanguage: fc.constantFrom("cs", "sk"),
+  // A document number also reads the holders dated after the citing text.
+  identifierType: fc.constantFrom(
+    DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+  ),
   hints: fc.record({
     court: fc.constantFrom(null, "Najvyššieho súdu Českej republiky"),
     decisionType: fc.constantFrom(null, ...CITATION_DECISION_TYPE_HINTS),
@@ -129,6 +135,7 @@ const resolve = (
     },
     reference: {
       citationKey: "29cdo/3317/2007",
+      identifierType: generated.identifierType,
       hints: { ...generated.hints, courtCountry },
     },
     holders,

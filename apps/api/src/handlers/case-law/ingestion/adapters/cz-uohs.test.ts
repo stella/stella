@@ -881,7 +881,22 @@ describe("ÚOHS JSON-LD", () => {
   test("emits authority identifiers as the office prints them", async () => {
     expect(czUohsDecisionIdentifiers((await records())[0]!)).toEqual([
       { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
-      { type: "authority-decision-number", value: "ÚOHS-90001/2026/163" },
+      { type: "authority-reference-number", value: "ÚOHS-90001/2026/163" },
+    ]);
+  });
+
+  test("a reference number printed after its file number stays one reference number", () => {
+    expect(
+      czUohsDecisionIdentifiers({
+        spisová_značka: "R0901/2026/VZ",
+        číslo_jednací: "R0901/2026/VZ-90001/2026/163",
+      }),
+    ).toEqual([
+      { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
+      {
+        type: "authority-reference-number",
+        value: "ÚOHS-R0901/2026/VZ-90001/2026/163",
+      },
     ]);
   });
 

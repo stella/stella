@@ -486,6 +486,7 @@ const expectResolutionsAgree = async (
       },
       reference: {
         citationKey: row.citationKey,
+        identifierType: row.identifierType,
         hints: {
           court: row.citedCourtHint,
           courtCountry: row.citedCourtCountry,
