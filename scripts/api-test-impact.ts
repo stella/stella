@@ -208,8 +208,12 @@ const transpilers = {
   js: new Bun.Transpiler({ loader: "jsx" }),
 };
 
+// A spawned process runs files the import graph never visits (a helper that
+// runs a script with `cwd` under another app), so starting one counts as a
+// read: its reach is the paths the module names, like any other reader. The
+// shell is `Bun.$` or a `$` imported from "bun".
 const READER_PATTERN =
-  /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|Glob)\b|\bBun\s*\.\s*file\b/u;
+  /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|Glob|child_process)\b|\bBun\s*\.\s*(?:(?:file|spawn(?:Sync)?)\b|\$)|\bspawn(?:Sync)?\s*\(|\{[^}]*(?<![\w$])\$(?![\w$])[^}]*\}\s*from\s*["']bun["']/u;
 // Computed imports cannot appear in scanImports; directory scanners and
 // computed module loaders therefore run whenever source files change.
 const SCANNER_PATTERN =
@@ -625,22 +629,22 @@ export const selectApiTestImpact = ({
         }
       }
     }
-    // Whether a test's closure reads one of `apps`' files: a reader or
-    // scanner whose reach names the app, or one that may build any path.
+    // Whether a test's closure may read one of `apps`' files. A module that
+    // failed analysis or resolution hides what it imports or reads, so it
+    // counts on its own. Otherwise the closure needs a reader or scanner, and
+    // a module naming one of the apps or a root path ("all") a reader uses.
     const readsApps = (
       closure: ReadonlySet<string>,
       apps: ReadonlySet<string>,
     ) =>
-      [...closure].some(
-        (file) => graph.readers.has(file) || graph.scanners.has(file),
-      ) &&
-      ([...closure].some((file) => graph.failed.has(file)) ||
+      [...closure].some((file) => graph.failed.has(file)) ||
+      ([...closure].some(isFileReader) &&
         [...closure].some((file) => {
           const reach = graph.reaches.get(file);
-          // A root path can be built in one module and read in the module
-          // that imports it: "all" counts in a reader or scanner and in
-          // what one of them imports directly. App names count anywhere in
-          // the closure.
+          // "all" is a text match (`process.cwd()` in a stack trace counts),
+          // so it counts only where a path is plausibly read: in a reader or
+          // scanner, or in what one of them imports directly. App names
+          // count anywhere in the closure.
           return (
             (reach === "all" &&
               (isFileReader(file) ||
