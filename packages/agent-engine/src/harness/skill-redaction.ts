@@ -298,5 +298,6 @@ export const redactingSkillPaths = (
     interrupt: turn.interrupt,
     release: turn.release,
     dispose: turn.dispose,
+    sessionLost: turn.sessionLost,
   };
 };

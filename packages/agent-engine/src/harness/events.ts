@@ -16,6 +16,7 @@ import {
   type DESKTOP_RUNNER_APPROVAL_KINDS,
   type DESKTOP_RUNNER_RUN_OUTCOMES,
   type DesktopRunnerInputEvent,
+  type DesktopRunnerSessionLossReason,
   harnessBoundarySchema,
 } from "@stll/api-contract/desktop-runner";
 
@@ -64,11 +65,18 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
 };
 
 /**
+ * Why a native session cannot be resumed, as its harness said while its
+ * process ran or as it exited: the runner protocol's reasons, which the
+ * API keeps with the run so the chat's next turn starts fresh and says why.
+ * `session_not_saved`: the harness could not save the session's latest
+ * turns, so resuming it would lose them.
+ */
+export type HarnessSessionLoss = DesktopRunnerSessionLossReason;
+
+/**
  * How the turn's conversation context was established. `resume_unavailable`
  * is the visible fallback: the requested native session could not be resumed,
  * so the turn started a new session from the portable transcript instead.
- * `session_not_saved`: the harness reported it could not save the session's
- * latest turns, so resuming it would lose them.
  */
 export type HarnessContinuation =
   | { type: "fresh" }
@@ -77,9 +85,24 @@ export type HarnessContinuation =
   | { type: "forked" }
   | {
       type: "resume_unavailable";
-      reason: "session_not_found" | "resume_rejected" | "session_not_saved";
+      reason: "session_not_found" | "resume_rejected" | HarnessSessionLoss;
       message: string;
     };
+
+/** What a turn says when the session it was to continue was lost. */
+const LOST_SESSION_MESSAGES = {
+  session_not_saved:
+    "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.",
+} as const satisfies Record<HarnessSessionLoss, string>;
+
+/** What a turn reports when the session it was to continue was lost. */
+export const lostSessionContinuation = (
+  reason: HarnessSessionLoss,
+): HarnessContinuation => ({
+  type: "resume_unavailable",
+  reason,
+  message: LOST_SESSION_MESSAGES[reason],
+});
 
 /**
  * Whether the session a turn runs in already holds the chat's earlier turns,

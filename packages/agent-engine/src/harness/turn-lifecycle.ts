@@ -187,6 +187,9 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       interrupt: async () => session.interrupt(),
       release: async () => this.release(),
       dispose: async () => this.dispose(),
+      // Only a harness that says it lost a session reports one, through the
+      // turn its adapter wraps around this one.
+      sessionLost: () => null,
     };
   }
 

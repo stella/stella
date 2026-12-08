@@ -7,7 +7,10 @@ import type { ReaderAnswerCitation } from "@stll/api-contract/reader-answers";
 import { MessageResponseImpl } from "@/components/ai-elements/message-response";
 import { toSafeId } from "@/lib/safe-id";
 
-import { readerAnswerMarkdownOptions } from "./reader-answer-markdown";
+import {
+  readerAnswerMarkdownOptions,
+  readerAnswerPreviewText,
+} from "./reader-answer-markdown";
 
 const citation = {
   decisionId: toSafeId<"caseLawDecision">(
@@ -25,10 +28,13 @@ const renderAnswer = (
     <MessageResponseImpl
       {...readerAnswerMarkdownOptions({
         citations,
-        renderCitation: ({ paragraphId }) => (
-          <button type="button" data-citation={paragraphId}>
-            {paragraphId}
-          </button>
+        renderCitation: ({ paragraphId }, { citingText }) => (
+          <>
+            {citingText}
+            <button type="button" data-citation={paragraphId}>
+              {paragraphId}
+            </button>
+          </>
         ),
       })}
       isAnimating={streaming}
@@ -73,3 +79,69 @@ test("code markers remain literal and unverified markers never become chips", ()
   expect(html).toContain("[[unverified#p-99]]");
   expect(html.match(/data-citation=/gu)).toHaveLength(1);
 });
+
+test("the words before a verified marker stay in the answer", () => {
+  const html = renderAnswer(`Another paragraph ${marker}.`, false);
+  expect(html).toMatch(/Another paragraph <button[^>]*data-citation="p-3"/u);
+});
+
+test("a later citation's lead-in includes the words an earlier citation draws", () => {
+  const later = { ...citation, paragraphId: "p-9" };
+  const html = renderToStaticMarkup(
+    <MessageResponseImpl
+      {...readerAnswerMarkdownOptions({
+        citations: [citation, later],
+        renderCitation: ({ paragraphId }, { leadIn, citingText }) => (
+          <>
+            {citingText}
+            <button
+              type="button"
+              data-citation={paragraphId}
+              data-lead={leadIn}
+            />
+          </>
+        ),
+      })}
+      isAnimating={false}
+    >
+      {`Ústavní soud ${marker} v nálezu [[${later.decisionId}#p-9]] uvedl.`}
+    </MessageResponseImpl>,
+  );
+  expect(html).toMatch(/data-citation="p-9" data-lead="Ústavní soud "/u);
+});
+
+test("parentheses around a marker stay tight", () => {
+  const html = renderAnswer(`Soud ( ${marker} ) uvedl.`, false);
+  expect(html).toContain("Soud (<button");
+  expect(html).toMatch(/<\/button>\) uvedl\./u);
+});
+
+test.each([
+  [
+    `**Co říká vybraná pasáž (odst. 10)**\n\nSoud uvedl ${marker}, že *nelze*.`,
+    "Co říká vybraná pasáž (odst. 10) · Soud uvedl, že nelze.",
+  ],
+  [
+    `## Holding\n\n- First ${marker}\n- Second [[00000000-0000-4000-8000-000000000009#n10`,
+    "Holding · First · Second",
+  ],
+  // A paragraph's soft line break is a space, not a new line.
+  [
+    `Soud posuzoval smlouvu podle § 2\nodst. 1 zákona.\n\nNárok je důvodný.`,
+    "Soud posuzoval smlouvu podle § 2 odst. 1 zákona. Nárok je důvodný.",
+  ],
+  // Closing punctuation inside a quote or bracket still closes the block.
+  [
+    `Soud uvedl: „Nelze.“\n\n(Viz výše.)\n\n- Bod jedna;\n- bod dva`,
+    "Soud uvedl: „Nelze.“ (Viz výše.) Bod jedna; bod dva",
+  ],
+  // An ellipsis closes a block as a full stop does.
+  [`Soud váhal…\n\nNakonec rozhodl.`, "Soud váhal… Nakonec rozhodl."],
+])(
+  "a preview reads the answer's words, not its Markdown: %#",
+  (content, text) => {
+    expect(readerAnswerPreviewText({ content, citations: [citation] })).toBe(
+      text,
+    );
+  },
+);

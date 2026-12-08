@@ -205,7 +205,8 @@
       "snapshot": "Jurisprudência de um instantâneo fixo",
       "sourcesBehind": "Fontes desatualizadas",
       "unknown": "Data de atualização da jurisprudência desconhecida",
-      "updated": "Jurisprudência atualizada {time}"
+      "updated": "Jurisprudência atualizada {time}",
+      "updatedSourcesBehind": "Jurisprudência atualizada {time} · {count, plural, one {# fonte desatualizada} many {# fontes desatualizadas} other {# fontes desatualizadas}}"
     },
     "languages": {
       "count": "{count, plural, one {# idioma} other {# idiomas} many {# idiomas}}",

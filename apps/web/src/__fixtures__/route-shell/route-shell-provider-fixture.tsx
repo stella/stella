@@ -551,7 +551,8 @@ const installFixtureNetwork = () => {
           decisions: 0,
           updatedAt: null,
           health: "unknown",
-          syncedAt: null,
+          latestSourceSyncAt: null,
+          sourcesBehind: 0,
           ingestionRun: null,
           sources: [],
         } satisfies NonNullable<

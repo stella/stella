@@ -41,13 +41,13 @@ import {
 import type {
   CitationArrival,
   CitationArrivalDrain,
-  ReopenedCitations,
 } from "@/api/handlers/case-law/citation-resolution";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";

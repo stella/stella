@@ -8587,7 +8587,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
 exports[`MCP registry quality (advanced surface) output schema digest snapshot 1`] = `
 {
   "add_matter_member": "be74ae7c3fbfe548",
-  "case_law_coverage": "86e3f3552555421c",
+  "case_law_coverage": "ca0a36255aa25cfc",
   "check_counterparty": "68881268a2bf53ca",
   "compare_documents": "4dd3c9e69f79caef",
   "compare_documents_download": "ac5447d69ddac73a",
@@ -17004,7 +17004,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
 exports[`MCP registry quality (default surface) output schema digest snapshot 1`] = `
 {
   "add_matter_member": "be74ae7c3fbfe548",
-  "case_law_coverage": "86e3f3552555421c",
+  "case_law_coverage": "ca0a36255aa25cfc",
   "check_counterparty": "68881268a2bf53ca",
   "compare_documents": "4dd3c9e69f79caef",
   "compare_documents_download": "ac5447d69ddac73a",
@@ -21019,7 +21019,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
 
 exports[`MCP registry quality (anonymized surface) output schema digest snapshot 1`] = `
 {
-  "case_law_coverage": "86e3f3552555421c",
+  "case_law_coverage": "ca0a36255aa25cfc",
   "fetch": "a92423dd6ab599d0",
   "get_usage": "ea4d10de7624015d",
   "list_case_law_courts": "152b6e8f5dd79098",
@@ -22501,7 +22501,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
 
 exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = `
 {
-  "case_law_coverage": "86e3f3552555421c",
+  "case_law_coverage": "ca0a36255aa25cfc",
   "fetch": "8612dd4e67532303",
   "list_case_law_courts": "152b6e8f5dd79098",
   "open_case_law_decision": "9140b1618f218b59",
