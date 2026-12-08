@@ -461,7 +461,7 @@ export const sourceStoredTotalNextRefreshAt = (
 export const SOURCE_STORED_TOTAL_GLOBAL_SPACING = 10 * 60_000;
 
 /** The steps of one refresh, in order; a turn reports the last it reached. */
-export const STORED_TOTAL_REFRESH_STEP = {
+const STORED_TOTAL_REFRESH_STEP = {
   SELECT: "select",
   CANDIDATE: "candidate",
   ADMISSION: "admission",
@@ -469,7 +469,7 @@ export const STORED_TOTAL_REFRESH_STEP = {
   COUNT: "count",
   SETTLE: "settle",
 } as const;
-export type StoredTotalRefreshStep =
+type StoredTotalRefreshStep =
   (typeof STORED_TOTAL_REFRESH_STEP)[keyof typeof STORED_TOTAL_REFRESH_STEP];
 
 /**

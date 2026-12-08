@@ -445,13 +445,20 @@ describe.skipIf(!enabled)(
               new Date("2020-01-01T00:00:00Z"),
             );
             expect(row?.storedTotalAttemptedAt).toBeNull();
-            // No claim moved the slot a day on: the hold moved it back by the
-            // hold backoff from the due read its outcome is dated by.
-            const since = row?.storedTotalLastOutcomeSince;
-            expect(since).toBeInstanceOf(Date);
-            expect(row?.storedTotalNextRefreshAt?.getTime()).toBe(
-              Number(since) + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
-            );
+            // No claim moved the slot a day on. While the lane stays held, the
+            // outcome write is refused too, so the slot stands; after STOP the
+            // lane is free and the hold moves it back by the hold backoff from
+            // the due read its outcome is dated by.
+            if (transition === "stop") {
+              const since = row?.storedTotalLastOutcomeSince;
+              expect(since).toBeInstanceOf(Date);
+              expect(row?.storedTotalNextRefreshAt?.getTime()).toBe(
+                Number(since) + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+              );
+            } else {
+              expect(row?.storedTotalLastOutcomeSince).toBeNull();
+              expect(row?.storedTotalNextRefreshAt).toEqual(new Date(0));
+            }
           } finally {
             monotonic.mockRestore();
             releaseAdmission.resolve(undefined);
