@@ -5171,12 +5171,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Without the stack and the web build there is nothing to measure: a
+      # failed setup fails the job with its own cause, not as page loads.
       - name: Configure flaky-test quarantine
-        if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.e2e-stack.outcome == 'success' }}
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Check route network baseline
-        if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.e2e-stack.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         timeout-minutes: 14
         id: network-baseline
@@ -5615,10 +5617,12 @@ jobs:
           echo $! > /tmp/web.pid
 
       - name: Wait for web dev server
+        id: web-dev-server
         if: steps.e2e-stack.outcome == 'success'
         run: bash scripts/ci/wait-for-web-dev-server.sh
 
       - name: Wait for collaboration server
+        id: collab-server
         if: steps.e2e-stack.outcome == 'success'
         run: bash scripts/ci/wait-for-collab-server.sh
 
@@ -5631,7 +5635,7 @@ jobs:
 
       - name: Run Vite dependency canary
         timeout-minutes: 3
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.e2e-stack.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/run-vite-dependency-canary.json
           E2E_EXPECT_DEV_ROUTES: "true"
@@ -5643,7 +5647,7 @@ jobs:
 
       - name: Test anonymized PDF export
         timeout-minutes: 2
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.e2e-stack.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-anonymized-pdf-export.json
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:anonymized-export
@@ -5654,7 +5658,7 @@ jobs:
       # are uploaded separately with their traces and videos.
       - name: Run lockless collaboration browser suite
         timeout-minutes: 3
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.e2e-stack.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.web-dev-server.outcome == 'success' && steps.collab-server.outcome == 'success' }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/run-lockless-collaboration-browser-suite.json
           E2E_EXPECT_DEV_ROUTES: "true"
