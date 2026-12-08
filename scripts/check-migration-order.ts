@@ -6,6 +6,7 @@ import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -22,8 +23,8 @@ import {
   findSortUnstableNames,
   validateRequires,
 } from "../apps/api/src/lib/db/migration-ledger";
+import { findMigrationOrderViolations } from "./migration-commute";
 import {
-  findMigrationTimestampViolations,
   MIGRATION_FILE,
   MIGRATION_RESTAMP_COMMAND,
   MIGRATION_TIMESTAMP,
@@ -43,6 +44,7 @@ type MigrationIdentityViolation =
   | { type: "removed-base-migration"; directory: string }
   | { type: "stale-timestamp"; directory: string; newestBaseDirectory: string };
 
+const ONLINE_MIGRATION_ENTRIES = "apps/api/src/db/online-migration-entries";
 const HASH = /^[0-9a-f]{64}$/u;
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const SNAPSHOT_FILE = /^apps\/api\/drizzle\/[0-9]{14}_[^/]+\/snapshot\.json$/u;
@@ -379,11 +381,17 @@ if (import.meta.main) {
     panic("Usage: bun scripts/check-migration-order.ts <base-ref>");
   }
 
-  const { mergeBase, changes, baseInventory, baseHashes, baseDirectories } =
-    readMigrationBaseSnapshot({
-      baseRef,
-      cwd: REPO_ROOT,
-    });
+  const {
+    mergeBase,
+    changes,
+    baseInventory,
+    baseHashes,
+    baseDirectories,
+    mergeBaseDirectories,
+  } = readMigrationBaseSnapshot({
+    baseRef,
+    cwd: REPO_ROOT,
+  });
   const violation = findMigrationIdentityViolation(changes);
   if (violation?.type === "invalid-name") {
     panic(
@@ -399,16 +407,41 @@ if (import.meta.main) {
     );
   }
 
-  const timestampViolations = findMigrationTimestampViolations({
+  const onlineEntries = readdirSync(
+    path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES),
+  ).map((file) =>
+    readFileSync(path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES, file), "utf-8"),
+  );
+  const orderViolations = findMigrationOrderViolations({
     addedDirectories: changes.addedDirectories,
+    mergeBaseDirectories,
     baseDirectories,
+    readAddedSql: (directory) =>
+      new TextDecoder().decode(
+        readGitFile({
+          ref: "HEAD",
+          file: `${directory}/migration.sql`,
+          cwd: REPO_ROOT,
+        }),
+      ),
+    readBaseSql: (directory) =>
+      new TextDecoder().decode(
+        readGitFile({
+          ref: baseRef,
+          file: `${directory}/migration.sql`,
+          cwd: REPO_ROOT,
+        }),
+      ),
+    introducesOnlineStep: (folder) =>
+      onlineEntries.some((entry) => entry.includes(`"${folder}"`)),
   });
-  if (timestampViolations.length > 0) {
+  if (orderViolations.length > 0) {
     panic(
-      timestampViolations
-        .map(
-          ({ directory, newestBaseDirectory }) =>
-            `New migration ${directory} must be stamped later than the newest base migration ${newestBaseDirectory}. Re-stamp the unmerged migration later than that one; never re-stamp a merged migration.`,
+      orderViolations
+        .map((found) =>
+          found.type === "stale-timestamp"
+            ? `New migration ${found.directory} must be stamped later than ${found.newestBaseDirectory}, which this branch already had. Re-stamp the unmerged migration; never re-stamp a merged migration.`
+            : `New migration ${found.directory} sorts before ${found.newerBaseDirectory}, merged since this branch started, and the two may not commute: ${found.reason}. Fresh databases would apply them in the other order. Re-stamp the unmerged migration; never re-stamp a merged migration.`,
         )
         .concat(`Fix on the branch: ${MIGRATION_RESTAMP_COMMAND}`)
         .join("\n"),

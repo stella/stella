@@ -1,0 +1,292 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  commuteRefusal,
+  findMigrationOrderViolations,
+  MIGRATION_STAMP_CUTOFFS,
+  migrationReach,
+} from "./migration-commute";
+
+const DRIZZLE = path.resolve(import.meta.dir, "../apps/api/drizzle");
+
+const refusal = (earlier: string, later: string) =>
+  commuteRefusal({
+    earlier: migrationReach(earlier),
+    later: migrationReach(later),
+    laterName: "20990101000001_later",
+  });
+
+describe("a migration this reader cannot follow commutes with nothing", () => {
+  test.each([
+    ["a DO block", "DO $$ BEGIN PERFORM 1; END $$;"],
+    [
+      "a function body",
+      "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT count(*) FROM t $$;",
+    ],
+    [
+      "a trigger",
+      "CREATE TRIGGER g AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();",
+    ],
+    ["a call to a function it cannot see", "SELECT refresh_everything();"],
+    ["a schema-qualified call", "SELECT public.backfill_rows(10);"],
+    ["DROP ... CASCADE", "DROP TABLE t CASCADE;"],
+    ["a row write to an existing table", "UPDATE t SET a = 1;"],
+    ["a delete from an existing table", "DELETE FROM t WHERE a = 1;"],
+    ["an insert into an existing table", "INSERT INTO t (a) VALUES (1);"],
+    ["session state", "SET search_path = other;"],
+    [
+      "default privileges",
+      "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO r;",
+    ],
+    ["a grant over all tables", "GRANT SELECT ON ALL TABLES IN SCHEMA s TO r;"],
+    ["an unknown verb", "COPY t FROM STDIN;"],
+    ["an unknown object kind", "CREATE EXTENSION pg_trgm;"],
+  ])("%s", (_kind, sql) => {
+    expect(migrationReach(sql).known).toBe(false);
+    expect(refusal(sql, "CREATE TABLE unrelated (id int);")).toStartWith(
+      "it holds",
+    );
+    expect(refusal("CREATE TABLE unrelated (id int);", sql)).toContain(
+      "20990101000001_later holds",
+    );
+  });
+
+  test("a write to a table the migration creates is followed", () => {
+    const reach = migrationReach(
+      "CREATE TABLE fresh (id int);\nINSERT INTO fresh (id) VALUES (1);\nUPDATE fresh SET id = 2;",
+    );
+    expect(reach.known).toBe(true);
+  });
+
+  test("operators and keyword lists are no calls", () => {
+    expect(
+      migrationReach(
+        [
+          "GRANT SELECT, UPDATE (a, b) ON t TO r;",
+          "CREATE POLICY p ON t USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.t'::regclass));",
+          "ALTER TABLE t ADD CONSTRAINT t_c CHECK (CASE WHEN a > 0 THEN (b IS NOT NULL) ELSE true END);",
+          'CREATE TABLE IF NOT EXISTS "u" ("id" uuid DEFAULT gen_random_uuid(), "n" varchar(10));',
+        ].join("\n"),
+      ).known,
+    ).toBe(true);
+  });
+});
+
+describe("two known migrations commute only when neither writes what the other names", () => {
+  test.each([
+    [
+      "independent tables",
+      "CREATE TABLE a (id int PRIMARY KEY);",
+      "CREATE TABLE b (id int PRIMARY KEY);",
+    ],
+    [
+      "two foreign keys to one table",
+      "CREATE TABLE a (u int REFERENCES u (id));",
+      "CREATE TABLE b (u int REFERENCES u (id));",
+    ],
+    [
+      "two views over one table",
+      "CREATE VIEW va AS SELECT id FROM u;",
+      "CREATE VIEW vb AS SELECT id FROM u;",
+    ],
+    [
+      "two indexes on one table",
+      "CREATE INDEX a_idx ON u (a);",
+      "CREATE INDEX b_idx ON u (b);",
+    ],
+    [
+      "bounding settings",
+      "SET LOCAL lock_timeout = '1s';\nCREATE TABLE a (id int);",
+      "SET statement_timeout = '5s';\nCREATE TABLE b (id int);",
+    ],
+  ])("%s commute", (_kind, earlier, later) => {
+    expect(refusal(earlier, later)).toBeNull();
+    expect(refusal(later, earlier)).toBeNull();
+  });
+
+  test.each([
+    [
+      "a foreign key to a table the other alters",
+      "CREATE TABLE a (u int REFERENCES u (id));",
+      "ALTER TABLE u DROP COLUMN id;",
+    ],
+    [
+      "a view over a table the other alters",
+      "CREATE VIEW v AS SELECT a.id FROM a JOIN u ON u.id = a.id;",
+      "ALTER TABLE u RENAME TO w;",
+    ],
+    [
+      "a policy subquery reading a table the other alters",
+      "CREATE POLICY p ON a USING (EXISTS (SELECT 1 FROM members m WHERE m.a = a.id));",
+      "ALTER TABLE members ADD COLUMN role text;",
+    ],
+    [
+      "an insert ... select from a table the other drops",
+      "CREATE TABLE copy (id int);\nINSERT INTO copy (id) SELECT id FROM source;",
+      "DROP TABLE source;",
+    ],
+    [
+      "a sequence the other advances",
+      "ALTER SEQUENCE s RESTART WITH 10;",
+      "SELECT setval('s', 100);",
+    ],
+    [
+      "an implicit sequence name",
+      "CREATE TABLE t (id serial);",
+      "ALTER SEQUENCE t_id_seq OWNED BY NONE;",
+    ],
+    [
+      "an implicit index name",
+      "CREATE INDEX ON t (a);",
+      "ALTER INDEX t_a_idx RENAME TO t_a_index;",
+    ],
+    [
+      "an enum label the other compares with",
+      "ALTER TYPE state ADD VALUE 'archived';",
+      "ALTER TABLE t ADD CONSTRAINT t_state CHECK (state <> 'archived');",
+    ],
+    [
+      "a quoted table named like a keyword",
+      'ALTER TABLE "user" ADD COLUMN "a" text;',
+      'ALTER TABLE "user" ADD COLUMN "b" text;',
+    ],
+    [
+      "a grant on a table the other drops",
+      "GRANT SELECT ON t TO reader;",
+      "DROP TABLE t;",
+    ],
+    [
+      "a role the other drops",
+      "GRANT SELECT ON a TO reader;",
+      "DROP ROLE reader;",
+    ],
+    [
+      "a comment on a column the other renames",
+      "COMMENT ON COLUMN t.a IS 'x';",
+      "ALTER TABLE t RENAME COLUMN a TO b;",
+    ],
+  ])("%s does not commute", (_kind, earlier, later) => {
+    expect(refusal(earlier, later)).toStartWith("one writes");
+    expect(refusal(later, earlier)).toStartWith("one writes");
+  });
+
+  test("a migration that requires a later one keeps its order", () => {
+    expect(
+      refusal(
+        "-- requires: 20990101000001_later\nCREATE TABLE a (id int);",
+        "CREATE TABLE b (id int);",
+      ),
+    ).toBe("it requires 20990101000001_later");
+  });
+});
+
+describe("the order rule", () => {
+  const directory = (name: string) => `apps/api/drizzle/${name}`;
+  const sql = new Map([
+    [directory("20990101000000_start"), "CREATE TABLE start (id int);"],
+    [directory("20990102000000_new_table"), "CREATE TABLE fresh (id int);"],
+    [directory("20990103000000_alters_u"), "ALTER TABLE u ADD COLUMN a text;"],
+    [directory("20990104000000_merged"), "CREATE TABLE merged (id int);"],
+    [directory("20990105000000_merged_u"), "ALTER TABLE u ADD COLUMN b text;"],
+  ]);
+  const violations = (
+    added: string[],
+    base: string[],
+    online: readonly string[] = [],
+  ) =>
+    findMigrationOrderViolations({
+      addedDirectories: added.map(directory),
+      mergeBaseDirectories: [directory("20990101000000_start")],
+      baseDirectories: [
+        directory("20990101000000_start"),
+        ...base.map(directory),
+      ],
+      readAddedSql: (name) => sql.get(name) ?? "",
+      readBaseSql: (name) => sql.get(name) ?? "",
+      introducesOnlineStep: (folder) => online.includes(folder),
+    });
+
+  test("a migration after every base one passes", () => {
+    expect(violations(["20990104000000_merged"], [])).toEqual([]);
+  });
+
+  test("a migration before newer commuting base ones passes", () => {
+    expect(
+      violations(["20990102000000_new_table"], ["20990104000000_merged"]),
+    ).toEqual([]);
+  });
+
+  test("a migration before a newer base one it does not commute with is refused", () => {
+    expect(
+      violations(["20990103000000_alters_u"], ["20990105000000_merged_u"]),
+    ).toEqual([
+      {
+        type: "order-dependent",
+        directory: directory("20990103000000_alters_u"),
+        newerBaseDirectory: directory("20990105000000_merged_u"),
+        reason: "one writes what the other names: u",
+      },
+    ]);
+  });
+
+  test("a migration an online entry names keeps the newest place", () => {
+    expect(
+      violations(
+        ["20990102000000_new_table"],
+        ["20990104000000_merged"],
+        ["20990102000000_new_table"],
+      ),
+    ).toMatchObject([{ reason: "it introduces an online step" }]);
+  });
+
+  test("a migration at or before the branch start is stale whatever it touches", () => {
+    expect(violations(["20990101000000_start"], [])).toEqual([
+      {
+        type: "stale-timestamp",
+        directory: directory("20990101000000_start"),
+        newestBaseDirectory: directory("20990101000000_start"),
+      },
+    ]);
+  });
+
+  test("a migration at or before a stamp cutoff is stale", () => {
+    const cutoff = MIGRATION_STAMP_CUTOFFS.toSorted().at(-1) ?? "";
+    expect(
+      findMigrationOrderViolations({
+        addedDirectories: [directory(`${cutoff}_early`)],
+        mergeBaseDirectories: [],
+        baseDirectories: [],
+        readAddedSql: () => "CREATE TABLE early (id int);",
+        readBaseSql: () => "",
+        introducesOnlineStep: () => false,
+      }),
+    ).toMatchObject([{ type: "stale-timestamp" }]);
+  });
+});
+
+test("every committed migration is read or refused with a reason", () => {
+  const folders = readdirSync(DRIZZLE).filter((folder) =>
+    /^[0-9]{14}_/u.test(folder),
+  );
+  let known = 0;
+  for (const folder of folders) {
+    const reach = migrationReach(
+      readFileSync(path.join(DRIZZLE, folder, "migration.sql"), "utf-8"),
+    );
+    if (reach.known) {
+      known++;
+      // Every name the reader takes as touched also counts as mentioned.
+      for (const name of [...reach.writes, ...reach.reads]) {
+        expect(reach.mentions.has(name)).toBe(true);
+      }
+    } else {
+      expect(reach.reason).not.toBe("");
+    }
+  }
+  // Both outcomes occur in the real history: the reader neither refuses
+  // everything nor follows everything.
+  expect(known).toBeGreaterThan(0);
+  expect(known).toBeLessThan(folders.length);
+});
