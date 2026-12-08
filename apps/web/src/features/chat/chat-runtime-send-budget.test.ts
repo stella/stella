@@ -326,18 +326,22 @@ const APPROVAL_DESCRIPTORS = [
     responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
     responseSchema: PAYLOADLESS_APPROVAL.responseSchema,
   },
-  {
-    // An approval whose schema asks for a payload the page cannot see.
-    binds: "generic",
-    approvalSchemaHash: "server-owned",
-    responseSchemaHash: "server-owned",
-    responseSchema: undefined,
-  },
 ] as const;
+
+/** An approval whose schema asks for a payload the page cannot see, which
+ *  TanStack binds as a generic interrupt. */
+const PAYLOAD_APPROVAL = {
+  binds: "generic",
+  approvalSchemaHash: "server-owned",
+  responseSchemaHash: "server-owned",
+  responseSchema: undefined,
+} as const;
 
 /** A turn that ends waiting for the user to approve a server tool. */
 const approvalAnswer =
-  (descriptor: (typeof APPROVAL_DESCRIPTORS)[number]) =>
+  (
+    descriptor: (typeof APPROVAL_DESCRIPTORS)[number] | typeof PAYLOAD_APPROVAL,
+  ) =>
   (runId: string): ServerEvent[] => [
     { runId, threadId: THREAD_ID, type: "RUN_STARTED" },
     ...toolCallEvents(APPROVAL_CALL_ID, "save_playbook", APPROVAL_INPUT),
@@ -586,6 +590,21 @@ describe("every kind of send carries only the message it posts", () => {
       }
     },
   );
+
+  test("refuses a yes or no to an approval that asks for a payload, posting nothing", async () => {
+    const page = openScriptedPage([approvalAnswer(PAYLOAD_APPROVAL)]);
+    await askQuestion(page.runtime);
+    await page.runtime.resolveToolApproval({
+      approved: true,
+      id: `approval_${APPROVAL_CALL_ID}`,
+    });
+    // Only the question was posted: the refused answer never left the page.
+    expect(page.posted).toHaveLength(1);
+    expect(page.errors.map(({ message }) => message)).toEqual([
+      "This approval asks for details the chat cannot provide; reload the page and try again",
+    ]);
+    resetChatRequestStateForTests();
+  });
 
   test("answering an ask-user card", async () => {
     const page = openScriptedPage([

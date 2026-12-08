@@ -2017,32 +2017,65 @@ export const createChatRuntime = ({
       return Result.ok();
     }
     return await withBody(options, async () => {
-      if (interrupt?.kind === "server-tool-approval") {
-        // Stella's server tool catalog is dynamic, so the browser has no
-        // runtime tool definitions. The API describes every approval its
-        // tools ask for with the payloadless approval schema, which TanStack
-        // binds as a server tool approval; the server checks the decision
-        // against its own tool definition.
-        await resolveNativeInterrupt(() => {
-          interrupt.resolveInterrupt(response.approved);
-        });
+      if (interrupt === undefined) {
+        // Transitional reload path for turns persisted before native AG-UI
+        // interrupt descriptors were available. New live turns always resolve
+        // through their bound interrupt below.
+        await client.addLegacyToolApprovalResponse(response);
         return Result.ok();
       }
-      if (interrupt?.kind === "generic") {
-        // A server tool whose approval asks for a payload (an
-        // `approvalSchema`, which no stella tool sets today) stays a generic
-        // bound interrupt; its response schema is the strict authority.
-        await resolveNativeInterrupt(() => {
-          interrupt.resolveInterrupt({ approved: response.approved });
-        });
-        return Result.ok();
+      switch (interrupt.kind) {
+        case "server-tool-approval": {
+          // Stella's server tool catalog is dynamic, so the browser has no
+          // runtime tool definitions. The API describes every approval its
+          // tools ask for with the payloadless approval schema, which
+          // TanStack binds as a server tool approval; the server checks the
+          // decision against its own tool definition.
+          await resolveNativeInterrupt(() => {
+            interrupt.resolveInterrupt(response.approved);
+          });
+          return Result.ok();
+        }
+        case "tool-approval": {
+          // A tool the page runs itself and that asks first (the browser
+          // control tool): the page holds its definition, so the decision
+          // resolves the client tool's own approval.
+          await resolveNativeInterrupt(() => {
+            interrupt.resolveInterrupt(response.approved);
+          });
+          return Result.ok();
+        }
+        case "generic": {
+          // TanStack keeps a server tool approval generic only when the tool
+          // asks for an approval payload (an `approvalSchema`), and this page
+          // registers no interrupt definitions of its own. No stella tool
+          // sets an approval schema, so a yes or no cannot build the payload
+          // its response schema requires: refuse rather than guess one.
+          return Result.err(
+            new ChatRequestError({
+              kind: "preparation_failed",
+              message:
+                "This approval asks for details the chat cannot provide; reload the page and try again",
+            }),
+          );
+        }
+        case "unbound": {
+          // An interrupt without a binding this client understands belongs
+          // to something other than this chat's resume path, which would
+          // send an answer no run waits for.
+          return Result.err(
+            new ChatRequestError({
+              kind: "preparation_failed",
+              message:
+                "This approval cannot be answered from the chat; reload the page and try again",
+            }),
+          );
+        }
+        default: {
+          interrupt satisfies never;
+          return panic("Unhandled chat interrupt kind");
+        }
       }
-
-      // Transitional reload path for turns persisted before native AG-UI
-      // interrupt descriptors were available. New live turns always resolve
-      // through the bound interrupt above.
-      await client.addLegacyToolApprovalResponse(response);
-      return Result.ok();
     });
   };
 
