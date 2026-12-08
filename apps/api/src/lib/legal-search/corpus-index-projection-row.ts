@@ -8,8 +8,10 @@
  * upsert then asks whether the row can become projection input: an anomaly
  * the batch read found in it (`groupCaseLawIdentifiersByDecision`), or a
  * panic deriving its input or descriptor, is that row's own outcome. Every
- * lookup in a batch-wide read is resolved before a row is built, outside
- * this rule, so a lost lookup still fails the batch.
+ * lookup in a batch-wide read is resolved before a row is built, and what
+ * the manifest answers for the row's jurisdiction before its input is
+ * derived (`corpusIndexProjectionTarget`), both outside this rule, so a lost
+ * lookup or a jurisdiction the manifest cannot place still fails the batch.
  */
 import { Panic, panic, Result } from "better-result";
 
@@ -23,6 +25,7 @@ import {
   corpusIndexProjectionErases,
   type CorpusIndexProjectionErasureGate,
   type CorpusIndexProjectionInput,
+  corpusIndexProjectionTarget,
   deriveCorpusIndexProjectionDescriptor,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 
@@ -129,6 +132,10 @@ export const deriveCorpusProjectionRow = <
   if (corpusIndexProjectionErases(manifest, gate.value)) {
     return { type: "erase" };
   }
+  // The manifest's answers for the row's jurisdiction, outside the row's own
+  // derivation: a generation that cannot place the row is misconfigured, and
+  // that fails the caller rather than quarantining a healthy row.
+  const target = corpusIndexProjectionTarget(manifest, row.jurisdiction);
   if (row.anomaly !== undefined) {
     return { type: "invalid", invalid: row.anomaly };
   }
@@ -136,8 +143,13 @@ export const deriveCorpusProjectionRow = <
   if (!input.ok) {
     return derivationPanic(input.reason);
   }
+  if (input.value.jurisdiction !== row.jurisdiction) {
+    return panic(
+      `Corpus projection input left its row's jurisdiction: ${row.jurisdiction}/${input.value.jurisdiction}`,
+    );
+  }
   const descriptor = rowPart(() =>
-    deriveCorpusIndexProjectionDescriptor(manifest, input.value),
+    deriveCorpusIndexProjectionDescriptor(manifest, input.value, target),
   );
   if (!descriptor.ok) {
     return derivationPanic(descriptor.reason);
@@ -160,7 +172,9 @@ const QUARANTINED_SEED_FINGERPRINT = "0".repeat(64);
  * A row that cannot become input is seeded on its index under
  * `QUARANTINED_SEED_FINGERPRINT`, and `invalid` says why, for the seeder to
  * quarantine it once written. The index comes from the manifest and the
- * jurisdiction alone, outside the row's own derivation.
+ * jurisdiction alone, outside the row's own derivation, as
+ * `deriveCorpusProjectionRow` resolves it: a jurisdiction the manifest
+ * cannot place fails the seeder, whatever the row's own outcome.
  */
 export const corpusProjectionSeedDescriptor = (
   manifest: CorpusIndexManifest,

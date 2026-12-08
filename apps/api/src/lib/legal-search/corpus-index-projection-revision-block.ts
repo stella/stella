@@ -23,11 +23,11 @@ import {
 import {
   type CorpusProjectionCanonicalInvalid,
   corpusProjectionQuarantineMessage,
+  logCorpusProjectionQuarantined,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   CORPUS_PROJECTION_REPAIR_BATCH_SIZE,
   type CorpusIndexProjectionSubject,
-  CorpusIndexProjectionSubjectInvalidError,
   CorpusIndexProjectionSubjectMissingError,
   reconcileCorpusProjectionDesiredStatesTx,
   reconcileCorpusProjectionDesiredStateTx,
@@ -41,7 +41,6 @@ import {
   type CorpusProjectionMaterialsResult,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
-import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
   cancelCorpusProjectionReservationsTx,
   classifyCorpusProjectionReservationFailureTx,
@@ -462,15 +461,16 @@ const rederiveSubjectAlone = async (
       cause instanceof Error ? cause : new UnhandledException({ cause }),
   });
   if (reconciled.isOk()) {
-    return reconciled.value.isOk()
-      ? reconciledOutcome(reconciled.value.value)
-      : { type: "held" };
+    if (reconciled.value.isErr()) {
+      return { type: "held" };
+    }
+    const { invalid, ...outcome } = reconciled.value.value;
+    return invalid === undefined
+      ? reconciledOutcome(outcome)
+      : { type: "invalid", invalid };
   }
   if (reconciled.error instanceof CorpusIndexProjectionSubjectMissingError) {
     return { type: "missing" };
-  }
-  if (reconciled.error instanceof CorpusIndexProjectionSubjectInvalidError) {
-    return { type: "invalid", invalid: reconciled.error.invalid };
   }
   return await Promise.reject(reconciled.error);
 };

@@ -22,6 +22,7 @@ import {
   caseLawRankingSignalChanges,
   caseLawSources,
   corpusIndexGenerations,
+  corpusIndexJurisdictionServing,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
@@ -32,11 +33,13 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 import {
+  advanceCorpusProjectionDesiredStateTx,
   CorpusIndexProjectionSubjectInvalidError,
   ensureCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceByIdTx,
   lockActiveCorpusProjectionSourceTx,
   reconcileCorpusProjectionDesiredStatesTx,
+  reconcileCorpusProjectionDesiredStateTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
   synchronizeRetiredCaseLawProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -162,12 +165,12 @@ afterAll(async () => {
   await client.close();
 });
 
-const bootstrap = async () =>
+const bootstrap = async (generation: string = GENERATION) =>
   await runInTransaction(
     async (tx) =>
       await bootstrapCorpusProjectionDesiredStateBatchTx(tx, {
         family: "case_law",
-        generation: GENERATION,
+        generation,
         limit: 10,
       }),
   );
@@ -474,4 +477,139 @@ test("a decision past the cap that owes an erasure is erased on every path, quar
     });
   });
   await expectErased();
+});
+
+test("a single-subject writer erases what one generation is owed although another cannot derive the decision", async () => {
+  // The flip moved Czech readers to `SERVING`, so `GENERATION` owes the
+  // decision an erasure; `SERVING` owes it an upsert it cannot derive.
+  const SERVING = "case_law_v8";
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: SERVING,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS[SERVING]),
+    status: "building",
+  });
+  await storeCaseNumbers(DECISION_IDENTIFIER_STORED_MAX_COUNT);
+  const EXTRA = "12-1(CON)";
+  const overCap = {
+    code: "identifier_count_exceeded",
+    reason: `decision ${DECISION_ID} has more than ${String(DECISION_IDENTIFIER_STORED_MAX_COUNT)} identifiers`,
+  } as const;
+  /** Both generations seeded at the cap, then the decision pushed past it. */
+  const seededThenOverCap = async () => {
+    await db.delete(corpusIndexJurisdictionServing).where(sql`true`);
+    await db.delete(corpusIndexProjectionStates).where(sql`true`);
+    await db
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.value, EXTRA));
+    await bootstrap(GENERATION);
+    await bootstrap(SERVING);
+    await db.insert(caseLawDecisionIdentifiers).values({
+      decisionId: DECISION_ID,
+      type: "case-number",
+      value: EXTRA,
+      normalizedValue: EXTRA.toLowerCase(),
+    });
+    await db.insert(corpusIndexJurisdictionServing).values({
+      family: "case_law",
+      jurisdiction: "CZE",
+      generation: SERVING,
+      fromGeneration: GENERATION,
+    });
+  };
+  const generationsOf = async () =>
+    (
+      await db
+        .select()
+        .from(corpusIndexProjectionStates)
+        .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID))
+        .orderBy(corpusIndexProjectionStates.generation)
+    ).map(({ generation, desiredAction, workStatus, lastFailureKind }) => ({
+      generation,
+      desiredAction,
+      workStatus,
+      lastFailureKind,
+    }));
+  const erased = {
+    generation: GENERATION,
+    desiredAction: "erase",
+    workStatus: "eligible",
+    lastFailureKind: null,
+  } as const;
+  const quarantined = {
+    generation: SERVING,
+    desiredAction: "upsert",
+    workStatus: "blocked",
+    lastFailureKind: "canonical_invalid",
+  } as const;
+
+  // The canonical writer of one subject: the erasure is written and the
+  // generation it cannot derive is quarantined, as a source batch does.
+  await seededThenOverCap();
+  await runInTransaction(async (tx) => {
+    const lock =
+      (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+      panic("No active case-law projection");
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+      lock,
+      subject,
+    });
+  });
+  expect(await generationsOf()).toEqual([erased, quarantined]);
+
+  // The writer that advances one canonical mutation.
+  await seededThenOverCap();
+  expect(
+    await runInTransaction(
+      async (tx) => await advanceCorpusProjectionDesiredStateTx(tx, subject),
+    ),
+  ).toMatchObject({ generationCount: 1 });
+  expect(await generationsOf()).toEqual([erased, quarantined]);
+
+  // The repair of one subject writes the erasure and returns the decision
+  // invalid, for its settlement to quarantine the lease as a batch repair's.
+  await seededThenOverCap();
+  const repaired = await runInTransaction(
+    async (tx) => await reconcileCorpusProjectionDesiredStateTx(tx, subject),
+  );
+  expect(repaired.isOk() ? repaired.value : null).toMatchObject({
+    changed: true,
+    generationCount: 1,
+    invalid: overCap,
+  });
+  expect(await generationsOf()).toEqual([
+    erased,
+    { ...quarantined, workStatus: "eligible", lastFailureKind: null },
+  ]);
+});
+
+test("a jurisdiction the manifest declares no index for fails the caller rather than quarantining the decision", async () => {
+  const undeclared = "Undeclared case-law jurisdiction: XXX";
+  const moveTo = async (id: DecisionId, country: string) => {
+    await db
+      .update(caseLawDecisions)
+      .set({ country })
+      .where(eq(caseLawDecisions.id, id));
+  };
+
+  // A healthy decision: the source batch fails whole, its batch mate's
+  // writes included, and nothing is quarantined.
+  await bootstrap();
+  const before = [await stateOf(DECISION_ID), await stateOf(MATE_ID)];
+  await moveTo(MATE_ID, "XXX");
+  await storeMateCaseNumbers(["13-3(CON)"]);
+  expect(
+    String(await rejectionOf(synchronizeBatch([DECISION_ID, MATE_ID]))),
+  ).toContain(undeclared);
+  expect([await stateOf(DECISION_ID), await stateOf(MATE_ID)]).toEqual(before);
+
+  // A decision already refused for its own shape: its seed still needs the
+  // manifest's index, and the page fails rather than seeding anything.
+  await moveTo(MATE_ID, "CZE");
+  await moveTo(DECISION_ID, "XXX");
+  await db.delete(corpusIndexProjectionStates).where(sql`true`);
+  await storeCaseNumbers(DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
+  expect(String(await rejectionOf(bootstrap()))).toContain(undeclared);
+  expect(await db.select().from(corpusIndexProjectionStates)).toEqual([]);
 });

@@ -13,6 +13,8 @@ import {
   type DecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 
+import { logger } from "@/api/lib/observability/logger";
+
 /**
  * Why a canonical row cannot become projection input: more identifiers than
  * a decision may store, or a derivation that panicked on the row. Each is a
@@ -150,6 +152,27 @@ export const corpusProjectionQuarantineMessage = ({
   derivation?: CorpusProjectionDerivation;
 }): string =>
   `${corpusProjectionQuarantinePrefix(derivation)}${reason}: ${detail}`;
+
+/** The event every quarantined state logs, whichever path quarantined it. */
+export const logCorpusProjectionQuarantined = ({
+  generation,
+  indexId,
+  entityId,
+  reason,
+}: {
+  generation: string;
+  indexId: string | null;
+  entityId: string;
+  reason: CorpusProjectionCanonicalInvalidReason;
+}): void => {
+  logger.warn("corpus_projection.quarantined", {
+    generation,
+    indexId,
+    entityId,
+    reason,
+    ...CURRENT_CORPUS_PROJECTION_DERIVATION,
+  });
+};
 
 export type CorpusProjectionQuarantine = CorpusProjectionDerivation & {
   reason: CorpusProjectionCanonicalInvalidReason;

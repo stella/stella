@@ -15,6 +15,7 @@ import {
 import type { CaseLawRankingSignals } from "@/api/lib/legal-search/case-law-ranking-signals";
 import { UNDATED_DECISION_TIMESTAMP } from "@/api/lib/legal-search/corpus-index-config";
 import {
+  type CorpusIndexGroupContract,
   corpusIndexGroupContractForJurisdiction,
   requireCourtPartitionIdentity,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -212,13 +213,9 @@ const publisherFingerprintFields = (
  * re-projects the decision.
  */
 const groupContractFingerprintFields = (
-  manifest: CorpusIndexManifest,
+  contract: CorpusIndexGroupContract,
   input: CaseLawProjectionInput,
 ): { groupContract?: Record<string, string | readonly string[]> } => {
-  const contract = corpusIndexGroupContractForJurisdiction(
-    manifest,
-    input.jurisdiction,
-  );
   switch (contract.type) {
     case "base":
       return {};
@@ -255,19 +252,19 @@ const groupContractFingerprintFields = (
  * the content hash it is derived from.
  */
 const rankingSignalFingerprintFields = (
-  manifest: CorpusIndexManifest,
+  writesRankingSignals: boolean,
   input: CaseLawProjectionInput,
 ): { rankingSignals?: Record<string, string | number | boolean | null> } =>
-  corpusIndexRankingSignals(manifest) === null
-    ? {}
-    : {
+  writesRankingSignals
+    ? {
         rankingSignals: {
           citationAuthorityBucket: input.rankingSignals.citationAuthorityBucket,
           courtId: input.courtId,
           languageGroupKey: input.rankingSignals.languageGroupKey,
           languageGroupShared: input.rankingSignals.languageGroupShared,
         },
-      };
+      }
+    : {};
 
 /**
  * A decision in a language its jurisdiction does not declare is blocked, not
@@ -283,9 +280,48 @@ export const undeclaredLanguageFingerprintFields = (
     ? { documentLanguage: "undeclared" }
     : {};
 
+/**
+ * What a generation's manifest answers for a document in one jurisdiction,
+ * apart from the document's own fields: its index, its group's contract, and
+ * what the generation fingerprints. A manifest that cannot answer (a
+ * jurisdiction it declares no index for, among others) is a configuration
+ * failure, never the document's, so `deriveCorpusProjectionRow` resolves this
+ * outside a row's own derivation and the failure fails its caller.
+ */
+export type CorpusIndexProjectionTarget = {
+  manifestDigest: string;
+  indexId: string;
+  stemsDocuments: boolean;
+  publisher: CorpusIndexPublisherFields;
+  writesRankingSignals: boolean;
+  /** The jurisdiction's group contract; case law only. */
+  groupContract: CorpusIndexGroupContract | null;
+};
+
+export const corpusIndexProjectionTarget = (
+  manifest: CorpusIndexManifest,
+  jurisdiction: string,
+): CorpusIndexProjectionTarget => ({
+  manifestDigest: corpusIndexManifestDigest(manifest),
+  indexId: corpusIndexIdFromManifest(manifest, jurisdiction),
+  stemsDocuments: corpusIndexStemFields(manifest) !== null,
+  publisher: corpusIndexPublisherFields(manifest),
+  writesRankingSignals: corpusIndexRankingSignals(manifest) !== null,
+  groupContract:
+    manifest.family === "case_law"
+      ? corpusIndexGroupContractForJurisdiction(manifest, jurisdiction)
+      : null,
+});
+
+/**
+ * `input`'s descriptor under `manifest`'s generation. With `target` given, it
+ * was resolved for the input's jurisdiction already, and nothing here asks
+ * the manifest anything but whether the document is erased.
+ */
 export const deriveCorpusIndexProjectionDescriptor = (
   manifest: CorpusIndexManifest,
   input: CorpusIndexProjectionInput,
+  target?: CorpusIndexProjectionTarget,
 ): CorpusIndexProjectionDescriptor => {
   if (manifest.family !== input.family) {
     return panic(
@@ -296,7 +332,14 @@ export const deriveCorpusIndexProjectionDescriptor = (
     return { action: "erase" };
   }
 
-  const indexId = corpusIndexIdFromManifest(manifest, input.jurisdiction);
+  const {
+    manifestDigest,
+    indexId,
+    stemsDocuments,
+    publisher,
+    writesRankingSignals,
+    groupContract,
+  } = target ?? corpusIndexProjectionTarget(manifest, input.jurisdiction);
   // The manifest digest pins the stem *fields*; the algorithms filling them
   // live outside it, so a stemmer change would otherwise leave
   // already-projected documents holding stems the read path no longer asks
@@ -304,15 +347,12 @@ export const deriveCorpusIndexProjectionDescriptor = (
   // document's own language, the one the builder stems it under, so a change
   // to one language re-projects that language's documents alone; one that
   // writes none keeps the fingerprints it already has.
-  const morphology =
-    corpusIndexStemFields(manifest) === null
-      ? {}
-      : {
-          morphology: morphologyKey(documentMorphologyLanguage(input.language)),
-        };
+  const morphology = stemsDocuments
+    ? { morphology: morphologyKey(documentMorphologyLanguage(input.language)) }
+    : {};
   const common = {
     contract: "corpus-index-projection-v1",
-    manifestDigest: corpusIndexManifestDigest(manifest),
+    manifestDigest,
     documentId: input.documentId,
     contentHash: input.contentHash,
     indexId,
@@ -332,8 +372,8 @@ export const deriveCorpusIndexProjectionDescriptor = (
       // so a generation carrying a publisher field folds its metadata reading
       // in and re-projects when a publisher edits it. A generation without the
       // fields keeps the fingerprints it already has.
-      const publisher = publisherFingerprintFields(
-        corpusIndexPublisherFields(manifest),
+      const publisherFields = publisherFingerprintFields(
+        publisher,
         input.metadata,
       );
       return {
@@ -348,9 +388,13 @@ export const deriveCorpusIndexProjectionDescriptor = (
           decisionDateTimestamp:
             input.decisionDate ?? UNDATED_DECISION_TIMESTAMP,
           ecli: input.ecli,
-          ...publisher,
-          ...groupContractFingerprintFields(manifest, input),
-          ...rankingSignalFingerprintFields(manifest, input),
+          ...publisherFields,
+          ...groupContractFingerprintFields(
+            groupContract ??
+              panic("A case-law target carries its group contract"),
+            input,
+          ),
+          ...rankingSignalFingerprintFields(writesRankingSignals, input),
           ...undeclaredLanguageFingerprintFields(input),
           // Only where identifiers are hidden, so every fingerprint projected
           // before the count existed keeps its bytes.

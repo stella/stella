@@ -5610,13 +5610,18 @@ export const lockRequeueableQuarantinedCorpusProjectionStates = async (
     .for("update", { skipLocked: true });
 
 /**
- * Every generation's desired state of one canonical subject, its row already
- * locked: what a single-subject reconciliation plans from, the quarantine
- * that blocks its work included.
+ * The desired state of one canonical subject in each of `generations`, its
+ * row already locked: what a single-subject writer plans from, the
+ * quarantine that blocks its work included. Taken by generation, the order
+ * the drain and the repair batches take one entity's states in.
  */
 export const lockCorpusProjectionSubjectStates = async (
   tx: Transaction,
-  { family, entityId }: { family: CorpusFamily; entityId: string },
+  {
+    family,
+    entityId,
+    generations,
+  }: { family: CorpusFamily; entityId: string; generations: readonly string[] },
 ) =>
   await tx
     .select({
@@ -5633,8 +5638,11 @@ export const lockCorpusProjectionSubjectStates = async (
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.entityId, entityId),
+        inArray(corpusIndexProjectionStates.generation, [...generations]),
       ),
     )
+    .orderBy(asc(corpusIndexProjectionStates.generation))
+    .limit(generations.length)
     .for("update");
 
 /** Canonical rows precede desired-state rows in the projection lock order. */

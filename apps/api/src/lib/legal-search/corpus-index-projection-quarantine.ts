@@ -8,12 +8,12 @@ import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-cont
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusProjectionCanonicalInvalid,
-  type CorpusProjectionCanonicalInvalidReason,
   corpusProjectionCurrentQuarantineStarts,
   type CorpusProjectionDerivation,
   type CorpusProjectionQuarantine,
   corpusProjectionQuarantineMessage,
   CURRENT_CORPUS_PROJECTION_DERIVATION,
+  logCorpusProjectionQuarantined,
   parseCorpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { deriveLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -28,27 +28,6 @@ import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-in
 import { moveCorpusProjectionStatesWorkTx } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
-
-/** The event every quarantined state logs, whichever path quarantined it. */
-export const logCorpusProjectionQuarantined = ({
-  generation,
-  indexId,
-  entityId,
-  reason,
-}: {
-  generation: string;
-  indexId: string | null;
-  entityId: string;
-  reason: CorpusProjectionCanonicalInvalidReason;
-}): void => {
-  logger.warn("corpus_projection.quarantined", {
-    generation,
-    indexId,
-    entityId,
-    reason,
-    ...CURRENT_CORPUS_PROJECTION_DERIVATION,
-  });
-};
 
 /**
  * Quarantine the states of entities whose canonical rows a desired-state
