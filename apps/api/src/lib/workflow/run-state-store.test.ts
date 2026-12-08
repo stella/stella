@@ -286,7 +286,7 @@ describe("workflow finalization state reads", () => {
     ]);
     const store = createWorkflowRunStateStore({
       send: async (command, args) =>
-        command === "GET" ? (values.get(args[0] ?? "") ?? null) : null,
+        command === "GET" ? (values.get(args.at(0) ?? "") ?? null) : null,
     });
 
     const result = await store.readFinalizationState({
@@ -312,7 +312,7 @@ describe("workflow finalization state reads", () => {
     const store = createWorkflowRunStateStore({
       send: async (command, args) => {
         if (command === "EXPIRE") {
-          keys.push(args[0] ?? "");
+          keys.push(args.at(0) ?? "");
         }
         return 1;
       },
@@ -337,7 +337,7 @@ describe("workflow finalization state reads", () => {
     ]);
     const store = createWorkflowRunStateStore({
       send: async (command, args) =>
-        command === "GET" ? (values.get(args[0] ?? "") ?? null) : null,
+        command === "GET" ? (values.get(args.at(0) ?? "") ?? null) : null,
     });
 
     expect(await store.isCurrentRequest({ requestId, workspaceId })).toBe(true);

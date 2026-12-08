@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { memberChannel, valkeyChannel } from "@stll/redis-config/channels";
+
 import { detached } from "@/api/lib/analytics/capture";
 import type { RunHolder } from "@/api/lib/desktop-runner/store";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -80,7 +82,8 @@ const bestEffort = (
 const PUBLISH_TIMEOUT_MS = 2000;
 const CONNECT_TIMEOUT_MS = 2000;
 
-const channelOf = (instanceId: string) => `desktop-runner:${instanceId}`;
+const channelOf = (instanceId: string) =>
+  memberChannel("desktop-runner-doorbell", instanceId);
 
 type RedisDoorbellClient = Pick<
   ReturnType<typeof createRedisClient>,
@@ -302,7 +305,7 @@ export const createLocalRunBell = (): DesktopRunnerRunBell => {
   };
 };
 
-const RUN_BELL_CHANNEL = "desktop-runner-run-events";
+const RUN_BELL_CHANNEL = valkeyChannel("desktop-runner-run-events");
 
 type RedisRunBellOptions = Pick<RedisDoorbellOptions, "createClient">;
 
