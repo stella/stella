@@ -18,6 +18,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
   emitSourceStoredTotalHoldHeartbeats,
+  SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
   sourceStoredTotalHoldHeartbeat,
 } from "./source-total-hold";
 import {
@@ -83,23 +84,24 @@ const unknownRefresh = async (sourceId: SafeId<"caseLawSource">, now: Date) =>
     countSource: async () => panic("UNKNOWN admission must not count"),
   });
 
-test("UNKNOWN holds persist and warn once per source and durable slot across new refresh invocations", async () => {
+test("UNKNOWN holds persist, move the slot back, and warn once per source and slot", async () => {
   const first = await seed();
   const second = await seed();
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  const firstRetry = new Date(
+    NOW.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+  );
   try {
     expect(await unknownRefresh(first, NOW)).toBe("held");
+    // Not due again before its backoff ends: nothing is read or warned.
     expect(await unknownRefresh(first, new Date(NOW.getTime() + 1000))).toBe(
-      "held",
-    );
-    expect(await unknownRefresh(first, new Date(NOW.getTime() + 2000))).toBe(
-      "held",
+      "fresh",
     );
     expect(warn).toHaveBeenCalledTimes(1);
     expect(await read(first)).toEqual({
       heldSince: NOW,
       warnedSlot: NOW,
-      due: NOW,
+      due: firstRetry,
       attemptedAt: null,
       total: null,
       asOf: null,
@@ -116,21 +118,24 @@ test("UNKNOWN holds persist and warn once per source and durable slot across new
     expect(await unknownRefresh(second, secondHeldAt)).toBe("held");
     expect(warn).toHaveBeenCalledTimes(2);
     expect((await read(second)).heldSince).toEqual(secondHeldAt);
-    const nextSlot = new Date(NOW.getTime() + 4000);
-    await db
-      .update(caseLawSources)
-      .set({ storedTotalNextRefreshAt: nextSlot })
-      .where(eq(caseLawSources.id, first));
-    expect(await unknownRefresh(first, new Date(NOW.getTime() + 5000))).toBe(
-      "held",
-    );
-    expect(await unknownRefresh(first, new Date(NOW.getTime() + 6000))).toBe(
-      "held",
-    );
+    // The retry finds the moved slot due, holds it, and warns for it once.
+    expect(await unknownRefresh(first, firstRetry)).toBe("held");
+    expect(warn).toHaveBeenCalledTimes(3);
+    // A late UNKNOWN for the slot already moved on records nothing.
+    await recordSourceStoredTotalHold({
+      scopedDb,
+      sourceId: first,
+      now: firstRetry,
+      slot: firstRetry,
+      admission: "unknown",
+    });
     expect(warn).toHaveBeenCalledTimes(3);
     const firstAfter = await read(first);
     expect(firstAfter.heldSince).toEqual(NOW);
-    expect(firstAfter.warnedSlot).toEqual(nextSlot);
+    expect(firstAfter.warnedSlot).toEqual(firstRetry);
+    expect(firstAfter.due).toEqual(
+      new Date(firstRetry.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS),
+    );
     expect(firstAfter.attemptedAt).toBeNull();
     expect((await read(second)).warnedSlot).toEqual(NOW);
   } finally {
@@ -138,10 +143,13 @@ test("UNKNOWN holds persist and warn once per source and durable slot across new
   }
 });
 
-test("an ordinary gate hold persists the yielded gauge and UNKNOWN warns once in that same slot", async () => {
+test("an ordinary gate hold persists the yielded gauge and UNKNOWN warns once in the slot it moved to", async () => {
   const sourceId = await seed();
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
   const holdAt = new Date(NOW.getTime() + 1000);
+  const retry = new Date(
+    holdAt.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+  );
   try {
     expect(
       await refreshSourceStoredTotal({
@@ -157,7 +165,7 @@ test("an ordinary gate hold persists the yielded gauge and UNKNOWN warns once in
     expect(held).toEqual({
       heldSince: holdAt,
       warnedSlot: null,
-      due: NOW,
+      due: retry,
       attemptedAt: null,
       total: null,
       asOf: null,
@@ -169,20 +177,26 @@ test("an ordinary gate hold persists the yielded gauge and UNKNOWN warns once in
       }).BackfillYielded,
     ).toBe(1);
     expect(warn).not.toHaveBeenCalled();
-    expect(await unknownRefresh(sourceId, new Date(NOW.getTime() + 2000))).toBe(
-      "held",
-    );
-    expect(await unknownRefresh(sourceId, new Date(NOW.getTime() + 3000))).toBe(
-      "held",
-    );
+    // UNKNOWN warns once in the slot the hold moved to, however often it
+    // recurs there, including from the refresh that then moves it again.
+    for (let repeat = 0; repeat < 2; repeat += 1) {
+      await recordSourceStoredTotalHold({
+        scopedDb,
+        sourceId,
+        now: retry,
+        slot: retry,
+        admission: "unknown",
+      });
+    }
+    expect(await unknownRefresh(sourceId, retry)).toBe("held");
     expect(warn).toHaveBeenCalledTimes(1);
     expect((await read(sourceId)).heldSince).toEqual(holdAt);
-    expect((await read(sourceId)).warnedSlot).toEqual(NOW);
+    expect((await read(sourceId)).warnedSlot).toEqual(retry);
     await recordSourceStoredTotalHold({
       scopedDb,
       sourceId,
-      now: new Date(NOW.getTime() + 4000),
-      slot: NOW,
+      now: new Date(retry.getTime() + 1000),
+      slot: retry,
       admission: "held",
     });
     expect(warn).toHaveBeenCalledTimes(1);
@@ -226,6 +240,11 @@ test("a granted refresh clears the durable hold and a stale UNKNOWN result canno
   let oldUnknown: ReturnType<typeof refreshSourceStoredTotal> | undefined;
   try {
     expect(await unknownRefresh(sourceId, NOW)).toBe("held");
+    // This stands for the hold backoff ending: the slot is due again.
+    await db
+      .update(caseLawSources)
+      .set({ storedTotalNextRefreshAt: NOW })
+      .where(eq(caseLawSources.id, sourceId));
     oldUnknown = refreshSourceStoredTotal({
       scopedDb,
       deadline: roomyDeadline(),
@@ -416,7 +435,7 @@ test("a selection cut short by the cycle signal holds without observing a failur
   }
 });
 
-test("the emitted fixed-dimension gauge includes only due held sources on the database clock", async () => {
+test("the emitted fixed-dimension gauge includes only held sources due within the hold backoff on the database clock", async () => {
   // This emission scenario owns its hold census; older fixture rows cannot contribute.
   await db
     .update(caseLawSources)
@@ -457,6 +476,20 @@ test("the emitted fixed-dimension gauge includes only due held sources on the da
       heldTooLong: false,
       holdCause: "admission_held",
       _aws: { CloudWatchMetrics: [{ Dimensions: [["Backfill"]] }] },
+    });
+    // A hold that moved its slot back by the backoff still counts.
+    await db
+      .update(caseLawSources)
+      .set({
+        storedTotalNextRefreshAt: new Date(
+          epoch + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS - 60_000,
+        ),
+      })
+      .where(eq(caseLawSources.id, due));
+    await emitSourceStoredTotalHoldHeartbeats(scopedDb);
+    expect(JSON.parse(String(stdout.mock.calls.at(-1)?.at(0)))).toMatchObject({
+      BackfillYielded: 1,
+      heldSince: dueHeldSince.getTime(),
     });
     await db
       .update(caseLawSources)

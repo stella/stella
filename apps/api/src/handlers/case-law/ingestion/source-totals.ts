@@ -70,7 +70,10 @@ import {
   SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
   type SourceStoredTotalAdmission,
 } from "./source-total-admission";
-import { emitSourceStoredTotalHoldHeartbeats } from "./source-total-hold";
+import {
+  emitSourceStoredTotalHoldHeartbeats,
+  SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+} from "./source-total-hold";
 
 /**
  * Both halves of a source's coverage figure, and the only writer of either.
@@ -456,6 +459,19 @@ export const sourceStoredTotalNextRefreshAt = (
 };
 
 export const SOURCE_STORED_TOTAL_GLOBAL_SPACING = 10 * 60_000;
+
+/** The steps of one refresh, in order; a turn reports the last it reached. */
+export const STORED_TOTAL_REFRESH_STEP = {
+  SELECT: "select",
+  CANDIDATE: "candidate",
+  ADMISSION: "admission",
+  CLAIM: "claim",
+  COUNT: "count",
+  SETTLE: "settle",
+} as const;
+export type StoredTotalRefreshStep =
+  (typeof STORED_TOTAL_REFRESH_STEP)[keyof typeof STORED_TOTAL_REFRESH_STEP];
+
 /**
  * Global stored-total claims serialize on this database-local bigint key,
  * hashed with seed 0. It is separate from db-load-gate's two-int lock namespace;
@@ -477,7 +493,10 @@ export type StoredTotalRefresh =
   | "fresh"
   /** The previous figure stands; a claimed attempt still backs off. */
   | "unavailable"
-  /** Admission held; the overdue slot remains available for a later cycle. */
+  /**
+   * Admission held, or the refresh ran out of time. Before the claim, the
+   * source's slot moves back by the hold backoff.
+   */
   | "held"
   /**
    * The source was removed, or claimed again, while the count ran; the count
@@ -516,6 +535,8 @@ type RefreshSourceStoredTotalOptions = {
    * slot. A refresh that ends before its own read records its outcome by it.
    */
   selected?: { at: Date; slot: Date };
+  /** Told each step as the refresh enters it. */
+  onStep?: (step: StoredTotalRefreshStep) => void;
   countSource?: (
     sourceId: SafeId<"caseLawSource">,
     options?: SourceCountConnectionOptions,
@@ -740,7 +761,7 @@ const observeOutcomeUnrecorded = (
   );
 };
 
-/** The row only changes with the outcome, so a repeated outcome costs no write. */
+/** A repeated outcome keeps the time it began; only a new one restarts it. */
 const storedTotalOutcomeValues = (
   outcome: StoredTotalRefreshOutcome,
   at: SQL,
@@ -756,10 +777,12 @@ const storedTotalOutcomeValues = (
  * What an outcome write must still find, as the hold write does: before the
  * claim, the slot the refresh read as due; after it, the refresh's own
  * claim. Another refresh that claimed or settled the source since has moved
- * both, so its outcome stands.
+ * both, so its outcome stands. A refresh held before its claim also moves
+ * the slot it found to `deferTo`, in the same write.
  */
 type StoredTotalOutcomeFence =
-  { type: "slot"; slot: Date } | { type: "claim"; claimed: Date };
+  | { type: "slot"; slot: Date; deferTo?: Date }
+  | { type: "claim"; claimed: Date };
 
 const storedTotalOutcomeFence = (fence: StoredTotalOutcomeFence) => {
   switch (fence.type) {
@@ -796,7 +819,12 @@ const recordSourceStoredTotalOutcome = async ({
         async (tx) =>
           await writeSourceTotals({
             tx,
-            values: storedTotalOutcomeValues(outcome, atSql),
+            values: {
+              ...storedTotalOutcomeValues(outcome, atSql),
+              ...(fence.type === "slot" && fence.deferTo !== undefined
+                ? { storedTotalNextRefreshAt: fence.deferTo }
+                : {}),
+            },
             // A refresh that read the source before the latest recorded
             // outcome began is older news than that outcome.
             where: and(
@@ -901,6 +929,38 @@ const claimSourceRefreshTx = async ({
     : undefined;
 };
 
+type RefreshProgress = {
+  due?: { at: Date; slot: Date };
+  claimed?: Date;
+};
+
+/**
+ * Before the claim an outcome is dated by the due read and fenced by its slot,
+ * and every one but the spacing's moves the slot back by the hold backoff;
+ * after it, dated and fenced by the claim.
+ */
+const outcomeDateAndFence = (
+  due: { at: Date; slot: Date },
+  claimed: Date | undefined,
+  outcome: StoredTotalRefreshOutcome,
+): { at: Date; fence: StoredTotalOutcomeFence } =>
+  claimed === undefined
+    ? {
+        at: due.at,
+        fence: {
+          type: "slot",
+          slot: due.slot,
+          ...(outcome === STORED_TOTAL_REFRESH_OUTCOME.SPACED
+            ? {}
+            : {
+                deferTo: new Date(
+                  due.at.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+                ),
+              }),
+        },
+      }
+    : { at: claimed, fence: { type: "claim", claimed } };
+
 /** Admission precedes the durable claim; failed counts retain the claimed backoff. */
 export const refreshSourceStoredTotal = async ({
   scopedDb,
@@ -910,34 +970,24 @@ export const refreshSourceStoredTotal = async ({
   readDatabaseNow = readSourceRefreshDatabaseNow,
   countSource = countSourceOnDedicatedConnection,
   selected,
+  onStep,
 }: RefreshSourceStoredTotalOptions): Promise<StoredTotalRefresh> => {
   const { signal } = deadline;
   const startWaitMs = () => Math.max(0, Math.ceil(remainingCycleMs(deadline)));
   const boundedDb: IngestionScopedDb = async (fn) =>
     await scopedDb(fn, { laneWaitMs: startWaitMs(), signal });
   // Where the refresh got to: an outcome is written only for a source read
-  // as due, dated by that read and fenced by its slot; after the committed
-  // claim, dated and fenced by the claim, as the settlement is, and a
-  // failure is the count's.
-  const progress: {
-    due?: { at: Date; slot: Date };
-    claimed?: Date;
-  } = selected === undefined ? {} : { due: selected };
+  // as due (see outcomeDateAndFence); after the committed claim a failure is
+  // the count's.
+  const progress: RefreshProgress =
+    selected === undefined ? {} : { due: selected };
   const recordOutcome = async (outcome: StoredTotalRefreshOutcome) => {
     if (progress.due !== undefined) {
       await recordSourceStoredTotalOutcome({
         scopedDb,
         sourceId,
         outcome,
-        ...(progress.claimed === undefined
-          ? {
-              at: progress.due.at,
-              fence: { type: "slot", slot: progress.due.slot },
-            }
-          : {
-              at: progress.claimed,
-              fence: { type: "claim", claimed: progress.claimed },
-            }),
+        ...outcomeDateAndFence(progress.due, progress.claimed, outcome),
       });
     }
   };
@@ -950,6 +1000,7 @@ export const refreshSourceStoredTotal = async ({
   const attempt = await Result.tryPromise({
     try: async () => {
       signal.throwIfAborted();
+      onStep?.(STORED_TOTAL_REFRESH_STEP.CANDIDATE);
       const candidate = await boundedDb(
         async (tx) =>
           await readSourceRefreshCandidate({ tx, sourceId, readDatabaseNow }),
@@ -963,6 +1014,7 @@ export const refreshSourceStoredTotal = async ({
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.SPACED);
         return "fresh" as const;
       }
+      onStep?.(STORED_TOTAL_REFRESH_STEP.ADMISSION);
       const admission = await acquireAdmission();
       if (admission !== "granted") {
         await recordSourceStoredTotalHold({
@@ -978,6 +1030,7 @@ export const refreshSourceStoredTotal = async ({
         logger.info("case_law.source_stored_total.held", { sourceId });
         return "held" as const;
       }
+      onStep?.(STORED_TOTAL_REFRESH_STEP.CLAIM);
       const claimed = await boundedDb(async (tx) => {
         await setSharedStatementTimeout(tx, Math.max(1, startWaitMs()));
         await setSharedLockTimeout(
@@ -1014,6 +1067,7 @@ export const refreshSourceStoredTotal = async ({
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED);
         return "held" as const;
       }
+      onStep?.(STORED_TOTAL_REFRESH_STEP.COUNT);
       const counted = await countSource(sourceId, {
         signal,
         remainingStartWaitMs: startWaitMs,
@@ -1027,6 +1081,7 @@ export const refreshSourceStoredTotal = async ({
         storedTotalCountSchema,
         typeof counted === "number" ? counted : counted.value,
       );
+      onStep?.(STORED_TOTAL_REFRESH_STEP.SETTLE);
       const settlementDb: IngestionScopedDb = async (fn) =>
         await scopedDb(fn, {
           laneWaitMs: Math.max(
@@ -1145,23 +1200,20 @@ const scheduleUnscheduledSourcesTx = async ({
 };
 
 /**
- * The most overdue due source (or `sourceId`, when it is given and due), also
- * while the global spacing is closed: locked for this transaction, skipping
- * rows another transaction holds, with whether the spacing lets a refresh
- * start. When `heldAs` names why the source waits, that outcome is recorded
- * on the locked row in a savepoint of this transaction, and nothing is
- * written while the row already says so; a failed write is observed, and the
- * scheduling and the selection stand.
+ * The most overdue due source, also while the global spacing is closed:
+ * locked for this transaction, skipping rows another transaction holds, with
+ * whether the spacing lets a refresh start. When `heldAs` names why the source
+ * waits, that outcome is recorded on the locked row in a savepoint of this
+ * transaction, and nothing is written while the row already says so; a failed
+ * write is observed, and the scheduling and the selection stand.
  */
 const selectMostOverdueSourceTx = async ({
   tx,
   now,
-  sourceId,
   heldAs,
 }: {
   tx: Transaction;
   now: Date;
-  sourceId?: SafeId<"caseLawSource">;
   heldAs: (due: {
     spacingOpen: boolean;
   }) => StoredTotalRefreshOutcome | undefined;
@@ -1175,10 +1227,7 @@ const selectMostOverdueSourceTx = async ({
       })
       .from(caseLawSources)
       .where(
-        and(
-          sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
-          sourceId === undefined ? undefined : eq(caseLawSources.id, sourceId),
-        ),
+        sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
       )
       .orderBy(
         asc(caseLawSources.storedTotalNextRefreshAt),
@@ -1224,7 +1273,7 @@ const selectMostOverdueSourceTx = async ({
   return due;
 };
 
-/** One oldest eligible source per ingestion cycle, including after a restart. */
+/** The most overdue source's refresh, one per maintenance turn, including after a restart. */
 export const refreshNextSourceStoredTotal = async (
   options: RefreshNextSourceStoredTotalOptions,
 ): Promise<StoredTotalRefresh> => {
@@ -1234,6 +1283,7 @@ export const refreshNextSourceStoredTotal = async (
     deadline,
   } = options;
   const { signal } = deadline;
+  options.onStep?.(STORED_TOTAL_REFRESH_STEP.SELECT);
   const scopedDb: IngestionScopedDb = async (fn) =>
     await baseDb(fn, {
       laneWaitMs: Math.max(0, Math.ceil(remainingCycleMs(deadline))),
@@ -1288,71 +1338,6 @@ export const refreshNextSourceStoredTotal = async (
       slot: selected.value.slot ?? new Date(0),
     },
   });
-};
-
-/**
- * A run given no cycle budget gives a count no time, so it does not
- * refresh. It says so in the log, and its own source, when due, records the
- * hold through the same scheduling and selection; a failed write is
- * observed, not raised.
- *
- * The source's first slot, when it has none, is set in a short transaction
- * of its own. The hold is then dated under the refresh claim's lock, which
- * waits on no row: a claim committed before it has moved the source's slot
- * on, so the source is not due, and a claim that follows it is dated later
- * and records its own outcome over it. Its waits are bounded like the
- * claim's, so a run's tail never waits on a stalled claim.
- */
-export const recordSourceStoredTotalWithoutBudget = async ({
-  scopedDb,
-  sourceId,
-  readDatabaseNow = readSourceRefreshDatabaseNow,
-}: {
-  scopedDb: IngestionScopedDb;
-  sourceId: SafeId<"caseLawSource">;
-  readDatabaseNow?: (tx: Transaction) => Promise<Date>;
-}): Promise<void> => {
-  logger.warn("case_law.source_stored_total.no_cycle_budget", {
-    sourceId,
-    outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-  });
-  const bounded = async (tx: Transaction) => {
-    await setSharedStatementTimeout(tx, STORED_TOTAL_OUTCOME_WAIT_MS);
-    await setSharedLockTimeout(tx, STORED_TOTAL_LOCK_TIMEOUT_MS);
-  };
-  const recorded = await Result.tryPromise(async () => {
-    await scopedDb(
-      async (tx) => {
-        await bounded(tx);
-        await scheduleUnscheduledSourcesTx({
-          tx,
-          now: await readDatabaseNow(tx),
-          unscheduled: [{ id: sourceId }],
-        });
-      },
-      { laneWaitMs: STORED_TOTAL_OUTCOME_WAIT_MS },
-    );
-    return await scopedDb(
-      async (tx) => {
-        // A claim that holds the lock longer ends this hold unrecorded.
-        await bounded(tx);
-        await takeSourceStoredTotalClaimLockTx(tx);
-        return await selectMostOverdueSourceTx({
-          tx,
-          now: await readDatabaseNow(tx),
-          sourceId,
-          heldAs: () => STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-        });
-      },
-      { laneWaitMs: STORED_TOTAL_OUTCOME_WAIT_MS },
-    );
-  });
-  if (Result.isError(recorded)) {
-    observeOutcomeUnrecorded(recorded.error, {
-      step: "recordSourceStoredTotalWithoutBudget",
-      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-    });
-  }
 };
 
 /** Every source's reported total, for coverage reporting. */
@@ -1491,17 +1476,29 @@ const SOURCE_STORED_TOTAL_TURN_BUDGET_MS =
   SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS + 20_000;
 
 /**
- * One refresh of the most overdue source on a deadline of its own, so a
- * runner can keep counts current apart from how much time its cycles leave.
+ * How long past its budget a turn may still run. The deadline aborts every
+ * step at the budget, so a turn this late is stuck on a wait that ignores the
+ * abort, and says so.
+ */
+const SOURCE_STORED_TOTAL_TURN_OVERRUN_MS = 30_000;
+
+/**
+ * One refresh of the most overdue source on a deadline of its own, the only
+ * path that counts a source. Every turn logs how it ended: its result, the
+ * last step it reached, its admission, and how long it took; a turn that
+ * outlives its bound is logged as it overruns, then again as it ends.
  */
 export const runSourceStoredTotalMaintenanceTurn = async (
   runtime: SourceStoredTotalMaintenanceRuntime,
   {
     budgetMs = SOURCE_STORED_TOTAL_TURN_BUDGET_MS,
+    boundMs = budgetMs + SOURCE_STORED_TOTAL_TURN_OVERRUN_MS,
     abortEarlyOn,
     countSource,
   }: {
     budgetMs?: number;
+    /** When a turn still running is logged as overrunning. */
+    boundMs?: number;
     abortEarlyOn?: readonly AbortSignal[];
     countSource?: RefreshSourceStoredTotalOptions["countSource"];
   } = {},
@@ -1512,20 +1509,62 @@ export const runSourceStoredTotalMaintenanceTurn = async (
   ) {
     return panic("A stored-count turn needs at least the count's own budget");
   }
+  const startedAt = performance.now();
+  const elapsedMs = () => Math.round(performance.now() - startedAt);
   const deadline = startCycleDeadline({
     budgetMs,
     ...(abortEarlyOn === undefined ? {} : { abortEarlyOn }),
   });
-  return await refreshNextSourceStoredTotal({
+  const turn: {
+    step: StoredTotalRefreshStep;
+    admission?: SourceStoredTotalAdmission;
+    admissionPhase?: "reserve" | "start";
+    admittedAfterMs?: number;
+  } = { step: STORED_TOTAL_REFRESH_STEP.SELECT };
+  const turnFields = () => ({
+    "storedTotalTurn.step": turn.step,
+    "storedTotalTurn.elapsedMs": elapsedMs(),
+    "storedTotalTurn.admission": turn.admission ?? null,
+    "storedTotalTurn.admissionPhase": turn.admissionPhase ?? null,
+    "storedTotalTurn.admittedAfterMs": turn.admittedAfterMs ?? null,
+  });
+  const refresh = refreshNextSourceStoredTotal({
     scopedDb: runtime.scopedDb,
     deadline,
     ...(countSource === undefined ? {} : { countSource }),
-    acquireAdmission: async (phase) =>
-      await runtime.acquireAdmission({
+    onStep: (step) => {
+      turn.step = step;
+    },
+    acquireAdmission: async (phase) => {
+      const admission = await runtime.acquireAdmission({
         deadline,
         ...(phase === undefined ? {} : { phase }),
-      }),
+      });
+      turn.admission = admission;
+      turn.admissionPhase = phase ?? "reserve";
+      turn.admittedAfterMs ??= elapsedMs();
+      return admission;
+    },
   });
+  const overrun = Promise.withResolvers<"overran">();
+  const bound = setTimeout(() => {
+    overrun.resolve("overran");
+  }, boundMs);
+  let result: StoredTotalRefresh | "failed" = "failed";
+  try {
+    if ((await Promise.race([refresh, overrun.promise])) === "overran") {
+      logger.warn("case_law.source_stored_total.turn_overran", turnFields());
+    }
+    // Awaited still, so two turns never run at once.
+    result = await refresh;
+    return result;
+  } finally {
+    clearTimeout(bound);
+    logger.info("case_law.source_stored_total.turn", {
+      "storedTotalTurn.result": result,
+      ...turnFields(),
+    });
+  }
 };
 
 /** Retire the snapshot and any claim that could publish a pre-removal count. */
