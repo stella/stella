@@ -2,13 +2,13 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import {
   CHAT_ACTIVE_RUN_STATE,
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
-} from "@stll/api-contract/chat";
-import type { ChatThreadPinState } from "@stll/api-contract/chat";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
+} from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 import { assertProperty } from "@stll/property-testing";
 
 import type { Fetch } from "@/connection/http";

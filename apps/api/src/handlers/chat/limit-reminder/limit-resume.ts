@@ -3,12 +3,12 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_TURN_INTENT } from "@stll/api-contract/chat";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_RUN_TARGET_KIND,
   type ChatLocalRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_HARNESS_STATE } from "@stll/api-contract/desktop-runner";
 import { mapWithConcurrency } from "@stll/concurrency";
 

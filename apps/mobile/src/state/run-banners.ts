@@ -1,5 +1,5 @@
-import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat";
-import type { ChatActiveRunState } from "@stll/api-contract/chat";
+import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
+import type { ChatActiveRunState } from "@stll/api-contract/chat-thread-state";
 
 import { runsByThread } from "@/state/chat-runs";
 import type { ActiveChatRun } from "@/state/chat-runs";

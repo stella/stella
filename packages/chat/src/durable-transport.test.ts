@@ -593,7 +593,8 @@ describe("durable chat transport", () => {
         runId: RUN_ID,
       });
       const approval = client.getInterrupts().at(0);
-      // Dynamic server tools are bound as generic native interrupts, as in web.
+      // An approval whose schema asks for a payload (this binding's hash is
+      // not the payloadless one) stays a generic native interrupt, as in web.
       expect(approval?.kind).toBe("generic");
       if (approval?.kind !== "generic") {
         return;

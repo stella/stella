@@ -5,8 +5,9 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_TURN_ID_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnBudget } from "@stll/chat-limits";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -27,6 +28,7 @@ import { relinquishChatTurnRuns } from "@/api/handlers/chat/chat-turn-run";
 import type { LocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import { decodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
+import getMessages from "@/api/handlers/chat/messages/list";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import type { SendMessageDependencies } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
@@ -34,7 +36,10 @@ import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
-import { streamChat } from "@/api/handlers/chat/stream-chat";
+import {
+  ChatTurnFailureResponse,
+  streamChat,
+} from "@/api/handlers/chat/stream-chat";
 import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
 import { createStellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
@@ -42,7 +47,8 @@ import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { applyResponseHeaders, type ResponseHeaders } from "@/api/http/context";
+import type { ResponseSet } from "@/api/http/context";
+import { toResponse } from "@/api/http/respond";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
@@ -60,6 +66,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { CORS_EXPOSED_HEADERS } from "@/api/lib/security-headers";
 import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type {
@@ -199,6 +206,51 @@ const CHAT_ROUTE_PATH = "/v1/chat";
 /** The Stop route: `/v1/chat/threads/:threadId/turns/:turnId/cancel`. */
 const CHAT_TURN_CANCEL_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/turns\/(?<turnId>[^/]+)\/cancel$/u;
+/**
+ * The response headers a page on another origin reads without CORS exposing
+ * them (the Fetch standard's CORS-safelisted response headers).
+ */
+const CORS_SAFELISTED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+  "cache-control",
+  "content-language",
+  "content-length",
+  "content-type",
+  "expires",
+  "last-modified",
+  "pragma",
+]);
+/** The API origin the web modules call, which `setup-env.ts` sets. */
+const webApiOrigin = () =>
+  process.env["VITE_API_URL"] ?? panic("setup-env.ts sets VITE_API_URL");
+const CORS_EXPOSED: ReadonlySet<string> = new Set(
+  CORS_EXPOSED_HEADERS.map((header) => header.toLowerCase()),
+);
+
+/**
+ * `response` as the page reads it: the page reads the API from another
+ * origin, so it sees only the headers a browser lets it read there,
+ * safelisted or exposed by the API's CORS (`CORS_EXPOSED_HEADERS`, which
+ * carries every `CHAT_RESPONSE_HEADER`). A header the page depends on that
+ * CORS does not expose is missing here as it is in the browser.
+ */
+const readAcrossOrigins = (response: Response): Response => {
+  const headers = new Headers();
+  for (const [name, value] of response.headers) {
+    if (CORS_SAFELISTED_RESPONSE_HEADERS.has(name) || CORS_EXPOSED.has(name)) {
+      headers.append(name, value);
+    }
+  }
+  return new Response(response.body, {
+    headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
+};
+
+/** The thread page's read of the stored thread:
+ *  `/v1/chat/threads/:threadId/messages`. */
+const CHAT_THREAD_MESSAGES_PATH =
+  /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages$/u;
 const LIVE_TURN_STATUSES = ["accepted", "running"] as const;
 /** The checks a hand-built send answers for: the stored thread's, the
  *  requests the provider was handed, and the run's independence from its
@@ -229,36 +281,6 @@ class ApprovalToolFailure extends TaggedError("ApprovalToolFailure")<{
 class ChatConnectionLostError extends TaggedError("ChatConnectionLostError")<{
   message: string;
 }> {}
-
-/** The HTTP answer a route's status response makes (a refusal, or a Stop's
- *  answer), as the browser sees it. */
-/**
- * The route's answer as the page receives it: a refusal carries the headers
- * the handler set, as the router's response does (a replayed command names
- * its turn there).
- */
-const statusResponse = (
-  answer: unknown,
-  set: ResponseHeaders = {},
-): Response => {
-  if (answer instanceof Response) {
-    return answer;
-  }
-  const status: unknown =
-    typeof answer === "object" && answer !== null
-      ? Reflect.get(answer, "code")
-      : undefined;
-  const body: unknown =
-    typeof answer === "object" && answer !== null
-      ? Reflect.get(answer, "response")
-      : undefined;
-  const headers = new Headers({ "Content-Type": "application/json" });
-  applyResponseHeaders(headers, set, { overwrite: false });
-  return new Response(JSON.stringify(body ?? { message: "Refused" }), {
-    headers,
-    status: typeof status === "number" ? status : 500,
-  });
-};
 
 /**
  * Where the harness's model calls are answered: the scripted provider by
@@ -386,6 +408,8 @@ export const createApprovalHarness = ({
   const turnSettlementFailures = new Map<string, unknown>();
   /** Per thread: the narrower budget its turns run under. */
   const turnBudgets = new Map<string, ChatTurnBudget>();
+  /** Threads whose next stream refuses to open (`refuseNextStream`). */
+  const refusingThreads = new Set<string>();
   /** Every run started on a thread, by its terminal promise. */
   const runSettlements = new Map<string, Promise<unknown>[]>();
   const notifyTurnSettlement = (threadId: string) => {
@@ -559,6 +583,18 @@ export const createApprovalHarness = ({
           notifyTurnSettlement(props.threadId);
         },
       );
+      if (refusingThreads.delete(props.threadId)) {
+        // As `streamChat` refuses a turn its model cannot take, before the
+        // stream opens.
+        return {
+          type: "refused",
+          response: new ChatTurnFailureResponse({
+            failureCode: "unsupported-input",
+            payload: { message: "This model cannot take this turn" },
+            status: 422,
+          }),
+        };
+      }
       const turnBudget = turnBudgets.get(props.threadId);
       return await streamChat({
         ...props,
@@ -893,7 +929,7 @@ export const createApprovalHarness = ({
     // the handler set.
     return typeof answer === "object" && answer !== null && "turn" in answer
       ? Response.json(answer, { status: set.status })
-      : statusResponse(answer);
+      : toResponse(answer, set);
   };
 
   const readSnapshot = async (threadId: SafeId<"chatThread">) =>
@@ -996,7 +1032,7 @@ export const createApprovalHarness = ({
       // without it none of the checks below could run.
       if (turnId === null) {
         return violationsOf(CHAT_ORACLE.persistedRunIdentity, [
-          { missingTurnHeader: CHAT_TURN_ID_HEADER, threadId },
+          { missingTurnHeader: CHAT_RESPONSE_HEADER.turnId, threadId },
         ]);
       }
       const turn = snapshot.turns.find(({ id }) => id === turnId);
@@ -1075,7 +1111,7 @@ export const createApprovalHarness = ({
             ctx,
             ended: "complete",
             snapshot,
-            turnId: result.headers.get(CHAT_TURN_ID_HEADER),
+            turnId: result.headers.get(CHAT_RESPONSE_HEADER.turnId),
           }),
           ...findWireIdentityViolations(chunks),
           ...findUnstoredWireResults({
@@ -1094,7 +1130,7 @@ export const createApprovalHarness = ({
             snapshot,
             reload,
             threadId,
-            turnId: result.headers.get(CHAT_TURN_ID_HEADER),
+            turnId: result.headers.get(CHAT_RESPONSE_HEADER.turnId),
           })),
           ...(await findUnstableRefs(threadId, snapshot)),
           ...findTranscriptViolations(provider.takeRequests(threadId)),
@@ -1200,7 +1236,7 @@ export const createApprovalHarness = ({
     const ctx = contextFromBody(body, undefined, headers);
     const result = await handle(ctx);
     if (!(result instanceof Response && result.ok)) {
-      return statusResponse(result, ctx.set.headers);
+      return toResponse(result, ctx.set);
     }
     // Reading the stream is what runs the turn; it stops at the stall. In
     // this process the run lives on, stalled, until `close` ends it.
@@ -1377,7 +1413,7 @@ export const createApprovalHarness = ({
         ended: ending === "complete" && stopped ? "stopped" : ending,
         raw,
         text,
-        turnId: response.headers.get(CHAT_TURN_ID_HEADER),
+        turnId: response.headers.get(CHAT_RESPONSE_HEADER.turnId),
       });
     };
     const done = settleResponse();
@@ -1394,9 +1430,9 @@ export const createApprovalHarness = ({
   const refuse = async (
     endRecord: RecordEnd,
     rejection: unknown,
-    set: ResponseHeaders,
+    set: ResponseSet,
   ) => {
-    const response = statusResponse(rejection, set);
+    const response = toResponse(rejection, set);
     const refusal = await response.clone().text();
     if (!refusal.includes(`"${CHAT_COMMAND_ERROR_CODE.replayed}"`)) {
       clientFindings.push(
@@ -1410,7 +1446,7 @@ export const createApprovalHarness = ({
       response: {
         body: await response.clone().text(),
         status: response.status,
-        turnId: response.headers.get(CHAT_TURN_ID_HEADER),
+        turnId: response.headers.get(CHAT_RESPONSE_HEADER.turnId),
       },
     });
     return response;
@@ -1459,7 +1495,7 @@ export const createApprovalHarness = ({
           response: {
             body: await refused.clone().text(),
             status: refused.status,
-            turnId: refused.headers.get(CHAT_TURN_ID_HEADER),
+            turnId: refused.headers.get(CHAT_RESPONSE_HEADER.turnId),
           },
         });
         return { done: Promise.resolve(), response: refused };
@@ -1488,7 +1524,7 @@ export const createApprovalHarness = ({
       }
       return {
         done: Promise.resolve(),
-        response: await refuse(endRecord, result, ctx.set.headers),
+        response: await refuse(endRecord, result, ctx.set),
       };
     }
     const ctx = contextFromBody(raw, signal, headers);
@@ -1496,7 +1532,7 @@ export const createApprovalHarness = ({
     if (outcome.status === "rejected") {
       return {
         done: Promise.resolve(),
-        response: await refuse(endRecord, outcome.rejection, ctx.set.headers),
+        response: await refuse(endRecord, outcome.rejection, ctx.set),
       };
     }
     clientFindings.push(...outcome.violations);
@@ -1511,7 +1547,7 @@ export const createApprovalHarness = ({
         response: {
           body: outcome.text,
           status: 200,
-          turnId: outcome.headers.get(CHAT_TURN_ID_HEADER),
+          turnId: outcome.headers.get(CHAT_RESPONSE_HEADER.turnId),
         },
       },
       outcome.page,
@@ -1528,6 +1564,16 @@ export const createApprovalHarness = ({
     init?: RequestInit,
   ): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
+    const answer = await routeFetch(url, input, init);
+    return url.origin === new URL(webApiOrigin()).origin
+      ? readAcrossOrigins(answer)
+      : answer;
+  };
+  const routeFetch = async (
+    url: URL,
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const resume =
       /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/turns\/(?<turnId>[^/]+)\/(?<delivery>resume|join)$/u.exec(
         url.pathname,
@@ -1565,7 +1611,32 @@ export const createApprovalHarness = ({
       if (typeof answer === "object" && answer !== null && "type" in answer) {
         return Response.json(answer, { status: set.status });
       }
-      return statusResponse(answer);
+      return toResponse(answer, set);
+    }
+    const read = CHAT_THREAD_MESSAGES_PATH.exec(url.pathname)?.groups;
+    if (read?.["threadId"] !== undefined && (init?.method ?? "GET") === "GET") {
+      const set = { headers: {}, status: 200 };
+      const answer: unknown = await getMessages.handler(
+        asTestRaw<Parameters<typeof getMessages.handler>[0]>({
+          getWorkspaceAccess: async () => await Promise.resolve(null),
+          managedAIResidency: "eu",
+          memberRole: sessionMemberRole("owner"),
+          orgAIConfig: organizationAIConfig,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          params: { threadId: toSafeId<"chatThread">(read["threadId"]) },
+          promptCachingEnabled,
+          query: Object.fromEntries(url.searchParams),
+          request: new Request(url.toString(), init),
+          route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
+          safeDb,
+          scopedDb,
+          session: { activeOrganizationId: ids.orgA },
+          set,
+          user: { id: userId },
+        }),
+      );
+      // Answered as the route answers it.
+      return toResponse(answer, set);
     }
     const cancel = CHAT_TURN_CANCEL_PATH.exec(url.pathname)?.groups;
     if (
@@ -1648,8 +1719,6 @@ export const createApprovalHarness = ({
             inFlightListeners.delete(listener);
           };
         },
-        page: await reloadPage(threadId),
-        reload: async () => await reloadPage(threadId),
         threadId,
       });
     });
@@ -1854,6 +1923,14 @@ export const createApprovalHarness = ({
      */
     crashDuringNextRequest: (threadId: SafeId<"chatThread">) => {
       crashingThreads.add(threadId);
+    },
+    /**
+     * Makes `threadId`'s next stream refuse before it opens, as `streamChat`
+     * refuses a turn its model cannot take: the request has accepted the
+     * turn, and its run stores the failure.
+     */
+    refuseNextStream: (threadId: SafeId<"chatThread">) => {
+      refusingThreads.add(threadId);
     },
     /** The execution `threadId`'s crashed request left running, if any. */
     crashedExecutionOf: (threadId: SafeId<"chatThread">) =>

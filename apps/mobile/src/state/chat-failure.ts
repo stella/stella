@@ -74,6 +74,7 @@ export const CHAT_FAILURE_KEYS = {
   local_runner_folder_not_approved: "refusalFolderNotApproved",
   local_runner_tools_unavailable: "errorToolsUnavailable",
   local_runner_actions_unchecked: "errorActionsUnchecked",
+  local_runner_network_policy_unavailable: "errorNetworkPolicyUnavailable",
   unknown: "aiUnknown",
 } as const satisfies Record<
   AIErrorKind,

@@ -18,6 +18,8 @@ import {
   HarnessStartError,
   type HarnessTurn,
   type HarnessTurnInput,
+  limitsNetwork,
+  networkPolicyRefusal,
 } from "../adapter";
 import {
   type HarnessContinuation,
@@ -1070,6 +1072,11 @@ const startTurn = async (
         message: `${options.definition.displayName} does not run in this approval mode.`,
       }),
     );
+  }
+  // Without an OS sandbox nothing holds the agent's commands to the
+  // organization's network limit, so a limited turn fails before it starts.
+  if (limitsNetwork(input.policy)) {
+    return Result.err(networkPolicyRefusal(options.definition.displayName));
   }
   const checked = await tooOldVersion(options);
   if (Result.isError(checked)) {

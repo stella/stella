@@ -637,6 +637,7 @@
       "auditLogsSentenceIssued": "تم إصدار {resource}.",
       "auditLogsSentenceLegalHoldPlaced": "تم فرض {resource}.",
       "auditLogsSentenceLegalHoldReleased": "تم رفع {resource}.",
+      "auditLogsSentenceNetworkPolicyRefused": "تم رفض تشغيل وكيل البرمجة بسبب قيد الشبكة في {resource}.",
       "auditLogsSentenceRedeemed": "تم استرداد {resource}.",
       "auditLogsSentenceRefused": "تم رفض {resource}.",
       "auditLogsSentenceReview": "تمت مراجعة {resource}.",

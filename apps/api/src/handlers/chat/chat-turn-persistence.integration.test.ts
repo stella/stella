@@ -34,6 +34,7 @@ import {
   withClaimedChatTurnExecution,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnExecutionClaim } from "@/api/handlers/chat/chat-turn-persistence";
+import { NO_UNSTARTED_APPROVALS } from "@/api/handlers/chat/chat-turn-settlement";
 import {
   clientMessageFromPageRow,
   loadChatMessagePage,
@@ -398,6 +399,7 @@ describe("durable chat turn persistence", () => {
 
     unwrap(
       await persistFailedChatTurn({
+        unstarted: NO_UNSTARTED_APPROVALS,
         indexThread: async () => await Promise.resolve(),
         code: "connector-discovery",
         execution,

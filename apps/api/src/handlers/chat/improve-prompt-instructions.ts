@@ -1,7 +1,7 @@
 import {
   CHAT_PROMPT_IMPROVEMENT_STRATEGY,
   type ChatPromptImprovementStrategy,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-prompt-improvement";
 
 const LEGAL_PROMPT_CONTEXT =
   "The prompt is for work in a legal context. Preserve the user's language; improve the prompt without translating it.";

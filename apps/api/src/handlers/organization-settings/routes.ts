@@ -31,6 +31,7 @@ import enrolFeature from "@/api/handlers/organization-settings/feature-enrolment
 import getFeatureEnrolments from "@/api/handlers/organization-settings/feature-enrolments/get";
 import unenrolFeature from "@/api/handlers/organization-settings/feature-enrolments/unenrol";
 import readOrganizationSettings from "@/api/handlers/organization-settings/get";
+import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
 import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
@@ -155,6 +156,7 @@ export const organizationSettingsRoute = mount(
       },
       "/sanctions-monitoring": { POST: updateSanctionsMonitoring },
       "/local-runs": { POST: updateLocalRunApprovalCeiling },
+      "/local-runs/network": { POST: updateLocalRunNetworkPolicy },
       "/desktop-ai-actions": { POST: updateDesktopAIActionPolicy },
       "/practice-jurisdictions": { POST: updatePracticeJurisdictions },
       "/preview": { POST: previewOrganizationSettings },
