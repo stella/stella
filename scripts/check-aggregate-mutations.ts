@@ -104,6 +104,9 @@ const isPropertyAssignment = (node: Node): node is Property =>
   !node.method &&
   !node.shorthand &&
   node.kind === "init";
+/** A plain `key: value` or shorthand `key` property, never a method or accessor. */
+const isInitProperty = (node: Node): node is Property =>
+  node.type === "Property" && !node.method && node.kind === "init";
 const isStringLiteral = (
   node: Node | null | undefined,
 ): node is Extract<Node, { type: "Literal" }> & { value: string } =>
@@ -1370,12 +1373,7 @@ const hasInvoiceMatterAcquisition = (
     }) ||
     options?.type !== "ObjectExpression" ||
     // A shorthand `workspaceId` names its binding as plainly as `workspaceId: x`.
-    !options.properties.every(
-      (property) =>
-        property.type === "Property" &&
-        !property.method &&
-        property.kind === "init",
-    ) ||
+    !options.properties.every(isInitProperty) ||
     options.properties.some((property) => property.computed)
   ) {
     return false;
