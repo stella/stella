@@ -404,7 +404,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await write).toEqual({
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
-        kept: PROCESS_DECISION_KEPT.NOTHING,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
         searchVectorFailed: false,
       });
       expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);
