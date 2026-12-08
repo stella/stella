@@ -756,6 +756,7 @@ describe("a step the run asks the member to approve", () => {
           ?.parts.some(
             (part) =>
               part.type === "tool-call" &&
+              "approval" in part &&
               part.approval?.id === APPROVAL_REQUEST_ID,
           ),
       ).toBe(true);
