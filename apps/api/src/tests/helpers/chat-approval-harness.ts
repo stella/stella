@@ -27,6 +27,7 @@ import { relinquishChatTurnRuns } from "@/api/handlers/chat/chat-turn-run";
 import type { LocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import { decodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
+import getMessages from "@/api/handlers/chat/messages/list";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import type { SendMessageDependencies } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
@@ -203,6 +204,10 @@ const CHAT_ROUTE_PATH = "/v1/chat";
 /** The Stop route: `/v1/chat/threads/:threadId/turns/:turnId/cancel`. */
 const CHAT_TURN_CANCEL_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/turns\/(?<turnId>[^/]+)\/cancel$/u;
+/** The thread page's read of the stored thread:
+ *  `/v1/chat/threads/:threadId/messages`. */
+const CHAT_THREAD_MESSAGES_PATH =
+  /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages$/u;
 const LIVE_TURN_STATUSES = ["accepted", "running"] as const;
 /** The checks a hand-built send answers for: the stored thread's, the
  *  requests the provider was handed, and the run's independence from its
@@ -1555,6 +1560,31 @@ export const createApprovalHarness = ({
       }
       return toResponse(answer, set);
     }
+    const read = CHAT_THREAD_MESSAGES_PATH.exec(url.pathname)?.groups;
+    if (read?.["threadId"] !== undefined && (init?.method ?? "GET") === "GET") {
+      const set = { headers: {}, status: 200 };
+      const answer: unknown = await getMessages.handler(
+        asTestRaw<Parameters<typeof getMessages.handler>[0]>({
+          getWorkspaceAccess: async () => await Promise.resolve(null),
+          managedAIResidency: "eu",
+          memberRole: sessionMemberRole("owner"),
+          orgAIConfig: organizationAIConfig,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          params: { threadId: toSafeId<"chatThread">(read["threadId"]) },
+          promptCachingEnabled,
+          query: Object.fromEntries(url.searchParams),
+          request: new Request(url.toString(), init),
+          route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
+          safeDb,
+          scopedDb,
+          session: { activeOrganizationId: ids.orgA },
+          set,
+          user: { id: userId },
+        }),
+      );
+      // Answered as the route answers it.
+      return toResponse(answer, set);
+    }
     const cancel = CHAT_TURN_CANCEL_PATH.exec(url.pathname)?.groups;
     if (
       cancel?.["threadId"] !== undefined &&
@@ -1636,8 +1666,6 @@ export const createApprovalHarness = ({
             inFlightListeners.delete(listener);
           };
         },
-        page: await reloadPage(threadId),
-        reload: async () => await reloadPage(threadId),
         threadId,
       });
     });

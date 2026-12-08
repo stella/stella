@@ -2358,6 +2358,18 @@ describe("a conversation's live view", () => {
           messages.flatMap(({ parts }) =>
             parts.flatMap((part) => (part.type === "tool-call" ? [part] : [])),
           );
+        const answersOf = (messages: readonly UIMessage[]) =>
+          callsOf(messages).map((part) => ({
+            approved: part.approval?.approved,
+            id: part.id,
+          }));
+        // What the page's own runtime held once the refusal settled, before
+        // a read of the stored thread replaced it, is what a newly opened
+        // page shows: the SDK kept the answers the server kept.
+        const atRefusal = answersOf(real.client.runtimeMessages());
+        real.client.dispose();
+        real.client = await real.harness.openWebClient(real.threadId);
+        expect(atRefusal).toEqual(answersOf(real.client.messages()));
         const calls = callsOf(real.client.messages());
         expect(
           calls.map((part) => ({

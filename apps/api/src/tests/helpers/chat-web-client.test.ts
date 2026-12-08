@@ -10,6 +10,7 @@ import {
   createWebChatClient,
   loadWebChat,
 } from "@/api/tests/helpers/chat-web-client";
+import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 
 // `cardsOf` mirrors which parts the web app renders as cards the user can act
 // on. These cases run it on the web app's own predicates, loaded from
@@ -28,12 +29,19 @@ const STATES = [
 
 test("an idle page waits for server completion and releases its subscription on close", async () => {
   const listeners = new Set<() => void>();
-  const page = { activeTurnId: null, messages: [] };
   let requests = 1;
+  // The page reads a thread that does not exist yet, and opens it empty.
+  const fetchInstallation = installTestFetch(
+    Object.assign(
+      async () =>
+        await Promise.resolve(
+          Response.json({ message: "Not found" }, { status: 404 }),
+        ),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
   const client = await createWebChatClient({
     inFlight: () => requests,
-    page,
-    reload: async () => page,
     subscribeInFlight: (listener) => {
       listeners.add(listener);
       return () => {
@@ -59,6 +67,7 @@ test("an idle page waits for server completion and releases its subscription on 
     expect(client.messages()).toEqual([]);
   } finally {
     client.dispose();
+    fetchInstallation.restore();
   }
   expect(listeners.size).toBe(0);
 });
