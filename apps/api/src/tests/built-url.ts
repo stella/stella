@@ -32,6 +32,25 @@ const queryInput = (search: URLSearchParams) => {
   return input;
 };
 
+type QuerySchema = NonNullable<
+  (typeof apiRoutes)[number]["definition"]["config"]["query"]
+>;
+
+/** Whether a route accepts a URL's query; one it reads no schema for accepts none. */
+const acceptsQuery = async (
+  schema: QuerySchema | undefined,
+  search: URLSearchParams,
+): Promise<boolean> => {
+  if (search.size === 0) {
+    return true;
+  }
+  if (schema === undefined) {
+    return false;
+  }
+  const parsed = await schema["~standard"].validate(queryInput(search));
+  return parsed.issues === undefined;
+};
+
 const routeFor = (method: string, routePath: string) =>
   apiRoutes.find(
     (entry) => entry.method === method && entry.path === routePath,
@@ -82,20 +101,11 @@ export const checkBuiltUrl = async ({
       ? undefined
       : await schema["~standard"].validate(params);
   const querySchema = route?.definition.config.query;
-  // A query the route reads no schema for is one it would not accept.
-  const queryAccepted =
-    built.search === ""
-      ? true
-      : querySchema !== undefined &&
-        (
-          await querySchema["~standard"].validate(
-            queryInput(built.searchParams),
-          )
-        ).issues === undefined;
+  const queryAccepted = await acceptsQuery(querySchema, built.searchParams);
   const paramsAccepted =
     matches &&
     route !== undefined &&
-    (parsed === undefined || parsed.issues === undefined) &&
+    parsed?.issues === undefined &&
     queryAccepted;
   return {
     edgePathBytes,

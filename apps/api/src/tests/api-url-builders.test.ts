@@ -38,7 +38,9 @@ const apiBase = fc.constantFrom(
 /** An id `AUTH_PROVIDER_ID_PATTERN` admits, up to its full length. */
 const authId = fc.string({
   unit: fc.constantFrom(
-    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",
+    ...Array.from(
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",
+    ),
   ),
   minLength: 1,
   maxLength: 128,
