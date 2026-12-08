@@ -12,7 +12,11 @@ import {
   API_TEST_DURATIONS_FILE_ENV,
   loadTestDurationWeights,
 } from "../apps/api/scripts/test-timings";
-import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
+import {
+  type Node,
+  parseSource,
+  walk,
+} from "../packages/scripts/src/syntax-tree";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
@@ -179,10 +183,12 @@ const READER_PATTERN =
 const SCANNER_PATTERN =
   /\b(?:readdir(?:Sync)?|Glob|glob)\b|import\.meta\.glob|\b(?:import|require)\s*\(\s*[^"'\s]/u;
 
-// Any call of import() or require() needs one of these in the raw text: the
-// keyword before a parenthesis or a comment, or a Unicode escape that can
-// spell either keyword. Other modules skip the syntax tree.
-const LOADER_CALL_PATTERN = /\b(?:import|require)\s*(?:\(|\/[*/])|\\u/u;
+// Any loader needs one of these in the raw text: `import` before a
+// parenthesis or a comment, the word `require` or `createRequire` anywhere
+// (a call, a property, a value held or passed on), or a Unicode escape that
+// can spell one. Other modules skip the syntax tree.
+const LOADER_CALL_PATTERN =
+  /\bimport\s*(?:\(|\/[*/])|\b(?:createRequire|require)\b|\\u/u;
 
 type ModuleReach = "all" | ReadonlySet<string>;
 
@@ -282,6 +288,124 @@ const textReach = (file: string, source: string): ModuleReach => {
   return apps;
 };
 
+/** A specifier the code spells out: a string, or a template without a substitution. */
+const isLiteralSpecifier = (node: Node | null | undefined): boolean =>
+  (node?.type === "Literal" && typeof node.value === "string") ||
+  (node?.type === "TemplateLiteral" && node.expressions.length === 0);
+
+/** A property's name where the code spells it: `a.name`, `a["name"]`. */
+const memberName = (node: Node & { type: "MemberExpression" }) => {
+  if (!node.computed && node.property.type === "Identifier") {
+    return node.property.name;
+  }
+  return node.property.type === "Literal" &&
+    typeof node.property.value === "string"
+    ? node.property.value
+    : undefined;
+};
+
+/**
+ * Whether an identifier named `require` is one scanImports reads: a call of
+ * it with a spelled-out specifier, `require.resolve`, which loads nothing,
+ * `typeof require`, a declaration or parameter of that name, or a key that
+ * only names a property.
+ */
+const isScannedRequire = (node: Node, ancestors: readonly Node[]): boolean => {
+  const parent = ancestors.at(-1);
+  switch (parent?.type) {
+    case "CallExpression":
+      return (
+        parent.callee === node && isLiteralSpecifier(parent.arguments.at(0))
+      );
+    case "MemberExpression":
+      return parent.object === node
+        ? memberName(parent) === "resolve"
+        : // `x.require` is a member the caller reads on its own.
+          true;
+    case "UnaryExpression":
+      return parent.operator === "typeof";
+    case "VariableDeclarator":
+      return parent.id === node;
+    case "Property":
+      // `{ require }` passes the loader on, and `const { require } = x`
+      // takes one.
+      return (
+        parent.key === node &&
+        !parent.computed &&
+        !parent.shorthand &&
+        ancestors.at(-2)?.type !== "ObjectPattern"
+      );
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ArrowFunctionExpression":
+      return parent.params.some((param) => param === node);
+    case "MethodDefinition":
+    case "PropertyDefinition":
+    case "TSPropertySignature":
+    case "TSMethodSignature":
+      return parent.key === node;
+    case "TSTypeQuery":
+      return true;
+    default:
+      return false;
+  }
+};
+
+/**
+ * Whether `createRequire(...)` at this identifier makes a loader scanImports
+ * reads: one only asked to `.resolve` a name, or one bound to `require`,
+ * whose calls it reads by that name. Its import names it only.
+ */
+const isScannedRequireFactory = (
+  node: Node,
+  ancestors: readonly Node[],
+): boolean => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "ImportSpecifier") {
+    return true;
+  }
+  if (parent?.type !== "CallExpression" || parent.callee !== node) {
+    return false;
+  }
+  const use = ancestors.at(-2);
+  if (use?.type === "MemberExpression") {
+    return use.object === parent && memberName(use) === "resolve";
+  }
+  return (
+    use?.type === "VariableDeclarator" &&
+    use.init === parent &&
+    use.id.type === "Identifier" &&
+    use.id.name === "require"
+  );
+};
+
+/**
+ * Whether a module loads a module scanImports cannot see: `import()` or
+ * `require()` of a name it does not spell out, or a loader scanImports does
+ * not read at all, such as `module.require`, `import.meta.require`, a
+ * `createRequire` loader under another name, or `require` held or passed on
+ * as a value.
+ */
+const loadsUnscannedModules = (program: Node): boolean => {
+  let unscanned = false;
+  walk(program, (node, ancestors) => {
+    if (unscanned) {
+      return "skip-children";
+    }
+    if (node.type === "ImportExpression") {
+      unscanned = !isLiteralSpecifier(node.source);
+    } else if (node.type === "MemberExpression") {
+      unscanned = memberName(node) === "require";
+    } else if (node.type === "Identifier" && node.name === "require") {
+      unscanned = !isScannedRequire(node, ancestors);
+    } else if (node.type === "Identifier" && node.name === "createRequire") {
+      unscanned = !isScannedRequireFactory(node, ancestors);
+    }
+    return "visit-children";
+  });
+  return unscanned;
+};
+
 /**
  * Reads a module for the import graph: its static imports and whether its
  * code (not its comments) reads files or scans directories, so prose that
@@ -305,31 +429,9 @@ export const analyzeModule = (file: string, source: string) => {
   const reachCandidate = mayHaveTextReach(runnable);
   const shouldTransform = mentionsReads || mentionsScans || reachCandidate;
   const code = shouldTransform ? transpiler.transformSync(runnable) : "";
-  let computedImports = false;
-  if (LOADER_CALL_PATTERN.test(runnable) || mentionsReads || mentionsScans) {
-    walk(parseSource(file, runnable).program, (node) => {
-      if (node.type === "ImportExpression") {
-        if (
-          node.source.type !== "Literal" ||
-          typeof node.source.value !== "string"
-        ) {
-          computedImports = true;
-        }
-      } else if (
-        node.type === "CallExpression" &&
-        node.callee.type === "Identifier" &&
-        node.callee.name === "require"
-      ) {
-        const specifier = node.arguments.at(0);
-        if (
-          specifier?.type !== "Literal" ||
-          typeof specifier.value !== "string"
-        ) {
-          computedImports = true;
-        }
-      }
-    });
-  }
+  const computedImports =
+    (LOADER_CALL_PATTERN.test(runnable) || mentionsReads || mentionsScans) &&
+    loadsUnscannedModules(parseSource(file, runnable).program);
   return {
     computedImports,
     imports,

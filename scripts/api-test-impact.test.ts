@@ -489,6 +489,51 @@ test("computed loader calls are found through comments and escapes, literal ones
   expect(computed("const load = (name) => \\u0072equire(name);")).toBe(true);
 });
 
+test("loaders scanImports cannot read are computed imports, a spelled-out template is not", () => {
+  const computed = (source: readonly string[]) =>
+    analyzeModule("module.ts", source.join("\n")).computedImports;
+  const fromModule = 'import { createRequire } from "node:module";';
+  expect(computed(["export const load = () => import(`./literal`);"])).toBe(
+    false,
+  );
+  expect(
+    computed([
+      fromModule,
+      "const require = createRequire(import.meta.url);",
+      'export const entry = require.resolve("pkg/package.json");',
+      'export const loaded = require("./literal");',
+    ]),
+  ).toBe(false);
+  expect(
+    computed([
+      fromModule,
+      'export const entry = createRequire(import.meta.url).resolve("pkg");',
+    ]),
+  ).toBe(false);
+  expect(computed(['export const cjs = typeof require !== "undefined";'])).toBe(
+    false,
+  );
+  for (const loader of [
+    [
+      fromModule,
+      "export const load = (name) => createRequire(import.meta.url)(name);",
+    ],
+    [
+      fromModule,
+      'export const load = () => createRequire(import.meta.url)("./literal");',
+    ],
+    [fromModule, "const load = createRequire(import.meta.url);"],
+    ["export const load = (name) => import.meta.require(name);"],
+    ['export const load = () => import.meta["require"]("./literal");'],
+    ["const load = require;", "export const loaded = load(name);"],
+    ["export const load = (name) => module.require(name);"],
+    ["const { require: load } = module;"],
+    ["export const loaders = { require };"],
+  ]) {
+    expect(computed(loader)).toBe(true);
+  }
+});
+
 test("duration budgeting uses selected work only and never creates an empty shard", () => {
   withRepository((root, write) => {
     const durationPath = path.join(root, "duration-cache.json");
