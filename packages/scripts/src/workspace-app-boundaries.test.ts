@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -524,6 +524,205 @@ describe("workspace app boundaries", () => {
         path: "scripts/app-boundary-exceptions.json:3",
       },
     ]);
+  });
+
+  describe("a moved module", () => {
+    const MODULE = "export const moved = 1;\n".repeat(20);
+
+    // `packages/shared` imports `apps/api/src/handlers/moved.ts` through an
+    // alias; the ledger records that debt and the tree is committed as main.
+    const movedModuleRoot = () => {
+      const rootDir = createRoot();
+      writePackage(rootDir, "apps/api", { name: "@stll/api" });
+      writePackage(rootDir, "apps/worker", { name: "@stll/worker" });
+      writePackage(rootDir, "packages/shared", { name: "@stll/shared" });
+      mkdirSync(path.join(rootDir, "apps/api/src/handlers"), {
+        recursive: true,
+      });
+      writeFileSync(
+        path.join(rootDir, "apps/api/src/handlers/moved.ts"),
+        MODULE,
+      );
+      writeFileSync(
+        path.join(rootDir, "packages/shared/tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            paths: {
+              "@/api/*": ["../../apps/api/src/*"],
+              "@/worker/*": ["../../apps/worker/src/*"],
+            },
+          },
+        }),
+      );
+      writeSource(rootDir, "index.ts", ["@/api/handlers/moved"]);
+      return rootDir;
+    };
+
+    const writeSource = (
+      rootDir: string,
+      name: string,
+      specifiers: readonly string[],
+    ) => {
+      writeFileSync(
+        path.join(rootDir, "packages/shared/src", name),
+        specifiers
+          .map((specifier) => `export { moved } from "${specifier}";\n`)
+          .join(""),
+      );
+    };
+
+    const recordLedger = async (rootDir: string) => {
+      writeFileSync(
+        path.join(rootDir, LEDGER_PATH),
+        `${JSON.stringify(await collectAppBoundaryEdges(rootDir), null, 2)}\n`,
+      );
+    };
+
+    const moveModule = (rootDir: string, to: string) => {
+      mkdirSync(path.dirname(path.join(rootDir, to)), { recursive: true });
+      execFileSync("git", ["mv", "apps/api/src/handlers/moved.ts", to], {
+        cwd: rootDir,
+      });
+    };
+
+    const committedRoot = async () => {
+      const rootDir = movedModuleRoot();
+      await recordLedger(rootDir);
+      initializeGitRoot(rootDir);
+      return rootDir;
+    };
+
+    test("carries its exception over to the specifier of its new path", async () => {
+      const rootDir = await committedRoot();
+      moveModule(rootDir, "apps/api/src/lib/moved.ts");
+      writeSource(rootDir, "index.ts", ["@/api/lib/moved"]);
+      await recordLedger(rootDir);
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual([]);
+    });
+
+    test("refuses an import of it from a source that had no exception", async () => {
+      const rootDir = await committedRoot();
+      moveModule(rootDir, "apps/api/src/lib/moved.ts");
+      writeSource(rootDir, "index.ts", ["@/api/lib/moved"]);
+      writeSource(rootDir, "other.ts", ["@/api/lib/moved"]);
+      await recordLedger(rootDir);
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual([
+        {
+          message:
+            "new app-boundary exceptions are forbidden; the ledger may only shrink",
+          path: `${LEDGER_PATH}:packages/shared/src/other.ts -> @/api/lib/moved`,
+        },
+      ]);
+    });
+
+    test("refuses a move into another app", async () => {
+      const rootDir = await committedRoot();
+      moveModule(rootDir, "apps/worker/src/handlers/moved.ts");
+      writeSource(rootDir, "index.ts", ["@/worker/handlers/moved"]);
+      await recordLedger(rootDir);
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual([
+        {
+          message:
+            "new app-boundary exceptions are forbidden; the ledger may only shrink",
+          path: `${LEDGER_PATH}:packages/shared/src/index.ts -> @/worker/handlers/moved`,
+        },
+      ]);
+    });
+
+    test("carries only source imports, not other kinds of edge", async () => {
+      const rootDir = movedModuleRoot();
+      writeFileSync(
+        path.join(rootDir, "packages/shared/tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: { paths: { "@/api/*": ["../../apps/api/src/*"] } },
+          include: ["src", "../../apps/api/src/handlers/moved.ts"],
+        }),
+      );
+      await recordLedger(rootDir);
+      initializeGitRoot(rootDir);
+      moveModule(rootDir, "apps/api/src/lib/moved.ts");
+      writeSource(rootDir, "index.ts", ["@/api/lib/moved"]);
+      writeFileSync(
+        path.join(rootDir, "packages/shared/tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: { paths: { "@/api/*": ["../../apps/api/src/*"] } },
+          include: ["src", "../../apps/api/src/lib/moved.ts"],
+        }),
+      );
+      await recordLedger(rootDir);
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual([
+        {
+          message:
+            "new app-boundary exceptions are forbidden; the ledger may only shrink",
+          path: `${LEDGER_PATH}:packages/shared/tsconfig.json -> ../../apps/api/src/lib/moved.ts`,
+        },
+      ]);
+    });
+
+    test("refuses the new exception while the old specifier is still imported", async () => {
+      const rootDir = await committedRoot();
+      moveModule(rootDir, "apps/api/src/lib/moved.ts");
+      writeSource(rootDir, "index.ts", [
+        "@/api/handlers/moved",
+        "@/api/lib/moved",
+      ]);
+      await recordLedger(rootDir);
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual([
+        {
+          message:
+            "a moved module's exception replaces its old one; @/api/handlers/moved is still listed or imported",
+          path: `${LEDGER_PATH}:packages/shared/src/index.ts -> @/api/lib/moved`,
+        },
+      ]);
+    });
+
+    test("fails closed when Git cannot list the moved files", async () => {
+      const rootDir = await committedRoot();
+      moveModule(rootDir, "apps/api/src/lib/moved.ts");
+      writeSource(rootDir, "index.ts", ["@/api/lib/moved"]);
+      await recordLedger(rootDir);
+      const diffFails: GitRunner = (cwd, arguments_) => {
+        if (arguments_[0] === "diff") {
+          return { kind: "failed", exitCode: 128, stderr: "fatal: bad object" };
+        }
+        const run = spawnSync("git", arguments_, { cwd, encoding: "utf-8" });
+        return run.status === 0
+          ? { kind: "ok", stdout: run.stdout.trim() }
+          : { kind: "failed", exitCode: run.status, stderr: run.stderr };
+      };
+
+      expect(
+        await validateWorkspaceAppBoundaries(rootDir, {
+          ...LOCAL,
+          git: diffFails,
+        }),
+      ).toContainEqual({
+        message: "moved files since the merge base could not be read",
+        path: LEDGER_PATH,
+      });
+    });
+
+    test("refuses a new exception that no move explains", async () => {
+      const rootDir = await committedRoot();
+      // A file moved, but not the one the new specifier names.
+      writeFileSync(path.join(rootDir, "apps/api/src/lib.ts"), MODULE);
+      moveModule(rootDir, "apps/api/src/lib/moved.ts");
+      writeSource(rootDir, "index.ts", ["@/api/lib/moved", "@/api/lib"]);
+      await recordLedger(rootDir);
+
+      expect(await validateWorkspaceAppBoundaries(rootDir, LOCAL)).toEqual([
+        {
+          message:
+            "new app-boundary exceptions are forbidden; the ledger may only shrink",
+          path: `${LEDGER_PATH}:packages/shared/src/index.ts -> @/api/lib`,
+        },
+      ]);
+    });
   });
 });
 
