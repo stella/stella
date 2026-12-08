@@ -197,6 +197,29 @@ export const unlistedTestCommands = ({
   ];
 };
 
+/**
+ * The API test environment. It seeds `process.env` before the API modules
+ * parse it, and the API resolves its runtime mode once, when the first of its
+ * modules loads. Another test in the same Bun process that loads an API module
+ * first fixes that mode before the environment is seeded.
+ */
+export const API_TEST_ENVIRONMENT_PATH = "apps/api/src/tests/setup-env.ts";
+
+/**
+ * The tests that install the API test environment, each of which must start
+ * its own Bun process so no other test's imports run before it.
+ */
+export const apiEnvironmentTests = (
+  files: readonly string[],
+  closure: (file: string) => ReadonlySet<string>,
+): Set<string> =>
+  new Set(
+    files.filter(
+      (file) =>
+        file.endsWith(".ts") && closure(file).has(API_TEST_ENVIRONMENT_PATH),
+    ),
+  );
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
 const APT_TIMEOUT_MS = 180_000;
@@ -1465,33 +1488,34 @@ if (import.meta.main) {
         ? "Running untraced; the nightly declaration run verifies declared inputs."
         : `Tracing ${traced.size} test file(s) against their declared inputs.`,
     );
-    const graph =
-      traced.size === 0
-        ? undefined
-        : buildImportGraph(REPO_ROOT, [
-            ...[...traced].filter((file) => file.endsWith(".ts")),
-            RUNNER_PATH,
-            SCAN_PRELOAD_PATH,
-          ]);
+    const graph = buildImportGraph(REPO_ROOT, [
+      ...selection.files.filter((file) => file.endsWith(".ts")),
+      RUNNER_PATH,
+      SCAN_PRELOAD_PATH,
+    ]);
+    const apiEnvironment = apiEnvironmentTests(
+      selection.files.filter((file) => !traced.has(file)),
+      graph.closure,
+    );
     const tracked = traced.size === 0 ? new Set<string>() : trackedFiles();
     const weightOf = (entry: string) =>
       statSync(path.join(REPO_ROOT, entry)).size;
+    const aloneCommand = (file: string) =>
+      unlistedTestCommands({
+        files: [file],
+        timeout: options.timeout,
+      })[0] ?? panic(`No command for ${file}`);
     const commands: RunOptions[] = [
       // Each traced test runs alone, so its trace names only its accesses.
       ...[...traced].map((file) => ({
-        command:
-          unlistedTestCommands({
-            files: [file],
-            timeout: options.timeout,
-          })[0] ?? panic(`No command for ${file}`),
-        verification: {
-          testFile: file,
-          graph: graph ?? panic("Traced tests have an import graph"),
-          tracked,
-        },
+        command: aloneCommand(file),
+        verification: { testFile: file, graph, tracked },
       })),
+      ...[...apiEnvironment].map((file) => ({ command: aloneCommand(file) })),
       ...unlistedTestCommands({
-        files: selection.files.filter((file) => !traced.has(file)),
+        files: selection.files.filter(
+          (file) => !traced.has(file) && !apiEnvironment.has(file),
+        ),
         timeout: options.timeout,
         groups: UNLISTED_TEST_GROUPS,
         weightOf,

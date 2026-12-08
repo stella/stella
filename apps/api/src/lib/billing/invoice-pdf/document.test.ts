@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { SELLER_LOGO_REFUSAL_CODE } from "@stll/api-contract/seller-logo";
+import { readFailureBrand } from "@stll/errors";
 
 import {
   invoiceRenderRejection,
@@ -87,5 +88,31 @@ describe("invoice renderer rejections", () => {
       message: "unknown variable: total",
     });
     expect(error.cause).toBeUndefined();
+  });
+
+  test.each(["timeout", "memory", "crashed"] as const)(
+    "a renderer %s rejection names its cause in telemetry",
+    (reason) => {
+      const error = invoiceRenderRejection({
+        status: "rejected",
+        reason,
+        diagnostics: ["internal renderer detail"],
+      });
+
+      expect(error.status).toBe(503);
+      expect(readFailureBrand(error)?.reason).toBe(
+        `invoice_renderer_${reason}`,
+      );
+    },
+  );
+
+  test("a data rejection stays a conflict", () => {
+    const error = invoiceRenderRejection({
+      status: "rejected",
+      reason: "output-too-large",
+      diagnostics: [],
+    });
+
+    expect(readFailureBrand(error)?.reason).toBe("conflict");
   });
 });

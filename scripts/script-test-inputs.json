@@ -1,6 +1,7 @@
 {
   "inputs": {
     "scripts/api-dockerfile-entrypoints.test.ts": ["**"],
+    "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
     "scripts/api-test-preloads.test.ts": ["**"],
@@ -520,6 +521,7 @@
     "scripts/test-shards.test.ts": ["**"],
     "scripts/test-subject-reachability.test.ts": ["**"],
     "scripts/theme-switch-contrast.test.ts": ["**"],
+    "scripts/theme-text-contrast.test.ts": ["**"],
     "scripts/thin-queue.test.ts": ["**"],
     "scripts/toast-error-census.test.ts": ["**"],
     "scripts/transfer-read-guard.test.ts": ["**"],
@@ -543,6 +545,7 @@
       "packages/redis-config/**"
     ],
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"

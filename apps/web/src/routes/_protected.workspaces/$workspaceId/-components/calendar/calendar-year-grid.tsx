@@ -127,9 +127,9 @@ const MiniMonth = ({
             <span
               className={cn(
                 "text-3xs text-center leading-4",
-                "text-foreground-muted",
-                weekend.has((firstWeekday + i) % 7) &&
-                  "text-foreground-disabled",
+                weekend.has((firstWeekday + i) % 7)
+                  ? "text-foreground-muted"
+                  : "text-muted-foreground",
               )}
               key={wd}
             >
