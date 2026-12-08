@@ -27,14 +27,20 @@ const ROOT = path.join(import.meta.dirname, "..");
 /**
  * The modules each identity's processes start from. The API, worker and
  * collaboration entrypoints are the bundles apps/api/Dockerfile builds and
- * the infrastructure runs; the plane worker lives in its own repository and
- * loads only the gate module it vendors.
+ * the infrastructure runs, including the operator scripts that run as
+ * one-off tasks on the API task definition; the plane worker lives in its
+ * own repository and loads only the gate module it vendors.
  */
 const IDENTITY_ENTRYPOINTS = {
   api: [
     "apps/api/src/server.ts",
+    "apps/api/scripts/classify-citations.ts",
+    "apps/api/src/scripts/eu-completion-tick.ts",
     "apps/api/src/scripts/file-derivative-worker.ts",
+    "apps/api/src/scripts/redact-case-law-decision.ts",
+    "apps/api/src/scripts/replay-case-law-source.ts",
     "apps/api/src/scripts/replay-tick.ts",
+    "apps/api/src/scripts/review-account.ts",
   ],
   collaboration: ["apps/collab/src/index.ts"],
   "document-processing": ["apps/api/src/scripts/document-processing-worker.ts"],
@@ -46,6 +52,59 @@ const BUNDLED_IDENTITIES = [
   "collaboration",
   "document-processing",
 ] as const satisfies readonly ValkeyIdentity[];
+
+/**
+ * The other modules apps/api/Dockerfile bundles: operator scripts and the
+ * worker threads the API and worker processes start. None of them may load a
+ * Valkey client, so a script that starts using one must name its identity
+ * above before the image ships it.
+ */
+const NO_VALKEY_ENTRYPOINTS = [
+  "apps/api/scripts/replay-provider-events.ts",
+  "apps/api/scripts/seed-usage-policies.ts",
+  "apps/api/src/db/migrate.ts",
+  "apps/api/src/lib/billing/invoice-pdf/typst/worker.ts",
+  "apps/api/src/lib/files/office-evidence-worker.ts",
+  "apps/api/src/lib/files/pdf-worker.ts",
+  "apps/api/src/lib/lists/sanctions/sanctions-matcher-worker.ts",
+  "apps/api/src/lib/ocr-local/ocr-local-worker.ts",
+  "apps/api/src/lib/ocr-searchable-pdf-worker.ts",
+  "apps/api/src/lib/recording-transcription/recording-reader-worker.ts",
+  "apps/api/src/lib/search/extraction-worker.ts",
+  "apps/api/src/scripts/apply-reviewed-citation-labels.ts",
+  "apps/api/src/scripts/backfill-case-law-slugs.ts",
+  "apps/api/src/scripts/better-auth-17-backfill.ts",
+  "apps/api/src/scripts/better-auth-microsoft-identity-map.ts",
+  "apps/api/src/scripts/better-auth-migration-audit.ts",
+  "apps/api/src/scripts/better-auth-sign-in-replay.ts",
+  "apps/api/src/scripts/case-law-raw-layout.ts",
+  "apps/api/src/scripts/complete-sk-us-raw.ts",
+  "apps/api/src/scripts/corpus-generation.ts",
+  "apps/api/src/scripts/corpus-snippet-compare.ts",
+  "apps/api/src/scripts/database-census.ts",
+  "apps/api/src/scripts/decision-analysis-candidates.ts",
+  "apps/api/src/scripts/decision-analysis-input.ts",
+  "apps/api/src/scripts/decision-analysis-save.ts",
+  "apps/api/src/scripts/drain-pending-online-units.ts",
+  "apps/api/src/scripts/eu-completion-control.ts",
+  "apps/api/src/scripts/image-smoke-model-ingress.ts",
+  "apps/api/src/scripts/image-smoke.ts",
+  "apps/api/src/scripts/import-cz-us-roster.ts",
+  "apps/api/src/scripts/partner-oauth-client.ts",
+  "apps/api/src/scripts/plan-decision-body-restoration.ts",
+  "apps/api/src/scripts/repair-court-identity.ts",
+  "apps/api/src/scripts/repair-cz-ns-court.ts",
+  "apps/api/src/scripts/repair-publisher-absent-text.ts",
+] as const;
+
+// Packages that open a Valkey connection; Bun's own client is matched apart.
+const VALKEY_CLIENT_PACKAGES = new Set([
+  "@hocuspocus/extension-redis",
+  "bullmq",
+  "ioredis",
+]);
+const BUN_VALKEY_CLIENT =
+  /\bimport\s*\{[^}]*\b(?:RedisClient|redis)\b[^}]*\}\s*from\s*"bun"|\bBun\.redis\b/u;
 
 // The registries themselves spell every entry; only their users count.
 const REGISTRY_MODULES = new Set([
@@ -324,11 +383,44 @@ const unresolvedSpecifiers = (file: string): string[] => {
     });
 };
 
-const analysis = (() => {
-  const graph = buildImportGraph(
-    ROOT,
-    Object.values(IDENTITY_ENTRYPOINTS).flat(),
+/** The source modules each `bun build` in a Dockerfile bundles. */
+const dockerfileBundleEntrypoints = (dockerfile: string): string[] =>
+  sortedSet(
+    dockerfile
+      .replaceAll(/\\\n/gu, " ")
+      .split(/\n|&&/u)
+      .map((command) => command.trim().replace(/^RUN\s+/u, ""))
+      .filter((command) => command.startsWith("bun build "))
+      .flatMap((command) =>
+        command
+          .split(/\s+/u)
+          .filter((word) => /^(?:apps|packages)\/\S+\.tsx?$/u.test(word)),
+      ),
   );
+
+/** Whether a module imports a Valkey client. */
+const loadsValkeyClient = (file: string): boolean => {
+  if (!/\.[cm]?tsx?$/u.test(file)) {
+    return false;
+  }
+  const source = readFileSync(path.join(ROOT, file), "utf-8").replace(
+    /^#![^\n]*/u,
+    "",
+  );
+  const transpiler = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
+  return (
+    transpiler
+      .scanImports(source)
+      .some(({ path: specifier }) => VALKEY_CLIENT_PACKAGES.has(specifier)) ||
+    BUN_VALKEY_CLIENT.test(transpiler.transformSync(source))
+  );
+};
+
+const analysis = (() => {
+  const graph = buildImportGraph(ROOT, [
+    ...Object.values(IDENTITY_ENTRYPOINTS).flat(),
+    ...NO_VALKEY_ENTRYPOINTS,
+  ]);
   const uses = new Map<string, ModuleUse>();
   const moduleUseOf = (file: string) => {
     let use = uses.get(file);
@@ -357,7 +449,28 @@ const analysis = (() => {
     }
     reached.set(identity, byEntry);
   }
-  return { failed: graph.failed, reached, dynamicQueueModules };
+  const clientLoads = new Map<string, boolean>();
+  const valkeyUsesWithoutIdentity = NO_VALKEY_ENTRYPOINTS.flatMap((start) =>
+    [...graph.closure(start)].toSorted(compareCodeUnit).flatMap((file) => {
+      const use = moduleUseOf(file);
+      let loadsClient = clientLoads.get(file);
+      if (loadsClient === undefined) {
+        loadsClient = loadsValkeyClient(file);
+        clientLoads.set(file, loadsClient);
+      }
+      return [
+        ...use.entries,
+        ...(use.dynamicQueue ? ["a run-time queue"] : []),
+        ...(loadsClient ? ["a Valkey client"] : []),
+      ].map((found) => `${start} -> ${file}: ${found}`);
+    }),
+  );
+  return {
+    failed: graph.failed,
+    reached,
+    dynamicQueueModules,
+    valkeyUsesWithoutIdentity,
+  };
 })();
 
 test("each process's entrypoints are the ones its image builds", () => {
@@ -365,14 +478,16 @@ test("each process's entrypoints are the ones its image builds", () => {
     path.join(ROOT, "apps/api/Dockerfile"),
     "utf-8",
   );
-  for (const identity of BUNDLED_IDENTITIES) {
-    for (const entrypoint of IDENTITY_ENTRYPOINTS[identity]) {
-      expect({ entrypoint, built: dockerfile.includes(entrypoint) }).toEqual({
-        entrypoint,
-        built: true,
-      });
-    }
-  }
+  // Every bundle is either a process with a Valkey identity or one that
+  // loads no Valkey client.
+  expect(dockerfileBundleEntrypoints(dockerfile)).toEqual(
+    sortedSet([
+      ...BUNDLED_IDENTITIES.flatMap(
+        (identity) => IDENTITY_ENTRYPOINTS[identity],
+      ),
+      ...NO_VALKEY_ENTRYPOINTS,
+    ]),
+  );
   // A checkout without generated sources cannot resolve their imports; any
   // other unresolved import would hide part of a closure.
   expect(
@@ -382,6 +497,10 @@ test("each process's entrypoints are the ones its image builds", () => {
         .map((target) => `${file} -> ${target}`),
     ),
   ).toEqual([]);
+});
+
+test("bundles without a Valkey identity load no Valkey client", () => {
+  expect(analysis.valkeyUsesWithoutIdentity).toEqual([]);
 });
 
 test("each queue factory call is classified on its own", () => {
