@@ -891,3 +891,33 @@ const usedCommands = identityCommands(analysis.graph);
 test("each identity is granted exactly the commands its code sends", () => {
   expect(manifestCommands()).toEqual(usedCommands);
 });
+
+test("the document worker gets BullMQ's worker loop and nothing it never runs", () => {
+  const commands = new Set(usedCommands["document-processing"]);
+  expect(
+    Object.fromEntries(
+      [
+        "EVALSHA",
+        // moveToActive and moveToFinished.
+        "RPOPLPUSH",
+        "ZPOPMIN",
+        "HMGET",
+        "XADD",
+        // The relay, orphan cleanup and the worker list, which no
+        // document-processing code calls.
+        "TIME",
+        "SCAN",
+        "CLIENT|LIST",
+      ].map((command) => [command, commands.has(command)]),
+    ),
+  ).toEqual({
+    EVALSHA: true,
+    RPOPLPUSH: true,
+    ZPOPMIN: true,
+    HMGET: true,
+    XADD: true,
+    TIME: false,
+    SCAN: false,
+    "CLIENT|LIST": false,
+  });
+});

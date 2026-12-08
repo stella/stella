@@ -173,30 +173,115 @@ test("Lua with an interpolated command fails", () => {
   ).toThrow("a Lua call's command is not a literal; declare it");
 });
 
-test("BullMQ's commands come from its adapter and every script", () => {
-  const commands = new Set(bullMqCommands());
-  for (const command of [
-    // The adapter runs scripts by hash, loads them, and names its client.
-    "EVALSHA",
-    "EVAL",
-    "SCRIPT|LOAD",
-    "CLIENT|SETNAME",
-    "MULTI",
-    "EXEC",
-    // Scripts, including the dynamic calls declared for paging and pushing.
-    "TIME",
-    "SCARD",
-    "HLEN",
-    "SSCAN",
-    "HSCAN",
-    "LPUSH",
-    "RPUSH",
-  ]) {
-    expect({ command, used: commands.has(command) }).toEqual({
-      command,
-      used: true,
-    });
-  }
+/** BullMQ's commands for one module's imports and calls. */
+const bullMqOf = (source: string): ReadonlySet<string> => {
+  const module = moduleCommands("fixture.ts", source);
+  return new Set(
+    bullMqCommands({
+      imports: new Set(module.bullMq),
+      names: new Set(module.methodNames),
+    }),
+  );
+};
+
+const presence = (
+  commands: ReadonlySet<string>,
+  names: readonly string[],
+): Record<string, boolean> =>
+  Object.fromEntries(names.map((name) => [name, commands.has(name)]));
+
+test("a worker reaches its loop's commands and nothing it never runs", () => {
+  const commands = bullMqOf(
+    [
+      'import { Worker } from "bullmq";',
+      'new Worker("documents", async (job) => job.data);',
+    ].join("\n"),
+  );
+  expect(
+    presence(commands, [
+      // The adapter runs scripts by hash, loads them, and names its client.
+      "EVALSHA",
+      "EVAL",
+      "SCRIPT|LOAD",
+      "CLIENT|SETNAME",
+      // A worker blocks on the marker set for its next job.
+      "BZPOPMIN",
+      // moveToActive and what it includes.
+      "RPOPLPUSH",
+      "ZPOPMIN",
+      "HGETALL",
+      // moveToFinished and what it includes.
+      "HMGET",
+      "XADD",
+      "SREM",
+      // The relay, orphan cleanup and the worker list.
+      "TIME",
+      "SCAN",
+      "CLIENT|LIST",
+      "XREAD",
+    ]),
+  ).toEqual({
+    EVALSHA: true,
+    EVAL: true,
+    "SCRIPT|LOAD": true,
+    "CLIENT|SETNAME": true,
+    BZPOPMIN: true,
+    RPOPLPUSH: true,
+    ZPOPMIN: true,
+    HGETALL: true,
+    HMGET: true,
+    XADD: true,
+    SREM: true,
+    TIME: false,
+    SCAN: false,
+    "CLIENT|LIST": false,
+    XREAD: false,
+  });
+});
+
+test("a queue method a module calls adds its commands, under any alias", () => {
+  const adding = [
+    'import { Queue as JobQueue } from "bullmq";',
+    'const queue = new JobQueue("documents");',
+    'await queue.add("convert", {});',
+  ];
+  expect(
+    presence(bullMqOf(adding.join("\n")), ["EVALSHA", "CLIENT|LIST"]),
+  ).toEqual({ EVALSHA: true, "CLIENT|LIST": false });
+  expect(
+    presence(bullMqOf([...adding, "await queue.getWorkers();"].join("\n")), [
+      "CLIENT|LIST",
+    ]),
+  ).toEqual({ "CLIENT|LIST": true });
+  expect(
+    presence(
+      bullMqOf([...adding, "const { getWorkers } = queue;"].join("\n")),
+      ["CLIENT|LIST"],
+    ),
+  ).toEqual({ "CLIENT|LIST": true });
+});
+
+test("a computed call counts unless it calls into a table the module defines", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        "const HANDLERS = { a: () => 1 };",
+        "const key = Symbol('key');",
+        "export const run = (kind: 'a', value: { [key]: () => void }) => {",
+        "  HANDLERS[kind]();",
+        "  value[key]();",
+        "  [1][Symbol.iterator]();",
+        "};",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual([]);
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      "export const run = (queue: Record<string, () => void>, method: string) => queue[method]();",
+    ).computedCalls,
+  ).toEqual(["fixture.ts: queue[method]"]);
 });
 
 test("collaboration's libraries are read for their commands", () => {
