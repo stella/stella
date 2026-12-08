@@ -5400,7 +5400,9 @@ type CorpusProjectionQueryOnlyReplacementOptions = {
  * an upsert at a newer epoch than the copy it names, and its work is not
  * blocked. The predicate restates
  * `corpus_index_projection_states_replacement_route_idx`'s, so the walk reads
- * that index. For the erasure turn's retirement of such copies
+ * that index, whose entries are exactly the backlog, and sorts only those
+ * (`corpus-index.projection-query-only-replacement-claim` in the query-plan
+ * contracts). For the erasure turn's retirement of such copies
  * (`retireReplacedQueryOnlyCopiesTx`), which locks the copies after these.
  */
 export const corpusProjectionQueryOnlyReplacementClaimQuery = (
@@ -5426,16 +5428,25 @@ export const corpusProjectionQueryOnlyReplacementClaimQuery = (
         scopedEntityIds === null
           ? undefined
           : inArray(corpusIndexProjectionStates.entityId, [...scopedEntityIds]),
-        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
-        isNotNull(corpusIndexProjectionStates.appliedRevision),
-        isNotNull(corpusIndexProjectionStates.appliedIndexId),
-        sql`${corpusIndexProjectionStates.desiredEpoch} > ${corpusIndexProjectionStates.appliedEpoch}`,
+        // The partial index's predicate, word for word and with literals
+        // rather than bound values, so even a generic plan can prove the
+        // index covers the query and never walks the generation.
+        sql`${corpusIndexProjectionStates.desiredAction} = 'upsert'
+          AND ${corpusIndexProjectionStates.appliedAction} = 'upsert'
+          AND ${corpusIndexProjectionStates.appliedRevision} IS NOT NULL
+          AND ${corpusIndexProjectionStates.appliedIndexId} IS NOT NULL
+          AND ${corpusIndexProjectionStates.desiredEpoch} > ${corpusIndexProjectionStates.appliedEpoch}`,
         sql`NOT ${corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus)}`,
+        // Keyed by the entity as well as the id, so each probe reads that one
+        // entity's outstanding revisions, never every revision of the
+        // generation.
         sql`EXISTS (
           SELECT 1
           FROM ${corpusIndexProjectionIntents} named
-          WHERE named.id = ${corpusIndexProjectionStates.appliedRevision}
+          WHERE named.family = ${corpusIndexProjectionStates.family}
+            AND named.generation = ${corpusIndexProjectionStates.generation}
+            AND named.entity_id = ${corpusIndexProjectionStates.entityId}
+            AND named.id = ${corpusIndexProjectionStates.appliedRevision}
             AND named.status = 'applied'
         )`,
       ),

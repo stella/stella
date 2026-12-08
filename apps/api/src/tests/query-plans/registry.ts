@@ -71,6 +71,7 @@ import {
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
+import { corpusProjectionQueryOnlyReplacementClaimQuery } from "@/api/lib/db/aggregate-lock";
 import {
   corpusIndexFlipBehindCursorQuery,
   corpusIndexFlipCoveragePageQuery,
@@ -832,6 +833,24 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["corpus-index.projection-erasure-claim"],
+  },
+  {
+    // The erasure turn's walk of the named copies query_only replacements
+    // wait behind: the partial replacement index, whose entries are exactly
+    // that backlog, never the generation.
+    id: "corpus-index.projection-query-only-replacement-claim",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+        limit: 64,
+        scopedEntityIds: null,
+      }),
+    seed: "case-law",
+    contract:
+      planContracts["corpus-index.projection-query-only-replacement-claim"],
   },
   {
     // Scheduler gauge: a bounded walk of one served generation's queue
