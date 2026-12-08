@@ -259,7 +259,7 @@ const settleAtBarrier = async (
   imports: readonly Promise<unknown>[],
 ) => {
   await Promise.allSettled(
-    imports.map((imported) => imported.finally(barrier.release)),
+    imports.map(async (imported) => await imported.finally(barrier.release)),
   );
 };
 
