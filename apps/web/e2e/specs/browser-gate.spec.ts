@@ -53,7 +53,8 @@ test("an app route shows the update page, paints it and runs none of the app", a
 test("a public page keeps its content under the banner and starts no app", async ({
   page,
 }) => {
-  await page.goto("/tools");
+  // The page is parsed by then; the banner, not `load`, says the gate ran.
+  await page.goto("/tools", { waitUntil: "domcontentloaded" });
   const banner = page.locator(
     '[data-browser-gate="unsupported"][role="status"]',
   );
