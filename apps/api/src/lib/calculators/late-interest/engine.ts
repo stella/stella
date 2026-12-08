@@ -50,7 +50,7 @@ export type LateInterestRequest = {
   payments: readonly { date: string; amount: string }[];
 };
 
-export const LATE_INTEREST_ASSUMPTION_CODES = [
+const LATE_INTEREST_ASSUMPTION_CODES = [
   "no-agreed-rate",
   "creditor-performed",
   "obligation-arose-on-or-after",
@@ -60,7 +60,7 @@ export const LATE_INTEREST_ASSUMPTION_CODES = [
   "not-minor-child-maintenance",
 ] as const;
 
-export type LateInterestAssumption =
+type LateInterestAssumption =
   | {
       code: Exclude<
         (typeof LATE_INTEREST_ASSUMPTION_CODES)[number],
@@ -69,7 +69,7 @@ export type LateInterestAssumption =
     }
   | { code: "obligation-arose-on-or-after"; date: string };
 
-export type LateInterestPeriod = {
+type LateInterestPeriod = {
   /** First and last day of the period, both counted. */
   from: string;
   to: string;
@@ -83,7 +83,7 @@ export type LateInterestPeriod = {
   interest: string;
 };
 
-export type LateInterestPaymentApplication = {
+type LateInterestPaymentApplication = {
   date: string;
   amount: string;
   toInterest: string;
@@ -91,7 +91,7 @@ export type LateInterestPaymentApplication = {
   order: PaymentOrder;
 };
 
-export type LateInterestOption = {
+type LateInterestOption = {
   id: InterestOptionRule["id"];
   periods: readonly LateInterestPeriod[];
   payments: readonly LateInterestPaymentApplication[];
@@ -149,7 +149,7 @@ export type LateInterestRates = Readonly<
 
 // Bounds that keep every input a plausible debt and every product exact in a
 // bigint: a century of default, a trillion in principal, 500 payments.
-export const LATE_INTEREST_LIMITS = {
+const LATE_INTEREST_LIMITS = {
   maxDays: 36_600,
   maxPrincipalMinor: 100_000_000_000_000n,
   maxPayments: 500,
@@ -486,7 +486,9 @@ const periodEnds = (
     }
   }
   add(request.endDate);
-  return [...ends.values()].toSorted(Temporal.PlainDate.compare);
+  return [...ends.values()].toSorted((left, right) =>
+    Temporal.PlainDate.compare(left, right),
+  );
 };
 
 const calculateOption = (
@@ -609,7 +611,7 @@ const calculateOption = (
 };
 
 /** The series a request reads, so the caller loads only those. */
-export const lateInterestSeries = (
+const lateInterestSeries = (
   request: Pick<LateInterestRequest, "jurisdiction" | "relationship">,
 ): readonly ReferenceRateSeriesId[] => [
   ...new Set(

@@ -14,15 +14,11 @@
  *   the case, naming what to do next.
  */
 
-export const CALCULATOR_IDS = ["late-payment-interest"] as const;
-
-export type CalculatorId = (typeof CALCULATOR_IDS)[number];
-
 /** Countries whose statutes the calculators cite, as the law reader keys them. */
 export type CalculatorCountry = "CZE" | "SVK";
 
 /** What a provision did in the answer. */
-export const CALCULATOR_PROVISION_ROLES = [
+const CALCULATOR_PROVISION_ROLES = [
   "entitlement",
   "rate",
   "payment-allocation",

@@ -114,7 +114,9 @@ export const parseCnbRepoHistory = (
     const effectiveFrom =
       groups === undefined
         ? null
-        : isoDate(`${groups["y"]}-${groups["m"]}-${groups["d"]}`);
+        : isoDate(
+            `${groups["y"] ?? ""}-${groups["m"] ?? ""}-${groups["d"] ?? ""}`,
+          );
     const ratePercent =
       groups === undefined ? null : canonicalPercent(groups["rate"] ?? "");
     if (effectiveFrom === null || ratePercent === null) {

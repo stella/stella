@@ -13,6 +13,7 @@ import {
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   canonicalPercent,
   parseCnbRepoHistory,
@@ -26,7 +27,7 @@ import {
 } from "@/api/lib/reference-rates/series";
 
 /** The day both publishers date their rates in. */
-export const REFERENCE_RATE_TIME_ZONE = "Europe/Prague";
+const REFERENCE_RATE_TIME_ZONE = "Europe/Prague";
 
 // Each history is a few kilobytes; the cap bounds a source that answers with
 // something else, the timeout one that does not answer.
@@ -281,19 +282,32 @@ export const readReferenceRateHistory = async (
     })
     .from(referenceRateSeries)
     .where(eq(referenceRateSeries.id, seriesId));
-  if (series === undefined || series.lastSuccessAt === null) {
+  if (series === undefined) {
     return null;
   }
-  const changes = await tx
-    .select({
-      effectiveFrom: referenceRateChanges.effectiveFrom,
-      ratePercent: sql<string>`${referenceRateChanges.ratePercent}::text`,
-    })
-    .from(referenceRateChanges)
-    .where(eq(referenceRateChanges.seriesId, seriesId))
-    .orderBy(asc(referenceRateChanges.effectiveFrom))
-    // Every stored change came from a parsed history, which never exceeds it.
-    .limit(REFERENCE_RATE_MAX_CHANGES);
+  if (series.lastSuccessAt === null) {
+    return null;
+  }
+  const read = await readBounded(
+    tx
+      .select({
+        effectiveFrom: referenceRateChanges.effectiveFrom,
+        ratePercent: sql<string>`${referenceRateChanges.ratePercent}::text`,
+      })
+      .from(referenceRateChanges)
+      .where(eq(referenceRateChanges.seriesId, seriesId))
+      .orderBy(asc(referenceRateChanges.effectiveFrom)),
+    REFERENCE_RATE_MAX_CHANGES,
+  );
+  // Every stored change came from a parsed history, which never exceeds the
+  // cap; a longer stored history means the store itself is broken.
+  const changes =
+    read.type === "complete"
+      ? read.rows
+      : panic("Stored reference-rate history exceeds its cap", {
+          seriesId,
+          cap: read.cap,
+        });
   const lastSuccessAt = series.lastSuccessAt;
   return {
     seriesId,

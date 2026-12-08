@@ -28,7 +28,7 @@ export type LateInterestRelationship =
   (typeof LATE_INTEREST_RELATIONSHIPS)[number];
 
 /** The day whose reference rate sets the interest rate. */
-export type RateBasis =
+type RateBasis =
   /** CZ: the first day of the calendar half-year the default began in, fixed for the whole default. */
   | "half-year-of-default-start"
   /** SK: the first day of default, fixed for the whole default. */
