@@ -28,8 +28,9 @@ const ROOT = path.join(import.meta.dirname, "..");
  * The modules each identity's processes start from. The API, worker and
  * collaboration entrypoints are the bundles apps/api/Dockerfile builds and
  * the infrastructure runs, including the operator scripts that run as
- * one-off tasks on the API task definition; the plane worker lives in its
- * own repository and loads only the gate module it vendors.
+ * one-off tasks on the API task definition. The plane worker lives in its
+ * own repository and loads only the gate module it vendors; the SK ÚS raw
+ * completion task paces through that gate under the same identity.
  */
 const IDENTITY_ENTRYPOINTS = {
   api: [
@@ -37,6 +38,7 @@ const IDENTITY_ENTRYPOINTS = {
     "apps/api/scripts/classify-citations.ts",
     "apps/api/src/scripts/eu-completion-tick.ts",
     "apps/api/src/scripts/file-derivative-worker.ts",
+    "apps/api/src/scripts/import-cz-us-roster.ts",
     "apps/api/src/scripts/redact-case-law-decision.ts",
     "apps/api/src/scripts/replay-case-law-source.ts",
     "apps/api/src/scripts/replay-tick.ts",
@@ -44,14 +46,32 @@ const IDENTITY_ENTRYPOINTS = {
   ],
   collaboration: ["apps/collab/src/index.ts"],
   "document-processing": ["apps/api/src/scripts/document-processing-worker.ts"],
-  "plane-worker": ["apps/api/src/lib/rate-limit/publisher-request-gate.ts"],
+  "plane-worker": [
+    "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
+    "apps/api/src/scripts/complete-sk-us-raw.ts",
+  ],
 } as const satisfies Record<ValkeyIdentity, readonly string[]>;
 
-const BUNDLED_IDENTITIES = [
-  "api",
-  "collaboration",
-  "document-processing",
-] as const satisfies readonly ValkeyIdentity[];
+// Identity entrypoints another repository builds from its vendored copy.
+const VENDORED_ENTRYPOINTS = new Set<string>([
+  "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
+]);
+
+/**
+ * The module that installs the shared publisher gate. Until it loads, the
+ * gate hook passes every publisher request straight through, unpaced.
+ */
+const PUBLISHER_GATE_INSTALLER =
+  "apps/api/src/lib/rate-limit/publisher-request-gate.ts";
+
+/**
+ * Bundles whose closure reaches the gate hook but that send no publisher
+ * request, so they need not install the gate.
+ */
+const UNPACED_PUBLISHER_ENTRYPOINTS = {
+  "apps/api/src/scripts/eu-completion-control.ts":
+    "Changes completion control rows; the completion store imports the publisher page module only for its error classes.",
+} as const satisfies Record<string, string>;
 
 /**
  * The other modules apps/api/Dockerfile bundles: operator scripts and the
@@ -78,7 +98,6 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/scripts/better-auth-migration-audit.ts",
   "apps/api/src/scripts/better-auth-sign-in-replay.ts",
   "apps/api/src/scripts/case-law-raw-layout.ts",
-  "apps/api/src/scripts/complete-sk-us-raw.ts",
   "apps/api/src/scripts/corpus-generation.ts",
   "apps/api/src/scripts/corpus-snippet-compare.ts",
   "apps/api/src/scripts/database-census.ts",
@@ -89,7 +108,6 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/scripts/eu-completion-control.ts",
   "apps/api/src/scripts/image-smoke-model-ingress.ts",
   "apps/api/src/scripts/image-smoke.ts",
-  "apps/api/src/scripts/import-cz-us-roster.ts",
   "apps/api/src/scripts/partner-oauth-client.ts",
   "apps/api/src/scripts/plan-decision-body-restoration.ts",
   "apps/api/src/scripts/repair-court-identity.ts",
@@ -97,14 +115,20 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/scripts/repair-publisher-absent-text.ts",
 ] as const;
 
-// Packages that open a Valkey connection; Bun's own client is matched apart.
-const VALKEY_CLIENT_PACKAGES = new Set([
+// Packages and scopes that open a Valkey connection, with their subpaths.
+const VALKEY_CLIENT_PACKAGES = [
   "@hocuspocus/extension-redis",
+  "@redis",
+  "@valkey",
   "bullmq",
   "ioredis",
-]);
-const BUN_VALKEY_CLIENT =
-  /\bimport\s*\{[^}]*\b(?:RedisClient|redis)\b[^}]*\}\s*from\s*"bun"|\bBun\.redis\b/u;
+  "iovalkey",
+  "redis",
+] as const;
+// Bun's own client, however a module reaches Bun: the global or any import of
+// the "bun" module, whatever binding names it.
+const BUN_CLIENT_MEMBER = /\b(?:RedisClient|redis)\b/u;
+const BUN_GLOBAL = /\bBun\b/u;
 
 // The registries themselves spell every entry; only their users count.
 const REGISTRY_MODULES = new Set([
@@ -383,44 +407,106 @@ const unresolvedSpecifiers = (file: string): string[] => {
     });
 };
 
-/** The source modules each `bun build` in a Dockerfile bundles. */
-const dockerfileBundleEntrypoints = (dockerfile: string): string[] =>
-  sortedSet(
-    dockerfile
-      .replaceAll(/\\\n/gu, " ")
-      .split(/\n|&&/u)
-      .map((command) => command.trim().replace(/^RUN\s+/u, ""))
-      .filter((command) => command.startsWith("bun build "))
-      .flatMap((command) =>
-        command
-          .split(/\s+/u)
-          .filter((word) => /^(?:apps|packages)\/\S+\.tsx?$/u.test(word)),
-      ),
-  );
+const SHELL_WORD = /"([^"]*)"|'([^']*)'|(\S+)/gu;
+const ENTRY_SOURCE = /^(?:apps|packages)\/\S+\.[cm]?tsx?$/u;
+const SOURCE_FILE = /\.[cm]?tsx?$/u;
+const ENV_ASSIGNMENT = /^[A-Za-z_]\w*=/u;
 
-/** Whether a module imports a Valkey client. */
-const loadsValkeyClient = (file: string): boolean => {
-  if (!/\.[cm]?tsx?$/u.test(file)) {
-    return false;
+/**
+ * The source modules each `bun build` in a Dockerfile bundles. A build whose
+ * sources this cannot place from the repository root fails instead of
+ * dropping out of the list.
+ */
+const dockerfileBundleEntrypoints = (dockerfile: string): string[] => {
+  const entries: string[] = [];
+  for (const instruction of dockerfile
+    .replaceAll(/\\\r?\n/gu, " ")
+    .split(/\r?\n/u)) {
+    if (!/^\s*RUN\b/iu.test(instruction) || !/\bbuild\b/u.test(instruction)) {
+      continue;
+    }
+    const builds = instruction
+      .replace(/^\s*RUN\s+(?:--\S+\s+)*/iu, "")
+      .split(/&&|\|\|?|;/u)
+      .map((command) =>
+        [...command.matchAll(SHELL_WORD)].map(
+          ([, double, single, bare]) => double ?? single ?? bare ?? "",
+        ),
+      )
+      .map((words) => {
+        let start = 0;
+        while (
+          words[start] === "env" ||
+          ENV_ASSIGNMENT.test(words[start] ?? "")
+        ) {
+          start += 1;
+        }
+        return words.slice(start);
+      })
+      .filter(([program, command]) => program === "bun" && command === "build");
+    if (builds.length === 0 && /\bbun\W+build\b/u.test(instruction)) {
+      panic(`Cannot read the bun build in: ${instruction.trim()}`);
+    }
+    for (const words of builds) {
+      const sources = words
+        .slice(2)
+        .map((word) => word.replace(/^\.\//u, ""))
+        .filter((word) => SOURCE_FILE.test(word));
+      if (
+        sources.length === 0 ||
+        sources.some((source) => !ENTRY_SOURCE.test(source))
+      ) {
+        panic(`Cannot place the sources of: ${words.join(" ")}`);
+      }
+      entries.push(...sources);
+    }
   }
-  const source = readFileSync(path.join(ROOT, file), "utf-8").replace(
-    /^#![^\n]*/u,
-    "",
-  );
-  const transpiler = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
-  return (
-    transpiler
-      .scanImports(source)
-      .some(({ path: specifier }) => VALKEY_CLIENT_PACKAGES.has(specifier)) ||
-    BUN_VALKEY_CLIENT.test(transpiler.transformSync(source))
-  );
+  return sortedSet(entries);
 };
 
+const isValkeyClientSpecifier = (specifier: string) =>
+  VALKEY_CLIENT_PACKAGES.some(
+    (name) => specifier === name || specifier.startsWith(`${name}/`),
+  );
+
+/** Whether a module's source opens, or can open, a Valkey connection. */
+const loadsValkeyClient = (file: string, source: string): boolean => {
+  const transpiler = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
+  const runnable = source.replace(/^#![^\n]*/u, "");
+  const imports = transpiler.scanImports(runnable);
+  if (
+    imports.some(({ path: specifier }) => isValkeyClientSpecifier(specifier))
+  ) {
+    return true;
+  }
+  const code = transpiler.transformSync(runnable);
+  const reachesBun =
+    imports.some(({ path: specifier }) => specifier === "bun") ||
+    BUN_GLOBAL.test(code);
+  return reachesBun && BUN_CLIENT_MEMBER.test(code);
+};
+
+const sources = new Map<string, string>();
+const sourceOf = (file: string): string => {
+  let source = sources.get(file);
+  if (source === undefined) {
+    source = SOURCE_FILE.test(file)
+      ? readFileSync(path.join(ROOT, file), "utf-8")
+      : "";
+    sources.set(file, source);
+  }
+  return source;
+};
+
+const callsPublisherGateHook = (file: string) =>
+  /\bgetPublisherRequestGate\(/u.test(sourceOf(file));
+
 const analysis = (() => {
-  const graph = buildImportGraph(ROOT, [
+  const starts = sortedSet([
     ...Object.values(IDENTITY_ENTRYPOINTS).flat(),
     ...NO_VALKEY_ENTRYPOINTS,
   ]);
+  const graph = buildImportGraph(ROOT, starts);
   const uses = new Map<string, ModuleUse>();
   const moduleUseOf = (file: string) => {
     let use = uses.get(file);
@@ -455,21 +541,41 @@ const analysis = (() => {
       const use = moduleUseOf(file);
       let loadsClient = clientLoads.get(file);
       if (loadsClient === undefined) {
-        loadsClient = loadsValkeyClient(file);
+        loadsClient =
+          SOURCE_FILE.test(file) && loadsValkeyClient(file, sourceOf(file));
         clientLoads.set(file, loadsClient);
       }
       return [
         ...use.entries,
         ...(use.dynamicQueue ? ["a run-time queue"] : []),
         ...(loadsClient ? ["a Valkey client"] : []),
+        // A computed import could load anything, a client included.
+        ...(graph.computedImports.has(file) ? ["a computed import"] : []),
       ].map((found) => `${start} -> ${file}: ${found}`);
     }),
   );
+  const unpacedPublisherRequests = starts.flatMap((start) => {
+    const closure = graph.closure(start);
+    const hookCaller = [...closure]
+      .toSorted(compareCodeUnit)
+      .find(callsPublisherGateHook);
+    const exempt = Object.hasOwn(UNPACED_PUBLISHER_ENTRYPOINTS, start);
+    const installed = closure.has(PUBLISHER_GATE_INSTALLER);
+    if (exempt) {
+      return hookCaller !== undefined && !installed
+        ? []
+        : [`${start}: declared unpaced, but needs no exemption`];
+    }
+    return hookCaller !== undefined && !installed
+      ? [`${start} -> ${hookCaller}: gate hook without its installer`]
+      : [];
+  });
   return {
     failed: graph.failed,
     reached,
     dynamicQueueModules,
     valkeyUsesWithoutIdentity,
+    unpacedPublisherRequests,
   };
 })();
 
@@ -482,9 +588,9 @@ test("each process's entrypoints are the ones its image builds", () => {
   // loads no Valkey client.
   expect(dockerfileBundleEntrypoints(dockerfile)).toEqual(
     sortedSet([
-      ...BUNDLED_IDENTITIES.flatMap(
-        (identity) => IDENTITY_ENTRYPOINTS[identity],
-      ),
+      ...Object.values(IDENTITY_ENTRYPOINTS)
+        .flat()
+        .filter((entrypoint) => !VENDORED_ENTRYPOINTS.has(entrypoint)),
       ...NO_VALKEY_ENTRYPOINTS,
     ]),
   );
@@ -499,8 +605,66 @@ test("each process's entrypoints are the ones its image builds", () => {
   ).toEqual([]);
 });
 
+test("each bun build form yields its sources or fails", () => {
+  expect(
+    dockerfileBundleEntrypoints(`FROM oven/bun
+RUN --mount=type=cache,target=/root/.bun bun build --target bun ./apps/api/a.ts
+RUN NODE_ENV=production bun build "apps/api/b.ts"; env A=1 bun build 'packages/p/c.tsx'
+RUN mkdir -p /out && \\
+    bun build \\
+      --entry-naming "[name].js" \\
+      apps/api/d.ts || true
+RUN bun --filter @stll/legal-atlas-runner build`),
+  ).toEqual([
+    "apps/api/a.ts",
+    "apps/api/b.ts",
+    "apps/api/d.ts",
+    "packages/p/c.tsx",
+  ]);
+  for (const [unreadable, message] of [
+    ["RUN cd apps/api && bun build src/server.ts", "Cannot place"],
+    ['RUN ["bun", "build", "apps/api/a.ts"]', "Cannot read"],
+    ["RUN bun build --outdir /out", "Cannot place"],
+  ] as const) {
+    expect(() => dockerfileBundleEntrypoints(unreadable)).toThrow(message);
+  }
+});
+
 test("bundles without a Valkey identity load no Valkey client", () => {
   expect(analysis.valkeyUsesWithoutIdentity).toEqual([]);
+});
+
+test.each([
+  'import { RedisClient } from "bun"; new RedisClient(url);',
+  "export const client = new Bun.RedisClient(url);",
+  'import * as runtime from "bun"; new runtime.RedisClient(url);',
+  'import runtime from "bun"; await runtime.redis.get("k");',
+  'const { redis } = await import("bun"); await redis.get("k");',
+  'export const read = () => Bun.redis.get("k");',
+  'import Redis from "ioredis/built/Redis"; new Redis(url);',
+  'import { createClient } from "redis"; createClient();',
+  'import { createClient } from "@redis/client"; createClient();',
+  'import { GlideClient } from "@valkey/valkey-glide"; GlideClient;',
+  'import { Queue } from "bullmq"; new Queue("q");',
+  'import { Redis } from "@hocuspocus/extension-redis"; new Redis({});',
+  'const Redis = require("ioredis"); new Redis(url);',
+])("the Valkey client detector sees %s", (source) => {
+  expect(loadsValkeyClient("sample.ts", source)).toBe(true);
+});
+
+test.each([
+  'import { file } from "bun"; await file("a").text();',
+  'export const size = Bun.file("a").size; export const scheme = "rediss:";',
+  'import { panic } from "better-result"; panic("redis");',
+])("the Valkey client detector passes %s", (source) => {
+  expect(loadsValkeyClient("sample.ts", source)).toBe(false);
+});
+
+test("bundles that reach the publisher gate hook install the gate", () => {
+  expect(sourceOf(PUBLISHER_GATE_INSTALLER)).toMatch(
+    /\bregisterPublisherRequestGate\(/u,
+  );
+  expect(analysis.unpacedPublisherRequests).toEqual([]);
 });
 
 test("each queue factory call is classified on its own", () => {
