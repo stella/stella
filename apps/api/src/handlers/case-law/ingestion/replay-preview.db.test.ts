@@ -525,6 +525,11 @@ const previewOfDifference = (
   const textChanged = (before.text ?? "") !== (after.text ?? "");
   const beforeSide = sideOf(before);
   const afterSide = sideOf(after);
+  // The document as read back, whichever storage holds it.
+  const payloadChanged = !Bun.deepEquals(
+    { text: before.text ?? "", sections: before.sections, ast: before.ast },
+    { text: after.text ?? "", sections: after.sections, ast: after.ast },
+  );
   return {
     type: "previewed",
     caseNumberChanged: changed("caseNumber"),
@@ -536,11 +541,13 @@ const previewOfDifference = (
       after.row.metadata ?? {},
     ),
     identifiersChanged: !Bun.deepEquals(before.identifiers, after.identifiers),
-    // The document as read back, whichever storage holds it.
-    payloadChanged: !Bun.deepEquals(
-      { text: before.text ?? "", sections: before.sections, ast: before.ast },
-      { text: after.text ?? "", sections: after.sections, ast: after.ast },
-    ),
+    payloadChanged,
+    // The fixtures hold no provision references: a write that re-queues
+    // their extraction finds none to count.
+    lawLinks:
+      payloadChanged || changed("decisionDate")
+        ? { type: "re-extracted", stored: 0 }
+        : { type: "kept" },
     textFieldsChanged: textFieldKeys.some(
       (key) => !Bun.deepEquals(metadata(before)[key], metadata(after)[key]),
     ),
@@ -1207,6 +1214,16 @@ describe("what a preview costs, and when it is given", () => {
       failure: null,
       detail: null,
       fieldPreview: report.fieldPreview,
+      // Counts only: the references themselves never reach the file.
+      citations: {
+        type: "compared",
+        before: 0,
+        after: 0,
+        lost: 0,
+        gained: 0,
+        keyless: { before: 0, after: 0 },
+      },
+      citationLossAccepted: false,
       notCompared: [...REPLAY_NOT_COMPARED],
     });
     expect(line).not.toContain("Alpha.");

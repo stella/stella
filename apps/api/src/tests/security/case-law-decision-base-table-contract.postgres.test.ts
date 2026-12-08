@@ -267,6 +267,7 @@ if (!databaseUrl || !runPostgresTests) {
             ).toBeNull();
 
             const byEcli = await lookupDecisionsByIdentity({
+              readingLanguages: ["en"],
               caseLawDb: readerDb,
               country: "CZE",
               countries: ["CZE", "SVK"],

@@ -2,8 +2,8 @@ import * as v from "valibot";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { CITATION_REVIEW_ORIGIN } from "@/api/handlers/case-law/polarity/consts";
 import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
+import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import {
   aiReviewEntries,
   byCitationIdEntries,

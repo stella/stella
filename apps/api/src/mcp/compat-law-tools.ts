@@ -9,7 +9,7 @@ import {
 } from "@/api/mcp/compat-contract";
 import {
   hasMoreCorpusPages,
-  resolveCompatCorpusCountries,
+  resolveCompatCorpusScope,
   waitForCompatCorpus,
 } from "@/api/mcp/compat-corpus";
 import {
@@ -148,7 +148,7 @@ const handleLawCompatSearchTool: McpToolHandler<
 
   const corpus = await waitForCompatCorpus({
     context,
-    countries: await resolveCompatCorpusCountries(context),
+    ...(await resolveCompatCorpusScope(context)),
     cursors: position.corpus,
     query,
   });

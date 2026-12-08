@@ -152,7 +152,7 @@ const LAUNCH_READINESS_FILE =
 const RESEARCH_SUGGEST_PROMPT_FILE =
   "apps/api/src/handlers/case-law/research/columns-suggest-prompt.ts";
 const CITATION_AUTHORITY_FILE =
-  "apps/api/src/handlers/case-law/citation-authority.ts";
+  "apps/api/src/lib/case-law/citation-authority.ts";
 
 /**
  * Every route this slice mounts, sorted.
@@ -1133,7 +1133,7 @@ describe("public case-law route boundary", () => {
       "redistributionEligible: isRedistributable(sourceDescriptor)",
     );
     expect(corpusIndexProjectionDescriptorSource).toContain(
-      "!input.redistributionEligible",
+      "!gate.redistributionEligible",
     );
     expect(nonRedistributableSourcesSource).toContain(
       "redistributableCaseLawSource",

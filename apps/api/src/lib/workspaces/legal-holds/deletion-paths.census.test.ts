@@ -147,6 +147,10 @@ const EXCEPTIONS = new Map([
     "Style package rollback and replacement delegate to the guarded organization-file deletion owner.",
   ],
   [
+    "lib/billing/seller-logo/storage.ts",
+    "Prunes an issuer profile's replaced or removed logo images: organization settings, not matter content a hold retains.",
+  ],
+  [
     "handlers/workspaces/duplicate.ts",
     "Failed duplicate object cleanup delegates to the guarded organization-file deletion owner.",
   ],

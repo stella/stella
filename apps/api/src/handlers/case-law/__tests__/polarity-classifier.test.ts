@@ -1,16 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { caseLawPolarityRules } from "@/api/db/schema";
-import {
-  CLASSIFIABLE_POLARITIES,
-  isValidPolarity,
-  phraseToPattern,
-  POLARITIES,
-  POLARITY,
-  POLARITY_PRECEDENCE,
-  POLARITY_RULE_KIND,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
 import { extractContexts } from "@/api/handlers/case-law/polarity/context";
 import {
   compileRules,
@@ -21,6 +11,16 @@ import {
   SEED_RULES,
 } from "@/api/handlers/case-law/polarity/seed-rules";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  CLASSIFIABLE_POLARITIES,
+  isValidPolarity,
+  phraseToPattern,
+  POLARITIES,
+  POLARITY,
+  POLARITY_PRECEDENCE,
+  POLARITY_RULE_KIND,
+} from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 
 describe("extractContexts", () => {
   const sections = [

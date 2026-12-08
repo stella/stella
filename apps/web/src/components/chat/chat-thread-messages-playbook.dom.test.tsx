@@ -21,6 +21,7 @@ const { act, cleanup, fireEvent, render } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { ChatApprovalContext } =
@@ -52,50 +53,54 @@ test("opens the playbook an approved save wrote", async () => {
     <ChatThreadTestRouter>
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ChatMattersContext
-            value={{ createDocumentMattersView: { type: "empty" } }}
-          >
-            <ChatApprovalContext value={testChatApprovalContextValue}>
-              <ChatEditorProvider>
-                <ChatThreadMessages
-                  activitySession={{
-                    reportedUnknownActivityTypes: new Set<string>(),
-                  }}
-                  messages={[
-                    {
-                      id: "message-save",
-                      parts: [
-                        {
-                          approval: {
-                            approved: true,
-                            id: "approval-1",
-                            needsApproval: true,
+          <FormattingProvider locale="en" timeZone="UTC">
+            <ChatMattersContext
+              value={{ createDocumentMattersView: { type: "empty" } }}
+            >
+              <ChatApprovalContext value={testChatApprovalContextValue}>
+                <ChatEditorProvider>
+                  <ChatThreadMessages
+                    activitySession={{
+                      reportedUnknownActivityTypes: new Set<string>(),
+                    }}
+                    messages={[
+                      {
+                        id: "message-save",
+                        parts: [
+                          {
+                            approval: {
+                              approved: true,
+                              id: "approval-1",
+                              needsApproval: true,
+                            },
+                            arguments: JSON.stringify(input),
+                            id: "tool-call-save",
+                            input,
+                            name: "save_playbook",
+                            output: { playbookId: "playbook-1" },
+                            state: "complete",
+                            type: "tool-call",
                           },
-                          arguments: JSON.stringify(input),
-                          id: "tool-call-save",
-                          input,
-                          name: "save_playbook",
-                          output: { playbookId: "playbook-1" },
-                          state: "complete",
-                          type: "tool-call",
-                        },
-                      ],
-                      role: "assistant",
-                    },
-                  ]}
-                  onAskUserSubmit={() => {}}
-                  onCreateDocumentResolve={() => {}}
-                  onOpenCreatedDocument={() => {}}
-                  onOpenPlaybook={(playbookId) => {
-                    opened.push(playbookId);
-                  }}
-                  streamdownComponents={{
-                    a: ({ children, ...props }) => <a {...props}>{children}</a>,
-                  }}
-                />
-              </ChatEditorProvider>
-            </ChatApprovalContext>
-          </ChatMattersContext>
+                        ],
+                        role: "assistant",
+                      },
+                    ]}
+                    onAskUserSubmit={() => {}}
+                    onCreateDocumentResolve={() => {}}
+                    onOpenCreatedDocument={() => {}}
+                    onOpenPlaybook={(playbookId) => {
+                      opened.push(playbookId);
+                    }}
+                    streamdownComponents={{
+                      a: ({ children, ...props }) => (
+                        <a {...props}>{children}</a>
+                      ),
+                    }}
+                  />
+                </ChatEditorProvider>
+              </ChatApprovalContext>
+            </ChatMattersContext>
+          </FormattingProvider>
         </IntlProvider>
       </QueryClientProvider>
     </ChatThreadTestRouter>,
@@ -115,49 +120,53 @@ test("tells the user when an approved save failed", async () => {
     <ChatThreadTestRouter>
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ChatMattersContext
-            value={{ createDocumentMattersView: { type: "empty" } }}
-          >
-            <ChatApprovalContext value={testChatApprovalContextValue}>
-              <ChatEditorProvider>
-                <ChatThreadMessages
-                  activitySession={{
-                    reportedUnknownActivityTypes: new Set<string>(),
-                  }}
-                  messages={[
-                    {
-                      id: "message-save",
-                      parts: [
-                        {
-                          approval: {
-                            approved: true,
-                            id: "approval-1",
-                            needsApproval: true,
+          <FormattingProvider locale="en" timeZone="UTC">
+            <ChatMattersContext
+              value={{ createDocumentMattersView: { type: "empty" } }}
+            >
+              <ChatApprovalContext value={testChatApprovalContextValue}>
+                <ChatEditorProvider>
+                  <ChatThreadMessages
+                    activitySession={{
+                      reportedUnknownActivityTypes: new Set<string>(),
+                    }}
+                    messages={[
+                      {
+                        id: "message-save",
+                        parts: [
+                          {
+                            approval: {
+                              approved: true,
+                              id: "approval-1",
+                              needsApproval: true,
+                            },
+                            arguments: JSON.stringify(input),
+                            id: "tool-call-save",
+                            input,
+                            name: "save_playbook",
+                            output: {
+                              error: '{"error":{"code":"validation_error"}}',
+                            },
+                            state: "error",
+                            type: "tool-call",
                           },
-                          arguments: JSON.stringify(input),
-                          id: "tool-call-save",
-                          input,
-                          name: "save_playbook",
-                          output: {
-                            error: '{"error":{"code":"validation_error"}}',
-                          },
-                          state: "error",
-                          type: "tool-call",
-                        },
-                      ],
-                      role: "assistant",
-                    },
-                  ]}
-                  onAskUserSubmit={() => {}}
-                  onCreateDocumentResolve={() => {}}
-                  onOpenCreatedDocument={() => {}}
-                  streamdownComponents={{
-                    a: ({ children, ...props }) => <a {...props}>{children}</a>,
-                  }}
-                />
-              </ChatEditorProvider>
-            </ChatApprovalContext>
-          </ChatMattersContext>
+                        ],
+                        role: "assistant",
+                      },
+                    ]}
+                    onAskUserSubmit={() => {}}
+                    onCreateDocumentResolve={() => {}}
+                    onOpenCreatedDocument={() => {}}
+                    streamdownComponents={{
+                      a: ({ children, ...props }) => (
+                        <a {...props}>{children}</a>
+                      ),
+                    }}
+                  />
+                </ChatEditorProvider>
+              </ChatApprovalContext>
+            </ChatMattersContext>
+          </FormattingProvider>
         </IntlProvider>
       </QueryClientProvider>
     </ChatThreadTestRouter>,

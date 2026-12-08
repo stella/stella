@@ -206,6 +206,16 @@ const nonAnonymousHandlerFactories = factoriesWhere(
   ({ context }) => context !== "anonymous",
 );
 
+// The web build adds no polyfill for ES2025 `RegExp.escape`. An override that
+// configures `no-restricted-properties` replaces the base list, so each one
+// spreads this too (scripts/oxlint-override-union.test.ts).
+const regExpEscapeRestriction = {
+  object: "RegExp",
+  property: "escape",
+  message:
+    "Use regExpEscape from '@stll/text-normalize': it gives the same output, and native RegExp.escape throws on browsers older than Chromium 136, Firefox 134 and Safari 18.2.",
+};
+
 const PUBLIC_SSR_AMBIENT_STATE_MESSAGE =
   "Public SSR modules must use a hydration-safe adapter with a deterministic server snapshot.";
 const IDLE_SCHEDULER_MESSAGE =
@@ -306,6 +316,7 @@ const publicSsrAmbientStateRules = {
     publicSsrDateNowRestriction,
     ...publicSsrAmbientProperties,
     ...idleCallbackProperties,
+    regExpEscapeRestriction,
   ],
 } satisfies NonNullable<OxlintOverride["rules"]>;
 
@@ -1698,6 +1709,7 @@ const config = defineConfig({
     "no-raw-color-literals/no-raw-pdf-color-operators": "error",
     "no-inline-style-colors/no-inline-style-colors": "error",
     "no-useless-assignment": "error",
+    "no-restricted-properties": ["error", regExpEscapeRestriction],
     "promise/no-return-in-finally": "error",
     // A `.then` callback returns or throws; `no-useless-return` is off below
     // so the trailing `return;` this asks for can stay.
@@ -2944,7 +2956,11 @@ const config = defineConfig({
           "error",
           { globals: idleCallbackGlobals, checkGlobalObject: true },
         ],
-        "no-restricted-properties": ["error", ...idleCallbackProperties],
+        "no-restricted-properties": [
+          "error",
+          ...idleCallbackProperties,
+          regExpEscapeRestriction,
+        ],
       },
     },
     {
@@ -7821,14 +7837,21 @@ const config = defineConfig({
       },
     },
     {
-      // Valkey key positions belong to `lib/redis-keys.ts`, which owns the
-      // hashtag placement and the per-scope expiry policy. Tests are exempt so
-      // a fixture can pin a produced key shape as a literal.
+      // Valkey key positions belong to `@stll/redis-config/keys`, which owns
+      // the hashtag placement, the per-scope expiry policy and the identities
+      // granted each scope; channel positions belong to
+      // `@stll/redis-config/channels`. Tests are exempt so a fixture can pin a
+      // produced key shape as a literal.
       files: [
         "apps/api/src/**/*.ts",
+        "apps/collab/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/require-coordination-key.fixture.ts",
       ],
-      excludeFiles: ["apps/api/src/**/*.test.ts", "apps/api/src/tests/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/**/*.test.ts",
+        "apps/api/src/tests/**/*.ts",
+        "apps/collab/src/**/*.test.ts",
+      ],
       rules: {
         "require-coordination-key/require-coordination-key": "error",
       },
@@ -7857,6 +7880,7 @@ const config = defineConfig({
             message:
               "Project the whole-act payload through versionAstColumns / versionTextColumns and read it with readVersionAst / readVersionText.",
           })),
+          regExpEscapeRestriction,
         ],
       },
     },

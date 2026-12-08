@@ -163,6 +163,7 @@ afterAll(async () => {
 const idsRead = async (country: string, docket: string) =>
   (
     await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country,
       locator: docketLocator(docket),
@@ -197,6 +198,7 @@ test("the exact filter keeps the decision the lookup read in the other year form
     panic("The two-digit docket is not read as an identifier");
   }
   const rows = await lookupDecisionsByIdentity({
+    readingLanguages: ["en"],
     caseLawDb,
     country: "CZE",
     locator: decisionIdentityLocatorOf(intent),

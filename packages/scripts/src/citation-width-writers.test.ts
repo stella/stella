@@ -915,7 +915,7 @@ const citedKeySqlOwners = new Set([
 // decision's key at rehearsal scale. Ordinary fixtures use the key owner.
 const fixtureSqlProbes: ReadonlyMap<string, RegExp> = new Map([
   [
-    "src/handlers/case-law/citation-resolution.db.test.ts:module:sql:1",
+    "src/lib/case-law/citation-resolution.db.test.ts:module:sql:1",
     /INSERT INTO case_law_citations \(id, citing_decision_id, citation_text, citation_key\)\s+VALUES \(\s*EXPR\s*,\s*EXPR\s*, '\?', ''\s*\)/u,
   ],
   [

@@ -39,6 +39,7 @@ import {
   type HarnessContinuation,
   type HarnessSessionId,
   harnessSessionId,
+  lostSessionContinuation,
   sessionHoldsHistory,
 } from "../events";
 import { MEMBER_WAIT_CALL_TIMEOUT_MS } from "../member-wait";
@@ -73,6 +74,7 @@ import {
   McpSetServersResponseSchema,
   StartupResultSchema,
 } from "./protocol";
+import { confines, settingsNotInEffect } from "./settings-in-effect";
 import {
   openSkillPlugin,
   removeSkillPlugin,
@@ -318,21 +320,30 @@ const approvalModes = (
 /**
  * The turn's `--settings`, which load even with an empty `--setting-sources`:
  * the sandbox in full auto and the rules for its skill folders. They stay on
- * the command line: the pinned release reads no settings from `initialize`.
+ * the command line: the CLI reads settings from `initialize` only behind an
+ * internal launch flag, and applies them exactly as `--settings`. A turn
+ * that sends any checks they are in effect before it runs (see
+ * `openSession`).
  */
+const turnSettings = (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: HarnessTurnInput,
+  skills: SkillPlugin | null,
+) => ({
+  ...(input.policy.approvals === "full_auto"
+    ? sandboxSettings(options, input, skills)
+    : {}),
+  ...(skills === null
+    ? {}
+    : { permissions: skillPluginPermissions(skills, options.platform) }),
+});
+
 const settingsArgs = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
 ): ClaudeArg[] => {
-  const settings = {
-    ...(input.policy.approvals === "full_auto"
-      ? sandboxSettings(options, input, skills)
-      : {}),
-    ...(skills === null
-      ? {}
-      : { permissions: skillPluginPermissions(skills, options.platform) }),
-  };
+  const settings = turnSettings(options, input, skills);
   return Object.keys(settings).length === 0
     ? []
     : [{ flag: CLAUDE_SETTINGS_FLAG, settings }];
@@ -925,6 +936,28 @@ const openSession = async (
       }),
     );
   }
+  // A turn runs only with what confines it in effect (full auto's sandbox,
+  // the skill folders' rules at every level): the CLI says which settings
+  // it applied before anything is sent that could run a tool.
+  const { sandbox, permissions } = turnSettings(options, input, skills);
+  const sent = { sandbox, permissions };
+  if (confines(sent)) {
+    const applied = await client.request("get_settings");
+    const notInEffect = settingsNotInEffect(
+      sent,
+      Result.isOk(applied) ? applied.value : undefined,
+      options.platform,
+    );
+    if (notInEffect !== null) {
+      return fail(
+        new HarnessStartError({
+          reason: "sandbox_unavailable",
+          message: notInEffect,
+        }),
+        Result.isError(applied) && applied.error.reason === "timed_out",
+      );
+    }
+  }
   // Only stella's servers are registered; the run's secrets travel over
   // stdio, never on the command line or in a file. A browser step the
   // member must allow waits inside its call, so the browser server's calls
@@ -983,16 +1016,13 @@ const startError = (failure: OpenFailure): HarnessStartError =>
         message: failure.failure.message,
       });
 
-/** What the turn reports when the session it was to continue was not saved. */
-const SESSION_NOT_SAVED_MESSAGE =
-  "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.";
-
 /**
  * The session a new process opens for `request`, and what the turn reports
  * once it did. A fork gets a session id of its own up front, so the turn
- * names its session before the CLI does. A session whose process could not
- * save it would resume without its latest turns, so the turn starts fresh
- * from the chat's messages instead.
+ * names its session before the CLI does. A session the chat's last turn
+ * reported lost, or that a process of this sidecar said it could not save,
+ * would resume without its latest turns, so the turn starts fresh from the
+ * chat's messages instead.
  */
 const openingOf = (
   request: HarnessContinuationRequest,
@@ -1004,16 +1034,17 @@ const openingOf = (
   ) {
     return {
       target: fresh(),
-      continuation: {
-        type: "resume_unavailable",
-        reason: "session_not_saved",
-        message: SESSION_NOT_SAVED_MESSAGE,
-      },
+      continuation: lostSessionContinuation("session_not_saved"),
     };
   }
   switch (request.type) {
     case "fresh":
       return { target: fresh(), continuation: { type: "fresh" } };
+    case "lost":
+      return {
+        target: fresh(),
+        continuation: lostSessionContinuation(request.reason),
+      };
     case "resume":
       return {
         target: { type: "resume", sessionId: request.sessionId },
@@ -1095,7 +1126,7 @@ const openTurn = async (
     continuation,
     browserServed,
   });
-  return Result.ok(processTurn(input, session.turn(), held));
+  return Result.ok(processTurn(input, session.turn(), held, cli));
 };
 
 /**
@@ -1255,6 +1286,7 @@ const processTurn = (
   input: HarnessTurnInput,
   native: HarnessTurn,
   held: HeldProcess,
+  cli: ClaudeProcess,
 ): HarnessTurn => {
   const turn = redactingSkillPaths(native, {
     folders: input.skillFolders,
@@ -1284,6 +1316,8 @@ const processTurn = (
         await held.gone;
       }
     },
+    // The CLI may say so after the turn's last result, or as it exits.
+    sessionLost: () => cli.sessionLost,
   };
 };
 
@@ -1367,7 +1401,7 @@ const continueTurn = async (
     continuation: { type: "resumed" },
     browserServed: held.browserServed,
   });
-  return Result.ok(processTurn(input, session.turn(), held));
+  return Result.ok(processTurn(input, session.turn(), held, cli));
 };
 
 const startTurn = async (

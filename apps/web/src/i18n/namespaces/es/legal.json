@@ -205,7 +205,8 @@
       "snapshot": "Jurisprudencia de una instantánea fija",
       "sourcesBehind": "Fuentes desactualizadas",
       "unknown": "Fecha de actualización de la jurisprudencia desconocida",
-      "updated": "Jurisprudencia actualizada {time}"
+      "updated": "Jurisprudencia actualizada {time}",
+      "updatedSourcesBehind": "Jurisprudencia actualizada {time} · {count, plural, one {# fuente desactualizada} many {# fuentes desactualizadas} other {# fuentes desactualizadas}}"
     },
     "languages": {
       "count": "{count, plural, one {# idioma} other {# idiomas} many {# idiomas}}",
@@ -424,6 +425,7 @@
       "textPending": "El texto de la resolución aún se está obteniendo",
       "textReadFailed": "No se ha podido cargar el texto de la resolución",
       "textUnavailable": "No hay texto disponible para esta resolución",
+      "unnumberedParagraphReference": "Párrafo sin número",
       "versionAtDecisionDateInferred": "Versión a la fecha de la resolución (inferida)",
       "versionBasisInferredCompact": "Fecha de la resolución · inferida",
       "versionBasisInferredExplanation": "La versión se infiere de la fecha de la resolución. La resolución no indica qué redacción se aplica."
@@ -1423,6 +1425,7 @@
     "documentLanguage": "Idioma del documento ({language})",
     "expand": "Expandir respuesta",
     "explain": "Explicar",
+    "explainTurn": "Explica el pasaje seleccionado.",
     "followUp": "Hacer una pregunta de seguimiento",
     "followUpRequired": "Escriba una pregunta de seguimiento para enviarla.",
     "invalidCitations": "{count, plural, one {No se pudo verificar # cita.} many {No se pudieron verificar # citas.} other {No se pudieron verificar # citas.}}",

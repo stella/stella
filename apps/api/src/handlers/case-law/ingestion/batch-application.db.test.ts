@@ -748,7 +748,6 @@ const crawlCaller: Caller = {
       try: async () =>
         await runIngestionPipeline({
           checkPublisherProceedings: undefined,
-          acquireStoredTotalAdmission: async () => "held",
           source: sourceLease.source,
           sourceLease,
           scopedDb,
@@ -841,7 +840,6 @@ describe("crawl cancellation", () => {
               corpus: transfer.corpus,
               maxPages: 1,
               cycle: { budgetMs: 60_000, abortEarlyOn: [drain.signal] },
-              acquireStoredTotalAdmission: async () => "held",
             });
             expect(drain.signal.aborted).toBe(true);
             expect(result.stopKind).toBe(INGESTION_STOP_KIND.DEADLINE);
@@ -912,7 +910,6 @@ describe("crawl cancellation", () => {
           scopedDb,
           corpus: landingTransfer().corpus,
           maxPages: 1,
-          acquireStoredTotalAdmission: async () => "held",
         });
         const evidence = await db
           .select()
@@ -968,7 +965,6 @@ describe("crawl cancellation", () => {
         corpus: landingTransfer().corpus,
         maxDecisions: 1,
         maxPages: 1,
-        acquireStoredTotalAdmission: async () => "held",
       });
       expect(paused.outcome).toBe(CYCLE_OUTCOME.PAUSED);
       expect(paused.pauseReason).toBe(
@@ -987,7 +983,6 @@ describe("crawl cancellation", () => {
         scopedDb,
         corpus: landingTransfer().corpus,
         maxPages: 1,
-        acquireStoredTotalAdmission: async () => "held",
       });
       expect(resumed.outcome).toBe(CYCLE_OUTCOME.COMPLETED);
       expect(await sourceCursor(sourceId)).toBe("next-page");
@@ -1020,7 +1015,6 @@ describe("crawl cancellation", () => {
         corpus: failingTransfer(),
         maxDecisions: 1,
         maxPages: 1,
-        acquireStoredTotalAdmission: async () => "held",
       });
       expect(result.outcome).toBe(CYCLE_OUTCOME.FAILED);
       expect(result.stopKind).toBe(INGESTION_STOP_KIND.INTERNAL_ERROR);
@@ -1054,7 +1048,6 @@ describe("crawl cancellation", () => {
         maxPages: 1,
         acquireBatchAdmission: async () =>
           ++batches === 1 ? "granted" : "paused",
-        acquireStoredTotalAdmission: async () => "held",
       });
       expect(result.stopKind).toBe(INGESTION_STOP_KIND.DEADLINE);
       expect(result.inserted).toBe(1);
@@ -1090,7 +1083,6 @@ describe("crawl cancellation", () => {
         scopedDb: failedDb,
         corpus: landingTransfer().corpus,
         maxPages: 1,
-        acquireStoredTotalAdmission: async () => "held",
       });
       expect(result.stopKind).not.toBe(INGESTION_STOP_KIND.DEADLINE);
       expect(await ledgerRows(sourceId)).toHaveLength(1);

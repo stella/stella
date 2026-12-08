@@ -3,6 +3,7 @@ import { Queue } from "bullmq";
 import { RedisClient } from "bun";
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
@@ -10,7 +11,6 @@ import {
   createBullMqConnection,
   createRedisClient,
 } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 const expectStoreRefusal = async (command: Promise<unknown>) => {
   const result = await Result.tryPromise({

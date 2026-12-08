@@ -472,9 +472,17 @@
           "title": "Clarity"
         }
       },
+      "invoiceLogo": "Invoice logo",
       "legalName": "Legal name",
+      "logoInvalidFile": "Choose an SVG, PNG or JPEG image up to {limit, number} MB.",
+      "logoNone": "No logo. Invoices print the legal name in its place.",
+      "logoRemoved": "Logo removed",
+      "logoRequirements": "SVG, PNG or JPEG, up to {limit, number} MB.",
+      "logoSaved": "Logo saved",
+      "logoSet": "Logo set. It prints at the top of this profile's invoices.",
       "registerEntry": "Register entry",
       "registrationId": "Registration ID",
+      "replaceLogo": "Replace logo",
       "replyEmail": "Email for replies",
       "setDefault": "Make default",
       "title": "Seller profiles",

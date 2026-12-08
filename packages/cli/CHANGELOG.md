@@ -1,5 +1,23 @@
 # @stll/cli
 
+## 8.16.1
+
+### Patch Changes
+
+- [#10401](https://github.com/stella/stella/pull/10401) [`a1b4a22`](https://github.com/stella/stella/commit/a1b4a22706daf693bb4269d9e8510abfb9c0263f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law search returns each result as its decision's version in the caller's reading order: `preferred_language`, then the organization's practice-jurisdiction languages, then English. The snippet stays in the language that matched.
+- Updated dependencies []:
+  - @stll/agent-input@0.6.1
+
+## 8.16.0
+
+### Minor Changes
+
+- [#10406](https://github.com/stella/stella/pull/10406) [`edc1d3d`](https://github.com/stella/stella/commit/edc1d3d771fce27bd511eff3306fb03537d2aafa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `case_law_coverage` states each country's headline: its `health`, `latestSourceSyncAt` (the newest sync among the sources expected to update) and `sourcesBehind` (how many of them are not current).
+
+- [#10358](https://github.com/stella/stella/pull/10358) [`4f89384`](https://github.com/stella/stella/commit/4f893847df4051bf2d97db0e99fb0d95c26a8fdb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Seller profiles take an `invoiceLayout` (`clarity` or `chambers`) on create and update, and return it on get and list.
+
+- [#10332](https://github.com/stella/stella/pull/10332) [`315d0fb`](https://github.com/stella/stella/commit/315d0fb5255a0602fb979e1a7fa046823387af91) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document, version, matter and matter contact ids in tool results are also returned under the names the inputs take them by (`documentId`, `versionId`, `matterId`, `matterContactId`); the earlier keys stay for one release.
+
 ## 8.15.0
 
 ### Minor Changes

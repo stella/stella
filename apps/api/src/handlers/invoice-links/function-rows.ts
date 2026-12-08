@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { SELLER_LOGO_FORMATS } from "@stll/api-contract/seller-logo";
 
 import {
   expenses,
@@ -52,6 +53,7 @@ const invoicesRowSchema = createSelectSchema(invoices, {
 const sellerProfilesRowSchema = createSelectSchema(sellerProfiles, {
   id: (schema) => v.pipe(schema, v.transform(brandPersistedSellerProfileId)),
   invoiceLayout: v.picklist(INVOICE_LAYOUTS),
+  logoFormat: v.nullable(v.picklist(SELLER_LOGO_FORMATS)),
 });
 
 const invoiceLinesRowSchema = createSelectSchema(invoiceLines, {
@@ -151,6 +153,8 @@ const sellerFunctionRowSchema = v.pick(sellerProfilesRowSchema, [
   "defaultCurrency",
   "footerNotes",
   "invoiceLayout",
+  "logoS3Key",
+  "logoFormat",
 ]);
 true satisfies Exclude<
   keyof typeof INVOICE_SELLER_COLUMNS,

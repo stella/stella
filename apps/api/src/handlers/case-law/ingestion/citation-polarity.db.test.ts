@@ -33,7 +33,6 @@ import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/deci
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { RULE_SOURCE } from "@/api/handlers/case-law/polarity/consts";
 import { loadRules } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { SEED_RULES } from "@/api/handlers/case-law/polarity/seed-rules";
@@ -43,6 +42,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { RULE_SOURCE } from "@/api/lib/case-law/polarity/consts";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,

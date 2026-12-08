@@ -5,24 +5,25 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
-import {
-  CITATION_COURT_COUNTRIES,
-  type CitationCourtCountry,
-} from "@/api/handlers/case-law/citation-court-country";
-import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
-import {
-  CITATION_COURT_COUNTRY_HOLDINGS,
-  heldWithin,
-} from "@/api/handlers/case-law/citation-jurisdiction-policy";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { resolveDecisionReference } from "@/api/handlers/case-law/citations/reference-resolution";
 import type {
   ReferenceHolder,
   ReferenceResolution,
 } from "@/api/handlers/case-law/citations/reference-resolution";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_COURT_COUNTRIES,
+  type CitationCourtCountry,
+} from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
+import {
+  CITATION_COURT_COUNTRY_HOLDINGS,
+  heldWithin,
+} from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 
 /**
  * A court-country marker decides which corpus a citation reaches; its absence
@@ -90,6 +91,11 @@ const caseArbitrary = fc.record({
   citing: fc.constantFrom(...CASE_LAW_JURISDICTIONS),
   citingDate: fc.constantFrom(null, "2010-01-01", "2021-01-01"),
   citingLanguage: fc.constantFrom("cs", "sk"),
+  // A document number also reads the holders dated after the citing text.
+  identifierType: fc.constantFrom(
+    DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+  ),
   hints: fc.record({
     court: fc.constantFrom(null, "Najvyššieho súdu Českej republiky"),
     decisionType: fc.constantFrom(null, ...CITATION_DECISION_TYPE_HINTS),
@@ -129,6 +135,7 @@ const resolve = (
     },
     reference: {
       citationKey: "29cdo/3317/2007",
+      identifierType: generated.identifierType,
       hints: { ...generated.hints, courtCountry },
     },
     holders,

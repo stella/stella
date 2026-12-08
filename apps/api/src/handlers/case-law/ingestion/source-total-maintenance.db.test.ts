@@ -1,9 +1,8 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
-import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { defaultConfig } from "@stll/db-load-gate/health";
 
 import {
@@ -17,7 +16,6 @@ import {
 } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
-import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   remainingCycleMs,
   startCycleDeadline,
@@ -31,13 +29,13 @@ import {
 } from "@/api/tests/gated-test-database";
 import { installPgliteDecisionDocketFilingYear } from "@/api/tests/pglite-schema";
 
-import { czNsAdapter } from "./adapters/cz-ns";
-import { runIngestionPipeline } from "./pipeline";
 import { createSourceStoredTotalAdmission } from "./source-total-admission";
+import { SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS } from "./source-total-hold";
 import {
   countSourceThroughIngestionRole,
   createSourceStoredTotalMaintenanceRuntime,
   refreshSourceStoredTotal,
+  runSourceStoredTotalMaintenanceTurn,
 } from "./source-totals";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -268,47 +266,33 @@ describe.skipIf(!enabled)(
                 );
                 break;
             }
-            const fetchPage = czNsAdapter.fetchPage;
             const warnings = spyOn(logger, "warn");
             let counts = 0;
-            czNsAdapter.fetchPage = async () =>
-              Result.ok({
-                decisions: [],
-                publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-                nextCursor: null,
+            const run = async () =>
+              await runSourceStoredTotalMaintenanceTurn(maintenance, {
+                countSource: async (id, options) => {
+                  counts += 1;
+                  return await countSourceThroughIngestionRole({
+                    database: markRlsDatabase(db),
+                    sourceId: id,
+                    ...options,
+                  });
+                },
               });
-            const run = async () => {
-              const lease = await acquireCaseLawSourceIngestionLease({
-                scopedDb,
-                sourceId,
-              });
-              if (lease === null) {
-                panic("Fixture source lease was unavailable");
-              }
-              try {
-                await runIngestionPipeline({
-                  checkPublisherProceedings: undefined,
-                  scopedDb,
-                  source: lease.source,
-                  sourceLease: lease,
-                  cycle: { budgetMs: 300_000 },
-                  acquireStoredTotalAdmission: maintenance.acquireAdmission,
-                  countStoredTotalSource: async (id, options) => {
-                    counts += 1;
-                    return await countSourceThroughIngestionRole({
-                      database: markRlsDatabase(db),
-                      sourceId: id,
-                      ...options,
-                    });
-                  },
-                });
-              } finally {
-                await lease.release();
-              }
+            // A hold moves the slot back; this makes the source due again in
+            // the slot it was first held in, so a repeated UNKNOWN there
+            // keeps its one warning (a new slot warns again: see
+            // source-total-hold.test.ts).
+            const dueAgain = async () => {
+              await db
+                .update(caseLawSources)
+                .set({ storedTotalNextRefreshAt: new Date(0) })
+                .where(eq(caseLawSources.id, sourceId));
             };
             try {
-              await run();
-              await run();
+              expect(await run()).toBe("held");
+              await dueAgain();
+              expect(await run()).toBe("held");
               expect(counts).toBe(0);
               const held = (
                 await db
@@ -321,8 +305,15 @@ describe.skipIf(!enabled)(
                 new Date("2020-01-01T00:00:00Z"),
               );
               expect(held?.storedTotalAttemptedAt).toBeNull();
-              expect(held?.storedTotalNextRefreshAt).toEqual(new Date(0));
               expect(held?.storedTotalHeldSince).toBeInstanceOf(Date);
+              // The second hold moved the slot back from its own due read,
+              // no earlier than the backoff from the first.
+              expect(
+                held?.storedTotalNextRefreshAt?.getTime(),
+              ).toBeGreaterThanOrEqual(
+                Number(held?.storedTotalHeldSince) +
+                  SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+              );
               expect(held?.storedTotalWarnedSlot).toEqual(new Date(0));
               expect(
                 warnings.mock.calls.filter(
@@ -351,7 +342,8 @@ describe.skipIf(!enabled)(
                   );
                   break;
               }
-              await run();
+              await dueAgain();
+              expect(await run()).toBe("refreshed");
               expect(counts).toBe(1);
               const restored = (
                 await db
@@ -364,7 +356,6 @@ describe.skipIf(!enabled)(
               expect(restored?.storedTotalAttemptedAt).toBeInstanceOf(Date);
               expect(restored?.storedTotalHeldSince).toBeNull();
             } finally {
-              czNsAdapter.fetchPage = fetchPage;
               warnings.mockRestore();
             }
           },
@@ -454,7 +445,20 @@ describe.skipIf(!enabled)(
               new Date("2020-01-01T00:00:00Z"),
             );
             expect(row?.storedTotalAttemptedAt).toBeNull();
-            expect(row?.storedTotalNextRefreshAt).toEqual(new Date(0));
+            // No claim moved the slot a day on. While the lane stays held, the
+            // outcome write is refused too, so the slot stands; after STOP the
+            // lane is free and the hold moves it back by the hold backoff from
+            // the due read its outcome is dated by.
+            if (transition === "stop") {
+              const since = row?.storedTotalLastOutcomeSince;
+              expect(since).toBeInstanceOf(Date);
+              expect(row?.storedTotalNextRefreshAt?.getTime()).toBe(
+                Number(since) + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+              );
+            } else {
+              expect(row?.storedTotalLastOutcomeSince).toBeNull();
+              expect(row?.storedTotalNextRefreshAt).toEqual(new Date(0));
+            }
           } finally {
             monotonic.mockRestore();
             releaseAdmission.resolve(undefined);

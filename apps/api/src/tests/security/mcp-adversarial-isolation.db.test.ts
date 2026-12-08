@@ -1218,23 +1218,25 @@ describe("MCP adversarial runtime isolation", () => {
       const bytes = await minimalDocx(
         `<w:p><w:r><w:t>${content}</w:t></w:r></w:p>`,
       );
-      const delivery = describeFileDelivery({
-        fileName,
-        contentType: DOCX_MIME_TYPE,
-        sizeBytes: bytes.byteLength,
-        sha256: sha256Hex(bytes),
-        downloadUrl: "https://storage.example.test/agreement",
-        expiresAt: DELIVERY_FIXTURE_EXPIRY,
-        owner: {
-          organizationId,
-          userId,
-          source: {
-            type: "temporary",
-            uploadId,
-            workspaceId: matterA_restricted,
+      const delivery = (
+        await describeFileDelivery({
+          fileName,
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: bytes.byteLength,
+          sha256: sha256Hex(bytes),
+          downloadUrl: "https://storage.example.test/agreement",
+          expiresAt: DELIVERY_FIXTURE_EXPIRY,
+          owner: {
+            organizationId,
+            userId,
+            source: {
+              type: "temporary",
+              uploadId,
+              workspaceId: matterA_restricted,
+            },
           },
-        },
-      });
+        })
+      ).unwrap();
       const args = { download_url: delivery.downloadUrl, text_cursor: 0 };
       const store = startFakeS3();
       try {
@@ -1305,32 +1307,34 @@ describe("MCP adversarial runtime isolation", () => {
       const bytes = await minimalDocx(
         "<w:p><w:r><w:t>Delivered agreement</w:t></w:r></w:p>",
       );
-      const deliveryFor = (owner: Actor) =>
-        describeFileDelivery({
-          fileName: "agreement.docx",
-          contentType: DOCX_MIME_TYPE,
-          sizeBytes: bytes.byteLength,
-          sha256: sha256Hex(bytes),
-          downloadUrl: "https://storage.example.test/agreement",
-          expiresAt: DELIVERY_FIXTURE_EXPIRY,
-          owner: {
-            organizationId: owner.organizationId,
-            userId: owner.userId,
-            source: {
-              type: "temporary",
-              uploadId: createSafeId<"fileComparisonUpload">(),
-              workspaceId: matterA_accessible,
+      const deliveryFor = async (owner: Actor) =>
+        (
+          await describeFileDelivery({
+            fileName: "agreement.docx",
+            contentType: DOCX_MIME_TYPE,
+            sizeBytes: bytes.byteLength,
+            sha256: sha256Hex(bytes),
+            downloadUrl: "https://storage.example.test/agreement",
+            expiresAt: DELIVERY_FIXTURE_EXPIRY,
+            owner: {
+              organizationId: owner.organizationId,
+              userId: owner.userId,
+              source: {
+                type: "temporary",
+                uploadId: createSafeId<"fileComparisonUpload">(),
+                workspaceId: matterA_accessible,
+              },
             },
-          },
-        }).downloadUrl;
-      const own = new URL(deliveryFor(ownerA));
+          })
+        ).unwrap().downloadUrl;
+      const own = new URL(await deliveryFor(ownerA));
       const grant = own.pathname.split("/").at(-1) ?? "";
       const middle = Math.floor(grant.length / 2);
       const flipped = `${grant.slice(0, middle)}${grant[middle] === "A" ? "B" : "A"}${grant.slice(middle + 1)}`;
       const bitFlipped = new URL(own);
       bitFlipped.pathname = `${own.pathname.slice(0, -grant.length)}${flipped}`;
       const refused: readonly [string, string][] = [
-        ["foreign organization grant", deliveryFor(ownerB)],
+        ["foreign organization grant", await deliveryFor(ownerB)],
         ["external URL", "https://files.example.invalid/agreement.docx"],
         ["bit-flipped grant", bitFlipped.href],
       ];
@@ -1395,23 +1399,25 @@ describe("MCP adversarial runtime isolation", () => {
           declaredName: "agreement.docx",
           declaredSize: bytes.byteLength,
         });
-        return describeFileDelivery({
-          fileName: "agreement.docx",
-          contentType: DOCX_MIME_TYPE,
-          sizeBytes: bytes.byteLength,
-          sha256: sha256Hex(bytes),
-          downloadUrl: "https://storage.example.test/agreement",
-          expiresAt: DELIVERY_FIXTURE_EXPIRY,
-          owner: {
-            organizationId: owner.organizationId,
-            userId: owner.userId,
-            source: {
-              type: "temporary",
-              uploadId,
-              workspaceId: owner === ownerB ? fx.matterB : matterA_accessible,
+        return (
+          await describeFileDelivery({
+            fileName: "agreement.docx",
+            contentType: DOCX_MIME_TYPE,
+            sizeBytes: bytes.byteLength,
+            sha256: sha256Hex(bytes),
+            downloadUrl: "https://storage.example.test/agreement",
+            expiresAt: DELIVERY_FIXTURE_EXPIRY,
+            owner: {
+              organizationId: owner.organizationId,
+              userId: owner.userId,
+              source: {
+                type: "temporary",
+                uploadId,
+                workspaceId: owner === ownerB ? fx.matterB : matterA_accessible,
+              },
             },
-          },
-        }).downloadUrl;
+          })
+        ).unwrap().downloadUrl;
       };
       const versionsOf = async (entityId: SafeId<"entity">) =>
         await testDb

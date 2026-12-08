@@ -20,6 +20,7 @@ export const REPLAY_FAILURE_CODES = [
   "stored-raw-too-large",
   "stored-raw-read",
   "adapter-exception",
+  "lost-citations",
   "writer-retryable",
   "receipt-write",
   "tick-deadline",
@@ -35,6 +36,7 @@ export type ReplayFailure = {
     | "payload-budget"
     | "read"
     | "adapter"
+    | "citation-loss"
     | "write"
     | "receipt"
     | "deadline"
@@ -47,6 +49,7 @@ const failureScopes = {
   "stored-raw-too-large": "row",
   "stored-raw-read": "systemic",
   "adapter-exception": "row",
+  "lost-citations": "row",
   "writer-retryable": "systemic",
   "receipt-write": "systemic",
   "tick-deadline": "systemic",
@@ -75,6 +78,7 @@ const failureClasses = {
   "stored-raw-too-large": "payload-budget",
   "stored-raw-read": "read",
   "adapter-exception": "adapter",
+  "lost-citations": "citation-loss",
   "writer-retryable": "write",
   "receipt-write": "receipt",
   "tick-deadline": "deadline",
@@ -183,6 +187,12 @@ export const REPLAY_ROW_OUTCOME = {
    * row is recorded with the failure's class and the walk goes on.
    */
   FAILED: "failed",
+  /**
+   * The write would drop a reference the row's stored citations hold, and
+   * the run did not accept the loss: the row is not written, keeps its
+   * parser version, and the walk goes on.
+   */
+  HELD_LOST_CITATIONS: "held-lost-citations",
   /** The row held a document the re-parse says is not one; it is gone. */
   WITHDRAWN: "withdrawn",
   /** A corpus object outlived its delete, so the row kept its document. */

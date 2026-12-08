@@ -472,9 +472,17 @@
           "title": "Prehľadné"
         }
       },
+      "invoiceLogo": "Logo na faktúrach",
       "legalName": "Oficiálny názov",
+      "logoInvalidFile": "Vyberte obrázok SVG, PNG alebo JPEG s veľkosťou do {limit, number} MB.",
+      "logoNone": "Bez loga. Faktúry namiesto neho uvádzajú oficiálny názov.",
+      "logoRemoved": "Logo odstránené",
+      "logoRequirements": "SVG, PNG alebo JPEG, najviac {limit, number} MB.",
+      "logoSaved": "Logo uložené",
+      "logoSet": "Logo je nastavené. Tlačí sa v hlavičke faktúr tohto profilu.",
       "registerEntry": "Zápis v registri",
       "registrationId": "IČO",
+      "replaceLogo": "Nahradiť logo",
       "replyEmail": "E-mail pre odpovede",
       "setDefault": "Nastaviť ako predvolený",
       "title": "Profily dodávateľov",

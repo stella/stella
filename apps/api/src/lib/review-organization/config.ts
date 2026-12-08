@@ -1,15 +1,14 @@
 import * as v from "valibot";
 
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
+
 import { env } from "@/api/env";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   emailAddressSchema,
   normalizeEmail,
 } from "@/api/lib/email/normalized-email";
-import {
-  AUTH_PROVIDER_ID_PATTERN,
-  brandPersistedOrganizationId,
-} from "@/api/lib/safe-id-boundaries";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 
 /**
  * The one restricted review account and the organization it owns. Only this

@@ -15,14 +15,17 @@ import { sql } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  recordCitationReopenRun,
   reopenCitationsResolvedTo,
-} from "@/api/handlers/case-law/citation-resolution";
-import type { SafeId } from "@/api/lib/branded-types";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -347,7 +350,7 @@ const reopenAffectedCitations = async (
   row: CorruptDecisionDateRow,
   repaired: DecisionDateRepair,
 ): Promise<boolean> => {
-  await reopenCitationsResolvedTo(tx, row.id);
+  await reopenCitationsResolvedTo(tx, [row.id], recordCitationReopenRun);
   await reopenCitationsFrom(tx, row.id);
   if (row.citationKey === null) {
     return true;

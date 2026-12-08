@@ -256,6 +256,8 @@ type CompareCheckoutsOptions = {
   head?: string;
   /** A fixture harness, shared byte-for-byte by both runtimes. */
   runner?: string;
+  /** Compare only these adapters; one without fixture output is uncovered. */
+  adapters?: readonly string[];
 };
 
 type MatchingLockfilesOptions = { reference: string; candidates: string[] };
@@ -279,11 +281,110 @@ const assertMatchingLockfiles = async ({
   }
 };
 
+type CompareRunsOptions = {
+  base: ParserOutputs;
+  head: ParserOutputs;
+  /** Head again, at a later instant: a difference there is a clock read. */
+  later: ParserOutputs;
+  adapters: readonly string[] | undefined;
+};
+
+/** The verdict `compareCheckouts` reaches once both trees are parsed. */
+export const compareRuns = ({
+  base,
+  head,
+  later,
+  adapters,
+}: CompareRunsOptions) => {
+  const uncovered = (adapters ?? [])
+    .filter(
+      (adapter) =>
+        !Object.hasOwn(head, adapter) || !Object.hasOwn(base, adapter),
+    )
+    .map((adapter) => ({ adapter, status: "uncovered" }) as const);
+  const selected = (output: ParserOutputs): ParserOutputs =>
+    adapters === undefined
+      ? output
+      : Object.fromEntries(
+          Object.entries(output).filter(
+            ([adapter]) =>
+              adapters.includes(adapter) &&
+              !uncovered.some((entry) => entry.adapter === adapter),
+          ),
+        );
+  const clockDependent = new Map(
+    compareParserOutputs({ base: selected(head), head: selected(later) })
+      .filter((result) => result.status === "different")
+      .map(
+        (result) =>
+          [
+            result.adapter,
+            { ...result, status: "clock-dependent" as const },
+          ] as const,
+      ),
+  );
+  return [
+    ...compareParserOutputs({
+      base: selected(base),
+      head: selected(head),
+    }).map((result) => clockDependent.get(result.adapter) ?? result),
+    ...uncovered,
+  ];
+};
+
+/** The isolated runtime: one harness run, no network, database or randomness. */
+const WORKER = `
+import { createRequire } from "node:module";
+import { serialize } from "node:v8";
+const require = createRequire(import.meta.url);
+const forbiddenNetwork = () => { throw new Error("Network forbidden in parser-output-diff"); };
+globalThis.fetch = forbiddenNetwork;
+for (const name of ["node:http", "node:https"]) {
+  const module = require(name);
+  module.request = forbiddenNetwork;
+  module.get = forbiddenNetwork;
+}
+const net = require("node:net");
+net.connect = forbiddenNetwork;
+net.createConnection = forbiddenNetwork;
+net.Socket.prototype.connect = forbiddenNetwork;
+require("node:tls").connect = forbiddenNetwork;
+require("node:dgram").Socket.prototype.send = forbiddenNetwork;
+Bun.connect = forbiddenNetwork;
+Bun.listen = forbiddenNetwork;
+Bun.SQL = class { constructor() { throw new Error("Database forbidden in parser-output-diff"); } };
+// Fetch paths and fixture builders may read the clock (a query bound, a typeset
+// PDF's metadata); each run sees one fixed instant, and head runs at two of
+// them, so output that depends on the clock is reported rather than hidden.
+const RealDate = Date;
+const FROZEN = Number(process.argv[4]);
+globalThis.Date = class extends RealDate {
+  constructor(...args) {
+    if (args.length === 0) super(FROZEN);
+    else super(...args);
+  }
+  static now() {
+    return FROZEN;
+  }
+};
+Math.random = () => { throw new Error("Randomness forbidden in parser-output-diff"); };
+const { collectParserOutputs } = await import("./harness.ts");
+const result = await collectParserOutputs(process.argv[2]);
+await Bun.write(process.argv[3], serialize(result));
+`;
+
+// Two fixed instants after every recorded fixture, apart in every calendar
+// field, so output reading the year, month, day or time of day differs. A
+// threshold against the present ("is this date past") reads alike at both.
+const FIXED_CLOCK = Date.UTC(2100, 0, 1);
+const LATER_CLOCK = Date.UTC(2101, 6, 16, 13, 37, 42, 123);
+
 export const compareCheckouts = async ({
   root,
   base,
   head,
   runner = "scripts/parser-output-fixtures.ts",
+  adapters,
 }: CompareCheckoutsOptions) => {
   const temporary = await mkdtemp(path.join(tmpdir(), "parser-output-diff-"));
   const trees: string[] = [];
@@ -368,54 +469,16 @@ export const compareCheckouts = async ({
         inputs.add(file);
       }
     }
-    const worker = `
-import { createRequire } from "node:module";
-import { serialize } from "node:v8";
-const require = createRequire(import.meta.url);
-const forbiddenNetwork = () => { throw new Error("Network forbidden in parser-output-diff"); };
-globalThis.fetch = forbiddenNetwork;
-for (const name of ["node:http", "node:https"]) {
-  const module = require(name);
-  module.request = forbiddenNetwork;
-  module.get = forbiddenNetwork;
-}
-const net = require("node:net");
-net.connect = forbiddenNetwork;
-net.createConnection = forbiddenNetwork;
-net.Socket.prototype.connect = forbiddenNetwork;
-require("node:tls").connect = forbiddenNetwork;
-require("node:dgram").Socket.prototype.send = forbiddenNetwork;
-Bun.connect = forbiddenNetwork;
-Bun.listen = forbiddenNetwork;
-Bun.SQL = class { constructor() { throw new Error("Database forbidden in parser-output-diff"); } };
-const RealDate = Date;
-let parsing = false;
-globalThis.Date = class extends RealDate {
-  constructor(...args) {
-    if (args.length === 0 && parsing) throw new Error("Clock forbidden in parser-output-diff");
-    if (args.length === 0) super(0);
-    else super(...args);
-  }
-  static now() {
-    if (parsing) throw new Error("Clock forbidden in parser-output-diff");
-    return 0;
-  }
-};
-Math.random = () => { throw new Error("Randomness forbidden in parser-output-diff"); };
-const { collectParserOutputs } = await import("./harness.ts");
-parsing = true;
-const result = await collectParserOutputs(process.argv[2]);
-await Bun.write(process.argv[3], serialize(result));
-`;
-    type EvaluateOptions = { tree: string; name: string };
+    type EvaluateOptions = { tree: string; name: string; clock: number };
     const evaluate = async ({
       tree,
       name,
+      clock,
     }: EvaluateOptions): Promise<ParserOutputs> => {
-      const directory = path.join(tree, ".parser-output-diff");
+      const directory = path.join(tree, `.parser-output-diff-${name}`);
       await cp(harness, directory, { recursive: true });
       try {
-        await Bun.write(path.join(directory, "worker.ts"), worker);
+        await Bun.write(path.join(directory, "worker.ts"), WORKER);
         const output = path.join(temporary, `${name}.bin`);
         await command(tree, [
           process.execPath,
@@ -425,6 +488,7 @@ await Bun.write(process.argv[3], serialize(result));
           path.join(directory, "worker.ts"),
           after,
           output,
+          String(clock),
         ]);
         const parsed: unknown = deserialize(await Bun.file(output).bytes());
         if (!isParserOutputs(parsed)) {
@@ -453,18 +517,27 @@ await Bun.write(process.argv[3], serialize(result));
       await cp(path.join(after, file), path.join(before, file));
     }
     const outputs = await runWithConcurrency([
-      async () => evaluate({ tree: after, name: "head" }),
-      async () => evaluate({ tree: before, name: "base" }),
+      async () => evaluate({ tree: after, name: "head", clock: FIXED_CLOCK }),
+      async () => evaluate({ tree: before, name: "base", clock: FIXED_CLOCK }),
+      async () =>
+        evaluate({ tree: after, name: "head-later", clock: LATER_CLOCK }),
     ]);
     const headOutput = outputs.at(0) ?? panic("Head parser worker did not run");
     const baseOutput = outputs.at(1) ?? panic("Base parser worker did not run");
+    const laterOutput =
+      outputs.at(2) ?? panic("Later head parser worker did not run");
     if (
       Object.keys(baseOutput).length === 0 ||
       Object.keys(headOutput).length === 0
     ) {
       return panic("No adapters exercised");
     }
-    return compareParserOutputs({ base: baseOutput, head: headOutput });
+    return compareRuns({
+      base: baseOutput,
+      head: headOutput,
+      later: laterOutput,
+      adapters,
+    });
   } finally {
     for (const tree of trees.toReversed()) {
       await command(root, ["git", "worktree", "remove", "--force", tree]);
@@ -510,7 +583,7 @@ if (import.meta.main) {
       await Bun.write(output, `${rows.join("\n")}\n`);
       for (const result of results) {
         console.log(
-          `${result.adapter}: ${result.status}${result.status === "different" ? ` (${result.fixture} ${result.field})` : ""}`,
+          `${result.adapter}: ${result.status}${"fixture" in result ? ` (${result.fixture} ${result.field})` : ""}`,
         );
       }
     } else {
@@ -518,7 +591,7 @@ if (import.meta.main) {
         console.log(row);
       }
     }
-    process.exitCode = results.some(({ status }) => status === "different")
+    process.exitCode = results.some(({ status }) => status !== "identical")
       ? 1
       : 0;
   } catch (error) {

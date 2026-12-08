@@ -131,6 +131,7 @@
       "aiOutputInvalid": "A resposta da IA tinha um formato inesperado. Tente novamente.",
       "aiOutputModerated": "O provedor de IA moderou a resposta. Reformule a solicitação ou escolha outro modelo.",
       "aiUnknown": "A solicitação de IA falhou. Tente novamente.",
+      "errorActionsUnchecked": "O agente de programação do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ele pergunte a você sobre elas e envie de novo.",
       "errorFailed": "O agente no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
       "errorLimitReached": "O agente de programação do seu computador atingiu o limite de uso. Tente de novo quando o limite for renovado.",
@@ -139,6 +140,7 @@
       "errorNotReached": "Seu computador não assumiu esta resposta. Verifique se o stella desktop está aberto e conectado e tente de novo.",
       "errorRelinked": "O stella desktop foi vinculado de novo no seu computador, então esta resposta parou. Envie-a de novo.",
       "errorRestoring": "Seu computador ainda está desfazendo alterações de arquivos. Envie isto de novo em instantes.",
+      "errorToolsUnavailable": "O agente de programação do seu computador não conseguiu se conectar às ferramentas do stella, então esta resposta não foi executada. Verifique se o seu computador consegue acessar o stella e tente de novo.",
       "errorUnavailable": "Seu computador parou de processar esta resposta. Verifique se o stella desktop está aberto e conectado e tente de novo.",
       "refusalFolderNotApproved": "Primeiro permita que o agente de programação trabalhe na pasta vinculada a este chat.",
       "refusalHarnessUnavailable": "O agente de programação do seu computador não pode atender a esta solicitação agora. Verifique-o no stella desktop.",
@@ -188,6 +190,7 @@
         "recovered": "O modelo voltou a responder depois que o agente de programação do seu computador tentou de novo.",
         "retrying": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo.",
         "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number}).",
+        "signInEnding": "O agente de programação do seu computador vai precisar que você entre novamente entre {from} e {until}. Entre pelo stella desktop antes disso.",
         "skillsUnavailable": "Não foi possível carregar suas habilidades para esta mensagem, então o agente trabalhou sem elas."
       },
       "output": {

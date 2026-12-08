@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -23,6 +24,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockCorpusProjectionDeleteTask,
@@ -49,7 +51,12 @@ import {
   type CorpusIndexIntentStatus,
   corpusIndexProjectionHalvedAppendRequestCap,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
-import { lockRegisteredCorpusProjectionManifestForMutation } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  type CorpusIndexProjectionSubject,
+  lockRegisteredCorpusProjectionManifestForMutation,
+  type StalledCleanupRequeueOutcome,
+  synchronizeAfterStalledCleanupRequeueTx,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
   countCorpusProjectionRevisions,
@@ -64,6 +71,7 @@ import {
   lockCorpusIndexProjectionIntentMutationsTx,
   lockCorpusIndexProjectionMutationsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-revision";
+import { mapSequentially } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
 import {
   CORPUS_PROJECTION_GENERATION_SCOPE,
   type CorpusProjectionScopedWorkOptions,
@@ -93,7 +101,14 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { logger } from "@/api/lib/observability/logger";
+import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
+import {
+  brandPersistedCaseLawDecisionId,
+  brandPersistedLegislationDocumentId,
+  brandValidatedCorpusIndexProjectionIntentId,
+} from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 type ProjectionIntentId = SafeId<"corpusIndexProjectionIntent">;
 
@@ -1842,6 +1857,275 @@ export const reissueCorpusProjectionCleanupTx = async (
     });
   }
   return { reissuedIntentIds, stalledIntentIds, unleasedIntentIds };
+};
+
+/**
+ * The operator's way out of a stall: move one revision from
+ * `cleanup_stalled` back to `cleanup_pending`, due now (or at its publish
+ * barrier, whichever is later), with a fresh reissue
+ * budget, so the next cleanup turn issues a new delete. The move goes through
+ * the intents' lifecycle and records it under the operator's run
+ * (`auditRun`) in the same transaction. Returns the delete re-issues the
+ * stall had spent, read under the revision's lock before the reset, or null
+ * when the revision is no longer stalled.
+ */
+const requeueStalledCorpusProjectionCleanupTx = async (
+  tx: Transaction,
+  {
+    intentId,
+    auditRun,
+  }: {
+    intentId: ProjectionIntentId;
+    auditRun: SafeId<"systemScriptRun">;
+  },
+): Promise<{ previousDeleteReissues: number } | null> => {
+  await lockCorpusIndexProjectionIntentMutationsTx(tx, [intentId]);
+  await lockCorpusProjectionIntentsById(tx, [intentId]);
+  const stalled = (
+    await tx
+      .select({ deleteReissues: corpusIndexProjectionIntents.deleteReissues })
+      .from(corpusIndexProjectionIntents)
+      .where(
+        and(
+          eq(corpusIndexProjectionIntents.id, intentId),
+          eq(corpusIndexProjectionIntents.status, "cleanup_stalled"),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (stalled === undefined) {
+    return null;
+  }
+  const transitionAt = sql<Date>`clock_timestamp()`;
+  const requeued = await transitionBatch({
+    tx,
+    spec: CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE,
+    ids: [intentId],
+    options: {
+      to: "cleanup_pending",
+      from: ["cleanup_stalled"],
+      set: {
+        leaseToken: null,
+        leaseExpiresAt: null,
+        // Never before the append's publish barrier, as every cleanup waits.
+        cleanupNotBefore: sql<Date>`GREATEST(clock_timestamp(), ${corpusIndexProjectionIntents.appendPublishBarrierAt})`,
+        cleanupStartedAt: null,
+        deleteOpstamp: null,
+        deleteTaskCreatedAt: null,
+        deleteReissues: 0,
+        lastError: "cleanup requeued by an operator after it stalled",
+        updatedAt: transitionAt,
+      },
+    },
+    // The operator's run, recorded with the move it made.
+    recordTransitionAuditEvent: async (auditTx, changed) => {
+      await recordSystemAudit(auditTx, "system:corpus-projection-requeue", {
+        subject: auditRun,
+        counts: { requeuedCleanups: changed.length },
+      });
+    },
+  });
+  return requeued.length > 0
+    ? { previousDeleteReissues: stalled.deleteReissues }
+    : panic(`Locked stalled cleanup was not requeued: ${intentId}`);
+};
+
+/** Stalled cleanups one requeue page reads, at most. */
+const CORPUS_PROJECTION_STALLED_CLEANUP_PAGE = 32;
+
+/** One page of a generation's stalled cleanups after `after`, by id. */
+const readStalledCorpusProjectionCleanupsTx = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    after,
+    limit,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    after: ProjectionIntentId | null;
+    limit: number;
+  },
+) =>
+  await tx
+    .select({
+      id: corpusIndexProjectionIntents.id,
+      entityId: corpusIndexProjectionIntents.entityId,
+    })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      and(
+        eq(corpusIndexProjectionIntents.family, family),
+        eq(corpusIndexProjectionIntents.generation, generation),
+        eq(corpusIndexProjectionIntents.status, "cleanup_stalled"),
+        after === null ? undefined : gt(corpusIndexProjectionIntents.id, after),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionIntents.id))
+    .limit(limit);
+
+const subjectOfStalledCleanup = (
+  family: CorpusFamily,
+  entityId: string,
+): CorpusIndexProjectionSubject => {
+  switch (family) {
+    case "case_law":
+      return { family, entityId: brandPersistedCaseLawDecisionId(entityId) };
+    case "legislation":
+      return {
+        family,
+        entityId: brandPersistedLegislationDocumentId(entityId),
+      };
+    default:
+      family satisfies never;
+      return panic(`Unhandled family: ${String(family)}`);
+  }
+};
+
+/** What one requeue of a generation's stalled cleanups did. */
+export type StalledCorpusProjectionCleanupRequeue = Record<
+  StalledCleanupRequeueOutcome,
+  number
+> & { pages: number };
+
+/**
+ * The receipt of one revision the requeue moved, reported as its
+ * transaction commits: the delete re-issues its stall had spent, which the
+ * requeue resets to a fresh budget.
+ */
+export type StalledCorpusProjectionCleanupReceipt = {
+  revision: ProjectionIntentId;
+  entityId: string;
+  outcome: Exclude<StalledCleanupRequeueOutcome, "not_stalled">;
+  previousDeleteReissues: number;
+};
+
+/**
+ * Requeue every stalled cleanup of a generation and re-derive the state that
+ * names each, the exit of the canonical writers' hold
+ * (`holdStalledCleanupStatesTx`). Pages of at most `pageSize` revisions by
+ * id, read without a lock; each revision is requeued in its own transaction
+ * with its one subject (the applied revision is unique across states), so a
+ * transaction holds one canonical row whatever the stall's size, and one
+ * that fails leaves the revision stalled for a rerun to take. Revisions
+ * stalled after the walk passed their id wait for the next run. Every move
+ * is audited under one run id, in the transaction that makes it. Each
+ * requeued revision's receipt goes to `onRequeued` once its transaction
+ * commits.
+ */
+export const requeueStalledCorpusProjectionCleanups = async ({
+  runInTransaction,
+  family,
+  generation,
+  pageSize = CORPUS_PROJECTION_STALLED_CLEANUP_PAGE,
+  onRequeued,
+}: {
+  runInTransaction: IngestionTransactionRunner<Transaction>;
+  family: CorpusFamily;
+  generation: string;
+  pageSize?: number;
+  onRequeued?: (receipt: StalledCorpusProjectionCleanupReceipt) => void;
+}): Promise<StalledCorpusProjectionCleanupRequeue> => {
+  if (
+    !Number.isSafeInteger(pageSize) ||
+    pageSize < 1 ||
+    pageSize > CORPUS_PROJECTION_STALLED_CLEANUP_PAGE
+  ) {
+    return panic(
+      `Stalled cleanup requeue page must be an integer from 1 to ${CORPUS_PROJECTION_STALLED_CLEANUP_PAGE}`,
+    );
+  }
+  const result: StalledCorpusProjectionCleanupRequeue = {
+    rederived: 0,
+    requeued: 0,
+    not_stalled: 0,
+    pages: 0,
+  };
+  const auditRun = createSafeId<"systemScriptRun">();
+  // One transaction per revision, each holding one canonical row.
+  const requeueRevision = async ({
+    id,
+    entityId,
+  }: {
+    id: string;
+    entityId: string;
+  }): Promise<ProjectionIntentId> => {
+    const intentId: ProjectionIntentId =
+      brandValidatedCorpusIndexProjectionIntentId(id) ??
+      panic(`Stalled cleanup revision id is not a UUID: ${id}`);
+    const done = await runInTransaction(
+      async (tx) =>
+        await synchronizeAfterStalledCleanupRequeueTx(tx, {
+          subject: subjectOfStalledCleanup(family, entityId),
+          generation,
+          requeue: async (inner) =>
+            await requeueStalledCorpusProjectionCleanupTx(inner, {
+              intentId,
+              auditRun,
+            }),
+        }),
+    );
+    switch (done.outcome) {
+      case "rederived":
+        result.rederived += 1;
+        break;
+      case "requeued":
+        result.requeued += 1;
+        break;
+      case "not_stalled":
+        result.not_stalled += 1;
+        return intentId;
+      default:
+        done satisfies never;
+        return panic(`Unhandled stalled cleanup requeue: ${String(done)}`);
+    }
+    const receipt: StalledCorpusProjectionCleanupReceipt = {
+      revision: intentId,
+      entityId,
+      outcome: done.outcome,
+      previousDeleteReissues: done.requeued.previousDeleteReissues,
+    };
+    logger.info("corpus_projection.stalled_cleanup_revision_requeued", {
+      family,
+      generation,
+      ...receipt,
+    });
+    onRequeued?.(receipt);
+    return intentId;
+  };
+  // One bounded keyset page at a time, after the last revision it passed.
+  const requeuePagesAfter = async (
+    after: ProjectionIntentId | null,
+  ): Promise<void> => {
+    const page = await runInTransaction(
+      async (tx) =>
+        await readStalledCorpusProjectionCleanupsTx(tx, {
+          family,
+          generation,
+          after,
+          limit: pageSize,
+        }),
+    );
+    if (page.length === 0) {
+      return;
+    }
+    result.pages += 1;
+    const passed = await mapSequentially(page, requeueRevision);
+    if (page.length === pageSize) {
+      await requeuePagesAfter(passed.at(-1) ?? null);
+    }
+  };
+  await requeuePagesAfter(null);
+  if (result.rederived + result.requeued > 0) {
+    logger.info("corpus_projection.stalled_cleanup_requeued", {
+      family,
+      generation,
+      auditRun,
+      ...result,
+    });
+  }
+  return result;
 };
 
 type ReopenCorpusProjectionCleanupOptions = {

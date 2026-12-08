@@ -10,6 +10,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { PACKAGE_CACHE_FOLDERS } from "../src/harness/package-cache";
+import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, codexMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
 import {
@@ -165,9 +166,12 @@ const signedIn = {
   requiresOpenaiAuth: false,
 };
 
+/** The release the desktop installs, as the app-server reports it. */
+export const FAKE_CODEX_VERSION = bundledRecommendedVersion("codex");
+
 export const handshake = (
   account: unknown = signedIn,
-  version = "0.166.0",
+  version = FAKE_CODEX_VERSION,
 ): FakeStep[] => [
   {
     expect: "initialize",

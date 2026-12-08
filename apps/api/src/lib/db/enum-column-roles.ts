@@ -695,6 +695,9 @@ export const ENUM_COLUMN_ROLES = {
   recording_transcription_runs: {
     entity_feature_gate: ATTRIBUTE,
   },
+  reference_rate_series: {
+    last_failure_code: ATTRIBUTE,
+  },
   registration_daily_budget: {
     kind: ATTRIBUTE,
   },
@@ -742,6 +745,9 @@ export const ENUM_COLUMN_ROLES = {
   session_sign_ins: {
     location_kind: ATTRIBUTE,
     review: LIFECYCLE,
+  },
+  sharepoint_file_links: {
+    entity_feature_gate: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

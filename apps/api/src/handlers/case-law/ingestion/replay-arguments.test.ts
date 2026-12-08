@@ -92,6 +92,7 @@ describe("the rest of a replay's command line", () => {
       adapterKey: "eu-ecj",
       after: null,
       apply: false,
+      citationLossPolicy: "hold",
       rejectionPolicy: "report",
       resultsOut: null,
       scope: { type: "source" },
@@ -100,8 +101,24 @@ describe("the rest of a replay's command line", () => {
 
   test("the writing flags are read as given", () => {
     expect(
-      parsed("--adapter", "eu-ecj", "--apply", "--withdraw-rejected"),
-    ).toMatchObject({ apply: true, rejectionPolicy: "withdraw-no-document" });
+      parsed(
+        "--adapter",
+        "eu-ecj",
+        "--apply",
+        "--withdraw-rejected",
+        "--accept-lost-citations",
+      ),
+    ).toMatchObject({
+      apply: true,
+      citationLossPolicy: "accept",
+      rejectionPolicy: "withdraw-no-document",
+    });
+  });
+
+  test("a dry run has no loss to accept", () => {
+    expect(rejection("--adapter", "eu-ecj", "--accept-lost-citations")).toBe(
+      "--accept-lost-citations needs --apply: a dry run writes nothing to accept",
+    );
   });
 
   test("a court or a celex narrows the scope", () => {
