@@ -218,14 +218,14 @@ const fixture = (name: string, statements: readonly string[]): Migration => ({
 // Pairs the rule accepts: both orders must be identical.
 const COMMUTING: readonly [string, Migration, Migration][] = [
   [
-    "new tables with foreign keys to one table, filled from it",
+    "new tables with foreign keys to one table, with rows",
     fixture("20990102000000_a", [
       "CREATE TABLE a (id int PRIMARY KEY, u int REFERENCES u (id));",
-      "INSERT INTO a (id, u) SELECT id, id FROM u;",
+      "INSERT INTO a (id, u) VALUES (1, 1), (2, 2);",
     ]),
     fixture("20990103000000_b", [
       "CREATE TABLE b (id int PRIMARY KEY, u int REFERENCES u (id) ON DELETE CASCADE);",
-      "INSERT INTO b (id, u) SELECT id + 10, id FROM u WHERE state = 'open';",
+      "INSERT INTO b (id, u) VALUES (11, 1) ON CONFLICT DO NOTHING;",
     ]),
   ],
   [

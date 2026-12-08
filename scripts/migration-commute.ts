@@ -70,7 +70,6 @@ const BUILTIN_FUNCTIONS = new Set([
   "coalesce",
   "concat",
   "count",
-  "current_setting",
   "date_trunc",
   "decode",
   "encode",
@@ -186,13 +185,16 @@ const STANDARD_OPERATORS = new Set([
   "~*",
 ]);
 
-// Words that make a query write or read beyond its own clauses.
-const QUERY_REFUSALS = new Set([
+// Words that start a query, which may read through views, row security or
+// functions that no statement here names.
+const QUERY_WORDS = new Set([
   "delete",
   "insert",
   "into",
   "merge",
+  "select",
   "update",
+  "values",
   "with",
 ]);
 
@@ -206,8 +208,11 @@ const NAME_LIMIT = 63;
 // The longest suffix of an implicit name (t_c_check) plus its separators.
 const IMPLICIT_NAME_EXTRA = "_check".length + 1;
 
-// The `expr_` an expression index column adds to its implicit name.
-const EXPRESSION_NAME_WIDTH = "expr_".length;
+// A name no SQL identifier spells, written by every constraint drop.
+const CONSTRAINT_DROP = "\u0000constraint drop";
+
+// The `expr999_` each expression column adds to an index's implicit name.
+const EXPRESSION_NAME_WIDTH = "expr999_".length;
 
 const SERIAL_TYPES = new Set([
   "bigserial",
@@ -255,12 +260,22 @@ const byteLength = (value: string) => new TextEncoder().encode(value).length;
  * table's array type `_t`, then also mentions `t`.
  */
 const withPrefixes = (name: string) => {
-  const forms = [name, name.replace(/^_+/u, "")];
-  for (let index = name.indexOf("_"); index > 0;) {
-    forms.push(name.slice(0, index));
-    index = name.indexOf("_", index + 1);
+  const forms = new Set<string>();
+  // The name with each count of its leading underscores dropped, and each
+  // of those cut before every later underscore.
+  for (let start = 0; start === 0 || name.charAt(start - 1) === "_"; start++) {
+    const form = name.slice(start);
+    forms.add(form);
+    for (
+      let index = form.indexOf("_", 1);
+      index > 0;
+      index = form.indexOf("_", index + 1)
+    ) {
+      forms.add(form.slice(0, index));
+    }
   }
-  return forms.filter((form) => form !== "");
+  forms.delete("");
+  return [...forms];
 };
 
 /**
@@ -350,7 +365,7 @@ type Name = {
   key: string;
 };
 
-type Context = "executed" | "query" | "stored";
+type Context = "executed" | "stored";
 
 /** Reads one statement's lexemes into a migration's writes and mentions. */
 class StatementReader {
@@ -537,8 +552,8 @@ class StatementReader {
     }
     if (
       lexeme.kind === "word" &&
-      ((context === "executed" && /^(?:select|values)$/u.test(lexeme.value)) ||
-        (context !== "stored" && QUERY_REFUSALS.has(lexeme.value)))
+      context === "executed" &&
+      QUERY_WORDS.has(lexeme.value)
     ) {
       return `${lexeme.value.toUpperCase()} in an expression run while migrating`;
     }
@@ -559,12 +574,11 @@ class StatementReader {
     let longest = 0;
     let previous: Lexeme | undefined;
     for (let lexeme = this.peek(); lexeme !== undefined; lexeme = this.peek()) {
-      // A query runs to the end of its statement, select list included.
-      const ends =
+      if (
         lexeme.kind === "punctuation" &&
         depth === 0 &&
-        ((lexeme.value === "," && context !== "query") || lexeme.value === ")");
-      if (ends) {
+        (lexeme.value === "," || lexeme.value === ")")
+      ) {
         break;
       }
       if (depth === 0 && lexeme.kind === "word" && stop(lexeme)) {
@@ -598,6 +612,18 @@ class StatementReader {
     const longest = this.expression(context);
     this.expectPunctuation(")");
     return longest;
+  }
+
+  /** One `(value, ...)` row of an INSERT, each value run while migrating. */
+  private valuesRow() {
+    this.expectPunctuation("(");
+    do {
+      if (this.isPunctuation(",")) {
+        this.at++;
+      }
+      this.expression("executed");
+    } while (this.isPunctuation(",") && this.refusal === null);
+    this.expectPunctuation(")");
   }
 
   read() {
@@ -956,14 +982,20 @@ class StatementReader {
       if (this.isPunctuation(",")) {
         this.at++;
       }
-      width += this.expression("executed") + 1;
+      // A parenthesised expression or a call is named exprN, a column by
+      // its own name.
+      const expression = this.isPunctuation("(") || this.isPunctuation("(", 1);
+      width +=
+        this.expression("executed") +
+        1 +
+        (expression ? EXPRESSION_NAME_WIDTH : 0);
     } while (this.isPunctuation(",") && this.refusal === null);
     this.expectPunctuation(")");
     this.indexTail();
     if (!named) {
       // An unnamed index takes a name from its table and columns.
       this.write(table);
-      this.implicitName(table, width + EXPRESSION_NAME_WIDTH);
+      this.implicitName(table, width);
     }
   }
 
@@ -1057,6 +1089,9 @@ class StatementReader {
       this.expectWord("constraint");
       this.acceptIfExists();
       this.write(this.name());
+      // A key's dependents, such as foreign keys on other tables, go by
+      // catalog: any two constraint drops keep their order.
+      this.migration.writes.add(CONSTRAINT_DROP);
       if (this.acceptWord("cascade")) {
         this.fail("DROP CONSTRAINT ... CASCADE");
       }
@@ -1178,15 +1213,9 @@ class StatementReader {
       this.privileges(verb);
       return;
     }
-    // A role membership changes both roles.
-    for (const role of this.names()) {
-      this.write(role);
-    }
-    this.expectWord(verb === "grant" ? "to" : "from");
-    for (const role of this.names()) {
-      this.write(role);
-    }
-    this.grantTail(verb);
+    // A role membership changes what the migrating role may do with any
+    // object, named or not.
+    this.fail("a role membership");
   }
 
   private privileges(verb: "grant" | "revoke") {
@@ -1344,9 +1373,10 @@ class StatementReader {
   }
 
   /**
-   * INSERT INTO t [(cols)] VALUES (...) or SELECT ... [ON CONFLICT DO
-   * NOTHING] into a table this migration created: an existing table's
-   * triggers and referential actions write tables no statement names.
+   * INSERT INTO t [(cols)] VALUES (...) [ON CONFLICT DO NOTHING] into a
+   * table this migration created: an existing table's triggers and
+   * referential actions write tables no statement names, and a query may
+   * read through views, row security or functions.
    */
   private insert() {
     this.expectWord("into");
@@ -1366,13 +1396,8 @@ class StatementReader {
         if (this.isPunctuation(",")) {
           this.at++;
         }
-        this.group("executed");
+        this.valuesRow();
       } while (this.isPunctuation(",") && this.refusal === null);
-    } else if (this.isWord("select")) {
-      this.expression(
-        "query",
-        (lexeme) => lexeme.value === "on" && this.isWord("conflict", 1),
-      );
     } else {
       this.unexpected();
       return;

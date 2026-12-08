@@ -54,7 +54,7 @@ describe("the reader follows each statement shape it models", () => {
     ],
     [
       "grants and revokes",
-      'REVOKE ALL ON TABLE "x" FROM PUBLIC;\nGRANT SELECT, INSERT, UPDATE (d) ON TABLE "x" TO stella;\nGRANT EXECUTE ON FUNCTION f(text) TO stella;\nGRANT stella_gate TO stella;',
+      'REVOKE ALL ON TABLE "x" FROM PUBLIC;\nGRANT SELECT, INSERT, UPDATE (d) ON TABLE "x" TO stella;\nGRANT EXECUTE ON FUNCTION f(text) TO stella;',
     ],
     ["a column comment", 'COMMENT ON COLUMN "x"."c" IS \'count\';'],
     [
@@ -63,7 +63,7 @@ describe("the reader follows each statement shape it models", () => {
     ],
     [
       "rows written into a table the migration created",
-      "CREATE TABLE fresh (id int, n int);\nINSERT INTO fresh (id) VALUES (1), (2) ON CONFLICT DO NOTHING;\nINSERT INTO fresh (id, n) SELECT u.id, count(*) FROM u JOIN v ON v.id = u.id WHERE u.id > 1 GROUP BY u.id;",
+      "CREATE TABLE fresh (id int, n text);\nINSERT INTO fresh (id) VALUES (1), (2) ON CONFLICT DO NOTHING;\nINSERT INTO fresh (id, n) VALUES (3, lower('A'));",
     ],
     [
       "statements split at breakpoints",
@@ -126,6 +126,20 @@ describe("any other statement, clause or call commutes with nothing", () => {
     [
       "an insert into a created table under row security",
       "CREATE TABLE fresh (id int);\nALTER TABLE fresh FORCE ROW LEVEL SECURITY;\nINSERT INTO fresh (id) VALUES (1);",
+    ],
+    [
+      "an insert ... select, which may read through a view",
+      "CREATE TABLE snap (id int);\nINSERT INTO snap SELECT id FROM active_users;",
+    ],
+    [
+      "an inserted value that reads a setting",
+      "CREATE TABLE cfg (v text);\nINSERT INTO cfg (v) VALUES (current_setting('statement_timeout'));",
+    ],
+    ["a role membership", "GRANT stella_gate TO stella;"],
+    ["a revoked role membership", "REVOKE owner_role FROM migrator_role;"],
+    [
+      "an unnamed index over many expressions",
+      `CREATE INDEX ON ${"t".repeat(30)} ((1+1), (1+2), (1+3), (1+4));`,
     ],
     [
       "an insert ... select with a data-changing CTE",
@@ -269,14 +283,24 @@ describe("two known migrations commute only when neither writes what the other n
       "ALTER TABLE members ADD COLUMN role text;",
     ],
     [
-      "an insert ... select from a table the other renames",
-      "CREATE TABLE copy (id int);\nINSERT INTO copy (id) SELECT id FROM source;",
+      "an inserted value naming a table the other renames",
+      "CREATE TABLE copy (id regclass);\nINSERT INTO copy (id) VALUES ('source'::regclass);",
       "ALTER TABLE source RENAME TO origin;",
     ],
     [
-      "a policy on a table the other copies",
-      "CREATE POLICY p ON t FOR SELECT USING (true);",
-      "CREATE TABLE snap (id int);\nINSERT INTO snap SELECT id FROM t;",
+      "a key one drops and a foreign key the other drops",
+      "ALTER TABLE child DROP CONSTRAINT child_parent_id_fkey;",
+      "ALTER TABLE parent DROP CONSTRAINT parent_pkey;",
+    ],
+    [
+      "a table with a leading underscore and its implicit key",
+      "CREATE TABLE _foo (id int PRIMARY KEY);",
+      "CREATE TABLE _foo_pkey (x int);",
+    ],
+    [
+      "two tables whose array types collide",
+      "CREATE TABLE _foo (id int);",
+      "CREATE TABLE __foo (id int);",
     ],
     [
       "a grant and a revoke on one sequence",
@@ -324,14 +348,9 @@ describe("two known migrations commute only when neither writes what the other n
       "ALTER TABLE t RENAME TO t2;",
     ],
     [
-      "a role membership the other revokes",
-      "GRANT stella_reader TO stella_app;",
-      "REVOKE stella_reader FROM stella_app;",
-    ],
-    [
-      "a role the other is granted",
-      "GRANT SELECT ON a TO reader;",
-      "GRANT stella_gate TO reader;",
+      "a revoke on a table the other alters",
+      "REVOKE ALL ON TABLE t FROM migrator;",
+      "ALTER TABLE t ADD COLUMN note text;",
     ],
     [
       "a comment on a column the other renames",
