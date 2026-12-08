@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
@@ -589,7 +589,8 @@ const startPausedTurn = async ({
     return panic("The send was refused", response);
   }
   const turnId = toSafeId<"chatTurn">(
-    response.headers.get(CHAT_TURN_ID_HEADER) ?? panic("No turn header"),
+    response.headers.get(CHAT_RESPONSE_HEADER.turnId) ??
+      panic("No turn header"),
   );
   const drained = response.text();
   // The tool call's arguments are the last thing the run stores before it

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -52,7 +52,7 @@ const installServer = (): Posted[] => {
           code: CHAT_COMMAND_ERROR_CODE.replayed,
           message: "The command was accepted earlier; join its turn",
         },
-        { headers: { [CHAT_TURN_ID_HEADER]: TURN_ID }, status: 409 },
+        { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
       );
     },
     { preconnect: () => undefined },

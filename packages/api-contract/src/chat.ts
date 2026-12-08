@@ -413,13 +413,6 @@ export type ChatResponseHeader =
 export const CHAT_RESPONSE_HEADERS: readonly ChatResponseHeader[] =
   Object.values(CHAT_RESPONSE_HEADER);
 
-/** `CHAT_RESPONSE_HEADER.turnId`. */
-export const CHAT_TURN_ID_HEADER = CHAT_RESPONSE_HEADER.turnId;
-
-/** `CHAT_RESPONSE_HEADER.interruptsCommitted`. */
-export const CHAT_INTERRUPTS_COMMITTED_HEADER =
-  CHAT_RESPONSE_HEADER.interruptsCommitted;
-
 /**
  * The TanStack AG-UI custom event naming the interrupts whose answers the
  * server keeps (`value: { interruptIds }`). A page whose continuation fails
@@ -427,7 +420,7 @@ export const CHAT_INTERRUPTS_COMMITTED_HEADER =
  */
 export const INTERRUPTS_COMMITTED_EVENT = "interrupts:committed";
 
-/** `CHAT_INTERRUPTS_COMMITTED_HEADER`'s value for `interruptIds`. */
+/** `CHAT_RESPONSE_HEADER.interruptsCommitted`'s value for `interruptIds`. */
 export const formatCommittedInterruptsHeader = (
   interruptIds: readonly string[],
 ): string => interruptIds.map((id) => encodeURIComponent(id)).join(",");
@@ -435,7 +428,7 @@ export const formatCommittedInterruptsHeader = (
 /**
  * How much one continuation may resume: its interrupts, and the length of
  * each id. The API refuses a request past either; the page reads no more
- * back from `CHAT_INTERRUPTS_COMMITTED_HEADER`.
+ * back from `CHAT_RESPONSE_HEADER.interruptsCommitted`.
  */
 export const CHAT_RESUME_LIMITS = {
   interruptIdMaxLength: 512,
@@ -443,7 +436,7 @@ export const CHAT_RESUME_LIMITS = {
 } as const;
 
 /**
- * The interrupts `CHAT_INTERRUPTS_COMMITTED_HEADER` names that `resumed`, the
+ * The interrupts `CHAT_RESPONSE_HEADER.interruptsCommitted` names that `resumed`, the
  * request's own answers, holds. A value that is absent, empty, unreadable,
  * holds an empty id, or names more ids or longer ones than a continuation may
  * resume (`CHAT_RESUME_LIMITS`) names none, which leaves every answer to be

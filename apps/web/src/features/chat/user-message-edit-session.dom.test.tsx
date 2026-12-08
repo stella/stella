@@ -13,7 +13,7 @@ import {
 
 import {
   CHAT_MESSAGE_EDIT_ERROR_CODE,
-  CHAT_TURN_ID_HEADER,
+  CHAT_RESPONSE_HEADER,
   CHAT_TURN_INTENT,
 } from "@stll/api-contract";
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
@@ -173,7 +173,7 @@ const acceptedTurn = (runId: string): Response => {
     events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
     {
       headers: {
-        [CHAT_TURN_ID_HEADER]: TURN_ID,
+        [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
         "Content-Type": "text/event-stream",
       },
     },

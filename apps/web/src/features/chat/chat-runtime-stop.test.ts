@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import {
-  CHAT_TURN_ID_HEADER,
+  CHAT_RESPONSE_HEADER,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
@@ -168,7 +168,7 @@ const openChatResponse = ({
     request: { aborted: () => aborted, end: () => end() },
     response: new Response(body, {
       headers: {
-        [CHAT_TURN_ID_HEADER]: turnId,
+        [CHAT_RESPONSE_HEADER.turnId]: turnId,
         "Content-Type": "text/event-stream",
       },
     }),

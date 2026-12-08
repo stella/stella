@@ -2,8 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import {
-  CHAT_INTERRUPTS_COMMITTED_HEADER,
-  CHAT_TURN_ID_HEADER,
+  CHAT_RESPONSE_HEADER,
   INTERRUPTS_COMMITTED_EVENT,
   parseCommittedInterruptsHeader,
 } from "@stll/api-contract";
@@ -211,7 +210,7 @@ const resumedInterruptIdsOf = (
 
 /**
  * What the page reads from a refused chat request. A refused continuation
- * whose answers the server kept (`CHAT_INTERRUPTS_COMMITTED_HEADER`: it
+ * whose answers the server kept (`CHAT_RESPONSE_HEADER.interruptsCommitted`: it
  * failed after accepting them) answers as a stream that says so
  * (`INTERRUPTS_COMMITTED_EVENT`) and then fails with `refusal`, as a
  * continuation that fails once its stream is open does. The SDK then keeps
@@ -225,7 +224,7 @@ const refusedChatResponse = (
   init: RequestInit | undefined,
 ) => {
   const interruptIds = parseCommittedInterruptsHeader(
-    response.headers.get(CHAT_INTERRUPTS_COMMITTED_HEADER),
+    response.headers.get(CHAT_RESPONSE_HEADER.interruptsCommitted),
     resumedInterruptIdsOf(init),
   );
   if (interruptIds.length === 0) {
@@ -324,7 +323,7 @@ export const chatCommandFetchClient = Object.assign(
     const outcome = chatCommandOutcomeOf({
       code: refusal.code,
       status: response.status,
-      turnId: response.headers.get(CHAT_TURN_ID_HEADER),
+      turnId: response.headers.get(CHAT_RESPONSE_HEADER.turnId),
     });
     if (outcome.type === "replayed") {
       throw new ChatCommandReplayedError({

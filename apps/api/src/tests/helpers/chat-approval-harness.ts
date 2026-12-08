@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_TURN_ID_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import type { ChatTurnBudget } from "@stll/chat-limits";
 
@@ -1031,7 +1031,7 @@ export const createApprovalHarness = ({
       // without it none of the checks below could run.
       if (turnId === null) {
         return violationsOf(CHAT_ORACLE.persistedRunIdentity, [
-          { missingTurnHeader: CHAT_TURN_ID_HEADER, threadId },
+          { missingTurnHeader: CHAT_RESPONSE_HEADER.turnId, threadId },
         ]);
       }
       const turn = snapshot.turns.find(({ id }) => id === turnId);
@@ -1110,7 +1110,7 @@ export const createApprovalHarness = ({
             ctx,
             ended: "complete",
             snapshot,
-            turnId: result.headers.get(CHAT_TURN_ID_HEADER),
+            turnId: result.headers.get(CHAT_RESPONSE_HEADER.turnId),
           }),
           ...findWireIdentityViolations(chunks),
           ...findUnstoredWireResults({
@@ -1129,7 +1129,7 @@ export const createApprovalHarness = ({
             snapshot,
             reload,
             threadId,
-            turnId: result.headers.get(CHAT_TURN_ID_HEADER),
+            turnId: result.headers.get(CHAT_RESPONSE_HEADER.turnId),
           })),
           ...(await findUnstableRefs(threadId, snapshot)),
           ...findTranscriptViolations(provider.takeRequests(threadId)),
@@ -1412,7 +1412,7 @@ export const createApprovalHarness = ({
         ended: ending === "complete" && stopped ? "stopped" : ending,
         raw,
         text,
-        turnId: response.headers.get(CHAT_TURN_ID_HEADER),
+        turnId: response.headers.get(CHAT_RESPONSE_HEADER.turnId),
       });
     };
     const done = settleResponse();
@@ -1445,7 +1445,7 @@ export const createApprovalHarness = ({
       response: {
         body: await response.clone().text(),
         status: response.status,
-        turnId: response.headers.get(CHAT_TURN_ID_HEADER),
+        turnId: response.headers.get(CHAT_RESPONSE_HEADER.turnId),
       },
     });
     return response;
@@ -1494,7 +1494,7 @@ export const createApprovalHarness = ({
           response: {
             body: await refused.clone().text(),
             status: refused.status,
-            turnId: refused.headers.get(CHAT_TURN_ID_HEADER),
+            turnId: refused.headers.get(CHAT_RESPONSE_HEADER.turnId),
           },
         });
         return { done: Promise.resolve(), response: refused };
@@ -1546,7 +1546,7 @@ export const createApprovalHarness = ({
         response: {
           body: outcome.text,
           status: 200,
-          turnId: outcome.headers.get(CHAT_TURN_ID_HEADER),
+          turnId: outcome.headers.get(CHAT_RESPONSE_HEADER.turnId),
         },
       },
       outcome.page,

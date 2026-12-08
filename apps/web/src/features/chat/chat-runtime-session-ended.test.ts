@@ -2,7 +2,7 @@ import type { UIMessage } from "@tanstack/ai-client";
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { isChatClientRequestActive } from "@/components/chat/chat-ui-tools";
@@ -100,7 +100,7 @@ const finishedAnswerStream = () =>
     {
       headers: {
         "Content-Type": "text/event-stream",
-        [CHAT_TURN_ID_HEADER]: NEXT_TURN_ID,
+        [CHAT_RESPONSE_HEADER.turnId]: NEXT_TURN_ID,
       },
     },
   );
@@ -138,7 +138,7 @@ const installServer = ({
       server.log.push(`${init?.method ?? "GET"} ${action}`);
       if (!served && firstAnswer === "send" && action === "chat") {
         served = true;
-        return droppedAnswerStream({ [CHAT_TURN_ID_HEADER]: TURN_ID });
+        return droppedAnswerStream({ [CHAT_RESPONSE_HEADER.turnId]: TURN_ID });
       }
       if (!served && firstAnswer === "join") {
         if (action === "resume") {

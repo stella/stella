@@ -8,7 +8,7 @@ import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_INTERRUPTS_COMMITTED_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
 import { chatMessages, chatTurns } from "@/api/db/schema";
@@ -905,7 +905,7 @@ describe("chat run admission follows owned settlement", () => {
       // The page's answer, which accepting the continuation stored: the
       // response says so as `ResumedAnswers.kept` writes it.
       const headers: ResponseHeaders = {
-        [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval-1",
+        [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval-1",
       };
       const answers = new ResumedAnswers({ headers });
       const admission = new AbortController();
@@ -1008,7 +1008,9 @@ describe("chat run admission follows owned settlement", () => {
       // another owner fenced out took nothing back: the stored message still
       // holds the answer, and the response still says so.
       expect(headers).toEqual(
-        owned ? {} : { [CHAT_INTERRUPTS_COMMITTED_HEADER]: "approval-1" },
+        owned
+          ? {}
+          : { [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval-1" },
       );
       expect(run.committedAnswersChunk()).toBeNull();
     }

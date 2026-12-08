@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -164,7 +164,7 @@ describe("a send retried under its command id", () => {
 
       const retry = commandSend({ commandId, harness, messageId, threadId });
       expect(await harness.send(retry)).toEqual(replayed);
-      expect(retry.set.headers[CHAT_TURN_ID_HEADER]).toBe(turnId);
+      expect(retry.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId);
       expect(await turnsOf(threadId)).toHaveLength(1);
       expect(await messagesOf(threadId)).toHaveLength(2);
     } finally {
@@ -199,7 +199,7 @@ describe("a send retried under its command id", () => {
       const turns = await turnsOf(threadId);
       expect(turns).toHaveLength(1);
       for (const ctx of attempts) {
-        expect(ctx.set.headers[CHAT_TURN_ID_HEADER]).toBe(turns[0]?.id);
+        expect(ctx.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turns[0]?.id);
       }
       expect(await messagesOf(threadId)).toHaveLength(2);
     } finally {
@@ -250,7 +250,7 @@ describe("a send retried under its command id", () => {
       expect(raceRan).toBe(true);
       expect(outcome).toEqual(replayed);
       const receipt = (await receiptOf(commandId)).at(0);
-      expect(retry.set.headers[CHAT_TURN_ID_HEADER]).toBe(
+      expect(retry.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(
         receipt?.turnId ?? "",
       );
       expect(await turnsOf(threadId)).toHaveLength(2);
@@ -292,7 +292,7 @@ describe("a send retried under its command id", () => {
 
       const retry = commandSend({ commandId, harness, messageId, threadId });
       expect(await harness.send(retry)).toEqual(replayed);
-      expect(retry.set.headers[CHAT_TURN_ID_HEADER]).toBeUndefined();
+      expect(retry.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBeUndefined();
       expect(await turnsOf(threadId)).toEqual([]);
       expect(await messagesOf(threadId)).toEqual([]);
     } finally {
@@ -340,7 +340,7 @@ describe("a send retried under its command id", () => {
         },
         status: "rejected",
       });
-      expect(reused.set.headers[CHAT_TURN_ID_HEADER]).toBeUndefined();
+      expect(reused.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBeUndefined();
       expect(await messagesOf(otherThreadId)).toEqual([]);
       expect(await turnsOf(otherThreadId)).toEqual([]);
     } finally {
@@ -444,7 +444,9 @@ describe("an answer retried under its command id", () => {
 
       const retry = approval();
       expect(await harness.send(retry)).toEqual(replayed);
-      expect(retry.set.headers[CHAT_TURN_ID_HEADER]).toBe(awaitingTurnId);
+      expect(retry.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(
+        awaitingTurnId,
+      );
       // The tool ran once and the thread holds no other turn.
       expect(harness.executions).toEqual(["NDA"]);
       expect(await turnsOf(threadId)).toEqual(turnsAnswered);

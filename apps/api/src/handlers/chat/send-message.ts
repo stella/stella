@@ -8,7 +8,7 @@ import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   BROWSER_CONTROL_PROTOCOL_VERSION,
   CHAT_INPUT_REFUSAL_CODE,
-  CHAT_TURN_ID_HEADER,
+  CHAT_RESPONSE_HEADER,
   CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
@@ -3252,7 +3252,7 @@ export const createSendMessage = (
         // from the response alone that the thread holds what it sent. A
         // stream refused before it opens (`ChatTurnFailureResponse`) gets the
         // header from here too.
-        set.headers[CHAT_TURN_ID_HEADER] = turnExecution.id;
+        set.headers[CHAT_RESPONSE_HEADER.turnId] = turnExecution.id;
 
         const skillBindingScope = yield* Result.await(
           settleInternalPreflight(

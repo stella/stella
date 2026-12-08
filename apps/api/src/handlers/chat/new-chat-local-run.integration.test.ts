@@ -4,8 +4,8 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
+  CHAT_RESPONSE_HEADER,
   CHAT_THREAD_PLACEHOLDER_TITLE,
-  CHAT_TURN_ID_HEADER,
 } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
@@ -378,7 +378,7 @@ describe("a new chat's first send bound for the member's computer", () => {
     const refusedThread = newThreadId();
     const refused = firstSend(refusedThread, CODEX, { runMode: "agent" });
     await sendMessage.handler(refused);
-    expect(refused.set.headers[CHAT_TURN_ID_HEADER]).toBeUndefined();
+    expect(refused.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBeUndefined();
     expect(await storedTurnId(refusedThread)).toBeUndefined();
 
     // Accepted, then refused: its run id already names another chat's turn.
@@ -389,7 +389,7 @@ describe("a new chat's first send bound for the member's computer", () => {
     await sendMessage.handler(taken);
     const turnId = await storedTurnId(takenThread);
     expect(turnId).toBeDefined();
-    expect(taken.set.headers[CHAT_TURN_ID_HEADER]).toBe(turnId ?? "");
+    expect(taken.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId ?? "");
   });
 });
 
@@ -417,7 +417,7 @@ describe("a send retried under its command id after a lost answer", () => {
       expect(await sendMessage.handler(first)).toBeInstanceOf(Response);
       const turnId = await storedTurnId(threadId);
       expect(turnId).toBeDefined();
-      expect(first.set.headers[CHAT_TURN_ID_HEADER]).toBe(turnId ?? "");
+      expect(first.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId ?? "");
       expect(handedOff()?.harness).toBe(
         runTarget.kind === "local" ? runTarget.harness : undefined,
       );
@@ -431,7 +431,7 @@ describe("a send retried under its command id after a lost answer", () => {
         code: 409,
         response: { code: CHAT_COMMAND_ERROR_CODE.replayed },
       });
-      expect(retry.set.headers[CHAT_TURN_ID_HEADER]).toBe(turnId ?? "");
+      expect(retry.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId ?? "");
       // Nothing ran again: one turn, handed to its run once.
       expect(streamChatMock).toHaveBeenCalledTimes(1);
       expect(

@@ -15,7 +15,7 @@ import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-  CHAT_TURN_ID_HEADER,
+  CHAT_RESPONSE_HEADER,
   CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
@@ -995,7 +995,7 @@ export const createChatRuntime = ({
         reloadThread();
       }
       const servedTurnId =
-        replayed?.turnId ?? response.headers.get(CHAT_TURN_ID_HEADER);
+        replayed?.turnId ?? response.headers.get(CHAT_RESPONSE_HEADER.turnId);
       if (servedTurnId !== null) {
         turnId = toSafeId<"chatTurn">(servedTurnId);
         if (stopBeforeHeaders === "requested") {

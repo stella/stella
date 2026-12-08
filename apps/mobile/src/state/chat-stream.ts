@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_TURN_ID_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import { isCodeToolName } from "@stll/api-contract/chat-code-step";
 import {
@@ -997,7 +997,7 @@ const readChatStream = async ({
         // message, so the thread, not the draft, holds what was sent. A
         // replay of an earlier attempt of the command names the turn that
         // attempt started, which the phone follows as its own.
-        const turnId = response.headers.get(CHAT_TURN_ID_HEADER);
+        const turnId = response.headers.get(CHAT_RESPONSE_HEADER.turnId);
         if (turnId !== null) {
           onTurn?.(turnId);
         }

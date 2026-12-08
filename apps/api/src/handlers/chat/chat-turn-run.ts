@@ -4,7 +4,7 @@ import { panic, Result, TaggedError } from "better-result";
 
 import type { AIProvider } from "@stll/ai-catalog";
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import {
   CHAT_RUN_TARGET_KIND,
@@ -852,7 +852,7 @@ export class ChatTurnRun {
             }
           }),
         },
-        headers: { [CHAT_TURN_ID_HEADER]: this.execution.id },
+        headers: { [CHAT_RESPONSE_HEADER.turnId]: this.execution.id },
       },
     );
     if (this.pendingAbort !== undefined) {

@@ -4,7 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 import type { LocalRunQuestionPause } from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -732,7 +732,7 @@ const serveThread = ({
         {
           headers: {
             "content-type": "text/event-stream",
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
           },
         },
       );

@@ -2,7 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER, CHAT_TURN_INTENT } from "@stll/api-contract";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -204,7 +204,7 @@ const serve = (history: StoredMessage[]) => {
         {
           headers: {
             "content-type": "text/event-stream",
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
           },
         },
       );

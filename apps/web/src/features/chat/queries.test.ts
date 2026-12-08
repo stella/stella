@@ -15,8 +15,7 @@ import {
 } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-  CHAT_INTERRUPTS_COMMITTED_HEADER,
-  CHAT_TURN_ID_HEADER,
+  CHAT_RESPONSE_HEADER,
   CHAT_TURN_INTENT,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
@@ -1353,7 +1352,8 @@ describe("chat runtime", () => {
         {
           headers: {
             "Content-Type": "text/event-stream",
-            [CHAT_TURN_ID_HEADER]: "018f0000-0000-7000-8000-00000000000a",
+            [CHAT_RESPONSE_HEADER.turnId]:
+              "018f0000-0000-7000-8000-00000000000a",
           },
         },
       );
@@ -2652,10 +2652,10 @@ describe("chat runtime", () => {
           { code: "internal_server_error", message: "Chat turn failed" },
           {
             headers: {
-              [CHAT_TURN_ID_HEADER]: "turn-refused-continuation",
+              [CHAT_RESPONSE_HEADER.turnId]: "turn-refused-continuation",
               ...(kept === undefined
                 ? {}
-                : { [CHAT_INTERRUPTS_COMMITTED_HEADER]: kept }),
+                : { [CHAT_RESPONSE_HEADER.interruptsCommitted]: kept }),
             },
             status: 500,
           },
@@ -2764,7 +2764,9 @@ describe("chat runtime", () => {
           message: "The command was accepted earlier; join its turn",
         },
         {
-          headers: { [CHAT_TURN_ID_HEADER]: "turn-replayed-continuation" },
+          headers: {
+            [CHAT_RESPONSE_HEADER.turnId]: "turn-replayed-continuation",
+          },
           status: 409,
         },
       );

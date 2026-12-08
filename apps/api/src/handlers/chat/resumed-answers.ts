@@ -2,7 +2,7 @@ import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
 
 import {
-  CHAT_INTERRUPTS_COMMITTED_HEADER,
+  CHAT_RESPONSE_HEADER,
   formatCommittedInterruptsHeader,
   INTERRUPTS_COMMITTED_EVENT,
 } from "@stll/api-contract";
@@ -70,7 +70,7 @@ export class ResumedAnswers {
   kept(stored: StoredContinuationAnswers): void {
     this.#kept = stored.interruptIds;
     if (this.#kept.length > 0) {
-      this.#headers[CHAT_INTERRUPTS_COMMITTED_HEADER] =
+      this.#headers[CHAT_RESPONSE_HEADER.interruptsCommitted] =
         formatCommittedInterruptsHeader(this.#kept);
     }
   }
@@ -87,7 +87,10 @@ export class ResumedAnswers {
   /** The turn awaits its interaction again: no answer is kept. */
   private restored(): void {
     this.#kept = [];
-    Reflect.deleteProperty(this.#headers, CHAT_INTERRUPTS_COMMITTED_HEADER);
+    Reflect.deleteProperty(
+      this.#headers,
+      CHAT_RESPONSE_HEADER.interruptsCommitted,
+    );
   }
 
   /** The event a continuation's stream opens production with, if any. */

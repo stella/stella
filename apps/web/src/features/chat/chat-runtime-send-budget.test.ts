@@ -1,7 +1,7 @@
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -129,7 +129,7 @@ const installServer = (): ServedRequest[] => {
         events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
         {
           headers: {
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
             "Content-Type": "text/event-stream",
           },
         },
@@ -468,7 +468,7 @@ const openScriptedPage = (
           .join(""),
         {
           headers: {
-            [CHAT_TURN_ID_HEADER]: TURN_ID,
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
             "Content-Type": "text/event-stream",
           },
         },
