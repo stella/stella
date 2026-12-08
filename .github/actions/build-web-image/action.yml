@@ -183,10 +183,9 @@ runs:
         DOCKERFILE: ${{ inputs.source-path }}/apps/web/Dockerfile
         TOOLING_PATH: ${{ inputs.tooling-path }}
       run: |
-        echo 'contexts<<CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
         bun --no-install "${TOOLING_PATH}/scripts/ci-service-images.ts" --pull "$DOCKERFILE"
-        bun --no-install "${TOOLING_PATH}/scripts/ci-service-images.ts" --build-contexts "$DOCKERFILE" >> "$GITHUB_OUTPUT"
-        echo 'CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
+        contexts="$(bun --no-install "${TOOLING_PATH}/scripts/ci-service-images.ts" --build-contexts "$DOCKERFILE")"
+        printf 'contexts<<CI_IMAGE_CONTEXTS\n%s\nCI_IMAGE_CONTEXTS\n' "$contexts" >> "$GITHUB_OUTPUT"
 
     - name: Build and push web image
       id: build

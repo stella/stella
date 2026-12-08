@@ -15,6 +15,7 @@ import {
   type WithTimeoutScheduler,
 } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
@@ -34,7 +35,6 @@ import {
   type SkTaxSnapshot,
 } from "@/api/lib/business-registries/sk-tax-snapshot";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 export const SK_TAX_CHECK_KINDS = [

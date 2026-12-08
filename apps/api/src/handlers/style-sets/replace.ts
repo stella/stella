@@ -65,7 +65,7 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     const existing = yield* Result.await(
       safeDb(async (tx) => {
         const [styleSet] = await tx
@@ -98,6 +98,7 @@ export default createSafeRootHandler(
         styleSetId: params.styleSetId,
         replacementName: { type: "preserve" },
         file,
+        editorId: user.id,
         recordAuditEvent,
       }),
     );

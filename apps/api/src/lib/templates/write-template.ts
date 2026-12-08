@@ -29,6 +29,7 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import type { ScannedObject } from "@/api/lib/file-scan/stored-object";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import {
   S3_OBJECT_WRITE_CERTAINTY,
@@ -62,9 +63,10 @@ type WriteStoredTemplateOptions = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
-  mode:
-    | { type: "new-version"; userId: SafeId<"user"> }
-    | { type: "current-version" };
+  mode: { type: "new-version" } | { type: "current-version" };
+  /** The person making the change: the template's last editor, and the
+   *  author of the version a new-version write records. */
+  editorId: SafeId<"user">;
   metadata?: TemplateMetadataUpdate;
   /** The document to publish, scanned. Only the file: the manifest this write
    *  records is derived from it here, so no caller can store a field list that
@@ -87,6 +89,7 @@ const writeTemplateAttempt = async function* ({
   organizationId,
   templateId,
   mode,
+  editorId,
   metadata,
   prepare,
   recordAuditEvent,
@@ -259,7 +262,7 @@ const writeTemplateAttempt = async function* ({
           s3Key: stored.key,
           scanState: stored.scanState,
           currentVersion: version,
-          updatedAt: new Date(),
+          ...libraryEdit(editorId),
         })
         .where(
           and(
@@ -289,7 +292,7 @@ const writeTemplateAttempt = async function* ({
             scanState: stored.scanState,
             manifest,
             fieldCount: manifest.fields.length,
-            createdBy: mode.userId,
+            createdBy: editorId,
           });
           break;
         case "current-version": {
@@ -429,6 +432,7 @@ export const recordTemplateFileScanned = async ({
 }: RecordTemplateFileScannedOptions): Promise<Result<void, SafeDbError>> =>
   await safeDb(async (tx) => {
     // audit: skip — records the scan verdict for bytes already stored; the template's content and metadata do not change
+    // last-editor: none - the scan verdict for stored bytes, not a change anyone made
     await tx
       .update(templates)
       .set({ scanState: object.scanState })

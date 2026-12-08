@@ -16,6 +16,7 @@ import {
   libraryUsageEvents,
   libraryUsageItems,
   organizationSettings,
+  styleSets,
   templates,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -61,6 +62,16 @@ const PRIVATE_SKILL = toSafeId<"agentSkill">(
 );
 const LEASE = templateId(2);
 const OTHER_ORG_TEMPLATE = templateId(3);
+/** Carol's skill and style set, in the other organization. */
+const OTHER_ORG_SKILL = toSafeId<"agentSkill">(
+  "01990000-00d3-7000-8001-000000000002",
+);
+const styleSetId = (suffix: number) =>
+  toSafeId<"styleSet">(
+    `01990000-00d3-7000-8002-${suffix.toString(16).padStart(12, "0")}`,
+  );
+const HOUSE_STYLE = styleSetId(1);
+const OTHER_ORG_STYLE = styleSetId(2);
 
 /** A Thursday morning; the window of an organization on UTC ends that day. */
 const NOW = new Date("2026-10-29T06:00:00Z");
@@ -173,6 +184,48 @@ const refusalOf = async (run: Promise<unknown>): Promise<string> =>
     },
   );
 
+/** A private skill of `owner` in `org`, written past row security. */
+const insertPrivateSkill = async (
+  id: SafeId<"agentSkill">,
+  org: SafeId<"organization">,
+  owner: SafeId<"user">,
+) =>
+  await db.insert(agentSkills).values({
+    id,
+    organizationId: org,
+    userId: owner,
+    scope: "private",
+    origin: "authored",
+    slug: `skill-${id.slice(-4)}`,
+    name: "Fixture skill",
+    description: "A fixture skill.",
+    metadata: {},
+    contentHash: "0".repeat(64),
+    body: "Review.",
+    enabled: true,
+  });
+
+/** A raw usage row of the request role, in the columns it may insert. */
+const insertUsageRow = async (
+  member: SafeId<"user">,
+  org: SafeId<"organization">,
+  item:
+    | { kind: "skill"; id: SafeId<"agentSkill"> }
+    | { kind: "style_set"; id: SafeId<"styleSet"> },
+) =>
+  await as(member, org).run(
+    async (tx) =>
+      await tx.execute(
+        item.kind === "skill"
+          ? sql`
+            INSERT INTO ${libraryUsageItems} (organization_id, item_kind, item_id, skill_id)
+            VALUES (${org}, 'skill', ${item.id}, ${item.id})`
+          : sql`
+            INSERT INTO ${libraryUsageItems} (organization_id, item_kind, item_id, style_set_id)
+            VALUES (${org}, 'style_set', ${item.id}, ${item.id})`,
+      ),
+  );
+
 describe.skipIf(!enabled)("library usage", () => {
   beforeAll(async () => {
     await db.insert(organization).values(
@@ -209,6 +262,21 @@ describe.skipIf(!enabled)("library usage", () => {
     await db
       .delete(templates)
       .where(inArray(templates.organizationId, [orgA, orgB]));
+    await db
+      .delete(styleSets)
+      .where(inArray(styleSets.organizationId, [orgA, orgB]));
+    await db.insert(styleSets).values(
+      [
+        { id: HOUSE_STYLE, organizationId: orgA, createdBy: alice },
+        { id: OTHER_ORG_STYLE, organizationId: orgB, createdBy: carol },
+      ].map((row, index) => ({
+        ...row,
+        name: `Fixture style ${String(index)}`,
+        fileName: `style-${String(index)}.docx`,
+        s3Key: `${row.organizationId}/style-sets/${String(index)}`,
+        sizeBytes: 16,
+      })),
+    );
     await db.insert(templates).values(
       [
         { id: NDA, organizationId: orgA, createdBy: alice },
@@ -277,21 +345,37 @@ describe.skipIf(!enabled)("library usage", () => {
       ).toContain("library_usage_items_template_fk");
     });
 
-    test("a use counts only against an item the person can still read", async () => {
-      await db.insert(agentSkills).values({
-        id: PRIVATE_SKILL,
-        organizationId: orgA,
-        userId: alice,
-        scope: "private",
-        origin: "authored",
-        slug: "private-review",
-        name: "Private review",
-        description: "A skill only its author reads.",
-        metadata: {},
-        contentHash: "0".repeat(64),
-        body: "Review privately.",
-        enabled: true,
+    test("a count cannot name another organization's skill or style set", async () => {
+      await insertPrivateSkill(OTHER_ORG_SKILL, orgB, carol);
+
+      // Both items exist, so only keys carrying the organization refuse them.
+      expect(
+        await refusalOf(
+          insertUsageRow(alice, orgA, { kind: "skill", id: OTHER_ORG_SKILL }),
+        ),
+      ).toContain("library_usage_items_skill_fk");
+      expect(
+        await refusalOf(
+          insertUsageRow(alice, orgA, {
+            kind: "style_set",
+            id: OTHER_ORG_STYLE,
+          }),
+        ),
+      ).toContain("library_usage_items_style_set_fk");
+      // The same rows in the items' own organization are admitted.
+      await insertUsageRow(carol, orgB, { kind: "skill", id: OTHER_ORG_SKILL });
+      await insertUsageRow(carol, orgB, {
+        kind: "style_set",
+        id: OTHER_ORG_STYLE,
       });
+      expect(await countsOf(orgB, OTHER_ORG_SKILL)).toBeDefined();
+      expect(await countsOf(orgB, OTHER_ORG_STYLE)).toBeDefined();
+      expect(await countsOf(orgA, OTHER_ORG_SKILL)).toBeUndefined();
+      expect(await countsOf(orgA, OTHER_ORG_STYLE)).toBeUndefined();
+    });
+
+    test("a use counts only against an item the person can still read", async () => {
+      await insertPrivateSkill(PRIVATE_SKILL, orgA, alice);
       await record(alice, orgA, [skillUse(PRIVATE_SKILL, "alice-1")]);
       // Her use is counted, so nothing is due for the item any more.
       await db
@@ -690,6 +774,33 @@ describe.skipIf(!enabled)("library usage", () => {
       expect(await countsOf(orgA, NDA)).toBeUndefined();
       expect(await usesOf(orgA, NDA)).toEqual([]);
       expect(await usesOf(orgA, LEASE)).toHaveLength(1);
+    });
+
+    test("deleting a skill or a style set deletes its counts and uses, and the built-in style's stay", async () => {
+      await insertPrivateSkill(PRIVATE_SKILL, orgA, alice);
+      await record(alice, orgA, [
+        skillUse(PRIVATE_SKILL, "alice-1"),
+        {
+          item: { kind: "style_set", id: HOUSE_STYLE },
+          operationKey: libraryUseOperationKey("entity", "styled-1"),
+        },
+        {
+          item: { kind: "built_in_style" },
+          operationKey: libraryUseOperationKey("entity", "blank-1"),
+        },
+      ]);
+      expect(await usesOf(orgA, PRIVATE_SKILL)).toHaveLength(1);
+      expect(await usesOf(orgA, HOUSE_STYLE)).toHaveLength(1);
+
+      await db.delete(agentSkills).where(eq(agentSkills.id, PRIVATE_SKILL));
+      expect(await countsOf(orgA, PRIVATE_SKILL)).toBeUndefined();
+      expect(await usesOf(orgA, PRIVATE_SKILL)).toEqual([]);
+      expect(await usesOf(orgA, HOUSE_STYLE)).toHaveLength(1);
+
+      await db.delete(styleSets).where(eq(styleSets.id, HOUSE_STYLE));
+      expect(await countsOf(orgA, HOUSE_STYLE)).toBeUndefined();
+      expect(await usesOf(orgA, HOUSE_STYLE)).toEqual([]);
+      expect(await usesOf(orgA, BUILT_IN_STYLE_USAGE_ITEM_ID)).toHaveLength(1);
     });
 
     test("account erasure removes the person's uses everywhere and their share of the counts", async () => {

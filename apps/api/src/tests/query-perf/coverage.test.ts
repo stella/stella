@@ -195,6 +195,11 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
             (kind, country, source_id, value, delta)
             SELECT 'court', 'CZE', ${metadataSourceId}::uuid, 'Court fixture', 1
             FROM generate_series(1, ${CASE_LAW_POPULATION_DELTA_BACKLOG_LIMIT})`);
+          // The fixture tables are vacuumed below; vacuum the real queue too, or
+          // whether autovacuum reached it first decides the measured pages.
+          await db.execute(
+            sql`VACUUM (ANALYZE) public.case_law_population_deltas`,
+          );
           await db.execute(sql`UPDATE case_law_population_counts counts
           SET total = counts.total - pending.total
           FROM (

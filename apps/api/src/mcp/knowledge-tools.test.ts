@@ -58,6 +58,8 @@ const createClauseScopedDb = (rows: unknown[]) =>
       const builder = {
         select: () => builder,
         from: () => builder,
+        // The list joins each clause's last editor.
+        leftJoin: () => builder,
         where: () => builder,
         orderBy: () => builder,
         limit: async () => rows,
@@ -211,8 +213,10 @@ const createPlaybookWriteScopedDb = ({
             },
           },
         },
-        select: () => ({
-          from: () => ({
+        select: () => {
+          const source = {
+            // The listing joins each playbook's last editor.
+            leftJoin: () => source,
             where: () => ({
               for: async () => {
                 lockedReadCompleted = true;
@@ -235,8 +239,9 @@ const createPlaybookWriteScopedDb = ({
             innerJoin: () => ({
               where: () => ({ limit: async () => readableSources }),
             }),
-          }),
-        }),
+          };
+          return { from: () => source };
+        },
         insert: () => ({
           values: (row: Record<string, unknown>) => {
             writes.push(row);
@@ -635,15 +640,18 @@ describe("MCP knowledge tools", () => {
         await run({
           $count: async () => stored.variants.length,
           query: { clauses: { findFirst: async () => stored } },
-          select: () => ({
-            from: () => ({
+          select: () => {
+            const source = {
+              // The listing joins each clause's last editor.
+              leftJoin: () => source,
               where: () => ({
                 for: async () => [stored],
                 // The listing a full read's one record comes from.
                 orderBy: () => ({ limit: async () => [stored] }),
               }),
-            }),
-          }),
+            };
+            return { from: () => source };
+          },
           update: () => ({
             set: () => ({
               where: () => ({

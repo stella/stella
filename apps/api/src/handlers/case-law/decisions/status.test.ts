@@ -129,7 +129,8 @@ test("counts the bucket of the jurisdiction it was scoped to", async () => {
     decisions: 1_034_211,
     updatedAt: UPDATED_AT,
     health: "current",
-    syncedAt: NOW.toISOString(),
+    latestSourceSyncAt: NOW.toISOString(),
+    sourcesBehind: 0,
     ingestionRun: { state: "running" },
     sources: [
       {
@@ -220,8 +221,9 @@ test("the country reads as the sources holding most of its decisions", async () 
       sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 3, { decisions: 1000 }),
     ]),
   ).toBe("delayed");
-  // A small source behind is listed with its sync; the headline's time is
-  // the oldest sync among the sources expected to update.
+  // A small source behind is listed with its own sync and counted; the
+  // headline's time is when the country last changed: the newest sync among
+  // the sources expected to update, never held back by the one behind.
   const { result } = await loadWith({
     readSources: async () =>
       complete([
@@ -233,9 +235,10 @@ test("the country reads as the sources holding most of its decisions", async () 
     throw result.error;
   }
   expect(result.value.health).toBe("delayed");
-  expect(result.value.syncedAt).toBe(
-    new Date(NOW.getTime() - 10 * DAY_IN_MS).toISOString(),
+  expect(result.value.latestSourceSyncAt).toBe(
+    new Date(NOW.getTime() - 4 * DAY_IN_MS).toISOString(),
   );
+  expect(result.value.sourcesBehind).toBe(2);
   expect(
     result.value.sources.map(({ adapterKey, health }) => [
       adapterKey,

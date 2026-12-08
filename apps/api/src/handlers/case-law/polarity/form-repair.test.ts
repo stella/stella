@@ -5,16 +5,16 @@ import * as v from "valibot";
 import { assertProperty } from "@stll/property-testing";
 
 import {
-  POLARITIES,
-  POLARITY,
-  POLARITY_CLASSIFIER_VERSION,
-} from "@/api/handlers/case-law/polarity/consts";
-import {
   formRepairPlanSchema,
   planFormRepair,
 } from "@/api/handlers/case-law/polarity/form-repair";
 import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  POLARITIES,
+  POLARITY,
+  POLARITY_CLASSIFIER_VERSION,
+} from "@/api/lib/case-law/polarity/consts";
 
 const ruleId = createSafeId<"caseLawPolarityRule">();
 const oldRuleId = createSafeId<"caseLawPolarityRule">();

@@ -35,6 +35,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   entities,
+  entityVersions,
   fileComparisonUploads,
   INVOICE_STATUS,
   invoiceLines,
@@ -1217,23 +1218,25 @@ describe("MCP adversarial runtime isolation", () => {
       const bytes = await minimalDocx(
         `<w:p><w:r><w:t>${content}</w:t></w:r></w:p>`,
       );
-      const delivery = describeFileDelivery({
-        fileName,
-        contentType: DOCX_MIME_TYPE,
-        sizeBytes: bytes.byteLength,
-        sha256: sha256Hex(bytes),
-        downloadUrl: "https://storage.example.test/agreement",
-        expiresAt: DELIVERY_FIXTURE_EXPIRY,
-        owner: {
-          organizationId,
-          userId,
-          source: {
-            type: "temporary",
-            uploadId,
-            workspaceId: matterA_restricted,
+      const delivery = (
+        await describeFileDelivery({
+          fileName,
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: bytes.byteLength,
+          sha256: sha256Hex(bytes),
+          downloadUrl: "https://storage.example.test/agreement",
+          expiresAt: DELIVERY_FIXTURE_EXPIRY,
+          owner: {
+            organizationId,
+            userId,
+            source: {
+              type: "temporary",
+              uploadId,
+              workspaceId: matterA_restricted,
+            },
           },
-        },
-      });
+        })
+      ).unwrap();
       const args = { download_url: delivery.downloadUrl, text_cursor: 0 };
       const store = startFakeS3();
       try {
@@ -1304,32 +1307,34 @@ describe("MCP adversarial runtime isolation", () => {
       const bytes = await minimalDocx(
         "<w:p><w:r><w:t>Delivered agreement</w:t></w:r></w:p>",
       );
-      const deliveryFor = (owner: Actor) =>
-        describeFileDelivery({
-          fileName: "agreement.docx",
-          contentType: DOCX_MIME_TYPE,
-          sizeBytes: bytes.byteLength,
-          sha256: sha256Hex(bytes),
-          downloadUrl: "https://storage.example.test/agreement",
-          expiresAt: DELIVERY_FIXTURE_EXPIRY,
-          owner: {
-            organizationId: owner.organizationId,
-            userId: owner.userId,
-            source: {
-              type: "temporary",
-              uploadId: createSafeId<"fileComparisonUpload">(),
-              workspaceId: matterA_accessible,
+      const deliveryFor = async (owner: Actor) =>
+        (
+          await describeFileDelivery({
+            fileName: "agreement.docx",
+            contentType: DOCX_MIME_TYPE,
+            sizeBytes: bytes.byteLength,
+            sha256: sha256Hex(bytes),
+            downloadUrl: "https://storage.example.test/agreement",
+            expiresAt: DELIVERY_FIXTURE_EXPIRY,
+            owner: {
+              organizationId: owner.organizationId,
+              userId: owner.userId,
+              source: {
+                type: "temporary",
+                uploadId: createSafeId<"fileComparisonUpload">(),
+                workspaceId: matterA_accessible,
+              },
             },
-          },
-        }).downloadUrl;
-      const own = new URL(deliveryFor(ownerA));
+          })
+        ).unwrap().downloadUrl;
+      const own = new URL(await deliveryFor(ownerA));
       const grant = own.pathname.split("/").at(-1) ?? "";
       const middle = Math.floor(grant.length / 2);
       const flipped = `${grant.slice(0, middle)}${grant[middle] === "A" ? "B" : "A"}${grant.slice(middle + 1)}`;
       const bitFlipped = new URL(own);
       bitFlipped.pathname = `${own.pathname.slice(0, -grant.length)}${flipped}`;
       const refused: readonly [string, string][] = [
-        ["foreign organization grant", deliveryFor(ownerB)],
+        ["foreign organization grant", await deliveryFor(ownerB)],
         ["external URL", "https://files.example.invalid/agreement.docx"],
         ["bit-flipped grant", bitFlipped.href],
       ];
@@ -1360,6 +1365,135 @@ describe("MCP adversarial runtime isolation", () => {
         expect(store.requests).toEqual([]);
       } finally {
         store.stop();
+      }
+    });
+
+    test("save_document saves a delivered file as a new version only where the caller may write that document", async () => {
+      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+      onTestFinished(() => resetWorkAdmissionForTesting());
+      const { ownerA, ownerB, collabA, matterA_accessible, docA_arch } = fx;
+      const store = startFakeS3();
+      const uploadIds: SafeId<"fileComparisonUpload">[] = [];
+      const deliver = async (owner: Actor, text: string): Promise<string> => {
+        const uploadId = createSafeId<"fileComparisonUpload">();
+        uploadIds.push(uploadId);
+        const bytes = await minimalDocx(
+          `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`,
+        );
+        store.put(
+          envBase.S3_BUCKET,
+          fileComparisonObjectKey({
+            organizationId: owner.organizationId,
+            uploadId,
+          }),
+          bytes,
+          DOCX_MIME_TYPE,
+        );
+        await testDb.insert(fileComparisonUploads).values({
+          id: uploadId,
+          organizationId: owner.organizationId,
+          userId: owner.userId,
+          kind: "delivery",
+          status: "ready",
+          expiresAt: new Date(DELIVERY_FIXTURE_EXPIRY),
+          declaredName: "agreement.docx",
+          declaredSize: bytes.byteLength,
+        });
+        return (
+          await describeFileDelivery({
+            fileName: "agreement.docx",
+            contentType: DOCX_MIME_TYPE,
+            sizeBytes: bytes.byteLength,
+            sha256: sha256Hex(bytes),
+            downloadUrl: "https://storage.example.test/agreement",
+            expiresAt: DELIVERY_FIXTURE_EXPIRY,
+            owner: {
+              organizationId: owner.organizationId,
+              userId: owner.userId,
+              source: {
+                type: "temporary",
+                uploadId,
+                workspaceId: owner === ownerB ? fx.matterB : matterA_accessible,
+              },
+            },
+          })
+        ).unwrap().downloadUrl;
+      };
+      const versionsOf = async (entityId: SafeId<"entity">) =>
+        await testDb
+          .select({ id: entityVersions.id })
+          .from(entityVersions)
+          .where(eq(entityVersions.entityId, entityId));
+      try {
+        const documentId = safeIdFromStructured<"entity">(
+          await callTool(ownerA, "save_document", {
+            download_url: await deliver(ownerA, "First draft"),
+            matter_id: matterA_accessible,
+          }),
+          "entityId",
+        );
+        const saved = await callTool(ownerA, "save_document", {
+          download_url: await deliver(ownerA, "Second draft"),
+          document_id: documentId,
+        });
+        expectAllowed(saved, "owner saves a new version");
+        const versions = await versionsOf(documentId);
+        expect(versions).toHaveLength(2);
+        expect(saved.structuredContent).toEqual({
+          versionId: expect.stringMatching(/./u),
+          versionNumber: 2,
+        });
+        const savedVersionId = isRecord(saved.structuredContent)
+          ? saved.structuredContent["versionId"]
+          : undefined;
+        expect(versions.some(({ id }) => id === savedVersionId)).toBe(true);
+
+        expectDenied(
+          await callTool(collabA, "save_document", {
+            download_url: await deliver(collabA, "Collaborator draft"),
+            document_id: documentId,
+          }),
+          "external collaborator",
+        );
+        expectDenied(
+          await callTool(ownerB, "save_document", {
+            download_url: await deliver(ownerB, "Foreign draft"),
+            document_id: documentId,
+          }),
+          "foreign organization",
+        );
+        expectDenied(
+          await callTool(ownerA, "save_document", {
+            download_url: await deliver(ownerB, "Foreign file"),
+            document_id: documentId,
+          }),
+          "another caller's delivery",
+        );
+        expectDenied(
+          await callTool(ownerA, "save_document", {
+            download_url: await deliver(ownerA, "Renamed draft"),
+            document_id: documentId,
+            name: "Renamed.docx",
+          }),
+          "a rename beside the version",
+        );
+        const archivedVersions = await versionsOf(docA_arch);
+        expectDenied(
+          await callTool(ownerA, "save_document", {
+            download_url: await deliver(ownerA, "Archived draft"),
+            document_id: docA_arch,
+          }),
+          "document in an archived matter",
+        );
+        expect(await versionsOf(documentId)).toHaveLength(2);
+        expect(await versionsOf(docA_arch)).toEqual(archivedVersions);
+      } finally {
+        store.stop();
+        for (const uploadId of uploadIds) {
+          await testDb
+            .delete(fileComparisonUploads)
+            .where(eq(fileComparisonUploads.id, uploadId));
+        }
       }
     });
 

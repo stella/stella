@@ -232,6 +232,8 @@ export class CodexProcess {
       background: this.background,
       gracePeriodMs: this.gracePeriodMs,
       stopBackground: async () => this.stop(client),
+      // Codex says nothing of a session it could not save.
+      sessionLost: () => null,
       detached: this.detached,
     });
     this.kept = kept;

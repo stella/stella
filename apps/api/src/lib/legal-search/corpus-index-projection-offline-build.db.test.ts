@@ -790,7 +790,13 @@ const KEEP_DESIRED: CorpusProjectionMismatchRederivation = async (
   leases,
 ) => {
   await Promise.resolve();
-  return { reconciled: 0, unchanged: leases.length, held: 0, missing: 0 };
+  return {
+    reconciled: 0,
+    unchanged: leases.length,
+    held: 0,
+    missing: 0,
+    invalid: new Map(),
+  };
 };
 
 type Command = RunCommand | { type: "advance"; ms: number };

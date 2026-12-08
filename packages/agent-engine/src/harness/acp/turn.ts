@@ -266,6 +266,9 @@ type TrackedCall = {
  * under. It opens with the first sign of work and ends when the agent
  * reports the subagent idle, or with the turn.
  */
+/** A message between sessions: who sent it (`null` until named) and its text. */
+type SubagentMessage = { sender: string | null; text: string };
+
 type SubagentStep = {
   call: HarnessToolCall;
   /** Each message the subagent finished writing. */
@@ -273,7 +276,13 @@ type SubagentStep = {
   /** The message it is writing now. */
   writing: string;
   /** Messages between sessions in the child's transcript, by id. */
-  messages: Map<string, { sender: string | null; text: string }>;
+  messages: Map<string, SubagentMessage>;
+  /**
+   * Opened only to show messages the child changed after the step they
+   * first showed in ended, while it did no other work: it ends completed
+   * with the turn, since nothing in it was cut short.
+   */
+  revisionOnly: boolean;
 };
 
 /**
@@ -335,8 +344,17 @@ type ChildSession = {
   pending: AcpSessionUpdate[] | null;
   step: SubagentStep | null;
   /**
-   * The step each message of the child's transcript first showed in: a
-   * later change to the message belongs there, never in a later step.
+   * The agent last said the child works (`running`, `requires_action`).
+   * The prompt's answer does not mean its children finished, so the turn
+   * waits on such a child as on a command that outlives the prompt.
+   */
+  working: boolean;
+  /** Each message of the child's transcript as it now reads, by id. */
+  messages: Map<string, SubagentMessage>;
+  /**
+   * The step each message of the child's transcript last showed in: a
+   * change to the message shows there while that step is open
+   * (`AcpTurnSession.messageChanged`).
    */
   messageSteps: Map<string, SubagentStep>;
 };
@@ -424,14 +442,14 @@ const outcomeOfStop = (stopReason: string): AcpStopOutcome => {
  */
 const noticeOfSeverity = (severity: string): HarnessNotice | null => {
   if (!isAcpNoticeSeverity(severity)) {
-    return { kind: "config_warning" };
+    return { kind: "agent_notice" };
   }
   switch (severity) {
     case "info":
       return null;
     case "warning":
     case "error":
-      return { kind: "config_warning" };
+      return { kind: "agent_notice" };
     default:
       severity satisfies never;
       return panic("Unhandled ACP notice severity");
@@ -787,6 +805,11 @@ export class AcpTurnSession {
 
   private notification(method: string, params: unknown) {
     if (this.lifecycle.ended) {
+      // The turn is over and its message is final. ACP sends a prompt's
+      // updates before its answer, and work the answer does not end holds
+      // the turn open (`hasOutlivingWork`), so an update now is outside the
+      // protocol and has no turn to show in. The protocol log, when on,
+      // keeps its line.
       return;
     }
     if (method === ACP_AGENT_NOTIFICATIONS.cancelRequest) {
@@ -965,21 +988,17 @@ export class AcpTurnSession {
         this.subagentUpdate(child.id, update);
         return;
       case "session_message": {
-        const step = this.messageStep(child, update.messageId);
-        if (step === null) {
-          return;
-        }
-        const message = step.messages.get(update.messageId);
-        step.messages.set(update.messageId, {
+        const text =
+          update.content === undefined
+            ? null
+            : acpEntriesText(update.content ?? []);
+        this.messageChanged(child, update.messageId, (message) => ({
           sender:
             update.senderSessionId === undefined
-              ? (message?.sender ?? null)
+              ? message.sender
               : update.senderSessionId,
-          text:
-            update.content === undefined
-              ? (message?.text ?? "")
-              : acpEntriesText(update.content ?? []),
-        });
+          text: text ?? message.text,
+        }));
         return;
       }
       case "session_message_chunk": {
@@ -987,15 +1006,10 @@ export class AcpTurnSession {
         if (text === null) {
           return;
         }
-        const step = this.messageStep(child, update.messageId);
-        if (step === null) {
-          return;
-        }
-        const message = step.messages.get(update.messageId);
-        step.messages.set(update.messageId, {
-          sender: message?.sender ?? null,
-          text: (message?.text ?? "") + text,
-        });
+        this.messageChanged(child, update.messageId, (message) => ({
+          sender: message.sender,
+          text: message.text + text,
+        }));
         return;
       }
       // The subagent's thinking, its context window, its mode and its
@@ -1044,6 +1058,8 @@ export class AcpTurnSession {
       startedBy: null,
       pending: held ? [] : null,
       step: null,
+      working: false,
+      messages: new Map(),
       messageSteps: new Map(),
     };
     if (update.title !== undefined) {
@@ -1069,10 +1085,16 @@ export class AcpTurnSession {
     if (child === null) {
       return;
     }
+    if (update.state === undefined) {
+      // The state is left as it was.
+      return;
+    }
     const state = update.state?.state;
     if (state === undefined || !isAcpSubagentState(state)) {
-      // No state, a cleared one, or one stella does not know: whether the
-      // subagent works is not confirmed either way.
+      // A cleared state, or one stella does not know: whether the subagent
+      // works is not confirmed either way, so the turn does not wait on it.
+      child.working = false;
+      this.maybeSettleBackground(false);
       return;
     }
     switch (state) {
@@ -1080,11 +1102,16 @@ export class AcpTurnSession {
       // starts it may name it later still.
       case "running":
       case "requires_action":
+        child.working = true;
+        this.maybeSettleBackground(false);
         return;
       case "idle":
+        child.working = false;
         this.childIdle(child, subagentEnding(update.state?.stopReason ?? null));
         return;
       case "unknown":
+        child.working = false;
+        this.maybeSettleBackground(false);
         return;
       default:
         state satisfies never;
@@ -1146,13 +1173,17 @@ export class AcpTurnSession {
   /**
    * The child's open step, opened if it has none: inside the call that
    * started it, else inside the step of the session that announced it
-   * (opened first), else on the main thread.
+   * (opened first), else on the main thread. `revision`: asked for only to
+   * show a message changed after its step ended, which is no new work.
    */
-  private subagentStep(child: ChildSession): SubagentStep {
+  private subagentStep(child: ChildSession, revision = false): SubagentStep {
     // A step that opens now stands where it is: what the child held goes
     // before it (and opens it first).
     this.release(child);
     if (child.step !== null) {
+      if (!revision) {
+        child.step.revisionOnly = false;
+      }
       return child.step;
     }
     const parentCallId = this.stepParentOf(child);
@@ -1181,6 +1212,7 @@ export class AcpTurnSession {
       written: new SubagentConversation(),
       writing: "",
       messages: new Map(),
+      revisionOnly: revision,
     };
     child.step = step;
     this.emit({ type: "tool.started", toolCall: call });
@@ -1188,19 +1220,38 @@ export class AcpTurnSession {
   }
 
   /**
-   * The step a message of `child`'s transcript belongs to: the one it first
-   * showed in, else the child's open step. `null` once that step ended: its
-   * result was given at its end, and a step has one result (the chat keeps
-   * the first), so a later change to the message is not shown. It is never
-   * moved to another step either; the protocol log keeps the update.
+   * A message of `child`'s transcript changes as `change` says, and shows as
+   * it now reads.
+   *
+   * A step's result is given once, at its end, and every reader of the turn
+   * keeps one result per step. So the message shows in the step it last
+   * showed in while that step is open; once that step ended, a change to
+   * its text shows in the child's open step (or a new one, `revisionOnly`
+   * while the child does nothing else), live and after a reload alike, and
+   * the ended step keeps what it showed. A change that leaves the text as
+   * it was (naming the sender, an empty chunk) is no new work and opens
+   * nothing: the transcript keeps it, and it shows with the text's next
+   * change.
    */
-  private messageStep(
+  private messageChanged(
     child: ChildSession,
     messageId: string,
-  ): SubagentStep | null {
-    const owner = child.messageSteps.get(messageId) ?? this.subagentStep(child);
-    child.messageSteps.set(messageId, owner);
-    return owner === child.step ? owner : null;
+    change: (message: SubagentMessage) => SubagentMessage,
+  ) {
+    const before = child.messages.get(messageId) ?? { sender: null, text: "" };
+    const message = change(before);
+    child.messages.set(messageId, message);
+    const owner = child.messageSteps.get(messageId);
+    if (owner !== undefined && owner === child.step) {
+      owner.messages.set(messageId, message);
+      return;
+    }
+    if (message.text === before.text) {
+      return;
+    }
+    const step = this.subagentStep(child, owner !== undefined);
+    step.messages.set(messageId, message);
+    child.messageSteps.set(messageId, step);
   }
 
   /**
@@ -1414,6 +1465,16 @@ export class AcpTurnSession {
     }
     const shown = this.open(call);
     call.done = true;
+    // A step shown in it only for a changed message has nothing more to
+    // wait for: it ends first, as a step inside a call does.
+    for (const child of this.children.values()) {
+      if (
+        child.step?.revisionOnly === true &&
+        child.step.call.parentCallId === shown.id
+      ) {
+        this.endSubagentStep(child, "completed");
+      }
+    }
     this.emit({
       type: "tool.completed",
       toolCall: shown,
@@ -1446,7 +1507,10 @@ export class AcpTurnSession {
     this.releaseAll();
     this.closeCallsWhere(() => true, ending);
     for (const child of [...this.children.values()].toReversed()) {
-      this.endSubagentStep(child, ending);
+      this.endSubagentStep(
+        child,
+        child.step?.revisionOnly === true ? "completed" : ending,
+      );
     }
   }
 
@@ -1709,9 +1773,29 @@ export class AcpTurnSession {
     return false;
   }
 
+  /**
+   * Work the prompt's answer does not end: a command the agent says outlives
+   * the prompt, or a subagent it last said works. Its child sessions report
+   * after the parent's answer (ACP subagents: neither the answer nor the
+   * parent's idle state means every child finished), so the turn stays open
+   * for what they still show; ending it would close the agent's input,
+   * which cancels them.
+   */
+  private hasOutlivingWork(): boolean {
+    if (this.hasOutlivingTools()) {
+      return true;
+    }
+    for (const child of this.children.values()) {
+      if (child.working) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private hasHeldCompletionBlocker() {
     return (
-      this.hasOutlivingTools() ||
+      this.hasOutlivingWork() ||
       this.permissions.size > 0 ||
       this.answeredPrompt < this.latestPrompt
     );
@@ -1875,7 +1959,7 @@ export class AcpTurnSession {
       });
       return;
     }
-    if (this.hasOutlivingTools()) {
+    if (this.hasOutlivingWork()) {
       this.heldForBackground = true;
       return;
     }

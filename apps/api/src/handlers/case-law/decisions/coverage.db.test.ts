@@ -31,7 +31,6 @@ import {
   readCaseLawCoverageSourcesQuery,
 } from "@/api/handlers/case-law/decisions/coverage";
 import { readCaseLawArrivalsQuery } from "@/api/handlers/case-law/decisions/coverage-arrivals";
-import { CASE_LAW_COVERAGE_HEALTH } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
   readCaseLawCoverageYearsQuery,
   summarizeCaseLawCoverageYears,
@@ -43,6 +42,7 @@ import {
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { readCompletenessCensusQuery } from "@/api/lib/case-law/completeness-census";
+import { CASE_LAW_COVERAGE_HEALTH } from "@/api/lib/case-law/coverage-verdict-contract";
 import { readProvisionPendingCounts } from "@/api/lib/case-law/provision-pending";
 import { readPendingTextCountsBySource } from "@/api/lib/case-law/public-subject";
 import {

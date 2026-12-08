@@ -23,10 +23,7 @@ import {
   freshLibraryUseOperationKey,
   recordLibraryUses,
 } from "@/api/lib/templates/library-usage/record";
-import {
-  recordTemplateFill,
-  recordTemplateUse,
-} from "@/api/lib/templates/record-use";
+import { recordTemplateFill } from "@/api/lib/templates/record-use";
 import { containsNull } from "@/api/lib/templates/template-data";
 import { fillDiagnosticsOf } from "@/api/lib/templates/template-fill-completion";
 import {
@@ -90,9 +87,6 @@ export const fillByIdLogic = async function* ({
     // A required, user-entered field left absent or empty must never download
     // as an invented value or a raw `{{marker}}`.
     requiredFields: "enforce",
-    // The use count is written below, inside this route's own bookkeeping
-    // transaction, alongside the fill row and the audit event.
-    useRecording: "caller",
     ...buildTemplateFillAiWiring({
       organizationId,
       userId,
@@ -141,7 +135,6 @@ export const fillByIdLogic = async function* ({
       Result.tryPromise({
         try: async () =>
           await scopedDb(async (tx) => {
-            await recordTemplateUse({ tx, templateId });
             // A download from the template library: no workspace.
             await recordTemplateFill({
               tx,

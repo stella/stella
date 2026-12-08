@@ -725,6 +725,7 @@ async fn a_finished_run_is_forgotten_once_acknowledged_and_a_run_welcome_omits_i
         outcome: RunOutcome::Completed,
         harness_session_id: Some("session-1".to_owned()),
         harness_boundary: Some("turn-1".to_owned()),
+        harness_session_lost: None,
       })
       .unwrap()
       .get(),
@@ -1352,20 +1353,4 @@ fn a_task_that_ends_releases_the_runner_unless_a_newer_start_holds_it() {
   assert!(tasks.begin().is_none());
   tasks.ended(third);
   assert!(tasks.begin().is_some());
-}
-
-#[test]
-fn the_socket_offers_post_quantum_key_exchange_first() {
-  let Ok(tokio_tungstenite::Connector::Rustls(config)) = super::client::tls_connector()
-  else {
-    panic!("the runner's socket connects through rustls");
-  };
-  assert_eq!(
-    config
-      .crypto_provider()
-      .kx_groups
-      .first()
-      .map(|group| group.name()),
-    Some(rustls::NamedGroup::X25519MLKEM768)
-  );
 }

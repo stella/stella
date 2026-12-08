@@ -133,7 +133,8 @@ where an English pattern cannot.
   that is true or false of a text. The `judge` function an eval receives
   takes a criterion id and never free text, so every question an eval asks
   has test cases.
-- A criterion needs test cases in every UI locale (`lib/judge-cases.ts`):
+- A criterion needs test cases in every UI locale (`lib/judge-cases.ts`, one
+  file per criterion under `lib/judge-cases/`):
   right replies, plainly wrong replies, and near-miss replies that are wrong
   in a way a careless reader would accept. The table's type is total over the
   criteria and `UiLocale`, so a criterion or a locale without cases does not
@@ -165,9 +166,11 @@ bun run eval:judge-cases -- --models anthropic::claude-haiku-4-5-20251001
 Here `--models` names the candidate judge. Like every eval it calls a paid
 model, so a person starts it; it runs in no workflow.
 
-Known English-only check: `agent-orientation.ts` reads a "this surface cannot
+Known English-only checks: `agent-orientation.ts` reads a "this surface cannot
 do it" reply with English patterns (`lib/cli-flag-score.ts`). Its prompts are
-English.
+English. The `with-documents` scenario of `playbook-builder.ts` reads its
+questions about liability and about the terms the two contracts agree on with
+English patterns; its brief and attached contracts are English.
 
 ## Conventions
 
@@ -264,7 +267,18 @@ English.
   least one, and a scenario with nothing to pick (no contracts, or attached
   ones, which have no document id) stores none. On the chat surface the
   playbook read and the save run through chat's ref mediation, so a source is
-  a document ref there and an id on the MCP surface. A run
+  a document ref there and an id on the MCP surface. What a question, an
+  option or a reply says is the judge's reading, so a run is scored in the
+  language it was held in: each question's topic (language, governing law,
+  matters, own contracts, side, contract type) and whether it asks to ground
+  the positions in contracts, read when the question is asked because the
+  scripted answer depends on it; and, once the run has ended, whether a reply
+  ends on an offer (read over the whole reply), whether an option of a
+  matters or documents question stands for all of them, and whether a side
+  option merges role pairs. A run's latency includes the judge calls made
+  while it asks. Names from the fixtures and everything in the stored
+  playbook are still read by code. `no-documents-cs` is `no-documents` with
+  the brief and every scripted answer in Czech. A run
   passes when it has no defects. The eval is a pass criterion on
   `gpt-5.6-luna` and `gpt-6-sol`;
   `gpt-5.4-mini` stays in the default set to track the floor, not to gate.

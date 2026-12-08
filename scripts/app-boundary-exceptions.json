@@ -50,13 +50,13 @@
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
-    "specifier": "@/api/handlers/case-law/citation-authority",
+    "specifier": "@/api/lib/case-law/citation-authority",
     "target": "apps/api"
   },
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
-    "specifier": "@/api/handlers/case-law/citation-resolution",
+    "specifier": "@/api/lib/case-law/citation-resolution",
     "target": "apps/api"
   },
   {
@@ -146,25 +146,25 @@
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/citation-resolution-drain.test.ts",
-    "specifier": "@/api/handlers/case-law/citation-resolution-status",
+    "specifier": "@/api/lib/case-law/citation-resolution-status",
     "target": "apps/api"
   },
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/citation-resolution-drain.test.ts",
-    "specifier": "@/api/handlers/case-law/citation-resolution",
+    "specifier": "@/api/lib/case-law/citation-resolution",
     "target": "apps/api"
   },
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/citation-resolution-drain.ts",
-    "specifier": "@/api/handlers/case-law/citation-resolution-status",
+    "specifier": "@/api/lib/case-law/citation-resolution-status",
     "target": "apps/api"
   },
   {
     "kind": "source-import",
     "source": "apps/legal-atlas-runner/src/runners/citation-resolution-drain.ts",
-    "specifier": "@/api/handlers/case-law/citation-resolution",
+    "specifier": "@/api/lib/case-law/citation-resolution",
     "target": "apps/api"
   },
   {

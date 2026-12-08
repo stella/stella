@@ -130,7 +130,6 @@ const preparePgliteSnapshot = async (
 };
 
 process.exitCode = await runGatedTests({
-  requiredEnv: ["DATABASE_URL"],
   script: "test:postgres",
   preload: "postgres",
   selection: postgresTestSelectionFromEnv(

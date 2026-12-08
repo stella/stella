@@ -11,6 +11,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { pickDefined } from "@/api/lib/pick-defined";
 import {
   MAX_TEMPLATE_LANGUAGES,
@@ -52,6 +53,7 @@ type UpdateTemplateProps = {
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
   body: UpdateTemplateBody;
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -60,6 +62,7 @@ const updateTemplateHandler = async function* ({
   organizationId,
   templateId,
   body,
+  editorId,
   recordAuditEvent,
 }: UpdateTemplateProps) {
   const existing = yield* Result.await(
@@ -102,10 +105,10 @@ const updateTemplateHandler = async function* ({
     }
   }
 
-  const updates: TemplateMetadataUpdate & { updatedAt: Date } = {
-    ...pickDefined(body, ["name", "categoryId"]),
-    updatedAt: new Date(),
-  };
+  const updates: TemplateMetadataUpdate = pickDefined(body, [
+    "name",
+    "categoryId",
+  ]);
 
   if (body.tags !== undefined) {
     updates.tags = [
@@ -137,7 +140,7 @@ const updateTemplateHandler = async function* ({
     safeDb(async (tx) => {
       const [row] = await tx
         .update(templates)
-        .set(updates)
+        .set({ ...updates, ...libraryEdit(editorId) })
         .where(
           and(
             eq(templates.id, templateId),
@@ -153,9 +156,10 @@ const updateTemplateHandler = async function* ({
 
       const changes: Record<string, { old: unknown; new: unknown }> =
         Object.fromEntries(
-          Object.entries(updates)
-            .filter(([key]) => key !== "updatedAt")
-            .map(([key, newValue]) => [key, { old: null, new: newValue }]),
+          Object.entries(updates).map(([key, newValue]) => [
+            key,
+            { old: null, new: newValue },
+          ]),
         );
 
       await recordAuditEvent(tx, {
@@ -203,12 +207,13 @@ const config = {
 
 const updateTemplate = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     return yield* updateTemplateHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       templateId: params.templateId,
       body,
+      editorId: user.id,
       recordAuditEvent,
     });
   },

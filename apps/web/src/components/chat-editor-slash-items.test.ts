@@ -4,10 +4,58 @@ import {
   buildChatSlashItems,
   commandShortcutRowsFromSkillPages,
   SKILL_CHIP_CATALOG,
+  skillLastChange,
   skillPagesForChips,
 } from "@/components/chat-editor-slash-items";
 
 const NONE_UNAVAILABLE: ReadonlySet<string> = new Set();
+const SEEDED_AT = "2026-01-01T00:00:00.000Z";
+const CHANGED_AT = "2026-02-01T09:30:00.000Z";
+
+describe("skillLastChange", () => {
+  const editor = { id: "user-1", name: "Jana Novak", image: null };
+
+  test("names the member who last changed the skill, and when", () => {
+    expect(
+      skillLastChange({
+        createdAt: SEEDED_AT,
+        origin: "default",
+        updatedAt: CHANGED_AT,
+        updatedBy: editor,
+      }),
+    ).toEqual({ type: "member", user: editor, at: CHANGED_AT });
+  });
+
+  test("signs a starter skill no one has changed as stella", () => {
+    expect(
+      skillLastChange({
+        createdAt: SEEDED_AT,
+        origin: "default",
+        updatedAt: SEEDED_AT,
+        updatedBy: null,
+      }),
+    ).toEqual({ type: "stella" });
+  });
+
+  test("names no one for a changed starter skill or another skill without an editor", () => {
+    expect(
+      skillLastChange({
+        createdAt: SEEDED_AT,
+        origin: "default",
+        updatedAt: CHANGED_AT,
+        updatedBy: null,
+      }),
+    ).toEqual({ type: "unknown" });
+    expect(
+      skillLastChange({
+        createdAt: SEEDED_AT,
+        origin: "bundled",
+        updatedAt: SEEDED_AT,
+        updatedBy: null,
+      }),
+    ).toEqual({ type: "unknown" });
+  });
+});
 
 describe("buildChatSlashItems", () => {
   test("includes reserved commands only for chat composers that support them", () => {
@@ -364,7 +412,7 @@ describe("buildChatSlashItems", () => {
         name: "Summarise",
         command: "summarize",
         prompt: "Summarise this document.",
-        lastEdit: null,
+        lastChange: { type: "unknown" },
       },
     ]);
   });
@@ -586,8 +634,11 @@ const skillRow = ({
   description,
   enabled,
   id,
-  lastEdit: null,
   name: name ?? slug,
   scope,
   slug,
+  createdAt: SEEDED_AT,
+  origin: "authored" as const,
+  updatedAt: SEEDED_AT,
+  updatedBy: null,
 });

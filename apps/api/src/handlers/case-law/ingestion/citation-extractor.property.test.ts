@@ -17,6 +17,7 @@ import {
   extractDecisionCitations,
   normalizeDecisionIdentifier,
 } from "./citation-extractor";
+import type { CueGatedCitationPattern } from "./citation-extractor";
 
 const commissionCaseNumber = fc.oneof(
   fc.integer({ min: 10_000, max: 99_999 }).map((number) => `AT.${number}`),
@@ -296,21 +297,36 @@ test(
   propertyTestTimeout(15_000),
 );
 
+// Each gate's example: a number it reads only beside its cue, or, for a gate
+// whose numbers name their authority by themselves, one read with no cue.
 const cueGateExamples = {
   "pl-tk": { number: "K 2/19", cue: "TK" },
   "pl-uodo": { number: "DKN.5131.6.2024", cue: "UODO" },
   "pl-uokik": { number: "DOK-1/2020", cue: "UOKiK" },
-  "cz-uohs": { number: "ÚOHS-S123/2024/VZ", cue: "ÚOHS" },
+  "cz-uohs-file-number": { alone: "ÚOHS-S123/2024/VZ" },
+  "cz-uohs-reference-number": { number: "ÚOHS-12345/2024/500", cue: "ÚOHS" },
   "cz-uoou": { number: "UOOU-12345/17-12", cue: "ÚOOÚ" },
   "eu-commission": { number: "AT.40099", cue: "case" },
 } as const satisfies Record<
   (typeof CUE_GATED_CITATION_PATTERNS)[number]["id"],
-  { number: string; cue: string }
+  { number: string; cue: string } | { alone: string }
 >;
 
 test("every cue-gated pattern rejects uncued numbers and accepts cues on enabled sides", () => {
-  for (const gate of CUE_GATED_CITATION_PATTERNS) {
-    const example = cueGateExamples[gate.id];
+  for (const entry of CUE_GATED_CITATION_PATTERNS) {
+    const gate: CueGatedCitationPattern = entry;
+    const example: { number: string; cue: string } | { alone: string } =
+      cueGateExamples[entry.id];
+    expect("alone" in example).toBe(gate.standsAlone !== null);
+    if ("alone" in example) {
+      expect(gate.standsAlone?.(example.alone)).toBe(true);
+      expect(
+        extractCitations([{ index: 0, text: example.alone }]).map(
+          ({ citationText }) => citationText,
+        ),
+      ).toEqual([example.alone]);
+      continue;
+    }
     expect(extractCitations([{ index: 0, text: example.number }])).toHaveLength(
       0,
     );

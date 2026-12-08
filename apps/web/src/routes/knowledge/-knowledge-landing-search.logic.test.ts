@@ -51,6 +51,11 @@ describe("libraryAddress", () => {
     });
     expect(libraryAddress({})).toEqual({
       tab: "all",
+      sort: { key: "used", desc: true },
+    });
+    // Clause uses are not counted, so their tab opens newest first.
+    expect(libraryAddress(parseRouteSearch("?type=clauses"))).toEqual({
+      tab: "clauses",
       sort: { key: "updated", desc: true },
     });
   });

@@ -57,7 +57,7 @@ type ModelDispatchScan = {
   violations: string[];
 };
 
-const propertyName = (property: ObjectProperty) => {
+const propertyName = (property: Pick<ObjectProperty, "computed" | "key">) => {
   if (property.computed) {
     return undefined;
   }

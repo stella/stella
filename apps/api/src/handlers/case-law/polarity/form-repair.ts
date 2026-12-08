@@ -11,14 +11,7 @@ import {
   caseLawDecisions,
   caseLawPolarityRules,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { classifyCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
-import {
-  POLARITIES,
-  POLARITY,
-  POLARITY_CLASSIFIER_VERSION,
-  POLARITY_RULE_KIND,
-} from "@/api/handlers/case-law/polarity/consts";
 import { extractContexts } from "@/api/handlers/case-law/polarity/context";
 import { unreviewedCitationSql } from "@/api/handlers/case-law/polarity/reviews";
 import {
@@ -28,7 +21,14 @@ import {
 import type { CompiledRule } from "@/api/handlers/case-law/polarity/rule-engine";
 import { citationTextRevisionFence } from "@/api/handlers/case-law/polarity/text-revision";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  POLARITIES,
+  POLARITY,
+  POLARITY_CLASSIFIER_VERSION,
+  POLARITY_RULE_KIND,
+} from "@/api/lib/case-law/polarity/consts";
 import { persistedColumnNumber } from "@/api/lib/db/column-storage";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";

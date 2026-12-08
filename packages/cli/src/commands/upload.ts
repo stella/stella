@@ -69,12 +69,15 @@ type UploadFlags = CommonFlagValues & {
   readonly matterId: string;
 };
 
-const renderNestedFailure = ({
+/** Prints one failed step of a presigned upload command and sets its exit. */
+export const renderNestedFailure = ({
   context,
+  command,
   failure,
   format,
 }: {
   context: Context;
+  command: string;
   format: OutputFormat;
   failure: Exclude<UploadFailure, { type: "finalize" }>;
 }): void => {
@@ -86,7 +89,7 @@ const renderNestedFailure = ({
   if (failure.type === "tool") {
     renderToolError({
       context,
-      command: "upload",
+      command,
       result: failure.result,
       writers,
       format,
@@ -271,6 +274,7 @@ export const uploadCommand: Command<Context> = buildCommand<
 
     if (uploaded.error.type !== "finalize") {
       renderNestedFailure({
+        command: "upload",
         context: this,
         failure: uploaded.error,
         format: readOutputFormat(flags, this),
@@ -278,6 +282,7 @@ export const uploadCommand: Command<Context> = buildCommand<
       return;
     }
     renderNestedFailure({
+      command: "upload",
       context: this,
       failure: uploaded.error.failure,
       format: readOutputFormat(flags, this),

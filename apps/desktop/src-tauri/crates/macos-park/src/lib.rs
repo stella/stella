@@ -183,7 +183,7 @@ pub use window_bounds::{WindowBounds, frontmost_window_number, largest_window_bo
 mod system_proxy;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use system_proxy::system_proxy_for;
-pub use system_proxy::{HttpProxy, SystemRoute};
+pub use system_proxy::{Hop, Proxy, ProxyProtocol, SystemRoute, UnsupportedProxy};
 
 #[cfg(target_os = "macos")]
 mod system_proxy_macos;

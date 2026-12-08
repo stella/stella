@@ -14,8 +14,8 @@ import { describe, expect, test } from "bun:test";
 import {
   CLASSIFIABLE_POLARITIES,
   POLARITY,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { ClassifiablePolarity } from "@/api/handlers/case-law/polarity/consts";
+} from "@/api/lib/case-law/polarity/consts";
+import type { ClassifiablePolarity } from "@/api/lib/case-law/polarity/consts";
 
 import {
   acceptanceCurve,

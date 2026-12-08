@@ -6,6 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { readConstraintValidated } from "./online-constraint-completion";
 import {
   createUngatedTableGateForTests,
+  OnlineConstraintViolatedError,
   validateOnlineConstraints,
 } from "./online-ddl";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
@@ -143,16 +144,21 @@ describe("online foreign key validation under forced row security", () => {
 
   test("checks referencing rows the owner's policy hides", async () => {
     await using database = await ownerDatabase({ danglingLine: true });
-    expect(
-      String(
-        await rejectionOf(
-          validateOnline(database, {
-            tableName: "invoice_lines",
-            constraintName: CREDITED_FK,
-          }),
-        ),
-      ),
-    ).toContain(`violates foreign key constraint "${CREDITED_FK}"`);
+    const rejection = await rejectionOf(
+      validateOnline(database, {
+        tableName: "invoice_lines",
+        constraintName: CREDITED_FK,
+      }),
+    );
+    if (!(rejection instanceof OnlineConstraintViolatedError)) {
+      expect(rejection).toBeInstanceOf(OnlineConstraintViolatedError);
+      return;
+    }
+    expect(rejection.tableName).toBe("invoice_lines");
+    expect(rejection.constraintName).toBe(CREDITED_FK);
+    expect(String(rejection.cause)).toContain(
+      `violates foreign key constraint "${CREDITED_FK}"`,
+    );
     expect(await validated(database, "invoice_lines", CREDITED_FK)).toBe(false);
     expect(await forcedTables(database)).toEqual(["contacts", "invoice_lines"]);
   });

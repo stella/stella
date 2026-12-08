@@ -42,10 +42,6 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import {
-  holderAnswersSheetSql,
-  SQL_READ_SHEET_SOURCES,
-} from "@/api/handlers/case-law/citation-resolution";
 import { readDecisionIdentityHits } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
   bareCitationKey,
@@ -55,6 +51,10 @@ import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipelin
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import {
+  holderAnswersSheetSql,
+  SQL_READ_SHEET_SOURCES,
+} from "@/api/lib/case-law/citation-resolution";
 import { DEFAULT_PRIMARY_REFERENCE_TYPE } from "@/api/lib/legal-search/decision-primary-reference";
 import { storedCaseNumberOf } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";

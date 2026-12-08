@@ -48,6 +48,7 @@ for (const operation of [
         case "update":
           return yield* updateClauseHandler({
             ...common,
+            editorId: userId,
             clauseId,
             body: { body: malformed, snapshotVersion: true },
           });

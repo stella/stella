@@ -186,7 +186,10 @@ describe("document file upload surface", () => {
         getStaticMcpToolOutputContract("open_document_version_upload"),
       ),
     );
-    expect(seen).toMatchObject({ entityId, workspaceId });
+    expect(seen).toMatchObject({
+      documentId: entityId,
+      matterId: workspaceId,
+    });
     expect(seen["nextStep"]).toContain("upload panel");
   });
 
@@ -276,8 +279,8 @@ describe("document file upload surface", () => {
         payload: {
           finalizedResult: {
             type: "entity_version",
-            entityId: "00000000-0000-4000-8000-000000000010",
-            entityVersionId: "version_123",
+            documentId: "00000000-0000-4000-8000-000000000010",
+            versionId: "version_123",
             versionNumber: 2,
             fileId: "file_456",
             fileName: "agreement.docx",

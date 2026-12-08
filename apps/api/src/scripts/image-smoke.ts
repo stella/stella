@@ -9,8 +9,8 @@
  * unloadable dependency fails the image build.
  *
  * Self-contained on purpose: no env module, no DB client. Each probe drives
- * the real loader; the sanctions probe spawns the same worker path used by
- * the API and checks both cold and cached matching.
+ * the real loader, and every runtime worker is spawned for real on a sample
+ * input (image-smoke-workers.ts).
  */
 
 import { panic } from "better-result";
@@ -20,12 +20,10 @@ import {
   isNativeAnonymizeBinding,
   loadNativeAnonymizeBinding,
 } from "@stll/anonymize";
-import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { validateIco } from "@stll/business-registries/ares";
 import { buildScreeningIndex, DEFAULT_CUTOFF, screen } from "@stll/sanctions";
 import { TextSearch } from "@stll/text-search";
 
-import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { yaraRuleFileCount, yaraScanner } from "@/api/lib/file-scan/yara";
 import {
   boldStampFonts,
@@ -41,11 +39,8 @@ import {
   runtimeOcrPdfFontPath,
   runtimeWorkerDir,
 } from "@/api/lib/runtime-worker-path";
-import { STANDALONE_ATTACHMENT_MODE } from "@/api/lib/search/extraction-worker-attachments";
-import { spawnWorker } from "@/api/lib/subprocess";
-import { RTF_MIME_TYPE } from "@/api/mime-types";
-import { checkBundledSanctionsMatcher } from "@/api/scripts/image-smoke-sanctions";
 import { checkBundledPublicTemplates } from "@/api/scripts/image-smoke-template-packs";
+import { RUNTIME_WORKER_PROBES } from "@/api/scripts/image-smoke-workers";
 
 const probe = async (label: string, run: () => Promise<void> | void) => {
   await run();
@@ -99,8 +94,6 @@ await probe("runtime worker bundles", async () => {
   }
 });
 
-await probe("sanctions matcher worker", checkBundledSanctionsMatcher);
-
 await probe("ocr pdf font", async () => {
   const fontPath =
     runtimeOcrPdfFontPath() ??
@@ -110,69 +103,11 @@ await probe("ocr pdf font", async () => {
   }
 });
 
-// Unlike the presence checks above, the local OCR worker is spawned for
-// real on a minimal blank-page PDF: it exercises the pdfium wasm, the
-// onnxruntime native binding at its bundle-relative location, and the
-// pinned models, exactly as a document-processing run would.
-await probe("local ocr worker", async () => {
-  const workerDir =
-    runtimeWorkerDir() ??
-    panic("STELLA_WORKER_DIR must be set for the image smoke");
-  const modelDir =
-    process.env["DOCUMENT_OCR_MODEL_DIR"] ??
-    panic("DOCUMENT_OCR_MODEL_DIR must be set for the image smoke");
-  const missingModels = (
-    await Promise.all(
-      Object.values(OCR_LOCAL_MODEL_FILES).map(async (file) =>
-        (await Bun.file(path.join(modelDir, file)).exists()) ? null : file,
-      ),
-    )
-  ).filter((file) => file !== null);
-  if (missingModels.length > 0) {
-    panic(`missing OCR models: ${missingModels.join(", ")}`);
-  }
-
-  const blankPagePdf = [
-    "%PDF-1.4",
-    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
-    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj",
-    "trailer << /Size 4 /Root 1 0 R >>",
-  ].join("\n");
-  const subprocess = Bun.spawn(
-    [
-      "bun",
-      "run",
-      path.join(workerDir, RUNTIME_WORKER_FILES.ocrLocal),
-      modelDir,
-    ],
-    {
-      stdin: new Blob([blankPagePdf]),
-      stdout: "pipe",
-      stderr: "pipe",
-      // A hung worker must fail the image build, not stall it.
-      timeout: 120_000,
-    },
-  );
-  const [output, stderr, exitCode] = await Promise.all([
-    new Response(subprocess.stdout).text(),
-    new Response(subprocess.stderr).text(),
-    subprocess.exited,
-  ]);
-  if (exitCode !== 0) {
-    panic(`local ocr worker exited with ${exitCode}: ${stderr.trim()}`);
-  }
-  const parsed: unknown = JSON.parse(output);
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    !("pages" in parsed) ||
-    !Array.isArray(parsed.pages) ||
-    parsed.pages.length !== 1
-  ) {
-    panic("local ocr worker returned an unexpected result shape");
-  }
-});
+// Every runtime worker is spawned for real through the call the API makes,
+// with the same stripped environment as a request.
+for (const [worker, check] of Object.entries(RUNTIME_WORKER_PROBES)) {
+  await probe(`${worker} worker`, check);
+}
 
 await probe("anonymize native engine", () => {
   const binding = loadNativeAnonymizeBinding();
@@ -246,39 +181,6 @@ for (const [bundle, ...args] of LONG_RUNNING_BUNDLES) {
     }
   });
 }
-
-// Test the deployed worker with the same stripped environment as a request.
-// RTF needs the native converter; reading an enclosed ZFO member needs YARA.
-await probe("extraction worker native readers", async () => {
-  const workerDir =
-    runtimeWorkerDir() ??
-    panic("STELLA_WORKER_DIR must be set for the image smoke");
-  for (const { args, stdin, expected } of [
-    {
-      args: [RTF_MIME_TYPE],
-      stdin: new Blob(["{\\rtf1\\ansi image smoke anydoc\\par}"]),
-      expected: "image smoke anydoc",
-    },
-    {
-      args: [DATA_BOX_FILE_FORMAT.mimeType, "8192", STANDALONE_ATTACHMENT_MODE],
-      stdin: Bun.file("/tmp/image-smoke.zfo"),
-      expected: "Synthetic instructions.",
-    },
-  ]) {
-    const result = await spawnWorker({
-      workerPath: path.join(workerDir, RUNTIME_WORKER_FILES.extraction),
-      args,
-      stdin,
-      timeoutMs: 30_000,
-    });
-    if (result.isErr()) {
-      panic(result.error.message);
-    }
-    if (!result.value.includes(expected)) {
-      panic("The bundled extraction worker did not read the sample");
-    }
-  }
-});
 
 // The image is glibc (Debian); a musl build of a native addon can never load
 // here. napi-rs loaders reference both builds, so the bundler ships both

@@ -16,6 +16,7 @@ import { inspectLegacyClauseDirectives } from "@/api/lib/clauses/clause-directiv
 import { normalizeClauseBody } from "@/api/lib/clauses/types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
@@ -75,7 +76,7 @@ export const planClauseVersionRestore = (args: {
  */
 const restoreClauseVersion = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     const organizationId = session.activeOrganizationId;
     const { clauseId, versionId } = params;
 
@@ -182,7 +183,7 @@ const restoreClauseVersion = createSafeRootHandler(
           .set({
             body: restoredBody,
             currentVersion: newVersion,
-            updatedAt: new Date(),
+            ...libraryEdit(user.id),
           })
           .where(
             and(

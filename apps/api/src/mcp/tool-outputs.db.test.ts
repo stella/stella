@@ -14,6 +14,7 @@ import {
   createMembershipScopedDb,
 } from "@/api/db/scoped";
 import type { SafeId } from "@/api/lib/branded-types";
+import { TOOL_OUTPUT_CONTRACT_DEGRADED_EVENT } from "@/api/lib/chat/tool-output-degrade";
 import { isRecord } from "@/api/lib/type-guards";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
@@ -27,6 +28,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -36,7 +38,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
  * Every registered MCP tool runs its real handler against a real database and
  * its output goes through the tool's advertised output contract, exactly as
  * an MCP client call does. No output fixture stands in for a handler: a field
- * a handler starts returning without a projection decision fails here.
+ * a handler starts returning without a projection decision fails here: the
+ * output contract would strip it and report the call degraded.
  *
  * Tools whose data lives outside the database (the search index, object
  * storage, the public corpus, upstream registries, a model provider) are
@@ -573,19 +576,35 @@ describe("every MCP tool's real output passes its output contract", () => {
       createdAt: new Date(),
     });
     const seeded: Seeded = { userId: caller.userId, additionalMemberUserId };
-    for (const step of STEPS) {
-      const result = await step.run(seeded, await requestContext(caller));
-      // The tool name and response text name the failing call.
-      expect({ tool: step.tool, isError: result.isError === true }).toEqual({
-        tool: step.tool,
-        isError: false,
-        ...(result.isError === true ? { response: textOf(result) } : {}),
-      });
-      const { structuredContent } = result;
-      expect(isRecord(structuredContent)).toBe(true);
-      if (step.capture !== undefined && isRecord(structuredContent)) {
-        step.capture(structuredContent, seeded);
+    const logs = installRecordingLogger();
+    try {
+      for (const step of STEPS) {
+        const result = await step.run(seeded, await requestContext(caller));
+        // The tool name and response text name the failing call.
+        expect({ tool: step.tool, isError: result.isError === true }).toEqual({
+          tool: step.tool,
+          isError: false,
+          ...(result.isError === true ? { response: textOf(result) } : {}),
+        });
+        const { structuredContent } = result;
+        expect(isRecord(structuredContent)).toBe(true);
+        if (step.capture !== undefined && isRecord(structuredContent)) {
+          step.capture(structuredContent, seeded);
+        }
       }
+      // A field the handler returns that the contract does not declare is
+      // stripped at the boundary and reported: the call still succeeds, so
+      // only the report shows the missing projection decision.
+      expect(
+        logs
+          .at("ERROR")
+          .filter(
+            ({ message }) => message === TOOL_OUTPUT_CONTRACT_DEGRADED_EVENT,
+          )
+          .map(({ attributes }) => attributes),
+      ).toEqual([]);
+    } finally {
+      logs.restore();
     }
   });
 });

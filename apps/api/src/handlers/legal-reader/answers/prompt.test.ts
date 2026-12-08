@@ -21,6 +21,10 @@ const anchor = {
   endOffset: 16,
 };
 
+const contextParagraphs = (context: string) =>
+  v.parse(v.object({ paragraphs: v.array(v.unknown()) }), JSON.parse(context))
+    .paragraphs;
+
 describe("reader answer evidence", () => {
   test.each(["sk", "cs", "pl"])(
     "uses document language %s when no answer preference is supplied",
@@ -88,6 +92,57 @@ describe("reader answer evidence", () => {
     );
   });
 
+  test("the model receives each paragraph's court number beside its anchor", () => {
+    const numbered = {
+      paragraphId: "n10",
+      quote: "selected passage",
+      startOffset: 0,
+      endOffset: 16,
+    };
+    const prompt = buildReaderAnswerPrompt({
+      decision: {
+        language: "cs",
+        decisionId,
+        court: "Test court",
+        decisionDate: "2026-01-01",
+        paragraphs: [
+          { paragraphId: "n10", number: 10, text: anchor.quote },
+          { paragraphId: "p-3", text: "The holding" },
+        ],
+      },
+      anchor: [numbered],
+      locale: "cs-CZ",
+    });
+    expect(contextParagraphs(prompt.context)).toEqual([
+      { paragraphId: "n10", number: 10, text: anchor.quote },
+      { paragraphId: "p-3", text: "The holding" },
+    ]);
+  });
+
+  test("a paragraph sliced to the context bound keeps its court number", () => {
+    const long = "a".repeat(READER_ANSWER_CONTEXT_CHARS + 10);
+    const prompt = buildReaderAnswerPrompt({
+      decision: {
+        language: "cs",
+        decisionId,
+        court: null,
+        decisionDate: null,
+        paragraphs: [{ paragraphId: "n10", number: 10, text: long }],
+      },
+      anchor: [
+        { paragraphId: "n10", quote: "a", startOffset: 0, endOffset: 1 },
+      ],
+      locale: undefined,
+    });
+    expect(contextParagraphs(prompt.context)).toEqual([
+      {
+        paragraphId: "n10",
+        number: 10,
+        text: "a".repeat(READER_ANSWER_CONTEXT_CHARS),
+      },
+    ]);
+  });
+
   test("prioritizes the selected paragraph when the decision exceeds the context bound", () => {
     const prompt = buildReaderAnswerPrompt({
       decision: {
@@ -153,7 +208,12 @@ describe("reader answer evidence", () => {
     );
     const content = `[[${decisionId}#p-1]] [[${decisionId}#p-2]]`;
     expect(
-      validateReaderAnswerCitations({ content, allowed: prompt.citations }),
+      validateReaderAnswerCitations({
+        content,
+        allowed: prompt.citations,
+        decision: { decisionId, paragraphs: [] },
+        thread: [],
+      }),
     ).toEqual({
       content,
       citations: spans.map(({ paragraphId }) => ({ decisionId, paragraphId })),
@@ -312,6 +372,8 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content,
       allowed: [citation],
+      decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(result).toEqual({
       content,
@@ -322,6 +384,8 @@ describe("reader answer evidence", () => {
       validateReaderAnswerCitations({
         content: result.content,
         allowed: [citation],
+        decision: { decisionId, paragraphs: [] },
+        thread: [],
       }),
     ).toEqual(result);
   });
@@ -333,6 +397,8 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content: original,
       allowed: [own, related],
+      decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(result.citations).toEqual([own, related]);
     expect(result.invalidCitationCount).toBe(1);
@@ -345,6 +411,8 @@ describe("reader answer evidence", () => {
     const before = validateReaderAnswerCitations({
       content,
       allowed: [{ decisionId, paragraphId: "p-2" }],
+      decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(before).toEqual({
       content: "Related .",
@@ -354,6 +422,8 @@ describe("reader answer evidence", () => {
     const after = validateReaderAnswerCitations({
       content,
       allowed: [{ decisionId: relatedId, paragraphId: "p-2" }],
+      decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(after).toEqual({
       content,
@@ -368,11 +438,113 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content: `${malformed}${marker} [[[invented]] ${marker}`,
       allowed: [citation],
+      decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(result).toEqual({
       content: `${malformed}${marker}  ${marker}`,
       citations: [citation],
       invalidCitationCount: 1,
     });
+  });
+
+  const numbered = {
+    decisionId,
+    paragraphs: [
+      { paragraphId: "n10", number: 10, text: "a" },
+      { paragraphId: "n7", number: 7, text: "b" },
+      { paragraphId: "p-12", number: 9, text: "c" },
+      { paragraphId: "fulltext:3", text: "d" },
+    ],
+  };
+
+  test("prose that names a paragraph by its anchor names the court's number instead", () => {
+    const citation = { decisionId, paragraphId: "n10" };
+    const marker = `[[${decisionId}#n10]]`;
+    const result = validateReaderAnswerCitations({
+      content: `**Co říká vybraná pasáž (odst. n10)** Soud v odst. n10 a n7 ${marker}; **Odst. n10:** n7-n10, _n7_; n100 a fulltext:3 zůstávají.`,
+      allowed: [citation],
+      decision: numbered,
+      thread: [],
+    });
+    expect(result.content).toBe(
+      `**Co říká vybraná pasáž (odst. 10)** Soud v odst. 10 a 7 ${marker}; **Odst. 10:** 7-10, _7_; n100 a fulltext:3 zůstávají.`,
+    );
+    expect(result.citations).toEqual([citation]);
+    // Renamed prose is renamed once: validating it again changes nothing.
+    expect(
+      validateReaderAnswerCitations({
+        ...result,
+        allowed: [citation],
+        decision: numbered,
+        thread: [],
+      }).content,
+    ).toBe(result.content);
+  });
+
+  test.each([
+    "Viz `n10`, [zdroj](https://example.org/doc#n10) a www.example.org/a#n7.",
+    "Kód ``n10`` a `n7\nn10`.",
+    "```\nodst. n10\n```",
+    "```\nodst. n10",
+    "[zdroj](https://example.org/a_(b)#n10)",
+    `Nedokončeno [[${decisionId}#n10`,
+  ])(
+    "code, link destinations, addresses and unclosed markers keep an anchor as written: %p",
+    (content) => {
+      expect(
+        validateReaderAnswerCitations({
+          content,
+          allowed: [],
+          decision: numbered,
+          thread: [],
+        }).content,
+      ).toBe(content);
+    },
+  );
+
+  test("an anchor a related decision also uses is left for that decision's paragraph", () => {
+    const related = { decisionId: relatedId, paragraphId: "p-12" };
+    const marker = `[[${relatedId}#p-12]]`;
+    const result = validateReaderAnswerCitations({
+      content: `V odst. p-12 citovaného rozsudku ${marker} a v odst. n7.`,
+      allowed: [related],
+      decision: numbered,
+      thread: [],
+    });
+    expect(result.content).toBe(
+      `V odst. p-12 citovaného rozsudku ${marker} a v odst. 7.`,
+    );
+  });
+
+  test("an anchor a related decision used earlier in the thread is left as written", () => {
+    const result = validateReaderAnswerCitations({
+      content: "Odst. p-12 citovaného rozsudku to zúžil, odst. n7 ne.",
+      allowed: [],
+      decision: numbered,
+      thread: [
+        { content: "Co říká citovaný rozsudek?" },
+        {
+          content: `V odst. p-12 citovaného rozsudku [[${relatedId}#p-12]].`,
+        },
+      ],
+    });
+    expect(result.content).toBe(
+      "Odst. p-12 citovaného rozsudku to zúžil, odst. 7 ne.",
+    );
+  });
+
+  test("an anchor an earlier message kept in prose is left as written", () => {
+    // Turn one kept "p-12" beside a related citation; turn two names it
+    // again without a marker and must not turn it into this decision's 9.
+    const result = validateReaderAnswerCitations({
+      content: "Odst. p-12 citovaného rozsudku to zúžil, odst. n7 ne.",
+      allowed: [],
+      decision: numbered,
+      thread: [{ content: "V odst. p-12 a p-13 citovaného rozsudku se píše…" }],
+    });
+    expect(result.content).toBe(
+      "Odst. p-12 citovaného rozsudku to zúžil, odst. 7 ne.",
+    );
   });
 });

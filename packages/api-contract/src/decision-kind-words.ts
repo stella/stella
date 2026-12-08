@@ -1,0 +1,172 @@
+// parser-output-unchanged: the citation hint reads only the Czech, Slovak and Hungarian forms, which give the hints they gave before the move.
+import type { DecisionTypeKind } from "./case-law-decision-types";
+
+/**
+ * The words a citing text names a decision's kind with, by language, each
+ * inflected form mapped to the kind it names.
+ *
+ * Courts cite a file by its number, and a file may hold several decisions:
+ * the judgment on the merits and the order that prepared it share one
+ * number. The citing sentence usually says which one it means ("nález sp. zn.
+ * II. ÚS 2766/14", "postanowieniem Sądu Najwyższego z dnia …"), and every
+ * reader of that word reads it here, so the extractor and the citation
+ * resolvers agree on what a word names.
+ *
+ * Forms are lowercase and listed in full, because these languages inflect
+ * the noun a citing sentence introduces its number with. Plurals are included
+ * because an enumeration ("nálezy sp. zn. … a …") introduces every number in
+ * it with one word. Hungarian inflects by suffix, so its forms are the ones a
+ * citing sentence prints: the bare noun, the third-person possessive the
+ * court's name governs (`ítélete`), and the cases that introduce a number:
+ * inessive (`ítéletében`), instrumental (`ítéletével`), accusative
+ * (`ítéletet`), dative (`ítéletének`) and plural (`ítéletek`).
+ *
+ * The kinds are the ones `decision_type` is classified into, so a word and a
+ * stored decision of the same kind compare equal.
+ */
+export const DECISION_KIND_WORDS = {
+  cs: {
+    nález: "finding",
+    nálezu: "finding",
+    nálezem: "finding",
+    nálezy: "finding",
+    nálezů: "finding",
+    nálezech: "finding",
+    usnesení: "order",
+    usnesením: "order",
+    usneseních: "order",
+    rozsudek: "judgment",
+    rozsudku: "judgment",
+    rozsudkem: "judgment",
+    rozsudky: "judgment",
+    rozsudků: "judgment",
+    rozsudcích: "judgment",
+    stanovisko: "opinion",
+    stanoviska: "opinion",
+    stanovisku: "opinion",
+    stanoviskem: "opinion",
+  },
+  sk: {
+    nález: "finding",
+    nálezu: "finding",
+    nálezom: "finding",
+    nálezy: "finding",
+    nálezov: "finding",
+    nálezoch: "finding",
+    uznesenie: "order",
+    uznesenia: "order",
+    uzneseniu: "order",
+    uznesením: "order",
+    uzneseniach: "order",
+    rozsudok: "judgment",
+    rozsudku: "judgment",
+    rozsudkom: "judgment",
+    rozsudky: "judgment",
+    rozsudkov: "judgment",
+    rozsudkoch: "judgment",
+    stanovisko: "opinion",
+    stanoviska: "opinion",
+    stanovisku: "opinion",
+    stanoviskom: "opinion",
+  },
+  hu: {
+    ítélet: "judgment",
+    ítélete: "judgment",
+    ítéletében: "judgment",
+    ítéletével: "judgment",
+    ítéletet: "judgment",
+    ítéletének: "judgment",
+    ítéletek: "judgment",
+    végzés: "order",
+    végzése: "order",
+    végzésében: "order",
+    végzésével: "order",
+    végzést: "order",
+    végzésének: "order",
+    végzések: "order",
+    // `határozat` is a decision of any kind; a court prints it where the
+    // document names no narrower one.
+    határozat: "decision",
+    határozata: "decision",
+    határozatában: "decision",
+    határozatával: "decision",
+    határozatot: "decision",
+    határozatának: "decision",
+    határozatok: "decision",
+  },
+  pl: {
+    wyrok: "judgment",
+    wyroku: "judgment",
+    wyrokowi: "judgment",
+    wyrokiem: "judgment",
+    wyroki: "judgment",
+    wyroków: "judgment",
+    wyrokom: "judgment",
+    wyrokami: "judgment",
+    wyrokach: "judgment",
+    postanowienie: "order",
+    postanowienia: "order",
+    postanowieniu: "order",
+    postanowieniem: "order",
+    postanowień: "order",
+    postanowieniom: "order",
+    postanowieniami: "order",
+    postanowieniach: "order",
+    uchwała: "resolution",
+    uchwały: "resolution",
+    uchwale: "resolution",
+    uchwałę: "resolution",
+    uchwałą: "resolution",
+    uchwał: "resolution",
+    uchwałom: "resolution",
+    uchwałami: "resolution",
+    uchwałach: "resolution",
+    // An administrative authority's decision.
+    decyzja: "administrative_decision",
+    decyzji: "administrative_decision",
+    decyzję: "administrative_decision",
+    decyzją: "administrative_decision",
+    decyzje: "administrative_decision",
+    decyzjom: "administrative_decision",
+    decyzjami: "administrative_decision",
+    decyzjach: "administrative_decision",
+    opinia: "opinion",
+    opinii: "opinion",
+    opinię: "opinion",
+    opinią: "opinion",
+    opinie: "opinion",
+    opiniom: "opinion",
+    opiniami: "opinion",
+    opiniach: "opinion",
+  },
+} as const satisfies Record<string, Readonly<Record<string, DecisionTypeKind>>>;
+
+/** A language whose kind words are listed. */
+export type DecisionKindWordLanguage = keyof typeof DECISION_KIND_WORDS;
+
+// Maps, not the objects: a word such as "constructor" must not find a
+// prototype member.
+const KIND_OF_WORD = new Map(
+  Object.entries(DECISION_KIND_WORDS).map(([language, words]) => [
+    language,
+    new Map<string, DecisionTypeKind>(Object.entries(words)),
+  ]),
+);
+
+/**
+ * The kind `word` names in the first of `languages` that lists it, or null.
+ * The word is read case-insensitively and must carry no punctuation.
+ */
+export const decisionKindOfWord = (
+  word: string,
+  languages: readonly DecisionKindWordLanguage[],
+): DecisionTypeKind | null => {
+  const lower = word.toLowerCase();
+  for (const language of languages) {
+    const kind = KIND_OF_WORD.get(language)?.get(lower);
+    if (kind !== undefined) {
+      return kind;
+    }
+  }
+  return null;
+};

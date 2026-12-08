@@ -24,6 +24,7 @@
   "scripts/legal-atlas-image-scope.test.ts": "Runs subprocess, repository, compiler, or exhaustive matrix fixtures that exceed the default per-test budget.",
   "scripts/oxlint-safe-fixers.test.ts": "Runs subprocess, repository, compiler, or exhaustive matrix fixtures that exceed the default per-test budget.",
   "scripts/oxlint-tailwind-design-system.test.ts": "Generates the Tailwind class cache from cold, compiling every repository design system.",
+  "scripts/parser-output-derived.test.ts": "Checks out the repository twice and derives every recorded fixture three times through the real parser-output harness.",
   "scripts/precommit-lint.test.ts": "Runs subprocess, repository, compiler, or exhaustive matrix fixtures that exceed the default per-test budget.",
   "scripts/run-unlisted-script-tests.test.ts": "Parses every unlisted script test's full repository import closure.",
   "scripts/selfhost-contract.test.ts": "Runs subprocess, repository, compiler, or exhaustive matrix fixtures that exceed the default per-test budget.",

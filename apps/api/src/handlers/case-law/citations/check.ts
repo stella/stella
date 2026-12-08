@@ -22,6 +22,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import { exactDecisionMatches } from "@stll/api-contract/decision-query-intent";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
@@ -148,6 +149,9 @@ const resolveCitedDecisions = async (
   const reads = [first, ...rest];
   const rows = await lookupDecisionsByIdentities({
     caseLawDb,
+    // The check reads the decision for its holding, not for a reader: no
+    // caller language applies.
+    readingLanguages: caseLawReadingLanguages({}),
     reads: [
       {
         country: first.country,

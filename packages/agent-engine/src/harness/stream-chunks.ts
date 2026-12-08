@@ -12,7 +12,10 @@ import {
   type AgentHarness,
   harnessSessionIdEvent,
 } from "@stll/api-contract/agent-harness";
-import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import {
+  AI_FAILURE_CODES,
+  type HarnessFailureKind,
+} from "@stll/api-contract/ai-errors";
 import {
   type ChatLocalRunNotice,
   DESKTOP_RUNNER_NOTICE_EVENT,
@@ -93,21 +96,36 @@ export type HarnessChunkContext = {
   now: () => number;
 };
 
-const FAILURE_CODE = {
-  auth_required: "harness.auth_required",
-  usage_limit: "harness.usage_limit",
-  // The provider's own transient outage, not the harness's: the chat's code
-  // for it, so the member reads "try again in a moment".
-  model_at_capacity: AI_FAILURE_CODES.provider_unavailable,
-  provider_error: "harness.provider_error",
-  harness_exited: "harness.exited",
-  protocol_violation: "harness.protocol_violation",
-  sandbox_unavailable: "harness.sandbox_unavailable",
-  retry_stalled: "harness.retry_stalled",
-  request_unanswered: "harness.request_unanswered",
-  tools_unavailable: "harness.tools_unavailable",
-  actions_unchecked: "harness.actions_unchecked",
-} as const satisfies Record<HarnessFailure["type"], string>;
+/**
+ * The chat's failure kind for each harness failure, which names the
+ * member's next step. Keyed by every failure type, so a new one does not
+ * typecheck until it has a kind; a kind is shared where the next step is
+ * the same.
+ */
+const FAILURE_KIND = {
+  // Sign in through stella desktop.
+  auth_required: "local_runner_needs_login",
+  // Wait for the limit to reset.
+  usage_limit: "local_runner_limit_reached",
+  // The provider's own transient outage, not the harness's: try again in a
+  // moment. So is a provider the harness kept retrying without progress.
+  model_at_capacity: "provider_unavailable",
+  retry_stalled: "provider_unavailable",
+  // A model request nothing answered in time: try again in a moment.
+  request_unanswered: "deadline_exceeded",
+  // The harness ended the turn; trying again can help.
+  provider_error: "local_runner_failed",
+  harness_exited: "local_runner_failed",
+  protocol_violation: "local_runner_failed",
+  // Full auto's sandbox cannot start, or the turn's confining settings are
+  // not in effect: choose another option under Permissions.
+  sandbox_unavailable: "local_runner_approvals_unavailable",
+  // The harness cannot reach stella's tools: check the connection to stella.
+  tools_unavailable: "local_runner_tools_unavailable",
+  // Actions automatic approval could not check did not run: run them at a
+  // level that asks about them.
+  actions_unchecked: "local_runner_actions_unchecked",
+} as const satisfies Record<HarnessFailure["type"], HarnessFailureKind>;
 
 const toTokenUsage = (usage: HarnessUsage): TokenUsage => {
   const result = buildBaseUsage({
@@ -219,10 +237,18 @@ const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
       };
     case "config_warning":
       return { kind: "config_warning" };
+    case "agent_notice":
+      return { kind: "agent_notice" };
     case "capability_unavailable":
       return {
         kind: "capability_unavailable",
         capability: notice.capability,
+      };
+    case "sign_in_ending":
+      return {
+        kind: "sign_in_ending",
+        from: notice.from,
+        until: notice.until,
       };
     default:
       notice satisfies never;
@@ -463,7 +489,7 @@ class ChunkMapper {
   }
 
   private runError(failure: HarnessFailure): AdapterYieldChunk {
-    const code = FAILURE_CODE[failure.type];
+    const code = AI_FAILURE_CODES[FAILURE_KIND[failure.type]];
     return {
       type: EventType.RUN_ERROR,
       runId: this.segmentRunId(),

@@ -90,7 +90,7 @@ test.each(["served", "refused"] as const)(
         panic("Expected the fixture source lease");
       try {
         return await runIngestionPipeline({
-          acquireStoredTotalAdmission: async () => "held",
+          checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
           scopedDb,
