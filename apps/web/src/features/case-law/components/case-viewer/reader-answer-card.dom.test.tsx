@@ -423,6 +423,20 @@ test("the punctuation after a chip stays on the chip's line", async () => {
   expect(text).toEndWith("), dále.");
 });
 
+test("a Czech quote closed on a chip keeps its closing mark on the chip's line", async () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  if (anchor === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Soud uvedl „kontrola pomáhá [[${anchor.decisionId}#${anchor.paragraphId}]]“.`,
+    ),
+  });
+  const chip = await view.findByRole("button", { name: "Paragraph 5" });
+  expect(chip.closest(".whitespace-nowrap")?.textContent).toBe("[5]“.");
+});
+
 test("a stored answer that names paragraphs by their anchors reads their printed numbers", async () => {
   const stored = withAssistantContent(
     "Co říká vybraná pasáž (odst. n10). Úvaha v n10 navazuje na n25 a `n10` zůstává.",
@@ -490,9 +504,27 @@ test("an anchor the reader typed or another decision uses stays as written", () 
           content: `Jinde n7 [[${otherDecision}#n7]].`,
           citations: [{ decisionId: otherDecision, paragraphId: "n7" }],
         },
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000013",
+          ),
+          content: `Také n7 [[${otherDecision}#n7]] a n25.`,
+          citations: [],
+        },
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000014",
+          ),
+          status: "streaming",
+          content: "Dále n25 a n1",
+          citations: [],
+        },
       ],
     },
     paragraphNumbers: new Map([
+      ["n1", 1],
       ["n7", 7],
       ["n10", 10],
       ["n25", 25],
@@ -506,7 +538,39 @@ test("an anchor the reader typed or another decision uses stays as written", () 
     "Odstavec n10 a 25.",
     // n7 is also a paragraph of the decision this message cites.
     `Jinde n7 [[${otherDecision}#n7]].`,
+    // The marker says so even where the stored citation list does not.
+    `Také n7 [[${otherDecision}#n7]] a 25.`,
+    // Unfinished prose reads as streamed ("n1" may be the start of "n10");
+    // the finished message arrives named by the API.
+    "Dále n25 a n1",
   ]);
+});
+
+test("a follow-up to an explain answer whose opening turn is not loaded yet stays the reader's words", () => {
+  const first = answer.messages.at(0);
+  if (first === undefined) {
+    throw new Error("Expected a fixture message");
+  }
+  const shown = readerAnswerShownMessages({
+    answer: {
+      ...answer,
+      messages: [
+        first,
+        {
+          ...first,
+          id: toSafeId<"legalReaderAnswerMessage">(
+            "00000000-0000-4000-8000-000000000015",
+          ),
+          role: "user",
+          content: "A co odst. 6?",
+          citations: [],
+        },
+      ],
+    },
+    paragraphNumbers: new Map(),
+    explainTurn: messages.readerAnswers.explainTurn,
+  });
+  expect(shown.at(1)?.content).toBe("A co odst. 6?");
 });
 
 test("an explain answer's opening request reads in the reader's language", () => {

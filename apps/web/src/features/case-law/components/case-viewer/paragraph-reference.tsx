@@ -56,7 +56,8 @@ export const ParagraphReference = ({
         render={
           <Button
             aria-label={
-              paragraphs.length === 1 && paragraphs[0]?.number === null
+              paragraphs.at(0)?.number === null &&
+              paragraphs.at(-1)?.number === null
                 ? t("caseLaw.viewer.unnumberedParagraphReference")
                 : t("caseLaw.viewer.paragraphReference", {
                     number: reference.label.slice(1, -1).replace("]-[", "–"),

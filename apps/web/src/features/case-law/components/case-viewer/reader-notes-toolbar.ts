@@ -12,4 +12,5 @@ export const READER_NOTES_TOOLBAR_CLASS =
  * the bar never covers what was just brought into view (an answer's follow-up
  * field above all).
  */
-export const READER_NOTES_TOOLBAR_CLEARANCE_CLASS = "lg:scroll-mb-16";
+export const READER_NOTES_TOOLBAR_CLEARANCE_CLASS =
+  "lg:scroll-mb-16 lg:[&_textarea]:scroll-mb-16";

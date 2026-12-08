@@ -204,3 +204,16 @@ export const nameReaderAnswerParagraphs = (
   }
   return `${named}${name(content.slice(cursor))}`;
 };
+
+/**
+ * The paragraphs an answer's text cites by its closed markers, whatever its
+ * stored citation list says: a reader that names a stored answer's paragraphs
+ * keeps the anchors those markers give to other decisions as written.
+ */
+export const readerAnswerMarkedCitations = (
+  content: string,
+): { decisionId: string; paragraphId: string }[] =>
+  Array.from(
+    content.matchAll(READER_ANSWER_CITATION_MARKER),
+    ([, decisionId = "", paragraphId = ""]) => ({ decisionId, paragraphId }),
+  );

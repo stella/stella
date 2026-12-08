@@ -13,6 +13,7 @@ import type {
 import { READER_ANSWER_QUESTION_MAX_LENGTH } from "@stll/api-contract/reader-answers";
 import {
   nameReaderAnswerParagraphs,
+  readerAnswerMarkedCitations,
   readerAnswerParagraphNaming,
 } from "@stll/decision-reader/reader-answer-paragraph-names";
 import { Button } from "@stll/ui/button";
@@ -160,10 +161,11 @@ export const readerAnswerShownMessages = ({
     paragraphId,
     number,
   }));
+  // The operation's request opens the thread; a later user turn is the
+  // reader's own follow-up, even while the opening turn is not loaded yet.
+  const [opening] = answer.messages;
   const operationTurn =
-    answer.kind === "explain"
-      ? answer.messages.find((message) => message.role === "user")
-      : undefined;
+    answer.kind === "explain" && opening?.role === "user" ? opening : undefined;
   const shown: ReaderAnswer["messages"] = [];
   const thread: { content: string }[] = [];
   for (const message of answer.messages) {
@@ -176,18 +178,26 @@ export const readerAnswerShownMessages = ({
       thread.push(message);
       continue;
     }
-    const named = {
-      ...message,
-      content: nameReaderAnswerParagraphs(
-        message.content,
-        readerAnswerParagraphNaming({
-          decisionId: answer.decisionId,
-          paragraphs,
-          citations: message.citations,
-          thread,
-        }),
-      ),
-    };
+    // A streaming message is unfinished prose without its citations yet; the
+    // finished one arrives named by the API.
+    const named =
+      message.status === "streaming"
+        ? message
+        : {
+            ...message,
+            content: nameReaderAnswerParagraphs(
+              message.content,
+              readerAnswerParagraphNaming({
+                decisionId: answer.decisionId,
+                paragraphs,
+                citations: [
+                  ...message.citations,
+                  ...readerAnswerMarkedCitations(message.content),
+                ],
+                thread,
+              }),
+            ),
+          };
     shown.push(named);
     thread.push(named);
   }

@@ -86,20 +86,20 @@ export const resolveParagraphReference = ({
     number: paragraphNumber(block, formatNumber),
     text: block.plainText,
   }));
-  const startNumber =
-    paragraphNumber(startBlock, formatNumber) ?? UNNUMBERED_PARAGRAPH_MARK;
-  const endNumber =
-    paragraphNumber(endBlock, formatNumber) ?? UNNUMBERED_PARAGRAPH_MARK;
+  const startNumber = paragraphNumber(startBlock, formatNumber);
+  const endNumber = paragraphNumber(endBlock, formatNumber);
+  const start = startNumber ?? UNNUMBERED_PARAGRAPH_MARK;
   return {
     startAnchorId,
     endAnchorId,
     startIndex,
     endIndex,
     paragraphs,
+    // A range between two unnumbered blocks has no number to span: one mark.
     label:
-      startIndex === endIndex
-        ? `[${startNumber}]`
-        : `[${startNumber}]-[${endNumber}]`,
+      startIndex === endIndex || (startNumber === null && endNumber === null)
+        ? `[${start}]`
+        : `[${start}]-[${endNumber ?? UNNUMBERED_PARAGRAPH_MARK}]`,
   };
 };
 

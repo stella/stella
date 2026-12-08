@@ -71,6 +71,8 @@ describe("resolving a paragraph reference", () => {
 
   test("a block the court did not number shows the paragraph mark, never a count of blocks", () => {
     expect(resolve("h-1", "h-1")?.label).toBe("[¶]");
+    // Between two unnumbered blocks there is no number to span.
+    expect(resolve("p-1", "h-1")?.label).toBe("[¶]");
     expect(resolve("p-1", "p-1")?.paragraphs).toEqual([
       {
         anchorId: "p-1",
