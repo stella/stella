@@ -201,6 +201,17 @@ describe("network limit in effect", () => {
         ...LIMITED,
         sandbox: { ...LIMITED.sandbox, allowUnsandboxedCommands: true },
       },
+      // Each of these, set in the managed settings, loosens the sandbox's
+      // egress in the pinned release.
+      {
+        ...LIMITED,
+        sandbox: { ...LIMITED.sandbox, excludedCommands: ["git"] },
+      },
+      {
+        ...LIMITED,
+        sandbox: { ...LIMITED.sandbox, enableWeakerNetworkIsolation: true },
+      },
+      { ...LIMITED, sandbox: { ...LIMITED.sandbox, allowAppleEvents: true } },
       {
         ...LIMITED,
         permissions: {

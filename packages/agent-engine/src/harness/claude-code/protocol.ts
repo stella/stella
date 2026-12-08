@@ -127,6 +127,12 @@ export const EffectiveSettingsSchema = v.object({
       failIfUnavailable: v.optional(v.boolean()),
       enabledPlatforms: v.optional(v.array(v.string())),
       allowUnsandboxedCommands: v.optional(v.boolean()),
+      // What the pinned release lists as loosening the sandbox's egress:
+      // commands run outside it, a weaker network lock, and macOS
+      // automation, through which a command can have another app fetch.
+      excludedCommands: SettingsListSchema,
+      enableWeakerNetworkIsolation: v.optional(v.boolean()),
+      allowAppleEvents: v.optional(v.boolean()),
       filesystem: v.optional(
         v.object({
           denyWrite: SettingsListSchema,

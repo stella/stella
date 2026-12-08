@@ -43,8 +43,10 @@ const NETWORK_LIMIT_NOT_IN_EFFECT =
  * Whether the sandbox the CLI reports would let commands reach more than the
  * limit `sent` lists: a host it does not list (from the managed settings, or
  * a `WebFetch(domain:…)` allow rule, which joins the same list), hosts it
- * would ask about instead of refusing, a command run outside the sandbox, a
- * Unix socket or system service past it, or a proxy that replaces its own.
+ * would ask about instead of refusing, a command run outside the sandbox (on
+ * request or as an excluded command), a weaker network lock, macOS automation
+ * of another app, a Unix socket or system service past it, or a proxy that
+ * replaces its own.
  */
 const widensNetwork = (
   sent: NonNullable<NonNullable<ConfiningSettings["sandbox"]>["network"]>,
@@ -59,6 +61,9 @@ const widensNetwork = (
   ) ||
   allow.some((rule) => rule.startsWith("WebFetch")) ||
   sandbox.allowUnsandboxedCommands !== false ||
+  sandbox.excludedCommands.length > 0 ||
+  sandbox.enableWeakerNetworkIsolation === true ||
+  sandbox.allowAppleEvents === true ||
   sandbox.network.allowAllUnixSockets === true ||
   sandbox.network.allowUnixSockets.length > 0 ||
   sandbox.network.allowMachLookup.length > 0 ||
