@@ -10,6 +10,7 @@ import {
 import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { isUnknownArray } from "@/api/lib/type-guards";
 import type { NullAsAbsentInputSchema } from "@/api/mcp/input-schemas";
+import { advertisedWithoutOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
 import type {
   McpToolAnnotationReasons,
   McpToolDefinition,
@@ -954,12 +955,14 @@ export const deriveValibotMcpInputSchema = ({
   inputNormalization,
   jsonSchemaProjectionWaiver,
 }: ValibotMcpToolInputContract): McpToolInputSchema =>
-  applyInputNormalizationPlan(
-    deriveMcpInputSchema(
-      inputSchema.advertisedSchema,
-      jsonSchemaProjectionWaiver,
+  advertisedWithoutOpaqueCursorMarkers(
+    applyInputNormalizationPlan(
+      deriveMcpInputSchema(
+        inputSchema.advertisedSchema,
+        jsonSchemaProjectionWaiver,
+      ),
+      inputNormalization,
     ),
-    inputNormalization,
   );
 
 /**
@@ -1032,9 +1035,11 @@ export const defineMcpToolInput = <
 >(
   inputSchemaSource: TSchema,
 ): { inputSchema: McpToolInputSchema; inputSchemaSource: TSchema } => ({
-  inputSchema: applyInputNormalizationPlan(
-    deriveMcpInputSchema(inputSchemaSource.advertisedSchema, undefined),
-    undefined,
+  inputSchema: advertisedWithoutOpaqueCursorMarkers(
+    applyInputNormalizationPlan(
+      deriveMcpInputSchema(inputSchemaSource.advertisedSchema, undefined),
+      undefined,
+    ),
   ),
   inputSchemaSource,
 });

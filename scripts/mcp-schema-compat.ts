@@ -1,3 +1,14 @@
+import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+
+/**
+ * An opaque cursor's shorter `maxLength`, on a node the current schema marks
+ * with {@link OPAQUE_CURSOR_KEYWORD}. A client only passes back a cursor a
+ * response returned, so the bound refuses only cursors issued before the
+ * change; every other tightened input, a cursor's other bounds included,
+ * stays a failure.
+ */
+export const OPAQUE_CURSOR_SHORTENED = "input-opaque-cursor-shortened";
+
 export const LEGACY_OUTPUT_ADDITIONS = {
   closedObjectProperty: "output-closed-object-property-added",
   enumValue: "output-enum-expanded",
@@ -396,6 +407,8 @@ const ANNOTATION_KEYWORDS = new Set([
 const HANDLED_KEYWORDS = new Set([
   ...ANNOTATION_KEYWORDS,
   AGENT_INPUT_KEYWORD,
+  // A marker, read below where a cursor's bound shortens; it constrains nothing.
+  OPAQUE_CURSOR_KEYWORD,
   "$ref",
   "type",
   "enum",
@@ -624,13 +637,27 @@ class SchemaComparison {
         : inputValueBreaks(old, next, path)),
     );
 
+    const opaqueCursor =
+      !this.output &&
+      next[OPAQUE_CURSOR_KEYWORD] === true &&
+      types(next).length === 1 &&
+      types(next).at(0) === "string";
     breaks.push(
-      ...tightenedConstraints(produced, accepted).map((key) => ({
-        path: pointer(path, key),
-        rule: this.output
-          ? "output-constraint-relaxed"
-          : "input-constraint-tightened",
-      })),
+      ...tightenedConstraints(produced, accepted).map((key) => {
+        if (this.output) {
+          return {
+            path: pointer(path, key),
+            rule: "output-constraint-relaxed",
+          };
+        }
+        return {
+          path: pointer(path, key),
+          rule:
+            opaqueCursor && key === "maxLength"
+              ? OPAQUE_CURSOR_SHORTENED
+              : "input-constraint-tightened",
+        };
+      }),
     );
 
     return [

@@ -167,14 +167,21 @@ type PaginationCursorOptions = {
  */
 export const PAGINATION_CURSOR_PATTERN = /^[A-Za-z0-9_-]*$/u;
 
+/**
+ * A cursor no encoder here writes: one from an earlier release, or not a
+ * cursor at all. Its position is lost either way.
+ */
+const STALE_PAGINATION_CURSOR_MESSAGE =
+  "This cursor does not continue this list. Load the list again from the first page.";
+
 export const paginationCursorSchema = ({
   maxChars = PAGINATION_CURSOR_MAX_CHARS,
   description = PAGINATION_CURSOR_DESCRIPTION,
 }: PaginationCursorOptions = {}) =>
   v.pipe(
     v.string(),
-    v.maxLength(maxChars),
-    v.regex(PAGINATION_CURSOR_PATTERN),
+    v.maxLength(maxChars, STALE_PAGINATION_CURSOR_MESSAGE),
+    v.regex(PAGINATION_CURSOR_PATTERN, STALE_PAGINATION_CURSOR_MESSAGE),
     v.description(description),
   );
 

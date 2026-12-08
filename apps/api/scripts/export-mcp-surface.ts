@@ -23,6 +23,7 @@ import {
 } from "@/api/mcp/feature-access";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { CAPABILITY_FEATURE_BINDINGS } from "@/api/mcp/generated/capability-feature-bindings";
+import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
   listStaticMcpToolDefinitions,
@@ -94,6 +95,9 @@ const projectTools = ({
   const featureByName = new Map(
     tools.map(({ name, feature }) => [name, feature]),
   );
+  const advertisedByName = new Map(
+    tools.map(({ name, inputSchema }) => [name, inputSchema]),
+  );
   const offered = tools
     .filter(({ name, featureId }) =>
       isMcpDescriptorFeatureEnabled({
@@ -108,9 +112,15 @@ const projectTools = ({
   return toMcpTools(offered, { mode, context }).map(
     ({ name, inputSchema, outputSchema }) => {
       const feature = featureByName.get(name);
+      const advertised = advertisedByName.get(name);
       return {
         name,
-        inputSchema,
+        // The compatibility check reads which inputs are opaque cursors; the
+        // listing leaves the marker out (see opaque-cursor-markers).
+        inputSchema:
+          advertised === undefined
+            ? inputSchema
+            : withOpaqueCursorMarkers(advertised, inputSchema),
         ...(outputSchema === undefined ? {} : { outputSchema }),
         ...(feature === undefined ? {} : { feature }),
       };

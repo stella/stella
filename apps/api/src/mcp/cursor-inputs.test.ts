@@ -19,12 +19,15 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+
 import {
   encodePaginationCursor,
   isIssuablePaginationCursor,
 } from "@/api/lib/pagination";
 import { isRecord } from "@/api/lib/type-guards";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
+import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
 import { ALL_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 
 /**
@@ -89,6 +92,12 @@ const cursorProperties = (schema: unknown): string[] => {
         (name) => isCursorProperty(name) && !requiredNames.has(name),
       )
     : [];
+};
+
+/** One property's advertised JSON Schema node. */
+const advertisedProperty = (schema: unknown, property: string): unknown => {
+  const properties = isRecord(schema) ? schema["properties"] : undefined;
+  return isRecord(properties) ? properties[property] : undefined;
 };
 
 /** Every (tool, cursor property) pair the registry declares with a validator. */
@@ -231,6 +240,62 @@ describe("MCP cursor inputs read a made-up cursor as no cursor", () => {
     expect(cursorReading(definition.inputSchemaSource, "cursor", "start")).toBe(
       CURSOR_READING.absent,
     );
+  });
+
+  test("every cursor property is marked as an opaque cursor in the surface export", () => {
+    // The released-surface check reads the marker to take a cursor's shorter
+    // bound as a transition; an unmarked cursor still fails it, so a cursor
+    // declared outside cursorInput is caught here instead.
+    const unmarked = cursorSites
+      .filter(({ definition, property }) => {
+        const exported = withOpaqueCursorMarkers(
+          definition.inputSchema,
+          definition.inputSchema,
+        );
+        const node = advertisedProperty(exported, property);
+        return !isRecord(node) || node[OPAQUE_CURSOR_KEYWORD] !== true;
+      })
+      .map(({ definition, property }) => `${definition.name}.${property}`);
+
+    expect(
+      unmarked,
+      `Declare each cursor with cursorInput: ${unmarked.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  test("the listing a model reads carries no marker", () => {
+    const marked = cursorSites
+      .filter(({ definition, property }) => {
+        const node = advertisedProperty(definition.inputSchema, property);
+        return isRecord(node) && OPAQUE_CURSOR_KEYWORD in node;
+      })
+      .map(({ definition, property }) => `${definition.name}.${property}`);
+
+    expect(marked).toEqual([]);
+  });
+
+  test("a cursor longer than any the tool issues says to start from the first page", () => {
+    const refused: string[] = [];
+    for (const { definition, property } of cursorSites) {
+      const node = advertisedProperty(definition.inputSchema, property);
+      const maxLength = isRecord(node) ? node["maxLength"] : undefined;
+      if (typeof maxLength !== "number") {
+        continue;
+      }
+      const parsed = v.safeParse(definition.inputSchemaSource, {
+        [property]: "A".repeat(maxLength + 1),
+      });
+      const issue = parsed.issues?.find(
+        (candidate) => v.getDotPath(candidate) === property,
+      );
+      if (issue?.message.includes("start from the first page") !== true) {
+        refused.push(
+          `${definition.name}.${property} (${issue?.message ?? "accepted"})`,
+        );
+      }
+    }
+
+    expect(refused).toEqual([]);
   });
 
   test("the walk covers the cursor properties the registry declares", () => {
