@@ -2,6 +2,7 @@
 // Cold-scanner wiring and explicit no-cache runtime inputs are contracts; where
 // a no-cache input or a raw Bun setup is allowed outside the structural rules,
 // the job is listed below with the reason.
+import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -366,11 +367,20 @@ export const workflowCacheProblems = (
     const policy = jobCachePolicy({ workflow, job });
     const reusable = typeof job["uses"] === "string" ? job["uses"] : null;
     if (policy === "default-scope" && reusable !== null) {
-      return reusable in REVIEWED_REUSABLE_WORKFLOWS
-        ? []
-        : [
-            `job '${name}' calls ${reusable}, which is not reviewed for cache use`,
-          ];
+      if (reusable in REVIEWED_REUSABLE_WORKFLOWS) {
+        return [];
+      }
+      // A stella-shared bump moves the call but not this per-SHA review.
+      const shift = Object.keys(REVIEWED_REUSABLE_WORKFLOWS)
+        .map((reviewed) => stellaSharedShift(reviewed, reusable))
+        .find((candidate) => candidate !== undefined);
+      return [
+        `job '${name}' calls ${reusable}, which is not reviewed for cache use${
+          shift === undefined
+            ? ""
+            : `; ${stellaSharedBumpSteps(shift, "scripts/workflow-cache-policy.ts (REVIEWED_REUSABLE_WORKFLOWS)")}`
+        }`,
+      ];
     }
     const steps = flattenWorkflowSteps(job["steps"] ?? []);
     const stepProblems = steps.flatMap((step: unknown) => {
