@@ -1471,12 +1471,8 @@ const resolveReadDocumentStates = async ({
   readerPayloadUnavailable: boolean;
   preserveLegacyReader: boolean;
 }): Promise<DocumentState & ReturnType<typeof decisionBodyAvailability>> => {
-  if (preserveLegacyReader) {
-    return await resolveDocumentState({
-      ...input,
-      hasReadableDocument: hasLegacyReadableDocument,
-    });
-  }
+  // First: a decision whose text is not shown has no document to fetch,
+  // whichever reader state is kept, so no read starts a publisher fetch.
   if (!textShown) {
     return {
       documentPending: false,
@@ -1484,6 +1480,12 @@ const resolveReadDocumentStates = async ({
       documentUnavailable: false,
       ...decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.unavailable),
     };
+  }
+  if (preserveLegacyReader) {
+    return await resolveDocumentState({
+      ...input,
+      hasReadableDocument: hasLegacyReadableDocument,
+    });
   }
   return {
     ...(await resolveDocumentState({

@@ -714,6 +714,15 @@ const probeOutputs = async (id: SafeId<"caseLawDecision">) => {
   return outputs;
 };
 
+/**
+ * Whether the decision read reports its document pending: the reader and the
+ * MCP reads turn that into a fetch from the publisher.
+ */
+const decisionReadPending = async (id: SafeId<"caseLawDecision">) => {
+  const read: unknown = await PROBES["decision-read"](id);
+  return isRecord(read) ? read["documentPending"] : panic("No decision read");
+};
+
 /** What a probe returns while the text is shown, as JSON. */
 const shownOutput = (output: unknown) => JSON.stringify(output ?? null);
 
@@ -942,6 +951,8 @@ describe("decision text surfaces in every state", () => {
     switch (state.serves) {
       case "identity":
         expect(after).toEqual([]);
+        // Nor does the read ask for the document to be fetched again.
+        expect(await decisionReadPending(id)).toBe(false);
         break;
       case "text-until-emptied-then-identity-and-publisher-metadata": {
         expect(probeKeys(seen.beforeEmptied)).toEqual(ALL_PROBES);
