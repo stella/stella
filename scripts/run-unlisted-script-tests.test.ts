@@ -16,11 +16,14 @@ import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { comparisonBase } from "./ci-comparison-base";
 import {
+  API_ENVIRONMENT_PRELOAD,
+  API_GRAPH_BOUNDARY_PRELOAD as RUNNER_BOUNDARY_PRELOAD,
   balanceTestFiles,
   changedDeclarations,
   decodeTraceString,
   discoverScriptTests,
   gitInvocation,
+  loadsApiGraph,
   parseScriptTestArguments,
   planScriptTestRun,
   prepareStrace,
@@ -39,6 +42,17 @@ import {
   unlistedTests,
 } from "./run-unlisted-script-tests";
 import scriptTestInputs from "./script-test-inputs.json" with { type: "json" };
+
+const repositoryRoot = path.resolve(import.meta.dir, "..");
+/** The runner's API graph boundary, named here by its literal path. */
+const API_GRAPH_BOUNDARY_PRELOAD = path.join(
+  repositoryRoot,
+  "scripts/api-graph-boundary-preload.ts",
+);
+
+test("the boundary preload named here is the runner's", () => {
+  expect(API_GRAPH_BOUNDARY_PRELOAD).toBe(RUNNER_BOUNDARY_PRELOAD);
+});
 
 describe("balanceTestFiles", () => {
   const weights: Record<string, number> = {
@@ -78,12 +92,29 @@ describe("balanceTestFiles", () => {
       unlistedTestCommands({
         files: ["scripts/a.test.ts", "scripts/b.test.ts", "scripts/check.sh"],
         timeout: 35_000,
+        loadsApi: () => false,
         groups: 2,
         weightOf,
       }),
     ).toEqual([
-      ["bun", "test", "--timeout", "35000", "./scripts/a.test.ts"],
-      ["bun", "test", "--timeout", "35000", "./scripts/b.test.ts"],
+      [
+        "bun",
+        "test",
+        "--preload",
+        API_GRAPH_BOUNDARY_PRELOAD,
+        "--timeout",
+        "35000",
+        "./scripts/a.test.ts",
+      ],
+      [
+        "bun",
+        "test",
+        "--preload",
+        API_GRAPH_BOUNDARY_PRELOAD,
+        "--timeout",
+        "35000",
+        "./scripts/b.test.ts",
+      ],
       ["bash", "scripts/check.sh"],
     ]);
   });
@@ -235,11 +266,14 @@ describe("unlistedTestCommands", () => {
           "scripts/check.sh",
         ],
         timeout: 35_000,
+        loadsApi: () => false,
       }),
     ).toEqual([
       [
         "bun",
         "test",
+        "--preload",
+        API_GRAPH_BOUNDARY_PRELOAD,
         "--timeout",
         "35000",
         "./scripts/first.test.ts",
@@ -254,11 +288,199 @@ describe("unlistedTestCommands", () => {
       unlistedTestCommands({
         files: ["scripts/first.test.ts", "scripts/check.sh"],
         timeout: undefined,
+        loadsApi: () => false,
       }),
     ).toEqual([
-      ["bun", "test", "./scripts/first.test.ts"],
+      [
+        "bun",
+        "test",
+        "--preload",
+        API_GRAPH_BOUNDARY_PRELOAD,
+        "./scripts/first.test.ts",
+      ],
       ["bash", "scripts/check.sh"],
     ]);
+  });
+});
+
+describe("tests that load the API graph", () => {
+  test("run apart from other tests, in processes that preload the API test environment", () => {
+    const api = new Set(["scripts/api-a.test.ts", "scripts/api-b.test.ts"]);
+    const files = [
+      "scripts/api-a.test.ts",
+      "scripts/plain-a.test.ts",
+      "scripts/api-b.test.ts",
+      "scripts/plain-b.test.ts",
+      "scripts/check.sh",
+    ];
+    const commands = unlistedTestCommands({
+      files,
+      timeout: 35_000,
+      loadsApi: (file) => api.has(file),
+      groups: 2,
+    });
+    const bunCommands = commands.filter((command) => command[0] === "bun");
+    const preloads = new Set([
+      API_ENVIRONMENT_PRELOAD,
+      API_GRAPH_BOUNDARY_PRELOAD,
+    ]);
+    for (const command of bunCommands) {
+      const named = command
+        .filter((word) => word.endsWith(".test.ts"))
+        .map((file) => file.replace(/^\.\//u, ""));
+      const loadsApi = named.map((file) => api.has(file));
+      // Never a mixed process: every file in it loads the API graph, or none.
+      expect(new Set(loadsApi).size).toBe(1);
+      // One preload, before the test files, so it loads first: the API test
+      // environment, or the boundary that refuses the API graph.
+      expect(command.filter((word) => word === "--preload")).toHaveLength(1);
+      expect(command.indexOf("--preload")).toBe(2);
+      expect(command[3]).toBe(
+        loadsApi[0] === true
+          ? API_ENVIRONMENT_PRELOAD
+          : API_GRAPH_BOUNDARY_PRELOAD,
+      );
+    }
+    expect(
+      bunCommands
+        .flatMap((command) => command.filter((word) => word.endsWith(".ts")))
+        .filter((word) => !preloads.has(word))
+        .toSorted(),
+    ).toEqual(
+      files
+        .filter((file) => file.endsWith(".ts"))
+        .map((file) => `./${file}`)
+        .toSorted(),
+    );
+  });
+
+  test("are found through direct and transitive imports of the runtime mode or the test environment", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "script-test-api-graph-"));
+    try {
+      mkdirSync(path.join(root, "scripts"), { recursive: true });
+      mkdirSync(path.join(root, "apps/api/src/tests"), { recursive: true });
+      const write = (file: string, text: string) =>
+        writeFileSync(path.join(root, file), text);
+      write("apps/api/src/runtime-mode.ts", "export const mode = 1;\n");
+      write("apps/api/src/tests/setup-env.ts", "export {};\n");
+      write(
+        "apps/api/src/schema.ts",
+        'import { mode } from "./runtime-mode"; export const schema = mode;\n',
+      );
+      write(
+        "scripts/catalog.ts",
+        'import { schema } from "../apps/api/src/schema"; export { schema };\n',
+      );
+      write("scripts/plain.ts", "export const plain = 1;\n");
+      write(
+        "scripts/transitive.test.ts",
+        'import { schema } from "./catalog"; void schema;\n',
+      );
+      write(
+        "scripts/environment.test.ts",
+        'await import("../apps/api/src/tests/setup-env");\n',
+      );
+      write(
+        "scripts/plain.test.ts",
+        'import { plain } from "./plain"; void plain;\n',
+      );
+      const tests = [
+        "scripts/transitive.test.ts",
+        "scripts/environment.test.ts",
+        "scripts/plain.test.ts",
+      ];
+      const loadsApi = loadsApiGraph(buildImportGraph(root, tests).closure);
+      expect(tests.map(loadsApi)).toEqual([true, true, false]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("include the repository test that reads the API route table", () => {
+    const tests = [
+      "scripts/workflow-api-probes.test.ts",
+      "scripts/baseline-paths.test.ts",
+    ];
+    const loadsApi = loadsApiGraph(
+      buildImportGraph(repositoryRoot, tests).closure,
+    );
+    expect(tests.filter(loadsApi)).toEqual([
+      "scripts/workflow-api-probes.test.ts",
+    ]);
+  });
+
+  test("are selected when the API test environment their process preloads changes", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "script-test-api-preload-"));
+    try {
+      mkdirSync(path.join(root, "scripts"), { recursive: true });
+      mkdirSync(path.join(root, "apps/api/src/tests"), { recursive: true });
+      const write = (file: string, text: string) =>
+        writeFileSync(path.join(root, file), text);
+      write("scripts/run-unlisted-script-tests.ts", "export {};\n");
+      write("scripts/api-graph-boundary-preload.ts", "export {};\n");
+      write("apps/api/src/runtime-mode.ts", "export const mode = 1;\n");
+      write("apps/api/src/tests/setup-env.ts", "export {};\n");
+      write(
+        "scripts/api.test.ts",
+        'import { mode } from "../apps/api/src/runtime-mode"; void mode;\n',
+      );
+      write("scripts/plain.test.ts", "export {};\n");
+      const tests = ["scripts/api.test.ts", "scripts/plain.test.ts"];
+      const exemptions = {
+        "scripts/api.test.ts": "Only reads its import closure",
+        "scripts/plain.test.ts": "Only reads its import closure",
+      };
+      const select = (changed: string) =>
+        selectAffectedScriptTests({
+          tests,
+          changed: [changed],
+          root,
+          inputs: {},
+          exemptions,
+        }).files;
+      expect(select("apps/api/src/tests/setup-env.ts")).toEqual([
+        "scripts/api.test.ts",
+      ]);
+      expect(select("scripts/api-graph-boundary-preload.ts")).toEqual([
+        "scripts/plain.test.ts",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("are refused in a process placed without the API test environment", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "script-test-boundary-"));
+    try {
+      // A computed path: the import graph cannot see this load.
+      const runtimeMode = path.join(
+        repositoryRoot,
+        ["apps", "api", "src", "runtime-mode.ts"].join("/"),
+      );
+      const testFile = path.join(directory, "computed.test.ts");
+      writeFileSync(
+        testFile,
+        `import { test } from "bun:test";\nconst target = ${JSON.stringify(runtimeMode)};\nawait import(target);\ntest("loaded", () => {});\n`,
+      );
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          "test",
+          "--preload",
+          API_GRAPH_BOUNDARY_PRELOAD,
+          testFile,
+        ],
+        { cwd: directory, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(result.exitCode).not.toBe(0);
+      expect(
+        `${result.stdout.toString()}${result.stderr.toString()}`,
+      ).toContain(
+        "was loaded by a script test the runner placed without the API test environment",
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

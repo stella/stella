@@ -13,7 +13,8 @@ const join = (prefix: string, suffix: string) =>
   `${prefix}/${suffix}`.replaceAll(/\/+/gu, "/").replace(/\/$/u, "") || "/";
 
 // The routes the API serves, read off its route table. Route modules read
-// the API env when they load, so its test defaults are seeded first.
+// the API env when they load, so its test defaults are seeded first. The
+// script test runner preloads them too; this import serves a direct run.
 await import("../apps/api/src/tests/setup-env");
 const { apiRoutes } = await import("../apps/api/src/api-routes");
 const served: Route[] = apiRoutes.map(({ method, path: routePath }) => ({

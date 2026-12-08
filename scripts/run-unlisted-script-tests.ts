@@ -33,6 +33,8 @@ import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { API_TEST_PRELOADS } from "../apps/api/scripts/test-preloads";
+import { API_ENVIRONMENT, API_GRAPH_MODULES } from "./api-graph-modules";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { changedFilesSince, comparisonBase } from "./ci-comparison-base";
@@ -123,9 +125,50 @@ export const parseScriptTestArguments = (
   return { type: "valid", timeout, depth, mode };
 };
 
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+
+/** The API test environment, as the runner passes it to Bun. */
+export const API_ENVIRONMENT_PRELOAD = path.join(
+  REPO_ROOT,
+  "apps/api",
+  API_TEST_PRELOADS.environment,
+);
+
+/** Refuses an API graph load in a process placed without its environment. */
+const API_GRAPH_BOUNDARY = "scripts/api-graph-boundary-preload.ts";
+export const API_GRAPH_BOUNDARY_PRELOAD = path.join(
+  REPO_ROOT,
+  API_GRAPH_BOUNDARY,
+);
+
+/** Whether a script test's import closure loads the API graph. */
+export const loadsApiGraph =
+  (closure: (file: string) => ReadonlySet<string>) =>
+  (file: string): boolean => {
+    const reached = closure(file);
+    return API_GRAPH_MODULES.some((module) => reached.has(module));
+  };
+
+/**
+ * What a script test's process loads: its import closure and the preload the
+ * runner gives it, the API test environment or the API graph boundary.
+ */
+export const processClosure = (
+  closure: (file: string) => ReadonlySet<string>,
+) => {
+  const loadsApi = loadsApiGraph(closure);
+  return (file: string): ReadonlySet<string> =>
+    new Set([
+      ...closure(file),
+      ...closure(loadsApi(file) ? API_ENVIRONMENT : API_GRAPH_BOUNDARY),
+    ]);
+};
+
 type UnlistedTestCommandOptions = {
   readonly files: readonly string[];
   readonly timeout: number | undefined;
+  /** Test files that load the API graph; see `API_GRAPH_MODULES`. */
+  readonly loadsApi: (file: string) => boolean;
   /** Bun processes the test files are spread over; they run at once. */
   readonly groups?: number;
   /** A file's expected cost (its size); the heaviest are placed first. */
@@ -177,27 +220,37 @@ export const balanceTestFiles = (
 export const unlistedTestCommands = ({
   files,
   timeout,
+  loadsApi,
   groups = 1,
   weightOf = () => 1,
 }: UnlistedTestCommandOptions): string[][] => {
   const bunTests = files.filter((file) => file.endsWith(".ts"));
   const shellTests = files.filter((file) => file.endsWith(".sh"));
+  const bunCommand = (apiGraph: boolean, group: readonly string[]) => [
+    "bun",
+    "test",
+    ...(apiGraph
+      ? ["--preload", API_ENVIRONMENT_PRELOAD]
+      : ["--preload", API_GRAPH_BOUNDARY_PRELOAD]),
+    ...(timeout === undefined ? [] : ["--timeout", String(timeout)]),
+    // A path without `./` is a name filter: Bun would walk the whole tree
+    // for matching files instead of loading the one named.
+    ...group.map((file) =>
+      path.isAbsolute(file) || file.startsWith("./") ? file : `./${file}`,
+    ),
+  ];
   return [
-    ...balanceTestFiles(bunTests, groups, weightOf).map((group) => [
-      "bun",
-      "test",
-      ...(timeout === undefined ? [] : ["--timeout", String(timeout)]),
-      // A path without `./` is a name filter: Bun would walk the whole tree
-      // for matching files instead of loading the one named.
-      ...group.map((file) =>
-        path.isAbsolute(file) || file.startsWith("./") ? file : `./${file}`,
-      ),
-    ]),
+    ...balanceTestFiles(
+      bunTests.filter((file) => !loadsApi(file)),
+      groups,
+      weightOf,
+    ).map((group) => bunCommand(false, group)),
+    ...balanceTestFiles(bunTests.filter(loadsApi), groups, weightOf).map(
+      (group) => bunCommand(true, group),
+    ),
     ...shellTests.map((file) => ["bash", file]),
   ];
 };
-
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
 const APT_TIMEOUT_MS = 180_000;
 /** Install strace on a CI runner, through the repository's retry owner. */
@@ -286,6 +339,8 @@ type ScriptTestSelection = {
 /** Tests whose declaration entry changed, or "all" when unknown. */
 type DeclarationChanges = ReadonlySet<string> | "all";
 
+type ImportGraph = ReturnType<typeof buildImportGraph>;
+
 type SelectScriptTestsOptions = {
   readonly tests: readonly string[];
   readonly changed: readonly string[];
@@ -299,6 +354,8 @@ type SelectScriptTestsOptions = {
    * selects only its own test; without this, it selects every test.
    */
   readonly declarationChanges?: DeclarationChanges;
+  /** The import graph of `tests` and the runner, when the caller has one. */
+  readonly graph?: ImportGraph;
 };
 
 type ScriptTestInputMap = Readonly<Record<string, readonly string[]>>;
@@ -482,12 +539,14 @@ export const selectAffectedScriptTests = ({
   exemptions = scriptTestInputs.noTrackedInputs,
   tracked = root === REPO_ROOT ? trackedFiles() : undefined,
   declarationChanges = "all",
-}: SelectScriptTestsOptions): ScriptTestSelection => {
-  const realRoot = realpathSync(root);
-  const graph = buildImportGraph(realRoot, [
+  graph = buildImportGraph(realpathSync(root), [
     ...tests.filter((test) => test.endsWith(".ts")),
     RUNNER_PATH,
-  ]);
+    API_ENVIRONMENT,
+    API_GRAPH_BOUNDARY,
+  ]),
+}: SelectScriptTestsOptions): ScriptTestSelection => {
+  const closureOf = processClosure(graph.closure);
   // Only traced runs load the scan preload, and a selection never traces, so
   // a preload change affects only the tests that import it.
   const runnerClosure = graph.closure(RUNNER_PATH);
@@ -554,7 +613,8 @@ export const selectAffectedScriptTests = ({
     ) {
       return true;
     }
-    if ([...graph.closure(test)].some((file) => changedSet.has(file))) {
+    // A test is affected by the preload its process loads, too.
+    if ([...closureOf(test)].some((file) => changedSet.has(file))) {
       return true;
     }
     return (inputs[test] ?? []).some((pattern) => {
@@ -1359,7 +1419,13 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     const traceText = readFileSync(tracePath, "utf-8");
     const undeclared = undeclaredTracedFiles({
       trace: traceText,
-      closure: tracedAllowance((file) => graph.closure(file), testFile),
+      closure: tracedAllowance(
+        (file) =>
+          file === testFile
+            ? processClosure(graph.closure)(file)
+            : graph.closure(file),
+        testFile,
+      ),
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
     });
@@ -1415,6 +1481,14 @@ if (import.meta.main) {
     const workflowText = readCiCheckCommandText(REPO_ROOT);
     const discovered = unlistedTests(discoverScriptTests(), workflowText);
     const unlisted = selectScriptTests(discovered, DEPTH_TESTS, options.depth);
+    // One graph serves selection, process placement and tracing.
+    const graph = buildImportGraph(REPO_ROOT, [
+      ...unlisted.filter((file) => file.endsWith(".ts")),
+      RUNNER_PATH,
+      SCAN_PRELOAD_PATH,
+      API_ENVIRONMENT,
+      API_GRAPH_BOUNDARY,
+    ]);
     const base =
       options.mode === SCRIPT_TEST_MODES.affected
         ? comparisonBase()
@@ -1437,6 +1511,7 @@ if (import.meta.main) {
           tests: unlisted,
           changed: files,
           declarationChanges,
+          graph,
         }),
     });
     console.log(
@@ -1465,14 +1540,7 @@ if (import.meta.main) {
         ? "Running untraced; the nightly declaration run verifies declared inputs."
         : `Tracing ${traced.size} test file(s) against their declared inputs.`,
     );
-    const graph =
-      traced.size === 0
-        ? undefined
-        : buildImportGraph(REPO_ROOT, [
-            ...[...traced].filter((file) => file.endsWith(".ts")),
-            RUNNER_PATH,
-            SCAN_PRELOAD_PATH,
-          ]);
+    const loadsApi = loadsApiGraph(graph.closure);
     const tracked = traced.size === 0 ? new Set<string>() : trackedFiles();
     const weightOf = (entry: string) =>
       statSync(path.join(REPO_ROOT, entry)).size;
@@ -1483,16 +1551,14 @@ if (import.meta.main) {
           unlistedTestCommands({
             files: [file],
             timeout: options.timeout,
+            loadsApi,
           })[0] ?? panic(`No command for ${file}`),
-        verification: {
-          testFile: file,
-          graph: graph ?? panic("Traced tests have an import graph"),
-          tracked,
-        },
+        verification: { testFile: file, graph, tracked },
       })),
       ...unlistedTestCommands({
         files: selection.files.filter((file) => !traced.has(file)),
         timeout: options.timeout,
+        loadsApi,
         groups: UNLISTED_TEST_GROUPS,
         weightOf,
       }).map((command) => ({ command })),
