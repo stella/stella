@@ -173,7 +173,7 @@ export const loadPDF = async ({
         cause: error,
       });
     },
-  });
+  }).then(Result.flatten);
 
   if (Result.isError(documentResult)) {
     return Result.err(documentResult.error);
