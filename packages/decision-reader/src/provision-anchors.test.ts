@@ -1245,6 +1245,34 @@ describe("every stored provision is accounted for exactly once", () => {
     expect(failures).toEqual([{ id: "sub", reason: "ambiguous-placement" }]);
   });
 
+  test("a row stored at a deeper printing never snaps to a plain one beside it", () => {
+    const before = "Podle § 1 zákona.";
+    const sentence = `Podle § 56 odst. 1 a § 56 odst. 1 písm. e) zákona${" a dále".repeat(20)} a § 56 odst. 1 zákona.`;
+    const after = "Dále § 2 zákona.";
+    const sentenceStart = before.length + 1;
+    const deeper = sentence.indexOf("§ 56", 10);
+    const { anchorsByPieceId, failures } = placeAll(
+      [
+        paragraph("before", before),
+        paragraph("text", sentence),
+        paragraph("after", after),
+      ],
+      [
+        row("one", before, "§ 1", reference(1)),
+        {
+          ...row("sub", sentence, "§ 56", reference(56, "1")),
+          spanStart: sentenceStart + deeper,
+        },
+        {
+          ...row("two", after, "§ 2", reference(2)),
+          spanStart: sentenceStart + sentence.length + 1 + after.indexOf("§ 2"),
+        },
+      ],
+    );
+    expect(anchorsByPieceId["text"] ?? []).toEqual([]);
+    expect(failures).toEqual([{ id: "sub", reason: "ambiguous-placement" }]);
+  });
+
   test("list labels match in any case and ch) is a list item", () => {
     const upper = "Porušil § 5 odst. 1, ODST. 2 zákona.";
     const upperRun = placeAll(

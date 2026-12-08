@@ -409,8 +409,12 @@ type UnlocatedRow<T> = {
 };
 type DeferredRow<T> = {
   source: ProvisionAnchorSource<T>;
-  /** Every printing of the row's reference in its sentence, in joined-text offsets. */
-  candidates: { start: number; end: number }[];
+  /**
+   * Every printing of the row's reference in its sentence, in joined-text
+   * offsets. A printing that goes on to a deeper provision is not `own`: it
+   * is never taken, but it still competes for the stored offset.
+   */
+  candidates: { start: number; end: number; own: boolean }[];
 };
 type PlacedAnchor<T> = { pieceId: string; span: ProvisionAnchorSpan<T> };
 
@@ -539,9 +543,12 @@ const placeByOffset = <T>({
             ({ start, end }) =>
               start <= best.candidate.start && best.candidate.end <= end,
           );
+    // The nearest printing must be the row's own depth; a deeper one nearer
+    // to the offset is what the row was read from, so none is taken.
     if (
       prediction === undefined ||
       best === undefined ||
+      !best.candidate.own ||
       piece === undefined ||
       best.distance > OFFSET_REACH ||
       (next !== undefined && next.distance < prediction.margin)
@@ -852,9 +859,10 @@ export const locateProvisionAnchors = <T>({
       if (occurrences.length > occurrence.count) {
         deferred.push({
           source,
-          candidates: ownDepth.map((match) => ({
+          candidates: occurrences.map((match) => ({
             start: sentence.index + match.index,
             end: sentence.index + match.index + match[0].length,
+            own: ownDepth.includes(match),
           })),
         });
         continue;
