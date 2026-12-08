@@ -88,6 +88,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "legal_reader_answers",
   "legislation_matter_links",
   "library_usage_events",
+  "matter_deadlines",
   "matter_inbound_addresses",
   "mcp_oauth_state",
   "mcp_user_connections",

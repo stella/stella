@@ -406,6 +406,7 @@ const TABLE_CLASSIFICATIONS = {
   libraryUsageEvents: FORMAT_SCOPE_EXCLUSION,
   libraryUsageItems: FORMAT_SCOPE_EXCLUSION,
   matterCounters: FORMAT_SCOPE_EXCLUSION,
+  matterDeadlines: FORMAT_SCOPE_EXCLUSION,
   matterInboundAddresses: FORMAT_SCOPE_EXCLUSION,
   mcpConnectorAuthorizationReviews: FORMAT_SCOPE_EXCLUSION,
   mcpConnectors: FORMAT_SCOPE_EXCLUSION,

@@ -881,6 +881,8 @@ export const envApiServerSchema = {
    * checked sentence. Organizations also need the `citation-check` grant.
    */
   FEATURE_CITATION_CHECK: featureFlagSchema,
+  /** Dark-launch statutory deadlines on matters until their wording is reviewed. */
+  FEATURE_MATTER_DEADLINES: featureFlagSchema,
 
   /**
    * Dark-launch gate for the auth.md `identity_assertion` (ID-JAG)
