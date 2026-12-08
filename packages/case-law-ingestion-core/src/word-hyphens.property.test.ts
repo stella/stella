@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import type { Block, DecisionDocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
 import { absentDecisionTextFields, TEXT_ABSENCE_REASON } from "./decision-text";
@@ -93,7 +93,7 @@ const paragraph = (text: string, ordinal: number): Block => ({
   plainText: text,
 });
 
-const ast = (blocks: Block[]): DocumentAst => ({
+const ast = (blocks: Block[]): DecisionDocumentAst => ({
   version: 1,
   source: { system: "", documentId: "", webUrl: "", printUrl: "" },
   metadata: {
@@ -200,7 +200,8 @@ describe("Word's hyphen codes at the plain-text boundary", () => {
           expect(decision.documentAst).toEqual(
             ast(blocks.map(({ read }, index) => paragraph(read, index))),
           );
-          expect(decision.metadata["title"]).toBe(
+          expect(Object.keys(decision.metadata)).toEqual(["title"]);
+          expect(String(decision.metadata["title"])).toBe(
             normalizePlainTextInput(label.read).unwrap(),
           );
           expect(toPlainTextIngestionResult(decision).unwrap()).toEqual(
@@ -295,7 +296,7 @@ describe("a reader's AST carrying Word's non-breaking hyphen code", () => {
         plainText: text,
       },
     ];
-    const documentAst = (text: string): DocumentAst => ({
+    const documentAst = (text: string): DecisionDocumentAst => ({
       ...ast(blocks(text)),
       metadata: { ...ast([]).metadata, caseNumber: text, keywords: [text] },
     });

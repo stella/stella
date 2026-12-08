@@ -227,6 +227,9 @@ const metadataWithWordHyphens = (
       };
 };
 
+const isDocumentAst = (ast: DocumentAst | EmptyAst): ast is DocumentAst =>
+  "blocks" in ast;
+
 /** `ast` with Word's hyphen codes read in its blocks and metadata. */
 const astWithWordHyphens = <T extends DocumentAst>(ast: T): T => {
   const blocks = mapSame(ast.blocks, blockWithWordHyphens);
@@ -266,7 +269,7 @@ export const normalizeWordHyphensInDecision = <T extends DecisionText>(
       ? undefined
       : normalizeWordHyphens(decision.fulltext);
   const ast = decision.documentAst;
-  const documentAst = "blocks" in ast ? astWithWordHyphens(ast) : ast;
+  const documentAst = isDocumentAst(ast) ? astWithWordHyphens(ast) : ast;
   const sections =
     decision.sections === undefined
       ? undefined
