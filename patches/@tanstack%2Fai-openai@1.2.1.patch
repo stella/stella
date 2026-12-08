@@ -6,7 +6,6 @@ encrypted reasoning include and the requested effort. Remove when upstream
 lists GPT-6.2.
 
 diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
-index 5fd0fd4..dc2ba43 100644
 --- a/dist/esm/model-meta.d.ts
 +++ b/dist/esm/model-meta.d.ts
 @@ -1251,6 +1251,9 @@ declare const GPT_5_6_TERRA_PRO: {
@@ -118,10 +117,9 @@ index 5fd0fd4..dc2ba43 100644
          readonly levels: {
              readonly low: "low";
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
-index ca3c825..4bf0e56 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
-@@ -2098,16 +2098,27 @@ var GPT_6_1_TERRA_PRO = {
+@@ -2130,16 +2130,27 @@ var GPT_6_1_TERRA_PRO = {
  		output: { normal: 5 }
  	}
  };
@@ -149,7 +147,7 @@ index ca3c825..4bf0e56 100644
  	GPT_6_ASTRA_PRO.name,
  	GPT_5_6_LUNA_PRO.name,
  	GPT_5_6_SOL_PRO.name,
-@@ -2265,12 +2276,14 @@ var OPENAI_MODEL_INPUT_MODALITIES = {
+@@ -2299,12 +2310,14 @@ var OPENAI_MODEL_INPUT_MODALITIES = {
  	[GPT_5_6_SOL_PRO.name]: GPT_5_6_SOL_PRO.supports.input,
  	[GPT_5_6_TERRA_PRO.name]: GPT_5_6_TERRA_PRO.supports.input,
  	[GPT_6_ASTRA.name]: GPT_6_ASTRA.supports.input,
@@ -164,7 +162,7 @@ index ca3c825..4bf0e56 100644
  	[GPT_6_1_SOL_PRO.name]: GPT_6_1_SOL_PRO.supports.input,
  	[GPT_6_1_TERRA.name]: GPT_6_1_TERRA.supports.input,
  	[GPT_6_1_TERRA_PRO.name]: GPT_6_1_TERRA_PRO.supports.input
-@@ -2310,12 +2323,14 @@ var OPENAI_MODEL_REASONING = {
+@@ -2344,12 +2357,14 @@ var OPENAI_MODEL_REASONING = {
  	[GPT_5_6_SOL_PRO.name]: GPT_5_6_SOL_PRO.reasoning,
  	[GPT_5_6_TERRA_PRO.name]: GPT_5_6_TERRA_PRO.reasoning,
  	[GPT_6_ASTRA.name]: GPT_6_ASTRA.reasoning,
@@ -179,7 +177,7 @@ index ca3c825..4bf0e56 100644
  	[GPT_6_1_SOL_PRO.name]: GPT_6_1_SOL_PRO.reasoning
  };
  /**
-@@ -2330,6 +2345,7 @@ var OPENAI_MODEL_MID_CONVERSATION_CHANNELS = {
+@@ -2364,6 +2379,7 @@ var OPENAI_MODEL_MID_CONVERSATION_CHANNELS = {
  	[GPT_5_6_SOL.name]: GPT_5_6_SOL.supports.mid_conversation_channels,
  	[GPT_5_6_TERRA.name]: GPT_5_6_TERRA.supports.mid_conversation_channels,
  	[GPT_6_ASTRA.name]: GPT_6_ASTRA.supports.mid_conversation_channels,

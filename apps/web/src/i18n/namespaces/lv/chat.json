@@ -1089,6 +1089,7 @@
         "runBudgetReached": "Nav saglabāts: šī izpilde jau bija saglabājusi tik daudz, cik drīkst viena izpilde"
       },
       "lookupCount": "{count, plural, zero {# vaicājumu} one {# vaicājums} other {# vaicājumi}}",
+      "notStarted": "Šis solis netika izpildīts.",
       "output": "Izvade",
       "patternInPath": "{pattern} ({path})",
       "proposedPlan": "Plāna priekšlikums",

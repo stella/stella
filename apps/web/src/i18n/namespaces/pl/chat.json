@@ -1089,6 +1089,7 @@
         "runBudgetReached": "Nie zapisano: to uruchomienie zapisało już tyle, ile może zapisać jedno uruchomienie"
       },
       "lookupCount": "{count, plural, one {# zapytanie} few {# zapytania} many {# zapytań} other {# zapytania}}",
+      "notStarted": "Ten krok nie został uruchomiony.",
       "output": "Wynik",
       "patternInPath": "{pattern} w {path}",
       "proposedPlan": "Proponowanie planu",

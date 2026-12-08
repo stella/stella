@@ -15,10 +15,7 @@ import { useTranslations } from "use-intl";
 
 import { isThirdPartyBoundaryRefusalError } from "@stll/anonymize-chat";
 import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
-import {
-  isChatPastedTextPart,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
+import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import { unansweredLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
@@ -51,6 +48,7 @@ import {
 } from "@stll/api-contract/chat-tool-activity";
 import type { ProcessSummaryPiece } from "@stll/api-contract/chat-tool-activity";
 import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
+import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { Temporal } from "@stll/time";
@@ -220,6 +218,7 @@ import {
   ToolApprovalCard,
 } from "@/components/chat/tool-approval-card";
 import {
+  TOOL_FAILURE_TREATMENT,
   ToolCallCard,
   toolFailureLabelKey,
 } from "@/components/chat/tool-call-card";
@@ -3902,15 +3901,19 @@ const getReasoningTokenCount = (
  */
 const endedAtFailedStep = (parts: readonly ChatPart[]): boolean =>
   !hasAssistantAnswerContent(parts) &&
-  parts.some(
-    (part) =>
-      part.type === "tool-call" &&
-      toolFailureLabelKey({
-        name: part.name,
-        output: part.output,
-        state: part.state,
-      }) === "chat.toolCall.failed",
-  );
+  parts.some((part) => {
+    if (part.type !== "tool-call") {
+      return false;
+    }
+    const failure = toolFailureLabelKey({
+      name: part.name,
+      output: part.output,
+      state: part.state,
+    });
+    return (
+      failure !== undefined && TOOL_FAILURE_TREATMENT[failure] === "failed"
+    );
+  });
 
 const hasAssistantAnswerContent = (parts: readonly ChatPart[]): boolean => {
   // The plan written before the steps is not the answer.
