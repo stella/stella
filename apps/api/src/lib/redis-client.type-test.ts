@@ -127,12 +127,19 @@ export const cloneIsTheClient: [Clone, Client] extends [Client, Clone]
 
 // Bun's other key commands, scripts among them, are not on the client: none
 // of these names survives an Extract against the client's members.
+// Server commands go through `send` too, so each one a holder sends is a
+// literal the Valkey ACL manifest reads.
 const REMOVED_KEY_COMMANDS = [
   "incr",
   "hset",
   "eval",
   "evalsha",
   "mget",
+  "info",
+  "ping",
+  "scan",
+  "script",
+  "time",
 ] as const;
 type OnTheClient<Names extends string> = Extract<Names, keyof Client>;
 

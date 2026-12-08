@@ -15,7 +15,7 @@ import {
   VALKEY_ACL_MANIFEST_PATH,
 } from "./valkey-acl-manifest.ts";
 
-type ManifestEntry = { keys: string[]; channels: string[] };
+type ManifestEntry = { keys: string[]; channels: string[]; commands: string[] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,14 +39,26 @@ const committed = (): Record<string, ManifestEntry> => {
       if (
         !isRecord(entry) ||
         !isStringArray(entry["keys"]) ||
-        !isStringArray(entry["channels"])
+        !isStringArray(entry["channels"]) ||
+        !isStringArray(entry["commands"])
       ) {
         return panic(`manifest entry ${identity} is malformed`);
       }
-      return [identity, { keys: entry["keys"], channels: entry["channels"] }];
+      return [
+        identity,
+        {
+          keys: entry["keys"],
+          channels: entry["channels"],
+          commands: entry["commands"],
+        },
+      ];
     }),
   );
 };
+
+// Rendering reads every module the identities load, so it runs once, before
+// the tests.
+const rendered = renderValkeyAclManifest();
 
 test("the committed manifest is the rendered one", () => {
   expect(
@@ -54,7 +66,20 @@ test("the committed manifest is the rendered one", () => {
       path.join(import.meta.dirname, "..", VALKEY_ACL_MANIFEST_PATH),
       "utf-8",
     ),
-  ).toBe(renderValkeyAclManifest());
+  ).toBe(rendered);
+});
+
+test("each identity's commands are sorted, unique ACL command names", () => {
+  for (const [identity, { commands }] of Object.entries(committed())) {
+    expect(commands.length).toBeGreaterThan(0);
+    expect({ identity, commands }).toEqual({
+      identity,
+      commands: [...new Set(commands)].toSorted(compareCodeUnit),
+    });
+    for (const command of commands) {
+      expect(command).toMatch(/^[A-Z][A-Z-]*(?:\|[A-Z][A-Z-]*)?$/u);
+    }
+  }
 });
 
 test("each identity's patterns are sorted, unique and plain globs", () => {
@@ -74,12 +99,16 @@ test("each identity's patterns are sorted, unique and plain globs", () => {
 
 test("the plane worker is granted the publisher gate's keys and nothing else", () => {
   const plane = committed()["plane-worker"] ?? panic("no plane-worker entry");
-  expect(plane).toEqual({
+  expect({ keys: plane.keys, channels: plane.channels }).toEqual({
     keys: FIXED_LAYOUT_KEY_FAMILIES[
       "case-law-publisher-pacing"
     ].patterns.toSorted(compareCodeUnit),
     channels: [],
   });
+  // The gate's scripts read the server clock and pace with PSETEX.
+  expect(plane.commands).toEqual(
+    expect.arrayContaining(["EVAL", "GET", "PSETEX", "TIME"]),
+  );
   for (const slot of ["ris-bka", "cz-ns", "a:b", "*"]) {
     for (const key of Object.values(publisherGateKeys(slot))) {
       expect({

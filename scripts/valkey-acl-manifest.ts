@@ -1,7 +1,9 @@
 // The Valkey ACL manifest: for each identity, the key and channel globs its
-// processes use. The key and channel registries in @stll/redis-config and the
-// API's queue table are the only sources, so a key scope, queue or channel
-// cannot ship without appearing here.
+// processes use and the commands they send. The key and channel registries in
+// @stll/redis-config and the API's queue table are the only sources of the
+// globs, so a key scope, queue or channel cannot ship without appearing here;
+// the commands are read from the code the identity's processes load (see
+// valkey-commands.ts), Lua scripts included.
 //
 // usage:
 //   bun scripts/valkey-acl-manifest.ts --write
@@ -21,11 +23,16 @@ import type {
 
 import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts";
 import { assertOfflineCheckPreload } from "./offline-check-startup.ts";
+import { identityCommands } from "./valkey-commands.ts";
 
 export const VALKEY_ACL_MANIFEST_PATH =
   "packages/redis-config/valkey-acl.gen.json";
 
-type ValkeyAclEntry = { keys: string[]; channels: string[] };
+type ValkeyAclEntry = {
+  keys: string[];
+  channels: string[];
+  commands: string[];
+};
 
 // Valkey reads `?`, `[...]` and `\` as glob syntax too; the registries only
 // mean `*`, so anything else would grant more than they declare.
@@ -50,12 +57,17 @@ const patternsFor = (
 export const valkeyAclManifest = (): Record<ValkeyIdentity, ValkeyAclEntry> => {
   const keys = [...bullMqQueueAclGrants(), ...keyAclGrants()];
   const channels = channelAclGrants();
+  const commands = identityCommands();
   const entry = (identity: ValkeyIdentity): ValkeyAclEntry => {
     const keyPatterns = patternsFor(keys, identity);
     if (keyPatterns.length === 0) {
       panic(`Valkey identity "${identity}" is granted no key`);
     }
-    return { keys: keyPatterns, channels: patternsFor(channels, identity) };
+    return {
+      keys: keyPatterns,
+      channels: patternsFor(channels, identity),
+      commands: commands[identity],
+    };
   };
   return {
     api: entry("api"),

@@ -22,41 +22,13 @@ import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
 import { GENERATORS, matchesGeneratedGlob } from "./generated-files.ts";
+import { identityCommands } from "./valkey-commands.ts";
+import {
+  IDENTITY_ENTRYPOINTS,
+  VENDORED_ENTRYPOINTS,
+} from "./valkey-identity-entrypoints.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
-
-/**
- * The modules each identity's processes start from. The API, worker and
- * collaboration entrypoints are the bundles apps/api/Dockerfile builds and
- * the infrastructure runs, including the operator scripts that run as
- * one-off tasks on the API task definition. The plane worker lives in its
- * own repository and loads only the gate module it vendors; the SK ÚS raw
- * completion task paces through that gate under the same identity.
- */
-const IDENTITY_ENTRYPOINTS = {
-  api: [
-    "apps/api/src/server.ts",
-    "apps/api/scripts/classify-citations.ts",
-    "apps/api/src/scripts/eu-completion-tick.ts",
-    "apps/api/src/scripts/file-derivative-worker.ts",
-    "apps/api/src/scripts/import-cz-us-roster.ts",
-    "apps/api/src/scripts/redact-case-law-decision.ts",
-    "apps/api/src/scripts/replay-case-law-source.ts",
-    "apps/api/src/scripts/replay-tick.ts",
-    "apps/api/src/scripts/review-account.ts",
-  ],
-  collaboration: ["apps/collab/src/index.ts"],
-  "document-processing": ["apps/api/src/scripts/document-processing-worker.ts"],
-  "plane-worker": [
-    "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
-    "apps/api/src/scripts/complete-sk-us-raw.ts",
-  ],
-} as const satisfies Record<ValkeyIdentity, readonly string[]>;
-
-// Identity entrypoints another repository builds from its vendored copy.
-const VENDORED_ENTRYPOINTS = new Set<string>([
-  "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
-]);
 
 /**
  * The module that installs the shared publisher gate. Until it loads, the
@@ -722,6 +694,7 @@ const analysis = (() => {
     );
   });
   return {
+    graph,
     failed: graph.failed,
     reached,
     dynamicQueueModules,
@@ -890,3 +863,31 @@ test.each(identities)(
     }).toEqual({ identity, usedButNotGranted: [], grantedButUnused: [] });
   },
 );
+
+// The committed manifest's commands, read as data: what infrastructure grants.
+const manifestCommands = (): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(
+    readFileSync(
+      path.join(ROOT, "packages/redis-config/valkey-acl.gen.json"),
+      "utf-8",
+    ),
+  );
+  if (typeof parsed !== "object" || parsed === null) {
+    return panic("The Valkey ACL manifest is not an object");
+  }
+  return Object.fromEntries(
+    Object.entries(parsed).map(([identity, entry]: [string, unknown]) => [
+      identity,
+      typeof entry === "object" && entry !== null && "commands" in entry
+        ? entry.commands
+        : undefined,
+    ]),
+  );
+};
+
+// Read once, before the tests, like the analysis above.
+const usedCommands = identityCommands(analysis.graph);
+
+test("each identity is granted exactly the commands its code sends", () => {
+  expect(manifestCommands()).toEqual(usedCommands);
+});

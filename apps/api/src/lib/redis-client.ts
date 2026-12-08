@@ -231,48 +231,40 @@ class ConfiguredRedisClient
   }
 }
 
+// The members of Bun's client that send no command of their own.
+type ClientLifecycle =
+  | "bufferedAmount"
+  | "close"
+  | "connect"
+  | "connected"
+  | "duplicate"
+  | "onclose"
+  | "onconnect"
+  | "send";
+
 /**
- * Whether a Bun client method takes a key in its first position, or keys in
- * every position: Bun types each key `KeyLike`.
+ * The pub/sub methods the client keeps from the class above; `get`, `set`
+ * and `del` are typed again below. scripts/valkey-commands.ts maps each
+ * direct method to the command it sends, so the Valkey ACL manifest grants
+ * every command a holder of the client can send.
  */
-type TakesKeyFirst<Method> = Method extends (...args: infer Args) => unknown
-  ? Args extends [infer First, ...unknown[]]
-    ? RedisClient.KeyLike extends First
-      ? true
-      : false
-    : number extends Args["length"]
-      ? RedisClient.KeyLike extends Args[number]
-        ? true
-        : false
-      : false
-  : false;
-
-// Scripts take their keys after `numkeys`; `ping` echoes a message, not a
-// key.
-type KeyCommand = Exclude<
-  | {
-      [Name in keyof RedisClient]: TakesKeyFirst<RedisClient[Name]> extends true
-        ? Name
-        : never;
-    }[keyof RedisClient]
-  | "eval"
-  | "evalsha",
-  "ping"
->;
+type PubSubCommand = "publish" | "subscribe" | "unsubscribe";
 
 /**
- * The client coordination code holds. Bun's key commands are left out but
+ * The client coordination code holds. Bun's command methods are left out but
  * for `get`, `set` and `del`, which take only a key built by
- * `@stll/redis-config/keys`; every other command goes through `send`, which
- * takes the commands `@stll/redis-config/commands` lists, each with built keys
- * and registry channels in its key and channel positions. Pub/sub takes only
- * registry channels (see above), and a duplicate is the same restricted
- * client. BullMQ keeps the full client through `createBullMqConnection`, since
- * it owns its own keys.
+ * `@stll/redis-config/keys`, and pub/sub, which takes only registry channels
+ * (see above). Every other command goes through `send`, which takes the
+ * commands `@stll/redis-config/commands` lists, each with built keys and
+ * registry channels in its key and channel positions, and a duplicate is the
+ * same restricted client. BullMQ keeps the full client through
+ * `createBullMqConnection`, since it owns its own keys.
  */
 export type ValkeyClient = Omit<
   ConfiguredRedisClient,
-  KeyCommand | "duplicate" | "send"
+  | Exclude<keyof RedisClient, ClientLifecycle | PubSubCommand>
+  | "duplicate"
+  | "send"
 > & {
   get: (key: CoordinationKey) => Promise<string | null>;
   set: (
