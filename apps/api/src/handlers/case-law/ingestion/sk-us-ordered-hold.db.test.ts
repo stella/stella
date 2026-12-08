@@ -91,7 +91,6 @@ test.each(["served", "refused"] as const)(
       try {
         return await runIngestionPipeline({
           checkPublisherProceedings: undefined,
-          acquireStoredTotalAdmission: async () => "held",
           source: sourceLease.source,
           sourceLease,
           scopedDb,

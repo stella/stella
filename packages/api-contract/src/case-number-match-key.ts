@@ -17,7 +17,8 @@
  * and `case-number-match-key.db.test.ts` there holds the two renderings to one
  * answer. A cross-century collision ("/1918" and "/2018") is left to what a
  * caller already decides by: the resolver's rule that a decision cannot cite
- * one published after it, and its court and date adjudication.
+ * one published after it, and its court and date adjudication. A document
+ * number the resolver reads past that rule matches only in full.
  */
 
 /**

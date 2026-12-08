@@ -28,11 +28,6 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { DecisionCitationRow } from "@/api/handlers/case-law/decisions/citation-graph";
 import { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
-import {
-  CITATION_REVIEW_ORIGIN,
-  POLARITIES,
-  POLARITY,
-} from "@/api/handlers/case-law/polarity/consts";
 import { citationSummaryResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,6 +40,11 @@ import {
   CITATION_TREATMENTS,
 } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
+import {
+  CITATION_REVIEW_ORIGIN,
+  POLARITIES,
+  POLARITY,
+} from "@/api/lib/case-law/polarity/consts";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { projectResponseText } from "@/api/lib/search/project-response-text";

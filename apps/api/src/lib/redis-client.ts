@@ -3,6 +3,9 @@ import { type BunRedisRawClient, createBunRedisClient } from "bullmq";
 import { RedisClient, type RedisOptions, sleep } from "bun";
 
 import { redisConnectionConfig } from "@stll/redis-config";
+import type { ValkeyChannel } from "@stll/redis-config/channels";
+import type { ValkeySend } from "@stll/redis-config/commands";
+import type { CoordinationKey } from "@stll/redis-config/keys";
 import {
   createStorePolicy,
   STORE_POLICY_MESSAGE,
@@ -86,12 +89,16 @@ export const redisClientOptions = (
   maxRetries: RECONNECT_ATTEMPT_LIMIT,
 });
 
-// `duplicate` is left out of the claim: BullMQ types it `Promise<this>`, and
-// Bun's inherited `duplicate()` resolves to a plain `RedisClient`, which no
-// subclass-typed promise can satisfy. BullMQ only uses the result as a raw
-// client (`_duplicateRaw`), and Bun's clone keeps the options this class was
-// constructed with, so the reconnect policy above survives a duplicate. Every
-// other member of the contract is still checked here.
+/** The channel argument matching a base-class name or list of names. */
+type Channels<Names extends string | string[]> = Names extends string
+  ? ValkeyChannel
+  : ValkeyChannel[];
+
+// `duplicate` is left out of the claim: BullMQ types it `Promise<this>`, which
+// no method of a non-final class can satisfy. BullMQ only uses the result as a
+// raw client (`_duplicateRaw`), and the clone is built from the options this
+// class was constructed with, so the reconnect policy above survives a
+// duplicate. Every other member of the contract is still checked here.
 class ConfiguredRedisClient
   extends RedisClient
   implements Omit<BunRedisRawClient, "duplicate">
@@ -106,6 +113,7 @@ class ConfiguredRedisClient
   override onclose: (error?: Error) => void = () => undefined;
   override onconnect: () => void = () => undefined;
   readonly url: string;
+  readonly #overrides: RedisClientOverrides | undefined;
 
   constructor(url: string, overrides?: RedisClientOverrides) {
     const config = redisConnectionConfig({ url, settings: envBase }).unwrap(
@@ -113,6 +121,7 @@ class ConfiguredRedisClient
     );
     super(config.url, redisClientOptions(url, overrides));
     this.url = url;
+    this.#overrides = overrides;
     // Register one owned dispatcher on each of Bun's native `onconnect` /
     // `onclose` setters, so a pub/sub subscriber can observe reconnects and a
     // holder can observe a client going away for good. Two facts (both
@@ -170,7 +179,111 @@ class ConfiguredRedisClient
       this.#connectHandlers.delete(handler);
     };
   }
+
+  // A clone is this class, built from the same arguments, so it keeps the
+  // reconnect policy and the restricted surface. The classified client's
+  // proxy hands out a classified clone instead (see below).
+  override async duplicate(): Promise<ConfiguredRedisClient> {
+    return await Promise.resolve(
+      new ConfiguredRedisClient(this.url, this.#overrides),
+    );
+  }
+
+  // Pub/sub takes only channels built from the channel registry, so every
+  // channel this client reaches is one the Valkey ACL manifest grants. Each
+  // override is one generic signature that the base class overloads still
+  // accept: `Channels` ties a single name to a channel and a list to a list.
+  override async publish(
+    channel: ValkeyChannel,
+    message: string,
+  ): Promise<number> {
+    return await super.publish(channel, message);
+  }
+
+  override async subscribe<Names extends string | string[]>(
+    names: Names & Channels<Names>,
+    listener: RedisClient.StringPubSubListener,
+  ): Promise<number> {
+    const channels: ValkeyChannel | ValkeyChannel[] = names;
+    return Array.isArray(channels)
+      ? await super.subscribe(channels, listener)
+      : await super.subscribe(channels, listener);
+  }
+
+  // A listener goes with one channel only: Bun unsubscribes a list whole, so
+  // a listener beside a list would silence the channel's other listeners.
+  override async unsubscribe<Names extends string | string[]>(
+    names?: Names & Channels<Names>,
+    listener?: Names extends string ? RedisClient.StringPubSubListener : never,
+  ): Promise<void> {
+    const channels: ValkeyChannel | ValkeyChannel[] | undefined = names;
+    if (channels === undefined) {
+      await super.unsubscribe();
+      return;
+    }
+    if (Array.isArray(channels)) {
+      await super.unsubscribe(channels);
+      return;
+    }
+    await (listener === undefined
+      ? super.unsubscribe(channels)
+      : super.unsubscribe(channels, listener));
+  }
 }
+
+/**
+ * Whether a Bun client method takes a key in its first position, or keys in
+ * every position: Bun types each key `KeyLike`.
+ */
+type TakesKeyFirst<Method> = Method extends (...args: infer Args) => unknown
+  ? Args extends [infer First, ...unknown[]]
+    ? RedisClient.KeyLike extends First
+      ? true
+      : false
+    : number extends Args["length"]
+      ? RedisClient.KeyLike extends Args[number]
+        ? true
+        : false
+      : false
+  : false;
+
+// Scripts take their keys after `numkeys`; `ping` echoes a message, not a
+// key.
+type KeyCommand = Exclude<
+  | {
+      [Name in keyof RedisClient]: TakesKeyFirst<RedisClient[Name]> extends true
+        ? Name
+        : never;
+    }[keyof RedisClient]
+  | "eval"
+  | "evalsha",
+  "ping"
+>;
+
+/**
+ * The client coordination code holds. Bun's key commands are left out but
+ * for `get`, `set` and `del`, which take only a key built by
+ * `@stll/redis-config/keys`; every other command goes through `send`, which
+ * takes the commands `@stll/redis-config/commands` lists, each with built keys
+ * and registry channels in its key and channel positions. Pub/sub takes only
+ * registry channels (see above), and a duplicate is the same restricted
+ * client. BullMQ keeps the full client through `createBullMqConnection`, since
+ * it owns its own keys.
+ */
+export type ValkeyClient = Omit<
+  ConfiguredRedisClient,
+  KeyCommand | "duplicate" | "send"
+> & {
+  get: (key: CoordinationKey) => Promise<string | null>;
+  set: (
+    key: CoordinationKey,
+    value: string,
+    ...options: string[]
+  ) => Promise<string | null>;
+  del: (...keys: CoordinationKey[]) => Promise<number>;
+  send: ValkeySend;
+  duplicate: () => Promise<ValkeyClient>;
+};
 
 type ClassifiedRedisClientOptions = {
   storeClass: StoreClass;
@@ -264,8 +377,7 @@ const createClassifiedRedisClient = (
 
 export const createRedisClient = (
   options: ClassifiedRedisClientOptions,
-): ConfiguredRedisClient =>
-  createClassifiedRedisClient(configuredRedisUrl(), options);
+): ValkeyClient => createClassifiedRedisClient(configuredRedisUrl(), options);
 
 // On a Railway cold start the API container can win the race against its
 // own Redis/Valkey service, so the very first connection attempt hits
@@ -503,17 +615,19 @@ const withColdStartConnectRetries = (
  *
  * Queue keys deliberately keep BullMQ's default `bull:` prefix, which carries
  * no hashtag and is therefore not cluster-legal. Every other key goes through
- * `redis-keys.ts` and already is (see `/conventions-scale`); the prefix is the
- * one documented exception, because a queue's keys ARE its jobs. Changing the
- * prefix mid-flight does not migrate them: the workers would start reading an
- * empty namespace and every queued, delayed, and retrying job under the old
- * prefix would be stranded with nothing to replay it. Deploying the change now
- * would therefore lose work silently, which no key-naming improvement is worth.
+ * `@stll/redis-config/keys` and already is (see `/conventions-scale`); the
+ * prefix is the one documented exception, because a queue's keys ARE its jobs.
+ * Changing the prefix mid-flight does not migrate them: the workers would
+ * start reading an empty namespace and every queued, delayed, and retrying job
+ * under the old prefix would be stranded with nothing to replay it. Deploying
+ * the change now would therefore lose work silently, which no key-naming
+ * improvement is worth.
  *
  * The prefix flips at the cluster migration itself, as part of that cutover:
  * stop producers, let every queue drain to empty (`getJobCounts` at zero for
  * waiting/active/delayed/paused across all queues), then deploy the connection
- * change with `prefix: "{stella}"` set here. Until that cutover, do not
+ * change with `prefix: "{stella}"` set here, together with the queues' ACL
+ * grants in `bullmq-queue-identities.ts`. Until that cutover, do not
  * introduce a prefix, and do not add unhashtagged keys anywhere else.
  */
 export const createBullMqConnection = ({
@@ -527,7 +641,7 @@ export const createBullMqConnection = ({
   // queue it needs rather than inheriting whatever the factory leaves unset. A
   // queue that wants its enqueues to fail fast still says so through
   // `overrides`.
-  const raw = createRedisClient({
+  const raw = createClassifiedRedisClient(configuredRedisUrl(), {
     storeClass,
     overrides: { enableOfflineQueue: true, ...overrides },
   });

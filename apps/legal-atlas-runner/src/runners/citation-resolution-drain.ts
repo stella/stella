@@ -30,11 +30,11 @@ import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import type {
   CitationResolutionBatch,
   CitationResolutionCounts,
-} from "@/api/handlers/case-law/citation-resolution";
+} from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_RESOLUTION_RULES,
   countsByRule,
-} from "@/api/handlers/case-law/citation-resolution-status";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { pgErrorFields } from "@/api/lib/pg-error";
 
 export type CitationBatchOutcome =

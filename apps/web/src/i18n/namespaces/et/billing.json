@@ -472,9 +472,17 @@
           "title": "Selge"
         }
       },
+      "invoiceLogo": "Arvete logo",
       "legalName": "Ametlik nimi",
+      "logoInvalidFile": "Valige kuni {limit, number} MB suurune SVG-, PNG- või JPEG-pilt.",
+      "logoNone": "Logo puudub. Arvetel on selle asemel ametlik nimi.",
+      "logoRemoved": "Logo eemaldatud",
+      "logoRequirements": "SVG, PNG või JPEG, kuni {limit, number} MB.",
+      "logoSaved": "Logo salvestatud",
+      "logoSet": "Logo on määratud. See trükitakse selle profiili arvete ülaossa.",
       "registerEntry": "Registrikanne",
       "registrationId": "Registrikood",
+      "replaceLogo": "Asenda logo",
       "replyEmail": "E-post vastuste jaoks",
       "setDefault": "Määra vaikimisi",
       "title": "Müüja profiilid",

@@ -40,7 +40,7 @@ use super::harness::{EmitError, RunOutput};
 use crate::local_store::{self, EncryptedJsonFile, EncryptedJsonLog, LogContents};
 use crate::runner_protocol::{
   DesktopMessage, MAX_MESSAGE_BYTES_PER_RUN, MAX_MESSAGES_PER_RUN, RejectReason,
-  RunApprovalRequest, RunBackground, RunEvent, RunFinished,
+  RunApprovalRequest, RunBackground, RunEvent, RunFinished, RunSessionLost,
 };
 
 const RECORD_LABEL: &str = "desktop runner journal";
@@ -53,6 +53,9 @@ const COMPACT_MIN_BYTES: u64 = 256 * 1024;
 /// A refused run is remembered this long, so a `run.start` the API resends
 /// after a lost `run.rejected` gets the same answer.
 const REFUSED_RETENTION_MS: i64 = 24 * 60 * 60 * 1000;
+/// Lost sessions of kept harness processes held for later sockets; the
+/// oldest go first. Far more than end with a loss while the app runs.
+const MAX_HELD_SESSION_LOSSES: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -313,7 +316,8 @@ pub(crate) fn seq_of(message: &DesktopMessage) -> Option<u32> {
     | DesktopMessage::RunRejected(_)
     | DesktopMessage::FolderRestored(_)
     | DesktopMessage::LinkedFoldersStatus(_)
-    | DesktopMessage::RunBackground(_) => None,
+    | DesktopMessage::RunBackground(_)
+    | DesktopMessage::RunSessionLost(_) => None,
   }
 }
 
@@ -329,7 +333,8 @@ pub(crate) fn run_of(message: &DesktopMessage) -> Option<&str> {
     | DesktopMessage::RunRejected(_)
     | DesktopMessage::FolderRestored(_)
     | DesktopMessage::LinkedFoldersStatus(_)
-    | DesktopMessage::RunBackground(_) => None,
+    | DesktopMessage::RunBackground(_)
+    | DesktopMessage::RunSessionLost(_) => None,
   }
 }
 
@@ -718,12 +723,14 @@ fn numbered(run_id: String, seq: NonZeroU32, output: RunOutput) -> DesktopMessag
       outcome,
       harness_session_id,
       harness_boundary,
+      harness_session_lost,
     } => DesktopMessage::RunFinished(RunFinished {
       run_id,
       seq,
       outcome,
       harness_session_id,
       harness_boundary,
+      harness_session_lost,
     }),
   }
 }
@@ -940,6 +947,10 @@ struct SharedState {
   /// What each finished run's kept harness process runs in the background,
   /// as the holder last reported; only counts above 0.
   background: BTreeMap<String, u32>,
+  /// Finished runs whose kept harness process could not save their session,
+  /// oldest first: sent to every socket, since the API holds the run's
+  /// session lost only once its finish arrived.
+  session_losses: VecDeque<RunSessionLost>,
 }
 
 /// The journal of the account the runner connects for, shared by the runner
@@ -955,6 +966,7 @@ impl Default for SharedJournal {
       journal: None,
       live: None,
       background: BTreeMap::new(),
+      session_losses: VecDeque::new(),
     }))
   }
 }
@@ -1011,6 +1023,36 @@ impl SharedJournal {
           count,
         })
       })
+      .collect()
+  }
+
+  /// A finished run's kept harness process could not save its session:
+  /// held for every later socket, while the app runs, and sent to the
+  /// current one, if one is up.
+  pub(crate) fn report_session_lost(&self, lost: RunSessionLost) {
+    let mut state = self.state();
+    state
+      .session_losses
+      .retain(|held| held.run_id != lost.run_id);
+    state.session_losses.push_back(lost.clone());
+    if state.session_losses.len() > MAX_HELD_SESSION_LOSSES {
+      state.session_losses.pop_front();
+    }
+    if let Some(live) = state.live.as_ref() {
+      let _sent = live.send(DesktopMessage::RunSessionLost(lost));
+    }
+  }
+
+  /// Every lost session held, oldest first, for a socket that just
+  /// connected; sent after the runs it resends, so a run's finish arrives
+  /// first.
+  pub(crate) fn session_loss_reports(&self) -> Vec<DesktopMessage> {
+    self
+      .state()
+      .session_losses
+      .iter()
+      .cloned()
+      .map(DesktopMessage::RunSessionLost)
       .collect()
   }
 

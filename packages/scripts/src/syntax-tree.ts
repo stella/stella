@@ -4,6 +4,7 @@ import {
   type EcmaScriptModule,
   type ImportDeclaration,
   type Node,
+  type ObjectMethodProperty,
   type ObjectProperty,
   parseSync,
   type Program,
@@ -70,14 +71,22 @@ export const isSideEffectImport = (
 };
 
 /**
+ * An entry of an object literal other than a spread: `key: value`, a
+ * shorthand, a method or an accessor. oxc types a method or accessor as an
+ * `ObjectMethodProperty`, every other entry as an `ObjectProperty`.
+ */
+export type ObjectLiteralProperty = ObjectProperty | ObjectMethodProperty;
+
+/**
  * oxc tags object literal entries and destructuring entries alike as
- * `Property`; only an entry of an object literal is an `ObjectProperty`, whose
- * value is an expression rather than a binding pattern.
+ * `Property`; only an entry of an object literal is an
+ * `ObjectLiteralProperty`, whose value is an expression rather than a binding
+ * pattern.
  */
 export const isObjectLiteralProperty = (
   node: Node,
   parent: Node | undefined,
-): node is ObjectProperty =>
+): node is ObjectLiteralProperty =>
   node.type === "Property" &&
   parent?.type === "ObjectExpression" &&
   parent.properties.some((property) => property === node);

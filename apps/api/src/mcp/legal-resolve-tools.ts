@@ -13,6 +13,7 @@ import { admitLawRead } from "@/api/handlers/legal-resolve/admission";
 import type { resolveDecision } from "@/api/handlers/legal-resolve/decision";
 import type { resolveLawCitation } from "@/api/handlers/legal-resolve/law";
 import { LAW_READ_SCOPE } from "@/api/handlers/legal-resolve/scope";
+import { mcpCaseLawReadingLanguages } from "@/api/mcp/case-law-reading-languages";
 
 import {
   LEGAL_RESOLVE_INPUT_NORMALIZATION,
@@ -130,7 +131,12 @@ const handleResolveDecision: TypedMcpToolHandler<ResolveData> = async ({
   const { country, identifier } = parsed.output;
   return toolDataResult(
     await (context.testDependencies?.resolveDecision ?? defaultResolveDecision)(
-      { admission: admission.value, country, identifier },
+      {
+        admission: admission.value,
+        country,
+        identifier,
+        readingLanguages: await mcpCaseLawReadingLanguages(context),
+      },
     ),
   );
 };

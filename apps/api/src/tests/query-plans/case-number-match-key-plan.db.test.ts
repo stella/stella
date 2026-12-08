@@ -5,15 +5,15 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
+  caseNumberKeyAmongSql,
+  caseNumberKeysMatchSql,
+} from "@/api/lib/case-law/case-number-match-key";
+import {
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
   effectiveCitationIdentifierValueSql,
   settledCitationSql,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import {
-  caseNumberKeyAmongSql,
-  caseNumberKeysMatchSql,
-} from "@/api/lib/case-law/case-number-match-key";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { isRecord } from "@/api/lib/type-guards";
 

@@ -11,6 +11,10 @@ export const organizationQueryRoot = () => ["organization"] as const;
 export const organizationSettingsQueryRoot = () =>
   ["organization-settings"] as const;
 
+/** An organization's issuer profiles, their pages and their logos. */
+export const sellerProfilesQueryRoot = (organizationId: string) =>
+  ["seller-profiles", organizationId] as const;
+
 /** Every matter's code lists, each of which also lists the team's codes. */
 export const allBillingCodesQueryRoot = () => ["billingCodes"] as const;
 

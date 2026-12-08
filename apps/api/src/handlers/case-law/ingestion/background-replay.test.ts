@@ -11,6 +11,10 @@ import {
   runBackgroundReplayTick,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
+import {
+  emptyCitationTotals,
+  emptyLawLinkTotals,
+} from "@/api/handlers/case-law/ingestion/replay-citations";
 import { createSafeId } from "@/api/lib/branded-types";
 
 import {
@@ -60,6 +64,7 @@ const fixture = (
       "missing-payload": 0,
       retryable: 0,
       failed: 0,
+      "held-lost-citations": 0,
       withdrawn: 0,
       "withdraw-incomplete": 0,
       "would-withdraw": 0,
@@ -76,6 +81,8 @@ const fixture = (
     omittedProblems: 0,
     resumeAfter: current.decisionId,
     haltReason: null,
+    citations: emptyCitationTotals(),
+    lawLinks: emptyLawLinkTotals(),
   });
   const dependencies: BackgroundReplayDependencies = {
     chooseSource: async () => source,
@@ -570,32 +577,38 @@ test("a deferred throwing row yields to later rows within the same tick", async 
   expect(state.counts().slotted).toBe(false);
 });
 
-test("a row failure the replay recorded is the reservation's failure, never a completion", async () => {
-  const state = fixture(1);
-  const failures: unknown[] = [];
-  let completed = 0;
-  state.dependencies.completeBatch = async () => {
-    completed += 1;
-    return await Promise.resolve("applied" as const);
-  };
-  state.dependencies.recordFailure = async (_batch, failure) => {
-    failures.push(failure);
-    return await Promise.resolve("retryable" as const);
-  };
-  state.dependencies.replay = async (batch) => {
-    const report = state.success(batch);
-    report.outcomes.applied = 0;
-    report.outcomes.failed = 1;
-    report.rowFailure = replayFailure("adapter-exception");
-    return await Promise.resolve(report);
-  };
-  const report = await state.run(1);
-  expect(completed).toBe(0);
-  expect(failures).toEqual([
-    expect.objectContaining(replayFailure("adapter-exception")),
-  ]);
-  expect(report).toMatchObject({ attempted: 1, errors: 1, applied: 0 });
-});
+// A row held for the references its write would drop is recorded the same
+// way: background replay has no flag to accept the loss.
+test.each([
+  ["failed", "adapter-exception"],
+  ["held-lost-citations", "lost-citations"],
+] as const)(
+  "a row the replay recorded as %s is the reservation's failure, never a completion",
+  async (outcome, code) => {
+    const state = fixture(1);
+    const failures: unknown[] = [];
+    let completed = 0;
+    state.dependencies.completeBatch = async () => {
+      completed += 1;
+      return await Promise.resolve("applied" as const);
+    };
+    state.dependencies.recordFailure = async (_batch, failure) => {
+      failures.push(failure);
+      return await Promise.resolve("retryable" as const);
+    };
+    state.dependencies.replay = async (batch) => {
+      const report = state.success(batch);
+      report.outcomes.applied = 0;
+      report.outcomes[outcome] = 1;
+      report.rowFailure = replayFailure(code);
+      return await Promise.resolve(report);
+    };
+    const report = await state.run(1);
+    expect(completed).toBe(0);
+    expect(failures).toEqual([expect.objectContaining({ code, scope: "row" })]);
+    expect(report).toMatchObject({ attempted: 1, errors: 1, applied: 0 });
+  },
+);
 
 test("tick counts use the verified completion disposition rather than the replay claim", async () => {
   const state = fixture(1);

@@ -9,8 +9,11 @@ import {
   retryPublisherRequest,
 } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import type { CoordinationKey } from "@stll/redis-config/keys";
+import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { waitFor } from "@stll/test-kit";
 
+import { publisherGateClient } from "@/api/lib/rate-limit/publisher-request-gate";
 import { createRedisClient } from "@/api/lib/redis-client";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
@@ -35,9 +38,9 @@ type GateOptions = {
 type PublisherStore = {
   first: ReturnType<typeof createRedisClient>;
   second: ReturnType<typeof createRedisClient>;
-  key: string;
-  cooldownKey: string;
-  dispatchKey: string;
+  key: CoordinationKey;
+  cooldownKey: CoordinationKey;
+  dispatchKey: CoordinationKey;
   gate: (options: GateOptions) => ReturnType<typeof createPublisherRequestSlot>;
 };
 
@@ -78,6 +81,13 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   }
 };
 
+// The gate sends its pacing script; the adapter keeps every other command off
+// the restricted client.
+const gateClient = (client: PublisherStore["first"]) =>
+  publisherGateClient(
+    async (command, args) => await client.send(command, args),
+  );
+
 const redisNow = async (client: PublisherStore["first"]) => {
   const clock = await client.send("TIME", []);
   if (!Array.isArray(clock)) {
@@ -103,7 +113,10 @@ const waitForValkeyTime = async (
   );
 };
 
-const positiveTtl = async (client: PublisherStore["first"], key: string) => {
+const positiveTtl = async (
+  client: PublisherStore["first"],
+  key: CoordinationKey,
+) => {
   const ttl = await client.send("PTTL", [key]);
   if (typeof ttl !== "number") {
     throw new TypeError("Redis PTTL did not return a number");
@@ -121,7 +134,7 @@ const positiveTtl = async (client: PublisherStore["first"], key: string) => {
  */
 const expectCooldownLapsed = async (
   client: PublisherStore["first"],
-  cooldownKey: string,
+  cooldownKey: CoordinationKey,
 ) => {
   const now = await redisNow(client);
   const deadline = await client.send("GET", [cooldownKey]);
@@ -158,15 +171,21 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
   describe("publisher backoff (valkey)", () => {
     test("immediate reservations share queued slots across clients without extending a busy gate", async () => {
       await withStore(async ({ first, second, key, gate }) => {
-        const firstGate = gate({ client: first, intervalMs: COOLDOWN_MS });
-        const secondGate = gate({ client: second, intervalMs: COOLDOWN_MS });
+        const firstGate = gate({
+          client: gateClient(first),
+          intervalMs: COOLDOWN_MS,
+        });
+        const secondGate = gate({
+          client: gateClient(second),
+          intervalMs: COOLDOWN_MS,
+        });
         expect(await firstGate.tryReserve()).toBe(true);
         const reserved = await first.send("GET", [key]);
         expect(await secondGate.tryReserve()).toBe(false);
         expect(await first.send("GET", [key])).toBe(reserved);
         const waits: number[] = [];
         await gate({
-          client: second,
+          client: gateClient(second),
           intervalMs: COOLDOWN_MS,
           sleep: async (wait) => {
             waits.push(wait);
@@ -180,8 +199,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
 
     test("immediate reservations respect shared cooldown without spending a slot", async () => {
       await withStore(async ({ first, second, key, gate }) => {
-        await gate({ client: first }).defer(COOLDOWN_MS);
-        expect(await gate({ client: second }).tryReserve()).toBe(false);
+        await gate({ client: gateClient(first) }).defer(COOLDOWN_MS);
+        expect(await gate({ client: gateClient(second) }).tryReserve()).toBe(
+          false,
+        );
         expect(await first.send("GET", [key])).toBeNull();
       });
     });
@@ -191,11 +212,11 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const publisherKey = "cellar-eu";
         const { key, cooldownKey } = publisherGateKeys(publisherKey);
         const firstDependencies = {
-          redis: () => first,
+          redis: () => gateClient(first),
           sleep: abortableSleep,
         };
         const secondDependencies = {
-          redis: () => second,
+          redis: () => gateClient(second),
           sleep: abortableSleep,
         };
         await first.send("DEL", [key, cooldownKey]);
@@ -226,8 +247,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
 
     test("cooldown reads expose the Redis deadline until it expires", async () => {
       await withStore(async ({ first, second, cooldownKey, gate }) => {
-        const firstGate = gate({ client: first });
-        const secondGate = gate({ client: second });
+        const firstGate = gate({ client: gateClient(first) });
+        const secondGate = gate({ client: gateClient(second) });
         expect(await firstGate.readCooldown()).toBeNull();
         const before = await redisNow(first);
         const deadline = await firstGate.defer(INTERVAL_MS);
@@ -251,7 +272,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             if (args.at(2) === cooldownKey && args.length === 4) {
               publishedDurations.push(Number(args.at(3)));
             }
-            const reply: unknown = await first.send(command, args);
+            const reply: unknown = await gateClient(first).send(command, args);
             return reply;
           },
         };
@@ -287,7 +308,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               const sleeping = Promise.withResolvers<number>();
               let admitted = false;
               const reservation = gate({
-                client: second,
+                client: gateClient(second),
                 sleep: async (waitMs, waitSignal) => {
                   sleeping.resolve(waitMs);
                   await abortableSleep(waitMs, waitSignal);
@@ -322,7 +343,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
 
     test("a 429 halts after one request and its cooldown blocks another client", async () => {
       await withStore(async ({ first, second, cooldownKey, gate }) => {
-        const firstGate = gate({ client: first });
+        const firstGate = gate({ client: gateClient(first) });
         let requests = 0;
         const retryWaits: number[] = [];
         const pending = retryPublisherRequest(
@@ -372,7 +393,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const sleeping = Promise.withResolvers<number>();
         let admitted = false;
         const reservation = gate({
-          client: second,
+          client: gateClient(second),
           sleep: async (durationMs, signal) => {
             sleeping.resolve(durationMs);
             await abortableSleep(durationMs, signal);
@@ -395,7 +416,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
     test("one client's Redis-time cooldown blocks another client until expiry", async () => {
       await withStore(async ({ first, second, key, cooldownKey, gate }) => {
         const before = await redisNow(first);
-        await gate({ client: first }).defer(COOLDOWN_MS);
+        await gate({ client: gateClient(first) }).defer(COOLDOWN_MS);
         const deadline = Number(await first.send("GET", [cooldownKey]));
         expect(deadline).toBeGreaterThanOrEqual(before + COOLDOWN_MS);
         expect(deadline).toBeLessThanOrEqual(
@@ -406,7 +427,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const sleeping = Promise.withResolvers<number>();
         let admitted = false;
         const reservation = gate({
-          client: second,
+          client: gateClient(second),
           sleep: async (durationMs, signal) => {
             sleeping.resolve(durationMs);
             await abortableSleep(durationMs, signal);
@@ -429,8 +450,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
 
     test("a later longer backoff extends the shared deadline and a shorter one cannot shorten it", async () => {
       await withStore(async ({ first, second, cooldownKey, gate }) => {
-        const firstGate = gate({ client: first });
-        const secondGate = gate({ client: second });
+        const firstGate = gate({ client: gateClient(first) });
+        const secondGate = gate({ client: gateClient(second) });
         await firstGate.defer(COOLDOWN_MS);
         const original = Number(await first.send("GET", [cooldownKey]));
         const beforeExtension = await redisNow(second);
@@ -452,7 +473,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       async (refusal) => {
         await withStore(async ({ first, second, key, gate }) => {
           const intervalMs = 500;
-          const firstGate = gate({ client: first, intervalMs });
+          const firstGate = gate({ client: gateClient(first), intervalMs });
           await firstGate();
           const originalSlot = Number(await first.send("GET", [key]));
           const sleeping = Promise.withResolvers<number>();
@@ -464,7 +485,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           const reservation = gate({
             client: {
               send: async (command, args) => {
-                const reply: unknown = await second.send(command, args);
+                const reply: unknown = await gateClient(second).send(
+                  command,
+                  args,
+                );
                 replies.push(reply);
                 return reply;
               },
@@ -535,13 +559,13 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
     test("overdue shared reservations stay paced when two workers wake together", async () => {
       await withStore(async ({ first, second, key, gate }) => {
         const intervalMs = 400;
-        await gate({ client: first, intervalMs: intervalMs * 3 })();
+        await gate({ client: gateClient(first), intervalMs: intervalMs * 3 })();
         const release = Promise.withResolvers<undefined>();
         const sleepers = [first, second].map((client) => {
           const reserved = Promise.withResolvers<number>();
           const waits: number[] = [];
           const pending = gate({
-            client,
+            client: gateClient(client),
             intervalMs,
             sleep: async (durationMs, signal) => {
               waits.push(durationMs);
@@ -608,7 +632,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             },
           });
           const sends: number[] = [];
-          const leadGate = gate({ client: clocked(first), intervalMs });
+          const leadGate = gate({
+            client: clocked(gateClient(first)),
+            intervalMs,
+          });
           const firstSleeper = cooldownMs > 0 ? 0 : 1;
           if (cooldownMs > 0) {
             expect(await leadGate.defer(cooldownMs)).toBe(
@@ -623,7 +650,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             (_, index) => {
               const sleeps: { wake: () => void; waitMs: number }[] = [];
               const task = gate({
-                client: clocked(index % 2 === 0 ? first : second),
+                client: clocked(gateClient(index % 2 === 0 ? first : second)),
                 intervalMs,
                 sleep: async (waitMs) => {
                   const release = Promise.withResolvers<undefined>();
@@ -703,7 +730,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
 
     test("cancelling a waiting reservation leaves only expiring keys and does not strand the next caller", async () => {
       await withStore(async ({ first, second, key, cooldownKey, gate }) => {
-        await gate({ client: first }).defer(COOLDOWN_MS);
+        await gate({ client: gateClient(first) }).defer(COOLDOWN_MS);
         const sleeping = Promise.withResolvers<undefined>();
         const controller = new AbortController();
         const reason = new DOMException(
@@ -711,7 +738,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           "AbortError",
         );
         const secondGate = gate({
-          client: second,
+          client: gateClient(second),
           sleep: async (durationMs, signal) => {
             sleeping.resolve(undefined);
             await abortableSleep(durationMs, signal);
@@ -741,7 +768,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const controller = new AbortController();
         const reason = new DOMException("Already cancelled", "AbortError");
         controller.abort(reason);
-        const firstGate = gate({ client: first });
+        const firstGate = gate({ client: gateClient(first) });
         expect(
           await firstGate(controller.signal).then(
             () => "accepted",
@@ -764,10 +791,15 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           const checkedKeys = new Set<string>();
           const observed: PublisherGateClient = {
             send: async (command, args) => {
-              const response: unknown = await first.send(command, args);
+              const response: unknown = await gateClient(first).send(
+                command,
+                args,
+              );
               const keyCount = Number(args.at(1));
               for (const scriptKey of args.slice(2, 2 + keyCount)) {
-                const ttl = await first.send("PTTL", [scriptKey]);
+                const ttl = await first.send("PTTL", [
+                  observedCoordinationKey(scriptKey),
+                ]);
                 expect(ttl).not.toBe(-1);
                 if (typeof ttl !== "number") {
                   throw new TypeError("Redis PTTL did not return a number");

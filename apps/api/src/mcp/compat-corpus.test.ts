@@ -24,7 +24,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import {
   readCompatStatute,
-  resolveCompatCorpusCountries,
+  resolveCompatCorpusScope,
 } from "@/api/mcp/compat-corpus";
 import { LAW_COMPAT_TOOL_SET } from "@/api/mcp/compat-law-tools";
 import { encodeCompatSearchCursor } from "@/api/mcp/compat-shared";
@@ -624,6 +624,62 @@ describe("compat search reaching the public corpus", () => {
     });
   });
 
+  test("a decision hit stands as the version its organization reads first", async () => {
+    const ENGLISH_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
+    const version = (id: string, language: string) => ({
+      caseNumber: decisionHit.caseNumber,
+      country: decisionHit.country,
+      court: decisionHit.court,
+      decisionDate: "2020-06-01",
+      id,
+      language,
+      slug: `${decisionHit.slug}-${language}`,
+    });
+    const multilingualHit = {
+      ...decisionHit,
+      languageAlternates: [
+        version(DECISION_ID, "cs"),
+        version(ENGLISH_ID, "en"),
+      ],
+    };
+    searchDecisionsHandlerMock.mockImplementation(
+      async ({ body }: { body: unknown }) =>
+        await Promise.resolve({
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          hits:
+            asTestRaw<{ country: string }>(body).country === decisionHit.country
+              ? [multilingualHit]
+              : [],
+          nextCursor: null,
+        }),
+    );
+    const decisionIdFor = async (context: ReturnType<typeof createContext>) => {
+      const payload = await run({
+        context,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+      return payload.results?.find(({ id }) => id.startsWith("decision:"))?.id;
+    };
+    await withCorpus(async () => {
+      // No practice jurisdictions: English, where the decision has it.
+      expect(await decisionIdFor(createContext())).toBe(
+        `decision:${ENGLISH_ID}`,
+      );
+      // A Czech practice reads the Czech version first.
+      expect(
+        await decisionIdFor(
+          createContext({
+            practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
+          }),
+        ),
+      ).toBe(`decision:${DECISION_ID}`);
+    });
+  });
+
   test("with the corpus gate closed, search is matter knowledge alone", async () => {
     await withPublicLaw(
       { featurePublicLaw: false, localDevOpen: false },
@@ -668,7 +724,7 @@ describe("compat search reaching the public corpus", () => {
     if (last === undefined || lastAlpha2 === undefined) {
       throw new Error("the corpus admits no case-law country");
     }
-    const countries = await resolveCompatCorpusCountries(
+    const { countries } = await resolveCompatCorpusScope(
       createContext({
         practiceJurisdictions: [{ countryCode: lastAlpha2, isPrimary: true }],
       }),
@@ -759,7 +815,7 @@ describe("compat search reaching the public corpus", () => {
           { nil: null },
         ),
         async (practiceJurisdictions) => {
-          const countries = await resolveCompatCorpusCountries(
+          const { countries } = await resolveCompatCorpusScope(
             createContext({ practiceJurisdictions }),
           );
           expect(countries.caseLaw.toSorted()).toEqual(

@@ -943,6 +943,12 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  seller_profiles_logo_check: typedNoRowSeed(
+    sellerProfiles,
+    "seller_profiles_logo_check",
+    FIXTURE_SELLER_PROFILE,
+    { scoped: true },
+  ),
   seller_profiles_invoice_layout_check: typedNoRowSeed(
     sellerProfiles,
     "seller_profiles_invoice_layout_check",
@@ -1206,6 +1212,18 @@ const SEEDS = {
     "case_law_decision_identifier_backfills",
     "case_law_identifier_retry_shape",
     "INSERT INTO case_law_decision_identifier_backfills (version, verification_retry_count, verification_retry_after) VALUES ('fixture', 3, now())",
+  ),
+  case_law_replay_batches_failure_code_check: noRowSeed(
+    "case_law_replay_batches",
+    "case_law_replay_batches_failure_code_check",
+    `INSERT INTO case_law_replay_batches (id, source_id, first_decision_id, last_decision_id, parser_version_to, budget_day, status, attempted, failed, gate_verdict, failure_code, failure_message_class) VALUES ('fixture', '${ID}', '${ID_2}', '${ID_2}', 2, current_date, 'failed', 1, 1, '{}', 'lost-citations', 'citation-loss')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
   ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",

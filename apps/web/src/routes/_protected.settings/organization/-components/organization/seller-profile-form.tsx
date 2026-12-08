@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useTranslations } from "use-intl";
@@ -98,15 +98,19 @@ true satisfies Exclude<
   ? true
   : never;
 
+/** A new profile has no logo yet: the upload needs the saved profile's id. */
+type SellerProfileFormSubject =
+  { type: "new" } | { type: "saved"; profile: SellerProfile; logo: ReactNode };
+
 type SellerProfileFormProps = {
-  profile?: SellerProfile;
+  subject: SellerProfileFormSubject;
   pending: boolean;
   onCancel: () => void;
   onSubmit: (values: SellerProfileInput) => Promise<void>;
 };
 
 export const SellerProfileForm = ({
-  profile,
+  subject,
   pending,
   onCancel,
   onSubmit,
@@ -126,7 +130,9 @@ export const SellerProfileForm = ({
     schemaFormOptions({
       schema,
       submitValues: "schema-output",
-      defaultValues: sellerProfileDefaults(profile),
+      defaultValues: sellerProfileDefaults(
+        subject.type === "saved" ? subject.profile : undefined,
+      ),
       onSubmit: async ({ value }) => {
         if (pending) {
           return;
@@ -276,6 +282,12 @@ export const SellerProfileForm = ({
       }}
     >
       <DialogPanel>
+        {subject.type === "saved" && (
+          <div className="mb-5 flex flex-col gap-5">
+            {subject.logo}
+            <Separator />
+          </div>
+        )}
         <fieldset className="flex min-w-0 flex-col gap-5" disabled={disabled}>
           {FIELD_GROUPS.map((group, groupIndex) => (
             <div key={group[0]} className="flex flex-col gap-5">

@@ -18,7 +18,7 @@ const INLINE_UTC_BOUNDARY = /::\s*timestamp\s+AT\s+TIME\s+ZONE\s*['"]UTC['"]/iu;
 
 const ALLOWED_FILES = [
   "apps/api/src/lib/db-pagination.ts",
-  "apps/api/src/handlers/case-law/citation-authority.ts",
+  "apps/api/src/lib/case-law/citation-authority.ts",
   ".oxlint-plugins/__fixtures__/no-naive-timestamp-cast.fixture.ts",
   ".oxlint-plugins/__fixtures__/no-truncated-timestamp-comparison.fixture.ts",
 ];
