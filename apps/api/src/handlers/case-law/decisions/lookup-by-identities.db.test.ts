@@ -112,12 +112,14 @@ test(
     // Warm the per-process caches (the court registry) so both counts below
     // measure the identity read alone.
     await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: locatorIn("CZE"),
     });
     queryLog.length = 0;
     await lookupDecisionsByIdentity({
+      readingLanguages: ["en"],
       caseLawDb,
       country: "CZE",
       locator: locatorIn("CZE"),
@@ -126,6 +128,7 @@ test(
 
     queryLog.length = 0;
     const rows = await lookupDecisionsByIdentities({
+      readingLanguages: ["en"],
       caseLawDb,
       reads: [
         { country: "CZE", locator: locatorIn("CZE") },

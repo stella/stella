@@ -288,6 +288,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
 
         const latest = await readLatestDecisionsByCourt({
+          readingLanguages: ["en"],
           caseLawDb,
           country,
           courts: [{ court: COURT, tierLabel: "supreme" }],
@@ -357,6 +358,7 @@ if (!databaseUrl || !runPostgresTests) {
           .where(sql`${caseLawDecisions.id} = ${decisionId}`);
         expect(decisionCount.at(0)?.citationCount).toBe(1);
         const latestAfterRecompute = await readLatestDecisionsByCourt({
+          readingLanguages: ["en"],
           caseLawDb,
           country,
           courts: [{ court: COURT, tierLabel: "supreme" }],
