@@ -1,6 +1,5 @@
 import { Result, TaggedError } from "better-result";
 import { and, asc, count, eq, ne, sql } from "drizzle-orm";
-import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 // The constants come from the contract: the owner connection's import graph,
 // which background workers share, stays clear of request-bound auditing.
@@ -27,8 +26,8 @@ import {
   user,
 } from "@/api/db/auth-schema";
 import { auditLogs } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
-import type { AsyncAuditRecorder } from "@/api/lib/audit-log";
+import type { RootDatabase, Transaction } from "@/api/db/types";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -58,19 +57,19 @@ export class TwoFactorPolicyError extends TaggedError(
 }
 
 export type TwoFactorPolicyDb = Pick<
-  PgAsyncDatabase<PgQueryResultHKT>,
+  RootDatabase,
   "select" | "insert" | "update" | "delete" | "execute" | "transaction"
 >;
 
 /** How many members without two-factor the settings page names. */
-export const TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN = 50;
+const TWO_FACTOR_UNPROTECTED_MEMBERS_SHOWN = 50;
 
 /**
  * How each member stands against a requirement, for the settings page: set
  * up, covered when they sign in through the organization's SSO, or asked to
  * set it up at their next request.
  */
-export const MEMBER_TWO_FACTOR_STATUS = {
+const MEMBER_TWO_FACTOR_STATUS = {
   enrolled: "enrolled",
   ssoIdentity: "sso_identity",
   notSetUp: "not_set_up",
@@ -179,7 +178,7 @@ type UpdateRequirementParams = {
   /** The administrator making the change, and the session they make it from. */
   actor: { userId: SafeId<"user">; sessionId: string | null };
   /** Records the change in the organization's log, in the write's transaction. */
-  recordAuditEvent: AsyncAuditRecorder;
+  recordAuditEvent: AuditRecorder;
 };
 
 export type TwoFactorRequirementChange = {
@@ -290,7 +289,7 @@ type ResetMemberTwoFactorParams = {
    */
   revokeCredentials: (tx: Transaction, userId: SafeId<"user">) => Promise<void>;
   /** Records the reset in the organization's log, in the reset's transaction. */
-  recordAuditEvent: AsyncAuditRecorder;
+  recordAuditEvent: AuditRecorder;
 };
 
 export type ResetMemberTwoFactorOutcome = {
@@ -452,7 +451,7 @@ export const resetMemberTwoFactor = async (
   });
 
 /** One refusal audit per member, organization and surface in this window. */
-export const TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS = 15 * 60;
+const TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS = 15 * 60;
 
 export type TwoFactorRefusal = {
   organizationId: SafeId<"organization">;
@@ -483,7 +482,7 @@ export const recordTwoFactorRefusalAudit = async (
   {
     refusal: { organizationId, userId, surface, credential },
     recordAuditEvent,
-  }: { refusal: TwoFactorRefusal; recordAuditEvent: AsyncAuditRecorder },
+  }: { refusal: TwoFactorRefusal; recordAuditEvent: AuditRecorder },
 ): Promise<void> =>
   await withAggregateTransaction(db, async (tx) => {
     // The window is measured on the database clock the rows are stamped by.

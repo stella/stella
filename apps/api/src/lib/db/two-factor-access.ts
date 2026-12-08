@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
-import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 import type { TwoFactorAccessStatus } from "@stll/api-contract/two-factor-policy";
@@ -16,6 +15,7 @@ import {
   twoFactor,
   user,
 } from "@/api/db/auth-schema";
+import type { Transaction } from "@/api/db/types";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import type { SafeId } from "@/api/lib/branded-types";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
@@ -223,8 +223,7 @@ export const twoFactorAdmitsSession = (
     or ${memberHasVerifiedTwoFactor({ userId: session.userId, organizationId })}
     or ${providerOfOrganization(session.ssoProviderId, organizationId)})`;
 
-// Any connection or transaction, the policy module's schema-free one too.
-type TwoFactorDecisionDb = Pick<PgAsyncDatabase<PgQueryResultHKT>, "execute">;
+type TwoFactorDecisionDb = Pick<Transaction, "execute">;
 
 export type SessionTwoFactorLookup = {
   organizationId: SafeId<"organization">;
