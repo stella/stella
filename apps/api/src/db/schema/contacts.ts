@@ -21,6 +21,7 @@ import type { AuditAction } from "@/api/lib/audit-log.constants";
 import { NARRATIVE_LANGUAGE_MAX_LENGTH } from "@/api/lib/billing/narrative-language";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SANCTIONS_CONTACT_MODES } from "@/api/lib/lists/sanctions/monitoring-vocabulary";
+import { SCHEDULER_JOB_PARK_REASONS } from "@/api/lib/scheduler/parking-consts";
 
 import {
   EU_VAT_ID_SQL_COMPACT,
@@ -900,6 +901,14 @@ export const schedulerJobs = p.pgTable(
     lastSuccessAt: timestamptz("last_success_at"),
     lastFailureAt: timestamptz("last_failure_at"),
     lastError: p.text("last_error"),
+    /** Runs in a row that ended on a statement timeout; any other outcome resets it. */
+    consecutiveStatementTimeouts: p
+      .smallint("consecutive_statement_timeouts")
+      .notNull()
+      .default(0),
+    /** Set when the job parked: it does not run again until another release claims it. */
+    parkedReason: p.text("parked_reason", { enum: SCHEDULER_JOB_PARK_REASONS }),
+    parkedRelease: p.text("parked_release"),
     lockedAt: timestamptz("locked_at"),
     lockedUntil: timestamptz("locked_until"),
     lockedBy: p.varchar("locked_by", { length: 128 }),
@@ -936,6 +945,14 @@ export const schedulerJobs = p.pgTable(
     p.check(
       "scheduler_jobs_pause_audit_unpausable_check",
       sql`${table.id} <> 'scheduler.pauseAudit.hourly' OR ${table.pausedUntil} IS NULL`,
+    ),
+    // A parked job names its reason and the release that parked it, together.
+    p.check(
+      "scheduler_jobs_parking_check",
+      sql`${table.consecutiveStatementTimeouts} >= 0 AND (${table.parkedReason} IS NULL) = (${table.parkedRelease} IS NULL) AND (${table.parkedReason} IS NULL OR ${table.parkedReason} IN (${sql.join(
+        SCHEDULER_JOB_PARK_REASONS.map((reason) => sql`${reason}`),
+        sql`, `,
+      )}))`,
     ),
     p.pgPolicy("scheduler_jobs_no_stella_access", {
       for: "all",

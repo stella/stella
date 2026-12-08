@@ -66,6 +66,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -872,6 +873,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -998,6 +1000,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -1846,7 +1849,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "capability-catalog",
     outputKind: "derived",
-    outputs: ["packages/cli/capabilities/**"],
+    outputs: [
+      "packages/cli/capabilities/**",
+      ...CI_GENERATED_OUTPUTS.capabilityCatalog,
+    ],
     inputs: [
       "apps/api/src/**",
       "apps/api/src/handlers/**",
@@ -1857,6 +1863,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/src/**",
       "packages/**",
       "bunfig.toml",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
     write: ["bun", "--cwd=packages/cli", "run", "generate:capabilities"],
@@ -1987,6 +1994,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/codegen.ts",
       "packages/cli/package.json",
       "packages/cli/capabilities/**",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [
       "apps/api/src/lib/write-contract/write-contract.ts",
