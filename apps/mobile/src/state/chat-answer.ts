@@ -10,7 +10,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { approvedCallEndingOf } from "@stll/api-contract/chat";
+import { approvedCallEndingOf, toolReturnOf } from "@stll/api-contract/chat";
 import type { ApprovedCallStart } from "@stll/api-contract/chat";
 import {
   codeStepResearch,
@@ -175,15 +175,18 @@ const toStep = (part: AnswerPart): AnswerStep => {
   const name = typeof part.name === "string" ? part.name : "";
   const label = chatToolLabel(name);
   const status = stepStatus(part);
+  // What the tool returned: none for an approved call that ended without
+  // its result, whose output holds only how it ended.
+  const returned = toolReturnOf(part.output);
   const local = localRunToolView({
     name,
     input: part.input,
-    output: part.output,
+    output: returned,
   });
   const research = codeStepResearch({
     input: part.input,
     name,
-    output: part.output,
+    output: returned,
   });
   return local === null
     ? {
@@ -203,11 +206,12 @@ const toStep = (part: AnswerPart): AnswerStep => {
 
 /**
  * The call a step's stored content is read by: only a call that ended with
- * a result, as the web offers it, of a kind a coding agent's step stores.
+ * a result, as the web offers it, of a kind a coding agent's step stores. A
+ * call that ended without its result holds only how it ended.
  */
 const contentCallId = (part: AnswerPart): string | null =>
   typeof part.id === "string" &&
-  part.output !== undefined &&
+  toolReturnOf(part.output) !== undefined &&
   localRunStepOutputKind({
     name: typeof part.name === "string" ? part.name : "",
     input: part.input,

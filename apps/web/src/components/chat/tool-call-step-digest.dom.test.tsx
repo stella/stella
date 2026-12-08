@@ -760,6 +760,29 @@ describe("an approved call its turn ended before it started", () => {
     expect(text.includes(modelText)).toBe(false);
   });
 
+  test("a code step's says only that it did not run, not that it kept no record", async () => {
+    const view = await renderCard({
+      technical: true,
+      card: (
+        <ToolCallCard
+          activeOrganizationId="test-org"
+          failureOutcome="terminal"
+          part={{
+            ...codeStep(undefined),
+            output: endedApprovedCallOutput("not-started"),
+            state: "error",
+          }}
+        />
+      ),
+    });
+    await openStep();
+
+    const text = view.container.innerHTML;
+    expect(text).toContain(enMessages.chat.toolCall.notStarted);
+    expect(text.includes(enMessages.chat.stepDigest.notRecorded)).toBe(false);
+    expect(text.includes(modelText)).toBe(false);
+  });
+
   test("its approval card shows no raw error, with technical details on", async () => {
     const input = { query: "court fees" };
     const view = await renderCard({

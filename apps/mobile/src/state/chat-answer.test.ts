@@ -258,6 +258,31 @@ describe("a coding agent's steps in an answer on the phone", () => {
     ).toEqual(["interrupted"]);
   });
 
+  test("a coding agent's step that never ran opens onto no stored content", () => {
+    const steps = answerBlocks([
+      call({
+        id: "image",
+        name: "harness_native_tool",
+        input: {
+          tool: "Read",
+          detail: { kind: "image", path: "exhibits/scan-12.png" },
+        },
+        output: endedApprovedCallOutput("not-started"),
+        state: "error",
+      }),
+    ]).flatMap((block) => (block.type === "steps" ? block.steps : []));
+    expect(steps).toEqual([
+      {
+        type: "local",
+        label: "unknown",
+        titleKind: "image",
+        subtitle: { type: "text", text: "exhibits/scan-12.png" },
+        status: "notStarted",
+        contentCallId: null,
+      },
+    ]);
+  });
+
   test("an image step names its file, and a read or a search what it was about", () => {
     const steps = answerBlocks([
       call({

@@ -567,12 +567,17 @@ const ToolCallCardComponent = ({
         isSkillResourceOutputToolName(name)),
     ),
   );
+  // An approved call that ended without its result returned nothing: its
+  // output holds words for the model, which the page never shows raw; it
+  // shows its own text for the ending (`toolFailureLabelKey`).
+  const output = toolReturnOf(part.output);
+  const hasOutput = output !== undefined;
   // A step a coding agent took on the member's computer names what it was
   // about: its command, file names, search or plan.
   const localRunTool = localRunToolView({
     name,
     input: getToolInput(part),
-    output: part.output,
+    output,
   });
   const localRunTitleKind = localRunTool?.titleKind ?? null;
   const label =
@@ -582,7 +587,7 @@ const ToolCallCardComponent = ({
           getToolCallTitle({
             input: getToolInput(part),
             name,
-            output: part.output,
+            output,
           }),
           (key) => t(key),
         )
@@ -609,11 +614,6 @@ const ToolCallCardComponent = ({
           unitDisplay: "narrow",
         })
       : null;
-  // An approved call that ended without its result returned nothing: its
-  // output holds words for the model, which the page never shows raw; it
-  // shows its own text for the ending (`toolFailureLabelKey`).
-  const output = toolReturnOf(part.output);
-  const hasOutput = output !== undefined;
   // Raw tool errors are written for the model (they drive its retry policy),
   // not for people: the status mark names the failure and the raw text stays
   // in the technical details. A tool-call rewritten to the terminal "error"
@@ -945,8 +945,9 @@ const ToolCallDetails = ({
         <p className="text-muted-foreground text-2xs leading-relaxed">{note}</p>
       )}
       {digest === null ? (
+        // A code step that ended before it returned kept no ledger to miss.
         isCodeToolName(part.name) &&
-        part.output !== undefined && (
+        toolReturnOf(part.output) !== undefined && (
           <p className="text-muted-foreground text-2xs leading-relaxed">
             {t(STEP_DIGEST_NOT_RECORDED_KEY)}
           </p>
