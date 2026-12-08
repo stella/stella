@@ -1093,6 +1093,12 @@ export const ROUTE_LATENCY_CLASSES = {
     "crud",
   "POST /v1/workspaces/:workspaceId/legal-holds": "crud",
   "POST /v1/workspaces/:workspaceId/legal-holds/:holdId/release": "crud",
+  "GET /v1/workspaces/:workspaceId/deadlines": "crud",
+  "POST /v1/workspaces/:workspaceId/deadlines": "crud",
+  "POST /v1/workspaces/:workspaceId/deadlines/preview": "crud",
+  "POST /v1/workspaces/:workspaceId/deadlines/:deadlineId/confirmations":
+    "crud",
+  "POST /v1/workspaces/:workspaceId/deadlines/:deadlineId/dismissals": "crud",
 } as const satisfies Record<ApiRouteKey, RequestClass>;
 
 const DECLARED_CLASSES = new Map(Object.entries(ROUTE_LATENCY_CLASSES));
