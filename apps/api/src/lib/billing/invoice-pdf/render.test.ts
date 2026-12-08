@@ -5,6 +5,7 @@ import { DEFAULT_INVOICE_LAYOUT, INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { InvoiceLayout } from "@stll/api-contract";
 import { cents, formatMoneyCents } from "@stll/money";
 
+import { rasterizeSvgLogo } from "../seller-logo/rasterize-svg";
 import { buildInvoicePaymentPayload } from "./render-helpers";
 import type { RenderInvoicePdfOptions } from "./render-helpers";
 import { amountDueOf } from "./typst/fixtures";
@@ -726,6 +727,30 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       expect(text.match(/NIP/gu)).toHaveLength(1);
       expect(text).toContain("Numer identyfikacji podatkowej");
       expect(text).toContain("12/345/67890");
+    });
+
+    test("heads the document with the seller's logo and still names the seller", async () => {
+      const svg = new TextEncoder().encode(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><rect width="80" height="20"/></svg>',
+      );
+      const png = (await rasterizeSvgLogo(svg)).unwrap().png;
+      const occurrences = (text: string) =>
+        text.split(options.seller.legalName).length - 1;
+      const withoutLogo = await textOf(options);
+      const withLogo = await textOf({
+        ...options,
+        sellerLogo: { format: "png", bytes: png },
+      });
+      // Clarity's logo takes the name's place in the masthead, and the party
+      // block still names the seller; chambers sets the name under the logo.
+      const namesGivenUp = { clarity: 1, chambers: 0 } satisfies Record<
+        InvoiceLayout,
+        number
+      >;
+      expect(occurrences(withLogo.text)).toBeGreaterThan(0);
+      expect(occurrences(withLogo.text)).toBe(
+        occurrences(withoutLogo.text) - namesGivenUp[layout],
+      );
     });
 
     test("keeps Czech labels and states a non-payer's status once", async () => {

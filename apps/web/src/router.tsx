@@ -29,10 +29,7 @@ import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
 import { installPDFDocumentCleanup } from "@/lib/pdf/hooks/use-pdf-document";
-import {
-  createAppQueryClient,
-  shouldDehydrateServerQuery,
-} from "@/lib/react-query";
+import { createAppQueryClient } from "@/lib/react-query";
 import { isAuthFlowPathname } from "@/lib/redirect";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import { installTableStoreReconcile } from "@/lib/workspaces/table-store";
@@ -40,6 +37,7 @@ import { parseRouteSearch, stringifyRouteSearch } from "@/route-search-params";
 import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
 import { routeTree } from "@/routeTree.gen";
 import { getRequestSsrOptions } from "@/security/ssr-options";
+import { requestDehydrationPredicate } from "@/ssr-dehydration";
 
 enableMapSet();
 
@@ -166,7 +164,8 @@ export function getRouter() {
     router,
     queryClient,
     wrapQueryClient: false,
-    dehydrateOptions: { shouldDehydrateQuery: shouldDehydrateServerQuery },
+    // Per request: an anonymous render ships a bounded amount of state.
+    dehydrateOptions: { shouldDehydrateQuery: requestDehydrationPredicate() },
   });
 
   return router;

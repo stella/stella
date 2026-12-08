@@ -46,6 +46,7 @@ import {
   isRunningHeaderLine,
   withoutSoftHyphens,
 } from "@stll/legal-ast/page-furniture";
+import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 
 // ── Types for the finaldoc JSON ────────────────────────────
 
@@ -106,8 +107,11 @@ export const parseRegionalDecision = (
 
   const sectionContent = (
     paragraphs: FinaldocParagraph[],
-    fallbackText: string,
+    sectionText: string,
   ) => {
+    // Word's hyphen codes are read before the lines are joined and the page
+    // furniture is matched, which the ingestion boundary runs after.
+    const fallbackText = normalizeWordHyphens(sectionText);
     const content = withoutPageFurniture(
       joinSoftBreaks(
         paragraphs
@@ -416,7 +420,10 @@ type SpanTextRun = { text: string; span: TextSpan };
 
 const spanTexts = (spans: readonly TextSpan[]): SpanTextRun[] => {
   const chars = spans.flatMap((span) =>
-    Array.from(withoutSoftHyphens(span.text), (char) => ({ char, span })),
+    Array.from(withoutSoftHyphens(normalizeWordHyphens(span.text)), (char) => ({
+      char,
+      span,
+    })),
   );
   for (let index = 0; index < chars.length; index++) {
     const quote = chars[index];

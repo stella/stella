@@ -856,7 +856,7 @@ const EditedMark = ({ updatedAt }: { updatedAt: string }) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
   return (
-    <span className="text-foreground-disabled text-[calc(0.7rem*var(--reader-text-scale))]">
+    <span className="text-muted-foreground text-[calc(0.7rem*var(--reader-text-scale))]">
       <Tooltip
         content={t("legalReader.annotations.editedAt", {
           time: relativeTime(updatedAt),
@@ -958,7 +958,7 @@ const CommentNote = ({
             render={
               <span
                 aria-label={t(SHARED_LABEL_KEY[item.targetType])}
-                className="text-foreground-disabled"
+                className="text-muted-foreground"
               />
             }
           >

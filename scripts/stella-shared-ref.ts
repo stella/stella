@@ -6,7 +6,8 @@ import path from "node:path";
 // the workflow and action YAML, so that YAML is the only place a pin lives:
 // code reads it from there instead of keeping a copy Dependabot cannot edit.
 
-const REPOSITORY = "stella/.github";
+export const STELLA_SHARED_REPOSITORY = "stella/.github";
+const REPOSITORY = STELLA_SHARED_REPOSITORY;
 const ROOT = path.resolve(import.meta.dirname, "..");
 const SHA = /^[0-9a-f]{40}$/u;
 
@@ -130,10 +131,6 @@ export const stellaSharedCommitIn = (sources: readonly YamlSource[]) => {
   }
   return only;
 };
-
-/** A call of `stella/.github/<target>` at any full commit SHA. */
-export const stellaSharedCallPattern = (target: string) =>
-  new RegExp(`^${RegExp.escape(`${REPOSITORY}/${target}`)}@[0-9a-f]{40}$`, "u");
 
 const workflowSources = (root: string): YamlSource[] =>
   [

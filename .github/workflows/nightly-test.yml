@@ -246,6 +246,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The same history the pull request shards check out.
+          fetch-depth: 0
           persist-credentials: false
           submodules: true
 
@@ -550,11 +552,7 @@ jobs:
 
       - name: Run live CJEU smoke suite
         working-directory: apps/api
-        env:
-          SMOKE_TEST: "1"
-        run: >-
-          bun test --preload ./src/tests/setup-env.ts
-          src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts
+        run: bun run test:smoke
 
   migration-exact-base-upgrade:
     needs: full-test-plan
@@ -623,7 +621,10 @@ jobs:
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Test exact-base rehearsal contracts
-        run: bun test scripts/migration-catalog.test.ts scripts/rehearse-exact-base-upgrade.test.ts
+        # The catalog test seeds the API test environment: its own process.
+        run: |
+          bun test scripts/migration-catalog.test.ts
+          bun test scripts/rehearse-exact-base-upgrade.test.ts
 
       - name: Rehearse exact-base migration upgrade
         timeout-minutes: 12

@@ -162,6 +162,7 @@ const explain = async (query: (tx: Transaction) => SQL): Promise<Plan> =>
     await tx.execute(sql`SET LOCAL enable_mergejoin = off`);
     await tx.execute(sql`SET LOCAL enable_material = off`);
     await tx.execute(sql`SET LOCAL enable_sort = off`);
+    await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
     const lines = planLines(
       await tx.execute(sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${query(tx)}`),
     );

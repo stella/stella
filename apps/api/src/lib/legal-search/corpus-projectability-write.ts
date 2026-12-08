@@ -14,9 +14,9 @@ import {
   type ActiveCorpusProjectionSourceLock,
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   lockActiveCorpusProjectionSourceByIdTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 
 /**
  * The writes of the columns `corpus-projectability.ts` reads, each projected into every active

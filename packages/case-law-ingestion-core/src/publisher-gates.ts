@@ -11,6 +11,7 @@
 // parser-output-unchanged: the Slovak ÚOOÚ gate entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the Companies House gate adds a pacing entry for a separate publisher; existing adapters still use their own entries.
 // parser-output-unchanged: the GLEIF and FDIC gates add pacing entries for separate publishers; existing adapters still use their own entries.
+// parser-output-unchanged: the EUREKA gate interval changes request timing only; other adapters still use their own entries, and parsed output is unchanged.
 import { DAY_IN_MS } from "@stll/time";
 
 type PublisherGate = {
@@ -24,6 +25,12 @@ type PublisherGate = {
    * `publisher-target.ts`.
    */
   readonly hosts: readonly string[];
+  /**
+   * Opts the gate into adaptive pacing: `intervalMs` becomes a floor the gate
+   * widens, up to this limit, while the publisher stops answering. Only a
+   * checked case-law gate paces adaptively.
+   */
+  readonly adaptivePace?: { readonly maxIntervalMs: number };
 };
 
 /**
@@ -329,13 +336,19 @@ export const PUBLISHER_GATES = {
     hosts: ["eakta.birosag.hu"],
   },
   /**
-   * eureka.mf.gov.pl. The service states no limit; one request a second is
-   * politeness, and its search stalls rather than refuses under load.
+   * eureka.mf.gov.pl. The service states no limit, and under load it stops
+   * answering rather than refusing. A one-second gap sustained for long
+   * enough is more than it answers, so the floor is three seconds and the
+   * adaptive pace widens it while requests go unanswered. A pl-kis crawl page
+   * sends a listing and up to two requests for each of its ten rows within a
+   * ten-minute page timeout; at the widest interval those 21 requests take
+   * seven minutes, so a page still completes once the service answers.
    */
   "eureka-mf": {
     publisher: "EUREKA",
-    intervalMs: 1000,
+    intervalMs: 3000,
     hosts: ["eureka.mf.gov.pl"],
+    adaptivePace: { maxIntervalMs: 20_000 },
   },
   "hudoc-echr": {
     publisher: "HUDOC",
@@ -351,3 +364,11 @@ export const PUBLISHER_GATES = {
 } as const satisfies Record<string, PublisherGate>;
 
 export type PublisherGateId = keyof typeof PUBLISHER_GATES;
+
+/** The adaptive pacing a gate opted into, if any. */
+export const publisherGatePaceLimit = (
+  gateId: PublisherGateId,
+): PublisherGate["adaptivePace"] => {
+  const gate: PublisherGate = PUBLISHER_GATES[gateId];
+  return gate.adaptivePace;
+};

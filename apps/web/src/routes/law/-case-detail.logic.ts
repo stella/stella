@@ -10,6 +10,7 @@ import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
   extractCaseLawDecisionIdFromIdRouteParam,
+  isCaseLawDecisionSlug,
   matchCaseLawDecisionPath,
   normalizeCaseLawLanguageSegment,
 } from "@stll/api-contract/case-law-decision-route";
@@ -236,19 +237,23 @@ const buildDescription = (decision: {
     .filter(Boolean)
     .join(", ");
 
+// The entry screen, not the results screen: a dead decision link leaves the
+// reader with nothing to show results for, so they land where a new entry
+// starts and the miss is named there.
+const redirectToMissingDecision = (): never => {
+  throw redirect({
+    to: "/law",
+    search: { notFound: true },
+    replace: true,
+  });
+};
+
 const ensurePublicDecision = async <T>(load: () => Promise<T>): Promise<T> => {
   try {
     return await load();
   } catch (error) {
     if (isPublicLawMissError(error)) {
-      // The entry screen, not the results screen: a dead decision link leaves
-      // the reader with nothing to show results for, so they land where a new
-      // entry starts and the miss is named there.
-      throw redirect({
-        to: "/law",
-        search: { notFound: true },
-        replace: true,
-      });
+      return redirectToMissingDecision();
     }
     throw error;
   }
@@ -444,6 +449,11 @@ export const loadPublicCaseLawDecisionRoute = async ({
     }
 
     return decision;
+  }
+
+  // A segment outside the minted slug shape names no decision.
+  if (!isCaseLawDecisionSlug(params.slug)) {
+    return redirectToMissingDecision();
   }
 
   const normalizedRouteLanguage = normalizeCaseLawLanguageSegment(

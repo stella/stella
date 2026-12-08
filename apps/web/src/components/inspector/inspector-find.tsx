@@ -97,12 +97,16 @@ const FIND_OPENED: FindBarState = {
 
 /**
  * The page's highlight registry, or nothing in a browser without the CSS
- * Custom Highlight API. Every mark goes through here, so that absence is
- * handled in one place.
+ * Custom Highlight API. Every mark goes through here and `createHighlight`,
+ * so that absence is handled in one place: find still counts and steps.
  */
 const highlightRegistry = (): HighlightRegistry | undefined =>
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- CSS.highlights is not available in every supported browser.
   CSS.highlights ?? undefined;
+
+/** A highlight of `ranges`, or nothing where the browser lacks the API. */
+const createHighlight = (...ranges: Range[]): Highlight | undefined =>
+  typeof Highlight === "function" ? new Highlight(...ranges) : undefined;
 
 /** The state after a find command: opened, or open with focus asked for again. */
 const findCommanded = (prev: FindBarState): FindBarState =>
@@ -596,7 +600,8 @@ export const InspectorFindBar = ({ find }: { find: InspectorFind }) => {
 type FindPaint = {
   active: { index: number; range: Range } | null;
   readonly activeName: string;
-  readonly all: Highlight;
+  /** Nothing where the browser cannot paint highlights. */
+  readonly all: Highlight | undefined;
   readonly allName: string;
   readonly index: ReaderFindIndex;
   readonly matches: readonly ReaderFindMatch[];
@@ -619,8 +624,10 @@ const startPaint = ({
   query: string;
 }): FindPaint => {
   const matches = findReaderMatches(index, query);
-  const all = new Highlight();
-  highlightRegistry()?.set(allName, all);
+  const all = createHighlight();
+  if (all !== undefined) {
+    highlightRegistry()?.set(allName, all);
+  }
   const matchesByBlock = new Map<Element, ReaderFindMatch[]>();
   for (const match of matches) {
     const blockMatches = matchesByBlock.get(match.block);
@@ -643,12 +650,12 @@ const startPaint = ({
           }
           const blockRanges = blockMatches.map(rangeOfMatch);
           for (const range of blockRanges) {
-            all.add(range);
+            all?.add(range);
           }
           drawn.set(block, blockRanges);
         } else if (!entry.isIntersecting && ranges !== undefined) {
           for (const range of ranges) {
-            all.delete(range);
+            all?.delete(range);
           }
           drawn.delete(block);
         }
@@ -691,8 +698,11 @@ const paintActive = (paint: FindPaint, index: number): Range | undefined => {
   }
   const { range } = paint.active;
   // A reader's clear removes the registrations; drawing again restores them.
-  highlightRegistry()?.set(paint.allName, paint.all);
-  highlightRegistry()?.set(paint.activeName, new Highlight(range));
+  const active = createHighlight(range);
+  if (paint.all !== undefined && active !== undefined) {
+    highlightRegistry()?.set(paint.allName, paint.all);
+    highlightRegistry()?.set(paint.activeName, active);
+  }
   return range;
 };
 

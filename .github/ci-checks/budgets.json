@@ -403,14 +403,14 @@
       "p99Seconds": 0,
       "peakRssMiB": 48
     },
-    "Release queue history guard": {
+    "Release queue history guard per queue entry": {
       "minutes": 5,
       "samples": 10,
       "p95Seconds": 0,
       "p99Seconds": 0,
       "peakRssMiB": 48
     },
-    "Release CLI coupling guard": {
+    "Release CLI coupling guard per queue entry": {
       "minutes": 10,
       "samples": 10,
       "p95Seconds": 0,

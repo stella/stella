@@ -29,7 +29,6 @@ import * as v from "valibot";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
 import { declareFingerprintFields } from "@stll/errors";
-import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
@@ -40,6 +39,7 @@ import type {
 import type {
   caseLawDecisions,
   caseLawFailureEvidenceRetryRecords,
+  caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
   caseLawReconciliationItems,
   InvoiceStatus,
@@ -83,6 +83,7 @@ import { withSharedTransactionTimeoutRestoration } from "@/api/db/shared-pool-ti
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
+import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -92,6 +93,7 @@ import {
 } from "@/api/lib/document-review/run-contract";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
+import { CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   corpusIndexProjectionAppendGateIsClear,
   corpusIndexProjectionAppendHold,
@@ -100,6 +102,7 @@ import {
   corpusIndexProjectionAppendRequestCap,
   corpusIndexProjectionAppendRequestIsFull,
   corpusIndexProjectionCleanupIsDue,
+  corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   type CorpusProjectionAppendGateOptions,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
@@ -2948,6 +2951,34 @@ export const lockCaseLawSitemapRefreshCursor = async (tx: ExecuteTransaction) =>
     `),
   );
 
+/**
+ * The citation host reopen drain claims its next due queue row with this
+ * clause: a row another step holds is passed over, never waited on.
+ */
+export const caseLawCitationHostReopenClaimLock = () =>
+  sql`FOR UPDATE SKIP LOCKED`;
+
+/**
+ * Lock and read a claimed citation host reopen row's cursor in the page
+ * transaction; no row when the host was drained or dropped meanwhile.
+ */
+export const lockCaseLawCitationHostReopen = async ({
+  tx,
+  id,
+}: {
+  tx: ExecuteTransaction;
+  /** The queue row's bigint identity as text. */
+  id: string;
+}) =>
+  executedRows(
+    await tx.execute(sql`
+      SELECT cursor_citation_id::text AS cursor
+      FROM case_law_citation_host_reopens
+      WHERE id = ${id}::bigint
+      FOR UPDATE
+    `),
+  ).at(0);
+
 /** Lock decision rows in stable order before reading mutation preconditions. */
 export const lockCaseLawDecisionRows = async ({
   tx,
@@ -2969,6 +3000,55 @@ export const lockCaseLawDecisionRows = async ({
     FOR UPDATE
   `);
 };
+
+/**
+ * Read a source's redistribution policy under a share lock on its row, so a
+ * policy change waits for the write that read it to commit.
+ */
+export const shareCaseLawSourcePolicy = async ({
+  tx,
+  sourceId,
+}: {
+  tx: Pick<Transaction, "select">;
+  sourceId: SafeId<"caseLawSource">;
+}) =>
+  (
+    await tx
+      .select({ descriptor: caseLawSources.descriptor })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId))
+      .for("share")
+      .limit(1)
+  ).at(0);
+
+/**
+ * Lock and read a source's attachments that still declare identifiers on the
+ * given hosts, after the hosts' rows are locked.
+ */
+export const lockCaseLawHeldAttachmentDeclarations = async ({
+  tx,
+  attachments,
+  declaring,
+  limit,
+}: {
+  tx: Pick<Transaction, "select">;
+  /** The attachment table, passed in like the other case-law tables locked here. */
+  attachments: typeof caseLawHeldDecisionAttachments;
+  declaring: SQL;
+  /** The batch the caller selected, which bounds the locked rows. */
+  limit: number;
+}) =>
+  await tx
+    .select({
+      sourceDocumentId: attachments.sourceDocumentId,
+      hostDecisionId: attachments.hostDecisionId,
+      declaredIdentifiers: attachments.declaredIdentifiers,
+    })
+    .from(attachments)
+    .where(declaring)
+    .orderBy(attachments.sourceDocumentId)
+    .limit(limit)
+    .for("update");
 
 /** Lock the lifetime retry record before acquiring any observation tuple. */
 export const lockCaseLawFailureEvidenceRetryBudget = async ({
@@ -4849,26 +4929,59 @@ export const lockCaseLawProjectionRepairRows = async (
     .limit(decisionIds.length)
     .for("update");
 
-/** Retain identifier inputs until the matching canonical batch commits. */
+/**
+ * Retain identifier inputs until the matching canonical batch commits. Each
+ * decision's are read up to one past the stored cap, bounded per decision
+ * rather than per batch, so a decision over the cap is the only one whose
+ * read it cuts short. A row lock cannot sit beside a window function, so
+ * the ranking is a subquery and the lock takes the identifier rows it names.
+ */
 export const lockCaseLawProjectionRepairIdentifiers = async (
   tx: Transaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
-) =>
-  await tx
+) => {
+  const identifiers = caseLawDecisionIdentifiers;
+  const perDecision = CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION;
+  const ranked = tx
     .select({
-      decisionId: caseLawDecisionIdentifiers.decisionId,
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
+      decisionId: identifiers.decisionId,
+      type: identifiers.type,
+      normalizedValue: identifiers.normalizedValue,
+      rank: sql<number>`row_number() OVER (PARTITION BY ${identifiers.decisionId} ORDER BY ${identifiers.type}, ${identifiers.value}, ${identifiers.normalizedValue})`.as(
+        "identifier_rank",
+      ),
     })
-    .from(caseLawDecisionIdentifiers)
-    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]))
-    .orderBy(
-      asc(caseLawDecisionIdentifiers.decisionId),
-      asc(caseLawDecisionIdentifiers.type),
-      asc(caseLawDecisionIdentifiers.value),
+    .from(identifiers)
+    .where(inArray(identifiers.decisionId, [...decisionIds]))
+    .as("ranked_identifiers");
+  return await tx
+    .select({
+      decisionId: identifiers.decisionId,
+      type: identifiers.type,
+      value: identifiers.value,
+    })
+    .from(identifiers)
+    .innerJoin(
+      ranked,
+      and(
+        eq(ranked.decisionId, identifiers.decisionId),
+        eq(ranked.type, identifiers.type),
+        // The ranked copy of this very row: the same stored key.
+        sameStoredCaseNumberKeySql(
+          ranked.normalizedValue,
+          identifiers.normalizedValue,
+        ),
+      ),
     )
-    .limit(decisionIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
-    .for("share");
+    .where(lte(ranked.rank, perDecision))
+    .orderBy(
+      asc(identifiers.decisionId),
+      asc(identifiers.type),
+      asc(identifiers.value),
+    )
+    .limit(decisionIds.length * perDecision)
+    .for("share", { of: identifiers });
+};
 
 type CorpusProjectionRepairStatesOptions = {
   family: CorpusFamily;
@@ -5512,6 +5625,159 @@ export const lockCorpusProjectionIntentsById = async (
     .where(inArray(corpusIndexProjectionIntents.id, [...intentIds]))
     .orderBy(asc(corpusIndexProjectionIntents.id))
     .limit(intentIds.length)
+    .for("update");
+
+/**
+ * The state, correlated to `corpus_index_projection_states`, names a copy
+ * whose cleanup stalled. The database guard refuses every write of such a
+ * state until an operator requeues the cleanup (`stalled_cleanup`), so a
+ * writer that must not fail its other rows over this one passes it by.
+ */
+export const corpusProjectionStateNamesStalledCopy = sql`EXISTS (
+      SELECT 1
+      FROM ${corpusIndexProjectionIntents} stalled_copy
+      WHERE stalled_copy.id = ${corpusIndexProjectionStates.appliedRevision}
+        AND stalled_copy.status = 'cleanup_stalled'
+    )`;
+
+/**
+ * Lock, in the repair batches' entity-then-generation order, the states
+ * among `keys` that name a copy whose cleanup stalled: those a canonical
+ * write must pass by (`corpusProjectionStateNamesStalledCopy`).
+ */
+export const lockCorpusProjectionStatesNamingStalledCopies = async (
+  tx: Transaction,
+  keys: readonly {
+    family: CorpusFamily;
+    generation: string;
+    entityId: string;
+  }[],
+) => {
+  const named = or(
+    ...keys.map(({ family, generation, entityId }) =>
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        eq(corpusIndexProjectionStates.entityId, entityId),
+      ),
+    ),
+  );
+  if (named === undefined) {
+    return [];
+  }
+  return await tx
+    .select({
+      family: corpusIndexProjectionStates.family,
+      generation: corpusIndexProjectionStates.generation,
+      entityId: corpusIndexProjectionStates.entityId,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(and(named, corpusProjectionStateNamesStalledCopy))
+    .orderBy(
+      asc(corpusIndexProjectionStates.entityId),
+      asc(corpusIndexProjectionStates.generation),
+    )
+    .limit(keys.length)
+    .for("update");
+};
+
+/**
+ * Lock the quarantined states a requeue may return: blocked as
+ * `canonical_invalid` under a failure message that starts with none of
+ * `currentStarts` (the current derivation's records,
+ * `corpusProjectionCurrentQuarantineStarts`), a missing message included, in
+ * entity order after the generation's mutation fence, passing over a row
+ * another transaction holds. Spelled so the blocked states' partial index
+ * answers the walk. A state that names a copy whose cleanup stalled is not
+ * returned: no write can move it (`corpusProjectionStateNamesStalledCopy`),
+ * and it would hold a place in every walk until the stall is requeued.
+ */
+export const lockRequeueableQuarantinedCorpusProjectionStates = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    currentStarts,
+    entityIds,
+    indexId,
+    limit,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    currentStarts: readonly string[];
+    /** Only these entities; null for the whole generation. */
+    entityIds: readonly string[] | null;
+    /** Only states desired on this index; null for every index. */
+    indexId: string | null;
+    limit: number;
+  },
+) =>
+  await tx
+    .select({ entityId: corpusIndexProjectionStates.entityId })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus),
+        eq(corpusIndexProjectionStates.lastFailureKind, "canonical_invalid"),
+        sql`NOT COALESCE(${sql.join(
+          [
+            sql`false`,
+            ...currentStarts.map(
+              (start) =>
+                sql`starts_with(${corpusIndexProjectionStates.lastFailureMessage}, ${start})`,
+            ),
+          ],
+          sql` OR `,
+        )}, false)`,
+        entityIds === null
+          ? undefined
+          : inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+        indexId === null
+          ? undefined
+          : eq(corpusIndexProjectionStates.desiredIndexId, indexId),
+        sql`NOT ${corpusProjectionStateNamesStalledCopy}`,
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionStates.entityId))
+    .limit(limit)
+    .for("update", { skipLocked: true });
+
+/**
+ * The desired state of one canonical subject in each of `generations`, its
+ * row already locked: what a single-subject writer plans from, the
+ * quarantine that blocks its work included. Taken by generation, the order
+ * the drain and the repair batches take one entity's states in.
+ */
+export const lockCorpusProjectionSubjectStates = async (
+  tx: Transaction,
+  {
+    family,
+    entityId,
+    generations,
+  }: { family: CorpusFamily; entityId: string; generations: readonly string[] },
+) =>
+  await tx
+    .select({
+      generation: corpusIndexProjectionStates.generation,
+      desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+      workStatus: corpusIndexProjectionStates.workStatus,
+      lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.entityId, entityId),
+        inArray(corpusIndexProjectionStates.generation, [...generations]),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionStates.generation))
+    .limit(generations.length)
     .for("update");
 
 /** Canonical rows precede desired-state rows in the projection lock order. */

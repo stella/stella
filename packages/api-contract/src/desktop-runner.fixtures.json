@@ -166,7 +166,8 @@
       "run.finished",
       "folder.restored",
       "linked_folders.status",
-      "run.background"
+      "run.background",
+      "run.session_lost"
     ],
     "serverMessageTypes": [
       "welcome",
@@ -628,6 +629,11 @@
         "type": "run.background",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
         "count": 0
+      },
+      {
+        "type": "run.session_lost",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+        "reason": "session_not_saved"
       }
     ],
     "server": [
@@ -1484,6 +1490,23 @@
         "message": {
           "type": "run.background",
           "count": 1
+        }
+      },
+      {
+        "name": "lost session with a reason the contract does not name",
+        "reason": "invalid",
+        "message": {
+          "type": "run.session_lost",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+          "reason": "transcript_corrupt"
+        }
+      },
+      {
+        "name": "lost session without its reason",
+        "reason": "invalid",
+        "message": {
+          "type": "run.session_lost",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001"
         }
       }
     ],

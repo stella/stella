@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract";
 
 import { contactsKeys } from "@/lib/contacts/queries";
+import { sellerProfilesKeys } from "@/lib/organization/seller-profiles";
 import { billingCodesOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
@@ -74,6 +75,24 @@ describe("organizationEventQueryKeys", () => {
       ).queryKey;
       expect(refreshed.some((key) => startsWith(list, key))).toBe(true);
     }
+  });
+
+  test("an issuer profile change refreshes that organization's profiles and logos", () => {
+    const refreshed = organizationEventQueryKeys(
+      resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.SELLER_PROFILE),
+      ORGANIZATION,
+    );
+    for (const key of [
+      sellerProfilesKeys.all(ORGANIZATION),
+      [...sellerProfilesKeys.all(ORGANIZATION), "profile", "profile-one"],
+    ]) {
+      expect(refreshed.some((prefix) => startsWith(key, prefix))).toBe(true);
+    }
+    expect(
+      refreshed.some((prefix) =>
+        startsWith(sellerProfilesKeys.all("organization-two"), prefix),
+      ),
+    ).toBe(false);
   });
 
   test("a resource type without an organization-wide view refreshes nothing", () => {

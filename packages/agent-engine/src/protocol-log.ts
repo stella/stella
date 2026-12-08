@@ -1332,6 +1332,10 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
     outcome: vocabulary(SIDECAR_RESTORE_OUTCOMES),
   },
   "background.tasks": { runId: IDENTIFIER, count: NUMBER },
+  "run.session_lost": {
+    runId: IDENTIFIER,
+    reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
+  },
   rejected: {
     reason: vocabulary(SIDECAR_REJECTIONS),
     messageType: vocabulary(Object.values(SIDECAR_HOST_MESSAGE)),

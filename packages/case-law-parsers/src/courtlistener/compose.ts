@@ -36,6 +36,7 @@ import type {
   DecisionSectionType,
 } from "@stll/legal-ast/document-types";
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
+import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -475,7 +476,7 @@ export const composeCourtListenerText = (
     principal: {
       body,
       length: Array.from(
-        normalizeUnicode(stripDangerousChars(body), "NFC")
+        normalizeUnicode(stripDangerousChars(normalizeWordHyphens(body)), "NFC")
           .replace(/\s+/gu, " ")
           .trim(),
       ).length,

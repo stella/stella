@@ -67,7 +67,7 @@
   }
 })
 #let masthead = if data.logo != none {
-  logo(height: 7.5mm, max-width: 55mm)
+  logo()
 } else if data.sellerName != none {
   text(size: 11pt, weight: "semibold", data.sellerName)
 }

@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "أعد تحميل الصفحة. إذا تكرر ذلك، فافتح stella في متصفح آخر محدَّث أو تواصل معنا.",
+    "title": "حدث خطأ أثناء تحميل stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "بعد التحديث، أعد تحميل هذه الصفحة.",
+    "details": "تفاصيل لفريق الدعم",
+    "minimums": "المتصفحات المدعومة: Chrome {chrome}+ وEdge {edge}+ وFirefox {firefox}+ وSafari {safari}+.",
+    "missingFeatures": "الميزات الناقصة: {features}",
+    "otherBrowser": "أو افتح stella في متصفح آخر محدَّث.",
+    "pdfReason": "تنقصه ميزات يحتاج إليها stella لعرض ملفات PDF.",
+    "pdfTitle": "متصفحك قديم جدًا لعرض ملفات PDF في stella",
+    "pdfTitleNamed": "متصفحك ({browser}) قديم جدًا لعرض ملفات PDF في stella",
+    "reason": "تنقصه ميزات يحتاج إليها stella.",
+    "reload": "إعادة تحميل الصفحة",
+    "title": "متصفحك قديم جدًا لتشغيل stella",
+    "titleNamed": "متصفحك ({browser}) قديم جدًا لتشغيل stella",
+    "updateBrowser": "كيفية تحديث {browser}",
+    "updateIos": "كيفية تحديث iOS أو iPadOS (يُحدَّث Safari معه)",
+    "updateMacos": "كيفية تحديث macOS (يُحدَّث Safari معه)"
+  },
   "common": {
     "accept": "قبول",
     "accepting": "جارٍ القبول…",
@@ -104,6 +125,7 @@
     "connecting": "جارٍ الاتصال…",
     "connectionLost": "انقطع الاتصال",
     "connectionLostDescription": "فقدنا الاتصال بالخادم. جارٍ إعادة المحاولة تلقائيًا.",
+    "contactUs": "تواصل معنا",
     "convertTo": "تحويل إلى",
     "copied": "تم النسخ",
     "copy": "نسخ",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "هناك أعمال أخرى قيد التنفيذ. يُرجى المحاولة مجددًا بعد قليل.",
       "configurationIncomplete": "لم يكتمل إعداد هذا الإجراء. يُرجى التواصل مع المسؤول.",
-      "contact": "تواصل معنا",
       "featureDisabled": "هذه الميزة متوقفة مؤقتًا.",
       "leaseLost": "انتهت صلاحية حجز الإجراء. يُرجى المحاولة مجددًا.",
       "notEnabled": "هذا الإجراء غير مفعّل لمؤسستك.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "اضبط سلسلة ترقيم افتراضية للفواتير في قسم سلاسل الترقيم ضمن إعدادات المؤسسة، ثم أصدر الفاتورة.",
       "invoiceOriginalMissing": "يجب أن يشير إشعار الدائن إلى الفاتورة الصادرة التي يصححها.",
       "invoiceSellerAddressMissing": "يحتاج ملف البائع إلى عنوان كامل: الشارع والمدينة والدولة.",
+      "invoiceSellerLogoUnreadable": "تتعذر قراءة شعار ملف البائع. ارفعه مرة أخرى أو أزِله من ملف البائع.",
       "invoiceSellerNameMissing": "لا يتضمن ملف البائع الاسم القانوني.",
       "invoiceSellerProfileMissing": "أضف ملف بائع في قسم ملفات الفوترة ضمن إعدادات المؤسسة، ثم أصدر الفاتورة.",
       "invoiceSellerRegisterEntryMissing": "لا يتضمن ملف البائع القيد في السجل ولا القيد في نقابة المحامين.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "وصلت مؤسستك إلى الحد اليومي للمهام. حاول مرة أخرى بعد منتصف الليل (Europe/Prague).",
       "scimOperationFailed": "تعذر إكمال تغيير SCIM. حاول مرة أخرى بعد قليل.",
       "scimTokenLimitReached": "تم بلوغ حد الرموز. ألغِ أولًا رمزًا لم تعد تستخدمه.",
+      "sellerLogoEmptyDrawing": "لا يرسم شعار SVG أي شيء. ارفع ملف SVG يحتوي على الشعار، أو ملف PNG أو JPEG.",
+      "sellerLogoExternalReference": "يشير شعار SVG إلى صور خارج الملف. ضمّن الصور المرتبطة داخل ملف SVG أو ارفع ملف PNG أو JPEG.",
+      "sellerLogoOversizedImage": "صورة الشعار كبيرة جدًا. صغّرها ثم ارفعها مرة أخرى.",
+      "sellerLogoUnreadableImage": "تتعذر قراءة صورة الشعار. ارفع ملف PNG أو JPEG صالحًا.",
+      "sellerLogoUnreadableSvg": "تتعذر قراءة شعار SVG. صدّره مرة أخرى من برنامج التصميم أو ارفع ملف PNG أو JPEG.",
+      "sellerLogoUnsupportedType": "يجب أن يكون الشعار صورة بصيغة SVG أو PNG أو JPEG. ارفع ملفًا بإحدى هذه الصيغ.",
+      "sellerLogoUploadUnavailable": "انتهت صلاحية رفع الشعار أو لم يصل كاملًا. ارفع الشعار مرة أخرى.",
       "sharepointAccessDenied": "رفضت Microsoft منح الوصول إلى هذا الموقع أو المكتبة أو الملف.",
       "sharepointFileTooLarge": "هذا الملف كبير جدًا بحيث لا يمكن استيراده.",
       "sharepointInvalidCursor": "تغيّرت القائمة أثناء التصفح. افتح المجلد مرة أخرى.",

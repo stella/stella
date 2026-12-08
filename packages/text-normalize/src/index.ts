@@ -1,3 +1,4 @@
+// parser-output-unchanged: regExpEscape returns the same output as native RegExp.escape, which every moved call site used before.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [at-asylgh] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [at-bks] registered replay fixture fields are unchanged by numeric index normalization.
@@ -36,7 +37,7 @@ export type { FoldedText } from "./arabic.js";
 export { foldToAscii } from "./ascii-fold.js";
 export { ASCII_FOLD_TABLE } from "./ascii-fold-table.js";
 export { stripDiacritics, stripDiacriticsForSlug } from "./diacritics.js";
-export { escapeRegExp } from "./escape-regexp.js";
+export { escapeRegExp, regExpEscape } from "./escape-regexp.js";
 export { arabicNormalize } from "./normalize.js";
 export {
   findSearchMatchRanges,

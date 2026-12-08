@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -11,6 +12,7 @@ import {
   isCaseLawPublicReadModule,
   moduleRestrictedSchemaReads,
   moduleRestrictedSchemaReadsFromSources,
+  RAW_CITATION_READ_ALLOWLIST,
   UNREDACTED_VIEW_ALLOWED_MODULES,
 } from "../public-case-law-db-boundary.ts";
 import { PUBLIC_LAW_MIXED_MODULES } from "../public-law-decision-surface-modules.ts";
@@ -656,6 +658,70 @@ describe.serial("public-law relation scan", () => {
     ].join("\n");
 
     expect(await lint(source)).toEqual([4]);
+  });
+
+  const CITATION_READS = [
+    'import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";',
+    'import { caseLawCitations } from "@/api/db/schema";',
+    'import { sql } from "drizzle-orm";',
+    "export const text = sql`select id from case_law_citations`;",
+    `export const interpolated = sql\`select id from \${caseLawCitations}\`;`,
+    "export const built = caseLawPublicReadDb.select().from(caseLawCitations);",
+    `export const column = sql\`select \${caseLawCitations.id}\`;`,
+  ].join("\n");
+
+  test("a public citation read outside its owner is refused, as SQL text or a builder call", async () => {
+    expect(
+      await lint(CITATION_READS, "apps/api/src/handlers/case-law/read.ts"),
+    ).toEqual([4, 5, 6]);
+  });
+
+  test("a citation read under another name is refused too", async () => {
+    const source = [
+      'import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";',
+      'import { caseLawCitations as cites } from "@/api/db/schema";',
+      'import { caseLawCitations } from "@/api/db/schema/case-law";',
+      'import { sql } from "drizzle-orm";',
+      'import { alias } from "drizzle-orm/pg-core";',
+      'const edges = alias(caseLawCitations, "edges");',
+      "const table = cites;",
+      `export const renamed = sql\`select id from \${cites}\`;`,
+      "export const subpath = caseLawPublicReadDb.select().from(caseLawCitations);",
+      "export const aliased = caseLawPublicReadDb.select().from(edges);",
+      'export const inline = caseLawPublicReadDb.select().from(alias(cites, "e"));',
+      "export const bound = caseLawPublicReadDb.select().from(table);",
+      `export const aliasedText = sql\`select id from \${edges}\`;`,
+    ].join("\n");
+    expect(
+      await lint(source, "apps/api/src/handlers/case-law/read.ts"),
+    ).toEqual([8, 9, 10, 11, 12, 13]);
+  });
+
+  test("the citation owner and each allowlisted reader may read the table", async () => {
+    const sourcePaths = [
+      "apps/api/src/lib/case-law/decision-work.ts",
+      ...Object.keys(RAW_CITATION_READ_ALLOWLIST),
+    ];
+    const results = await Promise.all(
+      sourcePaths.map(async (sourcePath) => ({
+        sourcePath,
+        lines: await lint(CITATION_READS, sourcePath),
+      })),
+    );
+    expect(results).toEqual(
+      sourcePaths.map((sourcePath) => ({ sourcePath, lines: [] })),
+    );
+  });
+
+  test("an allowlisted file that no longer reads the table is reported", async () => {
+    const [allowed] = Object.keys(RAW_CITATION_READ_ALLOWLIST);
+    const source = [
+      'import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";',
+      "void caseLawPublicReadDb;",
+    ].join("\n");
+    expect(
+      await lint(source, allowed ?? panic("the allowlist holds an entry")),
+    ).toEqual([1]);
   });
 
   test("covers a module that registers a shared query", async () => {

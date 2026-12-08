@@ -59,6 +59,9 @@ export const COORDINATION_SCOPES = {
   "public-read-continuation": { expiry: "ttl", identities: ["api"] },
   "feedback-intake": { expiry: "ttl", identities: ["api"] },
   "sign-in-code-delivery": { expiry: "ttl", identities: ["api"] },
+  // A sealed file delivery grant, under the hash of its link's token; the
+  // TTL is the link's own expiry.
+  "file-delivery-grant": { expiry: "ttl", identities: ["api"] },
   // Pub/sub channels do not materialize values. The only stored key Hocuspocus
   // keeps under this scope is its Redlock key, whose lockTimeout supplies its
   // TTL.
@@ -188,12 +191,13 @@ type PublisherGateKeys = {
   key: CoordinationKey;
   cooldownKey: CoordinationKey;
   dispatchKey: CoordinationKey;
+  paceKey: CoordinationKey;
 };
 
 /**
- * A publisher gate's pacing key and the cooldown and dispatch keys its scripts
- * touch with it. Valkey hashes an unbraced key in full; bracing that full key
- * colocates the other two with it.
+ * A publisher gate's pacing key and the cooldown, dispatch and adaptive pace
+ * keys its scripts touch with it. Valkey hashes an unbraced key in full;
+ * bracing that full key colocates the others with it.
  */
 export const publisherGateKeys = (slot: string): PublisherGateKeys => {
   if (slot.length === 0 || /[{}]/u.test(slot)) {
@@ -204,6 +208,7 @@ export const publisherGateKeys = (slot: string): PublisherGateKeys => {
     key: v.parse(coordinationKeySchema, key),
     cooldownKey: v.parse(coordinationKeySchema, `{${key}}:cooldown`),
     dispatchKey: v.parse(coordinationKeySchema, `{${key}}:dispatch`),
+    paceKey: v.parse(coordinationKeySchema, `{${key}}:pace`),
   };
 };
 

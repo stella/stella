@@ -284,12 +284,10 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-checks-rest#Release changelog guard": diffComplete(
     "Gated on a VERSION change.",
   ),
-  "ci.yml:ci-checks-rest#Release queue history guard": diffComplete(
-    "Gated on a VERSION change.",
-  ),
-  "ci.yml:ci-checks-rest#Release CLI coupling guard": diffComplete(
-    "Gated on a VERSION change.",
-  ),
+  "ci.yml:ci-checks-rest#Release queue history guard per queue entry":
+    diffComplete("Gated on a VERSION change."),
+  "ci.yml:ci-checks-rest#Release CLI coupling guard per queue entry":
+    diffComplete("Gated on a VERSION change."),
   "ci.yml:ci-checks-rest#CLI contract changeset guard": diffComplete(
     "The generated contract files are in the diff; generated drift is checked separately.",
   ),

@@ -159,6 +159,7 @@ const REFRESH_COMPARED_COLUMN_TYPES = {
   sourceUrl: "text",
   documentUrl: "text",
   parserVersion: "smallint",
+  citationExtractionVersion: "smallint",
   extractionWarnings: "jsonb",
   fulltext: "text",
   sections: "jsonb",

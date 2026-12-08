@@ -43,6 +43,7 @@ import { BACKFILL_HEARTBEAT_TASK } from "@/api/lib/scheduler/tasks/backfill-hear
 import { RECONCILE_BILINGUAL_RUNS_TASK } from "@/api/lib/scheduler/tasks/bilingual-run-reconcile";
 import { RECONCILE_BUFFER_INTENTS_TASK } from "@/api/lib/scheduler/tasks/buffer-intent-reconciliation";
 import { SEED_CASE_LAW_CALENDAR_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
+import { DRAIN_CASE_LAW_CITATION_HOST_REOPENS_TASK } from "@/api/lib/scheduler/tasks/case-law-citation-host-reopen-drain";
 import { RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
 import { REFRESH_CASE_LAW_COVERAGE_TASK } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
@@ -97,6 +98,7 @@ import { MEMORY_CURATOR_TASK } from "@/api/lib/scheduler/tasks/memory-curator";
 import { MEMORY_EXTRACTOR_TASK } from "@/api/lib/scheduler/tasks/memory-extractor";
 import { RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK } from "@/api/lib/scheduler/tasks/organization-access-state-reconcile";
 import { RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
+import { REFRESH_REFERENCE_RATES_TASK } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
 import { SWEEP_REGISTRATIONS_TASK } from "@/api/lib/scheduler/tasks/registration-retention";
 import { RECONCILE_REPORT_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/report-export-reconcile";
 import { SWEEP_REQUEST_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/request-receipt-retention";
@@ -527,6 +529,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Decide the citations of hosts whose write reopened more than it settled",
+    id: SCHEDULER_BACKFILL_IDS.citationHostReopens,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: DRAIN_CASE_LAW_CITATION_HOST_REOPENS_TASK,
     reads: "load-governed",
   },
   {
@@ -972,6 +984,14 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: DAY_IN_MS },
     task: SYNC_SOFT_LAW_TASK,
     reads: { budget: "scheduled.softLaw.sync" },
+  },
+  {
+    description: "Refresh official reference interest rates",
+    id: "referenceRates.refresh.sixHourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 6 * 60 * 60 * 1000 },
+    task: REFRESH_REFERENCE_RATES_TASK,
+    reads: { budget: "scheduled.referenceRates.refresh" },
   },
   {
     description: "Refresh global reference lists",

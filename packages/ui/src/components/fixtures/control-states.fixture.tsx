@@ -7,8 +7,11 @@ import { COMPOSER_PICKER_TRIGGER_CLASS } from "../composer-tokens";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../menu";
 import { Popover, PopoverTrigger, PopoverPanel } from "../popover";
 import { Button } from "../button";
+import { DatePickerPopover } from "../date-picker-popover";
 import { TruncatedText } from "../truncated-text";
 import { Textarea } from "../textarea";
+
+const noop = () => undefined;
 
 // States the class names alone cannot show: how a selected plain target
 // looks beside an unselected one, and the height a fixed textarea's rows give.
@@ -46,6 +49,8 @@ const ControlStatesFixture = () => (
     <Textarea aria-label="Growing note" />
     <Textarea aria-label="One fixed row" fieldSizing="fixed" rows={1} />
     <Textarea aria-label="Two fixed rows" fieldSizing="fixed" rows={2} />
+    <DatePickerPopover id="selected-in-range" locale="en-US" onChange={noop} value="2026-03-05" />
+    <DatePickerPopover id="selected-out-of-range" locale="en-US" maxDate="2026-03-04" onChange={noop} value="2026-03-05" />
   </main>
 );
 
