@@ -181,7 +181,7 @@ const makeTtyContext = ({
 const makeToken = (scopes: readonly string[]): string => {
   const encode = (value: object): string =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none", typ: "JWT" })}.${encode({
+  return `${encode({ alg: "EdDSA", typ: "JWT" })}.${encode({
     sub: "user-1",
     exp: Math.floor(Date.now() / 1000) + 3600,
     scope: scopes.map((scope) => `stella:${scope}`).join(" "),

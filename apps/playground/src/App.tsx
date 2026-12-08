@@ -320,7 +320,7 @@ export const App = () => {
           onClick={handleZoomOut}
           disabled={zoom <= ZOOM_MIN}
           disabledReason="Already at minimum zoom."
-          title="Zoom out"
+          aria-label="Zoom out"
           tooltip="Zoom out"
         >
           <MinusIcon />
@@ -340,7 +340,7 @@ export const App = () => {
           onClick={handleZoomIn}
           disabled={zoom >= ZOOM_MAX}
           disabledReason="Already at maximum zoom."
-          title="Zoom in"
+          aria-label="Zoom in"
           tooltip="Zoom in"
         >
           <PlusIcon />

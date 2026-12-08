@@ -51,6 +51,9 @@ const config = {
       v.string(),
       v.nonEmpty(),
       v.maxLength(CHAT_LOCAL_RUN_CALL_ID_MAX_LENGTH),
+      // Harnesses mint the id's tail with no character set; each UTF-8 byte
+      // percent-encodes to at most three in the path.
+      v.maxBytes(CHAT_LOCAL_RUN_CALL_ID_MAX_LENGTH),
     ),
   }),
   query: v.object({

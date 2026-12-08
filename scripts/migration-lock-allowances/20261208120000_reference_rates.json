@@ -1,0 +1,5 @@
+{
+  "create-table-references": "The rate-change foreign key belongs to a new empty table and references the series table created in the same migration, so validation scans no rows. Acquisition is bounded by 1s lock_timeout and each statement by 5s statement_timeout; rollback removes both unpublished tables.",
+  "row-level-security": "ENABLE and FORCE RLS apply only to the two new empty rate tables before publication. ACCESS EXCLUSIVE lasts until the migration commits, with 1s lock_timeout and 5s statement_timeout; rollback removes the unpublished tables.",
+  "create-policy": "The read and ingestion policies are installed on the two new empty rate tables before publication and their expressions read no relations. ACCESS EXCLUSIVE lasts until the migration commits, with 1s lock_timeout and 5s statement_timeout; rollback removes the unpublished tables and policies."
+}

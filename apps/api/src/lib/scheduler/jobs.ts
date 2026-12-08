@@ -97,6 +97,7 @@ import { MEMORY_CURATOR_TASK } from "@/api/lib/scheduler/tasks/memory-curator";
 import { MEMORY_EXTRACTOR_TASK } from "@/api/lib/scheduler/tasks/memory-extractor";
 import { RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK } from "@/api/lib/scheduler/tasks/organization-access-state-reconcile";
 import { RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
+import { REFRESH_REFERENCE_RATES_TASK } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
 import { SWEEP_REGISTRATIONS_TASK } from "@/api/lib/scheduler/tasks/registration-retention";
 import { RECONCILE_REPORT_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/report-export-reconcile";
 import { SWEEP_REQUEST_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/request-receipt-retention";
@@ -972,6 +973,14 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: DAY_IN_MS },
     task: SYNC_SOFT_LAW_TASK,
     reads: { budget: "scheduled.softLaw.sync" },
+  },
+  {
+    description: "Refresh official reference interest rates",
+    id: "referenceRates.refresh.sixHourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 6 * 60 * 60 * 1000 },
+    task: REFRESH_REFERENCE_RATES_TASK,
+    reads: { budget: "scheduled.referenceRates.refresh" },
   },
   {
     description: "Refresh global reference lists",

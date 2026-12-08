@@ -69,13 +69,26 @@ describe("resolving a paragraph reference", () => {
     });
   });
 
+  test("a block the court did not number shows the paragraph mark, never a count of blocks", () => {
+    expect(resolve("h-1", "h-1")?.label).toBe("[¶]");
+    // Between two unnumbered blocks there is no number to span.
+    expect(resolve("p-1", "h-1")?.label).toBe("[¶]");
+    expect(resolve("p-1", "p-1")?.paragraphs).toEqual([
+      {
+        anchorId: "p-1",
+        number: null,
+        text: "The complainant lodged a constitutional complaint.",
+      },
+    ]);
+  });
+
   test("a range resolves to every block it covers, in reading order", () => {
     const reference = resolve("p-1", "p-3");
-    expect(reference?.label).toBe("[¶1]-[10]");
+    expect(reference?.label).toBe("[¶]-[10]");
     expect(reference?.paragraphs).toEqual([
       {
         anchorId: "p-1",
-        number: "¶1",
+        number: null,
         text: "The complainant lodged a constitutional complaint.",
       },
       {
@@ -83,7 +96,7 @@ describe("resolving a paragraph reference", () => {
         number: "9",
         text: "The court of appeal did not address the objection.",
       },
-      { anchorId: "h-1", number: "¶3", text: "Assessment" },
+      { anchorId: "h-1", number: null, text: "Assessment" },
       {
         anchorId: "p-3",
         number: "10",

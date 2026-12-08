@@ -43,6 +43,7 @@ import {
   desktopRunnerLinkedFolderSchema,
   type DesktopRunnerReasoningEffort,
   desktopRunnerServerMessageSchema,
+  type DesktopRunnerSessionLossReason,
 } from "@stll/api-contract/desktop-runner";
 
 import {
@@ -935,6 +936,76 @@ export const recordBackgroundTasks = async (
       : "not_current";
   });
 
+type LateSessionLossOptions = SessionOptions & {
+  runId: string;
+  reason: DesktopRunnerSessionLossReason;
+};
+
+/**
+ * A finished run's session is lost after all: the harness process its
+ * completed turn kept for background work said, as it exited after the
+ * run's finish, that it could not save the session. The run then names no
+ * session or boundary, as a finish that said so would leave it, so the
+ * chat's next turn on the computer starts from its messages. Applying it
+ * again changes nothing. `not_current` when the socket was replaced,
+ * `unknown_run` for a run that is not this computer's or ended without a
+ * finish (it names no session to lose), `not_finished` while the run's
+ * finish has not arrived: the desktop sends the report again after its next
+ * `welcome`.
+ */
+export const recordLateSessionLoss = async (
+  db: DesktopRunnerDb,
+  { binding, sessionId, runId, reason }: LateSessionLossOptions,
+): Promise<"applied" | "not_current" | "unknown_run" | "not_finished"> =>
+  await withAggregateTransaction(db, async (tx) => {
+    const [row] = await tx
+      .select({ sessionId: runner.sessionId })
+      .from(runner)
+      .where(and(runnerKey(binding), eq(runner.sessionId, sessionId)))
+      .limit(1);
+    if (row === undefined) {
+      return "not_current";
+    }
+    const [run] = await tx
+      .select({ state: runs.state })
+      .from(runs)
+      .where(and(boundTo(binding), eq(runs.runId, runId)))
+      .limit(1);
+    if (run === undefined) {
+      return "unknown_run";
+    }
+    switch (run.state) {
+      case "finished":
+        break;
+      case "assigned":
+      case "running":
+      case "waiting_for_computer":
+        return "not_finished";
+      case "rejected":
+      case "lost":
+        return "unknown_run";
+      default:
+        run.state satisfies never;
+        return panic("Unhandled desktop runner run state");
+    }
+    // audit: skip - runner socket bookkeeping; the run's caller audits the work
+    await tx
+      .update(runs)
+      .set({
+        harnessSessionId: null,
+        harnessBoundary: null,
+        harnessSessionLost: reason,
+      })
+      .where(
+        and(
+          boundTo(binding),
+          eq(runs.runId, runId),
+          isNull(runs.harnessSessionLost),
+        ),
+      );
+    return "applied";
+  });
+
 type RunTransitionOptions = {
   binding: RunnerBinding;
   runId: string;
@@ -1077,6 +1148,34 @@ type AdvanceOptions = {
 };
 
 /**
+ * The session a finished run leaves. A lost session is dropped, whatever
+ * else the finish names, so no later turn resumes or forks it. A run that
+ * ends without naming its session keeps the one it reported opening. A
+ * boundary is a point in the session the finish names; the contract lets
+ * only a completed run send one.
+ */
+const finishedSession = (
+  message: Extract<
+    SequencedRunMessage,
+    { type: typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished }
+  >,
+) => {
+  if (message.harnessSessionLost !== null) {
+    return {
+      harnessSessionId: null,
+      harnessBoundary: null,
+      harnessSessionLost: message.harnessSessionLost,
+    };
+  }
+  return {
+    harnessSessionId: message.harnessSessionId ?? sql`${runs.harnessSessionId}`,
+    harnessBoundary:
+      message.harnessSessionId === null ? null : message.harnessBoundary,
+    harnessSessionLost: null,
+  };
+};
+
+/**
  * Advance a run's acknowledged position by one. A message proves the desktop
  * accepted the run; `run.finished` ends it, anything else keeps it running.
  */
@@ -1112,14 +1211,7 @@ const advanceRun = async ({
         set: {
           ...advanced,
           outcome: message.outcome,
-          // A run that ends without naming its session keeps the one it
-          // reported opening.
-          harnessSessionId:
-            message.harnessSessionId ?? sql`${runs.harnessSessionId}`,
-          // A boundary is a point in the session the finish names; the
-          // contract lets only a completed run send one.
-          harnessBoundary:
-            message.harnessSessionId === null ? null : message.harnessBoundary,
+          ...finishedSession(message),
         },
         recordTransitionAuditEvent: skipRunAudit,
       });
@@ -2713,7 +2805,9 @@ type ChatRunSessionOptions = {
 export type ChatRunSession =
   | { type: "fresh" }
   | { type: "resume"; sessionId: string }
-  | { type: "fork"; sessionId: string; boundary: string };
+  | { type: "fork"; sessionId: string; boundary: string }
+  /** The session resume would continue was lost: fresh, saying why. */
+  | { type: "lost"; reason: DesktopRunnerSessionLossReason };
 
 /**
  * The harness session turn `chat.turnId` continues on this computer and
@@ -2724,6 +2818,9 @@ export type ChatRunSession =
  * - Resume: the newest run of the thread on this computer and harness left
  *   the session, and its turn's answer is still the message right before the
  *   one this turn answers.
+ * - Lost: as for a resume, but that run's finish said its session cannot be
+ *   resumed. The turn starts fresh and says why; nothing older is resumed
+ *   or forked in its place, since that run reached the harness.
  * - Fork: an edit or a regeneration deleted later messages, and the message
  *   right before the one this turn answers is the answer of an earlier run
  *   whose turn completed at a recorded boundary. A session only grows (a
@@ -2766,10 +2863,12 @@ export const readChatRunSession = async (
   // without naming a session, or no computer picked it up. Any other run
   // without one (lost, or still open) may have reached it before its
   // session id arrived, so it hides the session and the turn starts fresh.
+  // A run whose finish said its session is lost reached the harness too.
   const newest = db
     .select({
       state: runs.state,
       harnessSessionId: runs.harnessSessionId,
+      harnessSessionLost: runs.harnessSessionLost,
       chatTurnId: runs.chatTurnId,
     })
     .from(runs)
@@ -2778,6 +2877,7 @@ export const readChatRunSession = async (
         sameSessions,
         or(
           isNotNull(runs.harnessSessionId),
+          isNotNull(runs.harnessSessionLost),
           and(
             ne(runs.state, "finished"),
             ne(runs.state, "rejected"),
@@ -2826,22 +2926,31 @@ export const readChatRunSession = async (
     );
   const resumed = (
     await db
-      .select({ harnessSessionId: newest.harnessSessionId })
+      .select({
+        harnessSessionId: newest.harnessSessionId,
+        harnessSessionLost: newest.harnessSessionLost,
+      })
       .from(newest)
       .innerJoin(chatTurns, eq(chatTurns.id, newest.chatTurnId))
       .where(
         and(
           eq(newest.state, "finished"),
-          isNotNull(newest.harnessSessionId),
+          or(
+            isNotNull(newest.harnessSessionId),
+            isNotNull(newest.harnessSessionLost),
+          ),
           eq(chatTurns.threadId, chat.threadId),
           eq(chatTurns.assistantMessageId, sql`(${continued})`),
           unrevisedSince(newest.chatTurnId),
         ),
       )
       .limit(1)
-  ).at(0)?.harnessSessionId;
-  if (resumed !== undefined && resumed !== null) {
-    return { type: "resume", sessionId: resumed };
+  ).at(0);
+  if (resumed !== undefined && resumed.harnessSessionLost !== null) {
+    return { type: "lost", reason: resumed.harnessSessionLost };
+  }
+  if (resumed !== undefined && resumed.harnessSessionId !== null) {
+    return { type: "resume", sessionId: resumed.harnessSessionId };
   }
   if (!capabilities.includes("fork")) {
     return { type: "fresh" };

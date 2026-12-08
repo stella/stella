@@ -12,10 +12,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 import { isPlainTextQuarantineSourceDocumentId } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import {
-  sharedTextRuleForPlainTextRefusal,
-  type SharedTextRuleId,
-} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import type { SharedTextRuleId } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   decodeSourceRawEnvelope,
   decodeSourceRawEnvelopeObjects,
@@ -33,6 +30,7 @@ import {
   FAILURE_EVIDENCE_VERSION,
   type IngestionFailureEvidence,
 } from "./pipeline/failure-evidence";
+import { plainTextRefusalOf } from "./plain-text-refusal";
 
 const SHA256 = /^[\da-f]{64}$/u;
 
@@ -492,14 +490,10 @@ export type FailureEvidenceRederivation =
 
 const refusedPlainText = (
   error: PlainTextError,
-): FailureEvidenceRederivation => {
-  const refusedTextRule = sharedTextRuleForPlainTextRefusal(error.reason);
-  return {
-    type: "refused",
-    reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
-    ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
-  };
-};
+): FailureEvidenceRederivation => ({
+  type: "refused",
+  ...plainTextRefusalOf(error),
+});
 
 /** Only the registration's stored-input parser receives the retained capture. */
 export const rederiveFailureEvidenceFromStoredRaw = async ({

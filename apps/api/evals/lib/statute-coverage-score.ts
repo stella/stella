@@ -1,3 +1,5 @@
+import { regExpEscape } from "@stll/text-normalize";
+
 /**
  * Scoring for `statute-coverage.ts`: deterministic, over the read_statute
  * calls a run made and the answer it gave. No judge model.
@@ -44,7 +46,7 @@ export type StatuteCoverageScore = {
 /** `§ 311` and `§311`, never `§ 3110` or `§ 311a`. */
 const citesSection = (answer: string, section: string): boolean =>
   new RegExp(
-    String.raw`§\s*${RegExp.escape(section)}(?![\p{L}\p{N}])`,
+    String.raw`§\s*${regExpEscape(section)}(?![\p{L}\p{N}])`,
     "u",
   ).test(answer);
 

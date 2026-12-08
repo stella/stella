@@ -278,9 +278,22 @@ const FIXTURES: readonly Fixture[] = [
   }),
 ];
 
-const unusedScopedDb = asTestRaw<ScopedDb>(async () => {
-  throw new Error("These reads answer from their test dependencies.");
-});
+// Every read answers from the test dependencies, except the organization's
+// practice jurisdictions, which the reading order reads (none here).
+const unusedScopedDb = asTestRaw<ScopedDb>(
+  async (read: (tx: unknown) => unknown) =>
+    await read({
+      query: new Proxy(
+        {},
+        {
+          get: (_tables, table) =>
+            table === "organizationSettings"
+              ? { findFirst: async () => undefined }
+              : panic("These reads answer from their test dependencies."),
+        },
+      ),
+    }),
+);
 
 let userCounter = 0;
 

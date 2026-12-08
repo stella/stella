@@ -1,3 +1,5 @@
+// Paces the publisher requests against live ingestion through the shared gate.
+import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";

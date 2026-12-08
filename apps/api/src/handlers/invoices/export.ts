@@ -198,22 +198,24 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
         );
       }
       return Result.ok(
-        await deliverFile({
-          downloadUrl,
-          fileName,
-          owner: {
-            organizationId,
-            userId: user.id,
-            source: { type: "stored", workspaceId, key, keyspace: "exports" },
-          },
-          contentType: file.contentType,
-          bytes: file.body,
-          includeText: body.includeText,
-          textCursor: body.textCursor,
-          expiresAt: Temporal.Now.instant()
-            .add({ seconds: EXPORT_URL_TTL_SECONDS })
-            .toString(),
-        }),
+        yield* Result.await(
+          deliverFile({
+            downloadUrl,
+            fileName,
+            owner: {
+              organizationId,
+              userId: user.id,
+              source: { type: "stored", workspaceId, key, keyspace: "exports" },
+            },
+            contentType: file.contentType,
+            bytes: file.body,
+            includeText: body.includeText,
+            textCursor: body.textCursor,
+            expiresAt: Temporal.Now.instant()
+              .add({ seconds: EXPORT_URL_TTL_SECONDS })
+              .toString(),
+          }),
+        ),
       );
     },
   );

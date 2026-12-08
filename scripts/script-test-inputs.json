@@ -212,6 +212,14 @@
     "scripts/codemod-icons.test.ts": ["packages/ui/**"],
     "scripts/contract-domain-ledger.test.ts": ["**"],
     "scripts/create-release-manifest.test.sh": ["**"],
+    "scripts/crypto-inventory.test.ts": [
+      ".oxlint-plugins/crypto-algorithm-policy.ts",
+      ".oxlint-plugins/database-access.ts",
+      ".oxlint-plugins/module-id.ts",
+      ".oxlint-plugins/utils.ts",
+      "scripts/crypto-algorithm-owners.ts",
+      "scripts/crypto-inventory.ts"
+    ],
     "scripts/dated-waiver-healing-workflow.test.ts": ["**"],
     "scripts/dated-waiver-healing.test.ts": ["**"],
     "scripts/dated-waiver-probes.test.ts": ["**"],
@@ -308,6 +316,7 @@
     "scripts/hosted-buildx-cleanup.test.ts": ["**"],
     "scripts/install-free-ci.test.ts": ["**"],
     "scripts/install-packed-cli.test.ts": ["**"],
+    "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
@@ -367,6 +376,7 @@
     "scripts/package-api-export-space.test.ts": ["**"],
     "scripts/package-api-report.test.ts": ["**"],
     "scripts/parse-memo.test.ts": ["**"],
+    "scripts/parser-output-derived.test.ts": ["**"],
     "scripts/parser-output-diff.test.ts": ["**"],
     "scripts/parser-registry.test.ts": ["**"],
     "scripts/plan-output-codec.test.ts": ["**"],
@@ -493,6 +503,7 @@
     "scripts/staging-source-provenance.test.ts": ["**"],
     "scripts/staging-wake.test.ts": ["**"],
     "scripts/status-write-shapes.test.ts": ["**"],
+    "scripts/stella-shared-ref.test.ts": ["**"],
     "scripts/stll-registry-resolutions.test.ts": ["**"],
     "scripts/stylelint.test.ts": ["**"],
     "scripts/suppression-waivers.test.ts": ["**"],
@@ -527,6 +538,12 @@
       "scripts/upload-release-assets.sh"
     ],
     "scripts/validate-main-heavy-sha.test.ts": ["**"],
+    "scripts/valkey-acl-manifest.test.ts": [
+      "apps/api/src/bullmq-queue-hosts.ts",
+      "apps/api/src/bullmq-queue-identities.ts",
+      "packages/redis-config/**"
+    ],
+    "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
@@ -566,6 +583,8 @@
     "scripts/env-dependency-readers.test.ts": "Builds Cargo.lock files and crate sources in temporary fixtures; uses only its static import closure.",
     "scripts/env-source-readers.test.ts": "Checks reader and schema sources held in memory; uses only its static import closure.",
     "scripts/oxlint-rule-ids.test.ts": "Exercises plugin aliases and canonicalization with in-memory rule fixtures; does not invoke the filesystem-backed rule catalog.",
-    "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure."
+    "scripts/parser-output-derived-proof.test.ts": "Compares in-memory derived stream outputs through the real verdict path; reads no files.",
+    "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure.",
+    "scripts/workflow-test-inputs.test.ts": "Evaluates in-memory workflow fixtures and a composite action written to a temporary fixture; uses only its static import closure."
   }
 }

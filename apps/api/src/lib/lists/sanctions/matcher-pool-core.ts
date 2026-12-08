@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { Worker } from "node:worker_threads";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -19,6 +19,14 @@ import type {
   reportSanctionsScreeningFailure,
   SanctionsMatcherFailureCause,
 } from "./screening-failure";
+
+/** A matcher worker that exited; `code` (`exit_1`) is what the failure log keeps. */
+export class SanctionsMatcherExitError extends TaggedError(
+  "SanctionsMatcherExitError",
+)<{
+  message: string;
+  code: string;
+}> {}
 
 export const SANCTIONS_MATCHER_CONFIG = {
   poolSize: 1,
@@ -456,12 +464,16 @@ const ensureMatcherWorker = ({
       detachRetirement,
     });
   });
-  worker.on("exit", () => {
+  worker.on("exit", (exitCode: number) => {
     handleMatcherExit({
       slot,
       worker,
       notify,
       reason: "worker-exit",
+      error: new SanctionsMatcherExitError({
+        message: "The sanctions matcher worker exited",
+        code: `exit_${exitCode}`,
+      }),
       reportFailure,
       reportUnownedFailure,
       detachRetirement,

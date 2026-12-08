@@ -20,8 +20,6 @@ import {
   type DecisionIdentifierType,
 } from "@stll/legal-ast/decision-identifier";
 
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import type { CitationDecisionTypeHint } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { classifyCitation } from "@/api/handlers/case-law/citation-kind";
 import type {
   CitationKind,
@@ -36,6 +34,8 @@ import {
 import { extractContexts } from "@/api/handlers/case-law/polarity/context";
 import type { CitationWindows } from "@/api/handlers/case-law/polarity/context";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import type { CitationDecisionTypeHint } from "@/api/lib/case-law/citation-decision-type-hint";
 
 type ExtractedCitation = ReturnType<typeof extractCitations>[number];
 

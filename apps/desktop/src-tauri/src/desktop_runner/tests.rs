@@ -725,6 +725,7 @@ async fn a_finished_run_is_forgotten_once_acknowledged_and_a_run_welcome_omits_i
         outcome: RunOutcome::Completed,
         harness_session_id: Some("session-1".to_owned()),
         harness_boundary: Some("turn-1".to_owned()),
+        harness_session_lost: None,
       })
       .unwrap()
       .get(),

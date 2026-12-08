@@ -71,7 +71,7 @@ const REVIEWED_EXEMPTIONS = {
 } as const;
 
 const RENDERER_CALL =
-  /\b(?:renderInvoiceDocumentPdf|invoiceDocumentRenderOptions|buildInvoiceTemplateData|buildInvoicePaymentPayload|buildPayBySquarePayload|buildCzechQrPaymentPayload|buildPolishQrPaymentPayload|requestsPayment|invoiceAmountDue|renderInvoiceWithTypst|buildInvoiceExportFile|toExportRecords)\(|@stll\/invoicing\/pay-by-square|\(\s*(?:[\w.]+\.)?outstandingAmount\s*[,)]/u;
+  /\b(?:renderInvoiceDocumentPdf|invoiceDocumentRenderOptions|buildInvoiceTemplateData|buildInvoicePaymentPayload|buildPayBySquarePayload|buildCzechQrPaymentPayload|buildPolishQrPaymentPayload|buildEpcQrPaymentPayload|requestsPayment|invoiceAmountDue|renderInvoiceWithTypst|buildInvoiceExportFile|toExportRecords)\(|@stll\/invoicing\/pay-by-square|\(\s*(?:[\w.]+\.)?outstandingAmount\s*[,)]/u;
 const NOT_PRODUCT_SOURCE =
   /(?:\.test\.tsx?$|\.test-helpers\.ts$|type-test\.ts$|\/fixtures\.ts$|^src\/tests\/)/u;
 

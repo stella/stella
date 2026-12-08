@@ -55,7 +55,7 @@ test("allows the documented elapsed time arithmetic exception", async () => {
         `const boundary = \`\${cursor}::timestamp AT TIME ZONE 'UTC'\`;`,
         'const both = \'YYYY-MM-DD"T"HH24:MI:SS.US ::timestamp AT TIME ZONE "UTC"\';',
       ].join("\n"),
-      { sourcePath: "apps/api/src/handlers/case-law/citation-authority.ts" },
+      { sourcePath: "apps/api/src/lib/case-law/citation-authority.ts" },
     ),
   ).toEqual([]);
 });

@@ -55,10 +55,6 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import {
-  courtWeightSql,
-  polarityWeightSql,
-} from "@/api/handlers/case-law/citation-score";
-import {
   decisionIdentityLocatorOf,
   decisionIdsNamedBy,
   docketFamilyKeyToRead,
@@ -100,6 +96,10 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import {
+  courtWeightSql,
+  polarityWeightSql,
+} from "@/api/lib/case-law/citation-score";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import {
   courtTierSqlFromMap,

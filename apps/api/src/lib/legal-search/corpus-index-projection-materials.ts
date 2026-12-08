@@ -1,10 +1,7 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
-import {
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
-  type DecisionIdentifier,
-} from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -18,15 +15,28 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
-import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
-  caseLawProjectionInputFromCanonical,
+  CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION,
+  type CorpusProjectionCanonicalInvalid,
+  groupCaseLawIdentifiersByDecision,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import type {
+  CaseLawProjectionInput,
+  CorpusIndexProjectionInput,
+  LegislationV2ProjectionInput,
+} from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import {
+  caseLawProjectionRow,
   LEGISLATION_PROJECTION_CANONICAL_COLUMNS,
-  legislationProjectionInputFromCanonical,
+  legislationProjectionRow,
   readActiveCorpusProjectionManifest,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
+import {
+  type CorpusProjectionRowOutcome,
+  deriveCorpusProjectionRow,
+} from "@/api/lib/legal-search/corpus-index-projection-row";
 import {
   CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
   type CorpusProjectionIntentLease,
@@ -45,21 +55,27 @@ export type CorpusProjectionMaterial =
   | (CorpusProjectionMaterialBase & {
       family: "case_law";
       manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
-      input: ReturnType<typeof caseLawProjectionInputFromCanonical>;
+      input: CaseLawProjectionInput;
       astS3Key: string | null;
     })
   | (CorpusProjectionMaterialBase & {
       family: "legislation";
       manifest: Extract<CorpusIndexManifest, { family: "legislation" }>;
-      input: ReturnType<typeof legislationProjectionInputFromCanonical>;
+      input: LegislationV2ProjectionInput;
       astS3Key: string | null;
     });
 
-type CorpusProjectionMaterialRejection = {
-  lease: CorpusProjectionIntentLease;
-  status: "lease_lost" | "stale" | "canonical_input_mismatch" | "unreadable";
-  reason: string;
-};
+type CorpusProjectionMaterialRejection =
+  | {
+      lease: CorpusProjectionIntentLease;
+      status:
+        "lease_lost" | "stale" | "canonical_input_mismatch" | "unreadable";
+      reason: string;
+    }
+  | ({
+      lease: CorpusProjectionIntentLease;
+      status: "canonical_invalid";
+    } & CorpusProjectionCanonicalInvalid);
 
 export type CorpusProjectionMaterialsResult = {
   ready: CorpusProjectionMaterial[];
@@ -142,17 +158,21 @@ const stateMatchesLease = (
   state.desiredFingerprint === lease.fingerprint &&
   state.desiredIndexId === lease.indexId;
 
-const descriptorMatchesLease = (
-  descriptor: ReturnType<typeof deriveCorpusIndexProjectionDescriptor>,
+const upsertMatchesLease = (
+  descriptor: { fingerprint: string; indexId: string },
   lease: CorpusProjectionIntentLease,
 ): boolean =>
-  descriptor.action === "upsert" &&
   descriptor.fingerprint === lease.fingerprint &&
   descriptor.indexId === lease.indexId;
 
+type ReadRejectionStatus = Exclude<
+  CorpusProjectionMaterialRejection["status"],
+  "canonical_invalid"
+>;
+
 const rejection = (
   lease: CorpusProjectionIntentLease,
-  status: CorpusProjectionMaterialRejection["status"],
+  status: ReadRejectionStatus,
   reason: string,
 ): CorpusProjectionMaterialRejection => ({ lease, status, reason });
 
@@ -161,11 +181,17 @@ type MaterialRow = {
   textS3Key: string | null;
 };
 
-type ProjectedMaterialRow = {
-  descriptor: ReturnType<typeof deriveCorpusIndexProjectionDescriptor>;
+/**
+ * How a family reads one of its rows: `outcome` is the row judged by the
+ * shared rule (`deriveCorpusProjectionRow`), and `material` builds the ready
+ * material of an upsert from its input.
+ */
+type ProjectedMaterialRow<TInput extends CorpusIndexProjectionInput> = {
+  outcome: CorpusProjectionRowOutcome<TInput>;
   material: (
     lease: CorpusProjectionIntentLease,
     textS3Key: string,
+    input: TInput,
   ) => CorpusProjectionMaterial;
 };
 
@@ -183,7 +209,15 @@ type ProjectedMaterialRow = {
 // lease's epoch, fingerprint and index, and the canonical row still derives
 // that content. The canonical row's epoch is not compared, since another
 // generation's change moves it without touching what this lease carries.
-const sortLeasesByReadiness = <Row extends MaterialRow>(
+//
+// A current lease whose row cannot become input is canonically invalid
+// (`deriveCorpusProjectionRow`): that rejects the lease alone, so one row
+// never fails the batch. `project` itself resolves the batch's lookups for
+// the row, so a failure there, like a failure of the reads, fails the batch.
+export const sortLeasesByReadiness = <
+  Row extends MaterialRow,
+  TInput extends CorpusIndexProjectionInput,
+>(
   {
     leases,
     intents,
@@ -195,7 +229,7 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
     states: ReadonlyMap<string, StateSnapshot>;
     rows: readonly Row[];
   },
-  project: (row: Row) => ProjectedMaterialRow,
+  project: (row: Row) => ProjectedMaterialRow<TInput>,
 ): CorpusProjectionMaterialsResult => {
   const byEntityId = new Map<string, Row>(
     rows.map((row) => [row.documentId, row]),
@@ -207,12 +241,17 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
   ):
     | { type: "ready"; material: CorpusProjectionMaterial }
     | { type: "rejected"; rejection: CorpusProjectionMaterialRejection } => {
-    const rejected = (
-      status: CorpusProjectionMaterialRejection["status"],
-      reason: string,
-    ) => ({
+    const rejected = (status: ReadRejectionStatus, reason: string) => ({
       type: "rejected" as const,
       rejection: rejection(lease, status, reason),
+    });
+    const quarantined = (found: CorpusProjectionCanonicalInvalid) => ({
+      type: "rejected" as const,
+      rejection: {
+        lease,
+        status: "canonical_invalid" as const,
+        ...found,
+      },
     });
     const intent = intents.get(lease.intentId);
     if (intent === undefined || !intentMatchesLease(intent, lease)) {
@@ -229,8 +268,17 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
         "projection reservation rejected: its canonical row disappeared",
       );
     }
-    const { descriptor, material } = project(row);
-    if (!descriptorMatchesLease(descriptor, lease)) {
+    const { outcome, material } = project(row);
+    if (outcome.type === "invalid") {
+      return quarantined(outcome.invalid);
+    }
+    // An erasure the row now owes is decided before its shape, so a lease of
+    // a row that must leave the index is a mismatch settlement re-derives,
+    // never a quarantine.
+    if (
+      outcome.type === "erase" ||
+      !upsertMatchesLease(outcome.descriptor, lease)
+    ) {
       return rejected(
         "canonical_input_mismatch",
         "projection reservation rejected: its canonical input differs",
@@ -239,7 +287,10 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
     if (row.textS3Key === null) {
       return rejected("unreadable", "canonical text pointer is absent");
     }
-    return { type: "ready", material: material(lease, row.textS3Key) };
+    return {
+      type: "ready",
+      material: material(lease, row.textS3Key, outcome.input),
+    };
   };
   const judged = leases.map(judge);
   return {
@@ -250,6 +301,50 @@ const sortLeasesByReadiness = <Row extends MaterialRow>(
       outcome.type === "rejected" ? [outcome.rejection] : [],
     ),
   };
+};
+
+type CaseLawMaterialIdentifier = {
+  decisionId: string;
+  type: DecisionIdentifier["type"];
+  value: string;
+};
+
+/**
+ * The batch's identifiers, bounded per decision rather than per batch, so a
+ * decision over the cap is the only one it affects. Ordered by decision,
+ * type and value: the order the projection input lists them in.
+ */
+export const readCaseLawMaterialIdentifiersTx = async (
+  tx: Transaction,
+  decisionIds: readonly ReturnType<typeof brandPersistedCaseLawDecisionId>[],
+): Promise<CaseLawMaterialIdentifier[]> => {
+  const ranked = tx
+    .select({
+      decisionId: caseLawDecisionIdentifiers.decisionId,
+      type: caseLawDecisionIdentifiers.type,
+      value: caseLawDecisionIdentifiers.value,
+      rank: sql<number>`row_number() OVER (PARTITION BY ${caseLawDecisionIdentifiers.decisionId} ORDER BY ${caseLawDecisionIdentifiers.type}, ${caseLawDecisionIdentifiers.value})`.as(
+        "identifier_rank",
+      ),
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]))
+    .as("ranked_identifiers");
+  const rows = await tx
+    .select({
+      decisionId: ranked.decisionId,
+      type: ranked.type,
+      value: ranked.value,
+    })
+    .from(ranked)
+    .where(lte(ranked.rank, CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION))
+    .orderBy(asc(ranked.decisionId), asc(ranked.type), asc(ranked.value))
+    .limit(decisionIds.length * CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION);
+  return rows.map(({ decisionId, type, value }) => ({
+    decisionId: String(decisionId),
+    type,
+    value,
+  }));
 };
 
 type ReadCaseLawMaterialsOptions = {
@@ -297,43 +392,10 @@ const readCaseLawMaterials = async ({
     .innerJoin(caseLawSources, eq(caseLawSources.id, caseLawDecisions.sourceId))
     .where(inArray(caseLawDecisions.id, entityIds))
     .limit(entityIds.length);
-  const identifiers = await tx
-    .select({
-      decisionId: caseLawDecisionIdentifiers.decisionId,
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(inArray(caseLawDecisionIdentifiers.decisionId, entityIds))
-    .orderBy(
-      asc(caseLawDecisionIdentifiers.decisionId),
-      asc(caseLawDecisionIdentifiers.type),
-      asc(caseLawDecisionIdentifiers.value),
-    )
-    .limit(entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
-  if (
-    identifiers.length >
-    entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT
-  ) {
-    return panic(
-      `Corpus projection material identifier count exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} per decision`,
-    );
-  }
-  const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
-    entityIds.map((entityId) => [String(entityId), []]),
+  const { identifiersByDecision, invalid } = groupCaseLawIdentifiersByDecision(
+    entityIds.map(String),
+    await readCaseLawMaterialIdentifiersTx(tx, entityIds),
   );
-  for (const identifier of identifiers) {
-    const values = identifiersByDecision.get(identifier.decisionId);
-    if (
-      values === undefined ||
-      values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT
-    ) {
-      return panic(
-        `Corpus projection material identifier invariant failed: ${identifier.decisionId}`,
-      );
-    }
-    values.push({ type: identifier.type, value: identifier.value });
-  }
   const provisionKeysByDecision = await readCaseLawProvisionKeys(
     tx,
     rows.map(({ documentId, jurisdiction }) => ({
@@ -357,33 +419,36 @@ const readCaseLawMaterials = async ({
   });
   return sortLeasesByReadiness(
     { leases, intents, states, rows: signalled },
-    (row) => {
-      const input = caseLawProjectionInputFromCanonical({
-        ...row,
-        identifiers:
-          identifiersByDecision.get(row.documentId) ??
-          panic(
-            `Corpus projection material lost identifiers: ${row.documentId}`,
-          ),
-        vacatedFrom: vacatedByJurisdiction.get(row.jurisdiction) ?? null,
-        provisionKeys:
-          provisionKeysByDecision.get(row.documentId) ??
-          panic(
-            `Corpus projection material lost provision keys: ${row.documentId}`,
-          ),
-      });
-      return {
-        descriptor: deriveCorpusIndexProjectionDescriptor(manifest, input),
-        material: (lease, textS3Key) => ({
-          family: "case_law",
-          lease,
-          manifest,
-          input,
-          textS3Key,
-          astS3Key: row.astS3Key,
-        }),
-      };
-    },
+    (row) => ({
+      outcome: deriveCorpusProjectionRow(
+        manifest,
+        caseLawProjectionRow(
+          {
+            ...row,
+            identifiers:
+              identifiersByDecision.get(row.documentId) ??
+              panic(
+                `Corpus projection material lost identifiers: ${row.documentId}`,
+              ),
+            vacatedFrom: vacatedByJurisdiction.get(row.jurisdiction) ?? null,
+            provisionKeys:
+              provisionKeysByDecision.get(row.documentId) ??
+              panic(
+                `Corpus projection material lost provision keys: ${row.documentId}`,
+              ),
+          },
+          invalid.get(row.documentId),
+        ),
+      ),
+      material: (lease, textS3Key, input: CaseLawProjectionInput) => ({
+        family: "case_law",
+        lease,
+        manifest,
+        input,
+        textS3Key,
+        astS3Key: row.astS3Key,
+      }),
+    }),
   );
 };
 
@@ -419,20 +484,17 @@ const readLegislationMaterials = async ({
     )
     .where(inArray(legislationDocuments.id, entityIds))
     .limit(entityIds.length);
-  return sortLeasesByReadiness({ leases, intents, states, rows }, (row) => {
-    const input = legislationProjectionInputFromCanonical(row);
-    return {
-      descriptor: deriveCorpusIndexProjectionDescriptor(manifest, input),
-      material: (lease, textS3Key) => ({
-        family: "legislation",
-        lease,
-        manifest,
-        input,
-        textS3Key,
-        astS3Key: row.astS3Key,
-      }),
-    };
-  });
+  return sortLeasesByReadiness({ leases, intents, states, rows }, (row) => ({
+    outcome: deriveCorpusProjectionRow(manifest, legislationProjectionRow(row)),
+    material: (lease, textS3Key, input: LegislationV2ProjectionInput) => ({
+      family: "legislation",
+      lease,
+      manifest,
+      input,
+      textS3Key,
+      astS3Key: row.astS3Key,
+    }),
+  }));
 };
 
 /**

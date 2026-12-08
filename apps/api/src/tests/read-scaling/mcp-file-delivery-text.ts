@@ -52,18 +52,20 @@ export const measureReadFileDeliveryText = async ({
     safeDb,
     scopedDb,
   });
-  const delivery = await deliverFile({
-    bytes,
-    contentType: DOCX_MIME_TYPE,
-    fileName,
-    downloadUrl: "https://storage.example.test/agreement",
-    expiresAt: expiry,
-    owner: {
-      organizationId,
-      userId,
-      source: { type: "temporary", uploadId: id },
-    },
-  });
+  const delivery = (
+    await deliverFile({
+      bytes,
+      contentType: DOCX_MIME_TYPE,
+      fileName,
+      downloadUrl: "https://storage.example.test/agreement",
+      expiresAt: expiry,
+      owner: {
+        organizationId,
+        userId,
+        source: { type: "temporary", uploadId: id },
+      },
+    })
+  ).unwrap();
   // The measured cost is the handler's own, so admission never refuses this
   // read for the test host's memory.
   resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
