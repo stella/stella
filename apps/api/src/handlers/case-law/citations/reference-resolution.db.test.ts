@@ -19,6 +19,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
@@ -74,7 +75,10 @@ const dbOf = ({ db }: Matrix): Db =>
 
 const sourceId = createSafeId<"caseLawSource">();
 /** The source whose parser moved reference numbers off the file-number type. */
-const [RETYPE] = IDENTIFIER_RETYPES;
+const RETYPE =
+  IDENTIFIER_RETYPES.find(
+    ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_UOHS,
+  ) ?? panic("the ÚOHS retype is declared");
 const retypedSourceId = createSafeId<"caseLawSource">();
 
 type HolderSpec = {
