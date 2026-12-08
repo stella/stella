@@ -2090,7 +2090,6 @@ test("a failure repeated after its file's group keeps that file", () => {
   const log = [
     "@stll/api:test: bun test v1.4.5 (a7733435c)",
     "@stll/api:test: ::group::src/tools.test.ts:",
-    '@stll/api:test: ::error title=error: Test "exposes every tool" timed out after 5000ms::',
     "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
     "@stll/api:test: ::endgroup::",
     "@stll/api:test:",
@@ -2098,6 +2097,16 @@ test("a failure repeated after its file's group keeps that file", () => {
     "@stll/api:test: (fail) tool set > exposes every tool [5001.00ms]",
     "@stll/api:test:  1 fail",
   ];
+  // The repeat's longer detail wins; the file comes from the grouped record.
+  expect(testFailures(log)).toEqual([
+    {
+      scope: "@stll/api",
+      name: "tool set > exposes every tool",
+      source: "src/tools.test.ts",
+      file: "src/tools.test.ts",
+      detail: ["1 tests failed:"],
+    },
+  ]);
   expect(failedTests(log)).toEqual([
     {
       scope: "@stll/api",
