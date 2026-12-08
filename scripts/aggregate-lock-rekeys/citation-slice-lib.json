@@ -1,0 +1,9 @@
+[
+  {
+    "file": "apps/api/src/lib/case-law/citation-authority.ts",
+    "fromFile": "apps/api/src/handlers/case-law/citation-authority.ts",
+    "from": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
+    "to": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
+    "reason": "Citation authority moved from handlers to lib/case-law unchanged; same advisory lock, same acquisition, no additional acquisition."
+  }
+]

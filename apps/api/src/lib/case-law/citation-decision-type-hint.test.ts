@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   CITATION_DECISION_TYPE_HINT,
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
   detectCitationDecisionTypeHint,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
-import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
+} from "@/api/lib/case-law/citation-decision-type-hint";
 
 const hintsOf = (text: string) =>
   Object.fromEntries(

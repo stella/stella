@@ -425,6 +425,7 @@
       "textPending": "Le texte de la décision est en cours de récupération",
       "textReadFailed": "Le texte de la décision n'a pas pu être chargé",
       "textUnavailable": "Aucun texte n'est disponible pour cette décision",
+      "unnumberedParagraphReference": "Paragraphe sans numéro",
       "versionAtDecisionDateInferred": "Version à la date de la décision (déduite)",
       "versionBasisInferredCompact": "Date de la décision · déduite",
       "versionBasisInferredExplanation": "La version est déduite de la date de la décision. La décision ne précise pas quelle rédaction s’applique."
@@ -1425,6 +1426,7 @@
     "documentLanguage": "Langue du document ({language})",
     "expand": "Développer la réponse",
     "explain": "Expliquer",
+    "explainTurn": "Explique le passage sélectionné.",
     "followUp": "Poser une question complémentaire",
     "followUpRequired": "Saisissez une question complémentaire pour l’envoyer.",
     "invalidCitations": "{count, plural, one {# référence n’a pas pu être vérifiée.} many {# références n’ont pas pu être vérifiées.} other {# références n’ont pas pu être vérifiées.}}",

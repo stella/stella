@@ -26,21 +26,21 @@ import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions
 import { isDecisionDocumentNumberType } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
+import type { DecisionReferenceHints } from "@/api/handlers/case-law/citations/decision-references";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
-} from "@/api/handlers/case-law/citation-decision-type-hint";
-import { citationReaches } from "@/api/handlers/case-law/citation-jurisdiction-policy";
+} from "@/api/lib/case-law/citation-decision-type-hint";
+import { citationReaches } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import type { CitationResolutionRule } from "@/api/handlers/case-law/citation-resolution-status";
-import type { DecisionReferenceHints } from "@/api/handlers/case-law/citations/decision-references";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-resolution-status";
+import type { CitationResolutionRule } from "@/api/lib/case-law/citation-resolution-status";
 import { languageGroupWorkKey } from "@/api/lib/case-law/decision-work";
 
 /** A decision holding the reference's identity, as stored. */

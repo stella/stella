@@ -343,6 +343,12 @@ type ChildSession = {
    */
   pending: AcpSessionUpdate[] | null;
   step: SubagentStep | null;
+  /**
+   * The agent last said the child works (`running`, `requires_action`).
+   * The prompt's answer does not mean its children finished, so the turn
+   * waits on such a child as on a command that outlives the prompt.
+   */
+  working: boolean;
   /** Each message of the child's transcript as it now reads, by id. */
   messages: Map<string, SubagentMessage>;
   /**
@@ -799,6 +805,11 @@ export class AcpTurnSession {
 
   private notification(method: string, params: unknown) {
     if (this.lifecycle.ended) {
+      // The turn is over and its message is final. ACP sends a prompt's
+      // updates before its answer, and work the answer does not end holds
+      // the turn open (`hasOutlivingWork`), so an update now is outside the
+      // protocol and has no turn to show in. The protocol log, when on,
+      // keeps its line.
       return;
     }
     if (method === ACP_AGENT_NOTIFICATIONS.cancelRequest) {
@@ -1047,6 +1058,7 @@ export class AcpTurnSession {
       startedBy: null,
       pending: held ? [] : null,
       step: null,
+      working: false,
       messages: new Map(),
       messageSteps: new Map(),
     };
@@ -1073,10 +1085,16 @@ export class AcpTurnSession {
     if (child === null) {
       return;
     }
+    if (update.state === undefined) {
+      // The state is left as it was.
+      return;
+    }
     const state = update.state?.state;
     if (state === undefined || !isAcpSubagentState(state)) {
-      // No state, a cleared one, or one stella does not know: whether the
-      // subagent works is not confirmed either way.
+      // A cleared state, or one stella does not know: whether the subagent
+      // works is not confirmed either way, so the turn does not wait on it.
+      child.working = false;
+      this.maybeSettleBackground(false);
       return;
     }
     switch (state) {
@@ -1084,11 +1102,16 @@ export class AcpTurnSession {
       // starts it may name it later still.
       case "running":
       case "requires_action":
+        child.working = true;
+        this.maybeSettleBackground(false);
         return;
       case "idle":
+        child.working = false;
         this.childIdle(child, subagentEnding(update.state?.stopReason ?? null));
         return;
       case "unknown":
+        child.working = false;
+        this.maybeSettleBackground(false);
         return;
       default:
         state satisfies never;
@@ -1750,9 +1773,29 @@ export class AcpTurnSession {
     return false;
   }
 
+  /**
+   * Work the prompt's answer does not end: a command the agent says outlives
+   * the prompt, or a subagent it last said works. Its child sessions report
+   * after the parent's answer (ACP subagents: neither the answer nor the
+   * parent's idle state means every child finished), so the turn stays open
+   * for what they still show; ending it would close the agent's input,
+   * which cancels them.
+   */
+  private hasOutlivingWork(): boolean {
+    if (this.hasOutlivingTools()) {
+      return true;
+    }
+    for (const child of this.children.values()) {
+      if (child.working) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private hasHeldCompletionBlocker() {
     return (
-      this.hasOutlivingTools() ||
+      this.hasOutlivingWork() ||
       this.permissions.size > 0 ||
       this.answeredPrompt < this.latestPrompt
     );
@@ -1916,7 +1959,7 @@ export class AcpTurnSession {
       });
       return;
     }
-    if (this.hasOutlivingTools()) {
+    if (this.hasOutlivingWork()) {
       this.heldForBackground = true;
       return;
     }

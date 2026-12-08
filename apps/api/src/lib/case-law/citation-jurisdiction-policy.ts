@@ -29,8 +29,8 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 
-import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
-import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 
 export type CitationResolutionJurisdictionPolicy = {
   /**

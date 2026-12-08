@@ -11,6 +11,11 @@ import type {
   ReaderAnswerCitation,
 } from "@stll/api-contract/reader-answers";
 import { READER_ANSWER_QUESTION_MAX_LENGTH } from "@stll/api-contract/reader-answers";
+import {
+  nameReaderAnswerParagraphs,
+  readerAnswerMarkedCitations,
+  readerAnswerParagraphNaming,
+} from "@stll/decision-reader/reader-answer-paragraph-names";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
@@ -26,6 +31,7 @@ import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { CitationChip } from "@/components/references/citation-chip";
+import { CitationClosing } from "@/components/references/citation-closing";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
 import { inlineDecisionCitationText } from "@/components/references/inline-decision-citation.logic";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
@@ -41,9 +47,12 @@ import {
   withoutTrailingBlanks,
 } from "./reader-answer-markdown";
 import type { ReaderAnswerCitationProse } from "./reader-answer-markdown";
+import { READER_NOTES_TOOLBAR_CLEARANCE_CLASS } from "./reader-notes-toolbar";
 
 type ReaderAnswerCitationChipProps = {
   citation: ReaderAnswerCitation;
+  /** The punctuation that closes on the citation, kept on its line. */
+  closing: ReactNode;
   /** The open decision's language, for the paragraph text a chip previews. */
   language: string;
   onCitation: (citation: ReaderAnswerCitation) => void;
@@ -127,8 +136,78 @@ export const useReaderAnswerCitationWordsFormat =
   };
 
 /**
- * The whole answer as Copy gives it: each message as the card shows it, an
- * answer's citations in the words its chips show.
+ * An answer's messages as the card shows them; the stored text, which the
+ * model reads on a follow-up, stays as it is.
+ * - An explain answer opens with the request the reader made by choosing
+ *   Explain, stored in the model's words: it reads in the reader's language
+ *   (`explainTurn`), for answers stored before this too.
+ * - The answer's prose names the open decision's paragraphs by the numbers the
+ *   court printed (`readerAnswerParagraphNaming`, the API's own rule as it
+ *   stores an answer), so an answer stored before that rule reads alike.
+ *   Each answer is read against the thread as the reader sees it, and against
+ *   the questions as the reader typed them.
+ */
+export const readerAnswerShownMessages = ({
+  answer,
+  paragraphNumbers,
+  explainTurn,
+}: {
+  answer: Pick<ReaderAnswer, "decisionId" | "kind" | "messages">;
+  /** The open decision's printed paragraph numbers, by anchor. */
+  paragraphNumbers: ReadonlyMap<string, number>;
+  explainTurn: string;
+}): ReaderAnswer["messages"] => {
+  const paragraphs = Array.from(paragraphNumbers, ([paragraphId, number]) => ({
+    paragraphId,
+    number,
+  }));
+  // The operation's request opens the thread; a later user turn is the
+  // reader's own follow-up, even while the opening turn is not loaded yet.
+  const [opening] = answer.messages;
+  const operationTurn =
+    answer.kind === "explain" && opening?.role === "user" ? opening : undefined;
+  const shown: ReaderAnswer["messages"] = [];
+  const thread: { content: string }[] = [];
+  for (const message of answer.messages) {
+    if (message.role === "user") {
+      shown.push(
+        message === operationTurn
+          ? { ...message, content: explainTurn }
+          : message,
+      );
+      thread.push(message);
+      continue;
+    }
+    // A streaming message is unfinished prose without its citations yet; the
+    // finished one arrives named by the API.
+    const named =
+      message.status === "streaming"
+        ? message
+        : {
+            ...message,
+            content: nameReaderAnswerParagraphs(
+              message.content,
+              readerAnswerParagraphNaming({
+                decisionId: answer.decisionId,
+                paragraphs,
+                citations: [
+                  ...message.citations,
+                  ...readerAnswerMarkedCitations(message.content),
+                ],
+                thread,
+              }),
+            ),
+          };
+    shown.push(named);
+    thread.push(named);
+  }
+  return shown;
+};
+
+/**
+ * The whole answer as Copy gives it: each message as the card shows it
+ * (`readerAnswerShownMessages`), an answer's citations in the words its chips
+ * show.
  */
 export const readerAnswerCopyTextOf = (
   messages: ReaderAnswer["messages"],
@@ -154,6 +233,7 @@ export const readerAnswerCopyTextOf = (
  */
 const ReaderAnswerCitationChip = ({
   citation,
+  closing,
   language,
   onCitation,
   prose,
@@ -164,12 +244,14 @@ const ReaderAnswerCitationChip = ({
       return (
         <>
           {prose.citingText}
-          <CitationChip
-            kind="paragraph"
-            language={language}
-            onAnchorClick={() => onCitation(citation)}
-            reference={target.reference}
-          />
+          <CitationClosing closing={closing}>
+            <CitationChip
+              kind="paragraph"
+              language={language}
+              onAnchorClick={() => onCitation(citation)}
+              reference={target.reference}
+            />
+          </CitationClosing>
         </>
       );
     case "decision":
@@ -182,6 +264,7 @@ const ReaderAnswerCitationChip = ({
       ) ? (
         <InlineDecisionCitation
           citingText={withoutTrailingBlanks(prose.citingText)}
+          closing={closing}
           decision={target.decision}
           leadIn={prose.leadIn}
           onOpenInSidePanel={() => onCitation(citation)}
@@ -192,6 +275,7 @@ const ReaderAnswerCitationChip = ({
           {prose.citingText}
           <InlineDecisionCitation
             citingText=""
+            closing={closing}
             decision={target.decision}
             leadIn={`${prose.leadIn}${prose.citingText}`}
             onOpenInSidePanel={() => onCitation(citation)}
@@ -203,12 +287,19 @@ const ReaderAnswerCitationChip = ({
       return (
         <>
           {prose.citingText}
-          <PendingCitedDecisionChip decisionId={citation.decisionId} />
+          <CitationClosing closing={closing}>
+            <PendingCitedDecisionChip decisionId={citation.decisionId} />
+          </CitationClosing>
         </>
       );
     case "unresolved":
       // Nothing is drawn at the marker, so the space before it goes too.
-      return withoutTrailingBlanks(prose.citingText);
+      return (
+        <>
+          {withoutTrailingBlanks(prose.citingText)}
+          {closing}
+        </>
+      );
     default:
       target satisfies never;
       return panic("Unhandled reader answer citation target");
@@ -396,6 +487,8 @@ export type ReaderAnswerCardProps = {
   ) => ReaderAnswerCitationTarget;
   /** The open decision's language. */
   language: string;
+  /** The open decision's printed paragraph numbers, by anchor. */
+  paragraphNumbers: ReadonlyMap<string, number>;
   onOpen: () => void;
   busy: boolean;
   languagePicker?: ReactNode;
@@ -413,12 +506,18 @@ export const ReaderAnswerCard = ({
   openRevision,
   citationTarget,
   language,
+  paragraphNumbers,
   onOpen,
   busy,
   languagePicker,
 }: ReaderAnswerCardProps) => {
   const t = useTranslations();
   const citationWordsFormat = useReaderAnswerCitationWordsFormat();
+  const messages = readerAnswerShownMessages({
+    answer,
+    paragraphNumbers,
+    explainTurn: t("readerAnswers.explainTurn"),
+  });
   const [display, setDisplay] = useState<"expanded" | "minimised">("expanded");
   const [question, setQuestion] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -506,7 +605,7 @@ export const ReaderAnswerCard = ({
     onFollowUp(trimmed);
     setQuestion("");
   };
-  const lastAssistant = answer.messages.findLast(
+  const lastAssistant = messages.findLast(
     (message) => message.role === "assistant",
   );
   const ownsGeneration = answer.mine && generationMode === "enabled";
@@ -518,7 +617,10 @@ export const ReaderAnswerCard = ({
     <section
       aria-label={t("readerAnswers.title")}
       aria-busy={busy}
-      className="reader-chrome bg-background flex flex-col gap-2 rounded-md p-2 text-xs shadow-sm"
+      className={cn(
+        "reader-chrome bg-background flex flex-col gap-2 rounded-md p-2 text-xs shadow-sm",
+        READER_NOTES_TOOLBAR_CLEARANCE_CLASS,
+      )}
       data-reader-answer-id={answer.id}
       ref={attachCard}
     >
@@ -548,7 +650,7 @@ export const ReaderAnswerCard = ({
       {expanded ? (
         <>
           <div aria-live="polite" className="space-y-2">
-            {answer.messages.map((message) => (
+            {messages.map((message) => (
               <div
                 key={message.id}
                 className={cn(
@@ -563,9 +665,10 @@ export const ReaderAnswerCard = ({
                       content={message.content}
                       status={message.status}
                       citations={message.citations}
-                      renderCitation={(citation, prose) => (
+                      renderCitation={(citation, prose, closing) => (
                         <ReaderAnswerCitationChip
                           citation={citation}
+                          closing={closing}
                           language={language}
                           onCitation={onCitation}
                           prose={prose}
@@ -602,7 +705,7 @@ export const ReaderAnswerCard = ({
           <ReaderAnswerActions
             answer={answer}
             copyText={readerAnswerCopyTextOf(
-              answer.messages,
+              messages,
               citationTarget,
               citationWordsFormat,
             )}

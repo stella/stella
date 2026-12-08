@@ -8,6 +8,9 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   CITATION_AUTHORITY_WRITE_TOLERANCE,
   type CitationContributionWeight,
@@ -15,18 +18,15 @@ import {
   hasResolvedCitations,
   recomputeCitationAuthorityBatch,
   tryAdvanceCitationAuthoritySweep,
-} from "@/api/handlers/case-law/citation-authority";
+} from "@/api/lib/case-law/citation-authority";
 import {
   type CitationInput,
   citationScore,
-} from "@/api/handlers/case-law/citation-score";
-import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
-import { POLARITY } from "@/api/handlers/case-law/polarity/consts";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/citation-score";
 import { usCourtDirectoryRankRows } from "@/api/lib/case-law/court-ranks";
 import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
+import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The materialized citation_authority column must equal citationScore()

@@ -16,14 +16,6 @@ import { and, eq, sql } from "drizzle-orm";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
 import { classifyCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
-import {
-  phraseToPattern,
-  POLARITY,
-  POLARITY_CLASSIFIER_VERSION,
-  PROMOTION_THRESHOLD,
-  RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
 import type {
   CitationContexts,
   CitationWindows,
@@ -47,6 +39,14 @@ import type {
   CitationPolaritySource,
   CitedPart,
 } from "@/api/lib/case-law/citation-vocabulary";
+import {
+  phraseToPattern,
+  POLARITY,
+  POLARITY_CLASSIFIER_VERSION,
+  PROMOTION_THRESHOLD,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { DecisionGenerator } from "@/api/lib/workflow/decisions/decide";
 import type { SystemOneClient } from "@/api/lib/workflow/decisions/system-one";

@@ -5,14 +5,14 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 
+import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
   CITATION_COURT_COUNTRY_HOLDINGS,
   CITATION_RESOLUTION_JURISDICTION_POLICY,
   citationCourtCountryReachRows,
   citationResolutionPolicyRows,
   resolvableJurisdictionsFrom,
-} from "@/api/handlers/case-law/citation-jurisdiction-policy";
-import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+} from "@/api/lib/case-law/citation-jurisdiction-policy";
 
 /**
  * The policy map is total over `CaseLawJurisdiction` by construction, so a

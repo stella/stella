@@ -4,6 +4,7 @@ import path from "node:path";
 import ts from "typescript6";
 
 import { STATUTE_ANCHOR_SCHEMES } from "@stll/api-contract/statute-anchor-schemes";
+import { regExpEscape } from "@stll/text-normalize";
 
 /**
  * Statute anchor grammar has one owner: the publisher scheme in
@@ -318,7 +319,7 @@ const KIND_PREFIXES = [
 
 /** A kind prefix opening a token: `par_1`, not `spar_1`. */
 const KIND_PREFIX = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:${KIND_PREFIXES.map((prefix) => RegExp.escape(prefix)).join("|")})`,
+  `(?<![\\p{L}\\p{N}_])(?:${KIND_PREFIXES.map((prefix) => regExpEscape(prefix)).join("|")})`,
   "u",
 );
 

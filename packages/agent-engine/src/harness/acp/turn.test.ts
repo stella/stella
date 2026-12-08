@@ -1433,6 +1433,124 @@ describe("AcpTurnSession child sessions", () => {
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 
+  /**
+   * The agent starts `child-a` in the background and answers the prompt
+   * while the child still works, as ACP subagents allow.
+   */
+  const answerWhileSubagentWorks = async (
+    session: AcpTurnSession,
+    send: (sessionId: string, update: Record<string, unknown>) => void,
+  ) => {
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      description: "Reads the leases.",
+      state: { state: "running" },
+    });
+    send("sess-main", {
+      sessionUpdate: "tool_call",
+      toolCallId: "task-1",
+      title: "Task",
+      kind: "think",
+      status: "in_progress",
+      content: [{ type: "session", sessionId: "child-a" }],
+    });
+    send("sess-main", {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "task-1",
+      status: "completed",
+    });
+    send("sess-main", {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "A subagent reads the leases." },
+    });
+    const answer = Promise.resolve(Result.ok({ stopReason: "end_turn" }));
+    session.prompted(answer);
+    // The answer is read.
+    await answer;
+    await Promise.resolve();
+  };
+
+  test("a subagent still working when the prompt answers holds the turn: what it does next shows, and the turn completes once it is idle", async () => {
+    const { session, send, toolCall } = childSession({ backgroundSettleMs: 1 });
+    session.begin("sess-main", { type: "fresh" });
+    const { events, done } = watch(session.turn());
+    await answerWhileSubagentWorks(session, send);
+    expect(events.some((event) => event.type === "turn.completed")).toBe(false);
+    toolCall("child-a", "call-1");
+    send("child-a", {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call-1",
+      status: "completed",
+    });
+    send("child-a", {
+      sessionUpdate: "session_message",
+      messageId: "report-1",
+      senderSessionId: "child-a",
+      content: [{ type: "text", text: "Both leases end in 2027." }],
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    await done;
+    expect(completed(events)).toEqual([
+      ["task-1", "succeeded"],
+      ["child-a:call-1", "succeeded"],
+      ["child-a:subagent:1", "succeeded"],
+    ]);
+    const step = events.find(
+      (event) =>
+        event.type === "tool.completed" &&
+        event.toolCall.id === "child-a:subagent:1",
+    );
+    expect(
+      step?.type === "tool.completed" ? step.result.localOutput : null,
+    ).toEqual({
+      type: "conversation",
+      entries: [{ role: "report", text: "Both leases end in 2027." }],
+      droppedBytes: 0,
+    });
+    expect(
+      events.some(
+        (event) =>
+          event.type === "text.completed" &&
+          event.text === "A subagent reads the leases.",
+      ),
+    ).toBe(true);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a turn held for a working subagent completes once the agent no longer says it works, and a stop ends it interrupted", async () => {
+    const unknown = childSession({ backgroundSettleMs: 1 });
+    unknown.session.begin("sess-main", { type: "fresh" });
+    const settled = watch(unknown.session.turn());
+    await answerWhileSubagentWorks(unknown.session, unknown.send);
+    unknown.send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+      state: { state: "unknown" },
+    });
+    await settled.done;
+    expect(settled.events.at(-1)?.type).toBe("turn.completed");
+
+    const stopped = childSession({ backgroundSettleMs: 1 });
+    stopped.session.begin("sess-main", { type: "fresh" });
+    const turn = stopped.session.turn();
+    const { events, done } = watch(turn);
+    await answerWhileSubagentWorks(stopped.session, stopped.send);
+    stopped.toolCall("child-a", "call-1");
+    await turn.interrupt();
+    await done;
+    expect(completed(events)).toEqual([
+      ["task-1", "succeeded"],
+      ["child-a:call-1", "cancelled"],
+      ["child-a:subagent:1", "cancelled"],
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.interrupted");
+  });
+
   test("a cancelled subagent's questions are answered cancelled, and other sessions' stay open", async () => {
     const { session, send, ask, answerOf } = childSession({
       policy: { approvals: "ask", network: "open", fs: "workspace" },

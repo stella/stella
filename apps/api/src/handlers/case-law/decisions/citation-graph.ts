@@ -30,7 +30,6 @@ import {
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
-import { POLARITIES, POLARITY } from "@/api/handlers/case-law/polarity/consts";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -56,6 +55,7 @@ import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
 import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import type { PublicDecisionLanguageAlternate } from "@/api/lib/case-law/language-alternates";
+import { POLARITIES, POLARITY } from "@/api/lib/case-law/polarity/consts";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";

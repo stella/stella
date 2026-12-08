@@ -289,7 +289,13 @@ type CompareRunsOptions = {
   adapters: readonly string[] | undefined;
 };
 
-const compareRuns = ({ base, head, later, adapters }: CompareRunsOptions) => {
+/** The verdict `compareCheckouts` reaches once both trees are parsed. */
+export const compareRuns = ({
+  base,
+  head,
+  later,
+  adapters,
+}: CompareRunsOptions) => {
   const uncovered = (adapters ?? [])
     .filter(
       (adapter) =>
