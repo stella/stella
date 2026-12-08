@@ -161,13 +161,12 @@ describe.serial("replay writer classifications", () => {
         ),
         "};",
       ].join("\n");
-    // The listed count passes at any line; one more write is reported.
-    expect(await lint(owner(2, 0))).toEqual([]);
-    expect(await lint(owner(2, 40))).toEqual([]);
-    expect(await lint(owner(3, 0))).toEqual([4]);
-    // A same-named function nested elsewhere is another owner.
-    expect(
-      await lint(
+    // Concurrent cases share one oxlint run.
+    const [listedCount, movedDown, oneMore, nestedNamesake] = await Promise.all(
+      [
+        owner(2, 0),
+        owner(2, 40),
+        owner(3, 0),
         [
           "export const other = async (tx, table) => {",
           `  const ${listed.owner} = async () => {`,
@@ -176,8 +175,14 @@ describe.serial("replay writer classifications", () => {
           `  await ${listed.owner}();`,
           "};",
         ].join("\n"),
-      ),
-    ).toEqual([3]);
+      ].map(lint),
+    );
+    // The listed count passes at any line; one more write is reported.
+    expect(listedCount).toEqual([]);
+    expect(movedDown).toEqual([]);
+    expect(oneMore).toEqual([4]);
+    // A same-named function nested elsewhere is another owner.
+    expect(nestedNamesake).toEqual([3]);
   });
   test("a stated site count is above one", () => {
     const registry = (entry: string) =>
