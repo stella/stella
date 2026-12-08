@@ -302,6 +302,10 @@ const BULLMQ_CLIENT_ONLY = new Set([
 export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
   "apps/api/scripts/seed-export-review.ts: copy.statements[fieldSuffix]":
     "a function in the export review copy",
+  "apps/api/src/handlers/case-law/decisions/coverage.ts: attempts.publisherReads[sourceId]":
+    "a publisher read record, whose binding shares its name with a called function",
+  "apps/api/src/handlers/case-law/decisions/list.ts: DECISION_DATE_DIRECTIONS[walkOptions.sort]":
+    "a date ordering from its table",
   "apps/api/src/handlers/case-law/decisions/document-on-demand-deps.ts: DEFERRED_DOCUMENT_READERS[adapterKey]":
     "a deferred document reader from its table",
   "apps/api/src/handlers/case-law/ingestion/pipeline/decision-plan.ts: logger[level]":
@@ -310,6 +314,10 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
     "a logger level",
   "apps/api/src/handlers/desktop-registry/request.ts: authorization[body.type]":
     "an authorization check from its table",
+  "apps/api/src/handlers/chat/local-run-chunks.ts: [CHAT_LOCAL_RUN_MODEL_METADATA_KEY]:reportedModel":
+    "chunk metadata, whose binding shares its name with a called function",
+  "apps/api/src/handlers/outbound-actions/confirm.ts: executors[action.kind]":
+    "an outbound action executor from its table",
   "apps/api/src/lib/templates/configure-field-input.ts: atDefault[property]":
     "a default-value check from its table",
   "apps/api/src/mcp/compat-tools.ts: LEGAL_FILE_READERS[doc.format.kind]":
@@ -372,41 +380,98 @@ const isSymbolKey = (node: Node): boolean =>
   node.object.type === "Identifier" &&
   node.object.name === "Symbol";
 
+/** A property read by a computed key: `object[key]`, or `{ [key]: x }`. */
+type ComputedRead = { node: Node; object: Node | undefined; key: Node };
+
+/** The read a binding keeps if its value is a computed property. */
+const computedReadOf = (init: Node | undefined): ComputedRead | undefined => {
+  const value =
+    init?.type === "LogicalExpression" ? unwrapExpression(init.left) : init;
+  return value?.type === "MemberExpression" &&
+    value.computed &&
+    stringValue(value.property) === undefined &&
+    !isSymbolKey(value.property)
+    ? { node: value, object: value.object, key: value.property }
+    : undefined;
+};
+
+/** The binding a call calls: `f()`, `f.call(...)`, `f.apply(...)`. */
+const calledBinding = (callee: Node): string | undefined => {
+  if (callee.type === "Identifier") {
+    return callee.name;
+  }
+  return callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.property.type === "Identifier" &&
+    ["apply", "bind", "call"].includes(callee.property.name)
+    ? callee.object.name
+    : undefined;
+};
+
+/** The name a destructured value binds: `{ [key]: name = fallback }`. */
+const patternBinding = (value: Node): string | undefined => {
+  const target = value.type === "AssignmentPattern" ? value.left : value;
+  return target.type === "Identifier" ? target.name : undefined;
+};
+
+const isSymbolCall = (init: Node | undefined): boolean =>
+  init?.type === "CallExpression" &&
+  (init.callee.type === "Identifier"
+    ? init.callee.name === "Symbol"
+    : isSymbolKey(init.callee));
+
 /**
- * The method names a module calls, reads or destructures, and its calls
- * whose method is computed, other than with a symbol or on a table literal
- * the module defines.
+ * The method names a module calls, reads or destructures, and the
+ * properties it reads by a computed key and then calls, at the read or
+ * through a binding it reads or destructures it into, other than with a
+ * symbol or from a table literal the module defines. A binding counts as
+ * called when the module calls any binding of that name.
  */
 const methodReferences = (
   program: Node,
-): { names: string[]; computed: (Node & { type: "MemberExpression" })[] } => {
+): { names: string[]; computed: Node[] } => {
   const names = new Set<string>();
   const tables = new Set<string>();
   // Symbols the module creates; BullMQ's methods have string names.
   const symbols = new Set<string>();
-  const computed: (Node & { type: "MemberExpression" })[] = [];
+  const reads: ComputedRead[] = [];
+  // Computed reads a binding keeps, by the binding's name.
+  const bound = new Map<string, ComputedRead>();
+  const calledNames = new Set<string>();
   walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
     if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
       const init = unwrapExpression(node.init);
       if (TABLE_TYPES.has(init?.type ?? "")) {
         tables.add(node.id.name);
       }
-      if (
-        init?.type === "CallExpression" &&
-        (init.callee.type === "Identifier"
-          ? init.callee.name === "Symbol"
-          : isSymbolKey(init.callee))
-      ) {
+      if (isSymbolCall(init)) {
         symbols.add(node.id.name);
       }
+      const read = computedReadOf(init);
+      if (read !== undefined) {
+        bound.set(node.id.name, read);
+      }
     }
-    if (
-      node.type === "Property" &&
-      ancestors.at(-1)?.type === "ObjectPattern"
-    ) {
+    if (node.type === "Property" && parent?.type === "ObjectPattern") {
       const key = staticName(node.computed, node.key);
+      const binding = patternBinding(node.value);
       if (key !== undefined) {
         names.add(key);
+      } else if (
+        node.computed &&
+        binding !== undefined &&
+        node.key.type !== "Literal" &&
+        !isSymbolKey(node.key)
+      ) {
+        bound.set(binding, { node, object: undefined, key: node.key });
+      }
+    }
+    if (node.type === "CallExpression") {
+      const name = calledBinding(node.callee);
+      if (name !== undefined) {
+        calledNames.add(name);
       }
     }
     if (node.type !== "MemberExpression") {
@@ -420,16 +485,23 @@ const methodReferences = (
       isCalledMember(node, ancestors) &&
       !isSymbolKey(node.property)
     ) {
-      computed.push(node);
+      reads.push({ node, object: node.object, key: node.property });
     }
   });
+  for (const [name, read] of bound) {
+    if (calledNames.has(name)) {
+      reads.push(read);
+    }
+  }
   return {
     names: [...names],
-    computed: computed.filter(
-      ({ object, property }) =>
-        !(object.type === "Identifier" && tables.has(object.name)) &&
-        !(property.type === "Identifier" && symbols.has(property.name)),
-    ),
+    computed: reads
+      .filter(
+        ({ object, key }) =>
+          !(object?.type === "Identifier" && tables.has(object.name)) &&
+          !(key.type === "Identifier" && symbols.has(key.name)),
+      )
+      .map(({ node }) => node),
   };
 };
 
@@ -779,6 +851,18 @@ const BULLMQ_MESSAGE_SENDS: Readonly<Record<string, string>> = {
   "classes/child.js:send": "passes a message to a sandboxed child process",
 };
 
+/**
+ * Reads of a property named like an adapter method that hold data, by
+ * `<file>: <expression>`. Any other read of such a name counts as handing
+ * the adapter method on to be called.
+ */
+const BULLMQ_DATA_READS: Readonly<Record<string, string>> = {
+  "classes/queue-base.js: this.backend.keys": "a queue's key names",
+  "classes/redis-queue-backend.js: this.queue.keys": "a queue's key names",
+  "classes/redis-connection.js: finalScripts[property].keys":
+    "how many keys a script takes",
+};
+
 type BullMqFunction = {
   file: string;
   name: string;
@@ -792,9 +876,11 @@ type BullMqFunction = {
 
 /**
  * How code reaches a method by its name: a call with arguments, one
- * without, or a read of the property.
+ * without, a read of the property, or a read that holds data, never an
+ * adapter method: a class's read of its own property outside the adapter,
+ * or a read BULLMQ_DATA_READS declares.
  */
-type MethodReach = "arguments" | "no-arguments" | "read";
+type MethodReach = "arguments" | "data-read" | "no-arguments" | "read";
 
 type BullMqClass = {
   name: string;
@@ -813,6 +899,12 @@ type BullMqGraph = {
   dependencies: ReadonlyMap<string, readonly string[]>;
   // The file that defines each name BullMQ exports.
   exports: ReadonlyMap<string, string>;
+  // Each file's dynamic `import()` and `require()` specifiers; undefined
+  // where the specifier is not a literal.
+  dynamicImports: ReadonlyMap<string, readonly (string | undefined)[]>;
+  // Each file's source and syntax tree.
+  sources: ReadonlyMap<string, string>;
+  programs: ReadonlyMap<string, Node>;
 };
 
 const EXPORTED_NAME =
@@ -850,27 +942,66 @@ const append = <T>(map: Map<string, T[]>, key: string, value: T) => {
   map.set(key, [...(map.get(key) ?? []), value]);
 };
 
-const bullMqGraph = (): BullMqGraph => {
+/** A relative specifier as the file it names. */
+const resolveBullMqFile = (
+  all: ReadonlyMap<string, string>,
+  file: string,
+  specifier: string,
+): string => {
+  const target = path.posix.join(path.posix.dirname(file), specifier);
+  return (
+    [`${target}.js`, `${target}/index.js`, target].find((candidate) =>
+      all.has(candidate),
+    ) ?? panic(`BullMQ ${file} imports ${specifier}, which it lacks`)
+  );
+};
+
+/** A file's `import()` and `require()` specifiers, undefined if computed. */
+const dynamicImportsOf = (program: Node): (string | undefined)[] => {
+  const specifiers: (string | undefined)[] = [];
+  walk(program, (node) => {
+    if (node.type === "ImportExpression") {
+      specifiers.push(stringValue(node.source));
+    }
+    if (
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      node.callee.name === "require"
+    ) {
+      specifiers.push(stringValue(node.arguments.at(0)));
+    }
+  });
+  return specifiers;
+};
+
+/** Every BullMQ module, by its path under dist/esm. */
+const bullMqSources = (): ReadonlyMap<string, string> =>
+  new Map(
+    readdirSync(BULLMQ_ESM, { recursive: true, encoding: "utf-8" })
+      .filter((file) => file.endsWith(".js"))
+      .toSorted(compareCodeUnit)
+      .map((file) => [
+        file,
+        readFileSync(path.join(BULLMQ_ESM, file), "utf-8"),
+      ]),
+  );
+
+/** BullMQ's classes, methods and functions, from its modules' sources. */
+export const bullMqGraph = (all: ReadonlyMap<string, string>): BullMqGraph => {
   const methods = new Map<string, BullMqFunction[]>();
   const functions = new Map<string, BullMqFunction[]>();
   const classes = new Map<string, BullMqClass>();
   const imports = new Map<string, ReadonlyMap<string, string>>();
   const dependencies = new Map<string, readonly string[]>();
   const exports = new Map<string, string>();
-  const all = new Set(
-    readdirSync(BULLMQ_ESM, { recursive: true, encoding: "utf-8" }).filter(
-      (file) => file.endsWith(".js"),
-    ),
-  );
-  const files = [...all]
-    .filter(
-      (file) =>
-        !file.startsWith("scripts/") && !OTHER_BULLMQ_ADAPTERS.has(file),
-    )
-    .toSorted(compareCodeUnit);
+  const dynamicImports = new Map<string, readonly (string | undefined)[]>();
+  const programs = new Map<string, Node>();
+  const files = [...all.keys()].filter((file) => !file.startsWith("scripts/"));
   for (const file of files) {
-    const source = readFileSync(path.join(BULLMQ_ESM, file), "utf-8");
+    const source = all.get(file) ?? "";
     const parsed = parseSource(file, source);
+    programs.set(file, parsed.program);
+    dynamicImports.set(file, dynamicImportsOf(parsed.program));
     for (const match of source.matchAll(EXPORTED_NAME)) {
       exports.set(match.groups?.["name"] ?? "", file);
     }
@@ -879,14 +1010,7 @@ const bullMqGraph = (): BullMqGraph => {
       parsed.module.staticImports
         .map(({ moduleRequest }) => moduleRequest.value)
         .filter((specifier) => specifier.startsWith("."))
-        .map((specifier) => {
-          const target = path.posix.join(path.posix.dirname(file), specifier);
-          return (
-            [`${target}.js`, `${target}/index.js`, target].find((candidate) =>
-              all.has(candidate),
-            ) ?? panic(`BullMQ ${file} imports ${specifier}, which it lacks`)
-          );
-        }),
+        .map((specifier) => resolveBullMqFile(all, file, specifier)),
     );
     imports.set(
       file,
@@ -899,6 +1023,11 @@ const bullMqGraph = (): BullMqGraph => {
         ),
       ),
     );
+    // The other adapters load, so their module code runs, but no client of
+    // theirs exists to call.
+    if (OTHER_BULLMQ_ADAPTERS.has(file)) {
+      continue;
+    }
     walk(parsed.program, (node, ancestors) => {
       if (
         (node.type === "ClassDeclaration" || node.type === "ClassExpression") &&
@@ -985,7 +1114,17 @@ const bullMqGraph = (): BullMqGraph => {
       }
     });
   }
-  return { methods, functions, classes, imports, dependencies, exports };
+  return {
+    methods,
+    functions,
+    classes,
+    imports,
+    dependencies,
+    exports,
+    dynamicImports,
+    sources: all,
+    programs,
+  };
 };
 
 let bullMqGraphCache: BullMqGraph | undefined;
@@ -1101,15 +1240,30 @@ const loadedBullMqFiles = (
     ),
   ];
   for (let file = toLoad.pop(); file !== undefined; file = toLoad.pop()) {
-    if (!loaded.has(file)) {
-      loaded.add(file);
-      toLoad.push(...(graph.dependencies.get(file) ?? []));
+    if (loaded.has(file)) {
+      continue;
+    }
+    loaded.add(file);
+    toLoad.push(...(graph.dependencies.get(file) ?? []));
+    for (const specifier of graph.dynamicImports.get(file) ?? []) {
+      if (specifier === undefined) {
+        panic(
+          `BullMQ ${file} imports a module whose name is not a literal, so the code it loads is unknown`,
+        );
+      }
+      if (specifier.startsWith(".")) {
+        toLoad.push(resolveBullMqFile(graph.sources, file, specifier));
+      }
     }
   }
   return loaded;
 };
 
-/** Whether an identifier names a property rather than a binding. */
+/**
+ * Whether an identifier names a property, or the class a declaration
+ * defines or extends, rather than a value the code uses. (Constructing a
+ * class constructs what it extends.)
+ */
 const isPropertyName = (node: Node, parent: Node | undefined): boolean =>
   (parent?.type === "MemberExpression" &&
     parent.property === node &&
@@ -1118,13 +1272,30 @@ const isPropertyName = (node: Node, parent: Node | undefined): boolean =>
     parent?.type === "MethodDefinition" ||
     parent?.type === "PropertyDefinition") &&
     parent.key === node &&
-    !parent.computed);
+    !parent.computed) ||
+  ((parent?.type === "ClassDeclaration" ||
+    parent?.type === "ClassExpression") &&
+    (parent.id === node || parent.superClass === node));
 
-const memberReach = (node: Node, parent: Node | undefined): MethodReach => {
-  if (parent?.type !== "CallExpression" || parent.callee !== node) {
-    return "read";
+const memberReach = (
+  graph: BullMqGraph,
+  fn: BullMqFunction,
+  node: Node & { type: "MemberExpression" },
+  parent: Node | undefined,
+): MethodReach => {
+  if (parent?.type === "CallExpression" && parent.callee === node) {
+    return parent.arguments.length > 0 ? "arguments" : "no-arguments";
   }
-  return parent.arguments.length > 0 ? "arguments" : "no-arguments";
+  // Outside the adapter, `this` is never the adapter's client.
+  if (node.object.type === "ThisExpression" && fn.file !== BULLMQ_BUN_ADAPTER) {
+    return "data-read";
+  }
+  const key = `${fn.file}: ${(graph.sources.get(fn.file) ?? "").slice(node.start, node.end).replace(/\s+/gu, "")}`;
+  if (Object.hasOwn(BULLMQ_DATA_READS, key)) {
+    usedDeclarations.add(key);
+    return "data-read";
+  }
+  return "read";
 };
 
 /** A method a reached function names through a property. */
@@ -1134,7 +1305,7 @@ const reachBullMqMember = (
   node: Node & { type: "MemberExpression" },
   parent: Node | undefined,
 ) => {
-  const how = memberReach(node, parent);
+  const how = memberReach(reach.graph, fn, node, parent);
   if (!node.computed && node.property.type === "Identifier") {
     // A capitalized receiver is a class or a namespace: one of BullMQ's
     // classes, or a global such as `Object` or `JSON`, whose methods are
@@ -1154,10 +1325,13 @@ const reachBullMqMember = (
     reach.method(literal, how);
     return;
   }
-  const text = readFileSync(path.join(BULLMQ_ESM, fn.file), "utf-8")
+  const text = (reach.graph.sources.get(fn.file) ?? "")
     .slice(node.start, node.end)
     .replace(/\s+/gu, "");
-  if (how !== "read" && !Object.hasOwn(BULLMQ_COMPUTED_CALLS, text)) {
+  if (
+    (how === "arguments" || how === "no-arguments") &&
+    !Object.hasOwn(BULLMQ_COMPUTED_CALLS, text)
+  ) {
     panic(
       `BullMQ ${fn.file}: ${text}(...) calls a computed method; declare what it calls in BULLMQ_COMPUTED_CALLS in scripts/valkey-commands.ts`,
     );
@@ -1205,10 +1379,50 @@ const reachBullMqCall = (
   }
 };
 
-/** Everything one reached BullMQ function reaches. */
-const reachFromBullMqFunction = (reach: BullMqReach, fn: BullMqFunction) => {
+/**
+ * What a module's own code skips: declarations, which run only when reached
+ * by name, and imports and re-exports, which only load modules.
+ */
+const isDeclaredOnly = (node: Node): boolean =>
+  node.type === "FunctionDeclaration" ||
+  node.type === "MethodDefinition" ||
+  node.type === "ImportDeclaration" ||
+  node.type === "ExportAllDeclaration" ||
+  node.type === "ExportSpecifier" ||
+  (node.type === "PropertyDefinition" && isFunctionNode(node.value)) ||
+  (node.type === "VariableDeclarator" && isFunctionNode(node.init));
+
+/** A method a reached function destructures: `const { name } = object`. */
+const reachDestructured = (
+  reach: BullMqReach,
+  fn: BullMqFunction,
+  node: Node & { type: "Property" },
+) => {
+  const name =
+    staticName(node.computed, node.key) ??
+    panic(
+      `BullMQ ${fn.file}: ${fn.name} destructures a property by a computed name`,
+    );
+  reach.method(name, "read");
+};
+
+/**
+ * Everything one reached BullMQ function reaches, or, for a module's own
+ * code, what it runs when it loads.
+ */
+const reachFromBullMqFunction = (
+  reach: BullMqReach,
+  fn: BullMqFunction,
+  moduleLevel = false,
+) => {
   walk(fn.node, (node, ancestors) => {
     const parent = ancestors.at(-1);
+    if (moduleLevel && isDeclaredOnly(node)) {
+      return "skip-children";
+    }
+    if (node.type === "Property" && parent?.type === "ObjectPattern") {
+      reachDestructured(reach, fn, node);
+    }
     if (
       node.type === "NewExpression" &&
       node.callee.type === "ThisExpression"
@@ -1226,6 +1440,7 @@ const reachFromBullMqFunction = (reach: BullMqReach, fn: BullMqFunction) => {
     } else if (node.type === "CallExpression") {
       reachBullMqCall(reach, fn, node);
     }
+    return "visit-children";
   });
 };
 
@@ -1254,9 +1469,10 @@ const classMethods = (graph: BullMqGraph, name: string): Set<string> => {
  * function BullMQ reaches by name, the adapter commands those send and the
  * scripts they run. A computed call or a script name this cannot read fails.
  */
-export const bullMqCommands = (roots: BullMqRoots): string[] => {
-  bullMqGraphCache ??= bullMqGraph();
-  const graph = bullMqGraphCache;
+export const bullMqCommands = (
+  roots: BullMqRoots,
+  graph: BullMqGraph = (bullMqGraphCache ??= bullMqGraph(bullMqSources())),
+): string[] => {
   const loaded = loadedBullMqFiles(graph, roots.imports);
   const commands: string[] = [];
   const scripts = new Set<string>();
@@ -1271,13 +1487,15 @@ export const bullMqCommands = (roots: BullMqRoots): string[] => {
     }
     reachedMethods.add(`${name}:${how}`);
     for (const fn of graph.methods.get(name) ?? []) {
-      // Of the adapter's methods, which send commands, a read of a property
-      // runs only a getter, and a call without arguments cannot be one of
-      // a method that needs them.
+      // Of the adapter's methods, which send commands, a call without
+      // arguments cannot be one that needs them, and a read of data only
+      // runs an adapter getter. Any other read may hand the method on to be
+      // called.
       if (
         fn.file !== BULLMQ_BUN_ADAPTER ||
         fn.getter ||
         how === "arguments" ||
+        how === "read" ||
         (how === "no-arguments" && fn.params === 0)
       ) {
         pending.push(fn);
@@ -1343,6 +1561,25 @@ export const bullMqCommands = (roots: BullMqRoots): string[] => {
         }
       }
     }
+  }
+  // What each loaded module runs when it loads. (The modules under scripts/
+  // only hold Lua, read where a script runs.)
+  for (const file of loaded) {
+    if (file.startsWith("scripts/")) {
+      continue;
+    }
+    reachFromBullMqFunction(
+      reach,
+      {
+        file,
+        name: "(module)",
+        node: graph.programs.get(file) ?? panic(`BullMQ lacks ${file}`),
+        params: 0,
+        owner: undefined,
+        getter: false,
+      },
+      true,
+    );
   }
   const done = new Set<Node>();
   for (let fn = pending.pop(); fn !== undefined; fn = pending.pop()) {
@@ -1464,6 +1701,7 @@ export const identityCommands = (
     ...Object.keys(DYNAMIC_SENDS),
     ...Object.keys(DYNAMIC_LUA_COMMANDS),
     ...Object.keys(COMPUTED_CALLS),
+    ...Object.keys(BULLMQ_DATA_READS),
   ].filter((key) => !usedDeclarations.has(key));
   if (stale.length > 0) {
     panic(

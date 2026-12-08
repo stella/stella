@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   bullMqCommands,
+  bullMqGraph,
   hocuspocusRedisCommands,
   ioredisHandshake,
   luaCommands,
@@ -282,6 +283,78 @@ test("a computed call counts unless it calls into a table the module defines", (
       "export const run = (queue: Record<string, () => void>, method: string) => queue[method]();",
     ).computedCalls,
   ).toEqual(["fixture.ts: queue[method]"]);
+});
+
+test("a computed read counts once a binding of it is called", () => {
+  const source = (call: string) =>
+    [
+      "export const run = (queue: Record<string, () => void>, name: string) => {",
+      "  const method = queue[name];",
+      `  ${call}`,
+      "};",
+    ].join("\n");
+  expect(
+    moduleCommands("fixture.ts", source("method();")).computedCalls,
+  ).toEqual(["fixture.ts: queue[name]"]);
+  expect(
+    moduleCommands("fixture.ts", source("return method;")).computedCalls,
+  ).toEqual([]);
+});
+
+// A BullMQ release reduced to an adapter method and a class that reaches it.
+const ADAPTER = [
+  "export class BunRedisClient {",
+  '  async flushdb(mode) { return this.client.send("FLUSHDB", [mode]); }',
+  "}",
+].join("\n");
+
+const reachedFrom = (pool: string, more: Record<string, string> = {}) =>
+  new Set(
+    bullMqCommands(
+      { imports: new Set(["Pool"]), names: new Set() },
+      bullMqGraph(
+        new Map(
+          Object.entries({
+            "classes/bun-redis-client.js": ADAPTER,
+            "classes/pool.js": pool,
+            ...more,
+          }),
+        ),
+      ),
+    ),
+  );
+
+test.each([
+  {
+    name: "an adapter method read without a call",
+    pool: "export class Pool { constructor(client) { this.clear = client.flushdb; } }",
+  },
+  {
+    name: "an adapter method destructured",
+    pool: 'export class Pool { constructor(client) { const { flushdb } = client; flushdb("SYNC"); } }',
+  },
+  {
+    name: "a call a module makes as it loads",
+    pool: [
+      'import { connection } from "./connection";',
+      'connection.flushdb("SYNC");',
+      "export class Pool {}",
+    ].join("\n"),
+  },
+])("BullMQ reaches $name", ({ pool }) => {
+  expect(
+    reachedFrom(pool, {
+      "classes/connection.js": "export const connection = {};",
+    }).has("FLUSHDB"),
+  ).toBe(true);
+});
+
+test("BullMQ importing a module by a computed name fails", () => {
+  expect(() =>
+    reachedFrom(
+      "export class Pool { async load(name) { return import(name); } }",
+    ),
+  ).toThrow("imports a module whose name is not a literal");
 });
 
 test("collaboration's libraries are read for their commands", () => {
