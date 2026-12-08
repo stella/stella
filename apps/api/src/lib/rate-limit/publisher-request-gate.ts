@@ -14,6 +14,7 @@
 // parser-output-unchanged: isolate default test gate state through a lightweight runner signal; production requests and parsed output are unchanged.
 // parser-output-unchanged: the Companies House gate label applies only to its own request scheduling.
 // parser-output-unchanged: the GLEIF and FDIC gate labels apply only to their own request scheduling.
+// parser-output-unchanged: adaptive pacing widens and narrows the gap between requests; responses and parsed output are unchanged.
 import { panic, Result, TaggedError } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -26,11 +27,18 @@ import {
 import type { PublisherGateId } from "@stll/case-law-ingestion-core/publisher-gates";
 import {
   abortableSleep,
+  admitPublisherPace,
+  PUBLISHER_PACE,
   type PublisherGateClient,
+  publisherPaceCapMs,
+  type PublisherPaceOutcome,
+  type PublisherPaceState,
+  type PublisherPaceStep,
   PublisherPacingStopped,
   type PublisherRequestGateConfig,
   type PublisherRequestGateDependencies,
   registerPublisherRequestGate,
+  stepPublisherPace,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { publisherGateKeys } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
@@ -90,16 +98,34 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
 
 // A delayed sleeper can miss its reserved time. Track actual admissions on
 // the same Redis clock so two overdue sleepers cannot send together.
+// An adaptive gate's fourth key holds its widened interval and the last
+// admission, which outlives the dispatch key's own short expiry.
 const DISPATCH_SLOT_SCRIPT = `
-local function lastDispatch(now)
+local function paceOf(floor)
+  if not KEYS[4] then return floor, nil end
+  local fields = redis.call("HMGET", KEYS[4], "intervalMs", "admittedAt")
+  return math.max(floor, tonumber(fields[1]) or floor), tonumber(fields[2])
+end
+local function lastDispatch(now, interval, paceAdmittedAt)
   local value = KEYS[3] and redis.call("GET", KEYS[3])
-  if not value then return now, nil end
-  local at, nextAt = string.match(value, "^(%d+):(%d+)$")
-  return tonumber(nextAt) or tonumber(value) or now, tonumber(at)
+  local nextAt, at = now, nil
+  if value then
+    local admitted, booked = string.match(value, "^(%d+):(%d+)$")
+    nextAt, at = tonumber(booked) or tonumber(value) or now, tonumber(admitted)
+  end
+  if paceAdmittedAt then
+    nextAt = math.max(nextAt, paceAdmittedAt + interval)
+    at = math.max(at or paceAdmittedAt, paceAdmittedAt)
+  end
+  return nextAt, at
 end
 local function markDispatch(now, interval)
   if KEYS[3] then
     redis.call("PSETEX", KEYS[3], interval, tostring(now) .. ":" .. tostring(now + interval))
+  end
+  if KEYS[4] and redis.call("EXISTS", KEYS[4]) == 1 then
+    redis.call("HSET", KEYS[4], "admittedAt", tostring(now))
+    redis.call("HINCRBY", KEYS[4], "admissions", 1)
   end
 end
 `;
@@ -110,9 +136,9 @@ local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
-local dispatchAt = lastDispatch(now)
+local interval, paceAdmittedAt = paceOf(tonumber(ARGV[1]))
+local dispatchAt = lastDispatch(now, interval, paceAdmittedAt)
 if math.max(reserved, cooldown, dispatchAt) > now then return 0 end
-local interval = tonumber(ARGV[1])
 redis.call("PSETEX", KEYS[1], interval * 2, tostring(now + interval))
 markDispatch(now, interval)
 return 1
@@ -124,8 +150,8 @@ local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
-local dispatchAt, lastAdmittedAt = lastDispatch(now)
-local interval = tonumber(ARGV[1])
+local interval, paceAdmittedAt = paceOf(tonumber(ARGV[1]))
+local dispatchAt, lastAdmittedAt = lastDispatch(now, interval, paceAdmittedAt)
 local bookedAt = tonumber(ARGV[2])
 if bookedAt and cooldown <= math.max(now, bookedAt) then
   local eligibleAt = math.max(bookedAt, dispatchAt)
@@ -164,7 +190,47 @@ local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
 return untilAt > now and untilAt or 0
 `;
 
+// The store's copy of `stepPublisherPace`; the Valkey suite holds the two to
+// the same transitions. One script call per outcome keeps the step atomic.
+const OBSERVE_PACE_SCRIPT = `
+local floor = tonumber(ARGV[2])
+local fields = redis.call("HMGET", KEYS[1], "intervalMs", "failures", "admissions", "countedAdmissions")
+local stored = tonumber(fields[1])
+local interval = math.max(floor, stored or floor)
+local failures = tonumber(fields[2]) or 0
+if ARGV[1] == "answer" then
+  if not stored then return {interval, interval, 0} end
+  local narrowed = math.floor(interval * tonumber(ARGV[5]))
+  if narrowed <= floor then
+    redis.call("DEL", KEYS[1])
+    return {interval, floor, 0}
+  end
+  redis.call("HSET", KEYS[1], "intervalMs", tostring(narrowed), "failures", "0")
+  redis.call("PEXPIRE", KEYS[1], ARGV[7])
+  return {interval, narrowed, 0}
+end
+local admissions = tonumber(fields[3]) or 0
+if stored and admissions <= (tonumber(fields[4]) or 0) then
+  return {interval, interval, failures}
+end
+local counted = failures + 1
+local grown = interval
+if counted >= tonumber(ARGV[6]) then
+  grown = math.min(tonumber(ARGV[3]), math.floor(interval * tonumber(ARGV[4])))
+end
+redis.call("HSET", KEYS[1], "intervalMs", tostring(grown), "failures", tostring(counted), "admissions", tostring(admissions), "countedAdmissions", tostring(admissions))
+redis.call("PEXPIRE", KEYS[1], ARGV[7])
+return {interval, grown, counted}
+`;
+
 export { publisherGateKeys };
+
+const paceOutcomeArgument = (
+  value: string | undefined,
+): PublisherPaceOutcome =>
+  value === "failure" || value === "answer"
+    ? value
+    : panic(`Invalid publisher pace outcome ${String(value)}`);
 
 const fixtureDependencies =
   new AsyncLocalStorage<PublisherRequestGateDependencies>();
@@ -237,6 +303,7 @@ const defaultDependencies = (
   let localCooldownUntil = 0;
   let localNextDispatchAt = 0;
   let localLastAdmittedAt: number | undefined;
+  let localPace: PublisherPaceState | undefined;
   let localClockFloor = 0;
   const localRedis: PublisherGateClient = {
     send: (_command, args) => {
@@ -246,6 +313,7 @@ const defaultDependencies = (
         localCooldownUntil = 0;
         localNextDispatchAt = 0;
         localLastAdmittedAt = undefined;
+        localPace = undefined;
         localClockFloor = 0;
       }
       const now = Math.max(
@@ -254,6 +322,15 @@ const defaultDependencies = (
       );
       if (args[0] === READ_COOLDOWN_SCRIPT) {
         return localCooldownUntil > now ? localCooldownUntil : 0;
+      }
+      if (args[0] === OBSERVE_PACE_SCRIPT) {
+        const { state, step } = stepPublisherPace(
+          localPace,
+          paceOutcomeArgument(args.at(3)),
+          intervalMs,
+        );
+        localPace = state;
+        return [step.previousIntervalMs, step.intervalMs, step.failures];
       }
       if (args[0] === COOLDOWN_SCRIPT) {
         const durationMs = parseDecimalToken(args.at(3) ?? "", { min: 0 });
@@ -266,31 +343,42 @@ const defaultDependencies = (
         );
         return localCooldownUntil;
       }
+      // Only an adaptive slot observes outcomes, so only it holds pace state.
+      const interval = Math.max(intervalMs, localPace?.intervalMs ?? 0);
+      const paceAdmittedAt = localPace?.admittedAt;
+      const dispatchAt =
+        paceAdmittedAt === undefined
+          ? localNextDispatchAt
+          : Math.max(localNextDispatchAt, paceAdmittedAt + interval);
       const nextAdmission =
-        cooldown === "shared"
-          ? Math.max(localCooldownUntil, localNextDispatchAt)
-          : now;
+        cooldown === "shared" ? Math.max(localCooldownUntil, dispatchAt) : now;
       const slot = Math.max(now, localNextRequestAt, nextAdmission);
       const markDispatch = () => {
         if (cooldown === "shared") {
           localLastAdmittedAt = now;
-          localNextDispatchAt = now + intervalMs;
+          localNextDispatchAt = now + interval;
+          localPace = admitPublisherPace(localPace, now);
         }
       };
       if (args[0] === TRY_RESERVE_SLOT_SCRIPT) {
         if (slot > now) {
           return 0;
         }
-        localNextRequestAt = now + intervalMs;
+        localNextRequestAt = now + interval;
         markDispatch();
         return 1;
       }
+      const keyCount = parseDecimalToken(args.at(1) ?? "", { min: 1 }).unwrapOr(
+        0,
+      );
       const bookedAt =
-        cooldown === "shared" && args.length === 7
-          ? parseDecimalToken(args.at(6) ?? "", { min: 0 }).unwrapOr(null)
+        cooldown === "shared" && args.length === keyCount + 4
+          ? parseDecimalToken(args.at(keyCount + 3) ?? "", {
+              min: 0,
+            }).unwrapOr(null)
           : null;
       if (bookedAt !== null && localCooldownUntil <= Math.max(now, bookedAt)) {
-        const eligibleAt = Math.max(bookedAt, localNextDispatchAt);
+        const eligibleAt = Math.max(bookedAt, dispatchAt);
         if (eligibleAt <= now) {
           markDispatch();
           return 0;
@@ -302,7 +390,7 @@ const defaultDependencies = (
           return [eligibleAt - now, bookedAt];
         }
       }
-      localNextRequestAt = slot + intervalMs;
+      localNextRequestAt = slot + interval;
       if (slot === now) {
         markDispatch();
       }
@@ -382,18 +470,68 @@ const sharedReservationOf = (value: unknown): SharedReservation | undefined => {
   return undefined;
 };
 
+const paceStepOf =
+  (floorMs: number) =>
+  (value: unknown): PublisherPaceStep | undefined => {
+    if (!isUnknownArray(value) || value.length !== 3) {
+      return undefined;
+    }
+    const [previousIntervalMs, intervalMs, failures] = value;
+    return validWait(previousIntervalMs) &&
+      validWait(intervalMs) &&
+      intervalMs >= floorMs &&
+      validWait(failures)
+      ? { previousIntervalMs, intervalMs, floorMs, failures }
+      : undefined;
+  };
+
+/** The keys a reservation script reads, in the order its KEYS name them. */
+const reservationKeys = ({
+  key: slot,
+  cooldown,
+  pace,
+}: Pick<PublisherRequestGateConfig, "key" | "cooldown" | "pace">) => {
+  const { key, cooldownKey, dispatchKey, paceKey } = publisherGateKeys(slot);
+  if (cooldown !== "shared") {
+    return [key];
+  }
+  return pace === "adaptive"
+    ? [key, cooldownKey, dispatchKey, paceKey]
+    : [key, cooldownKey, dispatchKey];
+};
+
+/** The script call that applies one outcome to an adaptive gate's pace. */
+const observePaceArgs = (
+  paceKey: string,
+  outcome: PublisherPaceOutcome,
+  floorMs: number,
+): string[] => [
+  OBSERVE_PACE_SCRIPT,
+  "1",
+  paceKey,
+  outcome,
+  String(floorMs),
+  String(publisherPaceCapMs(floorMs)),
+  String(PUBLISHER_PACE.growthFactor),
+  String(PUBLISHER_PACE.narrowFactor),
+  String(PUBLISHER_PACE.failuresBeforeGrowth),
+  String(PUBLISHER_PACE.ttlMs),
+];
+
 export const createPublisherRequestSlot = (
-  {
+  config: PublisherRequestGateConfig,
+  dependencies = defaultDependencies(config.intervalMs, config.cooldown),
+) => {
+  const {
     intervalMs,
     key: slot,
     publisherCode,
     publisher,
     cooldown,
-  }: PublisherRequestGateConfig,
-  dependencies = defaultDependencies(intervalMs, cooldown),
-) => {
-  const { key, cooldownKey, dispatchKey } = publisherGateKeys(slot);
-  const keys = cooldown === "shared" ? [key, cooldownKey, dispatchKey] : [key];
+    pace,
+  } = config;
+  const { cooldownKey, paceKey } = publisherGateKeys(slot);
+  const keys = reservationKeys(config);
   type CommandWaitOptions = {
     signal?: AbortSignal | undefined;
     replies?: readonly number[];
@@ -559,6 +697,22 @@ export const createPublisherRequestSlot = (
         { signal },
       );
       return deadline > 0 ? deadline : null;
+    },
+    observe: async (
+      outcome: PublisherPaceOutcome,
+    ): Promise<PublisherPaceStep | null> => {
+      if (pace !== "adaptive") {
+        return null;
+      }
+      const step = await commandResult(
+        observePaceArgs(paceKey, outcome, intervalMs),
+        {},
+        paceStepOf(intervalMs),
+      );
+      if (step.isErr()) {
+        throw step.error;
+      }
+      return step.value;
     },
   });
 };

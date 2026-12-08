@@ -70,10 +70,11 @@ describe("the shared publisher gate", () => {
     expect(commands).toHaveLength(3);
     for (const args of commands) {
       expect(args.slice(1)).toEqual([
-        "3",
+        "4",
         "case-law:publisher-gate:ris-bka",
         "{case-law:publisher-gate:ris-bka}:cooldown",
         "{case-law:publisher-gate:ris-bka}:dispatch",
+        "{case-law:publisher-gate:ris-bka}:pace",
         "5000",
       ]);
     }
@@ -420,7 +421,8 @@ describe("a run-scoped publisher rate limit", () => {
     ]);
     const reservations = clock.reservations;
     expect(reservations).toHaveLength(5);
-    expect(reservations.map((args) => args.at(5))).toEqual([
+    // Four gate keys precede the run's interval.
+    expect(reservations.map((args) => args.at(6))).toEqual([
       "1000",
       "1000",
       "1000",
@@ -492,7 +494,7 @@ describe("a run-scoped publisher rate limit", () => {
     expect(cooldownUntil.second.status).toBe(200);
     expect(requestTimes).toEqual([5000, 6000]);
     expect(clock.reservations.at(0)?.slice(2, 4)).toEqual([key, cooldownKey]);
-    expect(clock.reservations.map((args) => args.at(5))).toEqual([
+    expect(clock.reservations.map((args) => args.at(6))).toEqual([
       "1000",
       "1000",
     ]);

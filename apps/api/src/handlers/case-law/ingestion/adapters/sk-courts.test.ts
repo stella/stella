@@ -1177,7 +1177,12 @@ describe("Slovak detail prefetch dispatch", () => {
     const batch = withPublisherGateFixture(
       {
         redis: () => ({
-          send: async () => {
+          send: async (_command, args) => {
+            // An answered listing reports its outcome to the pace; that is
+            // not a reservation, and a reply it cannot read leaves it alone.
+            if (args.at(2)?.endsWith(":pace") === true) {
+              return 0;
+            }
             reservations += 1;
             if (reservations === 10) {
               return [1, Temporal.Now.instant().epochMilliseconds + 1];

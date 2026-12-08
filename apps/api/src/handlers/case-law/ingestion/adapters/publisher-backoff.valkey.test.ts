@@ -9,6 +9,13 @@ import {
   retryPublisherRequest,
 } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  admitPublisherPace,
+  PUBLISHER_PACE,
+  type PublisherPaceOutcome,
+  type PublisherPaceState,
+  stepPublisherPace,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { CoordinationKey } from "@stll/redis-config/keys";
 import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { waitFor } from "@stll/test-kit";
@@ -33,6 +40,7 @@ type GateOptions = {
   client: PublisherGateClient;
   intervalMs?: number;
   sleep?: PublisherRequestGateDependencies["sleep"];
+  pace?: "adaptive";
 };
 
 type PublisherStore = {
@@ -41,6 +49,7 @@ type PublisherStore = {
   key: CoordinationKey;
   cooldownKey: CoordinationKey;
   dispatchKey: CoordinationKey;
+  paceKey: CoordinationKey;
   gate: (options: GateOptions) => ReturnType<typeof createPublisherRequestSlot>;
 };
 
@@ -48,7 +57,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   const first = createRedisClient({ storeClass: "cache" });
   const second = createRedisClient({ storeClass: "cache" });
   const slot = `publisher-backoff-test:${Bun.randomUUIDv7()}`;
-  const { key, cooldownKey, dispatchKey } = publisherGateKeys(slot);
+  const { key, cooldownKey, dispatchKey, paceKey } = publisherGateKeys(slot);
   try {
     await Promise.all([first.connect(), second.connect()]);
     await run({
@@ -57,7 +66,13 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
       key,
       cooldownKey,
       dispatchKey,
-      gate: ({ client, intervalMs = INTERVAL_MS, sleep = abortableSleep }) =>
+      paceKey,
+      gate: ({
+        client,
+        intervalMs = INTERVAL_MS,
+        sleep = abortableSleep,
+        pace,
+      }) =>
         createPublisherRequestSlot(
           {
             intervalMs,
@@ -65,6 +80,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
             publisherCode: "cellar-eu",
             publisher: "ECJ backoff test",
             cooldown: "shared",
+            ...(pace === undefined ? {} : { pace }),
           },
           { redis: () => client, sleep },
         ),
@@ -72,7 +88,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   } finally {
     try {
       if (first.connected) {
-        await first.send("DEL", [key, cooldownKey, dispatchKey]);
+        await first.send("DEL", [key, cooldownKey, dispatchKey, paceKey]);
       }
     } finally {
       first.close();
@@ -825,6 +841,105 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           await expectCooldownLapsed(first, cooldownKey);
         },
       );
+    });
+
+    test("the pace script takes the same steps as the shared rule, up to the cap and back to the floor", async () => {
+      await withStore(async ({ first, paceKey, gate }) => {
+        const adaptive = gate({ client: gateClient(first), pace: "adaptive" });
+        let model: PublisherPaceState | undefined;
+        // An admission as the reservation script records one; real waits to
+        // the cap would take minutes.
+        const admit = async () => {
+          model = admitPublisherPace(model, 0);
+          if (model !== undefined) {
+            await first.send("HSET", [
+              paceKey,
+              "admissions",
+              String(model.admissions),
+            ]);
+          }
+        };
+        const observe = async (outcome: PublisherPaceOutcome) => {
+          const expected = stepPublisherPace(model, outcome, INTERVAL_MS);
+          model = expected.state;
+          expect(await adaptive.observe(outcome)).toEqual(expected.step);
+          expect(await first.send("EXISTS", [paceKey])).toBe(
+            model === undefined ? 0 : 1,
+          );
+          return model;
+        };
+        await observe("failure");
+        await observe("failure");
+        for (let step = 0; step < 12; step += 1) {
+          await admit();
+          await observe("failure");
+        }
+        expect(Number(await first.send("HGET", [paceKey, "intervalMs"]))).toBe(
+          PUBLISHER_PACE.capMs,
+        );
+        const ttl = await positiveTtl(first, paceKey);
+        expect(ttl).toBeLessThanOrEqual(PUBLISHER_PACE.ttlMs);
+        // From the cap to a 100 ms floor is about 125 answers.
+        let answers = 0;
+        let left: PublisherPaceState | undefined = model;
+        while (left !== undefined && answers < 200) {
+          left = await observe("answer");
+          answers += 1;
+        }
+        expect(left).toBeUndefined();
+        expect(answers).toBeGreaterThan(100);
+        expect(await first.send("EXISTS", [paceKey])).toBe(0);
+      });
+    });
+
+    test("parallel failures from two workers step the interval once per admission", async () => {
+      await withStore(async ({ first, second, paceKey, gate }) => {
+        const workers = [
+          gate({ client: gateClient(first), pace: "adaptive" }),
+          gate({ client: gateClient(second), pace: "adaptive" }),
+        ];
+        await workers[0]?.();
+        await workers[0]?.observe("failure");
+        // A real reservation records the admission that opens the next window.
+        await workers[1]?.();
+        expect(await first.send("HGET", [paceKey, "admissions"])).toBe("1");
+        await Promise.all(
+          Array.from(
+            { length: 10 },
+            async (_, index) => await workers[index % 2]?.observe("failure"),
+          ),
+        );
+        expect([
+          await first.send("HGET", [paceKey, "intervalMs"]),
+          await first.send("HGET", [paceKey, "failures"]),
+        ]).toEqual([String(INTERVAL_MS * 2), "2"]);
+      });
+    });
+
+    test("another worker's reservation waits out the interval the store holds", async () => {
+      await withStore(async ({ first, second, paceKey, gate }) => {
+        const failing = gate({ client: gateClient(first), pace: "adaptive" });
+        for (let request = 0; request < 3; request += 1) {
+          await failing();
+          await failing.observe("failure");
+        }
+        const intervalMs = Number(
+          await first.send("HGET", [paceKey, "intervalMs"]),
+        );
+        expect(intervalMs).toBe(INTERVAL_MS * 4);
+        const admittedAt = Number(
+          await first.send("HGET", [paceKey, "admittedAt"]),
+        );
+        const restarted = gate({
+          client: gateClient(second),
+          pace: "adaptive",
+        });
+        if ((await redisNow(second)) < admittedAt + intervalMs) {
+          expect(await restarted.tryReserve()).toBe(false);
+        }
+        await waitForValkeyTime(second, admittedAt + intervalMs);
+        expect(await restarted.tryReserve()).toBe(true);
+      });
     });
   });
 }

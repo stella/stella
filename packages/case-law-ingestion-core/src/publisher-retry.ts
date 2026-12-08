@@ -44,6 +44,7 @@ import { panic, Result } from "better-result";
 // parser-output-unchanged: rethrowCycleStop moves the existing cycle-stop rethrow here unchanged; parsed output is not affected.
 // parser-output-unchanged: a 429 to a typed read ends the cycle through a refusal mode; returned responses are unchanged.
 // parser-output-unchanged: The EU maintenance response hook and same-host Cellar redirect handling change transport only; successful document bytes reach the same parsers.
+// parser-output-unchanged: request outcomes feed the gate's adaptive pacing; the response each send returns is unchanged.
 /**
  * The only way a case-law adapter reaches its publisher.
  *
@@ -72,11 +73,16 @@ import { PublisherPageError } from "./publisher-page";
 import {
   ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
+  observePublisherGate,
+  PUBLISHER_GATES,
   type PublisherGateId,
   publisherRunControls,
   reservePublisherGateSlot,
 } from "./publisher-policy";
-import { abortableSleep } from "./publisher-request-gate-hook";
+import {
+  abortableSleep,
+  type PublisherPaceStep,
+} from "./publisher-request-gate-hook";
 import { limitPublisherResponse } from "./publisher-response-limit";
 import {
   parsePublisherRetryAfter,
@@ -98,6 +104,12 @@ export { parkPublisherReadRefusal } from "./publisher-page";
 
 const isTimeoutError = (error: unknown): boolean =>
   error instanceof DOMException && error.name === "TimeoutError";
+
+const isPublisherTimeout = (cause: unknown): boolean =>
+  isTimeoutError(cause) ||
+  (cause instanceof Error &&
+    "code" in cause &&
+    (cause.code === "ETIMEDOUT" || cause.code === "ESOCKETTIMEDOUT"));
 
 const hasExtendedPublisherHold = (gateId: PublisherGateId): boolean =>
   gateId === "cellar-eu" || gateId === "uzp-pl";
@@ -192,6 +204,134 @@ export {
 const PUBLISHER_MAX_ATTEMPTS = 6;
 const PUBLISHER_RETRY_STATUSES = new Set([408, 502, 503, 504]);
 
+/**
+ * Statuses the adaptive pacing counts as the publisher not keeping up: its
+ * own or its gateway's timeout, overload, and rate-limit refusal. Any other
+ * 5xx is neither evidence of load nor an answer, so it leaves the pace alone.
+ */
+const PUBLISHER_PACE_FAILURE_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+/** Stable name for every adaptive interval change, so dashboards can follow it. */
+const PUBLISHER_PACE_EVENT = "case_law.ingestion.publisher_pace_changed";
+
+type PublisherPaceEvidence =
+  | { outcome: "answer"; httpStatus: number }
+  | {
+      outcome: "failure";
+      failure: "timeout" | "transport" | "status";
+      httpStatus?: number;
+    };
+
+/** What one send tells the pacing; undefined when it says nothing. */
+const publisherPaceEvidenceOf = (
+  sent: Result<Response, unknown>,
+  signals: readonly (AbortSignal | undefined)[],
+  isRateLimitRedirect: PublisherFetchInit["isRateLimitRedirect"],
+): PublisherPaceEvidence | undefined => {
+  if (sent.isOk()) {
+    const { status } = sent.value;
+    if (
+      PUBLISHER_PACE_FAILURE_STATUSES.has(status) ||
+      isRateLimitRedirect?.(sent.value) === true
+    ) {
+      return { outcome: "failure", failure: "status", httpStatus: status };
+    }
+    return status >= 500
+      ? undefined
+      : { outcome: "answer", httpStatus: status };
+  }
+  // The caller's own cancellation says nothing about the publisher.
+  if (signals.some((signal) => signal?.aborted === true)) {
+    return undefined;
+  }
+  return {
+    outcome: "failure",
+    failure: isPublisherTimeout(sent.error) ? "timeout" : "transport",
+  };
+};
+
+const paceDirectionOf = (
+  step: PublisherPaceStep,
+): "grow" | "floor" | "narrow" => {
+  if (step.intervalMs > step.previousIntervalMs) {
+    return "grow";
+  }
+  return step.intervalMs === step.floorMs ? "floor" : "narrow";
+};
+
+/**
+ * Send one request and feed its outcome to the gate's pacing before the caller
+ * sees it, so the next reservation already paces by it.
+ */
+const sendPacedPublisherRequest = async (
+  gateId: PublisherGateId,
+  target: string | URL,
+  requestOptions: FetchWithTimeoutInit,
+  {
+    dispatchFence,
+    isRateLimitRedirect,
+  }: {
+    dispatchFence: PublisherFetchInit["dispatchFence"] | undefined;
+    isRateLimitRedirect: PublisherFetchInit["isRateLimitRedirect"] | undefined;
+  },
+): Promise<Response> => {
+  const sent = await Result.tryPromise({
+    try: async () =>
+      await withPublisherReadIo(async (io) => {
+        dispatchFence?.signal.throwIfAborted();
+        return await io.fetchStream(target, requestOptions);
+      }),
+    catch: (cause) => cause,
+  });
+  const evidence = publisherPaceEvidenceOf(
+    sent,
+    [requestOptions.signal ?? undefined, dispatchFence?.signal],
+    isRateLimitRedirect,
+  );
+  if (evidence !== undefined) {
+    await recordPublisherPace(gateId, evidence);
+  }
+  if (sent.isErr()) {
+    throw sent.error;
+  }
+  return sent.value;
+};
+
+/**
+ * Feed one send's outcome to the gate and log the interval it leaves. A store
+ * failure here is not the request's failure: the next reservation reports an
+ * unavailable store through its own typed path.
+ */
+const recordPublisherPace = async (
+  gateId: PublisherGateId,
+  evidence: PublisherPaceEvidence,
+): Promise<void> => {
+  const observed = await Result.tryPromise({
+    try: async () => await observePublisherGate(gateId, evidence.outcome),
+    catch: (cause) => cause,
+  });
+  const step = observed.unwrapOr(null);
+  if (step === null || step.intervalMs === step.previousIntervalMs) {
+    return;
+  }
+  const direction = paceDirectionOf(step);
+  const attributes = {
+    gateId,
+    publisher: PUBLISHER_GATES[gateId].publisher,
+    direction,
+    intervalMs: step.intervalMs,
+    previousIntervalMs: step.previousIntervalMs,
+    floorMs: step.floorMs,
+    failures: step.failures,
+    ...evidence,
+  };
+  if (direction === "grow") {
+    getIngestionDiagnosticsSink().warn(PUBLISHER_PACE_EVENT, attributes);
+  } else {
+    getIngestionDiagnosticsSink().info(PUBLISHER_PACE_EVENT, attributes);
+  }
+};
+
 const reservePublisherDispatch = async (
   gateId: PublisherGateId,
   signal: AbortSignal | undefined,
@@ -233,11 +373,12 @@ const fetchPublisherRequest = async (
     target: string | URL,
     requestOptions: FetchWithTimeoutInit,
   ) => {
-    // Each request, including a redirect or backoff attempt, is observed.
+    // Each request, including a redirect or backoff attempt, is observed,
+    // and its outcome paces the gate's next reservation.
     const sendRequest = async () =>
-      await withPublisherReadIo(async (io) => {
-        dispatchFence?.signal.throwIfAborted();
-        return await io.fetchStream(target, requestOptions);
+      await sendPacedPublisherRequest(gateId, target, requestOptions, {
+        dispatchFence,
+        isRateLimitRedirect: _isRateLimitRedirect,
       });
     if (fetchStage === "listing") {
       return await sendRequest();
@@ -572,12 +713,6 @@ export const fetchWithRetry = async (
   // Unreachable: the loop always returns or throws
   return panic("fetchWithRetry: unreachable");
 };
-
-const isPublisherTimeout = (cause: unknown): boolean =>
-  isTimeoutError(cause) ||
-  (cause instanceof Error &&
-    "code" in cause &&
-    (cause.code === "ETIMEDOUT" || cause.code === "ESOCKETTIMEDOUT"));
 
 type PublisherRetryDependencies = {
   request: (url: string | URL, init: PublisherFetchInit) => Promise<Response>;

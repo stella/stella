@@ -11,6 +11,7 @@
 // parser-output-unchanged: the Slovak ÚOOÚ gate entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the Companies House gate adds a pacing entry for a separate publisher; existing adapters still use their own entries.
 // parser-output-unchanged: the GLEIF and FDIC gates add pacing entries for separate publishers; existing adapters still use their own entries.
+// parser-output-unchanged: the EUREKA gate interval changes request timing only; other adapters still use their own entries, and parsed output is unchanged.
 import { DAY_IN_MS } from "@stll/time";
 
 type PublisherGate = {
@@ -329,12 +330,14 @@ export const PUBLISHER_GATES = {
     hosts: ["eakta.birosag.hu"],
   },
   /**
-   * eureka.mf.gov.pl. The service states no limit; one request a second is
-   * politeness, and its search stalls rather than refuses under load.
+   * eureka.mf.gov.pl. The service states no limit, and under load it stops
+   * answering rather than refusing. A one-second gap sustained for long
+   * enough is more than it answers, so the floor is three seconds and the
+   * adaptive pace widens it while requests go unanswered.
    */
   "eureka-mf": {
     publisher: "EUREKA",
-    intervalMs: 1000,
+    intervalMs: 3000,
     hosts: ["eureka.mf.gov.pl"],
   },
   "hudoc-echr": {
