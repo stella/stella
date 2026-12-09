@@ -159,7 +159,29 @@ const ALL_PRIVILEGES = {
 
 // --- SQL text -----------------------------------------------------------------
 
-const SQL_COMMENT = /--[^\n]*|\/\*[\S\s]*?\*\//gu;
+/** The text with `--` and block comments blanked, in one linear pass. */
+const withoutSqlComments = (text: string): string => {
+  let result = "";
+  let index = 0;
+  while (index < text.length) {
+    const line = text.indexOf("--", index);
+    const block = text.indexOf("/*", index);
+    const next =
+      line === -1 ? block : block === -1 ? line : Math.min(line, block);
+    if (next === -1) {
+      return result + text.slice(index);
+    }
+    result += `${text.slice(index, next)} `;
+    if (next === line) {
+      const newline = text.indexOf("\n", next);
+      index = newline === -1 ? text.length : newline;
+    } else {
+      const close = text.indexOf("*/", next + 2);
+      index = close === -1 ? text.length : close + 2;
+    }
+  }
+  return result;
+};
 
 /** Splits on commas outside parentheses and double quotes. */
 const splitTopLevel = (text: string): string[] => {
@@ -595,8 +617,7 @@ const STATEMENT_START = /(?<![\w$])(?:GRANT\b|CREATE\s+POLICY\b)/iu;
 
 /** Each GRANT or CREATE POLICY statement in the text, from its keyword. */
 const statementsIn = (text: string): string[] =>
-  text
-    .replace(SQL_COMMENT, " ")
+  withoutSqlComments(text)
     .split(";")
     .flatMap((chunk) => {
       const start = STATEMENT_START.exec(chunk);
@@ -741,21 +762,45 @@ const MESSAGES = {
 
 type Pending = { node: Node; finding: Finding };
 
-const DIRECTIVE = /^\s*(?:oxlint|eslint)-disable(-next-line|-line)?(?=\s|$)/u;
+const DIRECTIVE =
+  /^\s*(?:oxlint|eslint)-(disable|enable)(-next-line|-line)?(?=\s|$)/u;
 
 type CommentSource = {
   getAllComments: () => readonly unknown[];
   getLocFromIndex: (index: number) => { line: number };
 };
 
+/** The lines directives for this rule silence: single lines and block spans. */
+export type Directed = {
+  lines: ReadonlySet<number>;
+  spans: readonly { from: number; to: number }[];
+};
+
+export const isDirected = ({ lines, spans }: Directed, line: number) =>
+  lines.has(line) || spans.some(({ from, to }) => from <= line && line <= to);
+
+/** Whether a directive's rule list (up to ` -- reason`) reaches this rule. */
+const namesThisRule = (afterKeyword: string): boolean => {
+  const list = afterKeyword.split(/\s--/u, 1)[0] ?? "";
+  const rules = list
+    .split(",")
+    .map((rule) => rule.trim())
+    .filter((rule) => rule !== "");
+  // A bare directive covers every rule.
+  return rules.length === 0 || rules.includes(`${RULE_NAME}/${RULE_NAME}`);
+};
+
 /**
- * The lines a directive for this rule silences, or "file" for a file-wide one.
- * The rollout's changed-lines gate must still report there: the directive
- * hides the report, and without it a reasoned disable on an untouched line
- * would read as unused.
+ * The lines directives for this rule silence. The rollout's changed-lines
+ * gate must still report there: the directive hides the report, and without
+ * it a reasoned disable on an untouched line would read as unused. A block
+ * `oxlint-disable` runs to its `oxlint-enable` or the end of the file, and
+ * only a block comment opens one, as only oxlint honours it there.
  */
-export const directedLines = (source: CommentSource): Set<number> | "file" => {
+export const directedLines = (source: CommentSource): Directed => {
   const lines = new Set<number>();
+  const spans: { from: number; to: number }[] = [];
+  let open: number | null = null;
   for (const comment of source.getAllComments()) {
     if (
       typeof comment !== "object" ||
@@ -768,29 +813,38 @@ export const directedLines = (source: CommentSource): Set<number> | "file" => {
       continue;
     }
     const match = DIRECTIVE.exec(comment.value);
-    if (match === null) {
-      continue;
-    }
-    // The rule list runs up to the ` -- reason`.
-    const list =
-      comment.value.slice(match[0].length).split(/\s--/u, 1)[0] ?? "";
-    const rules = list.split(",").map((rule) => rule.trim());
-    if (!rules.includes(`${RULE_NAME}/${RULE_NAME}`)) {
-      continue;
-    }
     const [start, end] = comment.range;
-    if (typeof start !== "number" || typeof end !== "number") {
+    if (
+      match === null ||
+      typeof start !== "number" ||
+      typeof end !== "number" ||
+      !namesThisRule(comment.value.slice(match[0].length))
+    ) {
       continue;
     }
-    if (match[1] === "-next-line") {
+    const [, action, scope] = match;
+    if (action === "disable" && scope === "-next-line") {
       lines.add(source.getLocFromIndex(end).line + 1);
-    } else if (match[1] === "-line") {
+    } else if (action === "disable" && scope === "-line") {
       lines.add(source.getLocFromIndex(start).line);
-    } else {
-      return "file";
+    } else if (
+      scope === undefined &&
+      "type" in comment &&
+      comment.type === "Block"
+    ) {
+      const line = source.getLocFromIndex(start).line;
+      if (action === "disable") {
+        open ??= line;
+      } else if (open !== null) {
+        spans.push({ from: open, to: line });
+        open = null;
+      }
     }
   }
-  return lines;
+  if (open !== null) {
+    spans.push({ from: open, to: Number.POSITIVE_INFINITY });
+  }
+  return { lines, spans };
 };
 
 /** One mark per distinct source text in a file, so `${role}` twice is one name. */
@@ -1012,7 +1066,7 @@ export default eslintCompatPlugin({
               group.grants.add(marks.shown(finding.grant));
               groups.set(key, group);
             }
-            let directed: Set<number> | "file" | undefined;
+            let directed: Directed | undefined;
             for (const { node, kind, role, grants } of groups.values()) {
               // First-week rollout: only lines this change touched
               // (scripts/guard-rollouts/no-unmigrated-test-grant.json), and
@@ -1022,8 +1076,7 @@ export default eslintCompatPlugin({
               ).line;
               directed ??= directedLines(context.sourceCode);
               if (
-                directed !== "file" &&
-                !directed.has(line) &&
+                !isDirected(directed, line) &&
                 !guardEnforcesLine({
                   guard: RULE_NAME,
                   file: filenameForContext(context),

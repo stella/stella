@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { directedLines } from "../no-unmigrated-test-grant.ts";
+import { directedLines, isDirected } from "../no-unmigrated-test-grant.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const lint = async (
@@ -36,6 +36,10 @@ describe.serial("grants a test runs for production roles", () => {
       ),
       executing("GRANT CREATE ON DATABASE stella TO stella_public_law_reader"),
       executing('GRANT SELECT ON "user" TO stella'),
+      // A comment ends; what follows it runs.
+      executing(
+        "/* setup */ GRANT SELECT ON desktop_device_proof_replays TO stella",
+      ),
       // PUBLIC is every role.
       executing("GRANT SELECT ON desktop_device_proof_replays TO PUBLIC"),
       // A dollar-quoted block named like the statement it wraps.
@@ -167,6 +171,14 @@ describe.serial("grants a test runs for production roles", () => {
           String.raw`await db.execute(${"`"}CREATE ROLE "${"$"}{role}"; GRANT SELECT ON member TO "${"$"}{role}"${"`"});`,
         ].join("\n"),
       ),
+      // Commented-out statements do not run.
+      lint(
+        executing(
+          "/* GRANT SELECT ON member TO stella; */ SELECT 1; -- GRANT ALL ON member TO stella",
+        ),
+      ),
+      // An unclosed comment hides only what follows it.
+      lint(executing("SELECT 1; /* GRANT SELECT ON member TO stella")),
       // Quotes and brackets in an interpolation are not SQL.
       lint(
         [
@@ -184,7 +196,7 @@ describe.serial("grants a test runs for production roles", () => {
         ].join("\n"),
       ),
     ]);
-    expect(results).toEqual(Array.from({ length: 14 }, (): number[] => []));
+    expect(results).toEqual(Array.from({ length: 16 }, (): number[] => []));
   });
 
   test("a created name is only what runs creates", async () => {
@@ -199,38 +211,40 @@ describe.serial("grants a test runs for production roles", () => {
   });
 
   test("the lines this rule's directives silence stay reported", () => {
+    const RULE = "no-unmigrated-test-grant/no-unmigrated-test-grant";
     const text = [
-      "// oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- probe",
+      `// oxlint-disable-next-line ${RULE} -- probe`,
       "grant();",
       "// oxlint-disable-next-line other/rule -- unrelated",
       "grant();",
-      "grant(); // oxlint-disable-line other/rule, no-unmigrated-test-grant/no-unmigrated-test-grant",
+      `grant(); // oxlint-disable-line other/rule, ${RULE}`,
+      "grant();",
+      `/* oxlint-disable ${RULE} -- replay block */`,
+      "grant();",
+      `/* oxlint-enable ${RULE} */`,
+      "grant();",
+      // oxlint honours a block disable only in a block comment.
+      `// oxlint-disable ${RULE}`,
+      "grant();",
     ].join("\n");
-    const comments = [...text.matchAll(/\/\/([^\n]*)/gu)].map((match) => ({
-      value: match[1],
-      range: [match.index, match.index + match[0].length],
-    }));
+    const comments = [...text.matchAll(/\/\/([^\n]*)|\/\*(.*?)\*\//gu)].map(
+      (match) => ({
+        type: match[1] === undefined ? "Block" : "Line",
+        value: match[1] ?? match[2],
+        range: [match.index, match.index + match[0].length],
+      }),
+    );
     const lineOf = (index: number) => ({
       line: text.slice(0, index).split("\n").length,
     });
-    expect(
-      directedLines({
-        getAllComments: () => comments,
-        getLocFromIndex: lineOf,
-      }),
-    ).toEqual(new Set([2, 5]));
-    expect(
-      directedLines({
-        getAllComments: () => [
-          {
-            value:
-              " oxlint-disable no-unmigrated-test-grant/no-unmigrated-test-grant -- fixture file",
-            range: [0, 10],
-          },
-        ],
-        getLocFromIndex: lineOf,
-      }),
-    ).toBe("file");
+    const directed = directedLines({
+      getAllComments: () => comments,
+      getLocFromIndex: lineOf,
+    });
+    const lines = Array.from({ length: 12 }, (_, index) => index + 1);
+    expect(lines.filter((line) => isDirected(directed, line))).toEqual([
+      2, 5, 7, 8, 9,
+    ]);
   });
 
   test("leaves production modules alone", async () => {
