@@ -1,0 +1,4 @@
+{
+  "add-column": "A constant zero default makes the decision counter a catalog-only addition to the checkpoint table. Lock acquisition has a one-second timeout and each statement has a five-second timeout.",
+  "add-constraint": "The non-negative check validates the checkpoint table's one row per backfill version, within the same one-second lock and five-second statement timeouts."
+}
