@@ -164,6 +164,7 @@ const caseLawDecisions = ({
         redistributionEligible: true,
         redacted: false,
         listingOnly: false,
+        retired: false,
         provisionKeys: [],
         rankingSignals: {
           citationAuthorityBucket: serial % 4,

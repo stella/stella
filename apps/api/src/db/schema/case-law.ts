@@ -1325,6 +1325,13 @@ export const caseLawDecisions = p.pgTable(
      */
     textWithdrawnAt: timestamptz("text_withdrawn_at"),
     /**
+     * When the decision was retired into a canonical copy. Only the decision
+     * alias triggers write it: an alias naming the decision sets it, removing
+     * the alias clears it, and a guard refuses any other change. A retired
+     * decision is erased from every search generation.
+     */
+    retiredAt: timestamptz("retired_at"),
+    /**
      * The decision's source's redistribution policy, mirrored so a public
      * walk's index can leave a withheld source's rows out. A migration-owned
      * trigger derives it on every insert and source change; when the policy
@@ -1743,6 +1750,8 @@ const {
   // Not read through the views until every row is derived; the views then
   // move their predicate onto it in the same migration that recreates them.
   listingOnly: _listingOnly,
+  // Publication reads move to a typed published flag that includes it.
+  retiredAt: _retiredAt,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 

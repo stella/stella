@@ -608,6 +608,7 @@ const bootstrapCaseLaw = async ({
           documentType: caseLawDecisions.decisionType,
           contentHash: caseLawDecisions.contentHash,
           redactedAt: caseLawDecisions.redactedAt,
+          retiredAt: caseLawDecisions.retiredAt,
           caseNumber: caseLawDecisions.caseNumber,
           caseNumberType: caseLawDecisions.caseNumberType,
           court: caseLawDecisions.court,
@@ -673,6 +674,7 @@ const bootstrapCaseLaw = async ({
               documentType: row.documentType,
               contentHash: row.contentHash,
               redactedAt: row.redactedAt,
+              retiredAt: row.retiredAt,
               caseNumber: row.caseNumber,
               caseNumberType: row.caseNumberType,
               identifiers:

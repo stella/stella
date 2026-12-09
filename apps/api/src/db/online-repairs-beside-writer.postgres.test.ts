@@ -1654,6 +1654,31 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_decisions" },
   },
+  "case-law-decision-retirement": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-decision-retirement",
+      "SELECT retired_at IS NOT NULL AS repaired FROM case_law_decisions WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: two decisions an alias named before the
+      // retirement mark existed, so the alias triggers never marked them.
+      await exec(client, [
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'retirement-source', 'Source')`,
+      ]);
+      await withoutFixtureGuards(
+        client,
+        ["case_law_decisions", "case_law_decision_aliases"],
+        async () => {
+          await exec(client, [
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'CZE', 'cs'), ('${ID_2}', '${ID_3}', '2', 'Court', 'CZE', 'cs'), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'CZE', 'cs')`,
+            `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id) VALUES ('${ID}', '${ENTITY_ID}'), ('${ID_2}', '${ENTITY_ID}')`,
+          ]);
+        },
+      );
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
+  },
   "case-law-citation-rule-state": {
     kind: "row-work",
     ...repairedWhen(

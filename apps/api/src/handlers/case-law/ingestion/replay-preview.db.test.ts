@@ -476,6 +476,7 @@ const NOT_DESCRIBED_COLUMNS = {
   sourceObservationHash: true,
   redactedAt: false,
   textWithdrawnAt: false,
+  retiredAt: false,
   sourceRedistribution: false,
   corpusMirrorStatus: true,
   citationAuthority: false,

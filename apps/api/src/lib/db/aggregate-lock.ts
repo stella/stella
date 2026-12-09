@@ -231,6 +231,33 @@ export const pendingRowRepairPickSql = ({
      LIMIT $1
        FOR UPDATE SKIP LOCKED`;
 
+/**
+ * The decision retirement repair's pick: up to `$1` aliased decisions that
+ * carry no mark, in the alias table's key order after the id bound as `$2`,
+ * each with its alias's registration time, locked through the batch's update.
+ * The alias is held too, after its decision as the redaction fence takes
+ * them, so a removal waits for the batch and its unretire trigger then sees
+ * the mark.
+ * With `skipLocked`, a row a writer holds is passed over and the repair
+ * comes back for it; without it, the pick waits for that row.
+ */
+export const aliasedDecisionRetirementPickSql = ({
+  after,
+  skipLocked,
+}: {
+  after: boolean;
+  skipLocked: boolean;
+}): string =>
+  `SELECT decision.id, alias.created_at
+      FROM public.case_law_decisions AS decision
+      JOIN public.case_law_decision_aliases AS alias
+        ON alias.retired_decision_id = decision.id
+     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
+     ORDER BY alias.retired_decision_id
+     LIMIT $1
+       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
+       FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
+
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
   connection: Pick<OnlineMigrationConnection, "query">,
@@ -5203,6 +5230,7 @@ const caseLawProjectionCanonicalColumns = (
   documentType: decisions.decisionType,
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
   caseNumber: decisions.caseNumber,
   caseNumberType: decisions.caseNumberType,
   court: decisions.court,
