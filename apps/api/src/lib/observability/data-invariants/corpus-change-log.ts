@@ -13,7 +13,7 @@ import { emitCorpusChangeLogMetric } from "@/api/lib/observability/request-metri
  * About 100 bytes per row with its key entry, so about 10M rows: ten times
  * the window the routes keep once they prune.
  */
-export const CORPUS_CHANGE_LOG_MAX_BYTES = 1024 ** 3;
+const CORPUS_CHANGE_LOG_MAX_BYTES = 1024 ** 3;
 
 type CorpusChangeLogReading = {
   bytes: number;

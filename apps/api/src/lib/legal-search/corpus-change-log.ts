@@ -67,7 +67,7 @@ export const corpusChangeLogHorizonTx = async (
  * deleted and vacuum has not reclaimed yet. `>=`, not `>`: a page can stop
  * inside one transaction's rows, and the rest stay at that xid.
  */
-export const corpusChangeLogPruneWindowQuery = (
+const corpusChangeLogPruneWindowQuery = (
   tx: Pick<Transaction, "select">,
   {
     after,

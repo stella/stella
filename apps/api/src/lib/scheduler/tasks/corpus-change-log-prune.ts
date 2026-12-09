@@ -67,7 +67,7 @@ const isPruneDeleteTimeout = (
  * timeout; nothing was deleted and the next run takes it. `yielded`: the
  * corpus schema lane stayed held for the page's whole lane budget.
  */
-export type CorpusChangeLogPruneBatch =
+type CorpusChangeLogPruneBatch =
   | ({ type: "pruned" } & CorpusChangeLogPrunePage)
   | { type: "contended" }
   | { type: "yielded" };
@@ -91,7 +91,7 @@ type PruneBatchOptions = {
  * delete statement timeout reaches the backfill runtime so it can shrink the
  * next page and defer the run.
  */
-export const pruneCorpusChangeLogPage = async ({
+const pruneCorpusChangeLogPage = async ({
   ingestionDb,
   after,
   limit,
