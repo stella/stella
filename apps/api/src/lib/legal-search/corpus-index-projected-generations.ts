@@ -172,7 +172,7 @@ export const corpusIndexGenerationAccepts = (
  * erase-only. The jurisdiction is the row's own, as for
  * `corpusIndexGenerationAccepts`.
  */
-export const corpusIndexGenerationUpserts = (
+const corpusIndexGenerationUpserts = (
   generation: ProjectedCorpusIndexGeneration,
   jurisdiction: string,
 ): boolean =>
@@ -199,11 +199,11 @@ export const readProjectedCorpusIndexGenerationsTx = async (
   family: CorpusFamily,
 ): Promise<ProjectedCorpusIndexGeneration[]> => {
   const compiled = compiledGenerations(family);
-  // One row per generation and erase-only jurisdiction (one with none when
-  // it has no such mode), in the same read. A generation is registered once
-  // per family (primary key) and records at most one mode per declared
-  // jurisdiction, so the generations past what this release compiled are
-  // seen within this many rows and the read never grows with the registry.
+  // One row per generation, its erase-only jurisdictions read in the same
+  // statement. A generation is registered once per family (primary key), so
+  // more rows than this release compiled means at least one of them is
+  // unknown, and the read never has to grow with the registry.
+  const modes = corpusIndexGenerationRouteModes;
   const rows = await tx
     .select({
       family: corpusIndexGenerations.family,
@@ -211,23 +211,14 @@ export const readProjectedCorpusIndexGenerationsTx = async (
       cluster: corpusIndexGenerations.cluster,
       manifestDigest: corpusIndexGenerations.manifestDigest,
       status: corpusIndexGenerations.status,
-      eraseOnly: corpusIndexGenerationRouteModes.jurisdiction,
+      eraseOnly: sql<string[]>`ARRAY(
+        SELECT ${modes.jurisdiction} FROM ${modes}
+         WHERE ${modes.family} = ${corpusIndexGenerations.family}
+           AND ${modes.generation} = ${corpusIndexGenerations.generation}
+           AND ${modes.mode} = 'erase-only'
+      )`,
     })
     .from(corpusIndexGenerations)
-    .leftJoin(
-      corpusIndexGenerationRouteModes,
-      and(
-        eq(
-          corpusIndexGenerationRouteModes.family,
-          corpusIndexGenerations.family,
-        ),
-        eq(
-          corpusIndexGenerationRouteModes.generation,
-          corpusIndexGenerations.generation,
-        ),
-        eq(corpusIndexGenerationRouteModes.mode, "erase-only"),
-      ),
-    )
     .where(
       and(
         eq(corpusIndexGenerations.family, family),
@@ -237,28 +228,9 @@ export const readProjectedCorpusIndexGenerationsTx = async (
         ),
       ),
     )
-    .orderBy(
-      asc(corpusIndexGenerations.generation),
-      asc(corpusIndexGenerationRouteModes.jurisdiction),
-    )
-    .limit((compiled.size + 1) * ROUTE_MODES_PER_GENERATION_MAX);
-  const byGeneration = new Map<
-    string,
-    { row: (typeof rows)[number]; eraseOnly: Set<string> }
-  >();
-  for (const row of rows) {
-    const held = byGeneration.get(row.generation) ?? {
-      row,
-      eraseOnly: new Set<string>(),
-    };
-    if (row.eraseOnly !== null) {
-      held.eraseOnly.add(row.eraseOnly);
-    }
-    byGeneration.set(row.generation, held);
-  }
-  const unknown = [...byGeneration.values()].flatMap(({ row }) =>
-    compiled.has(row.generation) ? [] : [row],
-  );
+    .orderBy(asc(corpusIndexGenerations.generation))
+    .limit(compiled.size + 1);
+  const unknown = rows.filter(({ generation }) => !compiled.has(generation));
   if (unknown.length > 0) {
     // Rolls the caller's transaction back whole: nothing it wrote before
     // this read commits without the generation it would have skipped.
@@ -279,11 +251,11 @@ export const readProjectedCorpusIndexGenerationsTx = async (
       }),
     );
   }
-  return [...byGeneration.values()].map(({ row, eraseOnly }) => ({
+  return rows.map((row) => ({
     generation: row.generation,
     manifest: requireRegisteredCorpusIndexManifest(row),
     status: projectedStatus(row.status),
-    eraseOnly,
+    eraseOnly: new Set(row.eraseOnly),
   }));
 };
 
@@ -687,7 +659,7 @@ export const setCorpusIndexRouteModeTx = async (
 };
 
 /** Held copies one count reads at most; past it the count is a lower bound. */
-export const CORPUS_INDEX_STALE_HELD_COUNT_CAP = 10_000;
+const CORPUS_INDEX_STALE_HELD_COUNT_CAP = 10_000;
 
 /**
  * How many decisions of the jurisdiction the generation holds with an upsert

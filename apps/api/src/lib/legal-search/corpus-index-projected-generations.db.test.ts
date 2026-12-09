@@ -216,13 +216,13 @@ const staleHeldEvents = async (work: () => Promise<unknown>) => {
 
 /**
  * The generations each held-copy probe of a row asks for, while `capture`
- * is on: the one statement that reads only a state's generation and desired
- * epoch.
+ * is on: the one statement that reads only a state's generation, desired
+ * epoch and desired index.
  */
 const probed: string[][] = [];
 let capture = false;
 const HELD_COPY_PROBE =
-  /^select "generation", "desired_epoch", "desired_index_id" from "corpus_index_projection_states"/u;
+  'select "generation", "desired_epoch", "desired_index_id" from "corpus_index_projection_states"';
 /** Every statement run while `captureQueries` is on. */
 const queries: string[] = [];
 let captureQueries = false;
@@ -237,7 +237,7 @@ beforeAll(async () => {
         if (captureQueries) {
           queries.push(query);
         }
-        if (capture && HELD_COPY_PROBE.test(query)) {
+        if (capture && query.startsWith(HELD_COPY_PROBE)) {
           probed.push(
             params.filter(
               (param): param is string =>

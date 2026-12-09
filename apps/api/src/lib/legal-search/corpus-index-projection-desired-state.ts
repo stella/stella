@@ -59,7 +59,6 @@ import {
 import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-generation-store";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
-  corpusIndexIdFromManifest,
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
@@ -101,6 +100,7 @@ import {
   corpusProjectionQuarantineSeed,
   type CorpusProjectionRow,
   corpusProjectionRow,
+  corpusProjectionRowIndexId,
   deriveCorpusProjectionRow,
 } from "@/api/lib/legal-search/corpus-index-projection-row";
 import { restoreQueuedNamedCopiesTx } from "@/api/lib/legal-search/corpus-index-projection-served-copy-restore";
@@ -1231,7 +1231,8 @@ const projectionsFromSnapshot = (
           return [];
         }
         if (
-          copy.indexId !== corpusIndexIdFromManifest(manifest, row.jurisdiction)
+          copy.indexId !==
+          corpusProjectionRowIndexId(manifest, row.jurisdiction)
         ) {
           return [{ generation, descriptor: erase }];
         }
