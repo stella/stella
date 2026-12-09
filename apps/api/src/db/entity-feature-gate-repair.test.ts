@@ -66,7 +66,11 @@ const fixture = (
       }
       if (query.includes("pg_constraint")) {
         return [
-          { isValidated: !notValid.has(`${params.at(1)}.${params.at(2)}`) },
+          {
+            isValidated: !notValid.has(
+              `${String(params.at(1))}.${String(params.at(2))}`,
+            ),
+          },
         ];
       }
       throw new TypeError(`Unexpected query: ${query}`);
