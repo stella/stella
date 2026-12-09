@@ -19,10 +19,7 @@ import {
 } from "@stll/api-contract/chat-approved-call";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
-import {
-  assertPropertyOfRegisteringFile,
-  propertyTestTimeout,
-} from "@stll/property-testing";
+import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -90,8 +87,6 @@ import { withQueryLogger } from "@/api/tests/security/test-utils";
 // first tab for the same approval.
 
 let testState: ScriptedProviderTestState;
-/** Runs a property as the shard file that registered the suite. */
-let assertProperty: ReturnType<typeof assertPropertyOfRegisteringFile>;
 let testDb: TestDatabase;
 let profile: ReturnType<typeof createChatHarnessProfile>;
 let ids: TestIds;
@@ -102,7 +97,11 @@ const seededThreadIds: SafeId<"chatThread">[] = [];
  *  grant covers. */
 const APPROVAL_CONNECTOR_ID = toSafeId<"mcpConnector">(Bun.randomUUIDv7());
 
-const registerFixture = (file: string) => {
+/**
+ * The live view's database fixture for the test file `file`: a test file
+ * that runs the suite's conversations calls it once at module scope.
+ */
+export const registerLiveReloadParityFixture = (file: string) => {
   const fileState = createTestState({ file, config: env });
   testState = fileState;
   profile = createChatHarnessProfile(path.basename(file));
@@ -1369,7 +1368,7 @@ const callsArb = fc.oneof(
   fc.array(fc.constant<CallKind>("client"), { maxLength: 2, minLength: 1 }),
 );
 /** A step's calls in any mix, as a model may make them. */
-const mixedCallsArb = fc.array(
+export const mixedCallsArb = fc.array(
   fc.constantFrom<CallKind>(
     "plain",
     "rejected",
@@ -1382,7 +1381,9 @@ const mixedCallsArb = fc.array(
 
 /** The runs a step's requests answer with, built from steps whose calls
  *  `calls` shapes: its own, then the ones `approve-all` sends. */
-const runsOf = (calls: fc.Arbitrary<CallKind[]>): fc.Arbitrary<RunShape[]> => {
+export const runsOf = (
+  calls: fc.Arbitrary<CallKind[]>,
+): fc.Arbitrary<RunShape[]> => {
   const stepArb: fc.Arbitrary<StepShape> = fc.record({
     calls,
     cutOff: fc.boolean(),
@@ -1434,14 +1435,14 @@ const conversationCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
     ),
   fc.constant(new RaceApprovals()),
 ];
-const conversationCommands = conversationCommandsOf(runsOf(callsArb));
+export const conversationCommands = conversationCommandsOf(runsOf(callsArb));
 
 /**
  * Every step the page offers: the conversation's own, over steps of any mix
  * of calls, and a fork, a Stop, a new message typed past waiting cards, and
  * any step taken in a second tab.
  */
-const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
+export const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
   ...conversationCommandsOf(runsArb),
   fc.nat({ max: 5 }).map((pick) => new ForkFrom(pick)),
   fc.constant(new StopRunningCall()),
@@ -1471,7 +1472,7 @@ const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
     .map((step) => new OnSecondTab(step)),
 ];
 
-const messagePastCardsCommand = fc
+export const messagePastCardsCommand = fc
   .constantFrom("Use the buyer's form", "Start over")
   .map((text) => new MessagePastCards(text));
 
@@ -1515,7 +1516,7 @@ const closeConversation = async ({ real }: { real: Real }) => {
   await real.harness.close();
 };
 
-const conversationsProperty = (
+export const conversationsProperty = (
   commands: fc.Arbitrary<Iterable<fc.AsyncCommand<Model, Real>>>,
 ) =>
   fc.asyncProperty(commands, async (sequence) => {
@@ -1711,9 +1712,7 @@ export const registerLiveReloadParity = ({
   file: string;
   shard: number;
 }) => {
-  // The shard file is on the stack only now, while it registers the suite.
-  assertProperty = assertPropertyOfRegisteringFile();
-  registerFixture(file);
+  registerLiveReloadParityFixture(file);
   const test = shardedTest((title) => liveReloadParityShardOf(title) === shard);
   registerLiveView(test);
 };
@@ -2670,22 +2669,6 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
       propertyTestTimeout(30_000),
     );
 
-    // PR CI runs the seeded budget; the nightly sweep
-    // (`PROPERTY_TEST_NUM_RUNS_FACTOR`) runs it ten times over with fresh seeds.
-    test(
-      "matches a reload and the ledger after every step of any conversation",
-      async () => {
-        await assertProperty(
-          "matches a reload and the ledger after every step of any conversation",
-          conversationsProperty(
-            fc.commands(conversationCommands, { maxCommands: 6 }),
-          ),
-          { numRuns: 25 },
-        );
-      },
-      propertyTestTimeout(240_000),
-    );
-
     test.each([
       ["an approval", ["approval"]],
       ["an ask-user card", ["ask-user"]],
@@ -2923,36 +2906,4 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
         web.chatUserActions.toSorted(),
       );
     });
-
-    test(
-      "matches a reload and the ledger after every action the page offers",
-      async () => {
-        await assertProperty(
-          "matches a reload and the ledger after every action the page offers",
-          conversationsProperty(
-            fc.commands(pageActionCommandsOf(runsOf(mixedCallsArb)), {
-              maxCommands: 6,
-            }),
-          ),
-          { numRuns: 25 },
-        );
-      },
-      propertyTestTimeout(240_000),
-    );
-
-    test(
-      "matches a reload and the ledger when a new message is typed past waiting cards",
-      async () => {
-        await assertProperty(
-          "matches a reload and the ledger when a new message is typed past waiting cards",
-          conversationsProperty(
-            fc.commands([...conversationCommands, messagePastCardsCommand], {
-              maxCommands: 6,
-            }),
-          ),
-          { numRuns: 25 },
-        );
-      },
-      propertyTestTimeout(240_000),
-    );
   });

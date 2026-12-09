@@ -37,7 +37,7 @@ type ChatSessionHandler = {
 
 /**
  * Every action the chat thread page offers its user. The conversation
- * property test (`apps/api/src/tests/helpers/live-reload-parity-suite.ts`)
+ * property test (`apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts`)
  * maps each one to the commands that perform it, and the rendered replay of
  * recorded conversations (`recorded-conversations.dom.test.tsx`) to the
  * recorded steps that perform it; both fail on an action they do not map.

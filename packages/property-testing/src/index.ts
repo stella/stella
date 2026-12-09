@@ -435,64 +435,20 @@ export function assertProperty<Ts>(
   property: fc.IRawProperty<Ts>,
   params: PropertyParameters<Ts> = {},
 ): void | Promise<void> {
-  return assertPropertyOf(callerFile, { id, property, params });
-}
-
-/** Runs a property under the test file `file` names, with its pins. */
-const assertPropertyOf = <Ts>(
-  file: () => string,
-  {
-    id,
-    property,
-    params,
-  }: {
-    id: string;
-    property: fc.IRawProperty<Ts>;
-    params: PropertyParameters<Ts>;
-  },
-): void | Promise<void> => {
   if (id.trim() === "") {
     throw new PropertyTestConfigError(
       "assertProperty requires a non-empty explicit id",
     );
   }
-  const testFile = file();
+  const file = callerFile();
   return runProperty({
-    file: testFile,
+    file,
     id,
     property,
     params,
     pinned:
       readPinnedSeeds().unwrap("Pinned property seed registry must be valid")[
-        `${testFile}::${id}`
+        `${file}::${id}`
       ] ?? [],
   });
-};
-
-/**
- * `assertProperty` for a suite helper whose tests a test file registers.
- * Bun runs a registered test from the helper, so no test file is on the
- * stack then; call this while the test file registers the suite, and its
- * properties run as that file's: replay command and pinned seeds.
- */
-export const assertPropertyOfRegisteringFile = () => {
-  const file = callerFile();
-  function assertRegistered<Ts>(
-    id: string,
-    property: fc.IAsyncProperty<Ts>,
-    params?: PropertyParameters<Ts>,
-  ): Promise<void>;
-  function assertRegistered<Ts>(
-    id: string,
-    property: fc.IProperty<Ts>,
-    params?: PropertyParameters<Ts>,
-  ): void;
-  function assertRegistered<Ts>(
-    id: string,
-    property: fc.IRawProperty<Ts>,
-    params: PropertyParameters<Ts> = {},
-  ): void | Promise<void> {
-    return assertPropertyOf(() => file, { id, property, params });
-  }
-  return assertRegistered;
-};
+}

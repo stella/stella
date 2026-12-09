@@ -240,7 +240,7 @@
       "search": "",
       "replace": "",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-properties.integration.test.ts",
         "test": "matches a reload and the ledger after every step of any conversation"
       },
       "oracle": "chat.live.equals-reload"

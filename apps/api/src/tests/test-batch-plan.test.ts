@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { LIVE_RELOAD_PARITY_SHARD_PATHS } from "@/api/tests/helpers/live-reload-parity-shards";
+import {
+  LIVE_RELOAD_PARITY_SHARD_PATHS,
+  LIVE_RELOAD_PARITY_TEST_PATHS,
+} from "@/api/tests/helpers/live-reload-parity-shards";
 import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "@/api/tests/helpers/provider-request-schema-shards";
 import { SAVED_STATE_COMPAT_SHARD_PATHS } from "@/api/tests/helpers/saved-state-compat-shards";
 
@@ -285,7 +288,7 @@ describe("API test batch planning", () => {
       listApiTestPaths(API_ROOT).filter(
         (testPath) =>
           testPath.startsWith("src/handlers/chat/live-reload-parity") &&
-          !LIVE_RELOAD_PARITY_SHARD_PATHS.includes(testPath),
+          !LIVE_RELOAD_PARITY_TEST_PATHS.includes(testPath),
       ),
     ).toEqual([]);
   });

@@ -5,14 +5,11 @@ import { createTestState } from "@stll/test-state";
 
 import {
   assertProperty,
-  assertPropertyOfRegisteringFile,
   failureFingerprint,
   PropertyAssertionError,
   propertyConfig,
-  PropertyTestConfigError,
   runProperty,
 } from "./index";
-import { failFromTimer, TIMER_PROPERTY_ID } from "./timer-caller.fixture";
 
 const ENV_KEYS = [
   "CI",
@@ -50,19 +47,6 @@ test("identifies the calling test with an explicit id", () => {
       fc.property(fc.constant(1), () => false),
     ),
   ).toThrow(`"${FILE}::identifies the calling test with an explicit id"`);
-});
-
-test("a registered suite's property runs as the test file that registered it", async () => {
-  neutralEnv();
-  const fromRegisteringFile = assertPropertyOfRegisteringFile();
-  const unregistered = await failFromTimer(assertProperty);
-  expect(unregistered).toBeInstanceOf(PropertyTestConfigError);
-  expect(String(unregistered)).toContain(
-    "assertProperty must be called from a repository test file",
-  );
-  const registered = await failFromTimer(fromRegisteringFile);
-  expect(registered).toBeInstanceOf(PropertyAssertionError);
-  expect(String(registered)).toContain(`"${FILE}::${TIMER_PROPERTY_ID}"`);
 });
 
 test("replays pins before examples and generation for sync and async properties", async () => {

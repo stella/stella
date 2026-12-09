@@ -8,7 +8,7 @@ import {
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
-import { LIVE_RELOAD_PARITY_SHARD_PATHS } from "../src/tests/helpers/live-reload-parity-shards";
+import { LIVE_RELOAD_PARITY_TEST_PATHS } from "../src/tests/helpers/live-reload-parity-shards";
 import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "../src/tests/helpers/provider-request-schema-shards";
 import { RECORDED_CONVERSATION_SUITES } from "../src/tests/helpers/recorded-conversation-suites";
 import { SAVED_STATE_COMPAT_SHARD_PATHS } from "../src/tests/helpers/saved-state-compat-shards";
@@ -63,7 +63,7 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   ...PROVIDER_REQUEST_SCHEMA_SHARD_PATHS,
   // Each shard of the live view suite drives whole conversations for
   // minutes; batching shards together would sum their wall time.
-  ...LIVE_RELOAD_PARITY_SHARD_PATHS,
+  ...LIVE_RELOAD_PARITY_TEST_PATHS,
   // Each shard continues its saved-state fixtures through the full send
   // path for minutes; batching shards together would sum their wall time.
   ...SAVED_STATE_COMPAT_SHARD_PATHS,
