@@ -1007,6 +1007,34 @@ const ARTIFACT_PAGE_SIZE = 100;
  */
 const GH_DOWNLOADS_IN_FLIGHT = 8;
 
+/**
+ * Each item's GitHub read, {@link GH_DOWNLOADS_IN_FLIGHT} at a time, in input
+ * order. The first failure starts no further reads: a broken read would
+ * otherwise retry once for every item left.
+ */
+const readEach = async <Item, Value>(
+  items: readonly Item[],
+  read: (item: Item) => Promise<Result<Value, GhCommandError>>,
+): Promise<Result<Value[], GhCommandError>> => {
+  let failure: GhCommandError | undefined;
+  const values = await mapWithConcurrency({
+    items,
+    limit: GH_DOWNLOADS_IN_FLIGHT,
+    operation: async (item): Promise<readonly Value[]> => {
+      if (failure !== undefined) {
+        return [];
+      }
+      const result = await read(item);
+      if (result.isErr()) {
+        failure ??= result.error;
+        return [];
+      }
+      return [result.value];
+    },
+  });
+  return failure === undefined ? Result.ok(values.flat()) : Result.err(failure);
+};
+
 const artifactPagesSchema = v.array(
   v.object({
     total_count: v.number(),
@@ -1238,43 +1266,43 @@ const readReceipts = async ({
     GhCommandError
   >
 > => {
-  const receiptRuns = workflowRuns.filter(
-    (run) =>
-      run.conclusion === "success" &&
-      (run.fullDepth ||
-        failedCommits.some(
-          (failed) =>
-            failed.headSha === run.head_sha &&
-            Date.parse(run.run_started_at) > Date.parse(failed.createdAt),
-        )),
-  );
-  const jobs = await mapWithConcurrency({
-    items: receiptRuns,
-    limit: GH_DOWNLOADS_IN_FLIGHT,
-    operation: async (run) =>
-      (
-        await gh([
-          "api",
-          "--paginate",
-          "--slurp",
-          `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-        ])
-      ).map((jobsJson) => ({ runId: run.id, jobsJson })),
-  });
-  const receipts = new Map<
-    number,
-    { readonly job: string; readonly step: string }[]
-  >();
-  for (const result of jobs) {
-    if (result.isErr()) {
-      return result;
-    }
-    receipts.set(
-      result.value.runId,
-      successfulJobFamilySteps(result.value.jobsJson),
+  // A run passed a failed commit when it started after that commit's first
+  // recorded failure.
+  const firstFailure = new Map<string, number>();
+  for (const failed of failedCommits) {
+    const failedAt = Date.parse(failed.createdAt);
+    firstFailure.set(
+      failed.headSha,
+      Math.min(firstFailure.get(failed.headSha) ?? failedAt, failedAt),
     );
   }
-  return Result.ok(receipts);
+  const receiptRuns = workflowRuns.filter((run) => {
+    const failedAt = firstFailure.get(run.head_sha);
+    return (
+      run.conclusion === "success" &&
+      (run.fullDepth ||
+        (failedAt !== undefined && Date.parse(run.run_started_at) > failedAt))
+    );
+  });
+  const jobs = await readEach(receiptRuns, async (run) =>
+    (
+      await gh([
+        "api",
+        "--paginate",
+        "--slurp",
+        `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+      ])
+    ).map((jobsJson) => ({ runId: run.id, jobsJson })),
+  );
+  return jobs.map(
+    (read) =>
+      new Map(
+        read.map(({ runId, jobsJson }) => [
+          runId,
+          successfulJobFamilySteps(jobsJson),
+        ]),
+      ),
+  );
 };
 
 export const collectEvidence = async ({
@@ -1305,7 +1333,6 @@ export const collectEvidence = async ({
     if (listed.isErr()) {
       return listed;
     }
-    const located: Located[] = [];
     const pages = v.parse(artifactPagesSchema, JSON.parse(listed.value));
     const artifacts = pages.flatMap((page) => page.artifacts);
     const total = pages.at(0)?.total_count ?? 0;
@@ -1354,32 +1381,21 @@ export const collectEvidence = async ({
     }
     // A week holds one digest per failed CI run, and each download is a
     // listing and a fetch: one at a time, the scan outlasts its step.
-    const fetched = await mapWithConcurrency({
-      items: sources,
-      limit: GH_DOWNLOADS_IN_FLIGHT,
-      operation: async ({ runId, source }) => {
-        const dir = path.join(workdir, `${runId}-${name}`);
-        const response = await gh([
-          "run",
-          "download",
-          String(runId),
-          "--repo",
-          repository,
-          "--name",
-          name,
-          "--dir",
-          dir,
-        ]);
-        return response.map(() => ({ ...source, dir }));
-      },
+    return await readEach(sources, async ({ runId, source }) => {
+      const dir = path.join(workdir, `${runId}-${name}`);
+      const response = await gh([
+        "run",
+        "download",
+        String(runId),
+        "--repo",
+        repository,
+        "--name",
+        name,
+        "--dir",
+        dir,
+      ]);
+      return response.map((): Located => ({ ...source, dir }));
     });
-    for (const result of fetched) {
-      if (result.isErr()) {
-        return result;
-      }
-      located.push(result.value);
-    }
-    return Result.ok(located);
   };
 
   let skipped = 0;

@@ -774,6 +774,64 @@ describe("evidence collection", () => {
     expect(collected.isOk() ? collected.value.skipped : -1).toBe(0);
   });
 
+  test("a download that fails starts no further downloads", async () => {
+    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+    roots.push(workdir);
+    const runIds = Array.from({ length: 20 }, (_, index) => index + 1);
+    const downloaded: number[] = [];
+    const gh: Gh = async (args) => {
+      const [command, ...rest] = args;
+      if (command === "run") {
+        const runId = Number(rest.at(1));
+        downloaded.push(runId);
+        return runId === 1
+          ? Result.err(new GhCommandError({ message: "artifact gone" }))
+          : Result.ok("");
+      }
+      const url = rest.at(-1) ?? "";
+      if (
+        url.includes("/workflows/ci.yml/runs") &&
+        url.includes("created=2026-10-15")
+      ) {
+        return Result.ok(
+          JSON.stringify([
+            {
+              total_count: runIds.length,
+              workflow_runs: runIds.map((id) => ({
+                id,
+                head_sha: sha(id),
+                head_branch: `feature-${id}`,
+                conclusion: "failure",
+                run_started_at: at(1),
+              })),
+            },
+          ]),
+        );
+      }
+      if (url.includes("/workflows/")) {
+        return Result.ok(
+          JSON.stringify([{ total_count: 0, workflow_runs: [] }]),
+        );
+      }
+      return Result.ok(
+        url.includes("name=ci-failures") ? artifacts(runIds) : artifacts([]),
+      );
+    };
+
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir,
+    });
+
+    expect(collected.isErr() ? collected.error.message : "").toBe(
+      "artifact gone",
+    );
+    // Only the downloads already in flight when the first one failed.
+    expect(downloaded).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
   test("quarantine reports are listed for every ci-tests matrix job", async () => {
     const listed: string[] = [];
     const gh: Gh = async (args) => {
