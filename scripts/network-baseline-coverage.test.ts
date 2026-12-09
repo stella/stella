@@ -354,7 +354,7 @@ test("an expectation change needs a matching prepared recording", () => {
   ).toBeNull();
 });
 
-test("light coverage prepares through the shared action before checking under the time cap", () => {
+test("light coverage prepares through the shared action before checking under a hang guard", () => {
   const steps = coverageWorkflowSteps();
   const prepare = workflowStepByName(steps, "Prepare route network manifest");
   const coverage = workflowStepByName(steps, "Route network manifest coverage");
@@ -377,7 +377,8 @@ test("light coverage prepares through the shared action before checking under th
   expect(coverage["if"]).toContain(
     "steps.network_manifest_prepare.outcome == 'success'",
   );
-  expect(coverage["run"]).toContain("timeout 30s bash -c");
+  expect(coverage["timeout-minutes"]).toBe(5);
+  expect(coverage["run"]).not.toMatch(/(?:^|[\s;&|(])timeout(?:\s|$)/mu);
   expect(coverage["run"]).toContain(
     "--context apps/web/e2e/.network-baseline-context.json",
   );

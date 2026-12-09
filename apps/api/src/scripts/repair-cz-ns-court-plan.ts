@@ -275,6 +275,7 @@ export const decideCzNsCourtRepair = ({
  * the corpus index; that is reconciled by the caller, inside the same
  * transaction as this statement.
  */
+// sql-perf-allow: changes court on every row it writes (d.court = from), so the update is never heap-only anyway.
 export const applyCzNsCourtRepairStatement = ({
   court,
   from,
