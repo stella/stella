@@ -135,7 +135,7 @@ import {
 } from "./replay-failure";
 import {
   advanceStoredSharedTextRuleMetadata,
-  olderSharedTextRule,
+  sharedRuleMetadataAdmissible,
 } from "./shared-text-rule-replay";
 
 /** Every statement of a replay transaction, the lag probe included. */
@@ -1689,12 +1689,7 @@ const sharedRuleMetadataRows = (
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
-        isNull(caseLawDecisions.redactedAt),
-        eq(
-          caseLawDecisions.corpusMirrorStatus,
-          CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-        ),
-        olderSharedTextRule("metadata-only", target),
+        sharedRuleMetadataAdmissible(target),
       ),
     )
     .orderBy(

@@ -35,6 +35,7 @@ import {
   advanceStoredSharedTextRuleMetadata,
   buildSharedTextRuleBacklogQuery,
   olderSharedTextRule,
+  sharedRuleMetadataAdmissible,
 } from "./shared-text-rule-replay";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -389,6 +390,119 @@ if (!databaseUrl || !enabled) {
           ),
         );
       expect(current.map(({ id }) => id).toSorted()).toEqual([cleanInline]);
+    });
+
+    test("a withdrawn row is no metadata-only work: never selected, counted or stamped", async () => {
+      const consumerKey = ADAPTER_KEYS.AT_BKS;
+      await db
+        .insert(caseLawSources)
+        .values({
+          id: createSafeId<"caseLawSource">(),
+          adapterKey: consumerKey,
+          name: "Rule consumer fixture",
+        })
+        .onConflictDoNothing({ target: caseLawSources.adapterKey });
+      const consumer =
+        (
+          await db
+            .select({ id: caseLawSources.id })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.adapterKey, consumerKey))
+        ).at(0)?.id ?? panic("Missing rule consumer fixture");
+      const shown = createSafeId<"caseLawDecision">();
+      const withdrawn = createSafeId<"caseLawDecision">();
+      const redacted = createSafeId<"caseLawDecision">();
+      const decisions = [shown, withdrawn, redacted];
+      cleanUp(async () => {
+        await db
+          .delete(caseLawReplayAuditEvents)
+          .where(inArray(caseLawReplayAuditEvents.resourceId, decisions));
+        await db
+          .delete(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, decisions));
+      });
+      const backlog = async () =>
+        (
+          await buildSharedTextRuleBacklogQuery(db, {
+            sourceId: consumer,
+            target,
+          })
+        ).at(0)?.metadataOnly ?? panic("Missing backlog row");
+      const before = Number(await backlog());
+      const base = {
+        caseNumber: "Rule fixture",
+        court: "Fixture court",
+        country: "CZE",
+        language: "cs",
+        sourceId: consumer,
+        sourceRawS3Key: "test-retained-input",
+        sourceRaw: "Clean retained input",
+        fulltext: "Clean body",
+      };
+      const since = new Date("2026-01-01T00:00:00.000Z");
+      await db.insert(caseLawDecisions).values([
+        { ...base, id: shown },
+        { ...base, id: withdrawn, textWithdrawnAt: since },
+        { ...base, id: redacted, redactedAt: since },
+      ]);
+      // The same row content: only the shown one is the step's work.
+      expect(
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              inArray(caseLawDecisions.id, decisions),
+              olderSharedTextRule("metadata-only", target),
+            ),
+          )
+          .then((rows) => rows.map(({ id }) => id).toSorted()),
+      ).toEqual(decisions.toSorted());
+      expect(
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              inArray(caseLawDecisions.id, decisions),
+              sharedRuleMetadataAdmissible(target),
+            ),
+          ),
+      ).toEqual([{ id: shown }]);
+      expect(Number(await backlog()) - before).toBe(1);
+
+      const completedAt = new Date("2026-01-02T00:00:00.000Z");
+      const stamped = await db.transaction(async (tx) =>
+        Promise.all(
+          decisions.map(
+            async (decisionId) =>
+              (
+                await advanceStoredSharedTextRuleMetadata(tx, {
+                  sourceId: consumer,
+                  decisionId,
+                  receiptId: decisionId,
+                  completedAt,
+                  target,
+                })
+              ).length,
+          ),
+        ),
+      );
+      expect(stamped).toEqual([1, 0, 0]);
+      const versions = await db
+        .select({
+          id: caseLawDecisions.id,
+          epoch: caseLawDecisions.sharedTextRuleEpoch,
+        })
+        .from(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, [withdrawn, redacted]));
+      expect(versions.map(({ epoch }) => epoch)).toEqual([null, null]);
+      const audited = await db
+        .select({ receiptId: caseLawReplayAuditEvents.resourceId })
+        .from(caseLawReplayAuditEvents)
+        .where(inArray(caseLawReplayAuditEvents.resourceId, decisions));
+      expect(audited).toEqual([{ receiptId: shown }]);
+      expect(Number(await backlog()) - before).toBe(0);
     });
   });
 }
