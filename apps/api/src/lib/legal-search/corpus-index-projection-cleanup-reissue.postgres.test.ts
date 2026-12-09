@@ -421,16 +421,12 @@ if (!databaseUrl || !runPostgresTests) {
         const { db: holderDb } = openClient();
         const { db: claimDb } = openClient();
         const fixture = await seed(holderDb);
-        const [erasingEntityId, otherEntityId] = fixture.entityIds;
-        const [erasingRevision, otherRevision] = fixture.intentIds;
-        if (
-          erasingEntityId === undefined ||
-          otherEntityId === undefined ||
-          erasingRevision === undefined ||
-          otherRevision === undefined
-        ) {
-          return panic("Expected two seeded entities");
-        }
+        const erasingEntityId =
+          fixture.entityIds.at(0) ?? panic("Expected two seeded entities");
+        const erasingRevision =
+          fixture.intentIds.at(0) ?? panic("Expected two seeded revisions");
+        const otherRevision =
+          fixture.intentIds.at(1) ?? panic("Expected two seeded revisions");
         try {
           await holderDb.transaction(async (tx) => {
             await tx

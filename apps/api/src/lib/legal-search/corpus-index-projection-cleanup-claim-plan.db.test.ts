@@ -558,7 +558,11 @@ test("each cleanup turn's coalescing reads cost the same, however long the queue
   const oldest = (tx: Transaction) =>
     corpusProjectionOldestDueCleanupQuery(tx, dueOptions).getSQL();
   const erasure = (tx: Transaction) =>
-    corpusProjectionDueErasureCleanupQuery(tx, dueOptions).getSQL();
+    corpusProjectionDueErasureCleanupQuery(
+      tx,
+      dueOptions,
+      CORPUS_PROJECTION_WORK_SCOPE_MAX_ENTITY_COUNT,
+    ).getSQL();
   const full = (tx: Transaction) =>
     corpusProjectionFullDeleteTaskQuery(
       tx,

@@ -756,13 +756,14 @@ export const corpusProjectionOldestDueCleanupQuery = (
     .limit(1);
 
 /**
- * Entities that desire an erasure and have a due cleanup in the index, up to
- * one work scope of them. Few states owe an erasure at a time, so the read
- * starts from them.
+ * Entities that desire an erasure and have a due cleanup in the index, a page
+ * of `entityPage` at a time; the rest wait for the next turn. Few states owe
+ * an erasure at a time, so the read starts from them.
  */
 export const corpusProjectionDueErasureCleanupQuery = (
   tx: Transaction,
   options: CorpusProjectionDueCleanupOptions,
+  entityPage: number,
 ) =>
   tx
     .select({ entityId: corpusIndexProjectionStates.entityId })
@@ -799,7 +800,7 @@ export const corpusProjectionDueErasureCleanupQuery = (
       asc(corpusIndexProjectionStates.updatedAt),
       asc(corpusIndexProjectionStates.entityId),
     )
-    .limit(CORPUS_PROJECTION_WORK_SCOPE_MAX_ENTITY_COUNT);
+    .limit(entityPage);
 
 /**
  * Whether a whole delete task of `taskRevisions` is queued: the task's last
@@ -887,8 +888,13 @@ export const claimCoalescedCorpusProjectionCleanupTx = async <
           if (erasures === "skip") {
             return false;
           }
+          // One work scope of entities: the claim takes them as its scope.
           erasingEntityIds = (
-            await corpusProjectionDueErasureCleanupQuery(tx, dueOptions)
+            await corpusProjectionDueErasureCleanupQuery(
+              tx,
+              dueOptions,
+              CORPUS_PROJECTION_WORK_SCOPE_MAX_ENTITY_COUNT,
+            )
           ).map(({ entityId }) => entityId);
           return erasingEntityIds.length > 0;
         },
