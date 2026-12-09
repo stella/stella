@@ -8,7 +8,8 @@
  * row, so nothing a cleanup or a row writer locks can stand in for its
  * reservation. Each test sets up one interleaving that breaks an invariant
  * without a fence:
- * - a retry may not commit rows into a pack a cleanup is deleting;
+ * - a retry, staged or serial, may not commit rows into a pack a cleanup is
+ *   deleting;
  * - an upload that lands after its reservation was released early still has
  *   an owner, so no pack is left in the store that nothing names;
  * - a row and an active staged reservation for its decision never coexist,
@@ -253,6 +254,30 @@ if (!databaseUrl || !enabled) {
   };
 
   /**
+   * Waits for a barrier the work is to reach. Work that settles without
+   * reaching it fails the wait with how it settled, so the test ends in its
+   * `finally` instead of hanging there until its timeout.
+   */
+  const reachedBefore = async <T>(
+    barrier: Promise<T>,
+    work: Promise<unknown>,
+    description: string,
+  ): Promise<T> => {
+    const first = await Promise.race([
+      barrier.then((value) => ({ type: "reached" as const, value })),
+      work.then(
+        (value) => ({ type: "fulfilled" as const, value }),
+        (error: unknown) => ({ type: "rejected" as const, value: error }),
+      ),
+    ]);
+    return first.type === "reached"
+      ? first.value
+      : panic(
+          `Never reached: ${description}; the work ${first.type} first with ${Bun.inspect(first.value, { depth: 4 })}`,
+        );
+  };
+
+  /**
    * The same decisions observed again with a changed text, under a source
    * hash of the stored width.
    */
@@ -283,99 +308,126 @@ if (!databaseUrl || !enabled) {
         ).length,
     );
 
+  /**
+   * A lands its pack and stops before any row; a cleanup of A's lapsed
+   * reservations is held at the store with its deletes not yet applied; B
+   * retries the same records, so the same cohort and the same pack key.
+   * Overlapping (`retryConcurrency` above 1), B stages the pack before its
+   * rows. Serial, B inserts its rows pending, and its flush reserves them as
+   * rows that exist before it puts the pack. Either way no row may end up
+   * reaching into the pack the cleanup deletes.
+   */
+  const retryRacingCleanup = async ({
+    namespace,
+    retryConcurrency,
+  }: {
+    namespace: number;
+    retryConcurrency: number;
+  }) => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const fakeS3 = startFakeS3();
+      try {
+        await withRun(openClient, async (run) => {
+          const decisions = courtListenerIngestFixture({
+            count: COHORT,
+            namespace,
+          });
+          // A lands its pack, then stops before writing any row.
+          const aLanded = Promise.withResolvers<undefined>();
+          const aGone = Promise.withResolvers<undefined>();
+          const held: FakeS3Hold[] = [];
+          const inFlight: Promise<unknown>[] = [];
+          try {
+            const first = applyIngestStream({
+              scopedDb: run.scopedDb,
+              sourceId: run.sourceId,
+              decisions,
+              concurrency: 16,
+              corpus: objectStoreCorpus(async (write) => {
+                const written = await write();
+                aLanded.resolve(undefined);
+                await aGone.promise;
+                return written;
+              }),
+            });
+            inFlight.push(first);
+            await reachedBefore(aLanded.promise, first, "A lands its pack");
+            const landed = storedPacks(fakeS3);
+            expect(landed).toHaveLength(1);
+            const pack = landed.at(0) ?? panic("A's pack did not land");
+
+            // A's leases end. Cleanup reads that nothing reaches the pack,
+            // and its deletes are held at the store, before they apply:
+            // one per reservation, every reservation naming the pack.
+            await endEveryLease(run);
+            const deletes = Array.from({ length: COHORT }, () =>
+              fakeS3.holdNext({ method: "DELETE", keyIncludes: PACK_PREFIX }),
+            );
+            held.push(...deletes);
+            const cleanup = cleanUp(run);
+            inFlight.push(cleanup);
+            await reachedBefore(
+              Promise.all(deletes.map(async (hold) => await hold.reached)),
+              cleanup,
+              "cleanup sends a delete for each of A's reservations",
+            );
+            const cleanupPid =
+              run.safeDbPids.at(-1) ?? panic("Cleanup ran on no backend");
+
+            // B retries the same records: the same cohort, the same pack.
+            const second = applyIngestStream({
+              scopedDb: run.scopedDb,
+              sourceId: run.sourceId,
+              decisions,
+              concurrency: retryConcurrency,
+              corpus: objectStoreCorpus(),
+              firstOrder: 2n,
+            });
+            inFlight.push(second);
+            await settledOrBlocking(
+              run,
+              second,
+              cleanupPid,
+              "the retry settles or waits on the cleanup",
+            );
+            for (const hold of deletes) {
+              hold.release();
+            }
+            await cleanup;
+            await second;
+            expect(await rowsFrom(run, decisions)).toBe(COHORT);
+
+            // Every pack a row reaches into is in the store.
+            const referenced = await packRefs(run);
+            expect(referenced).toContain(pack);
+            const stored = new Set(storedPacks(fakeS3));
+            expect(referenced.filter((key) => !stored.has(key))).toEqual([]);
+          } finally {
+            // Nothing outlives the run's tables: every held request and
+            // parked writer goes on, and all of it settles before the drop.
+            aGone.resolve(undefined);
+            for (const hold of held) {
+              hold.release();
+            }
+            await Promise.allSettled(inFlight);
+          }
+        });
+      } finally {
+        fakeS3.stop();
+      }
+    });
+  };
+
   describe("corpus stage fences (postgres)", () => {
     test("a retry never commits rows into a pack a cleanup is deleting", async () => {
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const fakeS3 = startFakeS3();
-        try {
-          await withRun(openClient, async (run) => {
-            const decisions = courtListenerIngestFixture({
-              count: COHORT,
-              namespace: 7101,
-            });
-            // A lands its pack, then stops before writing any row.
-            const aLanded = Promise.withResolvers<undefined>();
-            const aGone = Promise.withResolvers<undefined>();
-            const held: FakeS3Hold[] = [];
-            const inFlight: Promise<unknown>[] = [];
-            try {
-              const first = applyIngestStream({
-                scopedDb: run.scopedDb,
-                sourceId: run.sourceId,
-                decisions,
-                concurrency: 16,
-                corpus: objectStoreCorpus(async (write) => {
-                  const written = await write();
-                  aLanded.resolve(undefined);
-                  await aGone.promise;
-                  return written;
-                }),
-              });
-              inFlight.push(first);
-              await aLanded.promise;
-              const landed = storedPacks(fakeS3);
-              expect(landed).toHaveLength(1);
-              const pack = landed.at(0) ?? panic("A's pack did not land");
+      await retryRacingCleanup({ namespace: 7101, retryConcurrency: 16 });
+    }, 120_000); // timeout: waits up to STATE_WAIT_MS for the retry to settle or block, plus each participant's settle and teardown
 
-              // A's leases end. Cleanup reads that nothing reaches the pack,
-              // and its deletes are held at the store, before they apply:
-              // one per reservation, every reservation naming the pack.
-              await endEveryLease(run);
-              const deletes = Array.from({ length: COHORT }, () =>
-                fakeS3.holdNext({ method: "DELETE", keyIncludes: PACK_PREFIX }),
-              );
-              held.push(...deletes);
-              const cleanup = cleanUp(run);
-              inFlight.push(cleanup);
-              await Promise.all(
-                deletes.map(async (hold) => await hold.reached),
-              );
-              const cleanupPid =
-                run.safeDbPids.at(-1) ?? panic("Cleanup ran on no backend");
-
-              // B retries the same records: the same cohort, the same pack.
-              const second = applyIngestStream({
-                scopedDb: run.scopedDb,
-                sourceId: run.sourceId,
-                decisions,
-                concurrency: 16,
-                corpus: objectStoreCorpus(),
-                firstOrder: 2n,
-              });
-              inFlight.push(second);
-              await settledOrBlocking(
-                run,
-                second,
-                cleanupPid,
-                "the retry settles or waits on the cleanup",
-              );
-              for (const hold of deletes) {
-                hold.release();
-              }
-              await cleanup;
-              await second;
-              expect(await rowsFrom(run, decisions)).toBe(COHORT);
-
-              // Every pack a row reaches into is in the store.
-              const referenced = await packRefs(run);
-              expect(referenced).toContain(pack);
-              const stored = new Set(storedPacks(fakeS3));
-              expect(referenced.filter((key) => !stored.has(key))).toEqual([]);
-            } finally {
-              // Nothing outlives the run's tables: every held request and
-              // parked writer goes on, and all of it settles before the drop.
-              aGone.resolve(undefined);
-              for (const hold of held) {
-                hold.release();
-              }
-              await Promise.allSettled(inFlight);
-            }
-          });
-        } finally {
-          fakeS3.stop();
-        }
-      });
-    });
+    test("a serial retry never settles rows into a pack a cleanup is deleting", async () => {
+      // One record at a time: rows inserted pending, then the flush reserves
+      // them as existing rows and puts the same pack key.
+      await retryRacingCleanup({ namespace: 7106, retryConcurrency: 1 });
+    }, 120_000); // timeout: waits up to STATE_WAIT_MS for the retry to settle or block, plus each participant's settle and teardown
 
     test("an upload that lands after its reservation was released early still has an owner", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -400,7 +452,7 @@ if (!databaseUrl || !enabled) {
               corpus: objectStoreCorpus(),
             });
             try {
-              await put.reached;
+              await reachedBefore(put.reached, first, "A puts its pack");
 
               // B writes the same decisions from a later observation, so its
               // pack is another one; then cleanup runs to completion.
@@ -445,7 +497,7 @@ if (!databaseUrl || !enabled) {
           fakeS3.stop();
         }
       });
-    });
+    }, 120_000); // timeout: waits for A's held PUT, B's stream and two cleanups, plus A's settle and teardown
 
     describe("a row and an active staged reservation for it", () => {
       const sections = [
@@ -588,7 +640,7 @@ if (!databaseUrl || !enabled) {
             });
           });
         });
-      });
+      }, 120_000); // timeout: one schedule bounded by STATE_WAIT_MS, plus its reset, state read and teardown
 
       test("control: if they did coexist, a row write's claim and a withdrawal deadlock", async () => {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -683,7 +735,7 @@ if (!databaseUrl || !enabled) {
             });
           });
         });
-      });
+      }, 120_000); // timeout: one schedule bounded by STATE_WAIT_MS, plus its reset, deadlock resolution and teardown
     });
   });
 }

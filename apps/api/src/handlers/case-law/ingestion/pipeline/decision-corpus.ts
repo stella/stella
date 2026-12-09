@@ -124,6 +124,8 @@ const stagedReservationNotReleased = failureSink({
 
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;
+  /** Where a batch of this decision's own runs (`ProcessDecisionAttemptOptions`). */
+  corpusDb: ScopedDb;
   write: DecisionRowWrite;
   corpus: CaseLawCorpusDependencies;
   corpusBatch: CorpusPackBatch | undefined;
@@ -136,6 +138,7 @@ type EnqueueCorpusMirrorOptions = {
  */
 export const enqueueCorpusMirror = async ({
   scopedDb,
+  corpusDb,
   write,
   corpus,
   corpusBatch,
@@ -190,7 +193,7 @@ export const enqueueCorpusMirror = async ({
       const batch =
         corpusBatch ??
         openCorpusPackBatch({
-          scopedDb,
+          scopedDb: corpusDb,
           transfer: corpus.transfer,
           ...(signal === undefined ? {} : { signal }),
           ...(s3Policy === undefined ? {} : { s3Policy }),

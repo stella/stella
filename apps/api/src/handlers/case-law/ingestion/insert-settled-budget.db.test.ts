@@ -42,7 +42,10 @@ import {
   CorpusPackError,
   decodePackFooter,
 } from "@/api/lib/legal-search/corpus-pack";
-import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
+import type {
+  EncodedPack,
+  PackFooterMember,
+} from "@/api/lib/legal-search/corpus-pack";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createIngestionRoleScopedDb,
@@ -292,6 +295,20 @@ const textBytesIn = async (
   return sizes;
 };
 
+/** Every member the landed packs lay out, by its pack, offset and length. */
+const footerMembersIn = async (
+  landed: readonly EncodedPack[],
+): Promise<Map<string, PackFooterMember>> => {
+  const members = new Map<string, PackFooterMember>();
+  for (const pack of landed) {
+    const footer = (await decodePackFooter(pack.bytes)).unwrap();
+    for (const member of footer.members) {
+      members.set(`${pack.packKey}@${member.offset}+${member.length}`, member);
+    }
+  }
+  return members;
+};
+
 /** Each row points into one of the packs that landed, as its refs say. */
 const expectPointsIntoLanded = async (
   ids: readonly SafeId<"caseLawDecision">[],
@@ -314,6 +331,7 @@ const expectPointsIntoLanded = async (
     .where(inArray(caseLawDecisions.id, [...ids]));
   expect(rows).toHaveLength(ids.length);
   const storedTextBytes = await textBytesIn(landed);
+  const footerMembers = await footerMembersIn(landed);
   for (const row of rows) {
     // The row's declared size is the text its pack holds, measured there: the
     // trimmed row has no inline text, so this is the only record of its size.
@@ -329,6 +347,34 @@ const expectPointsIntoLanded = async (
         pointer?.type === "packed" ? pointer.packKey : null,
       ),
     ).toEqual(rowRefs.length === 3 ? rowRefs : ["three refs expected"]);
+    // Each pointer names the member its pack's own footer lays out at that
+    // range: this decision's payload of the column's kind, under the digest
+    // the pointer carries. A pointer swapped between columns or decisions
+    // lands on another member.
+    for (const [kind, key] of [
+      ["text", row.textKey],
+      ["sections", row.sectionsKey],
+      ["ast", row.astKey],
+    ] as const) {
+      const location = key === null ? null : parseCorpusLocation(key);
+      const packed = location?.type === "packed" ? location : null;
+      expect({
+        kind,
+        member:
+          packed === null
+            ? null
+            : (footerMembers.get(
+                `${packed.packKey}@${packed.offset}+${packed.length}`,
+              ) ?? null),
+      }).toEqual({
+        kind,
+        member: expect.objectContaining({
+          documentId: row.id,
+          kind,
+          sha256: packed?.sha256,
+        }),
+      });
+    }
     expect(row.contentHash).not.toBeNull();
     expect(row.reviewVersion).toBe(CASE_LAW_REVIEW_EXTRACTION_VERSION);
   }

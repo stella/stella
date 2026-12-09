@@ -246,6 +246,16 @@ export const reserveCaseLawCorpusUploadIntents = async ({
   return await Result.tryPromise({
     try: async () =>
       await scopedDb(async (tx) => {
+        // Under its addresses first, as a stage reserves and as cleanup
+        // deletes: a staged pack has no row yet, so the row lock below
+        // cannot keep a cleanup of the same addresses out.
+        await lockCaseLawKeys({
+          tx,
+          namespace: "corpusAddress",
+          keys: reservations.flatMap(({ packKey, written }) =>
+            corpusAddresses({ packKey, ...corpusUploadKeys(written) }),
+          ),
+        });
         const decisions = await tx
           .select({
             id: caseLawDecisions.id,

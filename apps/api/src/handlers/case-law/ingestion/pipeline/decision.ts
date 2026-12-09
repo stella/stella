@@ -506,7 +506,7 @@ const stageOwnPartForAttempt = async ({
 
 type FinishAppliedDecisionOptions = Pick<
   ProcessDecisionAttemptOptions,
-  "scopedDb" | "retention" | "corpus" | "corpusBatch" | "signal"
+  "scopedDb" | "retention" | "corpus" | "corpusBatch" | "corpusDb" | "signal"
 > & {
   write: DecisionRowWrite;
   writeStatus: DecisionRowWriteStatus;
@@ -518,6 +518,7 @@ const finishAppliedDecision = async ({
   retention,
   corpus,
   corpusBatch,
+  corpusDb,
   signal,
   write,
   observation,
@@ -563,6 +564,7 @@ const finishAppliedDecision = async ({
   signal?.throwIfAborted();
   return await enqueueCorpusMirror({
     scopedDb,
+    corpusDb: corpusDb ?? scopedDb,
     write,
     corpus,
     corpusBatch,
@@ -796,6 +798,7 @@ const runDecisionAttempt = async (
     sourceFingerprintFromStoredRaw,
     corpus,
     corpusBatch,
+    corpusDb,
     polarityRules,
     graphTurn = takeGraphTurnAlone,
     signal,
@@ -976,6 +979,7 @@ const runDecisionAttempt = async (
     retention,
     corpus,
     ...(corpusBatch === undefined ? {} : { corpusBatch }),
+    ...(corpusDb === undefined ? {} : { corpusDb }),
     ...(signal === undefined ? {} : { signal }),
     write,
     observation: prepared.observation,
