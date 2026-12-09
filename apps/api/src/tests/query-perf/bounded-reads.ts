@@ -18,21 +18,25 @@ import { measureWork, type RelationWork } from "./work-meter";
  * and a heap fetch for each row it returns, with room for the dead versions
  * a walk passes and the lookups of its boundary rows.
  */
-export const WORK_PER_UNIT = 4;
+const WORK_PER_UNIT = 4;
 /**
  * At four times the rows a bounded read touches what it touched at one
- * time, up to this growth (a deeper index) plus `SCALE_SLACK_ROWS`.
+ * time, up to this growth plus `SCALE_SLACK_ROWS`: room for a page that
+ * passes more dead versions, or a boundary lookup more, at one scale.
  */
-export const SCALE_GROWTH = 1.2;
-export const SCALE_SLACK_ROWS = 16;
+const SCALE_GROWTH = 1.2;
+const SCALE_SLACK_ROWS = 16;
 
 /**
  * A read that must stay bounded however large the set it reads from grows:
  * a page, a preflight, a completion probe.
  */
-export type BoundedReadCase = {
+type BoundedReadCase = {
   id: string;
-  /** The high-volume table the read walks. */
+  /**
+   * The high-volume table the read walks, schema-qualified. The read must
+   * touch it, through the table or one of its indexes.
+   */
   relation: string;
   /** The read, against the skewed fixture; its rows prove it did its work. */
   run: (
@@ -53,14 +57,17 @@ export type BoundedReadWork = {
   relations: RelationWork[];
 };
 
-/** The read in a rolled-back transaction, under production planner settings. */
+/**
+ * The read in a rolled-back transaction, under production planner settings
+ * without parallel workers, whose reads the meter cannot see.
+ */
 export const measureBoundedRead = async (
   database: Pick<GatedTestDb, "transaction">,
   { id, run }: BoundedReadCase,
   fixture: SkewedFixture,
 ): Promise<BoundedReadWork> => {
   const measured = await measureWork(database, async (tx) => {
-    await applyPlannerSettings(tx);
+    await applyPlannerSettings(tx, { max_parallel_workers_per_gather: "0" });
     return await run(tx, fixture);
   });
   return {
@@ -76,19 +83,28 @@ export const measureBoundedRead = async (
  * Both assertions on one read: it touches at most `WORK_PER_UNIT` rows per
  * unit of its budget at each scale, and at four times the rows no more than
  * it touched at one time (within `SCALE_GROWTH` and `SCALE_SLACK_ROWS`).
- * Elapsed time is not a measure here.
+ * Elapsed time is not a measure here. A measurement that saw no work, or no
+ * work on the declared relation, fails: it measured something else.
  */
 export const boundedReadViolations = (
-  { id, expectedRows, unitBudget }: BoundedReadCase,
+  { id, relation, expectedRows, unitBudget }: BoundedReadCase,
   { base, scaled }: { base: BoundedReadWork; scaled: BoundedReadWork },
 ): string[] => {
   const ceiling = WORK_PER_UNIT * unitBudget;
   return [
-    ...[base, scaled].flatMap(({ scale, rows, touched }) => [
+    ...[base, scaled].flatMap(({ scale, rows, touched, relations }) => [
       ...(rows === expectedRows
         ? []
         : [
             `${id} at ${String(scale)}x returned ${String(rows)} rows, not ${String(expectedRows)}`,
+          ]),
+      ...(touched > 0 ? [] : [`${id} at ${String(scale)}x touched no rows`]),
+      ...(relations.some(({ table }) => table === relation)
+        ? []
+        : [
+            relations.length === 0
+              ? `${id} at ${String(scale)}x touched nothing of ${relation}`
+              : `${id} at ${String(scale)}x touched nothing of ${relation}, only ${relations.map(({ relation: name }) => name).join(", ")}`,
           ]),
       ...(touched <= ceiling
         ? []
@@ -110,7 +126,7 @@ const REPLAY_PAGE_LIMIT = 100;
 export const BOUNDED_READ_CASES = [
   {
     id: "caseLaw.replay.firstPage",
-    relation: "case_law_decisions",
+    relation: "public.case_law_decisions",
     run: async (tx, fixture) =>
       await buildReplayPageQuery(tx, {
         sourceId: fixture.sources.large,
@@ -124,7 +140,7 @@ export const BOUNDED_READ_CASES = [
   },
   {
     id: "caseLaw.replay.tailPage",
-    relation: "case_law_decisions",
+    relation: "public.case_law_decisions",
     run: async (tx, fixture) =>
       await buildReplayPageQuery(tx, {
         sourceId: fixture.sources.large,

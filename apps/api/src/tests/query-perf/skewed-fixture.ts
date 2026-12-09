@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -31,9 +31,9 @@ import { withoutTriggers } from "./corpus-seed";
  * - 20 medium parents: 50 k children each;
  * - 200 small parents: 5 k children each;
  * - one empty parent: none.
- * 7,000 children per pair at 1x and 28,000 at 4x, so both clones, both
- * builds and every measurement take about 10 s, well under a minute on a
- * CI runner.
+ * 7,000 children per pair at 1x and 28,000 at 4x, so both builds, a copy
+ * per measured read and every measurement stay well under a minute on a CI
+ * runner.
  *
  * About 30 % of the stored tuples are dead: 3 children in 14 are updated
  * twice after a VACUUM, with autovacuum off, through an indexed column, so
@@ -44,7 +44,7 @@ import { withoutTriggers } from "./corpus-seed";
  * same at every scale, so both scales get the same row estimates (an index's
  * cost still reads its real pages, so a plan may pick another index).
  */
-export const SKEW_SHAPE = {
+const SKEW_SHAPE = {
   largeChildren: 5000,
   mediumParents: 20,
   mediumChildren: 50,
@@ -290,6 +290,20 @@ const relationSizes = async (database: GatedTestDb, table: FixtureTable) =>
 const sqlArray = (values: readonly string[]) => `{${values.join(",")}}`;
 
 /**
+ * A statistics restore refuses an argument with a warning and `false`, not
+ * an error, so its answer is checked.
+ */
+const restored = async (database: GatedTestDb, what: string, call: SQL) => {
+  const [row] = v.parse(
+    v.tuple([v.object({ restored: v.boolean() })]),
+    executedRows(await database.execute(call)),
+  );
+  if (!row.restored) {
+    panic(`PostgreSQL refused the ${what}`);
+  }
+};
+
+/**
  * The planner estimates a table's rows as its stored density times its
  * current pages, so the stored pages are the real ones and the stored rows
  * the production count: the estimate is the production count at any scale.
@@ -310,11 +324,15 @@ const restoreProductionStats = async (
   const factor = rows / heap.tuples;
   for (const relation of [heap, ...indexes]) {
     // db-await-in-loop: one statistics restore per relation of a fixed table.
-    await database.execute(sql`SELECT pg_catalog.pg_restore_relation_stats(
-      'schemaname', 'public', 'relname', ${relation.relation}::text,
-      'relpages', ${relation.pages}::integer,
-      'reltuples', ${relation === heap ? rows : relation.tuples * factor}::real,
-      'relallvisible', ${relation.allVisible}::integer)`);
+    await restored(
+      database,
+      `relation statistics of ${relation.relation}`,
+      sql`SELECT pg_catalog.pg_restore_relation_stats(
+        'schemaname', 'public', 'relname', ${relation.relation}::text,
+        'relpages', ${relation.pages}::integer,
+        'reltuples', ${relation === heap ? rows : relation.tuples * factor}::real,
+        'relallvisible', ${relation.allVisible}::integer) AS restored`,
+    );
   }
   const parentStats: ParentKeyStats = parentKey;
   const common = parentStats.skewed
@@ -324,11 +342,86 @@ const restoreProductionStats = async (
           ...medium.map(() => String(PRODUCTION_MEDIUM_PARENT_ROWS / rows)),
         ])}::real[]`
     : sql``;
-  await database.execute(sql`SELECT pg_catalog.pg_restore_attribute_stats(
-    'schemaname', 'public', 'relname', ${table}::text,
-    'attname', ${parentStats.column}::text, 'inherited', false,
-    'null_frac', 0::real, 'avg_width', 16::integer,
-    'n_distinct', ${parentStats.distinct}::real${common})`);
+  await restored(
+    database,
+    `${table}.${parentStats.column} statistics`,
+    sql`SELECT pg_catalog.pg_restore_attribute_stats(
+      'schemaname', 'public', 'relname', ${table}::text,
+      'attname', ${parentStats.column}::text, 'inherited', false,
+      'null_frac', 0::real, 'avg_width', 16::integer,
+      'n_distinct', ${parentStats.distinct}::real${common}) AS restored`,
+  );
+};
+
+const Explained = v.tuple([
+  v.object({
+    "QUERY PLAN": v.tuple([
+      v.object({ Plan: v.object({ "Plan Rows": v.number() }) }),
+    ]),
+  }),
+]);
+
+/** The rows the planner expects of `query`, which is planned and not run. */
+const plannedRows = async (database: GatedTestDb, query: SQL) =>
+  v.parse(
+    Explained,
+    executedRows(await database.execute(sql`EXPLAIN (FORMAT JSON) ${query}`)),
+  )[0]["QUERY PLAN"][0].Plan["Plan Rows"];
+
+/**
+ * The planner sees production: every fixture table holds its production
+ * rows, and the large parent its production share. Only planned, so no row
+ * is read and no index entry marked before the measured reads.
+ */
+const assertProductionEstimates = async (database: GatedTestDb) => {
+  const expected = [
+    ...FIXTURE_TABLES.map((table) => ({
+      what: table,
+      query: sql`SELECT 1 FROM ${sql.identifier(table)}`,
+      rows: PRODUCTION_SHAPE[table].rows,
+    })),
+    {
+      what: "the large source's decisions",
+      query: sql`SELECT 1 FROM case_law_decisions WHERE source_id = ${sourceIdOf(0)}`,
+      rows: PRODUCTION_LARGE_PARENT_ROWS,
+    },
+    {
+      what: "the large entity's revisions",
+      query: sql`SELECT 1 FROM corpus_index_projection_intents WHERE entity_id = ${entityIdOf(0)}`,
+      rows: PRODUCTION_LARGE_PARENT_ROWS,
+    },
+  ];
+  for (const { what, query, rows } of expected) {
+    // db-await-in-loop: one plan per fixture table and large parent.
+    const planned = await plannedRows(database, query);
+    if (planned !== rows) {
+      panic(
+        `The planner expects ${String(planned)} rows of ${what}, not the restored ${String(rows)}`,
+      );
+    }
+  }
+};
+
+/**
+ * The fixture holds what the shape says of the large parents, counted before
+ * the VACUUM, while no tuple is dead and no index entry can be marked.
+ */
+const assertLargeParents = async (database: GatedTestDb, children: number) => {
+  const [held] = v.parse(
+    v.tuple([v.object({ decisions: v.number(), revisions: v.number() })]),
+    executedRows(
+      await database.execute(sql`SELECT
+        (SELECT count(*)::integer FROM case_law_decisions WHERE source_id = ${sourceIdOf(0)}) AS decisions,
+        (SELECT count(*)::integer FROM corpus_index_projection_intents
+          WHERE family = 'case_law' AND generation = ${GENERATION}
+            AND entity_id = ${entityIdOf(0)}) AS revisions`),
+    ),
+  );
+  if (held.decisions !== children || held.revisions !== children) {
+    panic(
+      `The large parents hold ${String(held.decisions)} decisions and ${String(held.revisions)} revisions, not ${String(children)}`,
+    );
+  }
 };
 
 export type SkewedFixture = {
@@ -399,6 +492,7 @@ export const seedSkewedFixture = async (
   await withoutTriggers(database, async (tx) => {
     await seedEmptyEntity(tx);
   });
+  await assertLargeParents(database, parents.large.children);
   for (const table of ["case_law_sources", ...FIXTURE_TABLES]) {
     // db-await-in-loop: PostgreSQL requires one relation per VACUUM statement.
     await database.execute(sql`VACUUM (ANALYZE) ${sql.identifier(table)}`);
@@ -440,6 +534,7 @@ export const seedSkewedFixture = async (
       medium: medium.map(entityIdOf),
     });
   }
+  await assertProductionEstimates(database);
   const largeChildren = parents.large.children;
   return {
     scale,

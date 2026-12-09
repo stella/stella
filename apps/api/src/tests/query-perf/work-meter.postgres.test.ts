@@ -1,19 +1,59 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import type { TransactionOf } from "@/api/db/scoped";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import {
+  type GatedTestDb,
+  openGatedTestDatabase,
+} from "@/api/tests/gated-test-database";
 import { indexedAccessPaths } from "@/api/tests/query-plans/plan-walker";
 
+import { withQueryPerfRollback } from "./rollback";
 import { measureWork } from "./work-meter";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const ROWS = 1000;
 
+const PARALLEL_ROWS = 20_000;
+
 const PlanNode = v.record(v.string(), v.unknown());
+type PlanNodeOutput = v.InferOutput<typeof PlanNode>;
+
+const PlanChildren = v.optional(v.array(PlanNode), []);
+
+const nodeTypes = (node: PlanNodeOutput): unknown[] => [
+  node["Node Type"],
+  ...v.parse(PlanChildren, node["Plans"]).flatMap(nodeTypes),
+];
+
+const planOf = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+  explain: SQL,
+): Promise<PlanNodeOutput> => {
+  const [explained] = v.parse(
+    v.tuple([v.object({ "QUERY PLAN": v.array(v.unknown()) })]),
+    executedRows(await tx.execute(explain)),
+  );
+  return v.parse(
+    v.tuple([v.object({ Plan: PlanNode })]),
+    explained["QUERY PLAN"],
+  )[0].Plan;
+};
+
+/** Parallel plans cost nothing extra, so any allowed worker is used. */
+const favourParallelPlans = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+) => {
+  await tx.execute(sql`SET LOCAL parallel_setup_cost = 0`);
+  await tx.execute(sql`SET LOCAL parallel_tuple_cost = 0`);
+  await tx.execute(sql`SET LOCAL min_parallel_table_scan_size = 0`);
+};
 
 describe.skipIf(!enabled)("work meter (postgres)", () => {
   // One session, so the temporary tables outlive each statement.
@@ -52,6 +92,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       {
         kind: "table",
         relation: expect.stringMatching(/\.work_meter_rows$/u),
+        table: expect.stringMatching(/\.work_meter_rows$/u),
         seqTupRead: ROWS,
         idxTupFetch: 0,
         inserted: 0,
@@ -75,18 +116,10 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
     const measured = await measureWork(db, async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);
       await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
-      const [explained] = v.parse(
-        v.tuple([v.object({ "QUERY PLAN": v.array(v.unknown()) })]),
-        executedRows(
-          await tx.execute(
-            sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM work_meter_keys WHERE id BETWEEN 101 AND 300`,
-          ),
-        ),
+      return await planOf(
+        tx,
+        sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM work_meter_keys WHERE id BETWEEN 101 AND 300`,
       );
-      return v.parse(
-        v.tuple([v.object({ Plan: PlanNode })]),
-        explained["QUERY PLAN"],
-      )[0].Plan;
     });
     const [scan, ...others] = indexedAccessPaths(
       measured.value,
@@ -101,11 +134,69 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       {
         kind: "index",
         relation: expect.stringMatching(/\.work_meter_keys_pkey$/u),
+        // The index is attributed to its table, so a budget names the table.
+        table: expect.stringMatching(/\.work_meter_keys$/u),
         entriesRead: 200,
         touched: 200,
       },
     ]);
     expect(measured.touched).toBe(200);
+  });
+
+  test("counts a scan the planner would split across workers in full", async () => {
+    // A regular table: temporary ones are never read in parallel.
+    await db.execute(sql`DROP TABLE IF EXISTS work_meter_parallel`);
+    await db.execute(
+      sql`CREATE TABLE work_meter_parallel (id integer NOT NULL, label text NOT NULL)`,
+    );
+    try {
+      await db.execute(
+        sql`INSERT INTO work_meter_parallel SELECT n, 'row ' || n FROM generate_series(1, ${PARALLEL_ROWS}) n`,
+      );
+      await db.execute(sql`VACUUM (ANALYZE) work_meter_parallel`);
+      const scan = sql`SELECT count(*)::int AS found FROM work_meter_parallel WHERE label <> ''`;
+      // With workers allowed, this scan is planned in parallel.
+      const parallelPlan = await withQueryPerfRollback(db, async (tx) => {
+        await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 2`);
+        await favourParallelPlans(tx);
+        return await planOf(tx, sql`EXPLAIN (FORMAT JSON) ${scan}`);
+      });
+      expect(nodeTypes(parallelPlan)).toContain("Gather");
+      const measured = await measureWork(db, async (tx) => {
+        await favourParallelPlans(tx);
+        return await planOf(tx, sql`EXPLAIN (ANALYZE, FORMAT JSON) ${scan}`);
+      });
+      expect(nodeTypes(measured.value)).not.toContain("Gather");
+      expect(measured.relations).toEqual([
+        {
+          kind: "table",
+          relation: expect.stringMatching(/\.work_meter_parallel$/u),
+          table: expect.stringMatching(/\.work_meter_parallel$/u),
+          seqTupRead: PARALLEL_ROWS,
+          idxTupFetch: 0,
+          inserted: 0,
+          updated: 0,
+          deleted: 0,
+          touched: PARALLEL_ROWS,
+        },
+      ]);
+    } finally {
+      await db.execute(sql`DROP TABLE work_meter_parallel`);
+    }
+  });
+
+  test("refuses a run that turns parallel workers back on", async () => {
+    expect(
+      await rejectionOf(
+        measureWork(db, async (tx) => {
+          await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 2`);
+        }),
+      ),
+    ).toMatchObject({
+      message: expect.stringMatching(
+        /max_parallel_workers_per_gather at 0, not 2/u,
+      ),
+    });
   });
 
   test("counts writes and rolls every one of them back", async () => {
@@ -132,6 +223,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       {
         kind: "table",
         relation: expect.stringMatching(/\.work_meter_writes$/u),
+        table: expect.stringMatching(/\.work_meter_writes$/u),
         seqTupRead: 30,
         idxTupFetch: 0,
         inserted: 5,

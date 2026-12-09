@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -20,6 +21,8 @@ export type RelationWork =
   | {
       kind: "table";
       relation: string;
+      /** The table itself, as `relation`. */
+      table: string;
       /** Live tuples returned by sequential scans (`seq_tup_read`). */
       seqTupRead: number;
       /** Live tuples fetched through an index or a bitmap (`idx_tup_fetch`). */
@@ -32,6 +35,8 @@ export type RelationWork =
   | {
       kind: "index";
       relation: string;
+      /** The table the index belongs to (`pg_index.indrelid`). */
+      table: string;
       /**
        * Index entries returned by scans of this index, dead ones included. An
        * index-only scan reads the heap for none of them, so this is the only
@@ -41,7 +46,7 @@ export type RelationWork =
       touched: number;
     };
 
-export type WorkMeasurement<T> = {
+type WorkMeasurement<T> = {
   value: T;
   /** Relations the run touched, most touched first. */
   relations: RelationWork[];
@@ -64,6 +69,7 @@ const TableCounters = v.object({
 const IndexCounters = v.object({
   oid: v.string(),
   relation: v.string(),
+  table: v.string(),
   entriesRead: count,
 });
 
@@ -102,13 +108,17 @@ const snapshot = async (
   const indexes = v.parse(
     v.array(IndexCounters),
     executedRows(
-      await tx.execute(sql`SELECT entry.oid, entry.relation, entry.read AS "entriesRead"
+      await tx.execute(sql`SELECT entry.oid, entry.relation, entry."table", entry.read AS "entriesRead"
         FROM (
           SELECT index_class.oid::text AS oid,
             quote_ident(namespace.nspname) || '.' || quote_ident(index_class.relname) AS relation,
+            quote_ident(table_namespace.nspname) || '.' || quote_ident(table_class.relname) AS "table",
             pg_catalog.pg_stat_get_xact_tuples_returned(index_class.oid)::float8 AS read
           FROM pg_catalog.pg_class index_class
           JOIN pg_catalog.pg_namespace namespace ON namespace.oid = index_class.relnamespace
+          JOIN pg_catalog.pg_index entry_index ON entry_index.indexrelid = index_class.oid
+          JOIN pg_catalog.pg_class table_class ON table_class.oid = entry_index.indrelid
+          JOIN pg_catalog.pg_namespace table_namespace ON table_namespace.oid = table_class.relnamespace
           WHERE index_class.relkind IN ('i', 'I')
             AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
             AND namespace.nspname !~ '^pg_toast'
@@ -151,7 +161,15 @@ const tableWork = (
         delta.updated +
         delta.deleted;
       return touched > 0
-        ? [{ kind: "table" as const, relation, ...delta, touched }]
+        ? [
+            {
+              kind: "table" as const,
+              relation,
+              table: relation,
+              ...delta,
+              touched,
+            },
+          ]
         : [];
     },
   );
@@ -160,13 +178,14 @@ const indexWork = (
   before: Snapshot["indexes"],
   after: Snapshot["indexes"],
 ): RelationWork[] =>
-  [...after.values()].flatMap(({ oid, relation, entriesRead }) => {
+  [...after.values()].flatMap(({ oid, relation, table, entriesRead }) => {
     const read = entriesRead - (before.get(oid)?.entriesRead ?? 0);
     return read > 0
       ? [
           {
             kind: "index" as const,
             relation,
+            table,
             entriesRead: read,
             touched: read,
           },
@@ -181,15 +200,34 @@ const indexWork = (
  * deleted. The counts depend on the plan and the data alone, not on the
  * machine, its cache or its load, so a budget over them is deterministic
  * where elapsed time is not.
+ *
+ * Parallel workers are other backends: their counts reach the shared
+ * statistics, never this transaction's counters, so a plan they ran a part
+ * of would be undercounted by however much they read. The run has no
+ * parallel workers, and a run that turns them back on fails.
  */
 export const measureWork = async <T>(
   database: Pick<GatedTestDb, "transaction">,
   run: (tx: TransactionOf<GatedTestDb>) => Promise<T>,
 ): Promise<WorkMeasurement<T>> =>
   await withQueryPerfRollback(database, async (tx) => {
+    await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
     const before = await snapshot(tx);
     const value = await run(tx);
     const after = await snapshot(tx);
+    const [setting] = v.parse(
+      v.tuple([v.object({ workers: v.string() })]),
+      executedRows(
+        await tx.execute(
+          sql`SELECT current_setting('max_parallel_workers_per_gather') AS workers`,
+        ),
+      ),
+    );
+    if (setting.workers !== "0") {
+      panic(
+        `A measured run must keep max_parallel_workers_per_gather at 0, not ${setting.workers}: parallel workers' reads miss this transaction's counters`,
+      );
+    }
     const relations = [
       ...tableWork(before.tables, after.tables),
       ...indexWork(before.indexes, after.indexes),
