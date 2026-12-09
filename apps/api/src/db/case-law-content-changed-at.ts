@@ -76,7 +76,3 @@ export const CASE_LAW_CONTENT_CHANGE_FUNCTION = "stamp_case_law_content_change";
  * is not a content column a consumer measures.
  */
 export const CASE_LAW_CONTENT_HASH_COLUMN = "content_hash";
-
-/** The one owner of what a storage move of the payload is. */
-export const CASE_LAW_PAYLOAD_STORAGE_MOVE_FUNCTION =
-  "case_law_payload_storage_move";
