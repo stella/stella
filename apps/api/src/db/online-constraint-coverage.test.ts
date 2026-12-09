@@ -271,12 +271,7 @@ const readMigrations = (): Migration[] =>
  * Shrink-only: give one an online validation (or validate it in a migration)
  * and remove it here.
  */
-const AWAITING_VALIDATION: ReadonlyMap<string, string> = new Map([
-  [
-    "case_law_decisions.case_law_decisions_redacted_payload_erased",
-    "rows redacted before the check are cleared by the redaction tombstone backfill, which does not yet read its own completion",
-  ],
-]);
+const AWAITING_VALIDATION: ReadonlyMap<string, string> = new Map();
 
 // timeout: deriving the gate graph from the whole schema and reading every migration is synchronous work of a few seconds on a cold runner.
 test("every NOT VALID constraint the migrations leave is validated by an online step", () => {
