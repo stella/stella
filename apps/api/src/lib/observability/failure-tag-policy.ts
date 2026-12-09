@@ -59,6 +59,7 @@ export const TAGGED_FAILURE_REASON = {
   BetterAuthMicrosoftIdentityMapError: "tagged_failure",
   BetterAuthMicrosoftIdentityMapInfrastructureError: "tagged_failure",
   BetterAuthOAuthPolicyCensusError: "tagged_failure",
+  BetterAuthOAuthPolicySeedError: "tagged_failure",
   BetterAuthSignInReplayError: "tagged_failure",
   BilingualAIContractError: "tagged_failure",
   BilingualFormattingError: "tagged_failure",

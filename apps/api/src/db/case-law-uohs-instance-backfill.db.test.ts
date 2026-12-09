@@ -345,7 +345,30 @@ test("a decision written owed after a completed pass is owed again", async () =>
   });
 });
 
-test("after a completed pass, the boot probe seeks the content-changed index on its bound", async () => {
+test("before a pass completes, completion probes every owed decision", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    const probes: string[] = [];
+    const recording: Connection = {
+      ...connection,
+      query: async (query, params = []) => {
+        if (query.startsWith("SELECT 1 FROM public.case_law_decisions")) {
+          probes.push(query);
+        }
+        return await connection.query(query, params);
+      },
+    };
+    // Owed decisions exist and no watermark bounds the probe yet, so it
+    // reads them unbounded and finds the repair incomplete.
+    expect((await backfill().readCompletion(recording)).type).toBe(
+      "incomplete",
+    );
+    expect(probes).toHaveLength(1);
+    expect(probes.at(0)).not.toContain("content_changed_at");
+  });
+});
+
+test("after a completed pass, the completion probe seeks the content-changed index on its bound", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
     expect(await backfill().repair(connection)).toEqual({ type: "complete" });

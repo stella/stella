@@ -2010,15 +2010,15 @@
   },
   {
     "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
-    "fingerprint": "152d61c1ca27f476baec8fa419dfd9adea89eae21f223f93f93ea1a04580e7b1",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/db/better-auth-oauth-policy-census.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
     "fingerprint": "3a9f170d0e746e7270a177f33d0698c5ce37b3fe65be3db39d808ea49c150292",
     "count": 1,
     "reason": "lock table in apps/api/src/lib/db/better-auth-oauth-policy-census.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
+    "fingerprint": "bd5a090768bcad2c776ca3ba9a1566d4c123574a10d51c92879f880d735dad7b",
+    "count": 1,
+    "reason": "The same root transaction that seeds a pristine auth database under its table locks; it records whether it seeded, so a failure after the seed reports a seed that rolled back, not a census verdict."
   },
   {
     "file": "apps/api/src/lib/db/feedback-report-store.ts",
