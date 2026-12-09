@@ -51,6 +51,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   type CitationGraphTransaction,
   runCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
@@ -163,6 +164,47 @@ export type HeldDecisionAttachmentStep =
       disposition: HeldDecisionAttachmentDisposition | null;
     };
 
+/**
+ * A held-decision writer acts on the host match's misses, so the graph is
+ * held exclusive while it runs: no host insert or other publisher post can
+ * land a row beside it. These writers are rare: shared ordinary writers wait
+ * only on them, never on each other.
+ */
+type ExclusiveGraphTransaction = CitationGraphTransaction<
+  Transaction,
+  "exclusive"
+>;
+
+/** A decision row write's held-decision check, reachable only exclusive. */
+export type HeldDecisionGate = {
+  tx: ExclusiveGraphTransaction;
+  check: NonNullable<DecisionRowWrite["heldDecisionCheck"]>;
+};
+
+/**
+ * Admit a decision row write to the graph: exclusive when it checks for its
+ * held decision, which it reads only through the gate this passes.
+ */
+export const admitDecisionRowWrite = async <T>(
+  scopedDb: ScopedDb,
+  write: DecisionRowWrite,
+  run: (
+    tx: CitationGraphTransaction<Transaction>,
+    heldDecision: HeldDecisionGate | null,
+  ) => Promise<T>,
+): Promise<T> => {
+  const check = write.heldDecisionCheck;
+  return check === undefined
+    ? await runCitationGraphTransaction(
+        scopedDb,
+        async (tx) => await run(tx, null),
+      )
+    : await runExclusiveCitationGraphTransaction(
+        scopedDb,
+        async (tx) => await run(tx, { tx, check }),
+      );
+};
+
 type HostDecision = {
   id: SafeId<"caseLawDecision">;
   sourceId: SafeId<"caseLawSource">;
@@ -235,10 +277,12 @@ const orderMarkFor = (
  * The held decisions the record names: by its stated ECLI where any host
  * decision carries it as an identifier, otherwise by court, docket and
  * decision date. A redacted host still matches: the takedown covers the
- * record too, which is the caller's to settle.
+ * record too, which is the caller's to settle. A writer acts on this read's
+ * misses too, so it runs only with the graph held exclusive: no host or
+ * publisher post can insert a row it would match beside it.
  */
 export const matchHostDecisionsTx = async (
-  tx: Transaction,
+  tx: ExclusiveGraphTransaction,
   {
     declaration,
     observation: { observed, persistedDecisionDate },
@@ -748,7 +792,7 @@ const settleAttachmentConflictTx = async (
  * already settled, parked, or to be attached to one host.
  */
 const planAttachmentTx = async (
-  tx: Transaction,
+  tx: ExclusiveGraphTransaction,
   options: PlanAttachmentOptions,
 ): Promise<AttachmentPlan> => {
   const {
@@ -990,7 +1034,7 @@ const attachmentMatchesPlan = ({
   (current?.hostWithdrawnAt ?? null) === null;
 
 const writeAttachmentTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: ExclusiveGraphTransaction,
   {
     sourceId,
     sourceDocumentId,
@@ -1293,7 +1337,7 @@ export const stageOwnCollectionPart = async ({
 
 /** A new canonical row and its self-part become visible in the same transaction. */
 export const persistOwnCollectionPartTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  heldDecision: HeldDecisionGate | null,
   write: DecisionRowWrite,
   scopedDb: ScopedDb,
 ): Promise<void> => {
@@ -1301,8 +1345,8 @@ export const persistOwnCollectionPartTx = async (
   if (part === undefined) {
     return;
   }
-  const check =
-    write.heldDecisionCheck ??
+  const { tx, check } =
+    heldDecision ??
     panic("A self-part needs its source attachment declaration");
   const sourceDocumentId =
     check.observation.observed.sourceDocumentId ??
@@ -1514,7 +1558,7 @@ export const attachToHeldDecision = async (
   };
   const proceeding = czIsirProceedingFromMetadata(observed.metadata);
   const writeDb = isirProceedingWriteDb(scopedDb, sourceId, proceeding);
-  const plan = await runCitationGraphTransaction(
+  const plan = await runExclusiveCitationGraphTransaction(
     writeDb,
     async (tx): Promise<AttachmentPlan> =>
       (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
@@ -1608,21 +1652,23 @@ export const attachToHeldDecision = async (
   const rawKey = raw.value.rawKey ?? null;
 
   signal?.throwIfAborted();
-  const written = await runCitationGraphTransaction(writeDb, async (tx) =>
-    (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
-      ? { type: "proceeding-struck-off" as const }
-      : await writeAttachmentTx(tx, {
-          ...planOptions,
-          host,
-          basis,
-          planned: stored,
-          raw: {
-            key: rawKey,
-            contentType: rawKey === null ? null : contentType,
-          },
-          body: raw.value.body,
-          declared,
-        }),
+  const written = await runExclusiveCitationGraphTransaction(
+    writeDb,
+    async (tx) =>
+      (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+        ? { type: "proceeding-struck-off" as const }
+        : await writeAttachmentTx(tx, {
+            ...planOptions,
+            host,
+            basis,
+            planned: stored,
+            raw: {
+              key: rawKey,
+              contentType: rawKey === null ? null : contentType,
+            },
+            body: raw.value.body,
+            declared,
+          }),
   );
   switch (written.type) {
     case "proceeding-struck-off":
