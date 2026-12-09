@@ -40,7 +40,13 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { repoRelativePath } from "@stll/portable-path";
 
+import {
+  RAW_HASH_ADAPTER_EXCLUDES,
+  RAW_HASH_ADAPTER_FILES,
+  RAW_HASH_ADAPTER_ROOTS,
+} from "../.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
 import {
   type Node,
   type ObjectLiteralProperty as Property,
@@ -57,7 +63,6 @@ import {
 const ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE = BASELINE_PATHS.sourceFingerprint;
 const RULE = "raw-hash-from-source-fingerprint";
-const ADAPTERS_DIR = "apps/api/src/handlers/case-law/ingestion/adapters";
 const API_SOURCE_DIR = "apps/api/src";
 const SCHEMA_DIR = "apps/api/src/db/schema";
 const GUARD_TEST =
@@ -395,7 +400,16 @@ const fileCensus = (): string[] => {
   const directory = mkdtempSync(path.join(tmpdir(), "source-fingerprint-"));
   const config = path.join(directory, "oxlint.config.ts");
   const report = path.join(directory, "report.json");
-  const files = gitFiles([`${ADAPTERS_DIR}/*.ts`]).filter(isProductionSource);
+  // The lint rule's own file scope, so the census and the rule agree.
+  const included = RAW_HASH_ADAPTER_FILES.map((glob) => new Bun.Glob(glob));
+  const excluded = RAW_HASH_ADAPTER_EXCLUDES.map((glob) => new Bun.Glob(glob));
+  const files = gitFiles(
+    RAW_HASH_ADAPTER_ROOTS.map((root) => `${root}/`),
+  ).filter(
+    (file) =>
+      included.some((glob) => glob.match(file)) &&
+      !excluded.some((glob) => glob.match(file)),
+  );
   for (const file of files) {
     const destination = path.join(directory, file);
     mkdirSync(path.dirname(destination), { recursive: true });
@@ -424,7 +438,9 @@ const fileCensus = (): string[] => {
       "-c",
       config,
       "--format=json",
-      ADAPTERS_DIR,
+      ...RAW_HASH_ADAPTER_ROOTS.filter((root) =>
+        files.some((file) => file.startsWith(`${root}/`)),
+      ),
     ],
     { cwd: directory, stdout: Bun.file(report), stderr: "pipe" },
   );
@@ -439,9 +455,12 @@ const fileCensus = (): string[] => {
     if (!code.startsWith(`${RULE}(`)) {
       panic(`Unexpected rawHash census diagnostic: ${code}`);
     }
-    const at = filename.indexOf(`${ADAPTERS_DIR}/`);
+    const member = repoRelativePath(
+      directory,
+      path.resolve(directory, filename),
+    );
     flagged.add(
-      at === -1 ? panic(`Census reported ${filename}`) : filename.slice(at),
+      files.includes(member) ? member : panic(`Census reported ${filename}`),
     );
   }
   return [...flagged].toSorted();

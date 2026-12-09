@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import { RAW_HASH_ADAPTER_ROOTS } from "../.oxlint-plugins/raw-hash-from-source-fingerprint-scope";
 import {
   fingerprintEvolutionFailures,
   readBaseline,
@@ -136,6 +137,17 @@ test("the tree's baseline records every row's parser version", () => {
       ({ parserVersion }) => parserVersion > 0,
     ),
   ).toBe(true);
+});
+
+test("every exempt file lies under a root the rule and its census govern", () => {
+  const exempt = Object.keys(readBaseline().files);
+  expect(exempt.length).toBeGreaterThan(0);
+  expect(
+    exempt.filter(
+      (file) =>
+        !RAW_HASH_ADAPTER_ROOTS.some((root) => file.startsWith(`${root}/`)),
+    ),
+  ).toEqual([]);
 });
 
 test("rejects a fingerprint version decrease", () => {
