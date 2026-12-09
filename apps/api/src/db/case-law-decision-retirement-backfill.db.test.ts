@@ -150,15 +150,24 @@ const withFixture = async (
   }
 };
 
-type DecisionSnapshot = { id: string; retiredAt: string | null; rest: string };
+type DecisionSnapshot = {
+  id: string;
+  retiredAt: string | null;
+  published: boolean | null;
+  rest: string;
+};
 
-/** Every fixture decision: its mark, and every other column. */
+/**
+ * Every fixture decision: its mark, the publication flag its trigger derives
+ * from the mark, and every other column.
+ */
 const snapshot = async (transaction: TestDatabaseTransaction) =>
   (
     await transaction.execute(
       sql`SELECT id::text AS id,
             to_char(retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "retiredAt",
-            (to_jsonb(decision) - 'retired_at')::text AS rest
+            published,
+            (to_jsonb(decision) - 'retired_at' - 'published')::text AS rest
           FROM case_law_decisions decision
           WHERE source_id = ${SOURCE}
           ORDER BY id`,
@@ -199,7 +208,9 @@ test("aliased decisions get their mark from the alias, and nothing else changes"
     const after = await snapshot(transaction);
     expect(after).toEqual(
       before.map((row) =>
-        UNMARKED.includes(row.id) ? { ...row, retiredAt: REGISTERED_AT } : row,
+        UNMARKED.includes(row.id)
+          ? { ...row, retiredAt: REGISTERED_AT, published: false }
+          : row,
       ),
     );
 

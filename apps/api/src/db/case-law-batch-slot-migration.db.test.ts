@@ -114,6 +114,9 @@ const PARSED_GENERATION_COLUMNS = {
   textWithdrawnAt: "bookkeeping",
   // Retirement hides the row from readers; its stored parse is unchanged.
   retiredAt: "bookkeeping",
+  // Derived by its trigger from the redaction, listing-only and retirement
+  // columns.
+  published: "bookkeeping",
   corpusMirrorStatus: "bookkeeping",
   citationAuthority: "bookkeeping",
   citationCount: "bookkeeping",
