@@ -1213,5 +1213,45 @@
         "index": "corpus_index_projection_states_pkey"
       }
     ]
+  },
+  "corpus-index.retired-states-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_pkey"
+      }
+    ]
+  },
+  "corpus-index.retired-intents-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_entity_idx"
+      }
+    ]
+  },
+  "corpus-index.retired-delete-tasks-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_delete_tasks",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_delete_tasks_pkey"
+      }
+    ]
+  },
+  "corpus-index.retired-revision-log-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_revisions",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_revisions_pkey"
+      }
+    ]
   }
 }

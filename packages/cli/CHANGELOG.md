@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.17.5
+
+### Patch Changes
+
+- [#10549](https://github.com/stella/stella/pull/10549) [`e102a19`](https://github.com/stella/stella/commit/e102a19dc537bd28917702af12ff9976e53dabf2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A case-law citation that names more than one decision answers ambiguous with its candidates, and a citation that states its kind (an order, an Advocate General's opinion) is read as that kind.
+
 ## 8.17.4
 
 ### Patch Changes

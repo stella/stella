@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 
+import { defaultConfig } from "@stll/db-load-gate/health";
 import type { Verdict } from "@stll/db-load-gate/health";
 import {
   PROVISION_EXTRACTION_ADMISSION_REVISION,
@@ -144,6 +145,23 @@ const checkpoint = async () => {
   return row ?? panic("missing task checkpoint");
 };
 
+/** A smallest batch's first timeout: held durably for the first backoff. */
+const expectTimeoutHold = (batch: {
+  heldSince: number | null;
+  holdUntil: number | null;
+}) => {
+  expect(batch).toMatchObject({
+    holdCause: "statement_timeout",
+    minSizeTimeouts: 1,
+  });
+  const { heldSince, holdUntil } = batch;
+  expect(heldSince).not.toBeNull();
+  expect(
+    (holdUntil ?? panic("a timeout hold has an end")) -
+      (heldSince ?? panic("a timeout hold has a start")),
+  ).toBe(defaultConfig.holdBackoffMs);
+};
+
 const cursorRows = async () =>
   (
     await client.query(
@@ -196,10 +214,9 @@ describe("provision scheduler wiring through the real backfill steps", () => {
     expect(isPgError(failure, PG_ERROR.QUERY_CANCELED)).toBe(true);
     expect(task.sleeps).toEqual([]);
     expect(await cursorRows()).toEqual([]);
-    expect((await checkpoint()).batch).toMatchObject({
-      heldSince: null,
-      holdUntil: null,
-    });
+    // The smallest batch timed out: the run fails, and the checkpoint holds
+    // for the first backoff so the next run cannot retry it at once.
+    expectTimeoutHold((await checkpoint()).batch);
   });
 
   test("a timeout after a durable load hold still returns failure with its SQLSTATE", async () => {
@@ -276,10 +293,7 @@ describe("provision scheduler wiring through the real backfill steps", () => {
           )
         ).rows,
       ).toEqual([{ convalidated: false }]);
-      expect((await checkpoint()).batch).toMatchObject({
-        heldSince: null,
-        holdUntil: null,
-      });
+      expectTimeoutHold((await checkpoint()).batch);
     } finally {
       await client.query(
         "ALTER TABLE case_law_provision_citations VALIDATE CONSTRAINT provision_citations_selection_values",

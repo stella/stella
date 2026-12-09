@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import { decideStart, nextBatch } from "@stll/db-load-gate/health";
+import {
+  afterStatementTimeout,
+  decideStart,
+  nextBatch,
+} from "@stll/db-load-gate/health";
 import type {
   BatchState,
   HealthConfig,
@@ -88,9 +92,15 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
   log(start);
   const slotState = { acquired: false };
   try {
+    // The size of the batch this attempt ran, once it runs one: a timeout is
+    // judged at that size, which the admission may have cut below the
+    // checkpoint's.
+    let ranSize: number | null = null;
     const outcome = await Result.tryPromise({
       try: async () =>
         await runInTransaction(async (tx) => {
+          // A runner that retries starts each try afresh.
+          ranSize = null;
           const checkpoint = await readCheckpoint(tx);
           if (
             checkpoint.batch.holdUntil !== null &&
@@ -147,6 +157,7 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
             };
           }
           const began = clock();
+          ranSize = decision.size;
           const page = await selectPage(tx, checkpoint.cursor, decision.size);
           const items = page.items.filter(needsWork);
           let committed = { cursor: page.cursor, batch: decision.state };
@@ -169,6 +180,7 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
                   heldSince: decision.state.heldSince,
                   holdUntil: decision.state.holdUntil,
                   holdCause: decision.state.holdCause,
+                  minSizeTimeouts: decision.state.minSizeTimeouts,
                 },
                 verdict,
                 lastDurationMs: Math.max(0, clock() - began),
@@ -196,19 +208,38 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
     if (!isStatementTimeout(outcome.error)) {
       throw outcome.error;
     }
-    // The failed transaction rolled back the writes and cursor. Persist only
-    // the timeout adjustment, then return so the scheduler retries that range.
+    // The failed transaction rolled back the writes, cursor and run decision,
+    // so the checkpoint still holds the state the batch was admitted from.
+    // Persist only the timeout adjustment, then return so the caller retries
+    // that range after any hold, or stops once the governor stops it.
     return await runInTransaction(async (tx) => {
       const checkpoint = await readCheckpoint(tx);
-      const retry = nextBatch({
-        state: checkpoint.batch,
+      const retry = afterStatementTimeout({
+        admittedFrom: checkpoint.batch,
+        // A timeout before any page ran is judged at the checkpoint's size.
+        ranSize: ranSize ?? checkpoint.batch.size,
         verdict,
-        lastDurationMs: null,
-        outcome: "statement_timeout",
         config,
         clock,
       });
       log(retry);
+      if (retry.action === "stop") {
+        // The quarantine hold is durable: no caller retries before it ends.
+        const quarantined: BackfillCheckpoint<Cursor> = {
+          cursor: checkpoint.cursor,
+          batch: { ...checkpoint.batch, ...retry.state },
+        };
+        await persistCheckpoint(tx, quarantined);
+        return {
+          status: "stopped" as const,
+          error: outcome.error,
+          timeouts: retry.timeouts,
+          verdict,
+          checkpoint: quarantined,
+          scanned: 0,
+          written: 0,
+        };
+      }
       const held: BackfillCheckpoint<Cursor> = {
         cursor: checkpoint.cursor,
         batch:

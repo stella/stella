@@ -129,7 +129,7 @@ test("authenticated law pages retain and center recent matters in the rail", asy
 }) => {
   const label = "law-sidebar";
   const workspace = await createTestWorkspace(request, label);
-  const workspaceName = `${label}-${workspace.id.slice(0, 8)}`;
+  const workspaceName = workspace.name;
 
   try {
     await seedSidebarState({

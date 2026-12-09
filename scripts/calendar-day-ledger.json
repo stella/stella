@@ -80,11 +80,6 @@
     "reason": "Continuation or run budget: schedules the next batch or bounds this run in elapsed time, not a calendar decision."
   },
   {
-    "id": "no-wall-clock-scheduler-decision::apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts::backfillCaseLawRedactionTombstones::new Date()",
-    "count": 1,
-    "reason": "Write timestamp: records when the row changed, an event time rather than a decision about which slot is due."
-  },
-  {
     "id": "no-wall-clock-scheduler-decision::apps/api/src/lib/scheduler/tasks/chat-thread-compactor.ts::claimCompactionBatch::new Date()",
     "count": 1,
     "reason": "Elapsed-time window (lease, staleness or retention cutoff) measured from now; no calendar day is involved, so a late tick only widens the window."

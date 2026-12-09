@@ -30,6 +30,7 @@ export const FAILURE_TAGS = [
   "BackfillFailedError",
   "BackfillHeldError",
   "BackfillLockWaitError",
+  "BackfillStoppedError",
   "BatchInputError",
   "BatchSourceError",
   "BenchmarkFetchError",

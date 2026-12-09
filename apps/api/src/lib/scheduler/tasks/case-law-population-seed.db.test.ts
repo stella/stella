@@ -112,6 +112,7 @@ beforeAll(async () => {
       heldSince: null,
       holdCause: null,
       holdUntil: null,
+      minSizeTimeouts: 0,
     },
   });
 }, DB_TEST_TIMEOUT_MS);

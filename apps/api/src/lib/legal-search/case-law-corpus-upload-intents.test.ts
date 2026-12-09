@@ -185,7 +185,7 @@ describe("case-law corpus upload intents", () => {
       "isNull(caseLawDecisions.fulltext)",
     );
     expect(redactionBackfillTask).toContain(
-      ".insert(caseLawCorpusUploadIntents)",
+      "await enqueueStoredCaseLawCorpusKeyCleanupsTx(",
     );
     expect(redactionBackfillTask).toContain("fulltext: null");
     expect(redactionBackfillTask).toContain("textS3Key: null");
@@ -199,7 +199,7 @@ describe("case-law corpus upload intents", () => {
       ".delete(caseLawSearchDocuments)",
     );
     const cleanupOwnership = redactionBackfillTask.indexOf(
-      ".insert(caseLawCorpusUploadIntents)",
+      "await enqueueStoredCaseLawCorpusKeyCleanupsTx(",
     );
     const checkpoint = redactionBackfillTask.indexOf(
       ".set({ payload: { cursor: lastDecisionId } })",
