@@ -26,7 +26,6 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
-  synchronizeRetiredCaseLawProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   applyRepublishedDecisionBatch,
@@ -62,22 +61,17 @@ await runScriptWithErrorOutput(async () => {
     (tx: Transaction) =>
     async (
       candidates: readonly RepublishedDecisionCandidate[],
-      direction: "apply" | "reverse",
+      _direction: "apply" | "reverse",
     ): Promise<void> => {
+      // The alias triggers have already set or cleared the duplicate's
+      // retired_at, so one derivation erases a retired copy from every
+      // generation and restores a reinstated one.
       const synchronize = async (
         id: SafeId<"caseLawDecision">,
-        retired: boolean,
       ): Promise<void> => {
         const subject = { family: "case_law", entityId: id } as const;
         const lock = await lockActiveCorpusProjectionSourceTx(tx, subject);
         if (lock === null) {
-          return;
-        }
-        if (retired) {
-          await synchronizeRetiredCaseLawProjectionDesiredStateTx(tx, {
-            lock,
-            subject,
-          });
           return;
         }
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
@@ -88,8 +82,8 @@ await runScriptWithErrorOutput(async () => {
       const reconciliations: Promise<void>[] = [];
       for (const candidate of candidates) {
         reconciliations.push(
-          synchronize(candidate.canonical.id, false),
-          synchronize(candidate.duplicate.id, direction === "apply"),
+          synchronize(candidate.canonical.id),
+          synchronize(candidate.duplicate.id),
         );
       }
       await Promise.all(reconciliations);

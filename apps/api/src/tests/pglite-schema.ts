@@ -2675,6 +2675,34 @@ export const installPgliteCaseLawPopulationCounts = async (
   await installPgliteCaseLawCalendarCounts(db);
 };
 
+/**
+ * The alias retirement triggers and the guard that keeps them the only
+ * writer of `retired_at`. Schema push already made the column.
+ */
+export const installPgliteCaseLawRetiredDecisions = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209071242_case_law_decision_retired_at",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("CREATE TRIGGER")
+    );
+  });
+  if (statements.length !== 7) {
+    panic("Expected the three retirement functions and their four triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** The calendar counts' triggers, functions and view, beside the population's. */
 const installPgliteCaseLawCalendarCounts = async (
   db: PgliteSchemaDb,

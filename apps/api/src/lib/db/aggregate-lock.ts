@@ -5169,6 +5169,7 @@ const caseLawProjectionCanonicalColumns = (
   documentType: decisions.decisionType,
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
   caseNumber: decisions.caseNumber,
   caseNumberType: decisions.caseNumberType,
   court: decisions.court,
