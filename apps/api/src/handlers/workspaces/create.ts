@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, count, eq, ilike } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import {
@@ -19,6 +21,7 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { checkDemoAccountOperation } from "@/api/lib/auth/demo-account";
 import { AVT_LAYOUT_DISCOVERY_FEATURE_ACCESS } from "@/api/lib/auth/feature-access/view-eligibility";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   displayNameSchema,
   resourceIdSchema,
@@ -31,6 +34,7 @@ import {
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import {
   allocateMatterReference,
@@ -51,12 +55,14 @@ import {
   matterVisibilitySchema,
 } from "@/api/lib/workspaces/matter-visibility";
 
-// `visibility` decides who can open the matter without an assignment. When
-// omitted, a matter without a client stays with the people assigned to it
-// (the creator and `memberUserIds`), and a client matter is also open to
-// owners and admins: the same default for web, API, MCP and CLI.
-const createWorkspaceBodySchema = v.object({
-  id: resourceIdSchema("workspace"),
+// The server mints the matter id; a retried request converges through its
+// Idempotency-Key receipt. `visibility` decides who can open the matter
+// without an assignment. When omitted, a matter without a client stays with
+// the people assigned to it (the creator and `memberUserIds`), and a client
+// matter is also open to owners and admins. `filePropertyName` names the
+// documents column and defaults to DEFAULT_FILE_PROPERTY_NAME. These defaults
+// live here, once, for web, API, MCP and CLI.
+const createWorkspaceBodySchema = v.strictObject({
   clientId: v.optional(
     resourceIdSchema("contact", {
       description: "Contact ID to attach in the client role",
@@ -69,7 +75,12 @@ const createWorkspaceBodySchema = v.object({
     ),
   ),
   name: withDescription(displayNameSchema(), "Matter name"),
-  filePropertyName: displayNameSchema(),
+  filePropertyName: v.optional(
+    withDescription(
+      displayNameSchema(),
+      `Name of the matter's documents column. Defaults to "${DEFAULT_FILE_PROPERTY_NAME}".`,
+    ),
+  ),
   reference: v.optional(v.pipe(v.string(), v.maxLength(64), v.minLength(1))),
   billingReference: v.optional(
     v.nullable(v.pipe(v.string(), v.maxLength(128))),
@@ -86,6 +97,7 @@ const createWorkspaceBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   featureAccess: AVT_LAYOUT_DISCOVERY_FEATURE_ACCESS,
   description:
     "Create a new matter (name required; pass clientId to attach a client " +
@@ -104,6 +116,11 @@ export type CreateWorkspaceHandlerProps = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
+  /**
+   * A fixed id for in-process callers that must converge on one matter
+   * across runs (the review-organization seed). Requests never choose it.
+   */
+  workspaceId?: SafeId<"workspace">;
   body: v.InferOutput<typeof createWorkspaceBodySchema>;
 };
 
@@ -133,6 +150,7 @@ export const createWorkspaceHandler = async function* ({
   organizationId,
   userId,
   recordAuditEvent,
+  workspaceId = createSafeId<"workspace">(),
   body,
 }: CreateWorkspaceHandlerProps) {
   if ((body.memberUserIds?.length ?? 0) > 0) {
@@ -251,7 +269,7 @@ export const createWorkspaceHandler = async function* ({
       // and, when the creator would not reach it otherwise, assigns them, so
       // the inserts below pass the row policies through the access rule.
       await createWorkspaceInTransaction(tx, {
-        id: body.id,
+        id: workspaceId,
         clientId: body.clientId ?? null,
         name: newName,
         reference,
@@ -260,8 +278,6 @@ export const createWorkspaceHandler = async function* ({
           ? {}
           : { billingReference: body.billingReference }),
       });
-
-      const workspaceId = body.id;
 
       await tx
         .insert(workspaceMembers)
@@ -280,7 +296,7 @@ export const createWorkspaceHandler = async function* ({
         .values([
           {
             workspaceId,
-            name: body.filePropertyName,
+            name: body.filePropertyName ?? DEFAULT_FILE_PROPERTY_NAME,
             content: { type: "file", version: 1 },
             tool: { version: 1, type: "manual-input" },
             // The system file column is user-managed (uploads), not
@@ -352,7 +368,7 @@ export const createWorkspaceHandler = async function* ({
 
       await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
-      return Result.ok({ id: body.id });
+      return Result.ok({ id: workspaceId });
     }).then((result) =>
       // The stewardship refusal answers MCP callers too, not only HTTP.
       result.mapError((error) => databaseConstraintRefusal(error) ?? error),
@@ -375,6 +391,10 @@ const createWorkspaces = createSafeRootHandler(
       recordAuditEvent,
       body,
     });
+  },
+  {
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
   },
 );
 

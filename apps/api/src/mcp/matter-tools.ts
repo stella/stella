@@ -31,7 +31,6 @@ import {
   taskStatusFilterSchema,
   workflowReasonSchema,
 } from "@stll/api-contract/domain-schemas";
-import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 import {
   organizationMemberSelectorSchema,
   taskDescriptionSchema,
@@ -73,7 +72,6 @@ import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
-import { createSafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
@@ -349,7 +347,6 @@ const handleSaveMatterTool: TypedMcpToolHandler<
         return notFoundResult("client_id contact not found");
       }
     }
-    const workspaceId = createSafeId<"workspace">();
     const created = await Result.gen(() =>
       createWorkspaceHandler({
         userEmail: context.userEmail,
@@ -358,9 +355,7 @@ const handleSaveMatterTool: TypedMcpToolHandler<
         userId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
         body: {
-          id: workspaceId,
           name,
-          filePropertyName: DEFAULT_FILE_PROPERTY_NAME,
           ...(input.client_id === undefined
             ? {}
             : { clientId: brandPersistedContactId(input.client_id) }),

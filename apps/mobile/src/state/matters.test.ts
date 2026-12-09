@@ -142,35 +142,33 @@ describe("listing matters", () => {
 });
 
 describe("opening a matter", () => {
-  test("puts the matter under the id the app named, with the web's documents column", async () => {
+  test("opens the matter under the id the server mints, keyed by the app's request", async () => {
     const bodies: unknown[] = [];
+    const keys: (string | null)[] = [];
     const { fetch, calls } = server(() => Response.json({ id: "matter-9" }));
     const recording: Fetch = async (input, init) => {
       if (init?.method === "PUT" && typeof init.body === "string") {
         bodies.push(JSON.parse(init.body));
+        keys.push(new Headers(init.headers).get("Idempotency-Key"));
       }
       return await fetch(input, init);
     };
     const created = await createMatter({
       clientId: null,
       fetch: recording,
-      id: "matter-9",
       memberUserIds: ["user-2"],
       name: "Harbor lease renewal",
+      requestId: "request-9",
       source: sourceFor(recording),
     });
     expect(created.isOk() ? created.value : created.error).toBe("matter-9");
     expect(calls).toEqual([
       "https://stella.example.com/v1/workspaces Bearer access-0",
     ]);
-    // Without a client the matter is personal: no one else is sent.
-    expect(bodies).toEqual([
-      {
-        filePropertyName: "Documents",
-        id: "matter-9",
-        name: "Harbor lease renewal",
-      },
-    ]);
+    expect(keys).toEqual(["request-9"]);
+    // Without a client the matter is personal: no one else is sent. The
+    // server names the documents column.
+    expect(bodies).toEqual([{ name: "Harbor lease renewal" }]);
   });
 
   test("a client matter carries its client and the people it is shared with", async () => {
@@ -186,9 +184,9 @@ describe("opening a matter", () => {
       await createMatter({
         clientId: "contact-1",
         fetch: recording,
-        id: "matter-9",
         memberUserIds,
         name: "Harbor lease renewal",
+        requestId: "request-9",
         source: sourceFor(recording),
       });
     await open(["user-2", "user-3"]);
@@ -196,15 +194,11 @@ describe("opening a matter", () => {
     expect(bodies).toEqual([
       {
         clientId: "contact-1",
-        filePropertyName: "Documents",
-        id: "matter-9",
         memberUserIds: ["user-2", "user-3"],
         name: "Harbor lease renewal",
       },
       {
         clientId: "contact-1",
-        filePropertyName: "Documents",
-        id: "matter-9",
         name: "Harbor lease renewal",
       },
     ]);
@@ -221,9 +215,9 @@ describe("opening a matter", () => {
     const created = await createMatter({
       clientId: null,
       fetch,
-      id: "matter-9",
       memberUserIds: [],
       name: "Harbor lease renewal",
+      requestId: "request-9",
       source: sourceFor(fetch),
     });
     expect(created.isErr() && needsConsent(created.error)).toBe(true);

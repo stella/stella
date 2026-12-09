@@ -669,8 +669,8 @@ test("matter creation skips an already numbered reference candidate", async () =
         organizationId: ids.orgA,
         userId: ids.userA1,
         recordAuditEvent,
+        workspaceId,
         body: {
-          id: workspaceId,
           name: "Matter numbering integration",
           filePropertyName: "Documents",
         },
@@ -743,8 +743,8 @@ test.each([
           organizationId: ids.orgA,
           userId: ids.userA1,
           recordAuditEvent,
+          workspaceId,
           body: {
-            id: workspaceId,
             name: "Bounded numbering",
             filePropertyName: "Documents",
           },

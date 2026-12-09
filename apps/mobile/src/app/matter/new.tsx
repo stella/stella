@@ -56,9 +56,9 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
-  // One id for the sheet, so pressing Create again after a failure
-  // retries the same matter rather than opening another.
-  const [matterId] = useState(randomUUID);
+  // One request key for the sheet, so pressing Create again after a failure
+  // replays the same matter rather than opening another.
+  const [requestId] = useState(randomUUID);
   const [name, setName] = useState("");
   const [client, setClient] = useState<ContactChoice | null>(null);
   const self = source.session()?.userId;
@@ -93,7 +93,7 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
       const created = await createMatter({
         clientId,
         fetch,
-        id: matterId,
+        requestId,
         memberUserIds: newMatterMembers({ chosen, clientId, creatorId: self }),
         name: name.trim(),
         source,

@@ -333,8 +333,8 @@ const seedMatters = async (
             organizationId: actor.organizationId,
             userId: actor.userId,
             recordAuditEvent: actor.recorderFor(null),
+            workspaceId,
             body: {
-              id: workspaceId,
               name: matter.name,
               filePropertyName: "File",
               clientId: sampleContactId(actor.organizationId, matter.clientKey),
