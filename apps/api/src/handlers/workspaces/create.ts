@@ -34,7 +34,6 @@ import {
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -46,6 +45,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { buildDefaultViewRows } from "@/api/lib/views";
 import { parseViewLayoutSafe } from "@/api/lib/views-schema";
 import { createWorkspaceInTransaction } from "@/api/lib/workspaces/create-workspace-row";
@@ -133,7 +133,7 @@ export type CreateWorkspaceHandlerProps = {
 const flushCreatedWorkspaceSearch = (
   workspaceId: Parameters<typeof flushWorkspaceSearchRepairs>[0][number],
 ) => {
-  afterCommit(() => {
+  flushSearchAfterCommit(() => {
     detached(
       async () =>
         flushWorkspaceSearchRepairs([workspaceId]).catch(

@@ -37,6 +37,7 @@ import {
 import { processExtraction } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -478,17 +479,19 @@ export const deleteEntityVersionHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      flushEntitySearchRepairs([params.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "deleteEntityVersionHandler.flushEntitySearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushEntitySearchRepairs([params.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "deleteEntityVersionHandler.flushEntitySearchRepairs",
+            ),
           ),
         ),
-      ),
-    "versions-delete.flush-entity-search-repairs",
-  );
+      "versions-delete.flush-entity-search-repairs",
+    );
+  });
 
   const promotedVersionId = txOutcome.promotedVersionId;
   if (promotedVersionId !== null) {

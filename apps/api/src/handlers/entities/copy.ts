@@ -68,6 +68,7 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -704,22 +705,24 @@ const copyToWorkspaceHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  detached(
-    async () =>
-      dependencies
-        .flushEntitySearchRepairs([
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.searchMark
-          ],
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.durableExtraction
-          ],
-        ])
-        .catch(
-          createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
-        ),
-    "entities-copy.flush-entity-search-repairs",
-  );
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushEntitySearchRepairs([
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.searchMark
+            ],
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.durableExtraction
+            ],
+          ])
+          .catch(
+            createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
+          ),
+      "entities-copy.flush-entity-search-repairs",
+    );
+  });
 
   // Acceleration only: each run already committed with its copied source.
   detached(
@@ -780,30 +783,32 @@ const copyToWorkspaceHandler = async function* ({
   }
 
   // Sync search indexes
-  detached(
-    async () =>
-      dependencies
-        .syncWorkspaceSearchActivity(targetWorkspaceId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext("entityCopy.syncTargetSearch"),
-          ),
-        ),
-    "entities-copy.sync-workspace-search-activity",
-  );
-  if (deleteSource) {
+  flushSearchAfterCommit(() => {
     detached(
       async () =>
         dependencies
-          .syncWorkspaceSearchActivity(sourceWorkspaceId)
+          .syncWorkspaceSearchActivity(targetWorkspaceId)
           .catch(
             createErrorCapture(
-              handlerErrorContext("entityCopy.syncSourceSearch"),
+              handlerErrorContext("entityCopy.syncTargetSearch"),
             ),
           ),
       "entities-copy.sync-workspace-search-activity",
     );
-  }
+    if (deleteSource) {
+      detached(
+        async () =>
+          dependencies
+            .syncWorkspaceSearchActivity(sourceWorkspaceId)
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("entityCopy.syncSourceSearch"),
+              ),
+            ),
+        "entities-copy.sync-workspace-search-activity",
+      );
+    }
+  });
 
   // The source workspace event comes from the `realtime` config. This explicit
   // event reaches clients connected to the distinct target workspace.

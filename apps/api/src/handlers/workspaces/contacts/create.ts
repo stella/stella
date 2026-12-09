@@ -22,6 +22,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 
 const createWorkspaceContactBodySchema = v.object({
@@ -211,19 +212,21 @@ export const createWorkspaceContactHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      dependencies
-        .flushWorkspaceSearchRepairs([workspaceId])
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createWorkspaceContactHandler.dependencies_flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushWorkspaceSearchRepairs([workspaceId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "createWorkspaceContactHandler.dependencies_flushWorkspaceSearchRepairs",
+              ),
             ),
           ),
-        ),
-    "contacts-create.flush-workspace-search-repairs",
-  );
+      "contacts-create.flush-workspace-search-repairs",
+    );
+  });
 
   const created = txResult.value.created;
   if (!created) {

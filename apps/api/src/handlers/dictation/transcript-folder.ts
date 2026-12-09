@@ -22,6 +22,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
 /**
@@ -134,9 +135,11 @@ export const createTranscriptFolder = async ({
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: created.value.folderId }),
   );
-  detached(
-    async () => flushEntitySearchRepairs([created.value.folderId]),
-    "desktop-transcript-folder.flush-search-repairs",
-  );
+  flushSearchAfterCommit(() => {
+    detached(
+      async () => flushEntitySearchRepairs([created.value.folderId]),
+      "desktop-transcript-folder.flush-search-repairs",
+    );
+  });
   return Result.ok(created.value);
 };

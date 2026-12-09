@@ -84,6 +84,7 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import {
   FINALIZE_CLAIM_TIMEOUT_MS,
@@ -735,13 +736,15 @@ export const finalizeEntityCreate = async function* ({
     }
     const { finalized } = writeResult;
 
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(handlerErrorContext("entityCreate.flushSearch")),
-        ),
-      "entity-create.flush-entity-search-repairs",
-    );
+    flushSearchAfterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(handlerErrorContext("entityCreate.flushSearch")),
+          ),
+        "entity-create.flush-entity-search-repairs",
+      );
+    });
 
     const afterPromote = () => {
       // Async kickoffs mirror the legacy handler. They run only after

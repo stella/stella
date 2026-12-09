@@ -48,6 +48,7 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 
 const duplicateEntityBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -350,20 +351,22 @@ const duplicateEntityHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  detached(
-    async () =>
-      dependencies
-        .flushEntitySearchRepairs([
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.searchMark
-          ],
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.durableExtraction
-          ],
-        ])
-        .catch(createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.searchRepair)),
-    "entities-duplicate.flush-entity-search-repairs",
-  );
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushEntitySearchRepairs([
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.searchMark
+            ],
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.durableExtraction
+            ],
+          ])
+          .catch(createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.searchRepair)),
+      "entities-duplicate.flush-entity-search-repairs",
+    );
+  });
 
   detached(
     async () =>

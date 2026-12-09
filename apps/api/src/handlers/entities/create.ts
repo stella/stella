@@ -22,6 +22,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
 const createEntityBodySchema = v.object({
@@ -154,15 +155,19 @@ export const createEntitiesHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      flushEntitySearchRepairs([txResult.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext("createEntitiesHandler.flushEntitySearchRepairs"),
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushEntitySearchRepairs([txResult.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "createEntitiesHandler.flushEntitySearchRepairs",
+            ),
+          ),
         ),
-      ),
-    "entities-create.flush-entity-search-repairs",
-  );
+      "entities-create.flush-entity-search-repairs",
+    );
+  });
 
   return Result.ok({ entityId: txResult.entityId });
 };

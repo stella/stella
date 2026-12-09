@@ -15,6 +15,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -112,17 +113,19 @@ export const deleteWorkspaceContactHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      flushWorkspaceSearchRepairs([workspaceId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "deleteWorkspaceContactHandler.flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushWorkspaceSearchRepairs([workspaceId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "deleteWorkspaceContactHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "contacts-delete.flush-workspace-search-repairs",
-  );
+      "contacts-delete.flush-workspace-search-repairs",
+    );
+  });
 
   return Result.ok({ id: deleted.id });
 };

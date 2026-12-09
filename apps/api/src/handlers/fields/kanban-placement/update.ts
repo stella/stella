@@ -19,6 +19,7 @@ import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-complet
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 
 const fieldAssignmentSchema = v.object({
@@ -152,17 +153,19 @@ export const createUpdateKanbanPlacement = ({
       );
 
       if (body.fields.length > 0) {
-        detached(
-          async () =>
-            flushSearchRepairs([body.entityId]).catch(
-              createErrorCapture(
-                handlerErrorContext(
-                  "createUpdateKanbanPlacement.flushSearchRepairs",
+        flushSearchAfterCommit(() => {
+          detached(
+            async () =>
+              flushSearchRepairs([body.entityId]).catch(
+                createErrorCapture(
+                  handlerErrorContext(
+                    "createUpdateKanbanPlacement.flushSearchRepairs",
+                  ),
                 ),
               ),
-            ),
-          "kanban-placement-update.flush-search-repairs",
-        );
+            "kanban-placement-update.flush-search-repairs",
+          );
+        });
       }
       return Result.ok({});
     },
