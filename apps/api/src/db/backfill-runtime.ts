@@ -26,7 +26,9 @@ import {
 } from "@stll/db-load-gate/indicators";
 import {
   createHeavyWorkSlot,
+  type HeavyWorkSession,
   tryAcquireBackfillTransactionSlot,
+  tryAcquireRefreshTransactionSlot,
 } from "@stll/db-load-gate/slot";
 import { Temporal } from "@stll/time";
 
@@ -966,9 +968,60 @@ const sizedRuntimeConfig = ({
   maxSize: Math.max(initialSize, config.maxSize),
 });
 
+/**
+ * Which transaction slot script work takes. A backfill yields to every other
+ * kind at its next batch boundary. A refresh is periodic work whose readers
+ * hold its output to a freshness bound: backfills yield to it, and it waits
+ * at most `waitMs` for the batch already running, so a backfill batching back
+ * to back cannot keep it out past one run.
+ */
+export type ScriptSlotPriority =
+  { kind: "backfill" } | { kind: "refresh"; waitMs: number };
+
+/** How often a refresh tries the work lock while a backfill batch ends. */
+const REFRESH_SLOT_POLL_MS = 50;
+
+const transactionSlotSession = (tx: Transaction): HeavyWorkSession => ({
+  query: async (statement, parameters) =>
+    (await drizzleQuery(tx)(statement, parameters)).map((row) => {
+      if (!isRecord(row) || typeof row["acquired"] !== "boolean") {
+        return panic("Invalid advisory lock response");
+      }
+      return { acquired: row["acquired"] };
+    }),
+});
+
+const tryAcquireScriptTransactionSlot = async (
+  tx: Transaction,
+  priority: ScriptSlotPriority,
+  clock: () => number,
+) => {
+  switch (priority.kind) {
+    case "backfill":
+      return await tryAcquireBackfillTransactionSlot(
+        transactionSlotSession(tx),
+      );
+    case "refresh":
+      return await tryAcquireRefreshTransactionSlot(
+        transactionSlotSession(tx),
+        {
+          waitMs: priority.waitMs,
+          pollMs: REFRESH_SLOT_POLL_MS,
+          sleep: Bun.sleep,
+          clock,
+        },
+      );
+    default: {
+      priority satisfies never;
+      return panic("Unknown script slot priority");
+    }
+  }
+};
+
 export const createScriptBackfillRuntime = ({
   db,
   slot: injectedSlot,
+  slotPriority = { kind: "backfill" },
   ...options
 }: RuntimeOptions & {
   db: {
@@ -976,18 +1029,16 @@ export const createScriptBackfillRuntime = ({
     execute: (statement: SQL) => PromiseLike<unknown>;
   };
   slot?: DatabaseRuntimeOptions<Transaction>["slot"];
+  /** The shared transaction slot's priority; a backfill's when omitted. */
+  slotPriority?: ScriptSlotPriority | undefined;
 }) => {
   const slot = injectedSlot ?? {
     tryAcquire: async (tx: Transaction) =>
-      await tryAcquireBackfillTransactionSlot({
-        query: async (statement, parameters) =>
-          (await drizzleQuery(tx)(statement, parameters)).map((row) => {
-            if (!isRecord(row) || typeof row["acquired"] !== "boolean") {
-              return panic("Invalid advisory lock response");
-            }
-            return { acquired: row["acquired"] };
-          }),
-      }),
+      await tryAcquireScriptTransactionSlot(
+        tx,
+        slotPriority,
+        options.clock ?? (() => Temporal.Now.instant().epochMilliseconds),
+      ),
     release: () => undefined,
   };
   return createRuntime({

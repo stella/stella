@@ -8,7 +8,12 @@ import {
   combine,
 } from "@stll/db-load-gate/health";
 import { ebsBalance } from "@stll/db-load-gate/indicators";
-import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
+import {
+  createHeavyWorkSlot,
+  type HeavyWorkSession,
+  tryAcquireBackfillTransactionSlot,
+  tryAcquireRefreshTransactionSlot,
+} from "@stll/db-load-gate/slot";
 
 import {
   SCHEDULER_BACKFILL_IDS,
@@ -526,3 +531,104 @@ describe.skipIf(!enabled)(
     });
   },
 );
+
+const transactionSession = (tx: SQL): HeavyWorkSession => ({
+  query: async (statement, parameters) =>
+    await tx.unsafe<{ acquired: boolean }[]>(statement, [...parameters]),
+});
+
+describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
+  test("a refresh outranks a backfill batching back to back and waits only for its batch in flight", async () => {
+    if (databaseUrl === undefined) {
+      panic("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const bulk = openClient({ max: 1 }).sql;
+      const refresh = openClient({ max: 1 }).sql;
+      const operatorClient = openClient({ max: 1 }).sql;
+      const counts = { batches: 0, yielded: 0 };
+      const loop = { stopped: false };
+      const { promise: started, resolve: firstBatch } =
+        Promise.withResolvers<undefined>();
+      // A backfill taking the slot again the moment each batch commits.
+      const looping = (async () => {
+        while (!loop.stopped) {
+          // db-await-in-loop: each batch starts the moment the previous one commits.
+          await bulk.begin(async (tx) => {
+            if (
+              await tryAcquireBackfillTransactionSlot(transactionSession(tx))
+            ) {
+              counts.batches += 1;
+              firstBatch(undefined);
+              await tx.unsafe("SELECT pg_sleep(0.05)");
+            } else {
+              counts.yielded += 1;
+            }
+          });
+        }
+      })();
+      try {
+        await started;
+        // Each poll is paced by its own round trips; the wait is bounded by
+        // its count, as the clock never moves here.
+        const polls = { count: 0 };
+        const slotOptions = {
+          waitMs: 1_000_000,
+          pollMs: 1,
+          sleep: async () => {
+            polls.count += 1;
+            await Promise.resolve();
+          },
+          clock: () => 0,
+        };
+        await refresh.begin(async (tx) => {
+          expect(
+            await tryAcquireRefreshTransactionSlot(
+              transactionSession(tx),
+              slotOptions,
+            ),
+          ).toBe(true);
+          // While the refresh holds the slot, every backfill batch yields.
+          const batches = counts.batches;
+          const yielded = counts.yielded;
+          await tx.unsafe("SELECT pg_sleep(0.3)");
+          expect(counts.batches).toBe(batches);
+          expect(counts.yielded).toBeGreaterThan(yielded);
+        });
+
+        // Index, repair and operator work outrank a refresh, which then
+        // does not wait at all.
+        const operatorSession = await operatorClient.reserve();
+        const operator = createHeavyWorkSlot({
+          kind: "operator_job",
+          session: {
+            query: async (statement, parameters) =>
+              await operatorSession.unsafe<{ acquired: boolean }[]>(statement, [
+                ...parameters,
+              ]),
+          },
+        });
+        try {
+          expect((await operator.tryAcquire()).unwrap()).toBe(true);
+          await operator.release();
+          polls.count = 0;
+          await refresh.begin(async (tx) => {
+            expect(
+              await tryAcquireRefreshTransactionSlot(
+                transactionSession(tx),
+                slotOptions,
+              ),
+            ).toBe(false);
+          });
+          expect(polls.count).toBe(0);
+        } finally {
+          await operator.close();
+          await operatorSession.release();
+        }
+      } finally {
+        loop.stopped = true;
+        await looping;
+      }
+    });
+  });
+});

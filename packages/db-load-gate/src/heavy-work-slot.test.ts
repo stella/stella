@@ -1,7 +1,12 @@
 import { TaggedError } from "better-result";
 import { expect, test } from "bun:test";
 
-import { createHeavyWorkSlot } from "./heavy-work-slot";
+import {
+  createHeavyWorkSlot,
+  type HeavyWorkSession,
+  tryAcquireBackfillTransactionSlot,
+  tryAcquireRefreshTransactionSlot,
+} from "./heavy-work-slot";
 
 class PriorityProbeError extends TaggedError("PriorityProbeError")<{
   message: string;
@@ -94,4 +99,112 @@ test("backfill keeps the deployed intent key while operator intent includes an o
     await slot.close();
     expect(releases).toEqual(expectedKeys.toReversed());
   }
+});
+
+const REFRESH_INTENT_KEY = 5;
+
+test("a backfill yields to a registered refresh, and a refresh to index, repair and operator work", async () => {
+  const probedKeys = async (
+    acquire: (session: HeavyWorkSession) => Promise<boolean>,
+  ) => {
+    const probes: number[][] = [];
+    await acquire({
+      query: async (statement, parameters) => {
+        if (statement.includes("pg_locks")) {
+          probes.push(parameters.slice(1));
+        }
+        return [{ acquired: true }];
+      },
+    });
+    return probes.at(0) ?? [];
+  };
+  expect(
+    (await probedKeys(tryAcquireBackfillTransactionSlot)).toSorted(),
+  ).toEqual([1, 2, 4, REFRESH_INTENT_KEY]);
+  expect(
+    (
+      await probedKeys(
+        async (session) =>
+          await tryAcquireRefreshTransactionSlot(session, {
+            waitMs: 0,
+            pollMs: 1,
+            sleep: async () => {},
+            clock: () => 0,
+          }),
+      )
+    ).toSorted(),
+  ).toEqual([1, 2, 4]);
+});
+
+test("a refresh registers its intent first, waits out the batch in flight, and gives up after its wait", async () => {
+  const run = async ({
+    busyPolls,
+    higher = false,
+    clock = () => 0,
+  }: {
+    busyPolls: number;
+    higher?: boolean;
+    clock?: () => number;
+  }) => {
+    const calls: string[] = [];
+    let workTries = 0;
+    let slept = 0;
+    const acquired = await tryAcquireRefreshTransactionSlot(
+      {
+        query: async (statement, parameters) => {
+          if (
+            statement.includes("pg_try_advisory_xact_lock(") &&
+            parameters.at(1) === REFRESH_INTENT_KEY
+          ) {
+            calls.push(`intent:${String(parameters.at(1))}`);
+            return [{ acquired: true }];
+          }
+          if (statement.includes("pg_try_advisory_xact_lock(")) {
+            workTries += 1;
+            calls.push("work");
+            return [{ acquired: workTries > busyPolls }];
+          }
+          calls.push("priority");
+          return [{ acquired: !higher }];
+        },
+      },
+      {
+        waitMs: 100,
+        pollMs: 10,
+        sleep: async () => {
+          slept += 1;
+        },
+        clock,
+      },
+    );
+    return { acquired, calls, slept };
+  };
+
+  const waited = await run({ busyPolls: 3 });
+  expect(waited.acquired).toBe(true);
+  expect(waited.calls.at(0)).toBe(`intent:${String(REFRESH_INTENT_KEY)}`);
+  expect(waited.slept).toBe(3);
+  // The priority is checked again under the work lock.
+  expect(waited.calls.at(-1)).toBe("priority");
+
+  // A batch that outlasts the wait holds this run, even on a frozen clock.
+  const outlasted = await run({ busyPolls: Infinity });
+  expect(outlasted.acquired).toBe(false);
+  expect(outlasted.slept).toBe(10);
+  let now = 0;
+  const timed = await run({
+    busyPolls: Infinity,
+    clock: () => {
+      now += 40;
+      return now;
+    },
+  });
+  expect(timed.acquired).toBe(false);
+  expect(timed.slept).toBeLessThan(10);
+
+  // Higher-priority work is never waited on.
+  const outranked = await run({ busyPolls: 0, higher: true });
+  expect(outranked.acquired).toBe(false);
+  expect(outranked.slept).toBe(0);
+  expect(outranked.calls).not.toContain("work");
 });

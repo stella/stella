@@ -18,7 +18,11 @@ import {
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { storedCoverageAnswerReadable } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
-import { CASE_LAW_COVERAGE_CURRENT_WITHIN_MS } from "@/api/lib/case-law/coverage-freshness";
+import {
+  CASE_LAW_COVERAGE_CURRENT_WITHIN_MS,
+  CASE_LAW_COVERAGE_FRESHNESS,
+  caseLawCoverageFreshness,
+} from "@/api/lib/case-law/coverage-freshness";
 import type { CaseLawCoveragePart } from "@/api/lib/case-law/coverage-parts";
 import { CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/coverage-refresh-interval";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
@@ -27,6 +31,8 @@ import { logger } from "@/api/lib/observability/logger";
 import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
+  CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS,
+  CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS,
   caseLawCoverageRefreshConfig,
   createCaseLawCoverageRefreshTask,
   REFRESH_CASE_LAW_COVERAGE_TASK,
@@ -173,6 +179,51 @@ test("coverage refresh stores partial answers, but never over a complete one tha
     )?.isErr(),
   ).toBe(true);
   expect((await storedSummary())?.answer).toEqual(complete);
+});
+
+test("partial answers at the slowest refresh cadence never leave stored figures past current", async () => {
+  expect(CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS).toBeGreaterThan(0);
+  // Each run starts an interval after the previous one could have ended.
+  const cadence =
+    CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS +
+    CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+  const start = Date.parse("2026-10-02T12:00:00.000Z");
+  // A complete answer, then runs whose slowest read keeps timing out, with
+  // one complete run between them.
+  const runs: readonly boolean[] = [
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+  ];
+  for (const [index, complete] of runs.entries()) {
+    const startedAt = start + index * cadence;
+    const generatedAt = new Date(startedAt).toISOString();
+    // db-await-in-loop: each run reads the answer the previous run stored.
+    expect(
+      await refreshWith({
+        answer: complete
+          ? answerAt(generatedAt)
+          : answerAt(generatedAt, ["courts"]),
+        complete,
+      }),
+    ).toBeUndefined();
+    const stored =
+      (await storedSummary()) ?? panic("Coverage summary is missing");
+    // Until the next run can have landed, what is stored reads as current.
+    const nextLanded =
+      startedAt + cadence + CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+    expect(
+      caseLawCoverageFreshness({
+        generatedAt: stored.generatedAt,
+        now: new Date(nextLanded),
+        policyCurrent: true,
+      }).status,
+    ).toBe(CASE_LAW_COVERAGE_FRESHNESS.CURRENT);
+  }
 });
 
 test("a current complete answer this release cannot read gives way to a partial one", async () => {
@@ -448,8 +499,15 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
     resumeFloor: false,
     busyWindows: environment.busyWindows,
   });
-  // The script runtime's own advisory slot is the one every backfill shares.
+  // The script runtime's own advisory slot is the one every backfill shares,
+  // taken at refresh priority so no backfill can keep the figures from landing.
   expect(declared.at(0)).not.toHaveProperty("slot");
+  const priority = declared.at(0)?.slotPriority;
+  expect(priority?.kind).toBe("refresh");
+  // The wait for a backfill batch in flight is spent from the run's budget.
+  expect(
+    priority?.kind === "refresh" ? priority.waitMs : Infinity,
+  ).toBeLessThan(CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS);
 
   // However many holds in a row, the next one never outlasts the interval.
   for (let holdCount = 0; holdCount <= 60; holdCount += 1) {

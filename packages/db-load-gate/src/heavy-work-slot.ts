@@ -21,13 +21,20 @@ const INTENT_KEYS = {
   index_build: 2,
   backfill_batch: 3,
   operator_job: 4,
+  refresh_read: 5,
 } as const;
 export type HeavyWorkKind = keyof typeof INTENT_KEYS;
+/**
+ * Lower ranks win at the next batch boundary. A refresh read is periodic work
+ * whose readers hold its output to a freshness bound, so a backfill, which may
+ * batch for hours, yields to it; index, repair and operator work still win.
+ */
 const PRIORITIES = {
   index_repair: 1,
   index_build: 2,
   operator_job: 3,
-  backfill_batch: 4,
+  refresh_read: 4,
+  backfill_batch: 5,
 } as const satisfies Record<HeavyWorkKind, number>;
 
 const higherPriorityQuery = (kind: HeavyWorkKind) => {
@@ -43,7 +50,8 @@ const higherPriorityQuery = (kind: HeavyWorkKind) => {
   return {
     statement: `SELECT NOT EXISTS (
       SELECT 1 FROM pg_locks AS intent
-      WHERE intent.locktype = 'advisory' AND intent.granted AND intent.mode = 'ShareLock'
+      WHERE intent.locktype = 'advisory' AND intent.granted
+        AND (intent.mode = 'ShareLock' OR (intent.mode = 'ExclusiveLock' AND intent.objid = ${INTENT_KEYS.refresh_read}))
         AND intent.database = (SELECT oid FROM pg_database WHERE datname = current_database())
         AND intent.classid = $1::oid AND intent.objsubid = 2
         AND intent.pid <> pg_backend_pid()
@@ -60,40 +68,91 @@ const higherPriorityQuery = (kind: HeavyWorkKind) => {
   };
 };
 
+const acquiredBy = async (
+  session: HeavyWorkSession,
+  statement: string,
+  parameters: readonly number[],
+) => {
+  const row = (await session.query(statement, parameters)).at(0);
+  if (row === undefined) {
+    panic("Advisory lock query returned no result");
+  }
+  return row.acquired;
+};
+
+/** A transaction-scoped heavy-work key, released on commit or rollback. */
+const tryTransactionKey = async (session: HeavyWorkSession, key: number) =>
+  await acquiredBy(
+    session,
+    "SELECT pg_try_advisory_xact_lock($1::int, $2::int) AS acquired",
+    [LOCK_NAMESPACE, key],
+  );
+
 /** The work and its slot end together on commit, rollback or backend death. */
 export const tryAcquireBackfillTransactionSlot = async (
   session: HeavyWorkSession,
 ) => {
   const higher = higherPriorityQuery("backfill_batch");
-  const waiting = (await session.query(higher.statement, higher.parameters)).at(
-    0,
-  );
-  if (waiting === undefined) {
-    panic("Advisory priority query returned no result");
-  }
-  if (!waiting.acquired) {
+  if (!(await acquiredBy(session, higher.statement, higher.parameters))) {
     return false;
   }
-  const work = (
-    await session.query(
-      "SELECT pg_try_advisory_xact_lock($1::int, $2::int) AS acquired",
-      [LOCK_NAMESPACE, WORK_LOCK],
-    )
-  ).at(0);
-  if (work === undefined) {
-    panic("Advisory lock query returned no result");
-  }
-  if (!work.acquired) {
+  if (!(await tryTransactionKey(session, WORK_LOCK))) {
     return false;
-  }
-  const priority = (
-    await session.query(higher.statement, higher.parameters)
-  ).at(0);
-  if (priority === undefined) {
-    panic("Advisory priority query returned no result");
   }
   // A rejected batch commits only its hold checkpoint, releasing the xact lock.
-  return priority.acquired;
+  return await acquiredBy(session, higher.statement, higher.parameters);
+};
+
+type RefreshTransactionSlotOptions = {
+  /** How long the batch in flight may take to end before this run is held. */
+  waitMs: number;
+  /** How often the work lock is tried again while that batch ends. */
+  pollMs: number;
+  sleep: (milliseconds: number) => Promise<void>;
+  clock: () => number;
+};
+
+/**
+ * The transaction slot for a refresh read. Its intent is registered for the
+ * rest of the transaction first, so every backfill sees it at its next batch
+ * boundary and yields; the refresh then waits at most `waitMs` for the batch
+ * already running. A backfill that batches back to back can therefore never
+ * keep it out. Index, repair and operator work outrank it and are not waited
+ * on. The intent is exclusive, so one refresh registers at a time; another
+ * is held for its run. The work, its intent and its slot end together on
+ * commit or rollback.
+ */
+export const tryAcquireRefreshTransactionSlot = async (
+  session: HeavyWorkSession,
+  { waitMs, pollMs, sleep, clock }: RefreshTransactionSlotOptions,
+) => {
+  if (!(Number.isFinite(waitMs) && waitMs >= 0 && pollMs > 0)) {
+    panic("Refresh slot wait must be finite and its poll positive");
+  }
+  const higher = higherPriorityQuery("refresh_read");
+  if (!(await tryTransactionKey(session, INTENT_KEYS.refresh_read))) {
+    return false;
+  }
+  const deadline = clock() + waitMs;
+  // A clock that does not advance still ends the wait after its polls.
+  const maxPolls = Math.ceil(waitMs / pollMs);
+  let polls = 0;
+  const attempt = async (): Promise<boolean> => {
+    if (!(await acquiredBy(session, higher.statement, higher.parameters))) {
+      return false;
+    }
+    if (await tryTransactionKey(session, WORK_LOCK)) {
+      // Recheck under the work lock so newly registered higher priorities win.
+      return await acquiredBy(session, higher.statement, higher.parameters);
+    }
+    if (polls >= maxPolls || clock() + pollMs > deadline) {
+      return false;
+    }
+    polls += 1;
+    await sleep(pollMs);
+    return await attempt();
+  };
+  return await attempt();
 };
 
 type HeavyWorkSlotOptions = { session: HeavyWorkSession; kind: HeavyWorkKind };

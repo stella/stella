@@ -46,6 +46,29 @@ export const CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS = 30_000;
 /** Reads not started within the run's budget are left unread, not waited on. */
 const CASE_LAW_COVERAGE_REFRESH_RUN_BUDGET_MS = 60_000;
 /**
+ * The longest a run takes: the last read may start just before the budget is
+ * spent and run to its statement timeout.
+ */
+export const CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS =
+  CASE_LAW_COVERAGE_REFRESH_RUN_BUDGET_MS +
+  CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS;
+/**
+ * A partial answer keeps a complete one only while that one still reads as
+ * current when the next run can have landed: the rest of this run, the
+ * interval and the whole next run. Kept any longer, the complete answer goes
+ * stale before any refresh can replace it.
+ */
+export const CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS =
+  CASE_LAW_COVERAGE_CURRENT_WITHIN_MS -
+  CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS -
+  2 * CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+/**
+ * How long a run waits for a backfill batch already running to end. Every
+ * backfill yields to the refresh at its next batch boundary, so this bounds
+ * one batch; the wait is spent from the run's read budget.
+ */
+const CASE_LAW_COVERAGE_REFRESH_SLOT_WAIT_MS = 10_000;
+/**
  * How long a refresh transaction keeps trying the corpus schema lane. A run
  * refused by a schema upgrade is held; the next one reads again.
  */
@@ -58,7 +81,9 @@ const CASE_LAW_COVERAGE_REFRESH_LANE_WAIT_MS = 5000;
  * configured floors, and a
  * hold never outlasts one refresh interval, so the next scheduled run always
  * re-reads the load instead of sitting out a backoff it no longer needs. It
- * still takes the shared backfill slot, so it never runs beside a backfill.
+ * still takes the shared heavy-work slot, so it never runs beside a backfill
+ * batch, but at refresh priority: backfills yield to it at their next batch
+ * boundary, so one batching back to back cannot keep its figures from landing.
  */
 export const caseLawCoverageRefreshConfig = (
   health: HealthConfig = loadGateHealthConfig(),
@@ -194,6 +219,10 @@ export const createCaseLawCoverageRefreshTask =
       observeStatus: logSchedulerBackfillStatus,
       reporting: "changes",
       statementTimeoutPolicy: "fail",
+      slotPriority: {
+        kind: "refresh",
+        waitMs: CASE_LAW_COVERAGE_REFRESH_SLOT_WAIT_MS,
+      },
     });
     const settled = await Result.tryPromise({
       try: async () => {
@@ -247,13 +276,14 @@ export const createCaseLawCoverageRefreshTask =
                   target: caseLawCoverageSummaries.key,
                   set: summary,
                   // A partial answer replaces a partial one, or a complete
-                  // one too old to read as current; never a current complete
-                  // one. A summary stored before unread parts were named was
-                  // stored complete.
+                  // one that would go stale before the next run can land;
+                  // never a complete one that stays current until then. A
+                  // summary stored before unread parts were named was stored
+                  // complete.
                   ...(!keepsReadableComplete
                     ? {}
                     : {
-                        setWhere: sql`coalesce(jsonb_array_length(${caseLawCoverageSummaries.answer} -> 'unreadParts'), 0) > 0 OR ${caseLawCoverageSummaries.generatedAt} < excluded.generated_at - make_interval(secs => ${CASE_LAW_COVERAGE_CURRENT_WITHIN_MS / 1000})`,
+                        setWhere: sql`coalesce(jsonb_array_length(${caseLawCoverageSummaries.answer} -> 'unreadParts'), 0) > 0 OR ${caseLawCoverageSummaries.generatedAt} < excluded.generated_at - make_interval(secs => ${CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS / 1000})`,
                       }),
                 })
                 .returning({ key: caseLawCoverageSummaries.key });
