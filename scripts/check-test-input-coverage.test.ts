@@ -571,6 +571,7 @@ describe("test input coverage", () => {
   const rootModuleErrors = (
     module: string,
     extra: Record<string, string> = {},
+    undeclared: Record<string, string> = {},
   ) =>
     checkTestInputCoverage(
       createRoot({
@@ -582,6 +583,7 @@ describe("test input coverage", () => {
           "scripts/scope-files/two.json": "{}\n",
           "scripts/scope-files/schema.sql": "select 1;\n",
           ...extra,
+          ...undeclared,
         },
         tasks: {
           "@stll/alpha#test": {
@@ -714,13 +716,21 @@ describe("test input coverage", () => {
         'import schema from "./scope-files/schema.sql" with { type: "text" };\nexport const scopes = schema;\n',
       ).join("\n"),
     ).toContain("(scripts/scope-files/schema.sql)");
-    // An index import by its directory is followed as an import, not read
-    // as the whole directory.
-    expect(
-      rootModuleErrors(
-        'import { here } from ".";\nimport { up } from "..";\nimport { again } from "./";\nexport const scopes = [here, up, again];\n',
-      ),
-    ).toEqual([]);
+    // An index import by its directory is followed as an import of the
+    // index, not read as the whole directory.
+    const directoryImports =
+      'import { here } from ".";\nimport { up } from "..";\nimport { again } from "./";\nexport const scopes = [here, up, again];\n';
+    const indexes = {
+      "index.ts": "export const up = 1;\n",
+      "scripts/index.ts": "export const here = 1;\nexport const again = 2;\n",
+    };
+    expect(rootModuleErrors(directoryImports, indexes)).toEqual([]);
+    const undeclared = rootModuleErrors(directoryImports, {}, indexes).join(
+      "\n",
+    );
+    expect(undeclared).toContain("(index.ts)");
+    expect(undeclared).toContain("(scripts/index.ts)");
+    expect(undeclared).not.toContain("(scripts)");
   });
 
   test("a root module's text operands and bare dots name no directory", () => {
