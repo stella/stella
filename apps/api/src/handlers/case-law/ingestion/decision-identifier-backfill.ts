@@ -1944,19 +1944,10 @@ const normalizeBatchSize = (batchSize: number | undefined): number => {
 const countPendingTypedCitations = async (
   rootDb: CaseLawRootHandle,
   version: BackfillVersion,
-): Promise<number> => {
-  const mode = citationModeOfPass(version);
-  switch (mode) {
-    case CITATION_MODE.ANNOTATION_ONLY:
-      // Its decisions keep no citation in the graph to drain.
-      return 0;
-    case CITATION_MODE.GRAPH:
-      break;
-    default:
-      mode satisfies never;
-      return panic("Unhandled citation mode");
-  }
-  return await withAggregateTransaction(rootDb, async (tx) => {
+): Promise<number> =>
+  // Counted for every pass, the annotation-only one included: rows an older
+  // writer stored under its decisions still drain through the resolver.
+  await withAggregateTransaction(rootDb, async (tx) => {
     const row = executedRows(
       await tx.execute(sql`
       SELECT count(*) AS count FROM case_law_citations citation
@@ -1978,7 +1969,6 @@ const countPendingTypedCitations = async (
       ? numberOf(row["count"])
       : panic("Citation drain verification returned no count");
   });
-};
 
 type ExactMismatchCounts = Pick<
   DecisionIdentifierBackfillGaps,

@@ -1274,6 +1274,38 @@ test("the US pass skips both citation phases: its decisions keep their citations
   });
 });
 
+test("a completed US pass awaits the resolver while a typed US citation is pending", async () => {
+  await withOwnDatabase(async () => {
+    const decisions = await standUpUsDecisions(2);
+    const pending = createSafeId<"caseLawCitation">();
+    await db.insert(caseLawCitations).values({
+      id: pending,
+      citingDecisionId: decisions[0] ?? panic("Missing citing fixture"),
+      citationText: "No. C05-8426 (CON)",
+      citationKey: citationFixtureKeyOf("No. C05-8426 (CON)"),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: normalizeDecisionIdentifierValue(
+        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        "No. C05-8426 (CON)",
+      ),
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    });
+
+    await usPassPhases({
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      batchSize: 2,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    });
+    const verification = await verifyDecisionIdentifierBackfill(
+      rootDb(),
+      2,
+      DECISION_IDENTIFIER_BACKFILL_VERSION,
+    );
+    expect(verification.gaps.pendingTypedCitations).toBe(1);
+    expect(verification.status).toBe("awaiting-resolution-drain");
+  });
+});
+
 test("a US pass already in a citation phase moves on without reading a citation", async () => {
   await withOwnDatabase(async () => {
     const decisions = await standUpUsDecisions(3);
