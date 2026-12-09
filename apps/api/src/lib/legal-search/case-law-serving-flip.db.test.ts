@@ -1216,8 +1216,9 @@ test("an unflip returns readers to the old generation, and the restore walk brin
     skipped: 0,
     nextAfterEntityId: null,
   });
-  // The undone erasure takes a newer canonical epoch, and every generation
-  // moves to it together: v8 is owed its copy, v9 the same upsert again.
+  // The undone erasure takes a newer canonical epoch, and only the generation
+  // whose content changed moves to it: v8 is owed its copy, while v9 holds
+  // its content, keeps its tuple and trails.
   const epochAfter = await canonicalEpoch();
   expect(epochAfter).toBe((epochBefore ?? 0n) + 1n);
   const after = await statesOf(CZE_DECISION_ID);
@@ -1226,22 +1227,16 @@ test("an unflip returns readers to the old generation, and the restore walk brin
     desiredIndexId: "case_law_v8_cs_sk",
     desiredEpoch: epochAfter,
   });
-  expect(byGeneration(after, "case_law_v9")).toMatchObject({
-    desiredAction: "upsert",
-    desiredFingerprint: v9Before?.desiredFingerprint,
-    desiredIndexId: v9Before?.desiredIndexId,
-    desiredEpoch: epochAfter,
-  });
+  expect(byGeneration(after, "case_law_v9")).toEqual(v9Before);
   // A second pass is a fixed point, and a Slovak decision is never touched.
   await restore();
   expect(await canonicalEpoch()).toBe(epochAfter);
   expect(await statesOf(CZE_DECISION_ID)).toEqual(after);
   expect(await statesOf(SVK_DECISION_ID)).toEqual(svkBefore);
-  // v9 owes that decision again, so a flip waits until it converges.
+  // v9 kept its copy through the unflip, so flipping back proves at once,
+  // with nothing re-appended.
   const again = await flip(engine, "dry_run");
-  expect(again.isOk() ? again.value.type : again.error._tag).toBe(
-    "CorpusGenerationNotConvergedError",
-  );
+  expect(again.isOk() ? again.value.type : again.error._tag).toBe("proven");
 });
 
 test("an unflip of a flip between two partial generations is refused and moves no reader", async () => {
