@@ -42,7 +42,7 @@ export const FULL_OUTPUT_REFERENCE_FILE = path.resolve(
 );
 /** Pinned digest of `FULL_OUTPUT_REFERENCE_FILE`; the recorder rewrites it. */
 export const FULL_OUTPUT_REFERENCE_SHA256 =
-  "c552b4a115e80ae3ff2c92a6f328545cf01afed1a193b041e151e0b3891564f4";
+  "bfdb943c29f1f72585973fea3dc483ae12ffd16f7a89a22c33cd3a5946ab8aa8";
 const IDENTITY_TOKEN = "@@DECISION_ID@@";
 
 export type FullOutputReferencePhase = "stored" | "hydrated";
