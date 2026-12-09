@@ -382,6 +382,65 @@ test("a table or symbol exempts a computed call only where every declaration of 
   ).toEqual(["fixture.ts: HANDLERS[kind]"]);
 });
 
+test("only a new symbol exempts a computed key, and a table stays exempt when destructured", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        'const key = Symbol.keyFor(Symbol.for("incr"));',
+        "export const pick = () => client[key];",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual(["fixture.ts: client[key]"]);
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        'const key = Symbol.for("incr");',
+        "export const pick = () => client[key];",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual([]);
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        "const handlers = { a: () => 1 };",
+        "export const run = (name: string) => {",
+        "  const { [name]: chosen } = handlers;",
+        "  return chosen;",
+        "};",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual([]);
+});
+
+test("an import's name exempts a receiver only where no binding shadows it", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        'import { logger as client2 } from "@/api/lib/observability/logger";',
+        "export const pick = (client2: Redis, name: string) => client2[name];",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual(["fixture.ts: client2[name]"]);
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        'import { logger } from "@/api/lib/observability/logger";',
+        "export const pick = (name: string) => logger[name];",
+      ].join("\n"),
+    ).computedCalls,
+  ).toEqual([]);
+});
+
 const METHOD_READS: readonly {
   read: string;
   commands: readonly string[];
@@ -500,10 +559,6 @@ test.each([
     source: ["const m = client.get;", "export class A { run = m; }"],
   },
   {
-    name: "a class field's computed key",
-    source: ["const m = client.get;", "export class A { [m] = 1; }"],
-  },
-  {
     name: "a tagged template's expression",
     source: [["export const go = () => run`$", "{client.get}`;"].join("")],
   },
@@ -529,6 +584,52 @@ test.each([
         .commands,
     ).filter((command) => command === "GET" || command === "FLUSHALL"),
   ).toHaveLength(1);
+});
+
+test.each([
+  ["a class field's computed key", "export class A { [m] = 1; }"],
+  ["an object's computed key", "export const shape = { [m]: 1 };"],
+])("a method used only as %s is not kept", (_name, use) => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [...RAW_IOREDIS, "const m = client.get;", use].join("\n"),
+    ).commands,
+  ).not.toContain("GET");
+});
+
+test("a bound send with a spelled-out command sends that command", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        'export const take = (key: string) => client.send.bind(client, "GETDEL", [key])();',
+        'export const later = client.send.bind(client)("GETDEL", ["k"]);',
+      ].join("\n"),
+    ),
+  ).toMatchObject({ commands: ["GETDEL", "GETDEL"], undeclaredSends: [] });
+  // Kept for later, the bound method may get any further arguments.
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [...RAW_IOREDIS, "export const put = client.set.bind(client, key);"].join(
+        "\n",
+      ),
+    ).commands,
+  ).toContain("SET");
+});
+
+test("Reflect.get with a spelled-out name reads that method", () => {
+  expect(
+    moduleCommands(
+      "fixture.ts",
+      [
+        ...RAW_IOREDIS,
+        'export const bump = (key: string) => Reflect.get(client, "incr").call(client, key);',
+      ].join("\n"),
+    ).commands,
+  ).toContain("INCR");
 });
 
 test("Reflect.get of spread arguments is a computed call", () => {

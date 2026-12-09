@@ -342,10 +342,17 @@ const isLiteralSpecifier = (node: Node | null | undefined): boolean =>
   (node?.type === "Literal" && typeof node.value === "string") ||
   (node?.type === "TemplateLiteral" && node.expressions.length === 0);
 
-/** A property's name where the code spells it: `a.name`, `a["name"]`. */
+/** A property's name where the code spells it: `a.name`, `a["name"]`,
+ *  ``a[`name`]``. */
 const memberName = (node: Node & { type: "MemberExpression" }) => {
   if (!node.computed && node.property.type === "Identifier") {
     return node.property.name;
+  }
+  if (
+    node.property.type === "TemplateLiteral" &&
+    node.property.expressions.length === 0
+  ) {
+    return node.property.quasis.at(0)?.value.cooked ?? undefined;
   }
   return node.property.type === "Literal" &&
     typeof node.property.value === "string"
@@ -456,13 +463,21 @@ const holdsLoader = (object: Node): boolean => {
 
 /**
  * A call of `module.require`, `import.meta.require` or another loader's
- * `.require`, which loads relative to the calling module.
+ * `.require`, which loads relative to the calling module; nothing for its
+ * `.resolve`, which only names a file.
  */
 const requireMemberLoad = (
   node: Node,
   ancestors: readonly Node[],
-): UnscannedLoad => {
+): UnscannedLoad | undefined => {
   const parent = ancestors.at(-1);
+  if (
+    parent?.type === "MemberExpression" &&
+    parent.object === node &&
+    memberName(parent) === "resolve"
+  ) {
+    return undefined;
+  }
   const specifier =
     parent?.type === "CallExpression" && parent.callee === node
       ? literalSpecifier(parent)
@@ -470,17 +485,21 @@ const requireMemberLoad = (
   return specifier === undefined ? "computed" : { specifier };
 };
 
+/** Whether a loader made by `factory` resolves names from the calling module. */
+const loadsFromCaller = (factory: Node): boolean =>
+  factory.type === "CallExpression" && isImportMetaUrl(factory.arguments.at(0));
+
 /**
  * What a call of a loader `createRequire(base)` makes loads: the module it
  * spells out where that resolves alike from the calling module (a package
- * name, or any name with `import.meta.url` as the base); anything else.
+ * name, or any name with `import.meta.url` as the base); anything else. A
+ * relative name and a `#` subpath import resolve from the base's own
+ * directory and package.
  */
 const loaderCallLoad = (factory: Node, call: Node): UnscannedLoad => {
   const specifier = literalSpecifier(call);
-  const base =
-    factory.type === "CallExpression" ? factory.arguments.at(0) : undefined;
   return specifier !== undefined &&
-    (isImportMetaUrl(base) || !/^[./]/u.test(specifier))
+    (loadsFromCaller(factory) || !/^[./#]/u.test(specifier))
     ? { specifier }
     : "computed";
 };
@@ -529,10 +548,13 @@ const loaderBindingLoads = (
 };
 
 /**
- * What `createRequire(...)` at this identifier loads: nothing when its
- * import names it, when it only `.resolve`s a name, or when it is bound to
- * `require`, whose calls scanImports reads by that name; what each read of
- * a loader bound to another name loads; the module a direct call of the
+ * What `createRequire(...)` at this node (the factory's binding, or
+ * `namespace.createRequire`) loads: nothing when its import names it, when
+ * it only `.resolve`s a name, or when it is bound to `require` with the
+ * calling module as its base, whose calls scanImports reads by that name;
+ * anything when bound to `require` with another base, since scanImports
+ * then resolves those calls from the wrong directory; what each read of a
+ * loader bound to another name loads; the module a direct call of the
  * loader spells out; anything otherwise.
  */
 const requireFactoryLoads = (
@@ -560,14 +582,82 @@ const requireFactoryLoads = (
     use.init === parent &&
     use.id.type === "Identifier"
   ) {
-    return use.id.name === "require"
-      ? []
-      : loaderBindingLoads(program, use.id.name, parent, use.id);
+    if (use.id.name === "require") {
+      return loadsFromCaller(parent) ? [] : ["computed"];
+    }
+    return loaderBindingLoads(program, use.id.name, parent, use.id);
   }
   return use?.type === "CallExpression" && use.callee === parent
     ? [loaderCallLoad(parent, use)]
     : ["computed"];
 };
+const LOADER_FACTORY_MODULES = new Set(["module", "node:module"]);
+
+/**
+ * The names a module may call `createRequire` by: `createRequire` itself,
+ * and any local name it imports the factory as; and the names it holds the
+ * whole `node:module` module by, whose `.createRequire` is the factory.
+ */
+const loaderFactoryBindings = (program: Node) => {
+  const factories = new Set(["createRequire"]);
+  const namespaces = new Set<string>();
+  if (program.type !== "Program") {
+    return { factories, namespaces };
+  }
+  for (const statement of program.body) {
+    if (
+      statement.type !== "ImportDeclaration" ||
+      !LOADER_FACTORY_MODULES.has(String(statement.source.value))
+    ) {
+      continue;
+    }
+    for (const specifier of statement.specifiers) {
+      if (specifier.type !== "ImportSpecifier") {
+        namespaces.add(specifier.local.name);
+      } else if (
+        (specifier.imported.type === "Identifier"
+          ? specifier.imported.name
+          : specifier.imported.value) === "createRequire"
+      ) {
+        factories.add(specifier.local.name);
+      }
+    }
+  }
+  return { factories, namespaces };
+};
+
+/**
+ * Whether an identifier only names a property: `other.createRequire` off a
+ * named value other than the module's namespace, a key
+ * `{ createRequire: x }`, or a class member of that name. Neither reads the
+ * factory. Read off anything else, such as `require("node:module")`, or
+ * destructured out, it may be the factory.
+ */
+const namesOnlyAProperty = (node: Node, ancestors: readonly Node[]) => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "MemberExpression") {
+    return (
+      parent.property === node &&
+      !parent.computed &&
+      parent.object.type === "Identifier"
+    );
+  }
+  if (parent?.type === "Property") {
+    return (
+      parent.key === node &&
+      !parent.computed &&
+      !parent.shorthand &&
+      ancestors.at(-2)?.type !== "ObjectPattern"
+    );
+  }
+  return (
+    (parent?.type === "MethodDefinition" ||
+      parent?.type === "PropertyDefinition") &&
+    parent.key === node &&
+    !parent.computed
+  );
+};
+
 /**
  * The modules a module loads that scanImports cannot see: whether it loads
  * one it does not name (`import()` or `require()` of a computed name, or
@@ -588,21 +678,32 @@ const unscannedLoads = (
       specifiers.push(load.specifier);
     }
   };
+  const { factories, namespaces } = loaderFactoryBindings(program);
+  // Literal edges are still collected once a load is computed: a consumer
+  // that does not read the flag still follows them.
   walk(program, (node, ancestors) => {
-    if (computed) {
-      return "skip-children";
-    }
     if (node.type === "ImportExpression") {
-      computed = !isLiteralSpecifier(node.source);
+      computed ||= !isLiteralSpecifier(node.source);
     } else if (node.type === "MemberExpression") {
-      add(
-        memberName(node) === "require" && holdsLoader(node.object)
-          ? requireMemberLoad(node, ancestors)
-          : undefined,
-      );
+      const name = memberName(node);
+      if (name === "require" && holdsLoader(node.object)) {
+        add(requireMemberLoad(node, ancestors));
+      } else if (
+        name === "createRequire" &&
+        node.object.type === "Identifier" &&
+        namespaces.has(node.object.name)
+      ) {
+        for (const load of requireFactoryLoads(program, node, ancestors)) {
+          add(load);
+        }
+      }
     } else if (node.type === "Identifier" && node.name === "require") {
-      computed = !isScannedRequire(node, ancestors);
-    } else if (node.type === "Identifier" && node.name === "createRequire") {
+      computed ||= !isScannedRequire(node, ancestors);
+    } else if (
+      node.type === "Identifier" &&
+      factories.has(node.name) &&
+      !namesOnlyAProperty(node, ancestors)
+    ) {
       for (const load of requireFactoryLoads(program, node, ancestors)) {
         add(load);
       }

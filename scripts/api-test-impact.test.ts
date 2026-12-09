@@ -616,9 +616,32 @@ test("loaders scanImports cannot read are computed imports, a spelled-out templa
     ["export const load = (name) => module.require(name);"],
     ["const { require: load } = module;"],
     ["export const loaders = { require };"],
+    // A subpath import resolved from another package's map.
+    [fromModule, 'export const load = () => createRequire(base)("#leaf");'],
+    // Bound to `require`, scanImports would resolve these calls from here.
+    [
+      fromModule,
+      "const require = createRequire(base);",
+      'export const loaded = require("./leaf");',
+    ],
+    [
+      'import { createRequire as make } from "node:module";',
+      "export const load = (name) => make(base)(name);",
+    ],
+    // The factory read off a value the module does not name, or taken out.
+    ['export const x = require("node:module").createRequire(base)("./x");'],
+    ["const { createRequire: make } = mod;"],
   ]) {
     expect(computed(loader)).toBe(true);
   }
+  expect(
+    computed([
+      'export const where = import.meta.require.resolve("./leaf");',
+      "export const value = reference.createRequire(cell);",
+      "class Holder { createRequire() {} }",
+      "export const shape = { createRequire: 1 };",
+    ]),
+  ).toBe(false);
 });
 
 test("a loader scanImports cannot read loads the module it spells out as an import", () => {
@@ -667,6 +690,29 @@ test("a loader scanImports cannot read loads the module it spells out as an impo
     computedImports: false,
     paths: [],
   });
+  expect(
+    loads(["export const leaf = import.meta[`require`]('./leaf');"]),
+  ).toEqual({ computedImports: false, paths: ["./leaf"] });
+  // The factory under another name, or through the module's namespace.
+  expect(
+    loads([
+      'import { createRequire as make } from "node:module";',
+      'export const leaf = make(import.meta.url)("./leaf");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./leaf"] });
+  expect(
+    loads([
+      'import * as nodeModule from "node:module";',
+      'export const leaf = nodeModule.createRequire(import.meta.url)("./leaf");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./leaf"] });
+  // A computed load before a spelled-out one keeps the spelled-out edge.
+  expect(
+    loads([
+      "const fallback = require;",
+      'export const leaf = import.meta.require("./leaf");',
+    ]),
+  ).toEqual({ computedImports: true, paths: ["./leaf"] });
 });
 
 test("duration budgeting uses selected work only and never creates an empty shard", () => {

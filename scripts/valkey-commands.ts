@@ -729,6 +729,16 @@ const parentUse = ({
   if (parent.type === "AssignmentExpression") {
     return parent.left === value ? { kind: "data" } : { kind: "value" };
   }
+  if (
+    (parent.type === "Property" ||
+      parent.type === "PropertyDefinition" ||
+      parent.type === "MethodDefinition") &&
+    parent.computed &&
+    parent.key === value
+  ) {
+    // A computed key only becomes a property name.
+    return { kind: "data" };
+  }
   if (parent.type === "TemplateLiteral") {
     // A tag receives the expressions themselves.
     return outer.at(-1)?.type === "TaggedTemplateExpression"
@@ -743,6 +753,36 @@ const parentUse = ({
     return parent.test === value ? { kind: "data" } : { kind: "value" };
   }
   return DATA_PARENTS.has(parent.type) ? { kind: "data" } : { kind: "value" };
+};
+
+/**
+ * The arguments a function bound by `.bind(thisArg, ...bound)` is called
+ * with, given the bind call's arguments and its ancestors: the bound ones,
+ * then those of a direct call of the bound function. Undefined where the
+ * bound function is not called on the spot, or the `thisArg` is spread.
+ */
+const boundArguments = (
+  bindArgs: readonly Node[] | undefined,
+  ancestors: readonly Node[],
+): readonly Node[] | undefined => {
+  if (bindArgs === undefined || bindArgs.at(0)?.type === "SpreadElement") {
+    return undefined;
+  }
+  const at = ancestors.findLastIndex(
+    (ancestor) =>
+      ancestor.type === "CallExpression" && ancestor.arguments === bindArgs,
+  );
+  const later =
+    at === -1
+      ? undefined
+      : valueUse(
+          ancestors[at] ?? panic("No bind call"),
+          ancestors.slice(0, at),
+        );
+  // A bound function kept for later may get any further arguments.
+  return later?.kind === "call" && later.args !== undefined
+    ? [...bindArgs.slice(1), ...later.args]
+    : undefined;
 };
 
 /**
@@ -766,8 +806,11 @@ const propertyUse = (
     return { kind: "data" };
   }
   const use = valueUse(member, ancestors, computedMayCall);
-  if (use.kind !== "call" || method === "bind") {
+  if (use.kind !== "call") {
     return { kind: "call", args: undefined };
+  }
+  if (method === "bind") {
+    return { kind: "call", args: boundArguments(use.args, ancestors) };
   }
   return {
     kind: "call",
@@ -1047,17 +1090,43 @@ const reflectGetRead = (node: Node): ComputedRead | undefined => {
     : undefined;
 };
 
+/**
+ * The method `Reflect.get(object, "name")` reads with a spelled-out name,
+ * which reads it like `object.name`, if any.
+ */
+const reflectGetMethod = (
+  node: Node,
+): { method: string; object: Node } | undefined => {
+  if (node.type !== "CallExpression" || !isReflectCall(node, "get")) {
+    return undefined;
+  }
+  const [object, key] = node.arguments;
+  const method =
+    key === undefined || key.type === "SpreadElement"
+      ? undefined
+      : literalString(key);
+  return method === undefined ||
+    object === undefined ||
+    object.type === "SpreadElement"
+    ? undefined
+    : { method, object };
+};
+
 /** The name a destructured value binds: `{ [key]: name = fallback }`. */
 const patternBinding = (value: Node): string | undefined => {
   const target = value.type === "AssignmentPattern" ? value.left : value;
   return target.type === "Identifier" ? target.name : undefined;
 };
 
+/** Whether a value is a new symbol: `Symbol()` or `Symbol.for()`. Other
+ *  members, such as `Symbol.keyFor`, return strings. */
 const isSymbolCall = (init: Node | undefined): boolean =>
   init?.type === "CallExpression" &&
   (init.callee.type === "Identifier"
     ? init.callee.name === "Symbol"
-    : isSymbolKey(init.callee));
+    : isSymbolKey(init.callee) &&
+      init.callee.type === "MemberExpression" &&
+      staticName(init.callee.computed, init.callee.property) === "for");
 
 /**
  * The value a destructuring pattern reads its properties from, where the
@@ -1105,7 +1174,10 @@ const methodReferences = (
     TABLE_TYPES.has(init.type),
   );
   // Symbols the module creates; BullMQ's methods have string names.
-  const symbols = constsMadeBy(receivers.declarations, isSymbolCall);
+  // A module that declares its own `Symbol` makes none this way.
+  const symbols = receivers.declarations.has("Symbol")
+    ? new Set<string>()
+    : constsMadeBy(receivers.declarations, isSymbolCall);
   const reads: ComputedRead[] = [];
   // Computed reads a binding keeps, by the binding's name.
   const bound = new Map<string, ComputedRead>();
@@ -1133,8 +1205,10 @@ const methodReferences = (
         node.key.type !== "Literal" &&
         !isSymbolKey(node.key)
       ) {
-        const read = { node, object: undefined, key: node.key };
-        if (mayHoldClient(patternSource(parent, ancestors.at(-2)))) {
+        const source = patternSource(parent, ancestors.at(-2));
+        // The source is kept, so a table the module defines stays exempt.
+        const read = { node, object: source, key: node.key };
+        if (mayHoldClient(source)) {
           reads.push(read);
         } else if (binding !== undefined) {
           bound.set(binding, read);
@@ -1146,6 +1220,10 @@ const methodReferences = (
       valueUse(node, ancestors).kind === "call"
     ) {
       calledNames.add(node.name);
+    }
+    const reflectedName = reflectGetMethod(node)?.method;
+    if (reflectedName !== undefined) {
+      names.add(reflectedName);
     }
     const reflected = reflectGetRead(node);
     if (
@@ -1269,13 +1347,16 @@ export const moduleCommands = (
   const declarations = declarationsOf(parsed.program);
   const nonClients = nonClientBindings(declarations);
   // An imported module value, such as a logger or a schema library, is not
-  // the client the module builds, and neither is a binding only ever made as
-  // a Map, Headers or another such built-in.
+  // the client the module builds, where nothing else in the module, such as
+  // a parameter, takes its name; neither is a binding only ever made as a
+  // Map, Headers or another such built-in.
   const mayHold = (object: Node) =>
     mayBeClient(object) &&
     !(
       object.type === "Identifier" &&
-      (imported.has(object.name) || nonClients.has(object.name))
+      ((imported.has(object.name) &&
+        declarations.get(object.name)?.length === 1) ||
+        nonClients.has(object.name))
     );
   const methods = methodReferences(parsed.program, {
     rawClient: facts.client !== undefined,
@@ -1406,6 +1487,16 @@ export const moduleCommands = (
       const use = valueUse(node, ancestors, true);
       if (use.kind === "call") {
         rawSend(use.args, node);
+      }
+    } else if (node.type === "CallExpression") {
+      const reflected = reflectGetMethod(node);
+      if (reflected !== undefined) {
+        methodRead({
+          ...reflected,
+          site: node,
+          use: valueUse(node, ancestors, true),
+          mayBeFunction: () => readMayBeFunction(node, ancestors),
+        });
       }
     } else if (node.type === "MemberExpression") {
       const method = staticName(node.computed, node.property);
