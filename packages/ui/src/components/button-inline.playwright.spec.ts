@@ -77,6 +77,54 @@ test("a text run shows keyboard focus on its text", async ({ page }) => {
   await expect(page.getByLabel("Run presses")).toHaveText("1");
 });
 
+// WebKit forwards the click that ends a drag inside a label to its control;
+// Chromium does not, so only WebKit proves the run withholds it.
+test(
+  "words dragged over in a text run are selected, not pressed",
+  { tag: "@webkit" },
+  async ({ page }) => {
+    const run = page.locator('[data-slot="button-text-run"]');
+    const presses = page.getByLabel("Run presses");
+    const { fragments } = await layoutOf(run);
+    const first = fragments[0];
+    if (first === undefined) {
+      throw new Error("The run has no line boxes");
+    }
+    const y = (first.top + first.bottom) / 2;
+    // The same press path a reader takes: down on the words, drag, up.
+    await page.mouse.move(first.left + 2, y);
+    await page.mouse.down();
+    await page.mouse.move(first.right - 2, y, { steps: 8 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => String(document.getSelection()));
+    expect(selected.trim().length).toBeGreaterThan(0);
+    await expect(presses).toHaveText("0");
+
+    // A key press acts while words of the run are selected. Focus moves the
+    // selection in WebKit, so the words are selected again once focused.
+    await page
+      .locator('[data-case="run"]')
+      .getByRole("button", { name: CITATION })
+      .focus();
+    const selectRun = async () => {
+      await run.evaluate((label) => {
+        document.getSelection()?.selectAllChildren(label);
+      });
+      expect(
+        await page.evaluate(() => String(document.getSelection()).trim()),
+      ).not.toBe("");
+    };
+    await selectRun();
+    await page.keyboard.press("Enter");
+    await expect(presses).toHaveText("1");
+
+    // A click on words already selected, with no drag, still presses.
+    await selectRun();
+    await page.mouse.click(first.left + 4, y);
+    await expect(presses).toHaveText("2");
+  },
+);
+
 test("an inline button stays one box and never overflows its paragraph", async ({
   page,
 }) => {

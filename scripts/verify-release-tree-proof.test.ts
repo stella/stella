@@ -1161,7 +1161,7 @@ describe("merge-group receipt and the history since the previous release", () =>
       const health = fixture.checkHealth(true);
       expect(health.exitCode, health.stderr.toString()).toBe(0);
       expect(health.stderr.toString()).toContain(
-        "validated queue history since v1.2.2 stand in for main/heavy and main/pr-depth",
+        `validated queue history since ${fixture.base} stand in for main/heavy and main/pr-depth`,
       );
       expect(health.stdout.toString()).toBe("");
     }));
@@ -1175,7 +1175,7 @@ describe("merge-group receipt and the history since the previous release", () =>
         const refused = fixture.checkHealth(true);
         expect(refused.exitCode).not.toBe(0);
         expect(refused.stderr.toString()).toContain(
-          "history since v1.2.2 is not validated through the merge queue",
+          `history since ${fixture.base} is not validated through the merge queue`,
         );
         expect(refused.stderr.toString()).toContain("#1 chore: release v1.2.3");
         expect(refused.stderr.toString()).toContain("RELEASE_HEAVY_NOT_GREEN");

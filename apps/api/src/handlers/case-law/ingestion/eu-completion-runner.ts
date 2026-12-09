@@ -42,6 +42,7 @@ import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
   lockCaseLawCompletionDecision,
+  lockCaseLawSourceRows,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -755,18 +756,21 @@ const checkCompletionWriteTx = async (
       );
     }
     const source = (yield* Result.await(
-      legacyOperation(
-        async () =>
-          await tx
-            .select({
-              token: caseLawSources.ingestionLeaseToken,
-              expiry: caseLawSources.ingestionLeaseExpiresAt,
-            })
-            .from(caseLawSources)
-            .where(eq(caseLawSources.id, receipt.sourceId))
-            .for("update")
-            .limit(1),
-      ),
+      legacyOperation(async () => {
+        await lockCaseLawSourceRows({
+          tx,
+          sourceIds: [receipt.sourceId],
+          strength: "update",
+        });
+        return await tx
+          .select({
+            token: caseLawSources.ingestionLeaseToken,
+            expiry: caseLawSources.ingestionLeaseExpiresAt,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, receipt.sourceId))
+          .limit(1);
+      }),
     )).at(0);
     if (
       source?.token !== lease.leaseToken ||

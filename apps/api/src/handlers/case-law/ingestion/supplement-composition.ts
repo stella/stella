@@ -41,6 +41,7 @@ import { composedMetadataUrlSchema } from "@/api/handlers/case-law/ingestion/met
 import type { SafeId } from "@/api/lib/branded-types";
 import { supplementAnchorPrefix } from "@/api/lib/case-law/decision-absorption";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
 
 /**
  * The metadata key a composed decision lists its supplements under: which
@@ -163,6 +164,9 @@ export type SupplementTargetKey = {
  * write, which checks that what it composed is still what belongs to it.
  * Taken first in both transactions, so neither can wait on the other while
  * holding anything the other needs.
+ *
+ * The two-integer address is still taken first, in the same order everywhere,
+ * until no running release locks only that address.
  */
 export const lockSupplementTarget = async (
   tx: Transaction,
@@ -171,6 +175,11 @@ export const lockSupplementTarget = async (
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('case_law_decision_supplement'), hashtext(${`${sourceId}:${court}:${caseNumber}:${language}`}))`,
   );
+  await lockCaseLawKeys({
+    tx,
+    namespace: "decisionSupplement",
+    keys: [`${sourceId}:${court}:${caseNumber}:${language}`],
+  });
 };
 
 const STORED_SUPPLEMENT_COLUMNS = {

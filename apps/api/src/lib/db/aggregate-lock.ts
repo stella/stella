@@ -6,6 +6,7 @@ import {
   getColumns,
   getColumnTable,
   getTableName,
+  gt,
   inArray,
   is,
   isNotNull,
@@ -3013,6 +3014,8 @@ export const lockCaseLawDecisionRows = async ({
     ORDER BY id
     FOR UPDATE
   `);
+  // A removal source asked for after this would invert the source order.
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
 
 /**
@@ -3025,8 +3028,8 @@ export const shareCaseLawSourcePolicy = async ({
 }: {
   tx: Pick<Transaction, "select">;
   sourceId: SafeId<"caseLawSource">;
-}) =>
-  (
+}) => {
+  const policy = (
     await tx
       .select({ descriptor: caseLawSources.descriptor })
       .from(caseLawSources)
@@ -3034,6 +3037,9 @@ export const shareCaseLawSourcePolicy = async ({
       .for("share")
       .limit(1)
   ).at(0);
+  recordCaseLawSourceLocks(tx, policy === undefined ? [] : [sourceId], "share");
+  return policy;
+};
 
 /**
  * Lock and read a source's attachments that still declare identifiers on the
@@ -3424,6 +3430,9 @@ export const lockUnredactedCitingDecisions = async ({
       ORDER BY id${lock ? sql` FOR SHARE` : sql``}
     `),
   );
+  if (lock) {
+    caseLawSourceLockState(tx).decisionRowsHeld = true;
+  }
   return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
 };
 
@@ -3439,6 +3448,7 @@ export const withDecisionCitationStatsLocks = async ({
     )})
     ORDER BY id FOR NO KEY UPDATE
   `);
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
   await tx.execute(sql`
     SELECT pg_advisory_xact_lock(19053, key) FROM (
       SELECT DISTINCT (hashtextextended('decision-citation-stats:' || id::text, 0) & 127)::integer AS key
@@ -4284,6 +4294,7 @@ export const lockCaseLawSourceIngestionLease = async ({
     )
     .for(strength)
     .limit(1);
+  recordCaseLawSourceLocks(tx, owned.length > 0 ? [sourceId] : [], strength);
   return owned.length > 0;
 };
 
@@ -4292,11 +4303,11 @@ export const lockCaseLawProceedingWriter = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
 ): Promise<void> => {
-  await tx
-    .select({ id: caseLawSources.id })
-    .from(caseLawSources)
-    .where(eq(caseLawSources.id, sourceId))
-    .for("key share");
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [sourceId],
+    strength: "key share",
+  });
 };
 
 /** A stopped turn can settle its bookkeeping once the source has no owner. */
@@ -4315,6 +4326,7 @@ export const lockUnleasedCaseLawSourceForReconciliation = async (
     )
     .limit(1)
     .for("update", { skipLocked: true });
+  recordCaseLawSourceLocks(tx, rows.length === 1 ? [sourceId] : [], "update");
   return rows.length === 1;
 };
 
@@ -4322,10 +4334,13 @@ export const lockUnleasedCaseLawSourceForReconciliation = async (
 export const lockExpiredCaseLawReconciliationWalk = async (
   tx: Transaction,
   cutoff: Date,
-) =>
-  (
+) => {
+  const walk = (
     await tx
-      .select({ id: caseLawReconciliationWalks.id })
+      .select({
+        id: caseLawReconciliationWalks.id,
+        sourceId: caseLawSources.id,
+      })
       .from(caseLawReconciliationWalks)
       .innerJoin(
         caseLawSources,
@@ -4340,7 +4355,14 @@ export const lockExpiredCaseLawReconciliationWalk = async (
       .orderBy(caseLawReconciliationWalks.expiresAt)
       .limit(1)
       .for("update", { of: caseLawSources, skipLocked: true })
-  ).at(0)?.id;
+  ).at(0);
+  recordCaseLawSourceLocks(
+    tx,
+    walk === undefined ? [] : [walk.sourceId],
+    "update",
+  );
+  return walk?.id;
+};
 
 /** Fence snapshot writers before removal discards their inputs. */
 export const lockCaseLawRemovalSnapshots = async (
@@ -4392,7 +4414,187 @@ export const lockCaseLawCoverageSnapshot = async (
   );
 };
 
-/** Removal discovery and completion serialize their ledger and checkpoint on one source. */
+/**
+ * Case-law sources and their decisions are locked in one order: a source's
+ * row before any decision row, and a source a transaction holds exclusively
+ * taken exclusively from the start, never upgraded from a share lock.
+ * Projection writers share-lock a source and then lock its decisions, and
+ * source-policy writers own the source before walking its decisions; a
+ * transaction that waited for a source while holding decision rows would wait
+ * on one of them while it waits on its rows, and two transactions that share
+ * a source and then both ask for it exclusively wait on each other. Source
+ * row locks are taken only in this module (`confine-aggregate-lock`), which
+ * records each one per transaction; the removal source lock checks the order.
+ */
+type CaseLawSourceLockState = {
+  decisionRowsHeld: boolean;
+  sources: Map<SafeId<"caseLawSource">, LockStrength>;
+};
+
+const CASE_LAW_SOURCE_LOCK_RANK = {
+  "key share": 0,
+  share: 1,
+  "no key update": 2,
+  update: 3,
+} as const satisfies Record<LockStrength, number>;
+
+const caseLawSourceLockStates = new WeakMap<object, CaseLawSourceLockState>();
+
+const caseLawSourceLockState = (tx: object): CaseLawSourceLockState => {
+  const known = caseLawSourceLockStates.get(tx);
+  if (known !== undefined) {
+    return known;
+  }
+  const state: CaseLawSourceLockState = {
+    decisionRowsHeld: false,
+    sources: new Map(),
+  };
+  caseLawSourceLockStates.set(tx, state);
+  return state;
+};
+
+const recordCaseLawSourceLocks = (
+  tx: object,
+  sourceIds: readonly SafeId<"caseLawSource">[],
+  strength: LockStrength,
+) => {
+  const { sources } = caseLawSourceLockState(tx);
+  for (const sourceId of sourceIds) {
+    const held = sources.get(sourceId);
+    if (
+      held === undefined ||
+      CASE_LAW_SOURCE_LOCK_RANK[held] < CASE_LAW_SOURCE_LOCK_RANK[strength]
+    ) {
+      sources.set(sourceId, strength);
+    }
+  }
+};
+
+const sortedCaseLawSourceIds = (
+  sourceIds: readonly SafeId<"caseLawSource">[],
+) => [...new Set(sourceIds)].toSorted(compareCodeUnit);
+
+/**
+ * Lock case-law source rows by id, in id order, at one strength; answers the
+ * ids of the rows that exist. A source the caller reads under the lock is
+ * read after this, in a plain select.
+ */
+export const lockCaseLawSourceRows = async ({
+  tx,
+  sourceIds,
+  strength,
+}: {
+  tx: Pick<Transaction, "select">;
+  sourceIds: readonly SafeId<"caseLawSource">[];
+  strength: LockStrength;
+}): Promise<SafeId<"caseLawSource">[]> => {
+  if (sourceIds.length === 0) {
+    return [];
+  }
+  const wanted = sortedCaseLawSourceIds(sourceIds);
+  const [only] = wanted;
+  // One row by its key needs no order; several are taken in id order.
+  const locked = (
+    wanted.length === 1 && only !== undefined
+      ? await tx
+          .select({ id: caseLawSources.id })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, only))
+          .for(strength)
+          .limit(1)
+      : await tx
+          .select({ id: caseLawSources.id })
+          .from(caseLawSources)
+          .where(inArray(caseLawSources.id, wanted))
+          .orderBy(asc(caseLawSources.id))
+          .limit(wanted.length)
+          .for(strength)
+  ).map(({ id }) => id);
+  recordCaseLawSourceLocks(tx, locked, strength);
+  return locked;
+};
+
+/**
+ * Lock the first case-law source row matching `where` in `orderBy` order that
+ * no other transaction holds, exclusively; its id, or undefined.
+ */
+export const claimCaseLawSourceRow = async ({
+  tx,
+  where,
+  orderBy,
+}: {
+  tx: Pick<Transaction, "select">;
+  where: SQL;
+  orderBy: readonly SQL[];
+}): Promise<SafeId<"caseLawSource"> | undefined> => {
+  const claimed = (
+    await tx
+      .select({ id: caseLawSources.id })
+      .from(caseLawSources)
+      .where(where)
+      .orderBy(...orderBy)
+      .limit(1)
+      .for("update", { skipLocked: true })
+  ).at(0)?.id;
+  if (claimed !== undefined) {
+    recordCaseLawSourceLocks(tx, [claimed], "update");
+  }
+  return claimed;
+};
+
+/**
+ * Removal discovery and completion serialize their ledger and checkpoint on
+ * their sources, exclusively of each other, of share holders and of lease
+ * owners, but not of key-share holders (bootstrap pages, proceeding writers,
+ * references being inserted), so FOR NO KEY UPDATE. Taken in id order before
+ * any decision row the transaction locks, and never after a share lock on
+ * the same source: either would let this wait form a cycle with a projection
+ * writer or another removal.
+ */
+export const lockCaseLawRemovalSources = async ({
+  tx,
+  sourceIds,
+}: {
+  tx: ExecuteTransaction;
+  sourceIds: readonly SafeId<"caseLawSource">[];
+}): Promise<void> => {
+  const state = caseLawSourceLockState(tx);
+  const heldRank = (sourceId: SafeId<"caseLawSource">) => {
+    const held = state.sources.get(sourceId);
+    return held === undefined ? -1 : CASE_LAW_SOURCE_LOCK_RANK[held];
+  };
+  const wanted = sortedCaseLawSourceIds(sourceIds).filter(
+    (sourceId) =>
+      heldRank(sourceId) < CASE_LAW_SOURCE_LOCK_RANK["no key update"],
+  );
+  if (wanted.length === 0) {
+    return;
+  }
+  if (state.decisionRowsHeld) {
+    panic("Lock a removal's sources before its decision rows");
+  }
+  // A key share never conflicts with this lock; a share does, so two
+  // transactions that both share the source would wait on each other.
+  if (
+    wanted.some(
+      (sourceId) => heldRank(sourceId) === CASE_LAW_SOURCE_LOCK_RANK.share,
+    )
+  ) {
+    panic("A shared case-law source cannot be upgraded to a removal lock");
+  }
+  await tx.execute(sql`
+    SELECT id FROM case_law_sources
+    WHERE id IN (${sql.join(
+      wanted.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
+    ORDER BY id
+    FOR NO KEY UPDATE
+  `);
+  recordCaseLawSourceLocks(tx, wanted, "no key update");
+};
+
+/** One removal source; see `lockCaseLawRemovalSources`. */
 export const lockCaseLawRemovalSource = async ({
   tx,
   sourceId,
@@ -4400,9 +4602,7 @@ export const lockCaseLawRemovalSource = async ({
   tx: ExecuteTransaction;
   sourceId: SafeId<"caseLawSource">;
 }): Promise<void> => {
-  await tx.execute(
-    sql`SELECT id FROM case_law_sources WHERE id = ${sourceId} FOR UPDATE`,
-  );
+  await lockCaseLawRemovalSources({ tx, sourceIds: [sourceId] });
 };
 
 /** Lock the actor and target together so simultaneous membership changes use one row order. */
@@ -4448,25 +4648,128 @@ export const lockMemberBillingAccessRows = async ({
   return result.rows;
 };
 
-/** Lock the accepted source predicate before distinguishing a replay no-op from a lost fence. */
+/**
+ * Lock the accepted source predicate before distinguishing a replay no-op
+ * from a lost fence. The write that follows changes no key, so the lock is
+ * FOR NO KEY UPDATE: it excludes other writers of the row, never a key-share
+ * holder such as a bootstrap page. A predicate may match several sources,
+ * locked in id order like every other multi-source lock, and every match is
+ * held.
+ */
 export const lockCaseLawReplaySource = async ({
   tx,
   where,
 }: {
   tx: Pick<Transaction, "select">;
   where: SQL;
-}) =>
-  await tx
-    .select({ id: caseLawSources.id })
-    .from(caseLawSources)
-    .where(where)
-    .for("update");
+}) => {
+  const result = await readBounded(
+    {
+      limit: (cap) =>
+        tx
+          .select({ id: caseLawSources.id })
+          .from(caseLawSources)
+          .where(where)
+          .orderBy(asc(caseLawSources.id))
+          .limit(cap)
+          .for("no key update"),
+    },
+    LIMITS.caseLawSourceLockCap,
+  );
+  if (result.type === "overflow") {
+    return panic(
+      "A replay source predicate matched more sources than a lock holds",
+    );
+  }
+  const { rows } = result;
+  recordCaseLawSourceLocks(
+    tx,
+    rows.map(({ id }) => id),
+    "no key update",
+  );
+  return rows;
+};
+
+/**
+ * The case-law advisory lock schemes. A scheme's number fills the top byte of
+ * its int8 keys and the key text's `hashtextextended` the low 56 bits, so keys
+ * of two schemes never meet. Numbers stay below 128 so keys stay positive.
+ * Two-integer advisory locks are a separate key space in Postgres.
+ */
+export const CASE_LAW_LOCK_NAMESPACE = {
+  /** A publisher identity (document id or alias) of one source. */
+  sourceIdentity: 1,
+  /** A fallback publication identity of one source. */
+  fallbackIdentity: 2,
+  /** The supplements of one docket of one source. */
+  decisionSupplement: 3,
+  /** The citation authority sweep: one key. */
+  citationAuthority: 4,
+  /** The deferred document fetch of one decision. */
+  documentFetch: 5,
+} as const;
+
+type CaseLawLockNamespace = keyof typeof CASE_LAW_LOCK_NAMESPACE;
+
+const CASE_LAW_LOCK_HASH_MASK = (2n ** 56n - 1n).toString();
+
+const caseLawLockKey = (namespace: CaseLawLockNamespace, key: SQL) =>
+  sql`((${CASE_LAW_LOCK_NAMESPACE[namespace]}::bigint << 56) | (hashtextextended(${key}, 0) & ${CASE_LAW_LOCK_HASH_MASK}::bigint))`;
+
+/**
+ * Take every key of one scheme in one statement: each distinct encoded key
+ * once, in encoded order. Every holder of overlapping sets waits in that one
+ * order, so two key texts that share an encoding cannot deadlock.
+ */
+export const lockCaseLawKeys = async ({
+  tx,
+  namespace,
+  keys,
+}: {
+  tx: ExecuteTransaction;
+  namespace: CaseLawLockNamespace;
+  keys: readonly string[];
+}): Promise<void> => {
+  if (keys.length === 0) {
+    return;
+  }
+  // The volatile lock call runs after the sort: Postgres evaluates volatile
+  // output expressions above ORDER BY.
+  await tx.execute(sql`
+    WITH encoded AS MATERIALIZED (
+      SELECT DISTINCT ${caseLawLockKey(namespace, sql`keys.key`)} AS lock_key
+      FROM unnest(ARRAY[${sql.join(
+        keys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS keys(key)
+    )
+    SELECT pg_advisory_xact_lock(encoded.lock_key)
+    FROM encoded
+    ORDER BY encoded.lock_key
+  `);
+};
+
+/** Take one key of a scheme without waiting: false when another holds it. */
+export const tryLockCaseLawKey = async ({
+  tx,
+  namespace,
+  key,
+}: {
+  tx: ExecuteTransaction;
+  namespace: CaseLawLockNamespace;
+  key: string;
+}): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${caseLawLockKey(namespace, sql`${key}`)}) AS locked`,
+    ),
+  ).at(0);
+  return isRecord(row) && row["locked"] === true;
+};
 
 /**
  * Serialize fallback publication enrichment through the decision row write,
- * including absent rows: several identities of one source in one statement,
- * in the order given. Callers pass them sorted, so overlapping sets never
- * wait on each other in inverse order.
+ * including absent rows: several identities of one source in one statement.
  */
 export const lockCaseLawFallbackIdentities = async ({
   tx,
@@ -4477,15 +4780,11 @@ export const lockCaseLawFallbackIdentities = async ({
   sourceId: SafeId<"caseLawSource">;
   identityKeys: readonly string[];
 }): Promise<void> => {
-  if (identityKeys.length === 0) {
-    return;
-  }
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext('case_law_fallback_identity'), hashtext(keys.key)) FROM unnest(ARRAY[${sql.join(
-      identityKeys.map((identityKey) => sql`${`${sourceId}:${identityKey}`}`),
-      sql`, `,
-    )}]::text[]) WITH ORDINALITY AS keys(key, position) ORDER BY keys.position`,
-  );
+  await lockCaseLawKeys({
+    tx,
+    namespace: "fallbackIdentity",
+    keys: identityKeys.map((identityKey) => `${sourceId}:${identityKey}`),
+  });
 };
 
 type LockBillingCodeOptions = {
@@ -4901,8 +5200,8 @@ export const lockCaseLawProjectionRepairSources = async (
     decisions: typeof caseLawDecisions;
     decisionIds: readonly SafeId<"caseLawDecision">[];
   },
-) =>
-  await tx
+) => {
+  const rows = await tx
     .select({
       decisionId: decisions.id,
       sourceId: caseLawSources.id,
@@ -4914,6 +5213,91 @@ export const lockCaseLawProjectionRepairSources = async (
     .orderBy(asc(caseLawSources.id), asc(decisions.id))
     .limit(decisionIds.length)
     .for("share", { of: caseLawSources });
+  recordCaseLawSourceLocks(
+    tx,
+    rows.map(({ sourceId }) => sourceId),
+    "share",
+  );
+  return rows;
+};
+
+/** One subject's `lockCaseLawProjectionRepairSources`: its source policy, shared. */
+export const lockCaseLawProjectionSubjectSource = async (
+  tx: Transaction,
+  {
+    decisions,
+    decisionId,
+  }: {
+    decisions: typeof caseLawDecisions;
+    decisionId: SafeId<"caseLawDecision">;
+  },
+) => {
+  const source = (
+    await tx
+      .select({
+        sourceId: caseLawSources.id,
+        sourceDescriptor: caseLawSources.descriptor,
+      })
+      .from(caseLawSources)
+      .innerJoin(decisions, eq(decisions.sourceId, caseLawSources.id))
+      .where(eq(decisions.id, decisionId))
+      .limit(1)
+      .for("share", { of: caseLawSources })
+  ).at(0);
+  recordCaseLawSourceLocks(
+    tx,
+    source === undefined ? [] : [source.sourceId],
+    "share",
+  );
+  return source;
+};
+
+/**
+ * One bootstrap page of case-law decisions in id order, each source held
+ * FOR KEY SHARE until the page commits: its key cannot change under the
+ * seeds, and no plain update of the source waits on the page.
+ */
+export const lockCaseLawBootstrapCandidateSources = async (
+  tx: Transaction,
+  {
+    decisions,
+    afterId,
+    countries,
+    limit,
+  }: {
+    decisions: typeof caseLawDecisions;
+    afterId: SafeId<"caseLawDecision"> | undefined;
+    countries:
+      readonly (typeof caseLawDecisions.$inferSelect)["country"][] | null;
+    limit: number;
+  },
+) => {
+  const candidates = await tx
+    .select({
+      documentId: decisions.id,
+      sourceId: decisions.sourceId,
+      sourceDescriptor: caseLawSources.descriptor,
+    })
+    .from(decisions)
+    .innerJoin(caseLawSources, eq(caseLawSources.id, decisions.sourceId))
+    .where(
+      and(
+        afterId === undefined ? undefined : gt(decisions.id, afterId),
+        countries === null
+          ? undefined
+          : inArray(decisions.country, [...countries]),
+      ),
+    )
+    .orderBy(asc(decisions.id))
+    .limit(limit)
+    .for("key share", { of: caseLawSources });
+  recordCaseLawSourceLocks(
+    tx,
+    candidates.map(({ sourceId }) => sourceId),
+    "key share",
+  );
+  return candidates;
+};
 
 /** The legislation half of `lockCaseLawProjectionRepairSources`. */
 export const lockLegislationProjectionRepairSources = async (

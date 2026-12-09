@@ -2,7 +2,13 @@ import { panic } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
+import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
+
+import {
+  canonicalOracleJson,
+  oracleComparableSurface,
+} from "./body-resolution-oracle-snapshot";
 
 const index = v.pipe(v.number(), v.integer(), v.minValue(0));
 const node = v.union([
@@ -30,24 +36,105 @@ const schema = v.object({
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
+export const FULL_OUTPUT_REFERENCE_FILE = path.resolve(
+  import.meta.dir,
+  "../fixtures/body-resolution-reference/full-output-snapshot.json",
+);
+/** Pinned digest of `FULL_OUTPUT_REFERENCE_FILE`; the recorder rewrites it. */
+export const FULL_OUTPUT_REFERENCE_SHA256 =
+  "bfdb943c29f1f72585973fea3dc483ae12ffd16f7a89a22c33cd3a5946ab8aa8";
+const IDENTITY_TOKEN = "@@DECISION_ID@@";
+
+export type FullOutputReferencePhase = "stored" | "hydrated";
+type FullOutputReferenceScope = "preserve" | "supplemented";
+export type FullOutputReferenceFrame = {
+  cell: number;
+  phase: FullOutputReferencePhase;
+  scope: FullOutputReferenceScope;
+  /** The cell's decision id, stored as the identity token. */
+  identity: string;
+  value: unknown;
+};
+
+/**
+ * The recorded file for these frames and hydration starts: every value is
+ * stored once in a children-first graph, object keys sorted, and each frame's
+ * decision id replaced by the identity token. The inverse of the decoder in
+ * `readFullOutputReference`.
+ */
+export const encodeFullOutputReference = (
+  frames: readonly FullOutputReferenceFrame[],
+  hydrations: ReadonlyMap<number, number>,
+): string => {
+  const nodes: unknown[] = [];
+  const positions = new Map<string, number>();
+  const intern = (entry: unknown): number => {
+    const key = JSON.stringify(entry);
+    const known = positions.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    nodes.push(entry);
+    positions.set(key, nodes.length - 1);
+    return nodes.length - 1;
+  };
+  const encode = (value: unknown, identity: string): number => {
+    if (typeof value === "string") {
+      if (value.includes(IDENTITY_TOKEN)) {
+        panic("A recorded string already contains the identity token");
+      }
+      return intern(["v", value.replaceAll(identity, () => IDENTITY_TOKEN)]);
+    }
+    if (
+      value === null ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      return intern(["v", value]);
+    }
+    if (Array.isArray(value)) {
+      return intern(["a", value.map((item) => encode(item, identity))]);
+    }
+    if (typeof value === "object") {
+      return intern([
+        "o",
+        Object.entries(value)
+          .filter(([, item]) => item !== undefined)
+          .toSorted(([a], [b]) => compareCodeUnit(a, b))
+          .map(([key, item]) => [key, encode(item, identity)]),
+      ]);
+    }
+    return panic(`Unrecordable full reference value: ${typeof value}`);
+  };
+  const encodedFrames = frames.map(
+    ({ cell, phase, scope, identity, value }) => [
+      cell,
+      phase,
+      encode(value, identity),
+      scope,
+    ],
+  );
+  return `${JSON.stringify({
+    version: 1,
+    // oxlint-disable-next-line no-secret-in-log-sink/no-secret-in-log-sink -- the snapshot format's placeholder for a synthetic decision id, written to a committed test fixture; never logged
+    identityToken: IDENTITY_TOKEN,
+    frames: encodedFrames,
+    nodes,
+    hydrations: [...hydrations].toSorted(([a], [b]) => a - b),
+  })}\n`;
+};
+
 /** Recorded values only: no reference resolver, renderer, or moving source input. */
 export const readFullOutputReference = async () => {
-  const file = path.resolve(
-    import.meta.dir,
-    "../fixtures/body-resolution-reference/full-output-snapshot.json",
-  );
-  const bytes = await Bun.file(file).bytes();
-  if (
-    sha256Hex(bytes) !==
-    "df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e"
-  ) {
+  const bytes = await Bun.file(FULL_OUTPUT_REFERENCE_FILE).bytes();
+  if (sha256Hex(bytes) !== FULL_OUTPUT_REFERENCE_SHA256) {
     panic(
       "Recorded full reader outputs changed without an explicit capture update",
     );
   }
   const raw: unknown = JSON.parse(new TextDecoder().decode(bytes));
   const snapshot = v.parse(schema, raw);
-  const hydrations = new Map(snapshot.hydrations);
+  const hydrations: ReadonlyMap<number, number> = new Map(snapshot.hydrations);
   if (hydrations.size !== snapshot.hydrations.length) {
     panic("Duplicate reference hydration counter");
   }
@@ -89,6 +176,7 @@ export const readFullOutputReference = async () => {
   };
   return {
     sha256: sha256Hex(bytes),
+    hydrations,
     hydrationStartsFor: (cell: number) => hydrations.get(cell),
     entries: snapshot.frames.map(([cell, phase, , scope]) => ({
       cell,
@@ -108,3 +196,81 @@ export const readFullOutputReference = async () => {
     },
   };
 };
+
+const comparable = (value: unknown) =>
+  canonicalOracleJson(oracleComparableSurface(value));
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `current`, keeping the recorded value of each field and web view that the
+ *  oracle reads as equal (it ignores `class` attributes). */
+const keepRecordedWhereEqual = (
+  recorded: unknown,
+  current: unknown,
+): unknown => {
+  if (comparable(recorded) === comparable(current)) {
+    return recorded;
+  }
+  if (!isRecord(recorded) || !isRecord(current)) {
+    return current;
+  }
+  return Object.fromEntries(
+    Object.entries(current).map(([key, item]) => {
+      const before = recorded[key];
+      if (
+        key === "web" &&
+        Array.isArray(item) &&
+        Array.isArray(before) &&
+        item.length === before.length
+      ) {
+        return [
+          key,
+          item.map((view: unknown, position) => {
+            const recordedView: unknown = before[position];
+            return comparable({ web: [recordedView] }) ===
+              comparable({ web: [view] })
+              ? recordedView
+              : view;
+          }),
+        ];
+      }
+      return [key, comparable(before) === comparable(item) ? before : item];
+    }),
+  );
+};
+
+/**
+ * The frames a re-record writes, in the recorded order. Only a `preserve`
+ * frame takes the current output: a `supplemented` frame is the output before
+ * an intended change, which the oracle compares the current output against,
+ * so it keeps its recorded value and its current output is never read. Within
+ * a preserve frame, each field and web view the oracle reads as equal keeps
+ * its recorded bytes, so a re-record changes only what the oracle compares.
+ */
+export const rerecordFullOutputFrames = (
+  reference: Pick<
+    Awaited<ReturnType<typeof readFullOutputReference>>,
+    "entries" | "require"
+  >,
+  current: {
+    identityOf: (cell: number) => string;
+    currentOutputOf: (cell: number, phase: FullOutputReferencePhase) => unknown;
+  },
+): FullOutputReferenceFrame[] =>
+  reference.entries.map(({ cell, phase, scope }) => {
+    const identity = current.identityOf(cell);
+    const recorded = reference.require(cell, phase, identity).value;
+    return {
+      cell,
+      phase,
+      scope,
+      identity,
+      value:
+        scope === "supplemented"
+          ? recorded
+          : keepRecordedWhereEqual(
+              recorded,
+              current.currentOutputOf(cell, phase),
+            ),
+    };
+  });

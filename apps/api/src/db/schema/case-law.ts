@@ -331,11 +331,6 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",
-  /**
-   * Written only by the ingestion-cycle refresh, which is gone; kept while
-   * stored rows may carry it. Nothing writes it now.
-   */
-  HELD_NO_BUDGET: "held_no_budget",
   /** Claimed, but the count did not finish; the claim's backoff stands. */
   COUNT_FAILED: "count_failed",
   /**
@@ -1370,6 +1365,15 @@ export const caseLawDecisions = p.pgTable(
     astS3Key: p.varchar("ast_s3_key", { length: 512 }),
     /** sha256 of the canonical payload; what object storage is keyed on. */
     contentHash: p.varchar("content_hash", { length: 64 }),
+    /**
+     * The full text's size in UTF-8 bytes, wherever the text is stored. The
+     * trigger `case_law_decisions_zx_fulltext_bytes` measures it whenever
+     * `fulltext` holds the text; once only object storage does, it keeps the
+     * size the settling writer declared (`corpusMirrorColumns`). NULL: no
+     * full text, or a size not known (rows trimmed before this column).
+     * Unindexed, so writing it keeps an update HOT.
+     */
+    fulltextBytes: p.integer("fulltext_bytes"),
     /**
      * Markers of the retired index projection. Nothing reads or writes them;
      * they stay for one release so a task from the previous one can still
