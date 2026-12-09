@@ -152,7 +152,6 @@ import {
 } from "@/api/lib/case-law/stored-document";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import { executedRows } from "@/api/lib/db/executed-rows";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   timestampCasToken,
@@ -178,7 +177,6 @@ import {
 } from "@/api/lib/legal-search/decision-language-identity";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
-import { isRecord } from "@/api/lib/type-guards";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
  * with them, without asking the publisher for anything.
@@ -1115,69 +1113,18 @@ export type ReplayabilitySplit = {
   /** Rows the run's walk will re-parse from their stored payload. */
   storedLocally: number;
   /**
-   * Rows with no stored payload in the stretch the run covers: up to its
-   * last walked row when its limit stops it, to the scope's end otherwise.
-   * The walk steps over them; only a re-fetch can re-parse them.
+   * Rows with no stored payload between the walked ones, which the walk
+   * steps over; only a re-fetch can re-parse them.
    */
   needsRefetch: number;
-  /** The most either count reads; a count at it means at least that many. */
-  rows: number;
+  /** The run walks past what was counted: `storedLocally` is a lower bound. */
+  storedAtLeast: boolean;
+  /** `needsRefetch` is a lower bound: its read or the walk's was cut off. */
+  refetchAtLeast: boolean;
 };
 
-/** The most rows a preflight reads when the run names no smaller limit. */
-export const REPLAY_PREFLIGHT_MAX_ROWS = 10_000;
-
-/**
- * The index an operator replay walks a source by, and so the only one its
- * preflight may read: `(source_id, created_at, id)`.
- */
-export const REPLAY_WALK_PAGE_INDEX =
-  "case_law_decisions_source_generation_cursor_idx";
-
-type ReplayPreflightQueryOptions = {
-  sourceId: SafeId<"caseLawSource">;
-  scope: CaseLawReplayScope;
-  after: SafeId<"caseLawDecision"> | null;
-  rows: number;
-};
-
-/**
- * An operator run's preflight over exactly the stretch its walk reads: the
- * first `rows` rows the walk would visit after `after`, in its order, and
- * the rows without a stored payload between them. Each count stops at
- * `rows` and both read the walk's own index range, so a preflight never
- * reads more of a source than its run will.
- */
-export const buildReplayPreflightQuery = (
-  tx: Pick<Transaction, "select">,
-  { sourceId, scope, after, rows }: ReplayPreflightQueryOptions,
-): SQL => {
-  const walked = tx
-    .select({ createdAt: caseLawDecisions.createdAt, id: caseLawDecisions.id })
-    .from(caseLawDecisions)
-    .where(and(replayableRows(sourceId, scope), operatorAfter(after)))
-    .orderBy(asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id))
-    .limit(rows);
-  // sql-perf-allow: bounded by `rows`: both the walk and this read are LIMIT subqueries, and only their rows are counted.
-  const skipped = tx
-    .select({ id: caseLawDecisions.id })
-    .from(caseLawDecisions)
-    .where(
-      and(
-        eq(caseLawDecisions.sourceId, sourceId),
-        replayScopePredicate(scope),
-        isNull(caseLawDecisions.sourceRawS3Key),
-        decisionTextShownSql(caseLawDecisions),
-        operatorAfter(after),
-        // A walk its limit stopped ends on its last row; one that ran out of
-        // rows covers the rest of the scope, payload-less tail included.
-        sql`((select count(*) from walked) < ${rows} or (${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) <= (select w.created_at, w.id from walked w order by w.created_at desc, w.id desc limit 1))`,
-      ),
-    )
-    .orderBy(asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id))
-    .limit(rows);
-  return sql`with walked as (${walked}) select (select count(*)::int from walked) as "storedLocally", (select count(*)::int from (${skipped}) as skipped) as "needsRefetch"`;
-};
+/** The most rows each preflight read takes, whatever the run's bound. */
+const REPLAY_PREFLIGHT_MAX_ROWS = 10_000;
 
 type CountReplayabilityOptions = {
   scopedDb: ScopedDb;
@@ -1188,8 +1135,15 @@ type CountReplayabilityOptions = {
 };
 
 /**
- * How much of what the run will walk can be replayed without the publisher.
- * Redacted rows are in neither count: they are not re-parsed by any path.
+ * How much of what the run will walk can be replayed without the publisher,
+ * read over exactly the stretch the walk covers: its first rows after
+ * `after`, in its order, then the payload-less rows between `after` and the
+ * last of them. Each read takes at most
+ * `min(bound, REPLAY_PREFLIGHT_MAX_ROWS)` rows of its own range, so a
+ * preflight never reads more of a source than its run will. Redacted rows
+ * are in neither count: they are not re-parsed by any path.
+ *
+ * A boundary outside the scope is refused, as the run itself refuses it.
  */
 export const countReplayability = async ({
   scopedDb,
@@ -1197,30 +1151,65 @@ export const countReplayability = async ({
   scope,
   after,
   bound,
-}: CountReplayabilityOptions): Promise<ReplayabilitySplit> => {
+}: CountReplayabilityOptions): Promise<
+  | ({ type: "split" } & ReplayabilitySplit)
+  | { type: "unknown-boundary"; after: SafeId<"caseLawDecision"> }
+> => {
+  if (
+    after !== null &&
+    !(await boundaryBelongsToScope({ after, scopedDb, sourceId, scope }))
+  ) {
+    return { type: "unknown-boundary", after };
+  }
   const rows =
     bound.type === "all"
       ? REPLAY_PREFLIGHT_MAX_ROWS
       : Math.min(bound.limit, REPLAY_PREFLIGHT_MAX_ROWS);
-  const [counts] = executedRows(
-    await scopedDb(
-      async (tx) =>
-        await tx.execute(
-          buildReplayPreflightQuery(tx, { sourceId, scope, after, rows }),
+  const { walked, skipped } = await scopedDb(async (tx) => {
+    const walkedRows = await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(and(replayableRows(sourceId, scope), operatorAfter(after)))
+      .orderBy(asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id))
+      .limit(rows);
+    // The walk ends on its last row, so the stretch does too: a payload-less
+    // tail past it is never read, and counting it would read up to the
+    // scope's end for a handful of matches. The end is a key bound of its
+    // own, so this read stays inside the range the walk itself reads.
+    const last = walkedRows.at(-1)?.id;
+    if (last === undefined) {
+      return { walked: 0, skipped: 0 };
+    }
+    const skippedRows = tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, sourceId),
+          replayScopePredicate(scope),
+          isNull(caseLawDecisions.sourceRawS3Key),
+          decisionTextShownSql(caseLawDecisions),
+          operatorAfter(after),
+          sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) < (select e.created_at, e.id from case_law_decisions e where e.id = ${last})`,
         ),
-    ),
-  );
-  const count = (key: "storedLocally" | "needsRefetch"): number => {
-    const value = isRecord(counts) ? counts[key] : undefined;
-    return typeof value === "number"
-      ? value
-      : panic(`The replay preflight returned no ${key} count`);
-  };
+      )
+      .orderBy(asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id))
+      .limit(rows)
+      .as("skipped_rows");
+    const [counted] = await tx
+      .select({ rows: sql<number>`count(*)::int` })
+      .from(skippedRows);
+    return { walked: walkedRows.length, skipped: counted?.rows ?? 0 };
+  });
+  const storedAtLeast =
+    walked === rows && (bound.type === "all" || bound.limit > rows);
 
   return {
-    storedLocally: count("storedLocally"),
-    needsRefetch: count("needsRefetch"),
-    rows,
+    type: "split",
+    storedLocally: walked,
+    needsRefetch: skipped,
+    storedAtLeast,
+    refetchAtLeast: storedAtLeast || skipped === rows,
   };
 };
 

@@ -36,7 +36,6 @@ import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
   REPLAY_LISTED_PROBLEMS_PER_OUTCOME,
-  REPLAY_PREFLIGHT_MAX_ROWS,
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
@@ -927,9 +926,13 @@ describe("replay of a source", () => {
     expect(
       await countReplayability({ ...WHOLE_RUN, scopedDb, sourceId, scope }),
     ).toEqual({
+      type: "split",
       storedLocally: 1,
-      needsRefetch: 1,
-      rows: REPLAY_PREFLIGHT_MAX_ROWS,
+      // The court's payload-less row comes after its last stored row, so no
+      // walk of this scope steps over it.
+      needsRefetch: 0,
+      storedAtLeast: false,
+      refetchAtLeast: false,
     });
 
     const reads: string[] = [];
@@ -1023,9 +1026,11 @@ describe("replay of a source", () => {
     expect(
       await countReplayability({ ...WHOLE_RUN, scopedDb, sourceId, scope }),
     ).toEqual({
+      type: "split",
       storedLocally: 1,
       needsRefetch: 0,
-      rows: REPLAY_PREFLIGHT_MAX_ROWS,
+      storedAtLeast: false,
+      refetchAtLeast: false,
     });
   });
 
@@ -1051,23 +1056,35 @@ describe("replay of a source", () => {
       bound: ReplayVisitBound,
     ) => await countReplayability({ scopedDb, sourceId, scope, after, bound });
 
+    const exact = (storedLocally: number, needsRefetch: number) =>
+      ({
+        type: "split",
+        storedLocally,
+        needsRefetch,
+        storedAtLeast: false,
+        refetchAtLeast: false,
+      }) as const;
+
     // Two rows walked end on the third row: one missing row lies before it.
-    expect(await preflight(null, { type: "at-most", limit: 2 })).toEqual({
-      storedLocally: 2,
-      needsRefetch: 1,
-      rows: 2,
-    });
-    // A walk that runs out of rows covers the scope's payload-less tail too.
-    expect(await preflight(null, { type: "at-most", limit: 5 })).toEqual({
-      storedLocally: 3,
-      needsRefetch: 3,
-      rows: 5,
-    });
+    expect(await preflight(null, { type: "at-most", limit: 2 })).toEqual(
+      exact(2, 1),
+    );
+    // A walk that runs out of rows ends on its last stored row: the missing
+    // row after it is never read.
+    expect(await preflight(null, { type: "at-most", limit: 5 })).toEqual(
+      exact(3, 2),
+    );
     // A resumed run counts from where it resumes.
     const [, second] = ids;
     expect(
       await preflight(second ?? null, { type: "at-most", limit: 1 }),
-    ).toEqual({ storedLocally: 1, needsRefetch: 0, rows: 1 });
+    ).toEqual(exact(1, 0));
+    // A boundary of no row in the scope is refused, as the run refuses it.
+    const stranger = createSafeId<"caseLawDecision">();
+    expect(await preflight(stranger, { type: "all" })).toEqual({
+      type: "unknown-boundary" as const,
+      after: stranger,
+    });
     // And the walk visits exactly the rows the preflight counted.
     const until = await selectScopeEnd({ scopedDb, sourceId, scope });
     const walked = await selectReplayPage({
@@ -2262,12 +2279,14 @@ describe("replay of a source", () => {
 
   test("the replayable split counts stored payloads against re-fetches", async () => {
     const sourceId = await createSource();
+    // Every payload-less row lies before the last stored one, so a whole
+    // run's walk steps over all three.
     for (const [index, storedRaw] of [
+      false,
       true,
+      false,
+      false,
       true,
-      false,
-      false,
-      false,
     ].entries()) {
       await insertDecision({
         sourceId,
@@ -2287,9 +2306,11 @@ describe("replay of a source", () => {
         scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
       }),
     ).toEqual({
+      type: "split",
       storedLocally: 2,
       needsRefetch: 3,
-      rows: REPLAY_PREFLIGHT_MAX_ROWS,
+      storedAtLeast: false,
+      refetchAtLeast: false,
     });
   });
 });

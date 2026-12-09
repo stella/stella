@@ -54,6 +54,7 @@ import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
  */
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
+  type CaseLawReplayScope,
   countReplayability,
   REPLAY_ROW_OUTCOME,
   replayCapability,
@@ -189,6 +190,14 @@ const printReplayReport = ({
   }
 };
 
+const unknownBoundaryMessage = (
+  boundary: string,
+  scope: CaseLawReplayScope,
+  adapterKey: string,
+): string =>
+  `--after ${boundary} is outside the selected ${scope.type} scope for ${adapterKey}. ` +
+  "Resume from an id this scope's own run reported.";
+
 // Hold the maintenance lane before the first statement: operator passes over
 // the case-law tables serialize here instead of deadlocking on row locks.
 const runCaseLawSourceReplay = async (): Promise<void> => {
@@ -304,16 +313,22 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     after,
     bound,
   });
-  const atLeast = (count: number): string =>
-    count >= split.rows ? `at least ${count}` : `${count}`;
+  if (split.type === "unknown-boundary") {
+    console.error(unknownBoundaryMessage(split.after, scope, adapterKey));
+    process.exit(1);
+  }
+  const counted = (count: number, atLeast: boolean): string =>
+    atLeast ? `at least ${String(count)}` : String(count);
   console.log(`=== REPLAY ${adapterKey} (${source.name}) ===`);
   console.log(`mode:                ${apply ? "apply" : "dry run"}`);
   console.log(`rejected rows:       ${rejectionPolicy}`);
   console.log(`lost citations:      ${citationLossPolicy}`);
   console.log(
-    `replayable locally:  ${bound.type === "at-most" && split.rows === bound.limit ? split.storedLocally : atLeast(split.storedLocally)}`,
+    `replayable locally:  ${counted(split.storedLocally, split.storedAtLeast)}`,
   );
-  console.log(`needs a re-fetch:    ${atLeast(split.needsRefetch)}`);
+  console.log(
+    `needs a re-fetch:    ${counted(split.needsRefetch, split.refetchAtLeast)}`,
+  );
   if (scope.type === "celex") {
     console.log(`targeting celex:     ${scope.celex}`);
   }
@@ -411,8 +426,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   }
   if (replayed.value.type === "unknown-boundary") {
     console.error(
-      `--after ${replayed.value.after} is outside the selected ${scope.type} scope for ${adapterKey}. ` +
-        "Resume from an id this scope's own run reported.",
+      unknownBoundaryMessage(replayed.value.after, scope, adapterKey),
     );
     process.exit(1);
   }
