@@ -32,4 +32,5 @@ export const READER_TEMPLATE_KEYS = [
   "caseLaw.viewer.dissentByline",
   "statutes.provisionEffectiveFrom",
   "statutes.provisionPartTextUnavailable",
+  "legalReader.annotations.openWithQuote",
 ] as const;

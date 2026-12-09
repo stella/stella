@@ -39,6 +39,7 @@ import {
   WORKSPACE_TABLE_GRID_CLASS,
   WORKSPACE_TABLE_SCROLL_CLASS,
   WORKSPACE_TABLE_SCROLL_SLOT,
+  WorkspaceGridColumnCountProvider,
   WorkspaceGridFillerCell,
   WorkspaceGridRow,
 } from "@/components/workspaces/table/workspace-grid";
@@ -607,137 +608,139 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
           role="grid"
           style={gridStyle}
         >
-          <div
-            className={cn(
-              "bg-background z-30",
-              stickyColumnHeader && "sticky top-0",
-            )}
-            ref={setHeaderRows}
-            role="rowgroup"
-          >
-            {table.getHeaderGroups().map((headerGroup) => (
-              <WorkspaceGridRow key={headerGroup.id}>
-                {getOrderedHeaders(headerGroup.headers, renderColumns).map(
-                  (header, index) => (
+          <WorkspaceGridColumnCountProvider value={columnMetadata.columnCount}>
+            <div
+              className={cn(
+                "bg-background z-30",
+                stickyColumnHeader && "sticky top-0",
+              )}
+              ref={setHeaderRows}
+              role="rowgroup"
+            >
+              {table.getHeaderGroups().map((headerGroup) => (
+                <WorkspaceGridRow key={headerGroup.id}>
+                  {getOrderedHeaders(headerGroup.headers, renderColumns).map(
+                    (header, index) => (
+                      <DraggableHeaderCell
+                        expandedColumnId={expandedTableCell?.columnId ?? null}
+                        header={header}
+                        index={index}
+                        key={header.id}
+                        onToggleSelectAll={handleToggleSelectAll}
+                        selectAllLabel={selectAllLabel}
+                        selectAllState={selectAllState}
+                      />
+                    ),
+                  )}
+                  <HeaderEndFillerCell
+                    addPropertyColumn={addPropertyColumn}
+                    renderColumns={renderColumns}
+                  />
+                  {addPropertyColumn && (
                     <DraggableHeaderCell
                       expandedColumnId={expandedTableCell?.columnId ?? null}
-                      header={header}
-                      index={index}
-                      key={header.id}
+                      header={getRequiredHeader(
+                        headerGroup.headers,
+                        addPropertyColumn.id,
+                      )}
+                      headerTrigger={addColumnHeaderTrigger}
+                      index={columnMetadata.addPropertyColumnIndex - 1}
                       onToggleSelectAll={handleToggleSelectAll}
                       selectAllLabel={selectAllLabel}
                       selectAllState={selectAllState}
                     />
-                  ),
-                )}
-                <HeaderEndFillerCell
+                  )}
+                </WorkspaceGridRow>
+              ))}
+            </div>
+            <div
+              className="flex flex-1 flex-col"
+              ref={setRowsContainer}
+              role="rowgroup"
+            >
+              {paddingTop > 0 && (
+                <WorkspaceGridRow className="pointer-events-none">
+                  <WorkspaceGridFillerCell
+                    className="border-b-0"
+                    style={{
+                      gridColumn: addPropertyColumn ? "1 / -2" : "1 / -1",
+                      height: paddingTop,
+                    }}
+                  />
+                  {addPropertyColumn && (
+                    <AddPropertyRailSpacer height={paddingTop} />
+                  )}
+                </WorkspaceGridRow>
+              )}
+              {renderedRows.map(({ row, index }) => {
+                if (!row) {
+                  return null;
+                }
+
+                return (
+                  <Fragment key={row.id}>
+                    {rowHost.renderRow({
+                      addPropertyColumn,
+                      contentMode,
+                      expandedCellId:
+                        expandedTableCell?.rowId === row.id
+                          ? expandedTableCell.columnId
+                          : null,
+                      hasExpandedTableCell: expandedTableCell !== null,
+                      index,
+                      lastSelectedIndex,
+                      measureElement: rowVirtualizer.measureElement,
+                      onToggleExpandedCell: handleToggleExpandedCell,
+                      renderColumns,
+                      row,
+                      rowLabel: rowLabels[index] ?? "",
+                      selectionLabel: getRowSelectionLabel?.(row.original),
+                      table,
+                    })}
+                  </Fragment>
+                );
+              })}
+              {showsSkeletonRows && (
+                <WorkspaceTableSkeletonRows
+                  addPropertyColumn={addPropertyColumn}
+                  renderColumns={renderColumns}
+                  rowCount={skeletonRowCount}
+                />
+              )}
+              {paddingBottom > 0 && (
+                <WorkspaceGridRow className="pointer-events-none">
+                  <WorkspaceGridFillerCell
+                    className="border-b-0"
+                    style={{
+                      gridColumn: addPropertyColumn ? "1 / -2" : "1 / -1",
+                      height: paddingBottom,
+                    }}
+                  />
+                  {addPropertyColumn && (
+                    <AddPropertyRailSpacer height={paddingBottom} />
+                  )}
+                </WorkspaceGridRow>
+              )}
+              {/* Below the bottom spacer so it marks the section's true end, not
+                the windowed end — otherwise the virtualized window keeps it near
+                the viewport and would page every group at once. */}
+              {hasNextPage && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none h-px"
+                  ref={loadMoreSentinelRef}
+                  style={{ gridColumn: "1 / -1" }}
+                />
+              )}
+              {fillHeight && (
+                <TableEndFiller
                   addPropertyColumn={addPropertyColumn}
                   renderColumns={renderColumns}
                 />
-                {addPropertyColumn && (
-                  <DraggableHeaderCell
-                    expandedColumnId={expandedTableCell?.columnId ?? null}
-                    header={getRequiredHeader(
-                      headerGroup.headers,
-                      addPropertyColumn.id,
-                    )}
-                    headerTrigger={addColumnHeaderTrigger}
-                    index={columnMetadata.addPropertyColumnIndex - 1}
-                    onToggleSelectAll={handleToggleSelectAll}
-                    selectAllLabel={selectAllLabel}
-                    selectAllState={selectAllState}
-                  />
-                )}
-              </WorkspaceGridRow>
-            ))}
-          </div>
-          <div
-            className="flex flex-1 flex-col"
-            ref={setRowsContainer}
-            role="rowgroup"
-          >
-            {paddingTop > 0 && (
-              <WorkspaceGridRow className="pointer-events-none">
-                <WorkspaceGridFillerCell
-                  className="border-b-0"
-                  style={{
-                    gridColumn: addPropertyColumn ? "1 / -2" : "1 / -1",
-                    height: paddingTop,
-                  }}
-                />
-                {addPropertyColumn && (
-                  <AddPropertyRailSpacer height={paddingTop} />
-                )}
-              </WorkspaceGridRow>
-            )}
-            {renderedRows.map(({ row, index }) => {
-              if (!row) {
-                return null;
-              }
-
-              return (
-                <Fragment key={row.id}>
-                  {rowHost.renderRow({
-                    addPropertyColumn,
-                    contentMode,
-                    expandedCellId:
-                      expandedTableCell?.rowId === row.id
-                        ? expandedTableCell.columnId
-                        : null,
-                    hasExpandedTableCell: expandedTableCell !== null,
-                    index,
-                    lastSelectedIndex,
-                    measureElement: rowVirtualizer.measureElement,
-                    onToggleExpandedCell: handleToggleExpandedCell,
-                    renderColumns,
-                    row,
-                    rowLabel: rowLabels[index] ?? "",
-                    selectionLabel: getRowSelectionLabel?.(row.original),
-                    table,
-                  })}
-                </Fragment>
-              );
-            })}
-            {showsSkeletonRows && (
-              <WorkspaceTableSkeletonRows
-                addPropertyColumn={addPropertyColumn}
-                renderColumns={renderColumns}
-                rowCount={skeletonRowCount}
-              />
-            )}
-            {paddingBottom > 0 && (
-              <WorkspaceGridRow className="pointer-events-none">
-                <WorkspaceGridFillerCell
-                  className="border-b-0"
-                  style={{
-                    gridColumn: addPropertyColumn ? "1 / -2" : "1 / -1",
-                    height: paddingBottom,
-                  }}
-                />
-                {addPropertyColumn && (
-                  <AddPropertyRailSpacer height={paddingBottom} />
-                )}
-              </WorkspaceGridRow>
-            )}
-            {/* Below the bottom spacer so it marks the section's true end, not
-                the windowed end — otherwise the virtualized window keeps it near
-                the viewport and would page every group at once. */}
-            {hasNextPage && (
-              <div
-                aria-hidden
-                className="pointer-events-none h-px"
-                ref={loadMoreSentinelRef}
-                style={{ gridColumn: "1 / -1" }}
-              />
-            )}
-            {fillHeight && (
-              <TableEndFiller
-                addPropertyColumn={addPropertyColumn}
-                renderColumns={renderColumns}
-              />
-            )}
-            {rowHost.bottomRow}
-          </div>
+              )}
+              {rowHost.bottomRow}
+            </div>
+          </WorkspaceGridColumnCountProvider>
         </div>
       </div>
       {showsEmptyState && (

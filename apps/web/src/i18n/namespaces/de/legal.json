@@ -313,6 +313,8 @@
       "savedQuestions": "Gespeicherte Fragen",
       "title": "Recherchetabellen"
     },
+    "restFailed": "Der Rest der Entscheidung konnte nicht geladen werden.",
+    "restLoading": "Der Rest der Entscheidung wird geladen…",
     "results": {
       "excerpt": {
         "label": "Auszug",
@@ -1253,6 +1255,7 @@
         "undoShortcut": "Änderung an Hervorhebung oder Kommentar rückgängig machen",
         "visibilityRestored": "Freigabe wiederhergestellt"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Der Text dieses Dokuments wurde seit ihrer Erstellung aktualisiert: Die markierten Passagen ließen sich darin nicht wiederfinden oder kommen jetzt an mehreren Stellen vor. Sie werden im Text nicht angezeigt.",
         "summary": "{count, plural, one {# Markierung oder Kommentar passt nicht mehr zum Text} other {# Markierungen und Kommentare passen nicht mehr zum Text}}"

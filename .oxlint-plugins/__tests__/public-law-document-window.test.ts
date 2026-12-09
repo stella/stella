@@ -67,3 +67,43 @@ test("allows the page reads, type imports and other modules", async () => {
     ),
   ).toEqual([]);
 });
+
+const DECISION_READS = "@/features/case-law/queries/decisions";
+
+test("reports a whole-decision read at each binding a route can take it by", async () => {
+  expect(
+    await lintRoute(
+      [
+        `import { decisionOptions } from "${DECISION_READS}";`,
+        `import { decisionBySlugOptions as whole } from "${DECISION_READS}";`,
+        `import { decisionPageOptions, decisionOptions as again } from "${DECISION_READS}";`,
+        `export { decisionBySlugOptions } from "${DECISION_READS}";`,
+        'import { decisionOptions as relative } from "../../features/case-law/queries/decisions";',
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("reports the decision reads module taken whole", async () => {
+  expect(
+    await lintRoute(
+      [
+        `import * as reads from "${DECISION_READS}";`,
+        `export * from "${DECISION_READS}";`,
+        `const later = await import("${DECISION_READS}");`,
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3]);
+});
+
+test("allows the decision page read and the module's other reads", async () => {
+  expect(
+    await lintRoute(
+      [
+        `import { caseLawDecisionKeys, decisionPageOptions, latestDecisionsOptions } from "${DECISION_READS}";`,
+        `import type { DecisionPageSource, decisionOptions } from "${DECISION_READS}";`,
+        'import { useDecisionDocument } from "@/features/case-law/decision-document";',
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});

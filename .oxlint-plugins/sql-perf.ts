@@ -33,6 +33,13 @@ export default eslintCompatPlugin({
           "per-source-full-count": message(
             "Per-source full COUNT or SUM(1) aggregation over a corpus table",
           ),
+          "json-self-rewrite":
+            "A jsonb column of a high-volume table rebuilt from itself is a " +
+            "new value even when its content is unchanged, so the update " +
+            "cannot be heap-only. Keep the stored value when nothing changes " +
+            "(CASE WHEN … IS NOT DISTINCT FROM … THEN <column>, or IS " +
+            "DISTINCT FROM in the WHERE), or use // sql-perf-allow: changes " +
+            "<when> if every write is a real change.",
           comment: "{{reason}}",
         },
       },

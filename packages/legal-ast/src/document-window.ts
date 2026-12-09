@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import type { Block, DocumentAst, HeadingBlock } from "./document-ast.js";
+import type { Block, HeadingBlock } from "./document-ast.js";
 
 /**
  * How much of a document a read carries. `whole` is the document as stored;
@@ -75,7 +75,7 @@ export type DocumentWindowBudget = {
  * server's render path, one render holds about a hundred times the JSON
  * bytes of the document it renders (the parsed read, the dehydrated query
  * state, the markup), so this keeps one render to tens of megabytes however
- * long the act is.
+ * long the document is.
  */
 export const SERVER_RENDER_DOCUMENT_WINDOW = {
   headBytes: 224 * 1024,
@@ -113,7 +113,15 @@ const takeWithin = <T>(
 const isHeading = (block: Block): block is HeadingBlock =>
   block.type === "heading";
 
-type AstWindow<TAst extends DocumentAst> = {
+/**
+ * What a window reads of a document AST: its blocks and their types. A
+ * parsed `DocumentAst` and its wire form (`WireDocumentAst`, without the
+ * derivable plain text) both are one, so either is bounded by what it costs
+ * as it is sent.
+ */
+export type WindowableAst = { blocks: readonly { type: string }[] };
+
+type AstWindow<TAst extends WindowableAst> = {
   ast: TAst;
   /** Serialized bytes of the head's blocks (the later headings excluded). */
   headBytes: number;
@@ -131,7 +139,7 @@ type AstWindow<TAst extends DocumentAst> = {
  * to at most `outlineBytes`, by construction: both are prefixes chosen by
  * summing the sizes they are measured with.
  */
-export const windowDocumentAst = <TAst extends DocumentAst>(
+export const windowDocumentAst = <TAst extends WindowableAst>(
   ast: TAst,
   budget: DocumentWindowBudget,
 ): AstWindow<TAst> => {
@@ -144,7 +152,9 @@ export const windowDocumentAst = <TAst extends DocumentAst>(
       outlineComplete: true,
     };
   }
-  const laterHeadings = ast.blocks.slice(head.taken.length).filter(isHeading);
+  const laterHeadings = ast.blocks
+    .slice(head.taken.length)
+    .filter((block) => block.type === "heading");
   const outline = takeWithin(laterHeadings, budget.outlineBytes);
   return {
     ast: { ...ast, blocks: [...head.taken, ...outline.taken] },
@@ -208,7 +218,7 @@ const cutFulltext = (text: string, budgetBytes: number): string | null => {
   return null;
 };
 
-export type DocumentText<TAst extends DocumentAst> = {
+export type DocumentText<TAst extends WindowableAst> = {
   documentAst: TAst | null;
   fulltext: string | null;
 };
@@ -219,7 +229,7 @@ export type DocumentText<TAst extends DocumentAst> = {
  * and the later headings to `budget.outlineBytes`. A read that fits is
  * returned unchanged with a `whole` window.
  */
-export const windowDocumentText = <TAst extends DocumentAst>(
+export const windowDocumentText = <TAst extends WindowableAst>(
   read: DocumentText<TAst>,
   budget: DocumentWindowBudget,
 ): DocumentText<TAst> & { documentWindow: DocumentWindow } => {

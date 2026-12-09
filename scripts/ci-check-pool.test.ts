@@ -62,6 +62,7 @@ import {
   checkPeakRssMiB,
   checkPoolJob,
   checkPoolStepRun,
+  FULL_RANGE_HEADROOM,
   parseCheckBudgets,
   parseCheckPool,
   type PoolCheck,
@@ -283,6 +284,55 @@ test("each pooled job runs its registry from exactly one pool step", () => {
     expect(
       steps.slice(index + 1, index + 1 + pooled.length).map(({ name }) => name),
     ).toEqual(pooled);
+  }
+});
+
+const SHELL_TIMEOUT_COMMAND = /(?:^|[\s;&|(])timeout(?:\s|$)/mu;
+
+test("the shell timeout pattern finds the command, never a flag or key", () => {
+  for (const run of [
+    "timeout 30s bun test a.test.ts",
+    "timeout -s KILL 30s bun test a.test.ts",
+    "timeout --kill-after=10s 30s bash -c 'x'",
+    "bun x && timeout 5 y",
+    "sudo timeout 90s apt-get update",
+  ]) {
+    expect(run).toMatch(SHELL_TIMEOUT_COMMAND);
+  }
+  for (const run of [
+    "bun test --timeout 5000 a.test.ts",
+    "bun test --timeout=5000 a.test.ts",
+    "echo timeout-minutes",
+  ]) {
+    expect(run).not.toMatch(SHELL_TIMEOUT_COMMAND);
+  }
+});
+
+test("pooled checks leave their time cap to the pool, never to the runner's speed", () => {
+  // The pool stops a check that makes no progress and one past its measured
+  // budget. A shell `timeout` inside the command instead stops a check that
+  // is working, only slowly on a loaded runner, before the pool can judge it;
+  // a declared cap must keep the measured headroom the budget keeps.
+  const budgets = readCheckBudgets();
+  for (const job of CHECK_POOL_JOBS) {
+    for (const pooled of readCheckPool(job)) {
+      // Any `timeout` command word, whatever its options; `--timeout` flags
+      // and `timeout-minutes` keys are not one.
+      expect(pooled.run, `${job}/${pooled.name}`).not.toMatch(
+        SHELL_TIMEOUT_COMMAND,
+      );
+      const measured = budgets[job][pooled.name];
+      const longest = Math.max(
+        measured?.p99Seconds ?? 0,
+        measured?.fullRangeSeconds ?? 0,
+      );
+      if (pooled.timeoutMinutes !== undefined) {
+        expect(
+          pooled.timeoutMinutes * 60,
+          `${job}/${pooled.name} declares a cap below its measured headroom`,
+        ).toBeGreaterThanOrEqual(longest * FULL_RANGE_HEADROOM);
+      }
+    }
   }
 });
 

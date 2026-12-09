@@ -41,6 +41,7 @@ const messages = {
   dissentByline: (names: readonly string[]) => names.join(", "),
   provisionPartTextUnavailable: (label: string) => `${label} unavailable`,
   provisionEffectiveFrom: (date: string) => date,
+  openWithQuote: (label: string, quote: string) => `${label}: “${quote}”`,
   formatValidityDate: (date: string | null) => date,
   provisionActText: ({ statuteTitle }: { statuteTitle: string }) =>
     statuteTitle,

@@ -22,7 +22,10 @@ import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-l
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
-import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
+import {
+  fulltextBytesOf,
+  storedCorpusWrite,
+} from "@/api/lib/legal-search/corpus-storage";
 
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;
@@ -116,6 +119,7 @@ export const enqueueCorpusMirror = async ({
                 mode: corpus.mode,
                 tx,
                 written: settled,
+                fulltextBytes: fulltextBytesOf(corpusPayload.text),
               });
               if (!applied) {
                 return { type: "superseded" };

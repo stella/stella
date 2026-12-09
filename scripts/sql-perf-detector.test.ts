@@ -1073,3 +1073,153 @@ test("an interpolated selected column is not itself a subquery operand", () => {
     ),
   ).toEqual([]);
 });
+
+test.each([
+  [
+    "jsonb_set of an interpolated column",
+    "sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), '{k}', ${value})`",
+  ],
+  ["a removed key", "sql`${caseLawDecisions.metadata} - ${KEY}::text`"],
+  ["a removed literal key", "sql`${caseLawCitations.metadata} - 'k'::text`"],
+  ["a removed path", "sql`${caseLawDecisions.metadata} #- '{a,b}'`"],
+  [
+    "a jsonb concatenation",
+    "sql`${caseLawDecisions.metadata} || jsonb_build_object('k', ${value})`",
+  ],
+  [
+    "a bare column of the UPDATE target",
+    "sql`UPDATE case_law_decisions AS d SET metadata = jsonb_set(COALESCE(d.metadata, '{}'::jsonb), '{court}', to_jsonb(${court}::text)) WHERE d.id = ${id}`",
+  ],
+  [
+    "a coalesced column concatenated with jsonb",
+    "sql`coalesce(${caseLawDecisions.metadata}, '{}'::jsonb) || jsonb_build_object('k', ${value})`",
+  ],
+  [
+    "an interpolated UPDATE target",
+    "sql`UPDATE ${caseLawDecisions} SET metadata = metadata - 'k'::text WHERE id = ${id}`",
+  ],
+  [
+    "the second UPDATE of a statement",
+    "sql`WITH a AS (UPDATE workspaces SET name = ${name} RETURNING id) UPDATE case_law_decisions SET metadata = metadata #- '{k}' WHERE id = ${id}`",
+  ],
+  [
+    "a rewrite whose template compares another column",
+    "sql`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id} AND source_hash IS NOT DISTINCT FROM ${hash}`",
+  ],
+  [
+    "a CASE branch that rewrites the column it names",
+    "sql`CASE WHEN ${cond} THEN ${caseLawDecisions.metadata} - 'k'::text ELSE ${other} END`",
+  ],
+  [
+    "a rewrite whose WHERE compares another column after naming it",
+    "sql`UPDATE case_law_decisions SET metadata = metadata - 'k'::text WHERE id = ${id} AND source_hash IS NOT DISTINCT FROM ${hash}`",
+  ],
+  [
+    "a plain-string jsonb parameter",
+    'db.execute("UPDATE case_law_decisions SET metadata = metadata || $1::text::jsonb WHERE id = $2")',
+  ],
+  [
+    "an assignment after a subquery in SET",
+    "sql`UPDATE case_law_decisions d SET court = (SELECT c.name FROM courts c WHERE c.id = d.court_id), metadata = jsonb_set(d.metadata, '{k}', ${value}) WHERE d.id = ${id}`",
+  ],
+  [
+    "an assignment after a guarded CASE in SET",
+    "sql`UPDATE case_law_decisions SET title = CASE WHEN title IS DISTINCT FROM ${title} THEN ${title} ELSE title END, metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id}`",
+  ],
+  [
+    "a plain-string UPDATE",
+    "db.execute(`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', '1') WHERE id = $1`)",
+  ],
+])("flags %s rebuilt from itself on a high-volume table", (_, source) => {
+  expect(kinds(source)).toEqual(["json-self-rewrite"]);
+});
+
+test.each([
+  [
+    "a CASE that keeps the stored value",
+    "sql`CASE WHEN ${caseLawDecisions.metadata} -> ${KEY}::text IS NOT DISTINCT FROM ${value} THEN ${caseLawDecisions.metadata} ELSE jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), '{k}', ${value}) END`",
+  ],
+  [
+    "an UPDATE whose WHERE requires a change",
+    "sql`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id} AND metadata -> 'k' IS DISTINCT FROM ${value}`",
+  ],
+  [
+    "a table outside the high-volume list",
+    "sql`jsonb_set(coalesce(${workspaces.settings}, '{}'::jsonb), '{k}', ${value})`",
+  ],
+  [
+    "a timestamp minus an interval",
+    "sql`${caseLawDecisions.updatedAt} - interval '1 day'`",
+  ],
+  [
+    "a text concatenation",
+    "sql`${caseLawDecisions.caseNumber} || ' ' || ${suffix}`",
+  ],
+  [
+    "a CASE that keeps the column after a key test",
+    "sql`UPDATE case_law_decisions AS d SET metadata = CASE WHEN d.metadata ? 'court' THEN d.metadata ELSE jsonb_set(COALESCE(d.metadata, '{}'::jsonb), '{court}', to_jsonb(${from}::text)) END WHERE d.id = ${id}`",
+  ],
+  [
+    "a text column concatenated in an UPDATE that filters on jsonb",
+    "sql`UPDATE case_law_decisions SET case_number = case_number || ' (copy)' WHERE id = ${id} AND metadata @> '{}'::jsonb`",
+  ],
+  [
+    "a new value that only reads the column",
+    "sql`jsonb_build_object('k', ${caseLawDecisions.metadata} -> 'k')`",
+  ],
+])("does not flag %s", (_, source) => {
+  expect(kinds(source)).not.toContain("json-self-rewrite");
+});
+
+test("a json self-rewrite takes a changes reason", () => {
+  const source = [
+    "// sql-perf-allow: changes every row: the WHERE requires the key it removes.",
+    "sql`${caseLawDecisions.metadata} - ${KEY}::text`;",
+  ].join("\n");
+  const result = analyzeSqlPerf(source, "apps/api/src/handlers/example.ts");
+  expect(result.hits).toEqual([]);
+  expect(result.commentErrors).toEqual([]);
+});
+
+// A quadratic look-back over this many comparisons runs past the default
+// test timeout.
+test("many IS DISTINCT FROM comparisons in SET are read in linear time", () => {
+  const assignments = Array.from(
+    { length: 20_000 },
+    () => "c = CASE WHEN c IS DISTINCT FROM 1 THEN 1 ELSE c END",
+  ).join(", ");
+  expect(
+    kinds(
+      `sql\`UPDATE case_law_decisions SET ${assignments}, metadata = metadata - 'k'::text WHERE id = \${id}\``,
+    ),
+  ).toEqual(["json-self-rewrite"]);
+});
+
+// A polynomial backtrack on this input runs past the default test timeout.
+test("a long blanked literal after a concatenation is read in linear time", () => {
+  const literal = "x".repeat(20_000);
+  expect(
+    kinds(
+      `sql\`UPDATE case_law_decisions SET case_number = case_number || '${literal}' WHERE id = \${id}\``,
+    ),
+  ).not.toContain("json-self-rewrite");
+});
+
+test("a changes reason bounds no scan, and a scan reason answers no self-rewrite", () => {
+  const scan = analyzeSqlPerf(
+    [
+      "// sql-perf-allow: changes every row it writes.",
+      "sql`name LIKE '%x%'`;",
+    ].join("\n"),
+    "apps/api/src/handlers/example.ts",
+  );
+  expect(scan.hits.map((hit) => hit.kind)).toEqual(["leading-wildcard"]);
+  const rewrite = analyzeSqlPerf(
+    [
+      "// sql-perf-allow: bounded by one row per id",
+      "sql`${caseLawDecisions.metadata} - ${KEY}::text`;",
+    ].join("\n"),
+    "apps/api/src/handlers/example.ts",
+  );
+  expect(rewrite.hits.map((hit) => hit.kind)).toEqual(["json-self-rewrite"]);
+});

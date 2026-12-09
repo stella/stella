@@ -878,6 +878,11 @@ export const LIMITS = {
   /** Max child sitemap entries in one sitemap index by protocol. */
   caseLawSitemapIndexEntryLimit: 50_000,
   caseLawSourceFacetCountCap: 1000,
+  /**
+   * Case-law sources one row lock holds at most. Sources are one row per
+   * adapter key, so a predicate over them matches far fewer.
+   */
+  caseLawSourceLockCap: 1000,
   caseLawFacetLimit: 20,
   /**
    * Buckets a facet aggregation asks the engine for, before the display cap.

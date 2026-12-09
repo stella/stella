@@ -136,6 +136,7 @@ const renderDecisionPage = async (client: InstanceType<typeof QueryClient>) => {
       component: () => (
         <PublicDecisionViewer
           decision={dockedChatLegalPayloads.decision}
+          rest={{ type: "complete" }}
           routeId="/law/$country/cases/$court/$slug"
         />
       ),
