@@ -131,12 +131,36 @@ test("a driver whose parser version stayed still needs a version bump", () => {
   ]);
 });
 
-test("the tree's baseline records every row's parser version", () => {
+test("a driver row that records no parser version cannot account for a moved hash", () => {
   expect(
-    Object.values(readBaseline().fingerprints).every(
-      ({ parserVersion }) => parserVersion > 0,
+    fingerprintEvolutionFailures(
+      {
+        "pl-courts::search": {
+          fingerprint: "new",
+          storedInputIdentity: "same-input",
+          version: 0,
+        },
+      },
+      { "pl-courts::search": fingerprint("old", "same-input", 0, 39) },
+      DRIVERS,
     ),
-  ).toBe(true);
+  ).toEqual([
+    "pl-courts::search: fixture fingerprint changed without a version bump",
+  ]);
+});
+
+test("the tree's baseline records a parser version on exactly its driver rows", () => {
+  const baseline = readBaseline();
+  const drivers = new Set(Object.keys(baseline.drivers));
+  expect(drivers.size).toBeGreaterThan(0);
+  expect(
+    Object.entries(baseline.fingerprints)
+      .filter(
+        ([key, { parserVersion }]) =>
+          drivers.has(key) !== (parserVersion !== undefined),
+      )
+      .map(([key]) => key),
+  ).toEqual([]);
 });
 
 test("every exempt file lies under a root the rule and its census govern", () => {

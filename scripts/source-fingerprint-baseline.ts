@@ -83,19 +83,16 @@ const baselineSchema = <TRow extends v.GenericSchema>(row: TRow) =>
     files: REASONED,
     writers: REASONED,
   });
-/** The tree's baseline: every row records the parser version it was taken at. */
-const BASELINE_SCHEMA = baselineSchema(
-  v.object({ ...FINGERPRINT_ROW, parserVersion: v.number() }),
-);
 /**
- * A base revision's baseline, which may predate recorded parser versions;
- * such a row leaves `parserVersion` undefined.
+ * A driver's row records the parser version its fingerprint was taken at, the
+ * only version a driver's moved fingerprint is judged against. Other rows do
+ * not depend on parser output, so they record none and a parser bump leaves
+ * them current. The staleness check holds the tree to exactly that shape.
  */
-const BASE_BASELINE_SCHEMA = baselineSchema(
+const BASELINE_SCHEMA = baselineSchema(
   v.object({ ...FINGERPRINT_ROW, parserVersion: v.optional(v.number()) }),
 );
 type Baseline = v.InferOutput<typeof BASELINE_SCHEMA>;
-type BaseBaseline = v.InferOutput<typeof BASE_BASELINE_SCHEMA>;
 const SECTIONS = ["drivers", "files", "writers"] as const;
 type Section = (typeof SECTIONS)[number];
 
@@ -146,25 +143,17 @@ export const WRITER_REASONS = {
 } as const;
 type WriterKind = keyof typeof WRITER_REASONS;
 
-const parsedWith = <TSchema extends v.GenericSchema>(
-  schema: TSchema,
-  text: string,
-  label: string,
-): v.InferOutput<TSchema> => {
-  const parsed = v.safeParse(schema, JSON.parse(text));
+export const parseBaseline = (text: string, label: string): Baseline => {
+  const parsed = v.safeParse(BASELINE_SCHEMA, JSON.parse(text));
   return parsed.success
     ? parsed.output
     : panic(
-        `${label} must hold fingerprints with parser versions and reasoned drivers, files and writers`,
+        `${label} must hold fingerprints and reasoned drivers, files and writers`,
       );
 };
 
-/** A base revision's baseline, read as that revision wrote it. */
-export const parseBaseline = (text: string, label: string): BaseBaseline =>
-  parsedWith(BASE_BASELINE_SCHEMA, text, label);
-
 /** Membership keys across sections, prefixed so sections cannot trade rows. */
-export const ledgerKeys = (baseline: BaseBaseline): string[] =>
+export const ledgerKeys = (baseline: Baseline): string[] =>
   SECTIONS.flatMap((section) =>
     Object.keys(baseline[section]).map((key) => `${section}:${key}`),
   );
@@ -509,9 +498,8 @@ export const sectionDifference = (
 const baselineText = (): string =>
   readFileSync(path.join(ROOT, BASELINE), "utf-8");
 
-/** The tree's baseline, which must record every row's parser version. */
 export const readBaseline = (): Baseline =>
-  parsedWith(BASELINE_SCHEMA, baselineText(), BASELINE);
+  parseBaseline(baselineText(), BASELINE);
 
 const reasoned = (
   rows: readonly { key: string; reason: string }[],
@@ -523,21 +511,25 @@ const reasoned = (
       .map(({ key, reason }) => [key, previous[key] ?? reason]),
   );
 
+/** The census as rows: only a driver's row carries its parser version. */
 const recordedFingerprints = (
   census: v.InferOutput<typeof DRIVER_CENSUS>,
-): Baseline["fingerprints"] =>
-  Object.fromEntries(
+): Baseline["fingerprints"] => {
+  const drivers = new Set(census.misses.map(({ key }) => key));
+  return Object.fromEntries(
     census.fingerprints.map(
       ({ key, fingerprint, storedInputIdentity, version, parserVersion }) => [
         key,
-        { fingerprint, storedInputIdentity, version, parserVersion },
+        drivers.has(key)
+          ? { fingerprint, storedInputIdentity, version, parserVersion }
+          : { fingerprint, storedInputIdentity, version },
       ],
     ),
   );
+};
 
 const write = (): number => {
-  // Only the reasons are kept, so an older baseline is read as it was written.
-  const previous = parseBaseline(baselineText(), BASELINE);
+  const previous = readBaseline();
   const census = driverCensus();
   const next: Baseline = {
     comment: previous.comment,
@@ -566,19 +558,20 @@ const write = (): number => {
 };
 
 type RecordedFingerprint = Baseline["fingerprints"][string];
-type BaseFingerprint = BaseBaseline["fingerprints"][string];
 
 /**
  * Whether new parser output may account for a driver's moved fingerprint: its
- * parser version advanced, or the base row predates recorded parser versions
- * (the one migration that records them; every later base row carries one).
+ * parser version advanced, or its base row predates recorded parser versions
+ * (the one migration that records them; a source that newly becomes a driver
+ * fails as a new drivers member instead).
  */
 const parserVersionAdvanced = (
   recorded: RecordedFingerprint,
-  previous: BaseFingerprint,
+  previous: RecordedFingerprint,
 ): boolean =>
-  previous.parserVersion === undefined ||
-  recorded.parserVersion > previous.parserVersion;
+  recorded.parserVersion !== undefined &&
+  (previous.parserVersion === undefined ||
+    recorded.parserVersion > previous.parserVersion);
 
 /**
  * A fingerprint that moves over the same stored bytes needs a fingerprint
@@ -590,7 +583,7 @@ const parserVersionAdvanced = (
  */
 export const fingerprintEvolutionFailures = (
   current: Readonly<Record<string, RecordedFingerprint>>,
-  base: Readonly<Record<string, BaseFingerprint>>,
+  base: Readonly<Record<string, RecordedFingerprint>>,
   drivers: ReadonlySet<string>,
 ): string[] => {
   const failures: string[] = [];
@@ -604,6 +597,7 @@ export const fingerprintEvolutionFailures = (
       continue;
     }
     if (
+      recorded.parserVersion !== undefined &&
       previous.parserVersion !== undefined &&
       recorded.parserVersion < previous.parserVersion
     ) {
@@ -624,7 +618,7 @@ export const fingerprintEvolutionFailures = (
   return failures;
 };
 
-const baselineAt = (args: readonly string[]): BaseBaseline | null => {
+const baselineAt = (args: readonly string[]): Baseline | null => {
   const baseIndex = args.indexOf("--base");
   const baseRef = baseIndex === -1 ? "origin/main" : args[baseIndex + 1];
   if (baseRef === undefined || baseRef === "") {
