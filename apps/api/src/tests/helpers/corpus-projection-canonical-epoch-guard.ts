@@ -21,15 +21,6 @@ import type { PGlite } from "@electric-sql/pglite";
 
 const GUARD_FUNCTION = "test_corpus_projection_canonical_epoch_guard";
 
-/**
- * Set to `off` with `set_config(..., true)` inside one transaction, only by a
- * fixture that puts back a state as a writer left it alone (a generation
- * whose epoch trails because nothing wrote it).
- */
-export const CORPUS_PROJECTION_CANONICAL_EPOCH_GUARD_OFF_SETTING =
-  "stella_test.corpus_projection_canonical_epoch_guard";
-const GUARD_OFF_SETTING = CORPUS_PROJECTION_CANONICAL_EPOCH_GUARD_OFF_SETTING;
-
 export const installCorpusProjectionCanonicalEpochGuard = async (
   client: PGlite,
 ): Promise<void> => {
@@ -39,10 +30,6 @@ export const installCorpusProjectionCanonicalEpochGuard = async (
     DECLARE
       canonical bigint;
     BEGIN
-      -- A fixture restoring a row as no writer left it, never a writer.
-      IF current_setting('${GUARD_OFF_SETTING}', true) = 'off' THEN
-        RETURN NEW;
-      END IF;
       IF TG_OP = 'UPDATE'
         AND NEW.desired_epoch IS NOT DISTINCT FROM OLD.desired_epoch
         AND NEW.desired_action IS NOT DISTINCT FROM OLD.desired_action
