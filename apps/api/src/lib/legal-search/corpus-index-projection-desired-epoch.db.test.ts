@@ -9,7 +9,7 @@
  * builder's lease check. A canonical re-derivation moves only the generations
  * whose content changed; the others keep their tuple and trail, which the
  * state guard admits for an update that leaves the desired tuple unchanged
- * (migration `20261209141840_corpus_projection_trailing_state_guard`, live
+ * (migration `20261209162403_corpus_projection_trailing_state_guard`, live
  * before this release's code).
  *
  * Writing the projection epoch is bookkeeping: it never moves the canonical
