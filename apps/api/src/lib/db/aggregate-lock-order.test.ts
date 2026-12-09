@@ -19,6 +19,7 @@ import {
   lockCaseLawDecisionRows,
   lockCaseLawKeys,
   lockCitationGraphGate,
+  lockCitationGraphGateWithin,
   ROW_LOCK_MODES,
   tryLockCaseLawKey,
   withAggregateLock,
@@ -82,6 +83,78 @@ describe("case-law corpus lock order", () => {
       message: "Take the citationGraph lock before the decisionRows lock",
     });
     expect(statements).toHaveLength(1);
+  });
+
+  test("a queued graph admission after decision rows refuses before it waits", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    expect(
+      await rejectionOf(lockCitationGraphGateWithin({ tx, waitMs: 1000 })),
+    ).toMatchObject({
+      message: "Take the citationGraph lock before the decisionRows lock",
+    });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("a queued graph admission that times out holds nothing after it", async () => {
+    const statements: string[] = [];
+    // The server's answer to a wait that ran past its lock timeout.
+    const timedOut = Object.assign(new Error("lock timeout"), {
+      code: "55P03",
+    });
+    let gateWaited = false;
+    const tx = {
+      execute: async (statement: SQL) => {
+        const { sql } = new PgDialect().sqlToQuery(statement);
+        statements.push(sql);
+        // Only the gate's wait runs out; the address lock after it is granted.
+        if (!gateWaited && sql.includes("pg_advisory_xact_lock(")) {
+          gateWaited = true;
+          return await Promise.reject(timedOut);
+        }
+        // The timeouts the wait restores after its savepoint.
+        return sql.includes("current_setting")
+          ? [{ statement_timeout: "0", lock_timeout: "0" }]
+          : [];
+      },
+    };
+    expect(await lockCitationGraphGateWithin({ tx, waitMs: 10 })).toBe(false);
+    // Not admitted: an address lock is not ranked after a graph it never held.
+    await lockCaseLawKeys({
+      tx,
+      namespace: "corpusAddress",
+      keys: ["legal-corpus/packs/a"],
+    });
+    expect(statements.at(-1)).toContain("pg_advisory_xact_lock");
+  });
+
+  test("an admitted queued graph admission bars an address lock after it", async () => {
+    const statements: string[] = [];
+    const tx = {
+      execute: async (statement: SQL) => {
+        const { sql } = new PgDialect().sqlToQuery(statement);
+        statements.push(sql);
+        return await Promise.resolve(
+          sql.includes("current_setting")
+            ? [{ statement_timeout: "0", lock_timeout: "0" }]
+            : [],
+        );
+      },
+    };
+    expect(await lockCitationGraphGateWithin({ tx, waitMs: 10 })).toBe(true);
+    const taken = statements.length;
+    expect(
+      await rejectionOf(
+        lockCaseLawKeys({
+          tx,
+          namespace: "corpusAddress",
+          keys: ["legal-corpus/packs/a"],
+        }),
+      ),
+    ).toMatchObject({
+      message: "Take the corpusAddress lock before the citationGraph lock",
+    });
+    expect(statements).toHaveLength(taken);
   });
 
   test("an address taken without waiting after the graph still bars waiting for another", async () => {

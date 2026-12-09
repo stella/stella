@@ -3067,18 +3067,25 @@ type CaseLawCorpusLockState = {
 
 const caseLawCorpusLockStates = new WeakMap<object, CaseLawCorpusLockState>();
 
-const enterCaseLawCorpusLockStep = (
-  tx: object,
-  request:
-    | { step: Exclude<CaseLawCorpusLockStep, "citationGraph"> }
-    | { step: "citationGraph"; mode: "shared" | "exclusive" },
-  wait: "block" | "nowait",
-): void => {
+type CaseLawCorpusLockRequest =
+  | { step: Exclude<CaseLawCorpusLockStep, "citationGraph"> }
+  | { step: "citationGraph"; mode: "shared" | "exclusive" };
+
+const caseLawCorpusLockState = (tx: object): CaseLawCorpusLockState => {
   const state = caseLawCorpusLockStates.get(tx) ?? {
     steps: new Set(),
     graphMode: null,
   };
   caseLawCorpusLockStates.set(tx, state);
+  return state;
+};
+
+/** Refuse a request that would wait for a step ranked before a held one. */
+const checkCaseLawCorpusLockStep = (
+  tx: object,
+  request: CaseLawCorpusLockRequest,
+): void => {
+  const state = caseLawCorpusLockState(tx);
   const { step } = request;
   // The gate is one lock: asking again in a mode it is held in is no wait,
   // but upgrading shared to exclusive waits for every other holder. The
@@ -3087,19 +3094,39 @@ const enterCaseLawCorpusLockStep = (
     request.step === "citationGraph" &&
     (state.graphMode === "exclusive" ||
       (state.graphMode === "shared" && request.mode === "shared"));
-  if (wait === "block" && !reentry) {
-    const rank = CASE_LAW_CORPUS_LOCK_ORDER.indexOf(step);
-    const later = CASE_LAW_CORPUS_LOCK_ORDER.find(
-      (heldStep, heldRank) => heldRank > rank && state.steps.has(heldStep),
-    );
-    if (later !== undefined) {
-      panic(`Take the ${step} lock before the ${later} lock`);
-    }
+  if (reentry) {
+    return;
   }
-  state.steps.add(step);
+  const rank = CASE_LAW_CORPUS_LOCK_ORDER.indexOf(step);
+  const later = CASE_LAW_CORPUS_LOCK_ORDER.find(
+    (heldStep, heldRank) => heldRank > rank && state.steps.has(heldStep),
+  );
+  if (later !== undefined) {
+    panic(`Take the ${step} lock before the ${later} lock`);
+  }
+};
+
+/** Record a step as held, for the requests after it. */
+const recordCaseLawCorpusLockStep = (
+  tx: object,
+  request: CaseLawCorpusLockRequest,
+): void => {
+  const state = caseLawCorpusLockState(tx);
+  state.steps.add(request.step);
   if (request.step === "citationGraph" && state.graphMode !== "exclusive") {
     state.graphMode = request.mode;
   }
+};
+
+const enterCaseLawCorpusLockStep = (
+  tx: object,
+  request: CaseLawCorpusLockRequest,
+  wait: "block" | "nowait",
+): void => {
+  if (wait === "block") {
+    checkCaseLawCorpusLockStep(tx, request);
+  }
+  recordCaseLawCorpusLockStep(tx, request);
 };
 
 /** Lock decision rows in stable order before reading mutation preconditions. */
@@ -4932,6 +4959,10 @@ export const lockCitationGraphGateWithin = async ({
   tx: { execute: (statement: SQL) => Promise<unknown> };
   waitMs: number;
 }): Promise<boolean> => {
+  // It waits, if only for `waitMs`: ordered like the blocking gate, and held
+  // only once admitted, since a declined wait leaves the transaction usable.
+  const request = { step: "citationGraph", mode: "exclusive" } as const;
+  checkCaseLawCorpusLockStep(tx, request);
   const admitted = await withExecutorSavepoint(tx, async () => {
     await setSharedLockTimeout(tx, waitMs);
     const locked = await Result.tryPromise({
@@ -4951,6 +4982,9 @@ export const lockCitationGraphGateWithin = async ({
   if (admitted.isErr()) {
     // The database's own error, so a caller's retry rules read its code.
     return abortTransaction(admitted.error.cause);
+  }
+  if (admitted.value) {
+    recordCaseLawCorpusLockStep(tx, request);
   }
   return admitted.value;
 };
