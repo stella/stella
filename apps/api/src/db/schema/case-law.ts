@@ -846,7 +846,7 @@ const sitemapPublishedIndexes = (
   // (for the bucket), and the language group and language (for its two
   // probes) so a month is read off the index rather than the heap. Trailing
   // keys rather than INCLUDE for the reason given at
-  // `citationCandidateIndexes`.
+  // `case_law_decisions_citation_candidate_published_idx`.
   p
     .index(SITEMAP_MONTH_INDEX.name)
     .on(
@@ -1004,11 +1004,19 @@ const listedDecisionTypeDateIndex = (
  *
  * Every comparison of a key reads its match key (`case-number-match-key.ts`),
  * so a citation printed with a four-digit year finds the holder stored with
- * two, and the reverse. No read compares the raw key.
+ * two, and the reverse. No read compares the raw key. The raw-key published
+ * index stays until a release stops requiring it, since the release before
+ * that one refuses to start without it; the next release then retires it.
  */
 const citationCandidateIndexes = (
   t: PublishedCourtDateColumns & { citationKey: PgColumn },
 ) => [
+  p
+    .index("case_law_decisions_citation_candidate_published_idx")
+    .on(t.citationKey, t.country, t.decisionDate, t.id)
+    .where(
+      sql`${isNotNull(t.citationKey)} AND ${publishedCaseLawDecisionFor(t)}`,
+    ),
   p
     // Full, not partial: the match-key expression's statistics come only
     // from a non-partial index.
@@ -1573,7 +1581,7 @@ export const caseLawDecisions = p.pgTable(
     // as a trailing key: the filters it may add (`country` always, the rest
     // when the reader narrows) and the five columns the blend reads. Trailing
     // keys rather than an INCLUDE payload for the same reason as
-    // `citationCandidateIndexes`.
+    // `case_law_decisions_citation_candidate_published_idx`.
     //
     // Partial on the publication gate because that gate reads `metadata`, a
     // JSONB blob no index can carry: as a predicate it costs nothing per row

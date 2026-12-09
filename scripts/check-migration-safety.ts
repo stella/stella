@@ -31,6 +31,7 @@ import { CODE_OWNED_TABLES } from "../apps/api/src/db/code-owned-tables";
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
 import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/migration-history";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
+import { ledgerGitEnv, ledgerMergeBase } from "./ledger-membership";
 // Statement hashes pin historical index work without exempting a whole file.
 // The corpus test requires exact findings and forbids additions to this snapshot.
 import indexFindingsSnapshot from "./migration-index-findings.json" with { type: "json" };
@@ -1040,26 +1041,37 @@ const parseOnlineIndexLedger = (source: string): OnlineIndexLedger => {
     : panic(`${ONLINE_INDEX_LEDGER_FILE} is not an object`);
 };
 
+// The ledger where the branch left the base: entries the base dropped since
+// are not additions of the branch.
 const readBaseOnlineIndexLedger = (
   baseRef: string,
 ): OnlineIndexLedger | null => {
-  const shown = Bun.spawnSync(
-    ["git", "show", `${baseRef}:${ONLINE_INDEX_LEDGER_FILE}`],
-    { stderr: "pipe", stdout: "pipe" },
-  );
+  const repoRoot = path.resolve(import.meta.dir, "..");
+  const mergeBase = ledgerMergeBase({ repoRoot, baseRef });
+  const git = (args: string[]) =>
+    Bun.spawnSync(["git", ...args], {
+      cwd: repoRoot,
+      env: ledgerGitEnv(),
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+  const shown = git(["show", `${mergeBase}:${ONLINE_INDEX_LEDGER_FILE}`]);
   if (shown.exitCode === 0) {
     return parseOnlineIndexLedger(shown.stdout.toString());
   }
-  const listed = Bun.spawnSync(
-    ["git", "ls-tree", "--name-only", baseRef, "--", ONLINE_INDEX_LEDGER_FILE],
-    { stderr: "pipe", stdout: "pipe" },
-  );
-  // A base without the ledger predates the rule; any other failure (an
-  // unknown ref) must not pass as "nothing to compare".
+  const listed = git([
+    "ls-tree",
+    "--name-only",
+    mergeBase,
+    "--",
+    ONLINE_INDEX_LEDGER_FILE,
+  ]);
+  // A base without the ledger predates the rule; any other failure must not
+  // pass as "nothing to compare".
   return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
     ? null
     : panic(
-        `Cannot read ${ONLINE_INDEX_LEDGER_FILE} at ${baseRef}: ${shown.stderr.toString().trim()}`,
+        `Cannot read ${ONLINE_INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
       );
 };
 

@@ -29,14 +29,6 @@ export default {
     },
     {
       introducedBy,
-      legacyName: "case_law_decisions_citation_candidate_published_idx",
-      replacementNames: [],
-      tableName: "case_law_decisions",
-      unread:
-        "published raw citation-key reads; every decision key read compares the match key",
-    },
-    {
-      introducedBy,
       legacyName: "case_law_statute_citation_memberships_source_idx",
       replacementNames: [],
       tableName: "case_law_statute_citation_memberships",

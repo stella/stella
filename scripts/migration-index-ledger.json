@@ -7,6 +7,7 @@
     "case_law_citations_reopenable_identifier_match_key_idx",
     "case_law_citations_reopenable_match_key_idx",
     "case_law_citations_reopenable_stored_match_key_idx",
+    "case_law_decisions_citation_candidate_published_idx",
     "case_law_decisions_citation_match_key_all_idx",
     "case_law_decisions_country_authority_published_idx",
     "case_law_decisions_country_court_date_listed_idx",

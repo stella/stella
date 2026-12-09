@@ -86,6 +86,7 @@ export { default as indexes_case_law_citations_reopenable_stored_match_key_idx }
 export { default as indexes_case_law_court_date_published_index } from "./online-migration-entries/indexes-case-law-court-date-published-index";
 export { default as indexes_case_law_coverage_index } from "./online-migration-entries/indexes-case-law-coverage-index";
 export { default as indexes_case_law_decision_identifiers_match_key_idx } from "./online-migration-entries/indexes-case-law-decision-identifiers-match-key-idx";
+export { default as indexes_case_law_decisions_citation_candidate_published_idx } from "./online-migration-entries/indexes-case-law-decisions-citation-candidate-published-idx";
 export { default as indexes_case_law_decisions_citation_match_key_all_idx } from "./online-migration-entries/indexes-case-law-decisions-citation-match-key-all-idx";
 export { default as indexes_case_law_decisions_citation_match_key_published_idx } from "./online-migration-entries/indexes-case-law-decisions-citation-match-key-published-idx";
 export { default as indexes_case_law_decisions_country_date_published_idx } from "./online-migration-entries/indexes-case-law-decisions-country-date-published-idx";
