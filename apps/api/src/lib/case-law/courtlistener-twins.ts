@@ -33,7 +33,7 @@ import {
   estimateSimilarity,
   minHashSeeds,
   minHashSketch,
-  shingleHashes,
+  shingleTexts,
   SIGNATURE_LENGTH,
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
@@ -92,18 +92,19 @@ export type TwinTextFingerprint =
  * exported as a value, so a caller supplies text, never a containment.
  */
 class TwinShingles {
-  readonly #hashes: ReadonlySet<number>;
+  /** The shingles themselves, not hashes: a hash collision would count as shared text. */
+  readonly #shingles: ReadonlySet<string>;
   /** Digest of the same text, so a pair can prove it is that cluster's. */
   readonly #textDigest: string;
   /** The text's words in caption-token form, to see whether it names its case. */
   readonly #words: ReadonlySet<string>;
 
   constructor(
-    hashes: ReadonlySet<number>,
+    shingles: ReadonlySet<string>,
     textDigest: string,
     words: ReadonlySet<string>,
   ) {
-    this.#hashes = hashes;
+    this.#shingles = shingles;
     this.#textDigest = textDigest;
     this.#words = words;
     Object.freeze(this);
@@ -111,11 +112,11 @@ class TwinShingles {
 
   /** True only for a real instance: a look-alike object has no private state. */
   static isGenuine(value: unknown): value is TwinShingles {
-    return typeof value === "object" && value !== null && #hashes in value;
+    return typeof value === "object" && value !== null && #shingles in value;
   }
 
   get size(): number {
-    return this.#hashes.size;
+    return this.#shingles.size;
   }
 
   /** True only for the very text `fingerprint` was built from. */
@@ -131,12 +132,12 @@ class TwinShingles {
   /** Share of this set's shingles found in `other`. */
   containedIn(other: TwinShingles): number {
     let shared = 0;
-    for (const hash of this.#hashes) {
-      if (other.#hashes.has(hash)) {
+    for (const shingle of this.#shingles) {
+      if (other.#shingles.has(shingle)) {
         shared += 1;
       }
     }
-    return this.#hashes.size === 0 ? 0 : shared / this.#hashes.size;
+    return this.#shingles.size === 0 ? 0 : shared / this.#shingles.size;
   }
 }
 
@@ -144,12 +145,12 @@ export type { TwinShingles };
 
 /** The shingles of `text`, or null when it is too short to shingle. */
 export const twinShingles = (text: string): TwinShingles | null => {
-  const hashes = shingleHashes(text);
-  if (hashes === null) {
+  const shingles = shingleTexts(text);
+  if (shingles === null) {
     return null;
   }
   const words = foldedWords(text);
-  return new TwinShingles(hashes, textDigestOf(words), nameForms(words));
+  return new TwinShingles(shingles, textDigestOf(words), nameForms(words));
 };
 
 /**
@@ -844,23 +845,19 @@ const orderedPair = (left: string, right: string): [string, string] =>
 const pairKey = (left: string, right: string): string =>
   orderedPair(left, right).join("\u0000");
 
-/** Shingle sets kept for the last few clusters: pairs of one block reuse them. */
-const RECENT_SHINGLES = 64;
-
-const recentShingles = (source: TwinShinglesOf): TwinShinglesOf => {
-  const recent = new Map<string, TwinShingles | null>();
+/**
+ * Shingle sets kept for one block (at most `maxBlockSize` clusters) or one
+ * group: each cluster's text is shingled once per scope, and the memory goes
+ * with the scope.
+ */
+const scopedShingles = (source: TwinShinglesOf): TwinShinglesOf => {
+  const built = new Map<string, TwinShingles | null>();
   return (cluster) => {
-    if (recent.has(cluster.clusterId)) {
-      return recent.get(cluster.clusterId) ?? null;
+    if (built.has(cluster.clusterId)) {
+      return built.get(cluster.clusterId) ?? null;
     }
     const shingles = source(cluster);
-    if (recent.size >= RECENT_SHINGLES) {
-      const oldest = recent.keys().next();
-      if (oldest.done !== true) {
-        recent.delete(oldest.value);
-      }
-    }
-    recent.set(cluster.clusterId, shingles);
+    built.set(cluster.clusterId, shingles);
     return shingles;
   };
 };
@@ -875,7 +872,6 @@ export const detectCourtListenerTwins = (
   clusters: readonly TwinClusterInput[],
   source: TwinShinglesOf,
 ): TwinDetection => {
-  const shinglesOf = recentShingles(source);
   const byId = new Map<string, Prepared>();
   for (const cluster of clusters) {
     if (byId.has(cluster.clusterId)) {
@@ -920,6 +916,7 @@ export const detectCourtListenerTwins = (
       refusedBlocks.push({ citationKey, courtFamily, size: members.length });
       continue;
     }
+    const shinglesOf = scopedShingles(source);
     for (let leftIndex = 0; leftIndex < members.length; leftIndex++) {
       for (
         let rightIndex = leftIndex + 1;
@@ -981,6 +978,7 @@ export const detectCourtListenerTwins = (
       continue;
     }
     const pairs: TwinPair[] = [];
+    const shinglesOf = scopedShingles(source);
     for (let leftIndex = 0; leftIndex < ids.length; leftIndex++) {
       for (
         let rightIndex = leftIndex + 1;
