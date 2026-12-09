@@ -15,7 +15,14 @@ import {
 } from "../packages/portable-path/src/index";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
-import { REGISTRY_ATTEMPT_MS, retryRegistryOperation } from "./registry-retry";
+import {
+  IMAGE_PULL_SCHEDULE,
+  LARGE_IMAGE_PULL_SCHEDULE,
+  PULL_CACHE_CHECK_MS,
+  type PullSchedule,
+  pullScheduleBudgetMs,
+  retryRegistryOperation,
+} from "./registry-retry";
 
 const canonicalTag = (tagged: string) => {
   if (/^docker\.io\/[^/]+$/u.test(tagged)) {
@@ -530,10 +537,34 @@ const trustedStageImages = (file: string) =>
   TRUSTED_STAGE_IMAGES[repoRelativePath(process.cwd(), path.resolve(file))] ??
   {};
 
-// Three attempts plus backoff and cache checks fit inside the two-minute
-// smoke step, even with its bounded mirror lookup.
-const LARGE_IMAGE_PULL_ATTEMPT_MS = 85_000;
+// The inventory pulls of the release smoke step bound their mirror lookup so
+// the lookup and the pull schedule fit inside that step.
 const SMOKE_MIRROR_LOOKUP_MS = 10_000;
+
+const IMAGE_PULL_BUDGET_MS = pullScheduleBudgetMs(IMAGE_PULL_SCHEDULE);
+const LARGE_IMAGE_PULL_BUDGET_MS = pullScheduleBudgetMs(
+  LARGE_IMAGE_PULL_SCHEDULE,
+);
+
+/**
+ * The longest each pull mode runs: its mirror lookups, which run in
+ * parallel, then its pulls, also in parallel. A step that runs one of these
+ * modes declares a timeout of at least this, as
+ * scripts/check-ci-network-steps.ts checks, so the pull's own retries always
+ * finish before the step is cancelled.
+ */
+export const PULL_MODE_BUDGET_MS = {
+  "--pull": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
+  "--pull-compose": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
+  "--pull-images": IMAGE_PULL_BUDGET_MS,
+  "--pull-local-images": IMAGE_PULL_BUDGET_MS,
+  "--pull-stage-images": IMAGE_PULL_BUDGET_MS,
+  "--pull-large-image": LARGE_IMAGE_PULL_BUDGET_MS,
+  "--pull-inventory": SMOKE_MIRROR_LOOKUP_MS + IMAGE_PULL_BUDGET_MS,
+  "--pull-large-inventory": SMOKE_MIRROR_LOOKUP_MS + LARGE_IMAGE_PULL_BUDGET_MS,
+} as const satisfies Record<`--pull${string}`, number>;
+
+export type PullMode = keyof typeof PULL_MODE_BUDGET_MS;
 
 type PullAttempt =
   | { kind: "pulled" }
@@ -581,17 +612,25 @@ type PullResult =
 export const pullPinnedImage = async (
   attemptPull: (timeoutMs: number, attempt: number) => Promise<PullAttempt>,
   wait: (delayMs: number) => Promise<void>,
-  attemptTimeoutMs = REGISTRY_ATTEMPT_MS,
+  schedule: PullSchedule = IMAGE_PULL_SCHEDULE,
 ): Promise<PullResult> => {
+  assert.equal(
+    schedule.backoffMs.length,
+    schedule.attemptTimeoutsMs.length - 1,
+    "A pull schedule waits once between each pair of attempts",
+  );
   const failures: PullAttempt["kind"][] = [];
   const result = await retryRegistryOperation({
     attempt: async (index) => {
-      const current = await attemptPull(attemptTimeoutMs, index);
+      const timeout = schedule.attemptTimeoutsMs[index];
+      assert.ok(timeout !== undefined, "Every attempt has its own bound");
+      const current = await attemptPull(timeout, index);
       failures.push(current.kind);
       return current;
     },
     wait,
     shouldRetry: ({ kind }) => kind !== "pulled",
+    backoffMs: schedule.backoffMs,
   });
   if (result.kind === "pulled") {
     return result;
@@ -635,10 +674,31 @@ const sourceForMirror = (reference: string) =>
   mirrorImages.find((image) => mirrorImageReference(image) === reference)
     ?.source ?? reference;
 
+/**
+ * CI_IMAGE_PULL_WAIT_SCALE shortens the waits between pull attempts (tests
+ * set 0). It cannot lengthen them, so the schedule's budget stays an upper
+ * bound for the step timeouts checked against it.
+ */
+const pullWaitScale = (): number => {
+  const raw = process.env["CI_IMAGE_PULL_WAIT_SCALE"];
+  if (raw === undefined) {
+    return 1;
+  }
+  const scale = Number(raw);
+  assert.ok(
+    raw.trim() !== "" && scale >= 0 && scale <= 1,
+    `CI_IMAGE_PULL_WAIT_SCALE must be a number from 0 to 1, got '${raw}'`,
+  );
+  return scale;
+};
+
 const pullImage = async (
   reference: string,
   source = reference,
-  { attemptTimeoutMs = REGISTRY_ATTEMPT_MS, allowLocalTags = false } = {},
+  {
+    schedule = IMAGE_PULL_SCHEDULE,
+    allowLocalTags = false,
+  }: { schedule?: PullSchedule; allowLocalTags?: boolean } = {},
 ) => {
   const pinned = isPinnedReference(reference);
   if (allowLocalTags && !pinned) {
@@ -666,8 +726,13 @@ const pullImage = async (
   let selected = reference;
   const result = await pullPinnedImage(
     async (timeout, attempt) => {
-      selected = attempt === 0 ? reference : source;
-      const cached = await dockerCommand(["image", "inspect", selected], 2000);
+      // Alternate the mirror and the source, so one registry's outage
+      // never spends every attempt.
+      selected = attempt % 2 === 0 ? reference : source;
+      const cached = await dockerCommand(
+        ["image", "inspect", selected],
+        PULL_CACHE_CHECK_MS,
+      );
       if (cached.ok) {
         return { kind: "pulled" };
       }
@@ -682,8 +747,8 @@ const pullImage = async (
         ? { kind: "timeout" }
         : classifyPullFailure(pull.detail);
     },
-    Bun.sleep,
-    attemptTimeoutMs,
+    async (delayMs) => Bun.sleep(delayMs * pullWaitScale()),
+    schedule,
   );
   switch (result.kind) {
     case "pulled":
@@ -1172,7 +1237,7 @@ if (import.meta.main) {
     const reference = args.at(1);
     assert.ok(reference, "A pinned image is required");
     const pulled = await pullImage(reference, sourceForMirror(reference), {
-      attemptTimeoutMs: LARGE_IMAGE_PULL_ATTEMPT_MS,
+      schedule: LARGE_IMAGE_PULL_SCHEDULE,
     });
     if (pulled === null) {
       process.exit(1);
@@ -1189,10 +1254,10 @@ if (import.meta.main) {
           await resolve(entry.source),
           entry.source,
           {
-            attemptTimeoutMs:
+            schedule:
               mode === "--pull-large-inventory"
-                ? LARGE_IMAGE_PULL_ATTEMPT_MS
-                : REGISTRY_ATTEMPT_MS,
+                ? LARGE_IMAGE_PULL_SCHEDULE
+                : IMAGE_PULL_SCHEDULE,
           },
         );
         return { name, reference };
@@ -1222,12 +1287,28 @@ if (import.meta.main) {
         "At least one Compose service is required",
       );
     }
+    // The plan visits services one at a time. Starting every mirror lookup
+    // first bounds the step by one lookup deadline, not one per service.
+    const lookups = new Map<string, Promise<string>>();
+    const lookup = (reference: string) => {
+      const started = lookups.get(reference) ?? resolve(reference);
+      lookups.set(reference, started);
+      return started;
+    };
     const options = {
       text: await Bun.file(file).text(),
-      resolve,
+      resolve: lookup,
       root: path.dirname(path.resolve(file)),
       ...(selected === undefined ? {} : { selected }),
     };
+    await planComposeImages({
+      ...options,
+      resolve: (reference) => {
+        // Failures surface when the plan below awaits the same lookup.
+        lookup(reference).catch(() => undefined);
+        return reference;
+      },
+    });
     const plan = await planComposeImages(options);
     let overrides = plan.overrides;
     if (selected !== undefined) {

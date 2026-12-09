@@ -20,6 +20,13 @@
 //   `timeout-minutes`. The job deadline does not count: it bounds the whole
 //   job, so a hung download would spend every other step's budget first.
 //   Composite steps cannot declare a timeout, so the calling step owns it.
+// - budget: a step that runs a command retrying within a known worst case
+//   (BUDGETED_CALLS: pinned image pulls, run-artifact downloads and the
+//   scripts that make them) has a deadline, its own or else its job's, at
+//   least that worst case, summed over the calls it and its composite
+//   actions make; otherwise the deadline cancels a retry that would have
+//   recovered. A repository script that makes such a call needs its own
+//   entry, so a new pull or download cannot hide in a script.
 //
 // Actions such as actions/cache, actions/setup-*, oven-sh/setup-bun and
 // ./.github/actions/docker-login are cache-first or retry internally and are
@@ -33,12 +40,13 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { BASELINE_PATHS } from "./baseline-paths";
+import { PULL_MODE_BUDGET_MS, type PullMode } from "./ci-service-images";
 import { addedEntries } from "./ledger-membership";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
 
-export type NetworkRule = "retry" | "timeout";
+export type NetworkRule = "retry" | "timeout" | "budget";
 
 /** What the environment of a scanned command already guarantees. */
 export type ShellContext = {
@@ -761,13 +769,176 @@ const describe = (fetches: readonly NetworkFetch[]): string =>
     ", ",
   );
 
-type ActionSummary = { fetches: NetworkFetch[] };
+/**
+ * A command that retries its own network work within a known worst case.
+ * The step that runs it must outlast that worst case, or a step deadline
+ * cuts a retry short and a transient registry or artifact-service failure
+ * fails the job after all.
+ */
+type BudgetedCall = {
+  kind: string;
+  pattern: RegExp;
+  /** Repository script this entry stands for, if the call runs one. */
+  script?: string;
+  budgetMs: (repo: Repository, segment: string) => number;
+};
+
+const ARTIFACT_SCRIPT = "scripts/download-run-artifact.sh";
+
+/**
+ * The worst case of one run-artifact download with the script's defaults:
+ * the artifact listing (only for --pattern) and every attempt run to their
+ * bound plus `timeout`'s kill grace, with the pauses between attempts.
+ */
+export const artifactDownloadBudgetMs = (
+  script: string,
+  segment: string,
+): number => {
+  const attempt =
+    /\battempt_seconds=\$\{ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-(\d+)\}/u.exec(
+      script,
+    )?.[1];
+  const pauses =
+    /\bpauses_setting=\$\{ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS-([\d ]*)\}/u.exec(
+      script,
+    )?.[1];
+  const grace = /\btimeout --kill-after=(\d+)\s/u.exec(script)?.[1];
+  if (attempt === undefined || pauses === undefined || grace === undefined) {
+    return panic(
+      `${ARTIFACT_SCRIPT}: its attempt bound, retry pauses or kill grace changed shape; update artifactDownloadBudgetMs to read them`,
+    );
+  }
+  const waits = pauses.trim().split(/\s+/u).filter(Boolean).map(Number);
+  const listing = /(?:^|\s)--pattern(?=[\s=]|$)/u.test(segment) ? 1 : 0;
+  const calls = listing + waits.length + 1;
+  const waited = waits.reduce((total, seconds) => total + seconds, 0);
+  return (calls * (Number(attempt) + Number(grace)) + waited) * 1000;
+};
+
+const escaped = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
+
+const pullCall = (mode: PullMode): BudgetedCall => ({
+  kind: `pinned image pull (${mode})`,
+  pattern: new RegExp(
+    String.raw`ci-service-images\.ts["']?\s+${escaped(mode)}(?![\w-])`,
+    "u",
+  ),
+  budgetMs: () => PULL_MODE_BUDGET_MS[mode],
+});
+
+/**
+ * Every command that retries pulls or downloads within a budget. Scripts
+ * that run one of these calls are entries too, with the sum of their calls;
+ * a repository script that runs one and is missing here is a violation, so
+ * a new pull or download cannot escape the rule by moving into a script.
+ */
+export const BUDGETED_CALLS: readonly BudgetedCall[] = [
+  ...(Object.keys(PULL_MODE_BUDGET_MS) as PullMode[]).map(pullCall),
+  {
+    kind: "run artifact download",
+    pattern: /download-run-artifact\.sh(?=["'\s]|$)/u,
+    script: ARTIFACT_SCRIPT,
+    budgetMs: (repo, segment) =>
+      artifactDownloadBudgetMs(repo.read(ARTIFACT_SCRIPT) ?? "", segment),
+  },
+  {
+    kind: "pinned service containers",
+    pattern: /start-service-containers\.sh(?=["'\s]|$)/u,
+    script: "scripts/ci/start-service-containers.sh",
+    budgetMs: () => PULL_MODE_BUDGET_MS["--pull-images"],
+  },
+  {
+    kind: "API smoke images",
+    pattern: /pull-api-smoke-images\.sh(?=["'\s]|$)/u,
+    script: "scripts/ci/pull-api-smoke-images.sh",
+    budgetMs: () => PULL_MODE_BUDGET_MS["--pull-inventory"],
+  },
+  {
+    // It starts the service images a pull step before it prepared (see
+    // pull-api-smoke-images.sh and release.yml), so its pull finds them in
+    // the local store and spends no retry time.
+    kind: "API image smoke",
+    pattern: /smoke-api-image\.sh(?=["'\s]|$)/u,
+    script: "scripts/smoke-api-image.sh",
+    budgetMs: () => 0,
+  },
+  {
+    kind: "migration upgrade rehearsal",
+    pattern: /rehearse-migration-upgrade\.sh(?=["'\s]|$)/u,
+    script: "scripts/rehearse-migration-upgrade.sh",
+    budgetMs: () =>
+      PULL_MODE_BUDGET_MS["--pull-compose"] + PULL_MODE_BUDGET_MS["--pull"],
+  },
+  {
+    // Only --prepare is budgeted: later calls in the job reuse the image it
+    // pulled, and a step that runs the browser image without a prepare step
+    // before it pulls under its own, longer, test timeout.
+    kind: "pinned browser image",
+    pattern: /run-in-image\.sh["']?\s+--prepare(?![\w-])/u,
+    script: ".github/actions/setup-playwright/run-in-image.sh",
+    budgetMs: () => PULL_MODE_BUDGET_MS["--pull-large-image"],
+  },
+];
+
+type BudgetedUse = { kind: string; budgetMs: number; source: string };
+
+/** The budgeted calls one shell source makes, one per command segment. */
+export const budgetedUses = (
+  repo: Repository,
+  source: string,
+  label: string,
+): BudgetedUse[] =>
+  logicalLines(source).flatMap((line) =>
+    segments(line).flatMap((segment) => {
+      if (PROSE.test(segment)) {
+        return [];
+      }
+      const call = BUDGETED_CALLS.find(({ pattern }) => pattern.test(segment));
+      return call === undefined
+        ? []
+        : [
+            {
+              kind: call.kind,
+              budgetMs: call.budgetMs(repo, segment),
+              source: label,
+            },
+          ];
+    }),
+  );
+
+/** Repository scripts that make a budgeted call without an entry of their own. */
+export const unbudgetedScripts = (
+  repo: Repository,
+  scripts: readonly string[],
+): NetworkViolation[] => {
+  const owned = new Set(BUDGETED_CALLS.flatMap(({ script }) => script ?? []));
+  return scripts
+    .filter((file) => !owned.has(file) && !file.endsWith(".test.sh"))
+    .flatMap((file) => {
+      const uses = budgetedUses(repo, repo.read(file) ?? "", file);
+      return uses.length === 0
+        ? []
+        : [
+            {
+              id: violationId(file, "script", "budgeted calls", "budget"),
+              rule: "budget" as const,
+              message: `${file}: runs ${[...new Set(uses.map(({ kind }) => kind))].join(", ")}; add the script to BUDGETED_CALLS in scripts/check-ci-network-steps.ts with the worst case of its calls`,
+            },
+          ];
+    });
+};
+
+const MINUTE_MS = 60_000;
+
+type ActionSummary = { fetches: NetworkFetch[]; budgeted: BudgetedUse[] };
 
 /** Violations across the given workflow and composite action sources. */
 export const networkViolations = (
   repo: Repository,
   workflows: readonly string[],
   actions: readonly string[],
+  scripts: readonly string[] = [],
 ): NetworkViolation[] => {
   const violations = new Map<string, NetworkViolation>();
   const add = (violation: NetworkViolation) => {
@@ -783,7 +954,7 @@ export const networkViolations = (
     if (cached !== undefined) {
       return cached;
     }
-    const summary: ActionSummary = { fetches: [] };
+    const summary: ActionSummary = { fetches: [], budgeted: [] };
     if (stack.has(dir)) {
       return summary;
     }
@@ -813,6 +984,7 @@ export const networkViolations = (
           shell: shellContext(rawStep),
         });
         summary.fetches.push(...fetches);
+        summary.budgeted.push(...budgetedUses(repo, run, file));
         const unwrapped = fetches.filter((fetch) => !fetch.wrapped);
         if (unwrapped.length > 0) {
           add({
@@ -825,7 +997,9 @@ export const networkViolations = (
       const uses = rawStep["uses"];
       const nested = typeof uses === "string" ? localAction(uses) : null;
       if (nested !== null) {
-        summary.fetches.push(...summarizeAction(nested, stack).fetches);
+        const inner = summarizeAction(nested, stack);
+        summary.fetches.push(...inner.fetches);
+        summary.budgeted.push(...inner.budgeted);
       }
     }
     stack.delete(dir);
@@ -865,8 +1039,10 @@ export const networkViolations = (
           });
         }
         const fetches: NetworkFetch[] = [];
+        const budgeted: BudgetedUse[] = [];
         const run = step["run"];
         if (typeof run === "string") {
+          budgeted.push(...budgetedUses(repo, run, file));
           const own = runFetches(repo, run, {
             declared,
             actionDir: null,
@@ -888,7 +1064,27 @@ export const networkViolations = (
         }
         const action = typeof uses === "string" ? localAction(uses) : null;
         if (action !== null) {
-          fetches.push(...summarizeAction(action, new Set()).fetches);
+          const summary = summarizeAction(action, new Set());
+          fetches.push(...summary.fetches);
+          budgeted.push(...summary.budgeted);
+        }
+        const budget = budgeted.reduce((total, use) => total + use.budgetMs, 0);
+        // The step's own deadline, else its job's. An expression cannot be
+        // read statically and is not checked.
+        const deadline = hasTimeout(step)
+          ? step["timeout-minutes"]
+          : rawJob["timeout-minutes"];
+        if (
+          budget > 0 &&
+          typeof deadline === "number" &&
+          deadline * MINUTE_MS < budget
+        ) {
+          const minutes = Math.ceil(budget / MINUTE_MS);
+          add({
+            id: violationId(file, job, name, "budget"),
+            rule: "budget",
+            message: `${file}: ${job}: ${name}: ${[...new Set(budgeted.map(({ kind, source }) => `${kind} (${source})`))].join(", ")} retries for up to ${String(Math.round(budget / 1000))} s; declare timeout-minutes of at least ${String(minutes)} so a retry is never cut short`,
+          });
         }
         if (fetches.length > 0 && !hasTimeout(step)) {
           add({
@@ -899,6 +1095,9 @@ export const networkViolations = (
         }
       }
     }
+  }
+  for (const violation of unbudgetedScripts(repo, scripts)) {
+    add(violation);
   }
   return [...violations.values()].toSorted((left, right) => {
     if (left.id === right.id) {
@@ -913,7 +1112,7 @@ const AllowlistSchema = v.array(
     id: v.pipe(
       v.string(),
       v.regex(
-        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout)$/u,
+        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget)$/u,
         "id is file#job#step#rule",
       ),
     ),
@@ -974,6 +1173,9 @@ export const repositoryFiles = (root: string) => ({
       cwd: root,
     }),
   ].toSorted(),
+  scripts: [
+    ...new Bun.Glob("{scripts,.github}/**/*.sh").scanSync({ cwd: root }),
+  ].toSorted(),
 });
 
 export const diskRepository = (root: string): Repository => ({
@@ -1009,13 +1211,13 @@ if (import.meta.main) {
     process.exit(2);
   }
   const repo = diskRepository(root);
-  const { workflows, actions } = repositoryFiles(root);
+  const { workflows, actions, scripts } = repositoryFiles(root);
   const allowlist = parseAllowlist(
     repo.read(ALLOWLIST_REL) ?? "[]",
     ALLOWLIST_REL,
   );
   const report = evaluate(
-    networkViolations(repo, workflows, actions),
+    networkViolations(repo, workflows, actions, scripts),
     allowlist,
   );
   const added =

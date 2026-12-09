@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   escapeField,
   formatSummary,
@@ -43,6 +45,12 @@ import {
   validateInventory,
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
+import {
+  IMAGE_PULL_SCHEDULE,
+  LARGE_IMAGE_PULL_SCHEDULE,
+  PULL_CACHE_CHECK_MS,
+  pullScheduleBudgetMs,
+} from "./registry-retry";
 
 // Dynamic reads consume temporary fixtures (step summaries, command logs,
 // synced inventories) and the repository's JSON inventory, never a tracked
@@ -836,6 +844,8 @@ describe("pin list spelling", () => {
         env: {
           PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
           CI_IMAGE_MIRROR_ENABLED: "true",
+          // Retry waits are not what these fixtures test.
+          CI_IMAGE_PULL_WAIT_SCALE: "0",
         },
       });
     const mirrored = `ghcr.io/stella/ci-mirror/redis:8@sha256:${"2".repeat(64)}`;
@@ -1980,6 +1990,8 @@ esac
           env: {
             PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
             CI_IMAGE_MIRROR_ENABLED: "true",
+            // Retry waits are not what these fixtures test.
+            CI_IMAGE_PULL_WAIT_SCALE: "0",
             PULL_EVENTS: path.join(root, "pulls"),
           },
           stdout: "pipe",
@@ -2035,6 +2047,8 @@ esac
             ...process.env,
             PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
             CI_IMAGE_MIRROR_ENABLED: "true",
+            // Retry waits are not what these fixtures test.
+            CI_IMAGE_PULL_WAIT_SCALE: "0",
             // Outside merge groups and pull requests a missing digest falls back.
             GITHUB_EVENT_NAME: "push",
             BUILD_ARGS_LOG: log,
@@ -2100,6 +2114,8 @@ esac
           env: {
             PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
             CI_IMAGE_MIRROR_ENABLED: "true",
+            // Retry waits are not what these fixtures test.
+            CI_IMAGE_PULL_WAIT_SCALE: "0",
           },
           stderr: "pipe",
         },
@@ -2113,6 +2129,90 @@ esac
       expect(diagnostic).toContain(`Pulling pinned image ${image.source}`);
     },
   );
+
+  test("a pull alternates the mirror and the source, so an outage of either leaves the other an attempt", async () => {
+    const image = mirrorImages.at(0);
+    if (!image) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const mirror = mirrorImageReference(image);
+    // Both registries fail once; the mirror's second turn succeeds.
+    const root = fixture({
+      "bin/docker": `#!/bin/bash
+case "$1 $2" in
+  'image inspect') exit 1 ;;
+  'pull --quiet')
+    echo "$3" >> "$PULL_EVENTS"
+    [[ "$(grep -c . "$PULL_EVENTS")" -ge 3 ]] || { echo '503 Service Unavailable' >&2; exit 1; }
+    ;;
+  *) exit 2 ;;
+esac
+`,
+    });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--pull-images",
+        mirror,
+      ],
+      {
+        cwd: root,
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          PULL_EVENTS: path.join(root, "pulls"),
+          CI_IMAGE_PULL_WAIT_SCALE: "0",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [exit, stdout, diagnostic] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exit, diagnostic).toBe(0);
+    expect(readFileSync(path.join(root, "pulls"), "utf-8")).toBe(
+      `${mirror}\n${image.source}\n${mirror}\n`,
+    );
+    expect(stdout).toBe(`${mirror}\n`);
+  });
+
+  test("the wait scale accepts only a fraction, so it cannot lengthen a schedule", async () => {
+    const image = mirrorImages.at(0);
+    if (!image) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const root = fixture({ "bin/docker": "#!/bin/bash\nexit 1\n" });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--pull-images",
+        mirrorImageReference(image),
+      ],
+      {
+        cwd: root,
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          CI_IMAGE_PULL_WAIT_SCALE: "2",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [exit, diagnostic] = await Promise.all([
+      child.exited,
+      new Response(child.stderr).text(),
+    ]);
+    expect(exit).not.toBe(0);
+    expect(diagnostic).toContain(
+      "CI_IMAGE_PULL_WAIT_SCALE must be a number from 0 to 1, got '2'",
+    );
+  });
 });
 
 describe("lookups at run time", () => {
@@ -2135,6 +2235,8 @@ describe("lookups at run time", () => {
       env: {
         PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
         CI_IMAGE_MIRROR_ENABLED: "true",
+        // Retry waits are not what these fixtures test.
+        CI_IMAGE_PULL_WAIT_SCALE: "0",
         GITHUB_EVENT_NAME: "merge_group",
         GITHUB_JOB: "e2e",
       },
@@ -2159,6 +2261,8 @@ describe("lookups at run time", () => {
       env: {
         PATH: process.env["PATH"] ?? "",
         CI_IMAGE_MIRROR_ENABLED: "true",
+        // Retry waits are not what these fixtures test.
+        CI_IMAGE_PULL_WAIT_SCALE: "0",
       },
     });
     expect(result.exitCode).toBe(0);
@@ -2239,7 +2343,7 @@ describe("pinned image pull policy", () => {
   const unavailable =
     "unexpected status from HEAD request: 503 Service Unavailable";
 
-  test("retries an ambiguous not-found and a registry outage within the smoke budget", async () => {
+  test("retries an ambiguous not-found and a registry outage, each attempt longer than the last", async () => {
     const attempts: number[] = [];
     const waits: number[] = [];
     const errors = [ambiguous, unavailable];
@@ -2256,11 +2360,52 @@ describe("pinned image pull policy", () => {
       },
     );
     expect(result).toEqual({ kind: "pulled" });
-    expect(attempts).toEqual([30_000, 30_000, 30_000]);
-    expect(waits).toEqual([2000, 5000]);
-    expect(
-      [...attempts, ...waits].reduce((total, ms) => total + ms, 0),
-    ).toBeLessThan(110_000);
+    expect(attempts).toEqual(IMAGE_PULL_SCHEDULE.attemptTimeoutsMs);
+    expect(waits).toEqual(IMAGE_PULL_SCHEDULE.backoffMs);
+  });
+
+  test.each([
+    ["service", IMAGE_PULL_SCHEDULE],
+    ["large", LARGE_IMAGE_PULL_SCHEDULE],
+  ] as const)(
+    "a %s pull that keeps timing out spends exactly its budget and stops",
+    async (_label, schedule) => {
+      const spent: number[] = [];
+      const result = await pullPinnedImage(
+        async (timeout) => {
+          spent.push(timeout + PULL_CACHE_CHECK_MS);
+          return { kind: "timeout" };
+        },
+        async (delay) => {
+          spent.push(delay);
+        },
+        schedule,
+      );
+      expect(result).toEqual({
+        kind: "registry-unavailable",
+        lastFailure: "timeout",
+      });
+      expect(spent.reduce((total, ms) => total + ms, 0)).toBe(
+        pullScheduleBudgetMs(schedule),
+      );
+      const timeouts = schedule.attemptTimeoutsMs;
+      expect(
+        timeouts.every((ms, index) => ms >= (timeouts[index - 1] ?? 0)),
+      ).toBe(true);
+    },
+  );
+
+  test("refuses a schedule whose waits do not sit between its attempts", async () => {
+    const error = await rejectionOf(
+      pullPinnedImage(
+        async () => ({ kind: "pulled" }),
+        async () => {},
+        { attemptTimeoutsMs: [1000, 2000], backoffMs: [] },
+      ),
+    );
+    expect(String(error)).toContain(
+      "A pull schedule waits once between each pair of attempts",
+    );
   });
 
   const cases = [
@@ -2355,6 +2500,8 @@ esac
         PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
         RUNNER_TEMP: root,
         CI_IMAGE_MIRROR_ENABLED: "true",
+        // Retry waits are not what these fixtures test.
+        CI_IMAGE_PULL_WAIT_SCALE: "0",
       },
     },
   );
@@ -2499,6 +2646,8 @@ esac
           POSTGRES_CLEAN_IMAGE: postgresInput,
           REDIS_IMAGE: redis,
           GITHUB_OUTPUT: path.join(root, "output"),
+          // Retry waits are not what this fixture tests.
+          CI_IMAGE_PULL_WAIT_SCALE: "0",
         },
         stderr: "pipe",
       },

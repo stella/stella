@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import {
+  artifactDownloadBudgetMs,
   evaluate,
   networkViolations,
   parseAllowlist,
   scanShell,
 } from "./check-ci-network-steps";
+import { PULL_MODE_BUDGET_MS } from "./ci-service-images";
 
 const WORKFLOW = ".github/workflows/fixture.yml";
 
@@ -33,8 +36,9 @@ const check = (files: Files, allowlist: readonly string[] = []) => {
   const actions = Object.keys(files).filter((file) =>
     file.endsWith("/action.yml"),
   );
+  const scripts = Object.keys(files).filter((file) => file.endsWith(".sh"));
   return evaluate(
-    networkViolations(repository(files), workflows, actions),
+    networkViolations(repository(files), workflows, actions, scripts),
     allowlist,
   );
 };
@@ -715,6 +719,137 @@ runs:
         ".github/actions/tool/action.yml: Install: route curl (apps/web/scripts/install-tool.sh) through scripts/retry.sh",
         `${WORKFLOW}: build: Install tool: curl (apps/web/scripts/install-tool.sh) needs a step timeout-minutes`,
       ].toSorted(),
+    );
+  });
+});
+
+describe("retry budgets", () => {
+  const ARTIFACT_SCRIPT = "scripts/download-run-artifact.sh";
+  const artifactScript = readFileSync(ARTIFACT_SCRIPT, "utf-8");
+  const minutes = (ms: number) => Math.ceil(ms / 60_000);
+  const imagePull = PULL_MODE_BUDGET_MS["--pull-images"];
+  const browserPull = PULL_MODE_BUDGET_MS["--pull-large-image"];
+
+  test("a step whose deadline cuts a pull's retries short fails with the minimum", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: ${String(minutes(imagePull) - 1)}
+        run: bun scripts/ci-service-images.ts --pull-images "$IMAGE"
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start services: pinned image pull (--pull-images) (${WORKFLOW}) retries for up to ${String(Math.round(imagePull / 1000))} s; declare timeout-minutes of at least ${String(minutes(imagePull))} so a retry is never cut short`,
+    ]);
+  });
+
+  test("a step that outlasts the pull's retries passes", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: ${String(minutes(imagePull))}
+        run: image=$(bun .workflow-tooling/scripts/ci-service-images.ts --pull-images "$IMAGE")
+`),
+    });
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test.each([
+    [minutes(browserPull) - 1, 1],
+    [minutes(browserPull), 0],
+  ])(
+    "without a step deadline a job deadline of %i minutes gives %i violations",
+    (jobMinutes, count) => {
+      const report = check({
+        [WORKFLOW]: `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${String(jobMinutes)}
+    steps:
+      - name: Pull browser image
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+      - name: Use browser image
+        timeout-minutes: 1
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun test
+`,
+      });
+
+      expect(report.errors).toHaveLength(count);
+      for (const error of report.errors) {
+        expect(error).toStartWith(
+          `${WORKFLOW}: build: Pull browser image: pinned browser image`,
+        );
+      }
+    },
+  );
+
+  test("calls in a composite action and the caller's own run add up", () => {
+    const files = {
+      ".github/actions/stack/action.yml": `name: Stack
+runs:
+  using: composite
+  steps:
+    - name: Pull
+      shell: bash
+      run: bun scripts/ci-service-images.ts --pull-compose docker-compose.yml postgres
+    - name: Download build
+      shell: bash
+      run: bash scripts/download-run-artifact.sh --name web-build --path dist
+`,
+      [ARTIFACT_SCRIPT]: artifactScript,
+    };
+    const budget =
+      PULL_MODE_BUDGET_MS["--pull-compose"] +
+      artifactDownloadBudgetMs(artifactScript, "--name web-build");
+    const report = check({
+      ...files,
+      [WORKFLOW]: workflow(`      - name: Setup stack
+        timeout-minutes: ${String(minutes(budget) - 1)}
+        uses: ./.github/actions/stack
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Setup stack: pinned image pull (--pull-compose) (.github/actions/stack/action.yml), run artifact download (.github/actions/stack/action.yml) retries for up to ${String(Math.round(budget / 1000))} s; declare timeout-minutes of at least ${String(minutes(budget))} so a retry is never cut short`,
+    ]);
+  });
+
+  test("an artifact download's worst case follows the script's attempts, pauses and listing", () => {
+    // Three attempts of 60 s, each with 10 s of kill grace, and 5 + 15 s of
+    // pauses; a pattern adds the artifact listing under the same bound.
+    expect(artifactDownloadBudgetMs(artifactScript, "--name a")).toBe(
+      (3 * 70 + 20) * 1000,
+    );
+    expect(artifactDownloadBudgetMs(artifactScript, "--pattern 'a-*'")).toBe(
+      (4 * 70 + 20) * 1000,
+    );
+    expect(() => artifactDownloadBudgetMs("#!/bin/bash\n", "--name a")).toThrow(
+      "changed shape",
+    );
+  });
+
+  test("a script that pulls without a budget entry fails, even unused", () => {
+    const report = check({
+      "scripts/ci/new-pull.sh":
+        '#!/bin/bash\nimage=$(bun "$here/../ci-service-images.ts" --pull-images "$1")\n',
+    });
+
+    expect(report.errors).toEqual([
+      "scripts/ci/new-pull.sh: runs pinned image pull (--pull-images); add the script to BUDGETED_CALLS in scripts/check-ci-network-steps.ts with the worst case of its calls",
+    ]);
+  });
+
+  test("every pull mode the image script accepts has a budget", () => {
+    const source = readFileSync("scripts/ci-service-images.ts", "utf-8");
+    const modes = new Set(
+      [...source.matchAll(/mode === "(--pull[\w-]*)"/gu)].map(
+        ([, mode]) => mode,
+      ),
+    );
+    expect([...modes].toSorted()).toEqual(
+      Object.keys(PULL_MODE_BUDGET_MS).toSorted(),
     );
   });
 });
