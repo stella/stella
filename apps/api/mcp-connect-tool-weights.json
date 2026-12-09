@@ -209,9 +209,9 @@
       "name": "list_contacts",
       "nameChars": 13,
       "descriptionChars": 233,
-      "inputSchemaChars": 577,
-      "totalChars": 823,
-      "estimatedTokens": 323
+      "inputSchemaChars": 576,
+      "totalChars": 822,
+      "estimatedTokens": 322
     },
     {
       "name": "list_documents",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157428,
-    "estimatedTokens": 62675
+    "characters": 157427,
+    "estimatedTokens": 62674
   }
 }

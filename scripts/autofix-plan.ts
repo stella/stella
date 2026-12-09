@@ -1,10 +1,5 @@
-import { planAutofix } from "./autofix-push-scope";
-import {
-  allowedOutputs,
-  GENERATORS,
-  orderGenerators,
-  runGenerators,
-} from "./generated-files";
+import { generatorsFromPlanIds, planAutofix } from "./autofix-push-scope";
+import { allowedOutputs, runGenerators } from "./generated-files";
 
 // The explicit type lets calls narrow the values they reject.
 const fail: (message: string) => never = (message) => {
@@ -16,20 +11,8 @@ const [rawMode, ...args] = process.argv.slice(2);
 const mode = rawMode ?? "";
 
 const selectedFromIds = (ids: string) => {
-  if (ids === "") {
-    fail("Autofix plan has no selected generators");
-  }
-  const requested = ids.split(",");
-  const selected = GENERATORS.filter((generator) =>
-    requested.includes(generator.id),
-  );
-  if (
-    selected.length !== requested.length ||
-    selected.some((generator) => !generator.autofix)
-  ) {
-    fail("Autofix plan contains an unknown or ineligible generator");
-  }
-  return orderGenerators(selected);
+  const selection = generatorsFromPlanIds(ids);
+  return selection.ok ? selection.generators : fail(selection.reason);
 };
 
 switch (mode) {

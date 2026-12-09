@@ -8,7 +8,7 @@
  * behind an ordinary-looking page. A cursor is therefore read only by the order
  * that issued it.
  *
- *     relevance: base64("<score>:relevance:<decisionId>")
+ *     relevance: base64url("<score>:relevance:<decisionId>")
  *     newest:    the date order's cursor (`decision-date-order.ts`), scoped to
  *                `newest`
  */

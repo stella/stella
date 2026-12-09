@@ -9,6 +9,7 @@ import {
   compareVersions,
   parseFailures,
   parsePlan,
+  PIN_HOLDS,
   readCurrentPins,
   readSourceTexts,
   regeneratedFiles,
@@ -173,6 +174,9 @@ const world = (
   };
 };
 
+/** Resolution with no pin held, for the tests of a held pin's own resolver. */
+const UNHELD = {};
+
 const SNOWBALL_TAGS = [
   {
     tag: "v3.1.1",
@@ -244,6 +248,7 @@ describe("pin resolution", () => {
       world({ tags: SNOWBALL_TAGS, snowballMain: settled(sha("b")) }),
       PINS,
       NOW,
+      UNHELD,
     );
     expect(plan.bumps).toEqual([
       {
@@ -265,6 +270,7 @@ describe("pin resolution", () => {
       }),
       PINS,
       NOW,
+      UNHELD,
     );
     expect(plan.bumps).toEqual([]);
   });
@@ -284,9 +290,58 @@ describe("pin resolution", () => {
         },
       ],
     });
-    expect(await rejectionOf(resolvePlan(moved, PINS, NOW))).toMatchObject({
+    expect(
+      await rejectionOf(resolvePlan(moved, PINS, NOW, UNHELD)),
+    ).toMatchObject({
       message: expect.stringMatching(/the tag moved/u),
     });
+  });
+
+  test("a held pin is never resolved, so a data refresh never carries its move", async () => {
+    const plan = await resolvePlan(
+      world({
+        holidays: {
+          "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
+          "0.110": { at: CUTOFF_MS - DAY_MS },
+        },
+        tags: SNOWBALL_TAGS,
+        snowballMain: settled(sha("b")),
+        failing:
+          "https://api.github.com/repos/snowballstem/snowball/git/matching-refs/tags/v?per_page=100&page=1",
+      }),
+      PINS,
+      NOW,
+      { snowball: "held for this test" },
+    );
+    expect(plan.bumps.map(({ pin }) => pin)).toEqual(["holidays"]);
+  });
+
+  test("the stemmer release is held by default, with the reason the body gives", async () => {
+    const plan = await resolvePlan(
+      world({ tags: SNOWBALL_TAGS, snowballMain: settled(sha("b")) }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([]);
+    expect(PIN_HOLDS.snowball).toMatch(/full search reindex/u);
+    const body = renderBody(
+      {
+        cutoff: iso(CUTOFF_MS),
+        bumps: [
+          {
+            pin: "holidays",
+            from: "0.109",
+            to: "0.110",
+            publishedAt: iso(CUTOFF_MS),
+          },
+        ],
+      },
+      [],
+    );
+    expect(body).toContain(`- Snowball: ${String(PIN_HOLDS.snowball)}`);
+    expect(
+      renderBody({ cutoff: iso(CUTOFF_MS), bumps: [] }, [], UNHELD),
+    ).not.toContain("Held");
   });
 
   test("an upstream API error fails the whole plan, so no other pin moves", async () => {

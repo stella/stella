@@ -28,6 +28,7 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { SHAREPOINT_CURSOR_MAX_CHARS } from "@/api/handlers/sharepoint/browse-input";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { graphResponseFailureReason } from "@/api/lib/auth/microsoft365/graph-response-failure";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -189,6 +190,14 @@ const upstreamError = (message: string, cause?: unknown): HandlerError<502> =>
  * the stored grant no longer works (revoked consent, disabled account), so it
  * asks for a reconnect rather than a retry.
  */
+const invalidCursorError = () =>
+  new HandlerError({
+    status: 400,
+    code: SHAREPOINT_REFUSAL_CODE.invalidCursor,
+    message: "Microsoft Graph rejected the pagination cursor",
+    hint: "Restart the listing without a cursor.",
+  });
+
 export const graphRefusal = ({
   status,
   retryAfter,
@@ -201,12 +210,7 @@ export const graphRefusal = ({
   switch (status) {
     case 400:
       return cursorSent
-        ? new HandlerError({
-            status: 400,
-            code: SHAREPOINT_REFUSAL_CODE.invalidCursor,
-            message: "Microsoft Graph rejected the pagination cursor",
-            hint: "Restart the listing without a cursor.",
-          })
+        ? invalidCursorError()
         : upstreamError("Microsoft Graph rejected the request (HTTP 400)");
     case 401:
       return reconnectRequiredError();
@@ -238,43 +242,76 @@ export const graphRefusal = ({
 };
 
 /**
- * The cursor for the page after this one: the query string of Graph's
- * `@odata.nextLink`. Only the query string travels, never the URL, so a
- * client-supplied cursor is replayed against a path and host this API chose
- * and cannot steer the request elsewhere. A next link without a query string
- * would drop the remaining pages silently, so it is an upstream error.
+ * The cursor for the page after this one: Graph's `@odata.nextLink` query
+ * string without the parameters `replayQuery` sets again from the route's own
+ * first-page query, as unpadded base64url. Only the query string travels,
+ * never the URL, so a client-supplied cursor is replayed against a path and
+ * host this API chose and cannot steer the request elsewhere; base64url keeps
+ * it to its unreserved characters in the client's URL. A next link with no
+ * continuation left would drop the remaining pages silently, and one longer
+ * than the listing's cursor admits could not be sent back, so both are
+ * upstream errors.
  */
 export const cursorFromNextLink = (
   nextLink: string | undefined,
+  replayed: Readonly<Record<string, string>>,
+  maxChars: number,
 ): Result<string | null, HandlerError<502>> => {
   if (nextLink === undefined) {
     return Result.ok(null);
   }
   const url = URL.parse(nextLink);
-  if (url === null || url.search.length <= 1) {
+  const continuation = new URLSearchParams(url?.search ?? "");
+  for (const key of Object.keys(replayed)) {
+    continuation.delete(key);
+  }
+  if (url === null || continuation.size === 0) {
     return Result.err(
       upstreamError("Microsoft Graph returned an unusable next-page link"),
     );
   }
-  return Result.ok(url.search.slice(1));
+  const cursor = Buffer.from(continuation.toString()).toBase64({
+    alphabet: "base64url",
+    omitPadding: true,
+  });
+  return cursor.length > maxChars
+    ? Result.err(
+        upstreamError(
+          "Microsoft Graph returned a next-page token longer than a page link carries",
+        ),
+      )
+    : Result.ok(cursor);
 };
 
 /**
  * The query for one page. A cursor carries Graph's continuation token, but
  * the parameters this API chose for the first page (`$top`, `$select`, the
  * search) are set again over it, so a client cursor cannot raise the page
- * size past the validated limit or change what is selected.
+ * size past the validated limit or change what is selected. A cursor whose
+ * bytes are not UTF-8 was not issued here and is refused like one Graph
+ * rejects.
  */
 export const replayQuery = (
   cursor: string | null,
-  query: Record<string, string>,
-): URLSearchParams => {
-  const params = new URLSearchParams(cursor ?? "");
+  query: Readonly<Record<string, string>>,
+): Result<URLSearchParams, HandlerError<400>> => {
+  const continuation =
+    cursor === null
+      ? Result.ok("")
+      : Result.try(() =>
+          CURSOR_DECODER.decode(Buffer.from(cursor, "base64url")),
+        );
+  if (Result.isError(continuation)) {
+    return Result.err(invalidCursorError());
+  }
+  const params = new URLSearchParams(continuation.value);
   for (const [key, value] of Object.entries(query)) {
     params.set(key, value);
   }
-  return params;
+  return Result.ok(params);
 };
+
+const CURSOR_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type GraphJsonRequest = {
   accessToken: AccessToken;
@@ -339,6 +376,8 @@ type GraphListRequest<TSchema extends v.GenericSchema> = {
   /** First-page query; a cursor replaces it whole. */
   query: Record<string, string>;
   cursor: string | null;
+  /** Which listing, for the longest cursor its route admits. */
+  listing: keyof typeof SHAREPOINT_CURSOR_MAX_CHARS;
   itemSchema: TSchema;
 };
 
@@ -349,14 +388,19 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
   path,
   query,
   cursor,
+  listing,
   itemSchema,
 }: GraphListRequest<TSchema>): Promise<
   Result<GraphListPage<v.InferOutput<TSchema>>, SharepointGraphError>
 > => {
+  const pageQuery = replayQuery(cursor, query);
+  if (Result.isError(pageQuery)) {
+    return pageQuery;
+  }
   const body = await getGraphJson({
     accessToken,
     path,
-    query: replayQuery(cursor, query),
+    query: pageQuery.value,
     cursorSent: cursor !== null,
   });
   if (Result.isError(body)) {
@@ -376,7 +420,11 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
     );
   }
 
-  const nextCursor = cursorFromNextLink(parsed.output["@odata.nextLink"]);
+  const nextCursor = cursorFromNextLink(
+    parsed.output["@odata.nextLink"],
+    query,
+    SHAREPOINT_CURSOR_MAX_CHARS[listing],
+  );
   if (Result.isError(nextCursor)) {
     return nextCursor;
   }
@@ -426,6 +474,7 @@ export const listSharepointSites = async ({
   Result<GraphListPage<SharepointSite>, SharepointGraphError>
 > => {
   const page = await listGraphPage({
+    listing: "sites",
     accessToken,
     path: search === null ? "/me/followedSites" : "/sites",
     query: search === null ? {} : { search },
@@ -479,6 +528,7 @@ export const listSharepointDrives = async ({
   Result<Page<SharepointDrive>, SharepointGraphError>
 > => {
   const page = await listGraphPage({
+    listing: "drives",
     accessToken,
     path:
       siteId === null
@@ -574,6 +624,7 @@ export const listSharepointChildren = async ({
 > => {
   const drivePath = drivePathOf(driveId);
   const page = await listGraphPage({
+    listing: "children",
     accessToken,
     path:
       itemId === SHAREPOINT_ROOT_ITEM_ID

@@ -35,6 +35,18 @@ export const RANK = {
     weight: 3,
   },
   special: { tier: 1, tierLabel: "special", weight: 3 },
+  // An authority that decides a remedy against its own first-instance
+  // decisions: both instances sit below every court, the remedy above.
+  "authority-second-instance": {
+    tier: 1,
+    tierLabel: "authority-second-instance",
+    weight: 3,
+  },
+  "authority-first-instance": {
+    tier: 1,
+    tierLabel: "authority-first-instance",
+    weight: 2,
+  },
 } as const satisfies Record<string, CourtRank>;
 
 /** The rank each United States directory tier holds. */

@@ -87,7 +87,9 @@ afterAll(async () => {
 const countQueries = async (headers: Record<string, string>) => {
   const response = await server.fetch(
     new Request("http://localhost/chat/skill-availability", {
-      headers,
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: "{}",
     }),
   );
   expect(response.status).toBe(200);

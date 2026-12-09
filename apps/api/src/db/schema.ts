@@ -75,6 +75,7 @@ export * from "./schema/usage";
 export * from "./schema/professional-use";
 export * from "./schema/action-costs";
 export * from "./schema/workflow";
+export * from "./schema/matter-deadlines";
 export * from "./schema/signals";
 export * from "./schema/notifications";
 export * from "./schema/push-devices";

@@ -3,6 +3,10 @@ import nodePath from "node:path";
 
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 import { US_COURTS } from "@stll/api-contract/us-courts";
 import { SK_ECLI_COURTS } from "@stll/case-law-ingestion-core/ecli-court-codes";
 
@@ -15,6 +19,7 @@ import {
   courtWeightSeedSql,
   seededCourtWeightEntries,
 } from "@/api/handlers/case-law/court-weight-seed";
+import { courtWeightFromMap } from "@/api/lib/case-law/court-weights";
 import {
   HIGHEST_COURT_TIER,
   LOWEST_COURT_TIER,
@@ -40,6 +45,18 @@ const SEEDED_AFTER_THE_FULL_SEED: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Rows of a fully seeded jurisdiction added later by that jurisdiction's own
+ * migration, keyed `country:pattern`: the full seed never rendered them.
+ */
+const ROWS_SEEDED_AFTER_THE_FULL_SEED: ReadonlySet<string> = new Set([
+  "CZE:^úřad pro ochranu hospodářské soutěže$",
+]);
+
+const seededByTheFullSeed = (row: CourtWeightSeedRow): boolean =>
+  !SEEDED_AFTER_THE_FULL_SEED.has(row.country) &&
+  !ROWS_SEEDED_AFTER_THE_FULL_SEED.has(`${row.country}:${row.courtPattern}`);
+
+/**
  * Jurisdictions whose enrolled courts include no constitutional court, so the
  * seed declares no constitutional rank for them.
  */
@@ -53,6 +70,7 @@ const HISTORICAL_SVK_SEED = [
   {
     country: "SVK",
     courtPattern: "ústavný súd",
+    instance: null,
     tier: 4,
     tierLabel: "constitutional",
     weight: 10,
@@ -60,6 +78,7 @@ const HISTORICAL_SVK_SEED = [
   {
     country: "SVK",
     courtPattern: "najvyšší",
+    instance: null,
     tier: 3,
     tierLabel: "supreme",
     weight: 8,
@@ -67,6 +86,7 @@ const HISTORICAL_SVK_SEED = [
   {
     country: "SVK",
     courtPattern: "krajský súd",
+    instance: null,
     tier: 2,
     tierLabel: "regional",
     weight: 4,
@@ -78,14 +98,14 @@ describe("court weight seed", () => {
     const full = await Bun.file(
       migrationPath("20260918210100_case_law_court_weight_seed_hun"),
     ).text();
-    const fullRows = COURT_WEIGHT_SEED.filter(
-      (row) => !SEEDED_AFTER_THE_FULL_SEED.has(row.country),
-    ).flatMap((row) => {
-      if (row.country !== "SVK") {
-        return [row];
-      }
-      return row.courtPattern === "ústavný súd" ? HISTORICAL_SVK_SEED : [];
-    });
+    const fullRows = COURT_WEIGHT_SEED.filter(seededByTheFullSeed).flatMap(
+      (row) => {
+        if (row.country !== "SVK") {
+          return [row];
+        }
+        return row.courtPattern === "ústavný súd" ? HISTORICAL_SVK_SEED : [];
+      },
+    );
     expect(full.trimEnd().endsWith(courtWeightSeedSql(fullRows))).toBe(true);
 
     const usa = await Bun.file(
@@ -100,6 +120,64 @@ describe("court weight seed", () => {
     expect(svk.trimEnd().endsWith(courtWeightJurisdictionSeedSql("SVK"))).toBe(
       true,
     );
+  });
+
+  test("a rendered seed refuses an instance-scoped row", () => {
+    // The rendered seeds key rows by (country, court_pattern); the scoped
+    // rows came with a literal seed of their own.
+    expect(() => courtWeightSeedSql(COURT_WEIGHT_SEED)).toThrow(
+      "cannot carry an instance-scoped row",
+    );
+    expect(() => courtWeightJurisdictionSeedSql("CZE")).toThrow(
+      "cannot carry an instance-scoped row",
+    );
+  });
+
+  test("the competition authority ranks by the instance its decision states", () => {
+    const map = courtWeightMapFromSeed();
+    const court = "Úřad pro ochranu hospodářské soutěže";
+    const rankAt = (instance: DecisionInstance | null) =>
+      courtWeightFromMap(map, { court, country: "CZE", instance });
+    expect(rankAt(DECISION_INSTANCE.SECOND)).toEqual({ tier: 1, weight: 3 });
+    expect(rankAt(DECISION_INSTANCE.FIRST)).toEqual({ tier: 1, weight: 2 });
+    expect(rankAt(null)).toEqual({ tier: 1, weight: 2 });
+    // Every court sits above it, and the remedy stays below a regional court.
+    expect(
+      courtWeightFromMap(map, {
+        court: "Krajský soud v Brně",
+        country: "CZE",
+        instance: DECISION_INSTANCE.SECOND,
+      }),
+    ).toEqual({ tier: 2, weight: 4 });
+    // A name the pattern does not anchor is not the authority.
+    expect(
+      courtWeightFromMap(map, {
+        court: `${court} v Brně`,
+        country: "CZE",
+        instance: DECISION_INSTANCE.SECOND,
+      }),
+    ).toEqual({ tier: 1, weight: 1 });
+  });
+
+  test("an instance-scoped row keeps its court's tier and a row for any instance", () => {
+    // Tier reads rank at no instance (`COURT_TIER_INSTANCE`): that equals the
+    // decision's own rank only while every scoped row shares the tier of its
+    // pattern's row for any instance, and that row exists.
+    const scoped = COURT_WEIGHT_SEED.filter((row) => row.instance !== null);
+    expect(scoped.length).toBeGreaterThan(0);
+    for (const row of scoped) {
+      const anyInstance = COURT_WEIGHT_SEED.find(
+        (candidate) =>
+          candidate.country === row.country &&
+          candidate.courtPattern === row.courtPattern &&
+          candidate.instance === null,
+      );
+      expect([row.courtPattern, row.instance, anyInstance?.tier]).toEqual([
+        row.courtPattern,
+        row.instance,
+        row.tier,
+      ]);
+    }
   });
 
   test("the flat seed keeps the jurisdiction order the migrations rendered", () => {
@@ -265,6 +343,7 @@ describe("court weight seed", () => {
       {
         country: "POL",
         courtPattern: "trybunał konstytucyjny",
+        instance: null,
         tier: 4,
         tierLabel: "constitutional",
         weight: 10,
@@ -272,6 +351,7 @@ describe("court weight seed", () => {
       {
         country: "POL",
         courtPattern: "sąd najwyższy|naczelny sąd administracyjny",
+        instance: null,
         tier: 3,
         tierLabel: "supreme",
         weight: 8,
@@ -279,6 +359,7 @@ describe("court weight seed", () => {
       {
         country: "POL",
         courtPattern: "sąd apelacyjny|wojewódzki sąd administracyjny",
+        instance: null,
         tier: 2,
         tierLabel: "appeal",
         weight: 5,
@@ -286,6 +367,7 @@ describe("court weight seed", () => {
       {
         country: "POL",
         courtPattern: "sąd okręgowy",
+        instance: null,
         tier: 2,
         tierLabel: "regional",
         weight: 4,
@@ -293,6 +375,7 @@ describe("court weight seed", () => {
       {
         country: "POL",
         courtPattern: "krajowa izba odwoławcza",
+        instance: null,
         tier: 1,
         tierLabel: "procurement-review",
         weight: 3,
@@ -300,6 +383,7 @@ describe("court weight seed", () => {
       {
         country: "POL",
         courtPattern: "sąd rejonowy",
+        instance: null,
         tier: 1,
         tierLabel: "district",
         weight: 2,
@@ -427,6 +511,7 @@ describe("court weight seed", () => {
       {
         country: "USA",
         courtPattern: "^supreme court of the united states$",
+        instance: null,
         tier: 3,
         tierLabel: "supreme",
         weight: 8,
@@ -456,9 +541,9 @@ describe("court weight seed", () => {
     );
   });
 
-  test("patterns are unique per jurisdiction and compile case-insensitively", () => {
+  test("patterns are unique per jurisdiction and instance and compile case-insensitively", () => {
     const keys = COURT_WEIGHT_SEED.map(
-      (row) => `${row.country}:${row.courtPattern}`,
+      (row) => `${row.country}:${row.courtPattern}:${String(row.instance)}`,
     );
     expect(new Set(keys).size).toBe(keys.length);
     const entries = courtWeightEntriesFromSeed();

@@ -109,6 +109,7 @@ describe("public corpus admission policy", () => {
     expect(publicReadTimeoutError(observed)).toBeNull();
     const request = new Request(
       `http://localhost${versioned("/law/statutes/search")}`,
+      { method: "POST" },
     );
     runPublicReadRequest(
       { request, route: versioned("/law/statutes/search") },
@@ -237,13 +238,13 @@ describe("public corpus admission policy", () => {
 
   test("search and aggregate endpoints use their expensive admission classes", () => {
     const expected = {
-      "GET /law/statutes/search": "search",
+      "POST /law/statutes/search": "search",
       "POST /case/decisions/search": "search",
       "GET /case/decisions": "browse",
       "GET /law/statutes/facets": "aggregate",
       "GET /case/decisions/facets": "aggregate",
       "GET /case/provisions/citation-counts": "aggregate",
-      "GET /case/provisions/citing-decisions": "aggregate",
+      "POST /case/provisions/citing-decisions": "aggregate",
       "POST /law/statutes/resolve": "aggregate",
       "GET /law/statutes/:documentId": "browse",
       "GET /case/decisions/:decisionId": "browse",
@@ -322,7 +323,7 @@ describe("public corpus admission policy", () => {
     ).toBe("browse");
     for (const key of [
       "GET /law/statutes/facets",
-      "GET /law/statutes/search",
+      "POST /law/statutes/search",
       "GET /law/statutes/by-eli",
       "GET /case/decisions/facets",
       "GET /case/decisions/status",
@@ -348,7 +349,7 @@ describe("public corpus admission policy", () => {
 
   test("unrelated routes, unsupported methods and unversioned paths remain outside admission", () => {
     for (const route of [
-      { method: "POST", path: versioned("/law/statutes/search") },
+      { method: "GET", path: versioned("/law/statutes/search") },
       { method: "GET", path: versioned("/case/decisions/:decisionId/extra") },
       { method: "GET", path: versioned("/lawyers/statutes") },
       { method: "GET", path: "/health" },

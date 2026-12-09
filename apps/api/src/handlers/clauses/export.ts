@@ -13,8 +13,8 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
+import { resourceIdSchema, uniqueItems } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
-import { brandPersistedClauseId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { isRecord } from "@/api/lib/type-guards";
@@ -30,9 +30,19 @@ import { normalizeClauseMetadata } from "./metadata";
 
 const CLAUSE_LIBRARY_AUDIT_RESOURCE_ID = "clause-library";
 
-const exportQuerySchema = v.object({
+/**
+ * What to export. A selection names up to the export's row cap of clauses,
+ * which no URL carries, so the request is a POST with the selection in its
+ * body.
+ */
+const exportBodySchema = v.object({
   ids: v.optional(
-    v.pipe(v.string(), v.maxLength(LIMITS.clauseExportLimit * 40)),
+    v.pipe(
+      v.array(resourceIdSchema("clause")),
+      v.minLength(1),
+      v.maxLength(LIMITS.clauseExportLimit),
+      uniqueItems(),
+    ),
   ),
   format: v.optional(v.picklist(["csv", "json"])),
 });
@@ -41,25 +51,19 @@ type ExportProps = {
   safeDb: SafeDb;
   recordAuditEvent: AuditRecorder;
   organizationId: SafeId<"organization">;
-  query: v.InferOutput<typeof exportQuerySchema>;
+  body: v.InferOutput<typeof exportBodySchema>;
 };
 
 export const exportHandler = async function* ({
   safeDb,
   recordAuditEvent,
   organizationId,
-  query,
+  body,
 }: ExportProps) {
   const conditions = [eq(clauses.organizationId, organizationId)];
 
-  if (query.ids) {
-    const idList = query.ids.split(",").flatMap((s) => {
-      const trimmed = s.trim();
-      return trimmed ? [brandPersistedClauseId(trimmed)] : [];
-    });
-    if (idList.length > 0) {
-      conditions.push(inArray(clauses.id, idList));
-    }
+  if (body.ids !== undefined) {
+    conditions.push(inArray(clauses.id, body.ids));
   }
 
   const rows = yield* Result.await(
@@ -81,7 +85,7 @@ export const exportHandler = async function* ({
     ),
   );
 
-  const format = query.format ?? "json";
+  const format = body.format ?? "json";
   yield* Result.await(
     safeDb(async (tx) => {
       await recordAuditEvent(tx, {
@@ -222,8 +226,8 @@ const config = {
   description:
     "Download the organization's clauses as a single file: JSON by default, " +
     "carrying each clause with its variants, metadata, and category path, or " +
-    "CSV with slug, title, body text, and tags per clause. Pass ids as a " +
-    "comma-separated list to export a subset; the number of rows is capped. " +
+    "CSV with slug, title, body text, and tags per clause. Pass ids, a list " +
+    "of clause ids, to export a subset; the number of rows is capped. " +
     "The JSON form is exactly what clauses.import reads back.",
   permissions: { workspace: ["read"] },
   mcp: {
@@ -243,17 +247,22 @@ const config = {
         "returns the same clause data page by page; the single downloadable export file is not produced",
     },
   },
-  query: exportQuerySchema,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads the organization's clauses; writes only the export's audit record.",
+  },
+  body: exportBodySchema,
 } satisfies HandlerConfig;
 
 const exportClauses = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, query, recordAuditEvent }) {
+  async function* ({ safeDb, session, body, recordAuditEvent }) {
     return yield* exportHandler({
       safeDb,
       recordAuditEvent,
       organizationId: session.activeOrganizationId,
-      query,
+      body,
     });
   },
 );

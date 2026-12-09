@@ -6,20 +6,21 @@ import { listSharepointSites } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { searchQueryParamSchema } from "@/api/lib/custom-schema";
 
 const requestQuery = v.strictObject({
   search: v.optional(
     v.pipe(
-      v.string(),
+      searchQueryParamSchema,
+      v.maxLength(200),
       v.trim(),
       v.minLength(1),
-      v.maxLength(200),
       v.description(
         "Words to find sites by name; omit to list the sites the user follows",
       ),
     ),
   ),
-  cursor: v.optional(sharepointCursorSchema),
+  cursor: v.optional(sharepointCursorSchema("sites")),
 });
 
 const config = {

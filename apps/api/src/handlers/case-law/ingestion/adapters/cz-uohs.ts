@@ -22,6 +22,10 @@ import {
   type TextAbsenceReason,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
+import {
   inspectPublisherJson,
   readPublisherTextPage,
   settleCheckedPublisherPage,
@@ -253,6 +257,43 @@ export const czUohsCollectionOf = (
     .map(collectionFromUrl)
     .filter((value): value is CzUohsCollection => value !== undefined);
   return values.length === 1 ? values.at(0) : undefined;
+};
+
+/** The office's instance code list, by the code its entry's URL names. */
+const CZ_UOHS_INSTANCE_BY_CODE: ReadonlyMap<string, DecisionInstance> = new Map(
+  [
+    ["1", DECISION_INSTANCE.FIRST],
+    ["2", DECISION_INSTANCE.SECOND],
+  ],
+);
+
+const CZ_UOHS_INSTANCE_ENTRY_PATH =
+  /^\/cs\/ciselniky\/instance\/(?<code>[^/]+)\.html$/u;
+
+/** The instance one code-list URL names, or undefined for any other URL. */
+const czUohsInstanceOfUrl = (url: string): DecisionInstance | undefined => {
+  if (!URL.canParse(url)) {
+    return undefined;
+  }
+  const { hostname, pathname } = new URL(url);
+  const code =
+    hostname === "uohs.gov.cz"
+      ? CZ_UOHS_INSTANCE_ENTRY_PATH.exec(pathname)?.groups?.["code"]
+      : undefined;
+  return code === undefined ? undefined : CZ_UOHS_INSTANCE_BY_CODE.get(code);
+};
+
+/**
+ * The instance a decision's record states through the office's code list, or
+ * undefined when it states none, a code the list does not hold, or more than
+ * one. Read from the record's instance entries alone: a file number's prefix
+ * is a filing convention, not the stated instance.
+ */
+export const czUohsInstanceOf = (
+  record: Pick<CzUohsRecord, "instance">,
+): DecisionInstance | undefined => {
+  const stated = new Set(record.instance.map(czUohsInstanceOfUrl));
+  return stated.size === 1 ? [...stated].at(0) : undefined;
 };
 
 /**
@@ -1331,6 +1372,7 @@ const assembleCzUohsDecision = async ({
     language: "cs",
     ...(decisionDate === undefined ? {} : { decisionDate }),
     ...(decisionType === undefined ? {} : { decisionType }),
+    instance: czUohsInstanceOf(record),
     ...(fulltext === undefined ? {} : { fulltext }),
     ...(read.type === "listing" ? { isListingOnly: true } : {}),
     sourceUrl: record.iri,

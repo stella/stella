@@ -1,7 +1,7 @@
 courts-db-locations.tsv, and the court directory generated from it in
 packages/api-contract/src/us-courts.generated.ts, are derived in part from
 courts-db (https://github.com/freelawproject/courts-db), commit
-97b60845aa2558b71f3b8dcc7bd67f30188d0a03, which is distributed under the following license:
+152dd09f55a920c8a176d2c092765521698a228a, which is distributed under the following license:
 
 BSD 2-Clause License
 

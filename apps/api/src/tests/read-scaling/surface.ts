@@ -199,3 +199,52 @@ export const rehomedBaseEntries = ({
     return writeIds.has(id) ? `pendingWriteHarness:${id}` : entry;
   });
 };
+
+type MethodMovedBaseEntriesOptions = {
+  /** Base ledger entries: route ids, optionally section-prefixed. */
+  base: readonly string[];
+  /** The route ids this change mounts (`METHOD /path`). */
+  mounted: readonly string[];
+};
+
+/**
+ * Base entries of a `GET` route whose input moved from the URL to a `POST`
+ * body, renamed to `POST`. The route keeps its path and its handler, so the
+ * new method renews nothing. Only that one move carries over: any other
+ * method change, a path the change adds, or a path mounted under several
+ * methods still counts as new, so no ledger can take in a route it never
+ * held.
+ */
+export const methodMovedBaseEntries = ({
+  base,
+  mounted,
+}: MethodMovedBaseEntriesOptions): string[] => {
+  const mountedIds = new Set(mounted);
+  const methodsByPath = new Map<string, string[]>();
+  for (const id of mounted) {
+    const space = id.indexOf(" ");
+    if (space !== -1) {
+      const routePath = id.slice(space + 1);
+      methodsByPath.set(routePath, [
+        ...(methodsByPath.get(routePath) ?? []),
+        id.slice(0, space),
+      ]);
+    }
+  }
+  return base.map((entry) => {
+    const space = entry.indexOf(" ");
+    const colon = entry.indexOf(":");
+    // A section prefix ends before the method; a path's `:param` after it.
+    const prefixEnd = colon !== -1 && colon < space ? colon + 1 : 0;
+    const id = entry.slice(prefixEnd);
+    if (space === -1 || mountedIds.has(id)) {
+      return entry;
+    }
+    const method = id.slice(0, id.indexOf(" "));
+    const routePath = id.slice(id.indexOf(" ") + 1);
+    const methods = methodsByPath.get(routePath) ?? [];
+    return method === "GET" && methods.length === 1 && methods[0] === "POST"
+      ? `${entry.slice(0, prefixEnd)}POST ${routePath}`
+      : entry;
+  });
+};

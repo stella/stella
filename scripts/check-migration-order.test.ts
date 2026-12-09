@@ -857,6 +857,12 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       path.join(cwd, "node_modules"),
       "dir",
     );
+    // The order rule loads when a migration sorts before a base one; its
+    // imports resolve from the linked file's own place in this repository.
+    symlinkSync(
+      path.join(import.meta.dir, "migration-commute.ts"),
+      path.join(cwd, "scripts/migration-commute.ts"),
+    );
 
     const staleDirectory = migrationDirectory("20260801110000_stale");
     runGit("switch", "-c", "stale");
