@@ -46,8 +46,13 @@ describe("courtWeight", () => {
     expect(weightOf("Vrchní soud v Praze", "CZE")).toBe(4);
   });
 
-  test("district and unknown courts weigh the default", () => {
-    expect(weightOf("Okresní soud v Ostravě", "CZE")).toBe(1);
+  test("district courts, the Municipal Court in Brno among them, weigh the district weight", () => {
+    expect(weightOf("Okresní soud v Ostravě", "CZE")).toBe(2);
+    expect(weightOf("Obvodní soud pro Prahu 5", "CZE")).toBe(2);
+    expect(weightOf("Městský soud v Brně", "CZE")).toBe(2);
+  });
+
+  test("unknown courts weigh the default", () => {
     expect(weightOf("Random Court")).toBe(1);
   });
 
@@ -245,10 +250,12 @@ describe("citationScore", () => {
   });
 
   test("a landmark decision is no longer buried under a recent one", () => {
+    // A court no row ranks, so each citation weighs exactly its decay.
+    const UNRANKED_CITING_COURT = "Random Court";
     // 200 citations, ten a year across the twenty years since publication.
     const landmarkCitations = Array.from({ length: 20 }, (_, year) =>
       Array.from({ length: 10 }, () => ({
-        citingCourt: "Okresní soud v Ostravě",
+        citingCourt: UNRANKED_CITING_COURT,
         citingCountry: "CZE",
         citingCourtId: null,
         citingInstance: null,
@@ -257,15 +264,15 @@ describe("citationScore", () => {
     ).flat();
     // 8 citations, all from today, on a decision two years old.
     const recentCitations = Array.from({ length: 8 }, () => ({
-      citingCourt: "Okresní soud v Ostravě",
+      citingCourt: UNRANKED_CITING_COURT,
       citingCountry: "CZE",
       citingCourtId: null,
       citingInstance: null,
       citingDate: "2025-01-01",
     }));
 
-    // Expected sums derived from the fixture, not from the implementation: a
-    // district court weighs 1 and a citation k years old contributes
+    // Expected sums derived from the fixture, not from the implementation: an
+    // unranked court weighs 1 and a citation k years old contributes
     // 1/(1 + k), so the landmark's sum is ten harmonic terms a year and the
     // recent decision's is 8 citations at full weight. The harmonic form
     // holds to a decimal rather than exactly, because the decay counts Julian

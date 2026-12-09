@@ -8431,6 +8431,8 @@ const config = defineConfig({
       files: [
         "**/*.{test,spec}.{ts,tsx,js,jsx}",
         "**/__tests__/**/*.{ts,tsx,js,jsx}",
+        // A suite helper holds the tests its shard files register.
+        "apps/api/src/tests/helpers/*-suite.ts",
       ],
       plugins: ["jest", "vitest"],
       rules: {

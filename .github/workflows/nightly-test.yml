@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -203,7 +203,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -252,7 +252,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -304,7 +304,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -400,7 +400,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -478,7 +478,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -536,7 +536,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -581,7 +581,7 @@ jobs:
           echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -662,14 +662,14 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/partial-clone-checkout@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           fetch-depth: 0
           persist-credentials: false
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"

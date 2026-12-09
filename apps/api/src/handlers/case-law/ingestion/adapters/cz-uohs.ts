@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
 // parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -21,10 +22,6 @@ import {
   type ReaderMiss,
   type TextAbsenceReason,
 } from "@stll/api-contract/case-law-text-field";
-import {
-  DECISION_INSTANCE,
-  type DecisionInstance,
-} from "@stll/api-contract/decision-instance";
 import {
   inspectPublisherJson,
   readPublisherTextPage,
@@ -132,6 +129,8 @@ import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
+
+import { czUohsInstanceOf } from "./cz-uohs-instance";
 
 const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
 const ORIGIN = "https://uohs.gov.cz";
@@ -257,43 +256,6 @@ export const czUohsCollectionOf = (
     .map(collectionFromUrl)
     .filter((value): value is CzUohsCollection => value !== undefined);
   return values.length === 1 ? values.at(0) : undefined;
-};
-
-/** The office's instance code list, by the code its entry's URL names. */
-const CZ_UOHS_INSTANCE_BY_CODE: ReadonlyMap<string, DecisionInstance> = new Map(
-  [
-    ["1", DECISION_INSTANCE.FIRST],
-    ["2", DECISION_INSTANCE.SECOND],
-  ],
-);
-
-const CZ_UOHS_INSTANCE_ENTRY_PATH =
-  /^\/cs\/ciselniky\/instance\/(?<code>[^/]+)\.html$/u;
-
-/** The instance one code-list URL names, or undefined for any other URL. */
-const czUohsInstanceOfUrl = (url: string): DecisionInstance | undefined => {
-  if (!URL.canParse(url)) {
-    return undefined;
-  }
-  const { hostname, pathname } = new URL(url);
-  const code =
-    hostname === "uohs.gov.cz"
-      ? CZ_UOHS_INSTANCE_ENTRY_PATH.exec(pathname)?.groups?.["code"]
-      : undefined;
-  return code === undefined ? undefined : CZ_UOHS_INSTANCE_BY_CODE.get(code);
-};
-
-/**
- * The instance a decision's record states through the office's code list, or
- * undefined when it states none, a code the list does not hold, or more than
- * one. Read from the record's instance entries alone: a file number's prefix
- * is a filing convention, not the stated instance.
- */
-export const czUohsInstanceOf = (
-  record: Pick<CzUohsRecord, "instance">,
-): DecisionInstance | undefined => {
-  const stated = new Set(record.instance.map(czUohsInstanceOfUrl));
-  return stated.size === 1 ? [...stated].at(0) : undefined;
 };
 
 /**

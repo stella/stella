@@ -733,13 +733,13 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       const svg = new TextEncoder().encode(
         '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><rect width="80" height="20"/></svg>',
       );
-      const png = (await rasterizeSvgLogo(svg)).unwrap().png;
+      const { png, widthPx, heightPx } = (await rasterizeSvgLogo(svg)).unwrap();
       const occurrences = (text: string) =>
         text.split(options.seller.legalName).length - 1;
       const withoutLogo = await textOf(options);
       const withLogo = await textOf({
         ...options,
-        sellerLogo: { format: "png", bytes: png },
+        sellerLogo: { format: "png", bytes: png, widthPx, heightPx },
       });
       // Clarity's logo takes the name's place in the masthead, and the party
       // block still names the seller; chambers sets the name under the logo.

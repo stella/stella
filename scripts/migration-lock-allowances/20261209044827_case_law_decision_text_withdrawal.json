@@ -1,0 +1,4 @@
+{
+  "add-column": "The nullable withdrawal column has no default, so adding it is catalog-only and rewrites no decision row; the ACCESS EXCLUSIVE lock is bounded by 1s lock_timeout and 5s statement_timeout, and the runner retries a lost wait.",
+  "replace-view": "Re-expanding the decision views (SELECT *) for the added column keeps their row predicates and grants and scans no decision rows; replacement changes view metadata under 1s lock_timeout and 5s statement_timeout."
+}

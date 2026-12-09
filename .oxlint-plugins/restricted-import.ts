@@ -301,6 +301,8 @@ const RESTRICTED_IMPORT_RULES = {
         "apps/api/src/lib/agent-auth-idjag.ts",
         "apps/api/src/lib/business-registries/desktop/proof.ts",
         "apps/api/src/scripts/better-auth-microsoft-identity-map.logic.ts",
+        // Tests verify the in-process server's tokens against its own keys.
+        "apps/api/src/tests/helpers/local-jwks.ts",
       ],
     },
   ],

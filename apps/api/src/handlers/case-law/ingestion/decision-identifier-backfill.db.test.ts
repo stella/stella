@@ -34,7 +34,9 @@ import {
   DECISION_IDENTIFIER_BACKFILL_VERSION,
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
   DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+  readDueDecisionIdentifierCheckpoint,
   reconcileDecisionIdentifiersStep,
+  reconcileNextDecisionIdentifiersStep,
   runDecisionIdentifierBackfill,
   verifyDecisionIdentifierBackfill,
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
@@ -588,6 +590,54 @@ test("a completed pass waits for its cooldown and then restarts", async () => {
   expect(await checkpoint()).toMatchObject({
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
     completedAt: null,
+  });
+});
+
+test("the heartbeat reads the counters of the pass the next step advances", async () => {
+  await withOwnDatabase(async () => {
+    await standUpUsDecisions(3);
+    const now = new Date("2026-12-08T12:00:00.000Z");
+    const step = async () =>
+      await reconcileNextDecisionIdentifiersStep(rootDb(), {
+        now,
+        batchSize: 1,
+      });
+    const due = async () =>
+      await readDueDecisionIdentifierCheckpoint(rootDb(), now);
+
+    expect(await due()).toBeNull();
+
+    await step();
+    expect(await due()).toMatchObject({
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
+      decisionsScanned: 1,
+    });
+    await step();
+    expect(await due()).toMatchObject({
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      decisionsScanned: 2,
+    });
+
+    // The completed rekey stands in until the perpetual pass writes a page.
+    expect(
+      await runDecisionIdentifierBackfill(rootDb(), {
+        version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+        batchSize: 10,
+      }),
+    ).toMatchObject({ status: "complete" });
+    expect(await due()).toMatchObject({
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE,
+      decisionsScanned: 3,
+    });
+
+    await step();
+    expect(await due()).toMatchObject({
+      version: DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+      phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
+      decisionsScanned: 1,
+    });
   });
 });
 

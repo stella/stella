@@ -4,1463 +4,1485 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_sources · `caseLawSources` · case-law.ts:502 · rls
+## case_law_sources · `caseLawSources` · case-law.ts:508 · rls
 
 ```text
-case_law_sources.id                                    pUuid        pk,not null       case-law.ts:505
-case_law_sources.adapter_key                           varchar      not null          case-law.ts:506
-case_law_sources.name                                  varchar      not null          case-law.ts:507
-case_law_sources.enabled                               boolean      default,not null  case-law.ts:508
-case_law_sources.sync_cursor                           text         null              case-law.ts:509
-case_law_sources.removal_checkpoint                    jsonb        null              case-law.ts:511  Weekly publisher-removal checkpoint; null begins the next bounded cycle.
-case_law_sources.last_sync_at                          timestamptz  null              case-law.ts:512
-case_law_sources.last_complete_listing_at              timestamptz  null              case-law.ts:514  An unused recovery proof from a committed complete listing checkpoint.
-case_law_sources.import_snapshot_date                  date         null              case-law.ts:521  The publisher snapshot day the source's last completed bulk import read.
-case_law_sources.decision_identifier_backfill_version  varchar      null              case-law.ts:523  Verified completion record for this source's one-shot identifier pass.
-case_law_sources.observation_order                     bigint       default,not null  case-law.ts:527
-case_law_sources.checkpoint_observation_order          bigint       default,not null  case-law.ts:531
-case_law_sources.ingestion_lease_token                 uuid         null              case-law.ts:535
-case_law_sources.ingestion_lease_expires_at            timestamptz  null              case-law.ts:536
-case_law_sources.ingestion_lease_reconciliation        boolean      null              case-law.ts:538  A reconciliation owner holds the same source lease as the ordinary crawl.
-case_law_sources.ingestion_lease_purpose               text         default,not null  case-law.ts:539
-case_law_sources.decision_merge_epoch                  bigint       default,not null  case-law.ts:545  Advances on every decision-merge claim, so a document writer detects a merge that started and finished while it was not looking.
-case_law_sources.config                                jsonb        default,null      case-law.ts:549
-case_law_sources.descriptor                            jsonb        null              case-law.ts:554  License / redistribution terms.
-case_law_sources.redistribution_epoch                  bigint       default,not null  case-law.ts:561  Advances whenever the descriptor's redistribution policy changes; a migration-owned trigger owns it.
-case_law_sources.redistribution_mirrored_epoch         bigint       default,not null  case-law.ts:569  The redistribution epoch every decision of the source mirrors.
-case_law_sources.reported_total                        integer      null              case-law.ts:583  How many decisions the publisher itself reports holding, with when it was observed and where the number came from.
-case_law_sources.reported_total_as_of                  timestamptz  null              case-law.ts:584
-case_law_sources.reported_total_origin                 varchar      null              case-law.ts:585
-case_law_sources.stored_total                          integer      null              case-law.ts:595  Persisted exact count and when it was observed.
-case_law_sources.stored_total_as_of                    timestamptz  null              case-law.ts:596
-case_law_sources.stored_total_attempted_at             timestamptz  null              case-law.ts:598  Claims and failed refreshes share the same durable interval.
-case_law_sources.stored_total_next_refresh_at          timestamptz  null              case-law.ts:600  Durable source phase; overdue refreshes remain queued.
-case_law_sources.stored_total_held_since               timestamptz  null              case-law.ts:602  Unavailable indicators preserve the first hold and its warning slot.
-case_law_sources.stored_total_warned_slot              timestamptz  null              case-law.ts:603
-case_law_sources.reported_total_read_at                timestamptz  null              case-law.ts:610  The publisher total's latest read, kept apart from the total itself: a failed read leaves the last good total standing and says since when the publisher's coun…
-case_law_sources.reported_total_unreadable_since       timestamptz  null              case-law.ts:612  The first failed read of the current run; null after a good read.
-case_law_sources.reported_total_error_tag              varchar      null              case-law.ts:616  The latest failed read's error tag, for operators; never public.
-case_law_sources.stored_total_last_outcome             varchar      null              case-law.ts:624  How the latest refresh that reached this source ended, and since when every such refresh has ended so.
-case_law_sources.stored_total_last_outcome_since       timestamptz  null              case-law.ts:627
-case_law_sources.created_at                            timestamptz  default,not null  case-law.ts:628
-case_law_sources.updated_at                            timestamptz  default,not null  case-law.ts:629
+case_law_sources.id                                    pUuid        pk,not null       case-law.ts:511
+case_law_sources.adapter_key                           varchar      not null          case-law.ts:512
+case_law_sources.name                                  varchar      not null          case-law.ts:513
+case_law_sources.enabled                               boolean      default,not null  case-law.ts:514
+case_law_sources.sync_cursor                           text         null              case-law.ts:515
+case_law_sources.removal_checkpoint                    jsonb        null              case-law.ts:517  Weekly publisher-removal checkpoint; null begins the next bounded cycle.
+case_law_sources.last_sync_at                          timestamptz  null              case-law.ts:518
+case_law_sources.last_complete_listing_at              timestamptz  null              case-law.ts:520  An unused recovery proof from a committed complete listing checkpoint.
+case_law_sources.import_snapshot_date                  date         null              case-law.ts:527  The publisher snapshot day the source's last completed bulk import read.
+case_law_sources.decision_identifier_backfill_version  varchar      null              case-law.ts:529  Verified completion record for this source's one-shot identifier pass.
+case_law_sources.observation_order                     bigint       default,not null  case-law.ts:533
+case_law_sources.checkpoint_observation_order          bigint       default,not null  case-law.ts:537
+case_law_sources.ingestion_lease_token                 uuid         null              case-law.ts:541
+case_law_sources.ingestion_lease_expires_at            timestamptz  null              case-law.ts:542
+case_law_sources.ingestion_lease_reconciliation        boolean      null              case-law.ts:544  A reconciliation owner holds the same source lease as the ordinary crawl.
+case_law_sources.ingestion_lease_purpose               text         default,not null  case-law.ts:545
+case_law_sources.decision_merge_epoch                  bigint       default,not null  case-law.ts:551  Advances on every decision-merge claim, so a document writer detects a merge that started and finished while it was not looking.
+case_law_sources.config                                jsonb        default,null      case-law.ts:555
+case_law_sources.descriptor                            jsonb        null              case-law.ts:560  License / redistribution terms.
+case_law_sources.redistribution_epoch                  bigint       default,not null  case-law.ts:567  Advances whenever the descriptor's redistribution policy changes; a migration-owned trigger owns it.
+case_law_sources.redistribution_mirrored_epoch         bigint       default,not null  case-law.ts:575  The redistribution epoch every decision of the source mirrors.
+case_law_sources.reported_total                        integer      null              case-law.ts:589  How many decisions the publisher itself reports holding, with when it was observed and where the number came from.
+case_law_sources.reported_total_as_of                  timestamptz  null              case-law.ts:590
+case_law_sources.reported_total_origin                 varchar      null              case-law.ts:591
+case_law_sources.stored_total                          integer      null              case-law.ts:601  Persisted exact count and when it was observed.
+case_law_sources.stored_total_as_of                    timestamptz  null              case-law.ts:602
+case_law_sources.stored_total_attempted_at             timestamptz  null              case-law.ts:604  Claims and failed refreshes share the same durable interval.
+case_law_sources.stored_total_next_refresh_at          timestamptz  null              case-law.ts:606  Durable source phase; overdue refreshes remain queued.
+case_law_sources.stored_total_held_since               timestamptz  null              case-law.ts:608  Unavailable indicators preserve the first hold and its warning slot.
+case_law_sources.stored_total_warned_slot              timestamptz  null              case-law.ts:609
+case_law_sources.reported_total_read_at                timestamptz  null              case-law.ts:616  The publisher total's latest read, kept apart from the total itself: a failed read leaves the last good total standing and says since when the publisher's coun…
+case_law_sources.reported_total_unreadable_since       timestamptz  null              case-law.ts:618  The first failed read of the current run; null after a good read.
+case_law_sources.reported_total_error_tag              varchar      null              case-law.ts:622  The latest failed read's error tag, for operators; never public.
+case_law_sources.stored_total_last_outcome             varchar      null              case-law.ts:630  How the latest refresh that reached this source ended, and since when every such refresh has ended so.
+case_law_sources.stored_total_last_outcome_since       timestamptz  null              case-law.ts:633
+case_law_sources.created_at                            timestamptz  default,not null  case-law.ts:634
+case_law_sources.updated_at                            timestamptz  default,not null  case-law.ts:635
 ```
 
-## case_law_corpus_jurisdictions · `caseLawCorpusJurisdictions` · case-law.ts:716 · rls
+## case_law_corpus_jurisdictions · `caseLawCorpusJurisdictions` · case-law.ts:722 · rls
 
 Jurisdictions ever observed in the case-law corpus.
 
 ```text
-case_law_corpus_jurisdictions.country            varchar      pk,not null       case-law.ts:719
-case_law_corpus_jurisdictions.first_observed_at  timestamptz  default,not null  case-law.ts:720
+case_law_corpus_jurisdictions.country            varchar      pk,not null       case-law.ts:725
+case_law_corpus_jurisdictions.first_observed_at  timestamptz  default,not null  case-law.ts:726
 ```
 
-## case_law_decisions · `caseLawDecisions` · case-law.ts:1076 · rls
+## case_law_decisions · `caseLawDecisions` · case-law.ts:1116 · rls
 
 ```text
-case_law_decisions.id                              pUuid            pk,not null       case-law.ts:1079
-case_law_decisions.source_id                       safeUuid         fk,not null       case-law.ts:1080
-case_law_decisions.case_number                     varchar          not null          case-law.ts:1084  The decision's primary citable reference; `caseNumberType` says what kind.
-case_law_decisions.case_number_type                varchar          default,not null  case-law.ts:1090  Whether `caseNumber` is a docket or a reporter or neutral citation.
-case_law_decisions.citation_key                    varchar          null              case-law.ts:1105  The jurisdiction's key for `caseNumber`.
-case_law_decisions.docket_family_key               text             null              case-law.ts:1114  The case file `caseNumber` belongs to, keyed by its jurisdiction's docket grammar with any sheet or part the publisher printed after it cut away (`docketFamily…
-case_law_decisions.slug                            varchar          null              case-law.ts:1115
-case_law_decisions.ecli                            varchar          null              case-law.ts:1116
-case_law_decisions.court                           varchar          not null          case-law.ts:1117
-case_law_decisions.court_id                        varchar          null              case-law.ts:1127  The court directory's id for `court`, in a jurisdiction that identifies courts by directory id (`decision-court-identity.ts`): stated by the source in a direct…
-case_law_decisions.country                         varchar          not null          case-law.ts:1130  A migration-owned trigger validates inserts and actual country changes, while permitting unrelated updates that repair legacy malformed rows.
-case_law_decisions.language                        varchar          not null          case-law.ts:1131
-case_law_decisions.language_group_key              varchar          null              case-law.ts:1132
-case_law_decisions.decision_date                   date             null              case-law.ts:1135
-case_law_decisions.decision_type                   varchar          null              case-law.ts:1136
-case_law_decisions.extraction_warnings             jsonb            default,not null  case-law.ts:1138  Extraction defects in the stored document, independent of parser and jurisdiction.
-case_law_decisions.fulltext                        text             null              case-law.ts:1143
-case_law_decisions.textless_detail_rechecked_at    timestamptz      null              case-law.ts:1145  Last reconciliation attempt to re-read a textless listing-only detail.
-case_law_decisions.sections                        jsonb            null              case-law.ts:1146
-case_law_decisions.document_ast                    jsonb            null              case-law.ts:1147
-case_law_decisions.analysis                        jsonb            null              case-law.ts:1154  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
-case_law_decisions.parser_version                  smallint         default,null      case-law.ts:1160  Parser version that produced documentAst.
-case_law_decisions.shared_text_rule_epoch          integer          null              case-law.ts:1162  Null denotes the baseline and keeps unstamped rows compact.
-case_law_decisions.shared_text_rule_versions       jsonb            null              case-law.ts:1163
-case_law_decisions.shared_text_rule_evidence       jsonb            null              case-law.ts:1167  Missing coverage is never proof that a rule could not change output.
-case_law_decisions.review_extraction_version       smallint         null              case-law.ts:1171  Version of the header/holding appeal extraction last completed; null means unexamined.
-case_law_decisions.citation_extraction_version     smallint         null              case-law.ts:1176  Version of the derivation the stored outgoing citations came from, stamped by the write that rewrote them; null means none recorded.
-case_law_decisions.source_raw                      text             null              case-law.ts:1182  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
-case_law_decisions.source_raw_s3_key               varchar          null              case-law.ts:1183
-case_law_decisions.source_raw_content_type         varchar          null              case-law.ts:1186
-case_law_decisions.source_raw_part_presence        jsonb            null              case-law.ts:1188  Presence of the retained source parts.
-case_law_decisions.source_url                      varchar          null              case-law.ts:1191
-case_law_decisions.document_url                    varchar          null              case-law.ts:1192
-case_law_decisions.source_document_id              varchar          null              case-law.ts:1206  The publisher's own identifier for this document, as the source states it.
-case_law_decisions.fallback_identity_key           varchar          null              case-law.ts:1208  Canonical court and decision evidence for rows without a publisher document id.
-case_law_decisions.fallback_cohort_key             varchar          null              case-law.ts:1210  Weak source cohort; individual members are identified by normalized content.
-case_law_decisions.fallback_publication_hash       varchar          null              case-law.ts:1212  Nonunique court/docket publication scope; compatible stated fields disambiguate enrichment.
-case_law_decisions.fallback_content_hash           varchar          null              case-law.ts:1215
-case_law_decisions.fallback_document_hash          varchar          null              case-law.ts:1217  Canonical document proof shared by weak and strong observations, independent of corpus mode.
-case_law_decisions.sheet_number                    varchar          null              case-law.ts:1228  Sheet number within the court file (číslo listu), where the source appends one to the docket: `11 C 153/2025-28` is sheet 28 of case `11 C 153/2025`.
-case_law_decisions.document_fetch_requested_at     timestamptz      null              case-law.ts:1242  Bookkeeping for sources that ingest metadata first and fetch the document later (see `ingestion/sk-document-backfill.ts`).
-case_law_decisions.document_fetch_attempted_at     timestamptz      null              case-law.ts:1243
-case_law_decisions.document_fetch_attempts         integer          default,not null  case-law.ts:1244
-case_law_decisions.metadata                        jsonb            default,null      case-law.ts:1248
-case_law_decisions.source_hash                     varchar          null              case-law.ts:1249
-case_law_decisions.source_hash_version             smallint         default,not null  case-law.ts:1251  Algorithm version under which `sourceHash` was computed.
-case_law_decisions.parsed_source_hash              varchar          null              case-law.ts:1253  Input fingerprint retained with the parse, not a guess for legacy output.
-case_law_decisions.parsed_source_hash_version      smallint         null              case-law.ts:1254
-case_law_decisions.parsed_source_raw_s3_key        varchar          null              case-law.ts:1256  Immutable raw object actually used for the stored parse.
-case_law_decisions.parsed_input_state              text             null              case-law.ts:1264  Whether the stored parse was made from the decision's current input: derived from the columns above by a database trigger on every write, NULL only for rows wr…
-case_law_decisions.source_observed_at              timestamptz      null              case-law.ts:1267
-case_law_decisions.source_observation_order        bigint           null              case-law.ts:1268
-case_law_decisions.source_observation_hash         varchar          null              case-law.ts:1271
-case_law_decisions.redacted_at                     timestamptz      null              case-law.ts:1272
-case_law_decisions.source_redistribution           varchar          default,not null  case-law.ts:1280  The decision's source's redistribution policy, mirrored so a public walk's index can leave a withheld source's rows out.
-case_law_decisions.corpus_mirror_status            varchar          default,not null  case-law.ts:1285
-case_law_decisions.citation_authority              doublePrecision  default,not null  case-law.ts:1300  Materialized citation-authority ranking signal: the ln(1 + weighted-citation-sum) value that `citationScore()` computes.
-case_law_decisions.citation_count                  integer          default,not null  case-law.ts:1304
-case_law_decisions.citation_authority_computed_at  timestamptz      null              case-law.ts:1309  Retired: the sweep no longer stamps rows it recomputes.
-case_law_decisions.text_s3_key                     varchar          null              case-law.ts:1318  Object-storage keys for the canonical corpus payloads.
-case_law_decisions.normalized_s3_key               varchar          null              case-law.ts:1319
-case_law_decisions.ast_s3_key                      varchar          null              case-law.ts:1320
-case_law_decisions.content_hash                    varchar          null              case-law.ts:1322  sha256 of the canonical payload; what object storage is keyed on.
-case_law_decisions.indexed_hash                    varchar          null              case-law.ts:1328  Markers of the retired index projection.
-case_law_decisions.indexed_generation              varchar          null              case-law.ts:1329
-case_law_decisions.indexed_at                      timestamptz      null              case-law.ts:1330
-case_law_decisions.projection_epoch                bigint           default,not null  case-law.ts:1336  Monotonic order of the decision's projection desired-state changes.
-case_law_decisions.created_at                      timestamptz      default,not null  case-law.ts:1340
-case_law_decisions.updated_at                      timestamptz      default,not null  case-law.ts:1343
-case_law_decisions.content_changed_at              timestamptz      null              case-law.ts:1354  When the decision's content last changed: stamped by a migration-owned trigger on insert and on every write that changes a content column (`case-law-content-ch…
-case_law_decisions.nss_reporter_number             text             null              case-law.ts:1356  NSS reporter entry number as published.
-case_law_decisions.nss_reporter_year               text             null              case-law.ts:1358  NSS reporter year as published.
-case_law_decisions.nss_reporter_issue              text             null              case-law.ts:1360  NSS reporter issue as published.
-case_law_decisions.nss_keyword_search_code         text             null              case-law.ts:1362  NSS keyword-search taxonomy code as published.
-case_law_decisions.nss_registry_case_number        text             null              case-law.ts:1364  Extended-chamber registry reference for the matched original.
-case_law_decisions.nss_registry_referral           text             null              case-law.ts:1366  Full published reference of the referring order.
-case_law_decisions.nss_registry_referral_date      text             null              case-law.ts:1368  Referral date in the publisher’s original notation.
-case_law_decisions.nss_registry_against_cases      text             null              case-law.ts:1370  Cases opposed in the extended-chamber proceeding, as published.
-case_law_decisions.nss_registry_status             text             null              case-law.ts:1372  Publisher status of the extended-chamber proceeding.
-case_law_decisions.nss_registry_annotation         text             null              case-law.ts:1374  Publisher annotation of the extended-chamber proceeding.
+case_law_decisions.id                              pUuid            pk,not null       case-law.ts:1119
+case_law_decisions.source_id                       safeUuid         fk,not null       case-law.ts:1120
+case_law_decisions.case_number                     varchar          not null          case-law.ts:1124  The decision's primary citable reference; `caseNumberType` says what kind.
+case_law_decisions.case_number_type                varchar          default,not null  case-law.ts:1130  Whether `caseNumber` is a docket or a reporter or neutral citation.
+case_law_decisions.citation_key                    varchar          null              case-law.ts:1145  The jurisdiction's key for `caseNumber`.
+case_law_decisions.docket_family_key               text             null              case-law.ts:1154  The case file `caseNumber` belongs to, keyed by its jurisdiction's docket grammar with any sheet or part the publisher printed after it cut away (`docketFamily…
+case_law_decisions.slug                            varchar          null              case-law.ts:1155
+case_law_decisions.ecli                            varchar          null              case-law.ts:1156
+case_law_decisions.court                           varchar          not null          case-law.ts:1157
+case_law_decisions.court_id                        varchar          null              case-law.ts:1167  The court directory's id for `court`, in a jurisdiction that identifies courts by directory id (`decision-court-identity.ts`): stated by the source in a direct…
+case_law_decisions.country                         varchar          not null          case-law.ts:1170  A migration-owned trigger validates inserts and actual country changes, while permitting unrelated updates that repair legacy malformed rows.
+case_law_decisions.language                        varchar          not null          case-law.ts:1171
+case_law_decisions.language_group_key              varchar          null              case-law.ts:1172
+case_law_decisions.decision_date                   date             null              case-law.ts:1175
+case_law_decisions.decision_type                   varchar          null              case-law.ts:1176
+case_law_decisions.extraction_warnings             jsonb            default,not null  case-law.ts:1178  Extraction defects in the stored document, independent of parser and jurisdiction.
+case_law_decisions.fulltext                        text             null              case-law.ts:1183
+case_law_decisions.textless_detail_rechecked_at    timestamptz      null              case-law.ts:1185  Last reconciliation attempt to re-read a textless listing-only detail.
+case_law_decisions.sections                        jsonb            null              case-law.ts:1186
+case_law_decisions.document_ast                    jsonb            null              case-law.ts:1187
+case_law_decisions.analysis                        jsonb            null              case-law.ts:1194  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
+case_law_decisions.parser_version                  smallint         default,null      case-law.ts:1200  Parser version that produced documentAst.
+case_law_decisions.shared_text_rule_epoch          integer          null              case-law.ts:1202  Null denotes the baseline and keeps unstamped rows compact.
+case_law_decisions.shared_text_rule_versions       jsonb            null              case-law.ts:1203
+case_law_decisions.shared_text_rule_evidence       jsonb            null              case-law.ts:1207  Missing coverage is never proof that a rule could not change output.
+case_law_decisions.review_extraction_version       smallint         null              case-law.ts:1211  Version of the header/holding appeal extraction last completed; null means unexamined.
+case_law_decisions.citation_extraction_version     smallint         null              case-law.ts:1216  Version of the derivation the stored outgoing citations came from, stamped by the write that rewrote them; null means none recorded.
+case_law_decisions.source_raw                      text             null              case-law.ts:1222  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
+case_law_decisions.source_raw_s3_key               varchar          null              case-law.ts:1223
+case_law_decisions.source_raw_content_type         varchar          null              case-law.ts:1226
+case_law_decisions.source_raw_part_presence        jsonb            null              case-law.ts:1228  Presence of the retained source parts.
+case_law_decisions.source_url                      varchar          null              case-law.ts:1231
+case_law_decisions.document_url                    varchar          null              case-law.ts:1232
+case_law_decisions.source_document_id              varchar          null              case-law.ts:1246  The publisher's own identifier for this document, as the source states it.
+case_law_decisions.fallback_identity_key           varchar          null              case-law.ts:1248  Canonical court and decision evidence for rows without a publisher document id.
+case_law_decisions.fallback_cohort_key             varchar          null              case-law.ts:1250  Weak source cohort; individual members are identified by normalized content.
+case_law_decisions.fallback_publication_hash       varchar          null              case-law.ts:1252  Nonunique court/docket publication scope; compatible stated fields disambiguate enrichment.
+case_law_decisions.fallback_content_hash           varchar          null              case-law.ts:1255
+case_law_decisions.fallback_document_hash          varchar          null              case-law.ts:1257  Canonical document proof shared by weak and strong observations, independent of corpus mode.
+case_law_decisions.sheet_number                    varchar          null              case-law.ts:1268  Sheet number within the court file (číslo listu), where the source appends one to the docket: `11 C 153/2025-28` is sheet 28 of case `11 C 153/2025`.
+case_law_decisions.document_fetch_requested_at     timestamptz      null              case-law.ts:1282  Bookkeeping for sources that ingest metadata first and fetch the document later (see `ingestion/sk-document-backfill.ts`).
+case_law_decisions.document_fetch_attempted_at     timestamptz      null              case-law.ts:1283
+case_law_decisions.document_fetch_attempts         integer          default,not null  case-law.ts:1284
+case_law_decisions.metadata                        jsonb            default,null      case-law.ts:1288
+case_law_decisions.source_hash                     varchar          null              case-law.ts:1289
+case_law_decisions.source_hash_version             smallint         default,not null  case-law.ts:1291  Algorithm version under which `sourceHash` was computed.
+case_law_decisions.parsed_source_hash              varchar          null              case-law.ts:1293  Input fingerprint retained with the parse, not a guess for legacy output.
+case_law_decisions.parsed_source_hash_version      smallint         null              case-law.ts:1294
+case_law_decisions.parsed_source_raw_s3_key        varchar          null              case-law.ts:1296  Immutable raw object actually used for the stored parse.
+case_law_decisions.parsed_input_state              text             null              case-law.ts:1304  Whether the stored parse was made from the decision's current input: derived from the columns above by a database trigger on every write, NULL only for rows wr…
+case_law_decisions.source_observed_at              timestamptz      null              case-law.ts:1307
+case_law_decisions.source_observation_order        bigint           null              case-law.ts:1308
+case_law_decisions.source_observation_hash         varchar          null              case-law.ts:1311
+case_law_decisions.redacted_at                     timestamptz      null              case-law.ts:1312
+case_law_decisions.text_withdrawn_at               timestamptz      null              case-law.ts:1322  When the decision's document was taken back (`withdraw-document.ts`): the identity stays published, its text and everything derived from it does not.
+case_law_decisions.source_redistribution           varchar          default,not null  case-law.ts:1330  The decision's source's redistribution policy, mirrored so a public walk's index can leave a withheld source's rows out.
+case_law_decisions.corpus_mirror_status            varchar          default,not null  case-law.ts:1335
+case_law_decisions.citation_authority              doublePrecision  default,not null  case-law.ts:1350  Materialized citation-authority ranking signal: the ln(1 + weighted-citation-sum) value that `citationScore()` computes.
+case_law_decisions.citation_count                  integer          default,not null  case-law.ts:1354
+case_law_decisions.citation_authority_computed_at  timestamptz      null              case-law.ts:1359  Retired: the sweep no longer stamps rows it recomputes.
+case_law_decisions.text_s3_key                     varchar          null              case-law.ts:1368  Object-storage keys for the canonical corpus payloads.
+case_law_decisions.normalized_s3_key               varchar          null              case-law.ts:1369
+case_law_decisions.ast_s3_key                      varchar          null              case-law.ts:1370
+case_law_decisions.content_hash                    varchar          null              case-law.ts:1372  sha256 of the canonical payload; what object storage is keyed on.
+case_law_decisions.indexed_hash                    varchar          null              case-law.ts:1378  Markers of the retired index projection.
+case_law_decisions.indexed_generation              varchar          null              case-law.ts:1379
+case_law_decisions.indexed_at                      timestamptz      null              case-law.ts:1380
+case_law_decisions.projection_epoch                bigint           default,not null  case-law.ts:1386  Monotonic order of the decision's projection desired-state changes.
+case_law_decisions.created_at                      timestamptz      default,not null  case-law.ts:1390
+case_law_decisions.updated_at                      timestamptz      default,not null  case-law.ts:1393
+case_law_decisions.content_changed_at              timestamptz      null              case-law.ts:1404  When the decision's content last changed: stamped by a migration-owned trigger on insert and on every write that changes a content column (`case-law-content-ch…
+case_law_decisions.nss_reporter_number             text             null              case-law.ts:1406  NSS reporter entry number as published.
+case_law_decisions.nss_reporter_year               text             null              case-law.ts:1408  NSS reporter year as published.
+case_law_decisions.nss_reporter_issue              text             null              case-law.ts:1410  NSS reporter issue as published.
+case_law_decisions.nss_keyword_search_code         text             null              case-law.ts:1412  NSS keyword-search taxonomy code as published.
+case_law_decisions.nss_registry_case_number        text             null              case-law.ts:1414  Extended-chamber registry reference for the matched original.
+case_law_decisions.nss_registry_referral           text             null              case-law.ts:1416  Full published reference of the referring order.
+case_law_decisions.nss_registry_referral_date      text             null              case-law.ts:1418  Referral date in the publisher’s original notation.
+case_law_decisions.nss_registry_against_cases      text             null              case-law.ts:1420  Cases opposed in the extended-chamber proceeding, as published.
+case_law_decisions.nss_registry_status             text             null              case-law.ts:1422  Publisher status of the extended-chamber proceeding.
+case_law_decisions.nss_registry_annotation         text             null              case-law.ts:1424  Publisher annotation of the extended-chamber proceeding.
 ```
 
-## case_law_published_decisions · `publishedCaseLawDecisions` · case-law.ts:1697
+## case_law_published_decisions · `publishedCaseLawDecisions` · case-law.ts:1734
 
 Published decisions, with columns and types derived from the base table.
 
 ```text
-case_law_published_decisions.id                              pUuid            pk,not null       case-law.ts:1079
-case_law_published_decisions.source_id                       safeUuid         fk,not null       case-law.ts:1080
-case_law_published_decisions.case_number                     varchar          not null          case-law.ts:1084  The decision's primary citable reference; `caseNumberType` says what kind.
-case_law_published_decisions.case_number_type                varchar          default,not null  case-law.ts:1090  Whether `caseNumber` is a docket or a reporter or neutral citation.
-case_law_published_decisions.citation_key                    varchar          null              case-law.ts:1105  The jurisdiction's key for `caseNumber`.
-case_law_published_decisions.docket_family_key               text             null              case-law.ts:1114  The case file `caseNumber` belongs to, keyed by its jurisdiction's docket grammar with any sheet or part the publisher printed after it cut away (`docketFamily…
-case_law_published_decisions.slug                            varchar          null              case-law.ts:1115
-case_law_published_decisions.ecli                            varchar          null              case-law.ts:1116
-case_law_published_decisions.court                           varchar          not null          case-law.ts:1117
-case_law_published_decisions.court_id                        varchar          null              case-law.ts:1127  The court directory's id for `court`, in a jurisdiction that identifies courts by directory id (`decision-court-identity.ts`): stated by the source in a direct…
-case_law_published_decisions.country                         varchar          not null          case-law.ts:1130  A migration-owned trigger validates inserts and actual country changes, while permitting unrelated updates that repair legacy malformed rows.
-case_law_published_decisions.language                        varchar          not null          case-law.ts:1131
-case_law_published_decisions.language_group_key              varchar          null              case-law.ts:1132
-case_law_published_decisions.decision_date                   date             null              case-law.ts:1135
-case_law_published_decisions.decision_type                   varchar          null              case-law.ts:1136
-case_law_published_decisions.extraction_warnings             jsonb            default,not null  case-law.ts:1138  Extraction defects in the stored document, independent of parser and jurisdiction.
-case_law_published_decisions.fulltext                        text             null              case-law.ts:1143
-case_law_published_decisions.textless_detail_rechecked_at    timestamptz      null              case-law.ts:1145  Last reconciliation attempt to re-read a textless listing-only detail.
-case_law_published_decisions.sections                        jsonb            null              case-law.ts:1146
-case_law_published_decisions.document_ast                    jsonb            null              case-law.ts:1147
-case_law_published_decisions.analysis                        jsonb            null              case-law.ts:1154  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
-case_law_published_decisions.parser_version                  smallint         default,null      case-law.ts:1160  Parser version that produced documentAst.
-case_law_published_decisions.review_extraction_version       smallint         null              case-law.ts:1171  Version of the header/holding appeal extraction last completed; null means unexamined.
-case_law_published_decisions.source_raw                      text             null              case-law.ts:1182  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
-case_law_published_decisions.source_raw_s3_key               varchar          null              case-law.ts:1183
-case_law_published_decisions.source_raw_content_type         varchar          null              case-law.ts:1186
-case_law_published_decisions.source_url                      varchar          null              case-law.ts:1191
-case_law_published_decisions.document_url                    varchar          null              case-law.ts:1192
-case_law_published_decisions.source_document_id              varchar          null              case-law.ts:1206  The publisher's own identifier for this document, as the source states it.
-case_law_published_decisions.fallback_identity_key           varchar          null              case-law.ts:1208  Canonical court and decision evidence for rows without a publisher document id.
-case_law_published_decisions.fallback_cohort_key             varchar          null              case-law.ts:1210  Weak source cohort; individual members are identified by normalized content.
-case_law_published_decisions.fallback_publication_hash       varchar          null              case-law.ts:1212  Nonunique court/docket publication scope; compatible stated fields disambiguate enrichment.
-case_law_published_decisions.fallback_content_hash           varchar          null              case-law.ts:1215
-case_law_published_decisions.fallback_document_hash          varchar          null              case-law.ts:1217  Canonical document proof shared by weak and strong observations, independent of corpus mode.
-case_law_published_decisions.sheet_number                    varchar          null              case-law.ts:1228  Sheet number within the court file (číslo listu), where the source appends one to the docket: `11 C 153/2025-28` is sheet 28 of case `11 C 153/2025`.
-case_law_published_decisions.document_fetch_requested_at     timestamptz      null              case-law.ts:1242  Bookkeeping for sources that ingest metadata first and fetch the document later (see `ingestion/sk-document-backfill.ts`).
-case_law_published_decisions.document_fetch_attempted_at     timestamptz      null              case-law.ts:1243
-case_law_published_decisions.document_fetch_attempts         integer          default,not null  case-law.ts:1244
-case_law_published_decisions.metadata                        jsonb            default,null      case-law.ts:1248
-case_law_published_decisions.source_hash                     varchar          null              case-law.ts:1249
-case_law_published_decisions.source_hash_version             smallint         default,not null  case-law.ts:1251  Algorithm version under which `sourceHash` was computed.
-case_law_published_decisions.parsed_source_hash              varchar          null              case-law.ts:1253  Input fingerprint retained with the parse, not a guess for legacy output.
-case_law_published_decisions.parsed_source_hash_version      smallint         null              case-law.ts:1254
-case_law_published_decisions.parsed_source_raw_s3_key        varchar          null              case-law.ts:1256  Immutable raw object actually used for the stored parse.
-case_law_published_decisions.parsed_input_state              text             null              case-law.ts:1264  Whether the stored parse was made from the decision's current input: derived from the columns above by a database trigger on every write, NULL only for rows wr…
-case_law_published_decisions.source_observed_at              timestamptz      null              case-law.ts:1267
-case_law_published_decisions.source_observation_order        bigint           null              case-law.ts:1268
-case_law_published_decisions.source_observation_hash         varchar          null              case-law.ts:1271
-case_law_published_decisions.redacted_at                     timestamptz      null              case-law.ts:1272
-case_law_published_decisions.source_redistribution           varchar          default,not null  case-law.ts:1280  The decision's source's redistribution policy, mirrored so a public walk's index can leave a withheld source's rows out.
-case_law_published_decisions.corpus_mirror_status            varchar          default,not null  case-law.ts:1285
-case_law_published_decisions.citation_authority              doublePrecision  default,not null  case-law.ts:1300  Materialized citation-authority ranking signal: the ln(1 + weighted-citation-sum) value that `citationScore()` computes.
-case_law_published_decisions.citation_count                  integer          default,not null  case-law.ts:1304
-case_law_published_decisions.citation_authority_computed_at  timestamptz      null              case-law.ts:1309  Retired: the sweep no longer stamps rows it recomputes.
-case_law_published_decisions.text_s3_key                     varchar          null              case-law.ts:1318  Object-storage keys for the canonical corpus payloads.
-case_law_published_decisions.normalized_s3_key               varchar          null              case-law.ts:1319
-case_law_published_decisions.ast_s3_key                      varchar          null              case-law.ts:1320
-case_law_published_decisions.content_hash                    varchar          null              case-law.ts:1322  sha256 of the canonical payload; what object storage is keyed on.
-case_law_published_decisions.indexed_hash                    varchar          null              case-law.ts:1328  Markers of the retired index projection.
-case_law_published_decisions.indexed_generation              varchar          null              case-law.ts:1329
-case_law_published_decisions.indexed_at                      timestamptz      null              case-law.ts:1330
-case_law_published_decisions.projection_epoch                bigint           default,not null  case-law.ts:1336  Monotonic order of the decision's projection desired-state changes.
-case_law_published_decisions.created_at                      timestamptz      default,not null  case-law.ts:1340
-case_law_published_decisions.updated_at                      timestamptz      default,not null  case-law.ts:1343
-case_law_published_decisions.content_changed_at              timestamptz      null              case-law.ts:1354  When the decision's content last changed: stamped by a migration-owned trigger on insert and on every write that changes a content column (`case-law-content-ch…
-case_law_published_decisions.nss_reporter_number             text             null              case-law.ts:1356  NSS reporter entry number as published.
-case_law_published_decisions.nss_reporter_year               text             null              case-law.ts:1358  NSS reporter year as published.
-case_law_published_decisions.nss_reporter_issue              text             null              case-law.ts:1360  NSS reporter issue as published.
-case_law_published_decisions.nss_keyword_search_code         text             null              case-law.ts:1362  NSS keyword-search taxonomy code as published.
-case_law_published_decisions.nss_registry_case_number        text             null              case-law.ts:1364  Extended-chamber registry reference for the matched original.
-case_law_published_decisions.nss_registry_referral           text             null              case-law.ts:1366  Full published reference of the referring order.
-case_law_published_decisions.nss_registry_referral_date      text             null              case-law.ts:1368  Referral date in the publisher’s original notation.
-case_law_published_decisions.nss_registry_against_cases      text             null              case-law.ts:1370  Cases opposed in the extended-chamber proceeding, as published.
-case_law_published_decisions.nss_registry_status             text             null              case-law.ts:1372  Publisher status of the extended-chamber proceeding.
-case_law_published_decisions.nss_registry_annotation         text             null              case-law.ts:1374  Publisher annotation of the extended-chamber proceeding.
+case_law_published_decisions.id                              pUuid            pk,not null       case-law.ts:1119
+case_law_published_decisions.source_id                       safeUuid         fk,not null       case-law.ts:1120
+case_law_published_decisions.case_number                     varchar          not null          case-law.ts:1124  The decision's primary citable reference; `caseNumberType` says what kind.
+case_law_published_decisions.case_number_type                varchar          default,not null  case-law.ts:1130  Whether `caseNumber` is a docket or a reporter or neutral citation.
+case_law_published_decisions.citation_key                    varchar          null              case-law.ts:1145  The jurisdiction's key for `caseNumber`.
+case_law_published_decisions.docket_family_key               text             null              case-law.ts:1154  The case file `caseNumber` belongs to, keyed by its jurisdiction's docket grammar with any sheet or part the publisher printed after it cut away (`docketFamily…
+case_law_published_decisions.slug                            varchar          null              case-law.ts:1155
+case_law_published_decisions.ecli                            varchar          null              case-law.ts:1156
+case_law_published_decisions.court                           varchar          not null          case-law.ts:1157
+case_law_published_decisions.court_id                        varchar          null              case-law.ts:1167  The court directory's id for `court`, in a jurisdiction that identifies courts by directory id (`decision-court-identity.ts`): stated by the source in a direct…
+case_law_published_decisions.country                         varchar          not null          case-law.ts:1170  A migration-owned trigger validates inserts and actual country changes, while permitting unrelated updates that repair legacy malformed rows.
+case_law_published_decisions.language                        varchar          not null          case-law.ts:1171
+case_law_published_decisions.language_group_key              varchar          null              case-law.ts:1172
+case_law_published_decisions.decision_date                   date             null              case-law.ts:1175
+case_law_published_decisions.decision_type                   varchar          null              case-law.ts:1176
+case_law_published_decisions.extraction_warnings             jsonb            default,not null  case-law.ts:1178  Extraction defects in the stored document, independent of parser and jurisdiction.
+case_law_published_decisions.fulltext                        text             null              case-law.ts:1183
+case_law_published_decisions.textless_detail_rechecked_at    timestamptz      null              case-law.ts:1185  Last reconciliation attempt to re-read a textless listing-only detail.
+case_law_published_decisions.sections                        jsonb            null              case-law.ts:1186
+case_law_published_decisions.document_ast                    jsonb            null              case-law.ts:1187
+case_law_published_decisions.analysis                        jsonb            null              case-law.ts:1194  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
+case_law_published_decisions.parser_version                  smallint         default,null      case-law.ts:1200  Parser version that produced documentAst.
+case_law_published_decisions.review_extraction_version       smallint         null              case-law.ts:1211  Version of the header/holding appeal extraction last completed; null means unexamined.
+case_law_published_decisions.source_raw                      text             null              case-law.ts:1222  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
+case_law_published_decisions.source_raw_s3_key               varchar          null              case-law.ts:1223
+case_law_published_decisions.source_raw_content_type         varchar          null              case-law.ts:1226
+case_law_published_decisions.source_url                      varchar          null              case-law.ts:1231
+case_law_published_decisions.document_url                    varchar          null              case-law.ts:1232
+case_law_published_decisions.source_document_id              varchar          null              case-law.ts:1246  The publisher's own identifier for this document, as the source states it.
+case_law_published_decisions.fallback_identity_key           varchar          null              case-law.ts:1248  Canonical court and decision evidence for rows without a publisher document id.
+case_law_published_decisions.fallback_cohort_key             varchar          null              case-law.ts:1250  Weak source cohort; individual members are identified by normalized content.
+case_law_published_decisions.fallback_publication_hash       varchar          null              case-law.ts:1252  Nonunique court/docket publication scope; compatible stated fields disambiguate enrichment.
+case_law_published_decisions.fallback_content_hash           varchar          null              case-law.ts:1255
+case_law_published_decisions.fallback_document_hash          varchar          null              case-law.ts:1257  Canonical document proof shared by weak and strong observations, independent of corpus mode.
+case_law_published_decisions.sheet_number                    varchar          null              case-law.ts:1268  Sheet number within the court file (číslo listu), where the source appends one to the docket: `11 C 153/2025-28` is sheet 28 of case `11 C 153/2025`.
+case_law_published_decisions.document_fetch_requested_at     timestamptz      null              case-law.ts:1282  Bookkeeping for sources that ingest metadata first and fetch the document later (see `ingestion/sk-document-backfill.ts`).
+case_law_published_decisions.document_fetch_attempted_at     timestamptz      null              case-law.ts:1283
+case_law_published_decisions.document_fetch_attempts         integer          default,not null  case-law.ts:1284
+case_law_published_decisions.metadata                        jsonb            default,null      case-law.ts:1288
+case_law_published_decisions.source_hash                     varchar          null              case-law.ts:1289
+case_law_published_decisions.source_hash_version             smallint         default,not null  case-law.ts:1291  Algorithm version under which `sourceHash` was computed.
+case_law_published_decisions.parsed_source_hash              varchar          null              case-law.ts:1293  Input fingerprint retained with the parse, not a guess for legacy output.
+case_law_published_decisions.parsed_source_hash_version      smallint         null              case-law.ts:1294
+case_law_published_decisions.parsed_source_raw_s3_key        varchar          null              case-law.ts:1296  Immutable raw object actually used for the stored parse.
+case_law_published_decisions.parsed_input_state              text             null              case-law.ts:1304  Whether the stored parse was made from the decision's current input: derived from the columns above by a database trigger on every write, NULL only for rows wr…
+case_law_published_decisions.source_observed_at              timestamptz      null              case-law.ts:1307
+case_law_published_decisions.source_observation_order        bigint           null              case-law.ts:1308
+case_law_published_decisions.source_observation_hash         varchar          null              case-law.ts:1311
+case_law_published_decisions.redacted_at                     timestamptz      null              case-law.ts:1312
+case_law_published_decisions.text_withdrawn_at               timestamptz      null              case-law.ts:1322  When the decision's document was taken back (`withdraw-document.ts`): the identity stays published, its text and everything derived from it does not.
+case_law_published_decisions.source_redistribution           varchar          default,not null  case-law.ts:1330  The decision's source's redistribution policy, mirrored so a public walk's index can leave a withheld source's rows out.
+case_law_published_decisions.corpus_mirror_status            varchar          default,not null  case-law.ts:1335
+case_law_published_decisions.citation_authority              doublePrecision  default,not null  case-law.ts:1350  Materialized citation-authority ranking signal: the ln(1 + weighted-citation-sum) value that `citationScore()` computes.
+case_law_published_decisions.citation_count                  integer          default,not null  case-law.ts:1354
+case_law_published_decisions.citation_authority_computed_at  timestamptz      null              case-law.ts:1359  Retired: the sweep no longer stamps rows it recomputes.
+case_law_published_decisions.text_s3_key                     varchar          null              case-law.ts:1368  Object-storage keys for the canonical corpus payloads.
+case_law_published_decisions.normalized_s3_key               varchar          null              case-law.ts:1369
+case_law_published_decisions.ast_s3_key                      varchar          null              case-law.ts:1370
+case_law_published_decisions.content_hash                    varchar          null              case-law.ts:1372  sha256 of the canonical payload; what object storage is keyed on.
+case_law_published_decisions.indexed_hash                    varchar          null              case-law.ts:1378  Markers of the retired index projection.
+case_law_published_decisions.indexed_generation              varchar          null              case-law.ts:1379
+case_law_published_decisions.indexed_at                      timestamptz      null              case-law.ts:1380
+case_law_published_decisions.projection_epoch                bigint           default,not null  case-law.ts:1386  Monotonic order of the decision's projection desired-state changes.
+case_law_published_decisions.created_at                      timestamptz      default,not null  case-law.ts:1390
+case_law_published_decisions.updated_at                      timestamptz      default,not null  case-law.ts:1393
+case_law_published_decisions.content_changed_at              timestamptz      null              case-law.ts:1404  When the decision's content last changed: stamped by a migration-owned trigger on insert and on every write that changes a content column (`case-law-content-ch…
+case_law_published_decisions.nss_reporter_number             text             null              case-law.ts:1406  NSS reporter entry number as published.
+case_law_published_decisions.nss_reporter_year               text             null              case-law.ts:1408  NSS reporter year as published.
+case_law_published_decisions.nss_reporter_issue              text             null              case-law.ts:1410  NSS reporter issue as published.
+case_law_published_decisions.nss_keyword_search_code         text             null              case-law.ts:1412  NSS keyword-search taxonomy code as published.
+case_law_published_decisions.nss_registry_case_number        text             null              case-law.ts:1414  Extended-chamber registry reference for the matched original.
+case_law_published_decisions.nss_registry_referral           text             null              case-law.ts:1416  Full published reference of the referring order.
+case_law_published_decisions.nss_registry_referral_date      text             null              case-law.ts:1418  Referral date in the publisher’s original notation.
+case_law_published_decisions.nss_registry_against_cases      text             null              case-law.ts:1420  Cases opposed in the extended-chamber proceeding, as published.
+case_law_published_decisions.nss_registry_status             text             null              case-law.ts:1422  Publisher status of the extended-chamber proceeding.
+case_law_published_decisions.nss_registry_annotation         text             null              case-law.ts:1424  Publisher annotation of the extended-chamber proceeding.
 ```
 
-## case_law_unredacted_decisions · `unredactedCaseLawDecisions` · case-law.ts:1707
+## case_law_unredacted_decisions · `unredactedCaseLawDecisions` · case-law.ts:1744
 
 Unredacted decisions for the public subject's narrowly scoped locator.
 
 ```text
-case_law_unredacted_decisions.id                              pUuid            pk,not null       case-law.ts:1079
-case_law_unredacted_decisions.source_id                       safeUuid         fk,not null       case-law.ts:1080
-case_law_unredacted_decisions.case_number                     varchar          not null          case-law.ts:1084  The decision's primary citable reference; `caseNumberType` says what kind.
-case_law_unredacted_decisions.case_number_type                varchar          default,not null  case-law.ts:1090  Whether `caseNumber` is a docket or a reporter or neutral citation.
-case_law_unredacted_decisions.citation_key                    varchar          null              case-law.ts:1105  The jurisdiction's key for `caseNumber`.
-case_law_unredacted_decisions.docket_family_key               text             null              case-law.ts:1114  The case file `caseNumber` belongs to, keyed by its jurisdiction's docket grammar with any sheet or part the publisher printed after it cut away (`docketFamily…
-case_law_unredacted_decisions.slug                            varchar          null              case-law.ts:1115
-case_law_unredacted_decisions.ecli                            varchar          null              case-law.ts:1116
-case_law_unredacted_decisions.court                           varchar          not null          case-law.ts:1117
-case_law_unredacted_decisions.court_id                        varchar          null              case-law.ts:1127  The court directory's id for `court`, in a jurisdiction that identifies courts by directory id (`decision-court-identity.ts`): stated by the source in a direct…
-case_law_unredacted_decisions.country                         varchar          not null          case-law.ts:1130  A migration-owned trigger validates inserts and actual country changes, while permitting unrelated updates that repair legacy malformed rows.
-case_law_unredacted_decisions.language                        varchar          not null          case-law.ts:1131
-case_law_unredacted_decisions.language_group_key              varchar          null              case-law.ts:1132
-case_law_unredacted_decisions.decision_date                   date             null              case-law.ts:1135
-case_law_unredacted_decisions.decision_type                   varchar          null              case-law.ts:1136
-case_law_unredacted_decisions.extraction_warnings             jsonb            default,not null  case-law.ts:1138  Extraction defects in the stored document, independent of parser and jurisdiction.
-case_law_unredacted_decisions.fulltext                        text             null              case-law.ts:1143
-case_law_unredacted_decisions.textless_detail_rechecked_at    timestamptz      null              case-law.ts:1145  Last reconciliation attempt to re-read a textless listing-only detail.
-case_law_unredacted_decisions.sections                        jsonb            null              case-law.ts:1146
-case_law_unredacted_decisions.document_ast                    jsonb            null              case-law.ts:1147
-case_law_unredacted_decisions.analysis                        jsonb            null              case-law.ts:1154  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
-case_law_unredacted_decisions.parser_version                  smallint         default,null      case-law.ts:1160  Parser version that produced documentAst.
-case_law_unredacted_decisions.review_extraction_version       smallint         null              case-law.ts:1171  Version of the header/holding appeal extraction last completed; null means unexamined.
-case_law_unredacted_decisions.source_raw                      text             null              case-law.ts:1182  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
-case_law_unredacted_decisions.source_raw_s3_key               varchar          null              case-law.ts:1183
-case_law_unredacted_decisions.source_raw_content_type         varchar          null              case-law.ts:1186
-case_law_unredacted_decisions.source_url                      varchar          null              case-law.ts:1191
-case_law_unredacted_decisions.document_url                    varchar          null              case-law.ts:1192
-case_law_unredacted_decisions.source_document_id              varchar          null              case-law.ts:1206  The publisher's own identifier for this document, as the source states it.
-case_law_unredacted_decisions.fallback_identity_key           varchar          null              case-law.ts:1208  Canonical court and decision evidence for rows without a publisher document id.
-case_law_unredacted_decisions.fallback_cohort_key             varchar          null              case-law.ts:1210  Weak source cohort; individual members are identified by normalized content.
-case_law_unredacted_decisions.fallback_publication_hash       varchar          null              case-law.ts:1212  Nonunique court/docket publication scope; compatible stated fields disambiguate enrichment.
-case_law_unredacted_decisions.fallback_content_hash           varchar          null              case-law.ts:1215
-case_law_unredacted_decisions.fallback_document_hash          varchar          null              case-law.ts:1217  Canonical document proof shared by weak and strong observations, independent of corpus mode.
-case_law_unredacted_decisions.sheet_number                    varchar          null              case-law.ts:1228  Sheet number within the court file (číslo listu), where the source appends one to the docket: `11 C 153/2025-28` is sheet 28 of case `11 C 153/2025`.
-case_law_unredacted_decisions.document_fetch_requested_at     timestamptz      null              case-law.ts:1242  Bookkeeping for sources that ingest metadata first and fetch the document later (see `ingestion/sk-document-backfill.ts`).
-case_law_unredacted_decisions.document_fetch_attempted_at     timestamptz      null              case-law.ts:1243
-case_law_unredacted_decisions.document_fetch_attempts         integer          default,not null  case-law.ts:1244
-case_law_unredacted_decisions.metadata                        jsonb            default,null      case-law.ts:1248
-case_law_unredacted_decisions.source_hash                     varchar          null              case-law.ts:1249
-case_law_unredacted_decisions.source_hash_version             smallint         default,not null  case-law.ts:1251  Algorithm version under which `sourceHash` was computed.
-case_law_unredacted_decisions.parsed_source_hash              varchar          null              case-law.ts:1253  Input fingerprint retained with the parse, not a guess for legacy output.
-case_law_unredacted_decisions.parsed_source_hash_version      smallint         null              case-law.ts:1254
-case_law_unredacted_decisions.parsed_source_raw_s3_key        varchar          null              case-law.ts:1256  Immutable raw object actually used for the stored parse.
-case_law_unredacted_decisions.parsed_input_state              text             null              case-law.ts:1264  Whether the stored parse was made from the decision's current input: derived from the columns above by a database trigger on every write, NULL only for rows wr…
-case_law_unredacted_decisions.source_observed_at              timestamptz      null              case-law.ts:1267
-case_law_unredacted_decisions.source_observation_order        bigint           null              case-law.ts:1268
-case_law_unredacted_decisions.source_observation_hash         varchar          null              case-law.ts:1271
-case_law_unredacted_decisions.redacted_at                     timestamptz      null              case-law.ts:1272
-case_law_unredacted_decisions.source_redistribution           varchar          default,not null  case-law.ts:1280  The decision's source's redistribution policy, mirrored so a public walk's index can leave a withheld source's rows out.
-case_law_unredacted_decisions.corpus_mirror_status            varchar          default,not null  case-law.ts:1285
-case_law_unredacted_decisions.citation_authority              doublePrecision  default,not null  case-law.ts:1300  Materialized citation-authority ranking signal: the ln(1 + weighted-citation-sum) value that `citationScore()` computes.
-case_law_unredacted_decisions.citation_count                  integer          default,not null  case-law.ts:1304
-case_law_unredacted_decisions.citation_authority_computed_at  timestamptz      null              case-law.ts:1309  Retired: the sweep no longer stamps rows it recomputes.
-case_law_unredacted_decisions.text_s3_key                     varchar          null              case-law.ts:1318  Object-storage keys for the canonical corpus payloads.
-case_law_unredacted_decisions.normalized_s3_key               varchar          null              case-law.ts:1319
-case_law_unredacted_decisions.ast_s3_key                      varchar          null              case-law.ts:1320
-case_law_unredacted_decisions.content_hash                    varchar          null              case-law.ts:1322  sha256 of the canonical payload; what object storage is keyed on.
-case_law_unredacted_decisions.indexed_hash                    varchar          null              case-law.ts:1328  Markers of the retired index projection.
-case_law_unredacted_decisions.indexed_generation              varchar          null              case-law.ts:1329
-case_law_unredacted_decisions.indexed_at                      timestamptz      null              case-law.ts:1330
-case_law_unredacted_decisions.projection_epoch                bigint           default,not null  case-law.ts:1336  Monotonic order of the decision's projection desired-state changes.
-case_law_unredacted_decisions.created_at                      timestamptz      default,not null  case-law.ts:1340
-case_law_unredacted_decisions.updated_at                      timestamptz      default,not null  case-law.ts:1343
-case_law_unredacted_decisions.content_changed_at              timestamptz      null              case-law.ts:1354  When the decision's content last changed: stamped by a migration-owned trigger on insert and on every write that changes a content column (`case-law-content-ch…
-case_law_unredacted_decisions.nss_reporter_number             text             null              case-law.ts:1356  NSS reporter entry number as published.
-case_law_unredacted_decisions.nss_reporter_year               text             null              case-law.ts:1358  NSS reporter year as published.
-case_law_unredacted_decisions.nss_reporter_issue              text             null              case-law.ts:1360  NSS reporter issue as published.
-case_law_unredacted_decisions.nss_keyword_search_code         text             null              case-law.ts:1362  NSS keyword-search taxonomy code as published.
-case_law_unredacted_decisions.nss_registry_case_number        text             null              case-law.ts:1364  Extended-chamber registry reference for the matched original.
-case_law_unredacted_decisions.nss_registry_referral           text             null              case-law.ts:1366  Full published reference of the referring order.
-case_law_unredacted_decisions.nss_registry_referral_date      text             null              case-law.ts:1368  Referral date in the publisher’s original notation.
-case_law_unredacted_decisions.nss_registry_against_cases      text             null              case-law.ts:1370  Cases opposed in the extended-chamber proceeding, as published.
-case_law_unredacted_decisions.nss_registry_status             text             null              case-law.ts:1372  Publisher status of the extended-chamber proceeding.
-case_law_unredacted_decisions.nss_registry_annotation         text             null              case-law.ts:1374  Publisher annotation of the extended-chamber proceeding.
+case_law_unredacted_decisions.id                              pUuid            pk,not null       case-law.ts:1119
+case_law_unredacted_decisions.source_id                       safeUuid         fk,not null       case-law.ts:1120
+case_law_unredacted_decisions.case_number                     varchar          not null          case-law.ts:1124  The decision's primary citable reference; `caseNumberType` says what kind.
+case_law_unredacted_decisions.case_number_type                varchar          default,not null  case-law.ts:1130  Whether `caseNumber` is a docket or a reporter or neutral citation.
+case_law_unredacted_decisions.citation_key                    varchar          null              case-law.ts:1145  The jurisdiction's key for `caseNumber`.
+case_law_unredacted_decisions.docket_family_key               text             null              case-law.ts:1154  The case file `caseNumber` belongs to, keyed by its jurisdiction's docket grammar with any sheet or part the publisher printed after it cut away (`docketFamily…
+case_law_unredacted_decisions.slug                            varchar          null              case-law.ts:1155
+case_law_unredacted_decisions.ecli                            varchar          null              case-law.ts:1156
+case_law_unredacted_decisions.court                           varchar          not null          case-law.ts:1157
+case_law_unredacted_decisions.court_id                        varchar          null              case-law.ts:1167  The court directory's id for `court`, in a jurisdiction that identifies courts by directory id (`decision-court-identity.ts`): stated by the source in a direct…
+case_law_unredacted_decisions.country                         varchar          not null          case-law.ts:1170  A migration-owned trigger validates inserts and actual country changes, while permitting unrelated updates that repair legacy malformed rows.
+case_law_unredacted_decisions.language                        varchar          not null          case-law.ts:1171
+case_law_unredacted_decisions.language_group_key              varchar          null              case-law.ts:1172
+case_law_unredacted_decisions.decision_date                   date             null              case-law.ts:1175
+case_law_unredacted_decisions.decision_type                   varchar          null              case-law.ts:1176
+case_law_unredacted_decisions.extraction_warnings             jsonb            default,not null  case-law.ts:1178  Extraction defects in the stored document, independent of parser and jurisdiction.
+case_law_unredacted_decisions.fulltext                        text             null              case-law.ts:1183
+case_law_unredacted_decisions.textless_detail_rechecked_at    timestamptz      null              case-law.ts:1185  Last reconciliation attempt to re-read a textless listing-only detail.
+case_law_unredacted_decisions.sections                        jsonb            null              case-law.ts:1186
+case_law_unredacted_decisions.document_ast                    jsonb            null              case-law.ts:1187
+case_law_unredacted_decisions.analysis                        jsonb            null              case-law.ts:1194  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
+case_law_unredacted_decisions.parser_version                  smallint         default,null      case-law.ts:1200  Parser version that produced documentAst.
+case_law_unredacted_decisions.review_extraction_version       smallint         null              case-law.ts:1211  Version of the header/holding appeal extraction last completed; null means unexamined.
+case_law_unredacted_decisions.source_raw                      text             null              case-law.ts:1222  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
+case_law_unredacted_decisions.source_raw_s3_key               varchar          null              case-law.ts:1223
+case_law_unredacted_decisions.source_raw_content_type         varchar          null              case-law.ts:1226
+case_law_unredacted_decisions.source_url                      varchar          null              case-law.ts:1231
+case_law_unredacted_decisions.document_url                    varchar          null              case-law.ts:1232
+case_law_unredacted_decisions.source_document_id              varchar          null              case-law.ts:1246  The publisher's own identifier for this document, as the source states it.
+case_law_unredacted_decisions.fallback_identity_key           varchar          null              case-law.ts:1248  Canonical court and decision evidence for rows without a publisher document id.
+case_law_unredacted_decisions.fallback_cohort_key             varchar          null              case-law.ts:1250  Weak source cohort; individual members are identified by normalized content.
+case_law_unredacted_decisions.fallback_publication_hash       varchar          null              case-law.ts:1252  Nonunique court/docket publication scope; compatible stated fields disambiguate enrichment.
+case_law_unredacted_decisions.fallback_content_hash           varchar          null              case-law.ts:1255
+case_law_unredacted_decisions.fallback_document_hash          varchar          null              case-law.ts:1257  Canonical document proof shared by weak and strong observations, independent of corpus mode.
+case_law_unredacted_decisions.sheet_number                    varchar          null              case-law.ts:1268  Sheet number within the court file (číslo listu), where the source appends one to the docket: `11 C 153/2025-28` is sheet 28 of case `11 C 153/2025`.
+case_law_unredacted_decisions.document_fetch_requested_at     timestamptz      null              case-law.ts:1282  Bookkeeping for sources that ingest metadata first and fetch the document later (see `ingestion/sk-document-backfill.ts`).
+case_law_unredacted_decisions.document_fetch_attempted_at     timestamptz      null              case-law.ts:1283
+case_law_unredacted_decisions.document_fetch_attempts         integer          default,not null  case-law.ts:1284
+case_law_unredacted_decisions.metadata                        jsonb            default,null      case-law.ts:1288
+case_law_unredacted_decisions.source_hash                     varchar          null              case-law.ts:1289
+case_law_unredacted_decisions.source_hash_version             smallint         default,not null  case-law.ts:1291  Algorithm version under which `sourceHash` was computed.
+case_law_unredacted_decisions.parsed_source_hash              varchar          null              case-law.ts:1293  Input fingerprint retained with the parse, not a guess for legacy output.
+case_law_unredacted_decisions.parsed_source_hash_version      smallint         null              case-law.ts:1294
+case_law_unredacted_decisions.parsed_source_raw_s3_key        varchar          null              case-law.ts:1296  Immutable raw object actually used for the stored parse.
+case_law_unredacted_decisions.parsed_input_state              text             null              case-law.ts:1304  Whether the stored parse was made from the decision's current input: derived from the columns above by a database trigger on every write, NULL only for rows wr…
+case_law_unredacted_decisions.source_observed_at              timestamptz      null              case-law.ts:1307
+case_law_unredacted_decisions.source_observation_order        bigint           null              case-law.ts:1308
+case_law_unredacted_decisions.source_observation_hash         varchar          null              case-law.ts:1311
+case_law_unredacted_decisions.redacted_at                     timestamptz      null              case-law.ts:1312
+case_law_unredacted_decisions.text_withdrawn_at               timestamptz      null              case-law.ts:1322  When the decision's document was taken back (`withdraw-document.ts`): the identity stays published, its text and everything derived from it does not.
+case_law_unredacted_decisions.source_redistribution           varchar          default,not null  case-law.ts:1330  The decision's source's redistribution policy, mirrored so a public walk's index can leave a withheld source's rows out.
+case_law_unredacted_decisions.corpus_mirror_status            varchar          default,not null  case-law.ts:1335
+case_law_unredacted_decisions.citation_authority              doublePrecision  default,not null  case-law.ts:1350  Materialized citation-authority ranking signal: the ln(1 + weighted-citation-sum) value that `citationScore()` computes.
+case_law_unredacted_decisions.citation_count                  integer          default,not null  case-law.ts:1354
+case_law_unredacted_decisions.citation_authority_computed_at  timestamptz      null              case-law.ts:1359  Retired: the sweep no longer stamps rows it recomputes.
+case_law_unredacted_decisions.text_s3_key                     varchar          null              case-law.ts:1368  Object-storage keys for the canonical corpus payloads.
+case_law_unredacted_decisions.normalized_s3_key               varchar          null              case-law.ts:1369
+case_law_unredacted_decisions.ast_s3_key                      varchar          null              case-law.ts:1370
+case_law_unredacted_decisions.content_hash                    varchar          null              case-law.ts:1372  sha256 of the canonical payload; what object storage is keyed on.
+case_law_unredacted_decisions.indexed_hash                    varchar          null              case-law.ts:1378  Markers of the retired index projection.
+case_law_unredacted_decisions.indexed_generation              varchar          null              case-law.ts:1379
+case_law_unredacted_decisions.indexed_at                      timestamptz      null              case-law.ts:1380
+case_law_unredacted_decisions.projection_epoch                bigint           default,not null  case-law.ts:1386  Monotonic order of the decision's projection desired-state changes.
+case_law_unredacted_decisions.created_at                      timestamptz      default,not null  case-law.ts:1390
+case_law_unredacted_decisions.updated_at                      timestamptz      default,not null  case-law.ts:1393
+case_law_unredacted_decisions.content_changed_at              timestamptz      null              case-law.ts:1404  When the decision's content last changed: stamped by a migration-owned trigger on insert and on every write that changes a content column (`case-law-content-ch…
+case_law_unredacted_decisions.nss_reporter_number             text             null              case-law.ts:1406  NSS reporter entry number as published.
+case_law_unredacted_decisions.nss_reporter_year               text             null              case-law.ts:1408  NSS reporter year as published.
+case_law_unredacted_decisions.nss_reporter_issue              text             null              case-law.ts:1410  NSS reporter issue as published.
+case_law_unredacted_decisions.nss_keyword_search_code         text             null              case-law.ts:1412  NSS keyword-search taxonomy code as published.
+case_law_unredacted_decisions.nss_registry_case_number        text             null              case-law.ts:1414  Extended-chamber registry reference for the matched original.
+case_law_unredacted_decisions.nss_registry_referral           text             null              case-law.ts:1416  Full published reference of the referring order.
+case_law_unredacted_decisions.nss_registry_referral_date      text             null              case-law.ts:1418  Referral date in the publisher’s original notation.
+case_law_unredacted_decisions.nss_registry_against_cases      text             null              case-law.ts:1420  Cases opposed in the extended-chamber proceeding, as published.
+case_law_unredacted_decisions.nss_registry_status             text             null              case-law.ts:1422  Publisher status of the extended-chamber proceeding.
+case_law_unredacted_decisions.nss_registry_annotation         text             null              case-law.ts:1424  Publisher annotation of the extended-chamber proceeding.
 ```
 
-## case_law_decision_identifiers · `caseLawDecisionIdentifiers` · case-law.ts:1717 · rls
+## case_law_decision_identifiers · `caseLawDecisionIdentifiers` · case-law.ts:1754 · rls
 
 Searchable identifiers stated by a decision's publisher.
 
 ```text
-case_law_decision_identifiers.decision_id         safeUuid     fk,not null             case-law.ts:1720
-case_law_decision_identifiers.type                varchar      not null                case-law.ts:1721
-case_law_decision_identifiers.value               varchar      not null                case-law.ts:1722
-case_law_decision_identifiers.normalized_value    varchar      not null                case-law.ts:1723
-case_law_decision_identifiers.declared_at         timestamptz  null                    case-law.ts:1733  When the identifier was declared an alias of the decision (the spelling of a record retired into it) rather than derived from its observation.
-case_law_decision_identifiers.independent_claims  varchar      array,default,not null  case-law.ts:1735  Ingestion-only independent support; attachment claims live on their publisher posts.
-case_law_decision_identifiers.created_at          timestamptz  default,not null        case-law.ts:1741
+case_law_decision_identifiers.decision_id         safeUuid     fk,not null             case-law.ts:1757
+case_law_decision_identifiers.type                varchar      not null                case-law.ts:1758
+case_law_decision_identifiers.value               varchar      not null                case-law.ts:1759
+case_law_decision_identifiers.normalized_value    varchar      not null                case-law.ts:1760
+case_law_decision_identifiers.declared_at         timestamptz  null                    case-law.ts:1770  When the identifier was declared an alias of the decision (the spelling of a record retired into it) rather than derived from its observation.
+case_law_decision_identifiers.independent_claims  varchar      array,default,not null  case-law.ts:1772  Ingestion-only independent support; attachment claims live on their publisher posts.
+case_law_decision_identifiers.created_at          timestamptz  default,not null        case-law.ts:1778
 ```
 
-## case_law_judges · `caseLawJudges` · case-law.ts:1791 · rls
+## case_law_judges · `caseLawJudges` · case-law.ts:1828 · rls
 
 Judges of a court, as that court publishes them.
 
 ```text
-case_law_judges.id                     pUuid        pk,not null       case-law.ts:1794
-case_law_judges.country                varchar      not null          case-law.ts:1795
-case_law_judges.court                  varchar      not null          case-law.ts:1796
-case_law_judges.full_name              varchar      not null          case-law.ts:1797
-case_law_judges.name_key               varchar      not null          case-law.ts:1798
-case_law_judges.term_start             date         null              case-law.ts:1799
-case_law_judges.term_end               date         null              case-law.ts:1800
-case_law_judges.external_refs          jsonb        default,not null  case-law.ts:1801
-case_law_judges.portrait_s3_key        varchar      null              case-law.ts:1805
-case_law_judges.portrait_source        text         null              case-law.ts:1806
-case_law_judges.portrait_attribution   varchar      null              case-law.ts:1807
-case_law_judges.portrait_content_type  varchar      null              case-law.ts:1808
-case_law_judges.created_at             timestamptz  default,not null  case-law.ts:1809
-case_law_judges.updated_at             timestamptz  default,not null  case-law.ts:1810
+case_law_judges.id                     pUuid        pk,not null       case-law.ts:1831
+case_law_judges.country                varchar      not null          case-law.ts:1832
+case_law_judges.court                  varchar      not null          case-law.ts:1833
+case_law_judges.full_name              varchar      not null          case-law.ts:1834
+case_law_judges.name_key               varchar      not null          case-law.ts:1835
+case_law_judges.term_start             date         null              case-law.ts:1836
+case_law_judges.term_end               date         null              case-law.ts:1837
+case_law_judges.external_refs          jsonb        default,not null  case-law.ts:1838
+case_law_judges.portrait_s3_key        varchar      null              case-law.ts:1842
+case_law_judges.portrait_source        text         null              case-law.ts:1843
+case_law_judges.portrait_attribution   varchar      null              case-law.ts:1844
+case_law_judges.portrait_content_type  varchar      null              case-law.ts:1845
+case_law_judges.created_at             timestamptz  default,not null  case-law.ts:1846
+case_law_judges.updated_at             timestamptz  default,not null  case-law.ts:1847
 ```
 
-## case_law_decision_judges · `caseLawDecisionJudges` · case-law.ts:1850 · rls
+## case_law_decision_judges · `caseLawDecisionJudges` · case-law.ts:1887 · rls
 
 The judges a decision names, in the roles its publisher states.
 
 ```text
-case_law_decision_judges.decision_id      safeUuid  fk,not null  case-law.ts:1853
-case_law_decision_judges.judge_id         safeUuid  fk,null      case-law.ts:1854
-case_law_decision_judges.name_as_printed  varchar   not null     case-law.ts:1855
-case_law_decision_judges.name_key         varchar   not null     case-law.ts:1856
-case_law_decision_judges.role             text      not null     case-law.ts:1857
-case_law_decision_judges.position         smallint  not null     case-law.ts:1858
+case_law_decision_judges.decision_id      safeUuid  fk,not null  case-law.ts:1890
+case_law_decision_judges.judge_id         safeUuid  fk,null      case-law.ts:1891
+case_law_decision_judges.name_as_printed  varchar   not null     case-law.ts:1892
+case_law_decision_judges.name_key         varchar   not null     case-law.ts:1893
+case_law_decision_judges.role             text      not null     case-law.ts:1894
+case_law_decision_judges.position         smallint  not null     case-law.ts:1895
 ```
 
-## case_law_decision_identifier_backfills · `caseLawDecisionIdentifierBackfills` · case-law.ts:1933 · rls
+## case_law_decision_identifier_backfills · `caseLawDecisionIdentifierBackfills` · case-law.ts:1970 · rls
 
 Durable progress and completion receipt for the typed-identifier rollout.
 
 ```text
-case_law_decision_identifier_backfills.version                                    varchar      pk,not null       case-law.ts:1936
-case_law_decision_identifier_backfills.phase                                      text         default,not null  case-law.ts:1937
-case_law_decision_identifier_backfills.cursor_id                                  uuid         null              case-law.ts:1941
-case_law_decision_identifier_backfills.citation_cursor_decision_id                uuid         null              case-law.ts:1942
-case_law_decision_identifier_backfills.decisions_scanned                          bigint       default,not null  case-law.ts:1943
-case_law_decision_identifier_backfills.citations_scanned                          bigint       default,not null  case-law.ts:1947
-case_law_decision_identifier_backfills.citation_decisions_scanned                 bigint       default,not null  case-law.ts:1952  US decisions the windowed citation walk finished this pass.
-case_law_decision_identifier_backfills.first_typed_citation_count                 bigint       default,not null  case-law.ts:1956
-case_law_decision_identifier_backfills.last_completed_first_typed_citation_count  bigint       default,not null  case-law.ts:1960
-case_law_decision_identifier_backfills.completed_at                               timestamptz  null              case-law.ts:1964
-case_law_decision_identifier_backfills.repaired_count                             integer      default,not null  case-law.ts:1965
-case_law_decision_identifier_backfills.last_completed_repaired_count              integer      default,not null  case-law.ts:1966
-case_law_decision_identifier_backfills.last_completed_at                          timestamptz  null              case-law.ts:1970
-case_law_decision_identifier_backfills.verification_retry_count                   integer      default,not null  case-law.ts:1971
-case_law_decision_identifier_backfills.verification_retry_after                   timestamptz  null              case-law.ts:1975
-case_law_decision_identifier_backfills.updated_at                                 timestamptz  default,not null  case-law.ts:1976
+case_law_decision_identifier_backfills.version                                    varchar      pk,not null       case-law.ts:1973
+case_law_decision_identifier_backfills.phase                                      text         default,not null  case-law.ts:1974
+case_law_decision_identifier_backfills.cursor_id                                  uuid         null              case-law.ts:1978
+case_law_decision_identifier_backfills.citation_cursor_decision_id                uuid         null              case-law.ts:1979
+case_law_decision_identifier_backfills.decisions_scanned                          bigint       default,not null  case-law.ts:1980
+case_law_decision_identifier_backfills.citations_scanned                          bigint       default,not null  case-law.ts:1984
+case_law_decision_identifier_backfills.citation_decisions_scanned                 bigint       default,not null  case-law.ts:1989  US decisions the windowed citation walk finished this pass.
+case_law_decision_identifier_backfills.first_typed_citation_count                 bigint       default,not null  case-law.ts:1993
+case_law_decision_identifier_backfills.last_completed_first_typed_citation_count  bigint       default,not null  case-law.ts:1997
+case_law_decision_identifier_backfills.completed_at                               timestamptz  null              case-law.ts:2001
+case_law_decision_identifier_backfills.repaired_count                             integer      default,not null  case-law.ts:2002
+case_law_decision_identifier_backfills.last_completed_repaired_count              integer      default,not null  case-law.ts:2003
+case_law_decision_identifier_backfills.last_completed_at                          timestamptz  null              case-law.ts:2007
+case_law_decision_identifier_backfills.verification_retry_count                   integer      default,not null  case-law.ts:2008
+case_law_decision_identifier_backfills.verification_retry_after                   timestamptz  null              case-law.ts:2012
+case_law_decision_identifier_backfills.updated_at                                 timestamptz  default,not null  case-law.ts:2013
 ```
 
-## case_law_decision_source_identities · `caseLawDecisionSourceIdentities` · case-law.ts:2022 · rls
+## case_law_decision_source_identities · `caseLawDecisionSourceIdentities` · case-law.ts:2059 · rls
 
 Durable ownership for every exact publisher identity observed for a decision.
 
 ```text
-case_law_decision_source_identities.source_id                 safeUuid     fk,not null       case-law.ts:2025
-case_law_decision_source_identities.source_document_id        varchar      not null          case-law.ts:2028
-case_law_decision_source_identities.decision_id               safeUuid     not null          case-law.ts:2031
-case_law_decision_source_identities.source_raw_s3_key         varchar      null              case-law.ts:2033  Raw payload for this publisher observation, including republished copies.
-case_law_decision_source_identities.source_raw_content_type   varchar      null              case-law.ts:2034
-case_law_decision_source_identities.source_url                varchar      null              case-law.ts:2035
-case_law_decision_source_identities.source_observed_at        timestamptz  null              case-law.ts:2036
-case_law_decision_source_identities.source_observation_order  bigint       null              case-law.ts:2038  The source's observation order of the provenance above; only a later order replaces it.
-case_law_decision_source_identities.created_at                timestamptz  default,not null  case-law.ts:2041
+case_law_decision_source_identities.source_id                 safeUuid     fk,not null       case-law.ts:2062
+case_law_decision_source_identities.source_document_id        varchar      not null          case-law.ts:2065
+case_law_decision_source_identities.decision_id               safeUuid     not null          case-law.ts:2068
+case_law_decision_source_identities.source_raw_s3_key         varchar      null              case-law.ts:2070  Raw payload for this publisher observation, including republished copies.
+case_law_decision_source_identities.source_raw_content_type   varchar      null              case-law.ts:2071
+case_law_decision_source_identities.source_url                varchar      null              case-law.ts:2072
+case_law_decision_source_identities.source_observed_at        timestamptz  null              case-law.ts:2073
+case_law_decision_source_identities.source_observation_order  bigint       null              case-law.ts:2075  The source's observation order of the provenance above; only a later order replaces it.
+case_law_decision_source_identities.created_at                timestamptz  default,not null  case-law.ts:2078
 ```
 
-## case_law_decision_fallback_identities · `caseLawDecisionFallbackIdentities` · case-law.ts:2056 · rls
+## case_law_decision_fallback_identities · `caseLawDecisionFallbackIdentities` · case-law.ts:2093 · rls
 
 Exact court-qualified fallback keys survive enrichment and retired decision UUIDs.
 
 ```text
-case_law_decision_fallback_identities.source_id     safeUuid     fk,not null       case-law.ts:2059
-case_law_decision_fallback_identities.identity_key  varchar      not null          case-law.ts:2060
-case_law_decision_fallback_identities.decision_id   safeUuid     not null          case-law.ts:2062  Canonical aliases resolve retired UUIDs, as for publisher identity reservations.
-case_law_decision_fallback_identities.created_at    timestamptz  default,not null  case-law.ts:2063
+case_law_decision_fallback_identities.source_id     safeUuid     fk,not null       case-law.ts:2096
+case_law_decision_fallback_identities.identity_key  varchar      not null          case-law.ts:2097
+case_law_decision_fallback_identities.decision_id   safeUuid     not null          case-law.ts:2099  Canonical aliases resolve retired UUIDs, as for publisher identity reservations.
+case_law_decision_fallback_identities.created_at    timestamptz  default,not null  case-law.ts:2100
 ```
 
-## case_law_decision_aliases · `caseLawDecisionAliases` · case-law.ts:2089 · rls
+## case_law_decision_aliases · `caseLawDecisionAliases` · case-law.ts:2126 · rls
 
 Retired UUIDs outlive their rows; targets remain live and chains are flattened.
 
 ```text
-case_law_decision_aliases.retired_decision_id    safeUuid     pk,not null       case-law.ts:2092
-case_law_decision_aliases.canonical_decision_id  safeUuid     fk,not null       case-law.ts:2095
-case_law_decision_aliases.created_at             timestamptz  default,not null  case-law.ts:2098
+case_law_decision_aliases.retired_decision_id    safeUuid     pk,not null       case-law.ts:2129
+case_law_decision_aliases.canonical_decision_id  safeUuid     fk,not null       case-law.ts:2132
+case_law_decision_aliases.created_at             timestamptz  default,not null  case-law.ts:2135
 ```
 
-## case_law_decision_anchor_redirects · `caseLawDecisionAnchorRedirects` · case-law.ts:2132 · rls
+## case_law_decision_anchor_redirects · `caseLawDecisionAnchorRedirects` · case-law.ts:2169 · rls
 
 Where a decision's block anchors went when a write replaced its document.
 
 ```text
-case_law_decision_anchor_redirects.decision_id  safeUuid     fk,not null       case-law.ts:2135
-case_law_decision_anchor_redirects.from_anchor  text         not null          case-law.ts:2137  An anchor an earlier version of the decision's document held.
-case_law_decision_anchor_redirects.to_anchor    text         null              case-law.ts:2139  The current anchor holding its text; null when nothing does.
-case_law_decision_anchor_redirects.created_at   timestamptz  default,not null  case-law.ts:2140
+case_law_decision_anchor_redirects.decision_id  safeUuid     fk,not null       case-law.ts:2172
+case_law_decision_anchor_redirects.from_anchor  text         not null          case-law.ts:2174  An anchor an earlier version of the decision's document held.
+case_law_decision_anchor_redirects.to_anchor    text         null              case-law.ts:2176  The current anchor holding its text; null when nothing does.
+case_law_decision_anchor_redirects.created_at   timestamptz  default,not null  case-law.ts:2177
 ```
 
-## case_law_decision_alias_moved_identities · `caseLawDecisionAliasMovedIdentities` · case-law.ts:2164 · rls
+## case_law_decision_alias_moved_identities · `caseLawDecisionAliasMovedIdentities` · case-law.ts:2201 · rls
 
 Exact source identities moved by a reversible decision-alias repair.
 
 ```text
-case_law_decision_alias_moved_identities.retired_decision_id  safeUuid  fk,not null  case-law.ts:2167
-case_law_decision_alias_moved_identities.source_id            safeUuid  not null     case-law.ts:2170
-case_law_decision_alias_moved_identities.source_document_id   varchar   not null     case-law.ts:2171
+case_law_decision_alias_moved_identities.retired_decision_id  safeUuid  fk,not null  case-law.ts:2204
+case_law_decision_alias_moved_identities.source_id            safeUuid  not null     case-law.ts:2207
+case_law_decision_alias_moved_identities.source_document_id   varchar   not null     case-law.ts:2208
 ```
 
-## case_law_decision_supplements · `caseLawDecisionSupplements` · case-law.ts:2204 · rls
+## case_law_decision_supplements · `caseLawDecisionSupplements` · case-law.ts:2241 · rls
 
 Documents a publisher serves under their own id that belong inside another decision's document: SAOS publishes the written reasons of a ruling apart from it.
 
 ```text
-case_law_decision_supplements.source_id                safeUuid     fk,not null       case-law.ts:2207
-case_law_decision_supplements.source_document_id       varchar      not null          case-law.ts:2208
-case_law_decision_supplements.kind                     varchar      not null          case-law.ts:2211
-case_law_decision_supplements.case_number              varchar      not null          case-law.ts:2212
-case_law_decision_supplements.court                    varchar      not null          case-law.ts:2213
-case_law_decision_supplements.language                 varchar      not null          case-law.ts:2214
-case_law_decision_supplements.latest_decision_date     date         null              case-law.ts:2216  The supplement's own date, and so the latest its judgment can carry.
-case_law_decision_supplements.judgment_decision_types  varchar      array,not null    case-law.ts:2218  The decision types a judgment it joins may carry.
-case_law_decision_supplements.fulltext                 text         null              case-law.ts:2222
-case_law_decision_supplements.document_ast             jsonb        not null          case-law.ts:2223
-case_law_decision_supplements.source_hash              varchar      not null          case-law.ts:2226
-case_law_decision_supplements.source_url               varchar      null              case-law.ts:2227
-case_law_decision_supplements.document_url             varchar      null              case-law.ts:2228
-case_law_decision_supplements.metadata                 jsonb        not null          case-law.ts:2229
-case_law_decision_supplements.source_raw_s3_key        varchar      null              case-law.ts:2230
-case_law_decision_supplements.source_raw_content_type  varchar      null              case-law.ts:2231
-case_law_decision_supplements.decision_id              safeUuid     fk,null           case-law.ts:2234
-case_law_decision_supplements.merged_source_hash       varchar      null              case-law.ts:2235
-case_law_decision_supplements.observed_at              timestamptz  not null          case-law.ts:2236
-case_law_decision_supplements.created_at               timestamptz  default,not null  case-law.ts:2237
-case_law_decision_supplements.updated_at               timestamptz  default,not null  case-law.ts:2238
+case_law_decision_supplements.source_id                safeUuid     fk,not null       case-law.ts:2244
+case_law_decision_supplements.source_document_id       varchar      not null          case-law.ts:2245
+case_law_decision_supplements.kind                     varchar      not null          case-law.ts:2248
+case_law_decision_supplements.case_number              varchar      not null          case-law.ts:2249
+case_law_decision_supplements.court                    varchar      not null          case-law.ts:2250
+case_law_decision_supplements.language                 varchar      not null          case-law.ts:2251
+case_law_decision_supplements.latest_decision_date     date         null              case-law.ts:2253  The supplement's own date, and so the latest its judgment can carry.
+case_law_decision_supplements.judgment_decision_types  varchar      array,not null    case-law.ts:2255  The decision types a judgment it joins may carry.
+case_law_decision_supplements.fulltext                 text         null              case-law.ts:2259
+case_law_decision_supplements.document_ast             jsonb        not null          case-law.ts:2260
+case_law_decision_supplements.source_hash              varchar      not null          case-law.ts:2263
+case_law_decision_supplements.source_url               varchar      null              case-law.ts:2264
+case_law_decision_supplements.document_url             varchar      null              case-law.ts:2265
+case_law_decision_supplements.metadata                 jsonb        not null          case-law.ts:2266
+case_law_decision_supplements.source_raw_s3_key        varchar      null              case-law.ts:2267
+case_law_decision_supplements.source_raw_content_type  varchar      null              case-law.ts:2268
+case_law_decision_supplements.decision_id              safeUuid     fk,null           case-law.ts:2271
+case_law_decision_supplements.merged_source_hash       varchar      null              case-law.ts:2272
+case_law_decision_supplements.observed_at              timestamptz  not null          case-law.ts:2273
+case_law_decision_supplements.created_at               timestamptz  default,not null  case-law.ts:2274
+case_law_decision_supplements.updated_at               timestamptz  default,not null  case-law.ts:2275
 ```
 
-## case_law_held_decision_attachments · `caseLawHeldDecisionAttachments` · case-law.ts:2298 · rls
+## case_law_held_decision_attachments · `caseLawHeldDecisionAttachments` · case-law.ts:2335 · rls
 
 A source's record that enriches a decision another source holds, instead of becoming a second row of the same decision.
 
 ```text
-case_law_held_decision_attachments.source_id                safeUuid     fk,not null             case-law.ts:2301
-case_law_held_decision_attachments.source_document_id       varchar      not null                case-law.ts:2302
-case_law_held_decision_attachments.match_basis              varchar      not null                case-law.ts:2309  What named the host: the stated ECLI, or court, docket and date; or, for a record parked for review, court and docket under another date.
-case_law_held_decision_attachments.host_decision_id         safeUuid     null                    case-law.ts:2317  The decision the record enriches.
-case_law_held_decision_attachments.host_withdrawn_at        timestamptz  null                    case-law.ts:2323  When the host was found erased or redacted.
-case_law_held_decision_attachments.candidate_decision_ids   uuid         array,default,not null  case-law.ts:2328  The held decisions an ambiguous record matched, for its operator: up to `HELD_DECISION_AMBIGUOUS_CANDIDATES_MAX`, none when more matched.
-case_law_held_decision_attachments.metadata                 jsonb        null                    case-law.ts:2338  The adapter's typed metadata, as its declared schema validated it.
-case_law_held_decision_attachments.match_evidence           jsonb        null                    case-law.ts:2340  The identity check that admitted this association, independently of document contents.
-case_law_held_decision_attachments.document_part            jsonb        null                    case-law.ts:2342  The publisher's printed part boundaries and actual headnote or subject tags.
-case_law_held_decision_attachments.document_body_s3_key     varchar      null                    case-law.ts:2344  Immutable complete corpus payload retained under the exact host's erasure prefix.
-case_law_held_decision_attachments.document_body_sha256     varchar      null                    case-law.ts:2345
-case_law_held_decision_attachments.declared_identifiers     jsonb        default,not null        case-law.ts:2347  The identifier rows this record declared on its host.
-case_law_held_decision_attachments.source_url               varchar      null                    case-law.ts:2351
-case_law_held_decision_attachments.source_hash              varchar      not null                case-law.ts:2352
-case_law_held_decision_attachments.source_raw_s3_key        varchar      null                    case-law.ts:2354  The record's raw payload, kept under its host decision's raw prefix.
-case_law_held_decision_attachments.source_raw_content_type  varchar      null                    case-law.ts:2355
-case_law_held_decision_attachments.observed_at              timestamptz  not null                case-law.ts:2358
-case_law_held_decision_attachments.observation_order        bigint       not null                case-law.ts:2360  The source's observation order of this state; only a later one replaces it.
-case_law_held_decision_attachments.created_at               timestamptz  default,not null        case-law.ts:2363
-case_law_held_decision_attachments.updated_at               timestamptz  default,not null        case-law.ts:2364
+case_law_held_decision_attachments.source_id                safeUuid     fk,not null             case-law.ts:2338
+case_law_held_decision_attachments.source_document_id       varchar      not null                case-law.ts:2339
+case_law_held_decision_attachments.match_basis              varchar      not null                case-law.ts:2346  What named the host: the stated ECLI, or court, docket and date; or, for a record parked for review, court and docket under another date.
+case_law_held_decision_attachments.host_decision_id         safeUuid     null                    case-law.ts:2354  The decision the record enriches.
+case_law_held_decision_attachments.host_withdrawn_at        timestamptz  null                    case-law.ts:2360  When the host was found erased or redacted.
+case_law_held_decision_attachments.candidate_decision_ids   uuid         array,default,not null  case-law.ts:2365  The held decisions an ambiguous record matched, for its operator: up to `HELD_DECISION_AMBIGUOUS_CANDIDATES_MAX`, none when more matched.
+case_law_held_decision_attachments.metadata                 jsonb        null                    case-law.ts:2375  The adapter's typed metadata, as its declared schema validated it.
+case_law_held_decision_attachments.match_evidence           jsonb        null                    case-law.ts:2377  The identity check that admitted this association, independently of document contents.
+case_law_held_decision_attachments.document_part            jsonb        null                    case-law.ts:2379  The publisher's printed part boundaries and actual headnote or subject tags.
+case_law_held_decision_attachments.document_body_s3_key     varchar      null                    case-law.ts:2381  Immutable complete corpus payload retained under the exact host's erasure prefix.
+case_law_held_decision_attachments.document_body_sha256     varchar      null                    case-law.ts:2382
+case_law_held_decision_attachments.declared_identifiers     jsonb        default,not null        case-law.ts:2384  The identifier rows this record declared on its host.
+case_law_held_decision_attachments.source_url               varchar      null                    case-law.ts:2388
+case_law_held_decision_attachments.source_hash              varchar      not null                case-law.ts:2389
+case_law_held_decision_attachments.source_raw_s3_key        varchar      null                    case-law.ts:2391  The record's raw payload, kept under its host decision's raw prefix.
+case_law_held_decision_attachments.source_raw_content_type  varchar      null                    case-law.ts:2392
+case_law_held_decision_attachments.observed_at              timestamptz  not null                case-law.ts:2395
+case_law_held_decision_attachments.observation_order        bigint       not null                case-law.ts:2397  The source's observation order of this state; only a later one replaces it.
+case_law_held_decision_attachments.created_at               timestamptz  default,not null        case-law.ts:2400
+case_law_held_decision_attachments.updated_at               timestamptz  default,not null        case-law.ts:2401
 ```
 
-## case_law_collection_bodies · `caseLawCollectionBodies` · case-law.ts:2427
+## case_law_collection_bodies · `caseLawCollectionBodies` · case-law.ts:2464
 
 Only exact, live official collection attachments admitted by a visible host.
 
 ```text
-case_law_collection_bodies.host_decision_id         safeUuid     not null  case-law.ts:2429
-case_law_collection_bodies.collection_source_id     safeUuid     not null  case-law.ts:2430
-case_law_collection_bodies.collection_document_id   varchar      not null  case-law.ts:2433
-case_law_collection_bodies.source_url               varchar      null      case-law.ts:2436
-case_law_collection_bodies.retrieved_at             timestamptz  not null  case-law.ts:2437
-case_law_collection_bodies.detail_raw_s3_key        varchar      null      case-law.ts:2438
-case_law_collection_bodies.detail_raw_content_type  varchar      null      case-law.ts:2439
-case_law_collection_bodies.document_part            jsonb        null      case-law.ts:2440
-case_law_collection_bodies.document_body_s3_key     varchar      null      case-law.ts:2441
-case_law_collection_bodies.document_body_sha256     varchar      null      case-law.ts:2442
-case_law_collection_bodies.origin                   varchar      not null  case-law.ts:2443
+case_law_collection_bodies.host_decision_id         safeUuid     not null  case-law.ts:2466
+case_law_collection_bodies.collection_source_id     safeUuid     not null  case-law.ts:2467
+case_law_collection_bodies.collection_document_id   varchar      not null  case-law.ts:2470
+case_law_collection_bodies.source_url               varchar      null      case-law.ts:2473
+case_law_collection_bodies.retrieved_at             timestamptz  not null  case-law.ts:2474
+case_law_collection_bodies.detail_raw_s3_key        varchar      null      case-law.ts:2475
+case_law_collection_bodies.detail_raw_content_type  varchar      null      case-law.ts:2476
+case_law_collection_bodies.document_part            jsonb        null      case-law.ts:2477
+case_law_collection_bodies.document_body_s3_key     varchar      null      case-law.ts:2478
+case_law_collection_bodies.document_body_sha256     varchar      null      case-law.ts:2479
+case_law_collection_bodies.origin                   varchar      not null  case-law.ts:2480
 ```
 
-## case_law_corpus_upload_intents · `caseLawCorpusUploadIntents` · case-law.ts:2518 · rls
+## case_law_corpus_upload_intents · `caseLawCorpusUploadIntents` · case-law.ts:2555 · rls
 
 Exact corpus-object keys reserved before an external PUT.
 
 ```text
-case_law_corpus_upload_intents.id                     pUuid        pk,not null       case-law.ts:2521
-case_law_corpus_upload_intents.decision_id            safeUuid     not null          case-law.ts:2522
-case_law_corpus_upload_intents.text_s3_key            varchar      not null          case-law.ts:2523
-case_law_corpus_upload_intents.normalized_s3_key      varchar      not null          case-law.ts:2524
-case_law_corpus_upload_intents.ast_s3_key             varchar      not null          case-law.ts:2529
-case_law_corpus_upload_intents.pack_key               varchar      null              case-law.ts:2536  The pack the three addresses above are members of, or null when they name standalone objects.
-case_law_corpus_upload_intents.status                 varchar      default,not null  case-law.ts:2537
-case_law_corpus_upload_intents.lease_expires_at       timestamptz  not null          case-law.ts:2544
-case_law_corpus_upload_intents.cleanup_attempt_count  integer      default,not null  case-law.ts:2545
-case_law_corpus_upload_intents.next_cleanup_at        timestamptz  null              case-law.ts:2549
-case_law_corpus_upload_intents.created_at             timestamptz  default,not null  case-law.ts:2550
+case_law_corpus_upload_intents.id                     pUuid        pk,not null       case-law.ts:2558
+case_law_corpus_upload_intents.decision_id            safeUuid     not null          case-law.ts:2559
+case_law_corpus_upload_intents.text_s3_key            varchar      not null          case-law.ts:2560
+case_law_corpus_upload_intents.normalized_s3_key      varchar      not null          case-law.ts:2561
+case_law_corpus_upload_intents.ast_s3_key             varchar      not null          case-law.ts:2566
+case_law_corpus_upload_intents.pack_key               varchar      null              case-law.ts:2573  The pack the three addresses above are members of, or null when they name standalone objects.
+case_law_corpus_upload_intents.status                 varchar      default,not null  case-law.ts:2574
+case_law_corpus_upload_intents.lease_expires_at       timestamptz  not null          case-law.ts:2581
+case_law_corpus_upload_intents.cleanup_attempt_count  integer      default,not null  case-law.ts:2582
+case_law_corpus_upload_intents.next_cleanup_at        timestamptz  null              case-law.ts:2586
+case_law_corpus_upload_intents.created_at             timestamptz  default,not null  case-law.ts:2587
 ```
 
-## case_law_corpus_pack_refs · `caseLawCorpusPackRefs` · case-law.ts:2593 · rls
+## case_law_corpus_pack_refs · `caseLawCorpusPackRefs` · case-law.ts:2630 · rls
 
 Which pack each stored corpus pointer addresses.
 
 ```text
-case_law_corpus_pack_refs.decision_id  safeUuid     not null          case-law.ts:2596
-case_law_corpus_pack_refs.kind         varchar      not null          case-law.ts:2597
-case_law_corpus_pack_refs.pack_key     varchar      not null          case-law.ts:2600
-case_law_corpus_pack_refs.location     varchar      not null          case-law.ts:2601
-case_law_corpus_pack_refs.created_at   timestamptz  default,not null  case-law.ts:2602
+case_law_corpus_pack_refs.decision_id  safeUuid     not null          case-law.ts:2633
+case_law_corpus_pack_refs.kind         varchar      not null          case-law.ts:2634
+case_law_corpus_pack_refs.pack_key     varchar      not null          case-law.ts:2637
+case_law_corpus_pack_refs.location     varchar      not null          case-law.ts:2638
+case_law_corpus_pack_refs.created_at   timestamptz  default,not null  case-law.ts:2639
 ```
 
-## case_law_corpus_tombstones · `caseLawCorpusTombstones` · case-law.ts:2631 · rls
+## case_law_corpus_tombstones · `caseLawCorpusTombstones` · case-law.ts:2668 · rls
 
 Locations a reader must refuse, whatever the object behind them still holds.
 
 ```text
-case_law_corpus_tombstones.location     varchar      pk,not null       case-law.ts:2634
-case_law_corpus_tombstones.pack_key     varchar      not null          case-law.ts:2640  The pack the denied address sits in.
-case_law_corpus_tombstones.decision_id  safeUuid     not null          case-law.ts:2641
-case_law_corpus_tombstones.reason       varchar      not null          case-law.ts:2642
-case_law_corpus_tombstones.created_at   timestamptz  default,not null  case-law.ts:2645
+case_law_corpus_tombstones.location     varchar      pk,not null       case-law.ts:2671
+case_law_corpus_tombstones.pack_key     varchar      not null          case-law.ts:2677  The pack the denied address sits in.
+case_law_corpus_tombstones.decision_id  safeUuid     not null          case-law.ts:2678
+case_law_corpus_tombstones.reason       varchar      not null          case-law.ts:2679
+case_law_corpus_tombstones.created_at   timestamptz  default,not null  case-law.ts:2682
 ```
 
-## case_law_raw_sweeps · `caseLawRawSweeps` · case-law.ts:2677 · rls
+## case_law_raw_sweeps · `caseLawRawSweeps` · case-law.ts:2714 · rls
 
 Decisions whose raw objects are owed a sweep.
 
 ```text
-case_law_raw_sweeps.decision_id      safeUuid     pk,not null       case-law.ts:2680
-case_law_raw_sweeps.source_id        safeUuid     not null          case-law.ts:2681
-case_law_raw_sweeps.settle_after     timestamptz  not null          case-law.ts:2682
-case_law_raw_sweeps.next_attempt_at  timestamptz  not null          case-law.ts:2683
-case_law_raw_sweeps.attempt_count    integer      default,not null  case-law.ts:2684
-case_law_raw_sweeps.created_at       timestamptz  default,not null  case-law.ts:2685
+case_law_raw_sweeps.decision_id      safeUuid     pk,not null       case-law.ts:2717
+case_law_raw_sweeps.source_id        safeUuid     not null          case-law.ts:2718
+case_law_raw_sweeps.settle_after     timestamptz  not null          case-law.ts:2719
+case_law_raw_sweeps.next_attempt_at  timestamptz  not null          case-law.ts:2720
+case_law_raw_sweeps.attempt_count    integer      default,not null  case-law.ts:2721
+case_law_raw_sweeps.created_at       timestamptz  default,not null  case-law.ts:2722
 ```
 
-## case_law_coverage_slices · `caseLawCoverageSlices` · case-law.ts:2706 · rls
+## case_law_coverage_slices · `caseLawCoverageSlices` · case-law.ts:2743 · rls
 
 Per-slice crawl coverage: what a court said a slice contains against what the crawl stored for it.
 
 ```text
-case_law_coverage_slices.id                    pUuid        pk,not null       case-law.ts:2709
-case_law_coverage_slices.source_id             safeUuid     fk,not null       case-law.ts:2710
-case_law_coverage_slices.slice                 varchar      not null          case-law.ts:2714  The crawl slice, e.g. an ISO day for date-cursor adapters.
-case_law_coverage_slices.reported              integer      null              case-law.ts:2719  The source's own count for this slice; null while the slice has never been listed successfully (see `walkError`).
-case_law_coverage_slices.collected             integer      null              case-law.ts:2721  What the crawl produced for it; null with `reported`.
-case_law_coverage_slices.checked_at            timestamptz  default,not null  case-law.ts:2722
-case_law_coverage_slices.proof_observed_at     timestamptz  null              case-law.ts:2724  When the first page of a verified publication range was requested.
-case_law_coverage_slices.walk_error            text         null              case-law.ts:2731  Why the last listing walk of this slice failed, null when it listed.
-case_law_coverage_slices.document_request_day  date         null              case-law.ts:2737  The UTC day `documentRequests` counts, for a source's whole-source slice; null on every other slice.
-case_law_coverage_slices.document_requests     integer      null              case-law.ts:2743  Document requests the slice's walks reserved on `documentRequestDay`, against the source's declared daily ceiling.
+case_law_coverage_slices.id                    pUuid        pk,not null       case-law.ts:2746
+case_law_coverage_slices.source_id             safeUuid     fk,not null       case-law.ts:2747
+case_law_coverage_slices.slice                 varchar      not null          case-law.ts:2751  The crawl slice, e.g. an ISO day for date-cursor adapters.
+case_law_coverage_slices.reported              integer      null              case-law.ts:2756  The source's own count for this slice; null while the slice has never been listed successfully (see `walkError`).
+case_law_coverage_slices.collected             integer      null              case-law.ts:2758  What the crawl produced for it; null with `reported`.
+case_law_coverage_slices.checked_at            timestamptz  default,not null  case-law.ts:2759
+case_law_coverage_slices.proof_observed_at     timestamptz  null              case-law.ts:2761  When the first page of a verified publication range was requested.
+case_law_coverage_slices.walk_error            text         null              case-law.ts:2768  Why the last listing walk of this slice failed, null when it listed.
+case_law_coverage_slices.document_request_day  date         null              case-law.ts:2774  The UTC day `documentRequests` counts, for a source's whole-source slice; null on every other slice.
+case_law_coverage_slices.document_requests     integer      null              case-law.ts:2780  Document requests the slice's walks reserved on `documentRequestDay`, against the source's declared daily ceiling.
 ```
 
-## case_law_reconciliation_walks · `caseLawReconciliationWalks` · case-law.ts:2781 · rls
+## case_law_reconciliation_walks · `caseLawReconciliationWalks` · case-law.ts:2818 · rls
 
 A source can hold one unfinished walk alongside its committed coverage.
 
 ```text
-case_law_reconciliation_walks.id               pUuid        pk,not null         case-law.ts:2784
-case_law_reconciliation_walks.source_id        safeUuid     fk,unique,not null  case-law.ts:2785
-case_law_reconciliation_walks.slice            varchar      not null            case-law.ts:2789
-case_law_reconciliation_walks.reason           text         not null            case-law.ts:2790
-case_law_reconciliation_walks.reader_revision  text         not null            case-law.ts:2792  Adapter parser and source fingerprint revision used by this walk.
-case_law_reconciliation_walks.observed_at      timestamptz  not null            case-law.ts:2794  Original first-page observation fence, retained through verification and application.
-case_law_reconciliation_walks.expires_at       timestamptz  not null            case-law.ts:2796  Absolute expiry from the slice's ordinary freshness or retry window.
-case_law_reconciliation_walks.phase            text         not null            case-law.ts:2798  Phase the walk will next resume.
-case_law_reconciliation_walks.pages_done       integer      not null            case-law.ts:2799
-case_law_reconciliation_walks.total_pages      integer      null                case-law.ts:2800
-case_law_reconciliation_walks.applied_through  integer      not null            case-law.ts:2802  Application is ordered by the verified listing's first occurrence of each identity.
+case_law_reconciliation_walks.id               pUuid        pk,not null         case-law.ts:2821
+case_law_reconciliation_walks.source_id        safeUuid     fk,unique,not null  case-law.ts:2822
+case_law_reconciliation_walks.slice            varchar      not null            case-law.ts:2826
+case_law_reconciliation_walks.reason           text         not null            case-law.ts:2827
+case_law_reconciliation_walks.reader_revision  text         not null            case-law.ts:2829  Adapter parser and source fingerprint revision used by this walk.
+case_law_reconciliation_walks.observed_at      timestamptz  not null            case-law.ts:2831  Original first-page observation fence, retained through verification and application.
+case_law_reconciliation_walks.expires_at       timestamptz  not null            case-law.ts:2833  Absolute expiry from the slice's ordinary freshness or retry window.
+case_law_reconciliation_walks.phase            text         not null            case-law.ts:2835  Phase the walk will next resume.
+case_law_reconciliation_walks.pages_done       integer      not null            case-law.ts:2836
+case_law_reconciliation_walks.total_pages      integer      null                case-law.ts:2837
+case_law_reconciliation_walks.applied_through  integer      not null            case-law.ts:2839  Application is ordered by the verified listing's first occurrence of each identity.
 ```
 
-## case_law_reconciliation_walk_pages · `caseLawReconciliationWalkPages` · case-law.ts:2818 · rls
+## case_law_reconciliation_walk_pages · `caseLawReconciliationWalkPages` · case-law.ts:2855 · rls
 
 Validated listing pages, dropped with their parent at settlement or discard.
 
 ```text
-case_law_reconciliation_walk_pages.walk_id  safeUuid  fk,not null  case-law.ts:2821
-case_law_reconciliation_walk_pages.pass     text      not null     case-law.ts:2822
-case_law_reconciliation_walk_pages.page     integer   not null     case-law.ts:2823
-case_law_reconciliation_walk_pages.payload  jsonb     not null     case-law.ts:2824
+case_law_reconciliation_walk_pages.walk_id  safeUuid  fk,not null  case-law.ts:2858
+case_law_reconciliation_walk_pages.pass     text      not null     case-law.ts:2859
+case_law_reconciliation_walk_pages.page     integer   not null     case-law.ts:2860
+case_law_reconciliation_walk_pages.payload  jsonb     not null     case-law.ts:2861
 ```
 
-## case_law_whole_source_rollover_charges · `caseLawWholeSourceRolloverCharges` · case-law.ts:2847 · rls
+## case_law_whole_source_rollover_charges · `caseLawWholeSourceRolloverCharges` · case-law.ts:2884 · rls
 
 A request that may cross midnight reserves its next-day charge before dispatch.
 
 ```text
-case_law_whole_source_rollover_charges.id         pUuid     pk,not null  case-law.ts:2850
-case_law_whole_source_rollover_charges.source_id  safeUuid  fk,not null  case-law.ts:2851
-case_law_whole_source_rollover_charges.day        date      not null     case-law.ts:2853  The next UTC request day is reserved at most once per source.
-case_law_whole_source_rollover_charges.cost       integer   not null     case-law.ts:2854
+case_law_whole_source_rollover_charges.id         pUuid     pk,not null  case-law.ts:2887
+case_law_whole_source_rollover_charges.source_id  safeUuid  fk,not null  case-law.ts:2888
+case_law_whole_source_rollover_charges.day        date      not null     case-law.ts:2890  The next UTC request day is reserved at most once per source.
+case_law_whole_source_rollover_charges.cost       integer   not null     case-law.ts:2891
 ```
 
-## case_law_completeness_census · `caseLawCompletenessCensus` · case-law.ts:2874 · rls
+## case_law_completeness_census · `caseLawCompletenessCensus` · case-law.ts:2911 · rls
 
 Observations from complete publisher walks; retries replace one source/slice.
 
 ```text
-case_law_completeness_census.source_id               safeUuid     fk,not null  case-law.ts:2877
-case_law_completeness_census.slice                   varchar      not null     case-law.ts:2880
-case_law_completeness_census.year                    integer      null         case-law.ts:2882  Publisher slice year; null for a source with no publisher enumeration.
-case_law_completeness_census.outcome                 text         not null     case-law.ts:2883
-case_law_completeness_census.scope_status            text         not null     case-law.ts:2885  Extent of the publisher corpus represented by this observation, not a lifecycle.
-case_law_completeness_census.publisher_count         integer      null         case-law.ts:2889  Effective completeness denominator; outcome identifies its provenance.
-case_law_completeness_census.publisher_stated_count  integer      null         case-law.ts:2891  Unmodified stated total, retained privately even when enumeration is larger.
-case_law_completeness_census.enumerated_count        integer      not null     case-law.ts:2893  Distinct listing identities plus entries without a usable identity.
-case_law_completeness_census.stored_count            integer      not null     case-law.ts:2894
-case_law_completeness_census.text_count              integer      not null     case-law.ts:2895
-case_law_completeness_census.observed_at             timestamptz  not null     case-law.ts:2896
-case_law_completeness_census.scope_first             varchar      not null     case-law.ts:2897
-case_law_completeness_census.scope_last              varchar      not null     case-law.ts:2898
-case_law_completeness_census.expected_slices         integer      not null     case-law.ts:2899
-case_law_completeness_census.evidence_ref            text         not null     case-law.ts:2901  Research evidence for this benchmark and its counting unit.
+case_law_completeness_census.source_id               safeUuid     fk,not null  case-law.ts:2914
+case_law_completeness_census.slice                   varchar      not null     case-law.ts:2917
+case_law_completeness_census.year                    integer      null         case-law.ts:2919  Publisher slice year; null for a source with no publisher enumeration.
+case_law_completeness_census.outcome                 text         not null     case-law.ts:2920
+case_law_completeness_census.scope_status            text         not null     case-law.ts:2922  Extent of the publisher corpus represented by this observation, not a lifecycle.
+case_law_completeness_census.publisher_count         integer      null         case-law.ts:2926  Effective completeness denominator; outcome identifies its provenance.
+case_law_completeness_census.publisher_stated_count  integer      null         case-law.ts:2928  Unmodified stated total, retained privately even when enumeration is larger.
+case_law_completeness_census.enumerated_count        integer      not null     case-law.ts:2930  Distinct listing identities plus entries without a usable identity.
+case_law_completeness_census.stored_count            integer      not null     case-law.ts:2931
+case_law_completeness_census.text_count              integer      not null     case-law.ts:2932
+case_law_completeness_census.observed_at             timestamptz  not null     case-law.ts:2933
+case_law_completeness_census.scope_first             varchar      not null     case-law.ts:2934
+case_law_completeness_census.scope_last              varchar      not null     case-law.ts:2935
+case_law_completeness_census.expected_slices         integer      not null     case-law.ts:2936
+case_law_completeness_census.evidence_ref            text         not null     case-law.ts:2938  Research evidence for this benchmark and its counting unit.
 ```
 
-## case_law_reconciliation_items · `caseLawReconciliationItems` · case-law.ts:2979 · rls
+## case_law_reconciliation_items · `caseLawReconciliationItems` · case-law.ts:3016 · rls
 
 ```text
-case_law_reconciliation_items.id                    pUuid        pk,not null       case-law.ts:2982
-case_law_reconciliation_items.source_id             safeUuid     fk,not null       case-law.ts:2983
-case_law_reconciliation_items.slice                 varchar      not null          case-law.ts:2987  The slice the item was listed in; matches `case_law_coverage_slices`.
-case_law_reconciliation_items.identity_key          varchar      not null          case-law.ts:2989  `document:<id>` or `case-number:<language>:<docket>`; see `listingIdentityKey`.
-case_law_reconciliation_items.payload               jsonb        not null          case-law.ts:2991  The listing item verbatim, so a retry needs no second listing walk.
-case_law_reconciliation_items.payload_hash          varchar      null              case-law.ts:2993  Lazy listing revision fingerprint; null is a row written before revision tracking.
-case_law_reconciliation_items.revival_count         integer      default,not null  case-law.ts:2995  Lifetime terminal revivals; ordinary retry failures do not consume revivals.
-case_law_reconciliation_items.status                varchar      default,not null  case-law.ts:2996
-case_law_reconciliation_items.attempts              integer      default,not null  case-law.ts:3000
-case_law_reconciliation_items.next_attempt_at       timestamptz  null              case-law.ts:3001
-case_law_reconciliation_items.waiting_on_part_hold  text         null              case-law.ts:3002
-case_law_reconciliation_items.last_error            text         null              case-law.ts:3004  Error tags only; a raw message may carry more than an operator asked for.
-case_law_reconciliation_items.first_seen_at         timestamptz  default,not null  case-law.ts:3005
-case_law_reconciliation_items.last_attempt_at       timestamptz  null              case-law.ts:3006
-case_law_reconciliation_items.listing_observed_at   timestamptz  null              case-law.ts:3008  First-page time of the listing that last wrote the row, nullable for legacy rows.
+case_law_reconciliation_items.id                    pUuid        pk,not null       case-law.ts:3019
+case_law_reconciliation_items.source_id             safeUuid     fk,not null       case-law.ts:3020
+case_law_reconciliation_items.slice                 varchar      not null          case-law.ts:3024  The slice the item was listed in; matches `case_law_coverage_slices`.
+case_law_reconciliation_items.identity_key          varchar      not null          case-law.ts:3026  `document:<id>` or `case-number:<language>:<docket>`; see `listingIdentityKey`.
+case_law_reconciliation_items.payload               jsonb        not null          case-law.ts:3028  The listing item verbatim, so a retry needs no second listing walk.
+case_law_reconciliation_items.payload_hash          varchar      null              case-law.ts:3030  Lazy listing revision fingerprint; null is a row written before revision tracking.
+case_law_reconciliation_items.revival_count         integer      default,not null  case-law.ts:3032  Lifetime terminal revivals; ordinary retry failures do not consume revivals.
+case_law_reconciliation_items.status                varchar      default,not null  case-law.ts:3033
+case_law_reconciliation_items.attempts              integer      default,not null  case-law.ts:3037
+case_law_reconciliation_items.next_attempt_at       timestamptz  null              case-law.ts:3038
+case_law_reconciliation_items.waiting_on_part_hold  text         null              case-law.ts:3039
+case_law_reconciliation_items.last_error            text         null              case-law.ts:3041  Error tags only; a raw message may carry more than an operator asked for.
+case_law_reconciliation_items.first_seen_at         timestamptz  default,not null  case-law.ts:3042
+case_law_reconciliation_items.last_attempt_at       timestamptz  null              case-law.ts:3043
+case_law_reconciliation_items.listing_observed_at   timestamptz  null              case-law.ts:3045  First-page time of the listing that last wrote the row, nullable for legacy rows.
 ```
 
-## case_law_isir_struck_off_proceedings · `caseLawIsirStruckOffProceedings` · case-law.ts:3068 · rls
+## case_law_isir_struck_off_proceedings · `caseLawIsirStruckOffProceedings` · case-law.ts:3105 · rls
 
 Durable ISIR proceeding withdrawal keys, independent of stored decisions.
 
 ```text
-case_law_isir_struck_off_proceedings.source_id   safeUuid  fk,not null  case-law.ts:3071
-case_law_isir_struck_off_proceedings.file_mark   varchar   not null     case-law.ts:3072
-case_law_isir_struck_off_proceedings.court_code  varchar   not null     case-law.ts:3073
-case_law_isir_struck_off_proceedings.action_id   bigint    not null     case-law.ts:3074
+case_law_isir_struck_off_proceedings.source_id   safeUuid  fk,not null  case-law.ts:3108
+case_law_isir_struck_off_proceedings.file_mark   varchar   not null     case-law.ts:3109
+case_law_isir_struck_off_proceedings.court_code  varchar   not null     case-law.ts:3110
+case_law_isir_struck_off_proceedings.action_id   bigint    not null     case-law.ts:3111
 ```
 
-## case_law_removal_reconciliation_items · `caseLawRemovalReconciliationItems` · case-law.ts:3098 · rls
+## case_law_removal_reconciliation_items · `caseLawRemovalReconciliationItems` · case-law.ts:3135 · rls
 
 Removal work is physically separate from every listing worker version.
 
 ```text
-case_law_removal_reconciliation_items.id               pUuid        pk,not null       case-law.ts:3101
-case_law_removal_reconciliation_items.source_id        safeUuid     fk,not null       case-law.ts:3102
-case_law_removal_reconciliation_items.decision_id      safeUuid     fk,not null       case-law.ts:3103
-case_law_removal_reconciliation_items.kind             varchar      not null          case-law.ts:3104
-case_law_removal_reconciliation_items.payload          jsonb        not null          case-law.ts:3105
-case_law_removal_reconciliation_items.attempts         integer      default,not null  case-law.ts:3106
-case_law_removal_reconciliation_items.next_attempt_at  timestamptz  not null          case-law.ts:3107
-case_law_removal_reconciliation_items.last_error       text         not null          case-law.ts:3108
-case_law_removal_reconciliation_items.first_seen_at    timestamptz  default,not null  case-law.ts:3109
-case_law_removal_reconciliation_items.last_attempt_at  timestamptz  not null          case-law.ts:3110
+case_law_removal_reconciliation_items.id               pUuid        pk,not null       case-law.ts:3138
+case_law_removal_reconciliation_items.source_id        safeUuid     fk,not null       case-law.ts:3139
+case_law_removal_reconciliation_items.decision_id      safeUuid     fk,not null       case-law.ts:3140
+case_law_removal_reconciliation_items.kind             varchar      not null          case-law.ts:3141
+case_law_removal_reconciliation_items.payload          jsonb        not null          case-law.ts:3142
+case_law_removal_reconciliation_items.attempts         integer      default,not null  case-law.ts:3143
+case_law_removal_reconciliation_items.next_attempt_at  timestamptz  not null          case-law.ts:3144
+case_law_removal_reconciliation_items.last_error       text         not null          case-law.ts:3145
+case_law_removal_reconciliation_items.first_seen_at    timestamptz  default,not null  case-law.ts:3146
+case_law_removal_reconciliation_items.last_attempt_at  timestamptz  not null          case-law.ts:3147
 ```
 
-## case_law_decision_reviews · `caseLawDecisionReviews` · case-law.ts:3149 · rls
+## case_law_withdrawal_holds · `caseLawWithdrawalHolds` · case-law.ts:3194 · rls
+
+Who holds a withdrawn decision's text back: one row per owner and decision, written in the mark's own transaction (`withdraw-document.ts`).
+
+```text
+case_law_withdrawal_holds.id                     pUuid        pk,not null       case-law.ts:3197
+case_law_withdrawal_holds.decision_id            safeUuid     fk,not null       case-law.ts:3199  The withdrawn decision.
+case_law_withdrawal_holds.source_id              safeUuid     fk,not null       case-law.ts:3201  Its source, for the per-source counts.
+case_law_withdrawal_holds.since                  timestamptz  not null          case-law.ts:3203  The withdrawal instant the owner holds, exactly as the row carries it.
+case_law_withdrawal_holds.owner_kind             varchar      not null          case-law.ts:3204
+case_law_withdrawal_holds.owner_decision_id      safeUuid     fk,not null       case-law.ts:3211  The erased decision (an erasure), or the judgment the row went into (an absorption).
+case_law_withdrawal_holds.state                  varchar      not null          case-law.ts:3212
+case_law_withdrawal_holds.cannot_rebuild_reason  varchar      null              case-law.ts:3214  Present exactly on a hold that cannot be rebuilt.
+case_law_withdrawal_holds.attempts               integer      default,not null  case-law.ts:3218
+case_law_withdrawal_holds.next_attempt_at        timestamptz  not null          case-law.ts:3219
+case_law_withdrawal_holds.last_error             text         null              case-law.ts:3220
+case_law_withdrawal_holds.created_at             timestamptz  default,not null  case-law.ts:3221
+```
+
+## case_law_decision_reviews · `caseLawDecisionReviews` · case-law.ts:3288 · rls
 
 Procedural review edges, independent of precedential citations and authority counts.
 
 ```text
-case_law_decision_reviews.reviewing_decision_id       safeUuid  fk,not null  case-law.ts:3152
-case_law_decision_reviews.reviewed_decision_id        safeUuid  fk,null      case-law.ts:3156  Null while the reviewed judgment is absent or its identity remains ambiguous.
-case_law_decision_reviews.reviewed_case_number        varchar   not null     case-law.ts:3157
-case_law_decision_reviews.reviewed_citation_key       varchar   not null     case-law.ts:3160
-case_law_decision_reviews.reviewed_docket_family_key  text      not null     case-law.ts:3163
-case_law_decision_reviews.reviewed_court              varchar   not null     case-law.ts:3164
-case_law_decision_reviews.reviewed_decision_date      date      null         case-law.ts:3165
-case_law_decision_reviews.reviewed_sheet_number       varchar   null         case-law.ts:3166
-case_law_decision_reviews.outcome                     text      not null     case-law.ts:3167
-case_law_decision_reviews.source                      text      not null     case-law.ts:3168
-case_law_decision_reviews.evidence_classification     text      not null     case-law.ts:3170  Classification of the retained source evidence, recomputed from parser input.
-case_law_decision_reviews.opening_evidence            jsonb     not null     case-law.ts:3176  Opening-formula targets retained when official metadata differs.
-case_law_decision_reviews.parser_version              smallint  not null     case-law.ts:3187
+case_law_decision_reviews.reviewing_decision_id       safeUuid  fk,not null  case-law.ts:3291
+case_law_decision_reviews.reviewed_decision_id        safeUuid  fk,null      case-law.ts:3295  Null while the reviewed judgment is absent or its identity remains ambiguous.
+case_law_decision_reviews.reviewed_case_number        varchar   not null     case-law.ts:3296
+case_law_decision_reviews.reviewed_citation_key       varchar   not null     case-law.ts:3299
+case_law_decision_reviews.reviewed_docket_family_key  text      not null     case-law.ts:3302
+case_law_decision_reviews.reviewed_court              varchar   not null     case-law.ts:3303
+case_law_decision_reviews.reviewed_decision_date      date      null         case-law.ts:3304
+case_law_decision_reviews.reviewed_sheet_number       varchar   null         case-law.ts:3305
+case_law_decision_reviews.outcome                     text      not null     case-law.ts:3306
+case_law_decision_reviews.source                      text      not null     case-law.ts:3307
+case_law_decision_reviews.evidence_classification     text      not null     case-law.ts:3309  Classification of the retained source evidence, recomputed from parser input.
+case_law_decision_reviews.opening_evidence            jsonb     not null     case-law.ts:3315  Opening-formula targets retained when official metadata differs.
+case_law_decision_reviews.parser_version              smallint  not null     case-law.ts:3326
 ```
 
-## case_law_citations · `caseLawCitations` · case-law.ts:3254 · rls
+## case_law_citations · `caseLawCitations` · case-law.ts:3393 · rls
 
 ```text
-case_law_citations.id                                pUuid        pk,not null       case-law.ts:3257
-case_law_citations.citing_decision_id                safeUuid     fk,not null       case-law.ts:3258
-case_law_citations.cited_decision_id                 safeUuid     fk,null           case-law.ts:3261
-case_law_citations.citation_text                     varchar      not null          case-law.ts:3266
-case_law_citations.citation_key                      varchar      null              case-law.ts:3268  The jurisdiction-aware key for `citationText`, used to find its holder.
-case_law_citations.identifier_type                   varchar      null              case-law.ts:3272  Typed lookup identity; null only on rows written before its rollout.
-case_law_citations.normalized_identifier_value       varchar      null              case-law.ts:3275
-case_law_citations.identifier_match_key              varchar      null              case-law.ts:3287  The match key of the citation's effective identifier (`normalizedIdentifierValue`, else `citationKey`), as `caseNumberMatchKey` folds it; null when the row has…
-case_law_citations.kind                              varchar      default,not null  case-law.ts:3301  Whether this citation invokes authority or names the case's own procedural history.
-case_law_citations.cited_decision_type_hint          varchar      null              case-law.ts:3310  The decision-type word the citing text introduced the number with ("nález sp.
-case_law_citations.cited_court_hint                  varchar      null              case-law.ts:3320  The court phrase the citing text named, verbatim ("Krajského soudu v Českých Budějovicích"); null when the sentence did not take the standard form.
-case_law_citations.cited_court_country               varchar      null              case-law.ts:3329  The country the citing text marked the cited court as belonging to ("Najvyššieho súdu Českej republiky" is `CZE`), ISO alpha-3 with `CSK` for Czechoslovakia; n…
-case_law_citations.cited_sheet_number                varchar      null              case-law.ts:3343  The sheet within the case file the citing text named ("č.
-case_law_citations.cited_decision_date               date         null              case-law.ts:3352  The decision date the citing sentence named ("ze dne 17.
-case_law_citations.resolution_status                 text         default,not null  case-law.ts:3360  Outcome of the last resolution attempt.
-case_law_citations.resolution_attempted_at           timestamptz  null              case-law.ts:3365  When that outcome was decided; null until the row is first examined.
-case_law_citations.resolution_rule_id                varchar      null              case-law.ts:3372  The rule that drew the edge of a `resolved` row; null otherwise, and cleared whenever the row is reopened.
-case_law_citations.section_index                     integer      null              case-law.ts:3373
-case_law_citations.polarity                          varchar      null              case-law.ts:3374
-case_law_citations.doctrinal_treatment               varchar      null              case-law.ts:3376  Reviewed doctrinal action; null until the citation is read.
-case_law_citations.polarity_source                   text         null              case-law.ts:3381  Classifier tier or review that produced the persisted label.
-case_law_citations.polarity_classifier_version       text         null              case-law.ts:3385  Version of the classifier that produced the evidence.
-case_law_citations.{...citationTextEvidenceColumns}  spread                         case-law.ts:3386
-case_law_citations.polarity_rule_id                  safeUuid     fk,null           case-law.ts:3387
-case_law_citations.created_at                        timestamptz  default,not null  case-law.ts:3392
+case_law_citations.id                                pUuid        pk,not null       case-law.ts:3396
+case_law_citations.citing_decision_id                safeUuid     fk,not null       case-law.ts:3397
+case_law_citations.cited_decision_id                 safeUuid     fk,null           case-law.ts:3400
+case_law_citations.citation_text                     varchar      not null          case-law.ts:3405
+case_law_citations.citation_key                      varchar      null              case-law.ts:3407  The jurisdiction-aware key for `citationText`, used to find its holder.
+case_law_citations.identifier_type                   varchar      null              case-law.ts:3411  Typed lookup identity; null only on rows written before its rollout.
+case_law_citations.normalized_identifier_value       varchar      null              case-law.ts:3414
+case_law_citations.identifier_match_key              varchar      null              case-law.ts:3426  The match key of the citation's effective identifier (`normalizedIdentifierValue`, else `citationKey`), as `caseNumberMatchKey` folds it; null when the row has…
+case_law_citations.kind                              varchar      default,not null  case-law.ts:3440  Whether this citation invokes authority or names the case's own procedural history.
+case_law_citations.cited_decision_type_hint          varchar      null              case-law.ts:3449  The decision-type word the citing text introduced the number with ("nález sp.
+case_law_citations.cited_court_hint                  varchar      null              case-law.ts:3459  The court phrase the citing text named, verbatim ("Krajského soudu v Českých Budějovicích"); null when the sentence did not take the standard form.
+case_law_citations.cited_court_country               varchar      null              case-law.ts:3468  The country the citing text marked the cited court as belonging to ("Najvyššieho súdu Českej republiky" is `CZE`), ISO alpha-3 with `CSK` for Czechoslovakia; n…
+case_law_citations.cited_sheet_number                varchar      null              case-law.ts:3482  The sheet within the case file the citing text named ("č.
+case_law_citations.cited_decision_date               date         null              case-law.ts:3491  The decision date the citing sentence named ("ze dne 17.
+case_law_citations.resolution_status                 text         default,not null  case-law.ts:3499  Outcome of the last resolution attempt.
+case_law_citations.resolution_attempted_at           timestamptz  null              case-law.ts:3504  When that outcome was decided; null until the row is first examined.
+case_law_citations.resolution_rule_id                varchar      null              case-law.ts:3511  The rule that drew the edge of a `resolved` row; null otherwise, and cleared whenever the row is reopened.
+case_law_citations.section_index                     integer      null              case-law.ts:3512
+case_law_citations.polarity                          varchar      null              case-law.ts:3513
+case_law_citations.doctrinal_treatment               varchar      null              case-law.ts:3515  Reviewed doctrinal action; null until the citation is read.
+case_law_citations.polarity_source                   text         null              case-law.ts:3520  Classifier tier or review that produced the persisted label.
+case_law_citations.polarity_classifier_version       text         null              case-law.ts:3524  Version of the classifier that produced the evidence.
+case_law_citations.{...citationTextEvidenceColumns}  spread                         case-law.ts:3525
+case_law_citations.polarity_rule_id                  safeUuid     fk,null           case-law.ts:3526
+case_law_citations.created_at                        timestamptz  default,not null  case-law.ts:3531
 ```
 
-## case_law_citation_arrivals · `caseLawCitationArrivals` · case-law.ts:3613 · rls
+## case_law_citation_arrivals · `caseLawCitationArrivals` · case-law.ts:3752 · rls
 
 Identifiers a decision write stored, waiting for the citation graph to reopen the citations they can answer differently (`citation-arrivals.ts`).
 
 ```text
-case_law_citation_arrivals.id               bigint       pk,generated,not null  case-law.ts:3616
-case_law_citation_arrivals.decision_id      safeUuid     fk,not null            case-law.ts:3617
-case_law_citation_arrivals.identifier_type  varchar      not null               case-law.ts:3620
-case_law_citation_arrivals.match_key        varchar      not null               case-law.ts:3625  The arriving identifier's value under `caseNumberMatchKey`.
-case_law_citation_arrivals.jurisdiction     varchar      not null               case-law.ts:3629  The arriving decision's country, which decides whose citations it can answer.
-case_law_citation_arrivals.decision_date    date         null                   case-law.ts:3631  The arriving decision's date; a citation older than it was never about it.
-case_law_citation_arrivals.created_at       timestamptz  default,not null       case-law.ts:3632
+case_law_citation_arrivals.id               bigint       pk,generated,not null  case-law.ts:3755
+case_law_citation_arrivals.decision_id      safeUuid     fk,not null            case-law.ts:3756
+case_law_citation_arrivals.identifier_type  varchar      not null               case-law.ts:3759
+case_law_citation_arrivals.match_key        varchar      not null               case-law.ts:3764  The arriving identifier's value under `caseNumberMatchKey`.
+case_law_citation_arrivals.jurisdiction     varchar      not null               case-law.ts:3768  The arriving decision's country, which decides whose citations it can answer.
+case_law_citation_arrivals.decision_date    date         null                   case-law.ts:3770  The arriving decision's date; a citation older than it was never about it.
+case_law_citation_arrivals.created_at       timestamptz  default,not null       case-law.ts:3771
 ```
 
-## case_law_citation_host_reopens · `caseLawCitationHostReopens` · case-law.ts:3648 · rls
+## case_law_citation_host_reopens · `caseLawCitationHostReopens` · case-law.ts:3787 · rls
 
 Decisions whose resolved citations are still being decided again, past the one page the write that changed the decision settled itself.
 
 ```text
-case_law_citation_host_reopens.id                  bigint       pk,generated,not null  case-law.ts:3651
-case_law_citation_host_reopens.host_decision_id    safeUuid     fk,not null            case-law.ts:3652
-case_law_citation_host_reopens.reason              text         not null               case-law.ts:3653
-case_law_citation_host_reopens.cursor_citation_id  safeUuid     not null               case-law.ts:3655  The last citation decided again; the drain continues after it.
-case_law_citation_host_reopens.attempts            integer      default,not null       case-law.ts:3657
-case_law_citation_host_reopens.last_failure        text         null                   case-law.ts:3658
-case_law_citation_host_reopens.next_attempt_at     timestamptz  default,not null       case-law.ts:3661
-case_law_citation_host_reopens.last_stepped_at     timestamptz  null                   case-law.ts:3663  When the drain last took a page; hosts rotate by it.
-case_law_citation_host_reopens.created_at          timestamptz  default,not null       case-law.ts:3664
+case_law_citation_host_reopens.id                  bigint       pk,generated,not null  case-law.ts:3790
+case_law_citation_host_reopens.host_decision_id    safeUuid     fk,not null            case-law.ts:3791
+case_law_citation_host_reopens.reason              text         not null               case-law.ts:3792
+case_law_citation_host_reopens.cursor_citation_id  safeUuid     not null               case-law.ts:3794  The last citation decided again; the drain continues after it.
+case_law_citation_host_reopens.attempts            integer      default,not null       case-law.ts:3796
+case_law_citation_host_reopens.last_failure        text         null                   case-law.ts:3797
+case_law_citation_host_reopens.next_attempt_at     timestamptz  default,not null       case-law.ts:3800
+case_law_citation_host_reopens.last_stepped_at     timestamptz  null                   case-law.ts:3802  When the drain last took a page; hosts rotate by it.
+case_law_citation_host_reopens.created_at          timestamptz  default,not null       case-law.ts:3803
 ```
 
-## case_law_provision_citations · `caseLawProvisionCitations` · case-law.ts:3703 · rls
+## case_law_provision_citations · `caseLawProvisionCitations` · case-law.ts:3842 · rls
 
 ```text
-case_law_provision_citations.id                                         pUuid        pk,not null       case-law.ts:3706
-case_law_provision_citations.decision_id                                safeUuid     fk,not null       case-law.ts:3707
-case_law_provision_citations.jurisdiction                               varchar      not null          case-law.ts:3708
-case_law_provision_citations.work_identifier                            text         not null          case-law.ts:3709
-case_law_provision_citations.work_number                                integer      default,not null  case-law.ts:3711  Legacy rollout slots stay non-null until all deployed readers use EU identity columns.
-case_law_provision_citations.work_year                                  smallint     default,not null  case-law.ts:3712
-case_law_provision_citations.eu_work_number                             integer      null              case-law.ts:3714  EU act number; null for treaty and Charter work identities.
-case_law_provision_citations.eu_work_year                               smallint     null              case-law.ts:3716  EU act year; null for treaty and Charter work identities.
-case_law_provision_citations.work_collection                            text         not null          case-law.ts:3717
-case_law_provision_citations.work_eli                                   text         null              case-law.ts:3718
-case_law_provision_citations.unit                                       text         not null          case-law.ts:3719
-case_law_provision_citations.section                                    integer      not null          case-law.ts:3720
-case_law_provision_citations.section_suffix                             text         null              case-law.ts:3721
-case_law_provision_citations.subsection                                 text         null              case-law.ts:3722
-case_law_provision_citations.letter                                     text         null              case-law.ts:3723
-case_law_provision_citations.point                                      text         null              case-law.ts:3724
-case_law_provision_citations.sentence                                   text         null              case-law.ts:3725
-case_law_provision_citations.open_ended                                 boolean      default,not null  case-law.ts:3726
-case_law_provision_citations.anchor                                     text         not null          case-law.ts:3727
-case_law_provision_citations.version_valid_from                         date         null              case-law.ts:3729  The decision-date consolidation is an inferred candidate only.
-case_law_provision_citations.applied_version_basis                      text         null              case-law.ts:3730
-case_law_provision_citations.applied_version_date                       date         null              case-law.ts:3733
-case_law_provision_citations.applied_version_date_relation              text         null              case-law.ts:3734
-case_law_provision_citations.applied_version_amendment_work_identifier  text         null              case-law.ts:3737
-case_law_provision_citations.applied_version_expression_date            date         null              case-law.ts:3740
-case_law_provision_citations.applied_version_expression_eli             text         null              case-law.ts:3741
-case_law_provision_citations.version_evidence_start                     integer      null              case-law.ts:3742
-case_law_provision_citations.version_evidence_end                       integer      null              case-law.ts:3743
-case_law_provision_citations.version_evidence_kind                      text         null              case-law.ts:3744
-case_law_provision_citations.decision_date                              date         null              case-law.ts:3752  The citing decision's date, copied at write time.
-case_law_provision_citations.sentence_text                              text         not null          case-law.ts:3753
-case_law_provision_citations.span_start                                 integer      not null          case-law.ts:3754
-case_law_provision_citations.span_end                                   integer      not null          case-law.ts:3755
-case_law_provision_citations.work_source                                text         null              case-law.ts:3756
-case_law_provision_citations.confidence                                 numeric      not null          case-law.ts:3757
-case_law_provision_citations.created_at                                 timestamptz  default,not null  case-law.ts:3760
-case_law_provision_citations.span_role                                  text         null              case-law.ts:3769  The exact characters a row links, as UTF-16 offsets into the text of one reader piece (`projectionPieces` in `@stll/legal-ast`).
-case_law_provision_citations.print_piece_id                             varchar      null              case-law.ts:3770
-case_law_provision_citations.print_start                                integer      null              case-law.ts:3771
-case_law_provision_citations.print_end                                  integer      null              case-law.ts:3772
-case_law_provision_citations.print_text                                 varchar      null              case-law.ts:3773
-case_law_provision_citations.name_piece_id                              varchar      null              case-law.ts:3775  The act's name as printed, when the chain names it in the text.
-case_law_provision_citations.name_start                                 integer      null              case-law.ts:3776
-case_law_provision_citations.name_end                                   integer      null              case-law.ts:3777
-case_law_provision_citations.name_text                                  varchar      null              case-law.ts:3778
-case_law_provision_citations.selection                                  text         null              case-law.ts:3779
-case_law_provision_citations.printed_work_identifier                    text         null              case-law.ts:3780
-case_law_provision_citations.target_document_id                         safeUuid     null              case-law.ts:3781
-case_law_provision_citations.target_status                              text         null              case-law.ts:3782
+case_law_provision_citations.id                                         pUuid        pk,not null       case-law.ts:3845
+case_law_provision_citations.decision_id                                safeUuid     fk,not null       case-law.ts:3846
+case_law_provision_citations.jurisdiction                               varchar      not null          case-law.ts:3847
+case_law_provision_citations.work_identifier                            text         not null          case-law.ts:3848
+case_law_provision_citations.work_number                                integer      default,not null  case-law.ts:3850  Legacy rollout slots stay non-null until all deployed readers use EU identity columns.
+case_law_provision_citations.work_year                                  smallint     default,not null  case-law.ts:3851
+case_law_provision_citations.eu_work_number                             integer      null              case-law.ts:3853  EU act number; null for treaty and Charter work identities.
+case_law_provision_citations.eu_work_year                               smallint     null              case-law.ts:3855  EU act year; null for treaty and Charter work identities.
+case_law_provision_citations.work_collection                            text         not null          case-law.ts:3856
+case_law_provision_citations.work_eli                                   text         null              case-law.ts:3857
+case_law_provision_citations.unit                                       text         not null          case-law.ts:3858
+case_law_provision_citations.section                                    integer      not null          case-law.ts:3859
+case_law_provision_citations.section_suffix                             text         null              case-law.ts:3860
+case_law_provision_citations.subsection                                 text         null              case-law.ts:3861
+case_law_provision_citations.letter                                     text         null              case-law.ts:3862
+case_law_provision_citations.point                                      text         null              case-law.ts:3863
+case_law_provision_citations.sentence                                   text         null              case-law.ts:3864
+case_law_provision_citations.open_ended                                 boolean      default,not null  case-law.ts:3865
+case_law_provision_citations.anchor                                     text         not null          case-law.ts:3866
+case_law_provision_citations.version_valid_from                         date         null              case-law.ts:3868  The decision-date consolidation is an inferred candidate only.
+case_law_provision_citations.applied_version_basis                      text         null              case-law.ts:3869
+case_law_provision_citations.applied_version_date                       date         null              case-law.ts:3872
+case_law_provision_citations.applied_version_date_relation              text         null              case-law.ts:3873
+case_law_provision_citations.applied_version_amendment_work_identifier  text         null              case-law.ts:3876
+case_law_provision_citations.applied_version_expression_date            date         null              case-law.ts:3879
+case_law_provision_citations.applied_version_expression_eli             text         null              case-law.ts:3880
+case_law_provision_citations.version_evidence_start                     integer      null              case-law.ts:3881
+case_law_provision_citations.version_evidence_end                       integer      null              case-law.ts:3882
+case_law_provision_citations.version_evidence_kind                      text         null              case-law.ts:3883
+case_law_provision_citations.decision_date                              date         null              case-law.ts:3891  The citing decision's date, copied at write time.
+case_law_provision_citations.sentence_text                              text         not null          case-law.ts:3892
+case_law_provision_citations.span_start                                 integer      not null          case-law.ts:3893
+case_law_provision_citations.span_end                                   integer      not null          case-law.ts:3894
+case_law_provision_citations.work_source                                text         null              case-law.ts:3895
+case_law_provision_citations.confidence                                 numeric      not null          case-law.ts:3896
+case_law_provision_citations.created_at                                 timestamptz  default,not null  case-law.ts:3899
+case_law_provision_citations.span_role                                  text         null              case-law.ts:3908  The exact characters a row links, as UTF-16 offsets into the text of one reader piece (`projectionPieces` in `@stll/legal-ast`).
+case_law_provision_citations.print_piece_id                             varchar      null              case-law.ts:3909
+case_law_provision_citations.print_start                                integer      null              case-law.ts:3910
+case_law_provision_citations.print_end                                  integer      null              case-law.ts:3911
+case_law_provision_citations.print_text                                 varchar      null              case-law.ts:3912
+case_law_provision_citations.name_piece_id                              varchar      null              case-law.ts:3914  The act's name as printed, when the chain names it in the text.
+case_law_provision_citations.name_start                                 integer      null              case-law.ts:3915
+case_law_provision_citations.name_end                                   integer      null              case-law.ts:3916
+case_law_provision_citations.name_text                                  varchar      null              case-law.ts:3917
+case_law_provision_citations.selection                                  text         null              case-law.ts:3918
+case_law_provision_citations.printed_work_identifier                    text         null              case-law.ts:3919
+case_law_provision_citations.target_document_id                         safeUuid     null              case-law.ts:3920
+case_law_provision_citations.target_status                              text         null              case-law.ts:3921
 ```
 
-## case_law_statute_citation_memberships · `caseLawStatuteCitationMemberships` · case-law.ts:3965 · rls
+## case_law_statute_citation_memberships · `caseLawStatuteCitationMemberships` · case-law.ts:4104 · rls
 
 One distinct citing decision per statute target.
 
 ```text
-case_law_statute_citation_memberships.decision_id   safeUuid     fk,not null       case-law.ts:3968
-case_law_statute_citation_memberships.source_id     safeUuid     fk,not null       case-law.ts:3969
-case_law_statute_citation_memberships.jurisdiction  varchar      not null          case-law.ts:3970
-case_law_statute_citation_memberships.work_eli      varchar      not null          case-law.ts:3971
-case_law_statute_citation_memberships.target_type   text         not null          case-law.ts:3972
-case_law_statute_citation_memberships.anchor        varchar      not null          case-law.ts:3975
-case_law_statute_citation_memberships.created_at    timestamptz  default,not null  case-law.ts:3976
+case_law_statute_citation_memberships.decision_id   safeUuid     fk,not null       case-law.ts:4107
+case_law_statute_citation_memberships.source_id     safeUuid     fk,not null       case-law.ts:4108
+case_law_statute_citation_memberships.jurisdiction  varchar      not null          case-law.ts:4109
+case_law_statute_citation_memberships.work_eli      varchar      not null          case-law.ts:4110
+case_law_statute_citation_memberships.target_type   text         not null          case-law.ts:4111
+case_law_statute_citation_memberships.anchor        varchar      not null          case-law.ts:4114
+case_law_statute_citation_memberships.created_at    timestamptz  default,not null  case-law.ts:4115
 ```
 
-## case_law_statute_citation_counts · `caseLawStatuteCitationCounts` · case-law.ts:4018 · rls
+## case_law_statute_citation_counts · `caseLawStatuteCitationCounts` · case-law.ts:4157 · rls
 
 Exact distinct-decision totals maintained from the membership table.
 
 ```text
-case_law_statute_citation_counts.source_id       safeUuid     fk,not null       case-law.ts:4021
-case_law_statute_citation_counts.jurisdiction    varchar      not null          case-law.ts:4022
-case_law_statute_citation_counts.work_eli        varchar      not null          case-law.ts:4023
-case_law_statute_citation_counts.target_type     text         not null          case-law.ts:4024
-case_law_statute_citation_counts.anchor          varchar      not null          case-law.ts:4027
-case_law_statute_citation_counts.decision_count  integer      not null          case-law.ts:4028
-case_law_statute_citation_counts.updated_at      timestamptz  default,not null  case-law.ts:4029
+case_law_statute_citation_counts.source_id       safeUuid     fk,not null       case-law.ts:4160
+case_law_statute_citation_counts.jurisdiction    varchar      not null          case-law.ts:4161
+case_law_statute_citation_counts.work_eli        varchar      not null          case-law.ts:4162
+case_law_statute_citation_counts.target_type     text         not null          case-law.ts:4163
+case_law_statute_citation_counts.anchor          varchar      not null          case-law.ts:4166
+case_law_statute_citation_counts.decision_count  integer      not null          case-law.ts:4167
+case_law_statute_citation_counts.updated_at      timestamptz  default,not null  case-law.ts:4168
 ```
 
-## case_law_statute_citation_count_state · `caseLawStatuteCitationCountState` · case-law.ts:4072 · rls
+## case_law_statute_citation_count_state · `caseLawStatuteCitationCountState` · case-law.ts:4211 · rls
 
 Completeness of the initial corpus pass.
 
 ```text
-case_law_statute_citation_count_state.key                 varchar      pk,not null       case-law.ts:4075
-case_law_statute_citation_count_state.status              text         default,not null  case-law.ts:4076
-case_law_statute_citation_count_state.cursor_decision_id  safeUuid     null              case-law.ts:4080
-case_law_statute_citation_count_state.updated_at          timestamptz  default,not null  case-law.ts:4081
+case_law_statute_citation_count_state.key                 varchar      pk,not null       case-law.ts:4214
+case_law_statute_citation_count_state.status              text         default,not null  case-law.ts:4215
+case_law_statute_citation_count_state.cursor_decision_id  safeUuid     null              case-law.ts:4219
+case_law_statute_citation_count_state.updated_at          timestamptz  default,not null  case-law.ts:4220
 ```
 
-## case_law_sitemap_country_generations · `caseLawSitemapCountryGenerations` · case-law.ts:4123 · rls
+## case_law_sitemap_country_generations · `caseLawSitemapCountryGenerations` · case-law.ts:4262 · rls
 
 Persistent country epochs fence counts staged after a corpus removal.
 
 ```text
-case_law_sitemap_country_generations.country     varchar  pk,not null       case-law.ts:4126
-case_law_sitemap_country_generations.generation  bigint   default,not null  case-law.ts:4127
+case_law_sitemap_country_generations.country     varchar  pk,not null       case-law.ts:4265
+case_law_sitemap_country_generations.generation  bigint   default,not null  case-law.ts:4266
 ```
 
-## case_law_sitemap_shards · `caseLawSitemapShards` · case-law.ts:4140 · rls
+## case_law_sitemap_shards · `caseLawSitemapShards` · case-law.ts:4279 · rls
 
 ```text
-case_law_sitemap_shards.country           varchar      not null  case-law.ts:4143
-case_law_sitemap_shards.year              varchar      not null  case-law.ts:4144
-case_law_sitemap_shards.month             varchar      not null  case-law.ts:4145
-case_law_sitemap_shards.bucket            varchar      not null  case-law.ts:4146
-case_law_sitemap_shards.total             integer      not null  case-law.ts:4147
-case_law_sitemap_shards.last_modified_at  timestamptz  not null  case-law.ts:4148
-case_law_sitemap_shards.range_start_date  date         null      case-law.ts:4154  Where a split month's range starts, inclusive, on the key of `case_law_decisions_country_date_published_idx` (the decision date, `-infinity` when undated, then…
-case_law_sitemap_shards.range_start_id    uuid         null      case-law.ts:4155
-case_law_sitemap_shards.range_end_date    date         null      case-law.ts:4157  Where the range ends, exclusive, on the same key; null to the month's end.
-case_law_sitemap_shards.range_end_id      uuid         null      case-law.ts:4158
+case_law_sitemap_shards.country           varchar      not null  case-law.ts:4282
+case_law_sitemap_shards.year              varchar      not null  case-law.ts:4283
+case_law_sitemap_shards.month             varchar      not null  case-law.ts:4284
+case_law_sitemap_shards.bucket            varchar      not null  case-law.ts:4285
+case_law_sitemap_shards.total             integer      not null  case-law.ts:4286
+case_law_sitemap_shards.last_modified_at  timestamptz  not null  case-law.ts:4287
+case_law_sitemap_shards.range_start_date  date         null      case-law.ts:4293  Where a split month's range starts, inclusive, on the key of `case_law_decisions_country_date_published_idx` (the decision date, `-infinity` when undated, then…
+case_law_sitemap_shards.range_start_id    uuid         null      case-law.ts:4294
+case_law_sitemap_shards.range_end_date    date         null      case-law.ts:4296  Where the range ends, exclusive, on the same key; null to the month's end.
+case_law_sitemap_shards.range_end_id      uuid         null      case-law.ts:4297
 ```
 
-## case_law_sitemap_changes · `caseLawSitemapChanges` · case-law.ts:4187 · rls
+## case_law_sitemap_changes · `caseLawSitemapChanges` · case-law.ts:4326 · rls
 
 The sitemap months a write touched, appended by triggers (migration `20261029140900_case_law_sitemap_changes`): the month a decision left and the month it ente…
 
 ```text
-case_law_sitemap_changes.id       bigint  pk,generated,not null  case-law.ts:4190
-case_law_sitemap_changes.country  text    not null               case-law.ts:4194
-case_law_sitemap_changes.year     text    not null               case-law.ts:4195
-case_law_sitemap_changes.month    text    not null               case-law.ts:4196
-case_law_sitemap_changes.xact     xid8    default,not null       case-law.ts:4197
+case_law_sitemap_changes.id       bigint  pk,generated,not null  case-law.ts:4329
+case_law_sitemap_changes.country  text    not null               case-law.ts:4333
+case_law_sitemap_changes.year     text    not null               case-law.ts:4334
+case_law_sitemap_changes.month    text    not null               case-law.ts:4335
+case_law_sitemap_changes.xact     xid8    default,not null       case-law.ts:4336
 ```
 
-## case_law_sitemap_touches · `caseLawSitemapTouches` · case-law.ts:4222 · rls
+## case_law_sitemap_touches · `caseLawSitemapTouches` · case-law.ts:4361 · rls
 
 Decisions whose newer `updated_at` is the only sitemap-relevant change of a write, appended by an owner-run trigger (migration `20261115100000_case_law_sitemap…
 
 ```text
-case_law_sitemap_touches.id           bigint    pk,generated,not null  case-law.ts:4225
-case_law_sitemap_touches.decision_id  safeUuid  not null               case-law.ts:4226
+case_law_sitemap_touches.id           bigint    pk,generated,not null  case-law.ts:4364
+case_law_sitemap_touches.decision_id  safeUuid  not null               case-law.ts:4365
 ```
 
-## case_law_sitemap_shard_counts · `caseLawSitemapShardCounts` · case-law.ts:4243 · rls
+## case_law_sitemap_shard_counts · `caseLawSitemapShardCounts` · case-law.ts:4382 · rls
 
 One country's month counts, staged by the sitemap refresh until every public country is counted and `case_law_sitemap_shards` is replaced whole.
 
 ```text
-case_law_sitemap_shard_counts.country     varchar      pk,not null  case-law.ts:4246
-case_law_sitemap_shard_counts.months      jsonb        not null     case-law.ts:4247
-case_law_sitemap_shard_counts.pages       integer      not null     case-law.ts:4248
-case_law_sitemap_shard_counts.counted_at  timestamptz  not null     case-law.ts:4249
+case_law_sitemap_shard_counts.country     varchar      pk,not null  case-law.ts:4385
+case_law_sitemap_shard_counts.months      jsonb        not null     case-law.ts:4386
+case_law_sitemap_shard_counts.pages       integer      not null     case-law.ts:4387
+case_law_sitemap_shard_counts.counted_at  timestamptz  not null     case-law.ts:4388
 ```
 
-## case_law_population_counts · `caseLawPopulationCounts` · case-law.ts:4283 · rls
+## case_law_population_counts · `caseLawPopulationCounts` · case-law.ts:4422 · rls
 
 ```text
-case_law_population_counts.kind       text      not null  case-law.ts:4276
-case_law_population_counts.country    varchar   not null  case-law.ts:4277
-case_law_population_counts.source_id  safeUuid  not null  case-law.ts:4278
-case_law_population_counts.value      varchar   not null  case-law.ts:4279
-case_law_population_counts.total      integer   not null  case-law.ts:4280
+case_law_population_counts.kind       text      not null  case-law.ts:4415
+case_law_population_counts.country    varchar   not null  case-law.ts:4416
+case_law_population_counts.source_id  safeUuid  not null  case-law.ts:4417
+case_law_population_counts.value      varchar   not null  case-law.ts:4418
+case_law_population_counts.total      integer   not null  case-law.ts:4419
 ```
 
-## case_law_population_deltas · `caseLawPopulationDeltas` · case-law.ts:4317 · rls
+## case_law_population_deltas · `caseLawPopulationDeltas` · case-law.ts:4456 · rls
 
 Append-only signed bucket changes; ingestion never locks the shared counters.
 
 ```text
-case_law_population_deltas.id         bigint    pk,generated,not null  case-law.ts:4320
-case_law_population_deltas.kind       text      not null               case-law.ts:4321
-case_law_population_deltas.country    varchar   not null               case-law.ts:4322
-case_law_population_deltas.source_id  safeUuid  not null               case-law.ts:4323
-case_law_population_deltas.value      varchar   not null               case-law.ts:4324
-case_law_population_deltas.delta      integer   not null               case-law.ts:4325
+case_law_population_deltas.id         bigint    pk,generated,not null  case-law.ts:4459
+case_law_population_deltas.kind       text      not null               case-law.ts:4460
+case_law_population_deltas.country    varchar   not null               case-law.ts:4461
+case_law_population_deltas.source_id  safeUuid  not null               case-law.ts:4462
+case_law_population_deltas.value      varchar   not null               case-law.ts:4463
+case_law_population_deltas.delta      integer   not null               case-law.ts:4464
 ```
 
-## case_law_population_counts_live · `caseLawPopulationCountsLive` · case-law.ts:4354
+## case_law_population_counts_live · `caseLawPopulationCountsLive` · case-law.ts:4493
 
 Migration-owned invoker view: bounded pending deltas plus folded counts.
 
 ```text
-case_law_population_counts_live.kind       text      not null  case-law.ts:4276
-case_law_population_counts_live.country    varchar   not null  case-law.ts:4277
-case_law_population_counts_live.source_id  safeUuid  not null  case-law.ts:4278
-case_law_population_counts_live.value      varchar   not null  case-law.ts:4279
-case_law_population_counts_live.total      integer   not null  case-law.ts:4280
+case_law_population_counts_live.kind       text      not null  case-law.ts:4415
+case_law_population_counts_live.country    varchar   not null  case-law.ts:4416
+case_law_population_counts_live.source_id  safeUuid  not null  case-law.ts:4417
+case_law_population_counts_live.value      varchar   not null  case-law.ts:4418
+case_law_population_counts_live.total      integer   not null  case-law.ts:4419
 ```
 
-## case_law_population_projections · `caseLawPopulationProjections` · case-law.ts:4361 · rls
+## case_law_population_projections · `caseLawPopulationProjections` · case-law.ts:4500 · rls
 
 Row-local replay checkpoint; a seed and a concurrent write cannot count a decision twice.
 
 ```text
-case_law_population_projections.decision_id  safeUuid     pk,not null  case-law.ts:4364
-case_law_population_projections.source_id    safeUuid     not null     case-law.ts:4365
-case_law_population_projections.country      varchar      not null     case-law.ts:4366
-case_law_population_projections.buckets      jsonb        not null     case-law.ts:4367
-case_law_population_projections.court        varchar      not null     case-law.ts:4368
-case_law_population_projections.created_at   timestamptz  not null     case-law.ts:4369
-case_law_population_projections.updated_at   timestamptz  not null     case-law.ts:4370
-case_law_population_projections.publication  text         not null     case-law.ts:4371
+case_law_population_projections.decision_id  safeUuid     pk,not null  case-law.ts:4503
+case_law_population_projections.source_id    safeUuid     not null     case-law.ts:4504
+case_law_population_projections.country      varchar      not null     case-law.ts:4505
+case_law_population_projections.buckets      jsonb        not null     case-law.ts:4506
+case_law_population_projections.court        varchar      not null     case-law.ts:4507
+case_law_population_projections.created_at   timestamptz  not null     case-law.ts:4508
+case_law_population_projections.updated_at   timestamptz  not null     case-law.ts:4509
+case_law_population_projections.publication  text         not null     case-law.ts:4510
 ```
 
-## case_law_population_seed_state · `caseLawPopulationSeedState` · case-law.ts:4410 · rls
+## case_law_population_seed_state · `caseLawPopulationSeedState` · case-law.ts:4549 · rls
 
 Durable strict-lower seed cursor, completed only after the bounded traversal ends.
 
 ```text
-case_law_population_seed_state.slot             integer      pk,not null       case-law.ts:4413
-case_law_population_seed_state.cursor           safeUuid     null              case-law.ts:4414
-case_law_population_seed_state.source_id        safeUuid     null              case-law.ts:4415
-case_law_population_seed_state.fold_generation  integer      default,not null  case-law.ts:4416
-case_law_population_seed_state.folded_at        timestamptz  null              case-law.ts:4417
-case_law_population_seed_state.phase            text         default,not null  case-law.ts:4418
+case_law_population_seed_state.slot             integer      pk,not null       case-law.ts:4552
+case_law_population_seed_state.cursor           safeUuid     null              case-law.ts:4553
+case_law_population_seed_state.source_id        safeUuid     null              case-law.ts:4554
+case_law_population_seed_state.fold_generation  integer      default,not null  case-law.ts:4555
+case_law_population_seed_state.folded_at        timestamptz  null              case-law.ts:4556
+case_law_population_seed_state.phase            text         default,not null  case-law.ts:4557
 ```
 
-## case_law_calendar_counts · `caseLawCalendarCounts` · case-law.ts:4466 · rls
+## case_law_calendar_counts · `caseLawCalendarCounts` · case-law.ts:4605 · rls
 
 A court's published decisions per period and source, folded from deltas.
 
 ```text
-case_law_calendar_counts.country      varchar   not null  case-law.ts:4450
-case_law_calendar_counts.court        varchar   not null  case-law.ts:4451
-case_law_calendar_counts.granularity  text      not null  case-law.ts:4452
-case_law_calendar_counts.period       date      not null  case-law.ts:4454  First day of the year, month or day, or `-infinity` for the undated.
-case_law_calendar_counts.source_id    safeUuid  not null  case-law.ts:4455
-case_law_calendar_counts.total        integer   not null  case-law.ts:4456
+case_law_calendar_counts.country      varchar   not null  case-law.ts:4589
+case_law_calendar_counts.court        varchar   not null  case-law.ts:4590
+case_law_calendar_counts.granularity  text      not null  case-law.ts:4591
+case_law_calendar_counts.period       date      not null  case-law.ts:4593  First day of the year, month or day, or `-infinity` for the undated.
+case_law_calendar_counts.source_id    safeUuid  not null  case-law.ts:4594
+case_law_calendar_counts.total        integer   not null  case-law.ts:4595
 ```
 
-## case_law_calendar_deltas · `caseLawCalendarDeltas` · case-law.ts:4489 · rls
+## case_law_calendar_deltas · `caseLawCalendarDeltas` · case-law.ts:4628 · rls
 
 Append-only signed calendar changes; writers never lock a counter.
 
 ```text
-case_law_calendar_deltas.id           bigint    pk,generated,not null  case-law.ts:4492
-case_law_calendar_deltas.country      varchar   not null               case-law.ts:4493
-case_law_calendar_deltas.court        varchar   not null               case-law.ts:4494
-case_law_calendar_deltas.granularity  text      not null               case-law.ts:4495
-case_law_calendar_deltas.period       date      not null               case-law.ts:4496
-case_law_calendar_deltas.source_id    safeUuid  not null               case-law.ts:4497
-case_law_calendar_deltas.delta        integer   not null               case-law.ts:4498
+case_law_calendar_deltas.id           bigint    pk,generated,not null  case-law.ts:4631
+case_law_calendar_deltas.country      varchar   not null               case-law.ts:4632
+case_law_calendar_deltas.court        varchar   not null               case-law.ts:4633
+case_law_calendar_deltas.granularity  text      not null               case-law.ts:4634
+case_law_calendar_deltas.period       date      not null               case-law.ts:4635
+case_law_calendar_deltas.source_id    safeUuid  not null               case-law.ts:4636
+case_law_calendar_deltas.delta        integer   not null               case-law.ts:4637
 ```
 
-## case_law_calendar_counts_live · `caseLawCalendarCountsLive` · case-law.ts:4516
+## case_law_calendar_counts_live · `caseLawCalendarCountsLive` · case-law.ts:4655
 
 Migration-owned invoker view: folded calendar counts plus the pending queue.
 
 ```text
-case_law_calendar_counts_live.country      varchar   not null  case-law.ts:4450
-case_law_calendar_counts_live.court        varchar   not null  case-law.ts:4451
-case_law_calendar_counts_live.granularity  text      not null  case-law.ts:4452
-case_law_calendar_counts_live.period       date      not null  case-law.ts:4454  First day of the year, month or day, or `-infinity` for the undated.
-case_law_calendar_counts_live.source_id    safeUuid  not null  case-law.ts:4455
-case_law_calendar_counts_live.total        integer   not null  case-law.ts:4456
+case_law_calendar_counts_live.country      varchar   not null  case-law.ts:4589
+case_law_calendar_counts_live.court        varchar   not null  case-law.ts:4590
+case_law_calendar_counts_live.granularity  text      not null  case-law.ts:4591
+case_law_calendar_counts_live.period       date      not null  case-law.ts:4593  First day of the year, month or day, or `-infinity` for the undated.
+case_law_calendar_counts_live.source_id    safeUuid  not null  case-law.ts:4594
+case_law_calendar_counts_live.total        integer   not null  case-law.ts:4595
 ```
 
-## case_law_calendar_projections · `caseLawCalendarProjections` · case-law.ts:4521 · rls
+## case_law_calendar_projections · `caseLawCalendarProjections` · case-law.ts:4660 · rls
 
 The decisions the calendar counts, one row each while published.
 
 ```text
-case_law_calendar_projections.decision_id    safeUuid  pk,not null  case-law.ts:4524
-case_law_calendar_projections.source_id      safeUuid  not null     case-law.ts:4525
-case_law_calendar_projections.country        varchar   not null     case-law.ts:4526
-case_law_calendar_projections.court          varchar   not null     case-law.ts:4527
-case_law_calendar_projections.decision_date  date      null         case-law.ts:4529  Null for an undated decision.
+case_law_calendar_projections.decision_id    safeUuid  pk,not null  case-law.ts:4663
+case_law_calendar_projections.source_id      safeUuid  not null     case-law.ts:4664
+case_law_calendar_projections.country        varchar   not null     case-law.ts:4665
+case_law_calendar_projections.court          varchar   not null     case-law.ts:4666
+case_law_calendar_projections.decision_date  date      null         case-law.ts:4668  Null for an undated decision.
 ```
 
-## case_law_calendar_seed_state · `caseLawCalendarSeedState` · case-law.ts:4542 · rls
+## case_law_calendar_seed_state · `caseLawCalendarSeedState` · case-law.ts:4681 · rls
 
 Durable calendar backfill cursor, completed only after its traversal ends.
 
 ```text
-case_law_calendar_seed_state.slot             integer      pk,not null       case-law.ts:4545
-case_law_calendar_seed_state.cursor           safeUuid     null              case-law.ts:4546
-case_law_calendar_seed_state.source_id        safeUuid     null              case-law.ts:4547
-case_law_calendar_seed_state.folded_at        timestamptz  null              case-law.ts:4548
-case_law_calendar_seed_state.folded_through   bigint       default,not null  case-law.ts:4550  Every queue identity up to this is folded or was never committed.
-case_law_calendar_seed_state.unsettled_upto   bigint       null              case-law.ts:4555  The highest queue identity handed out at the fold's last look.
-case_law_calendar_seed_state.unsettled_until  bigint       null              case-law.ts:4557  The first transaction id not yet started at the fold's last look.
-case_law_calendar_seed_state.phase            text         default,not null  case-law.ts:4558
+case_law_calendar_seed_state.slot             integer      pk,not null       case-law.ts:4684
+case_law_calendar_seed_state.cursor           safeUuid     null              case-law.ts:4685
+case_law_calendar_seed_state.source_id        safeUuid     null              case-law.ts:4686
+case_law_calendar_seed_state.folded_at        timestamptz  null              case-law.ts:4687
+case_law_calendar_seed_state.folded_through   bigint       default,not null  case-law.ts:4689  Every queue identity up to this is folded or was never committed.
+case_law_calendar_seed_state.unsettled_upto   bigint       null              case-law.ts:4694  The highest queue identity handed out at the fold's last look.
+case_law_calendar_seed_state.unsettled_until  bigint       null              case-law.ts:4696  The first transaction id not yet started at the fold's last look.
+case_law_calendar_seed_state.phase            text         default,not null  case-law.ts:4697
 ```
 
-## case_law_browse_facet_counts · `caseLawBrowseFacetCounts` · case-law.ts:4596 · rls
+## case_law_browse_facet_counts · `caseLawBrowseFacetCounts` · case-law.ts:4735 · rls
 
 Per-source browse counts, so source redistribution is checked at read time.
 
 ```text
-case_law_browse_facet_counts.kind       text      not null     case-law.ts:4599
-case_law_browse_facet_counts.country    varchar   not null     case-law.ts:4600
-case_law_browse_facet_counts.source_id  safeUuid  fk,not null  case-law.ts:4601
-case_law_browse_facet_counts.value      varchar   not null     case-law.ts:4604
-case_law_browse_facet_counts.total      integer   not null     case-law.ts:4605
+case_law_browse_facet_counts.kind       text      not null     case-law.ts:4738
+case_law_browse_facet_counts.country    varchar   not null     case-law.ts:4739
+case_law_browse_facet_counts.source_id  safeUuid  fk,not null  case-law.ts:4740
+case_law_browse_facet_counts.value      varchar   not null     case-law.ts:4743
+case_law_browse_facet_counts.total      integer   not null     case-law.ts:4744
 ```
 
-## case_law_source_arrivals · `caseLawSourceArrivals` · case-law.ts:4646 · rls
+## case_law_source_arrivals · `caseLawSourceArrivals` · case-law.ts:4785 · rls
 
 What became public for each source in the seven days before `counted_at`, replaced as one snapshot by the scheduler so the coverage page never counts a week of…
 
 ```text
-case_law_source_arrivals.source_id        safeUuid     pk,fk,not null  case-law.ts:4649
-case_law_source_arrivals.added_last_week  integer      not null        case-law.ts:4652
-case_law_source_arrivals.counted_at       timestamptz  not null        case-law.ts:4653
+case_law_source_arrivals.source_id        safeUuid     pk,fk,not null  case-law.ts:4788
+case_law_source_arrivals.added_last_week  integer      not null        case-law.ts:4791
+case_law_source_arrivals.counted_at       timestamptz  not null        case-law.ts:4792
 ```
 
-## case_law_coverage_summaries · `caseLawCoverageSummaries` · case-law.ts:4681 · rls
+## case_law_coverage_summaries · `caseLawCoverageSummaries` · case-law.ts:4820 · rls
 
 The stored coverage answer, naming any parts its refresh could not read.
 
 ```text
-case_law_coverage_summaries.key            text         pk,not null  case-law.ts:4684
-case_law_coverage_summaries.source_policy  text         not null     case-law.ts:4685
-case_law_coverage_summaries.answer         jsonb        not null     case-law.ts:4686
-case_law_coverage_summaries.generated_at   timestamptz  not null     case-law.ts:4687
+case_law_coverage_summaries.key            text         pk,not null  case-law.ts:4823
+case_law_coverage_summaries.source_policy  text         not null     case-law.ts:4824
+case_law_coverage_summaries.answer         jsonb        not null     case-law.ts:4825
+case_law_coverage_summaries.generated_at   timestamptz  not null     case-law.ts:4826
 ```
 
-## case_law_citation_resolution_progress · `caseLawCitationResolutionProgress` · case-law.ts:4718 · rls
+## case_law_citation_resolution_progress · `caseLawCitationResolutionProgress` · case-law.ts:4857 · rls
 
 Where the standing resolution walk had got to.
 
 ```text
-case_law_citation_resolution_progress.scope                      text         pk,not null       case-law.ts:4722  One lane today; the column exists so a second can land as a row.
-case_law_citation_resolution_progress.cursor_citing_decision_id  safeUuid     null              case-law.ts:4724  The `(citing decision, citation)` pair the last batch stopped on.
-case_law_citation_resolution_progress.cursor_citation_id         safeUuid     null              case-law.ts:4727
-case_law_citation_resolution_progress.updated_at                 timestamptz  default,not null  case-law.ts:4728
+case_law_citation_resolution_progress.scope                      text         pk,not null       case-law.ts:4861  One lane today; the column exists so a second can land as a row.
+case_law_citation_resolution_progress.cursor_citing_decision_id  safeUuid     null              case-law.ts:4863  The `(citing decision, citation)` pair the last batch stopped on.
+case_law_citation_resolution_progress.cursor_citation_id         safeUuid     null              case-law.ts:4866
+case_law_citation_resolution_progress.updated_at                 timestamptz  default,not null  case-law.ts:4867
 ```
 
-## case_law_citation_authority_sweep · `caseLawCitationAuthoritySweep` · case-law.ts:4756 · rls
+## case_law_citation_authority_sweep · `caseLawCitationAuthoritySweep` · case-law.ts:4895 · rls
 
 Where the citation-authority sweep is in its current pass.
 
 ```text
-case_law_citation_authority_sweep.scope               text         pk,not null       case-law.ts:4759
-case_law_citation_authority_sweep.cursor_decision_id  safeUuid     null              case-law.ts:4760
-case_law_citation_authority_sweep.pass_started_at     timestamptz  null              case-law.ts:4761
-case_law_citation_authority_sweep.updated_at          timestamptz  default,not null  case-law.ts:4762
+case_law_citation_authority_sweep.scope               text         pk,not null       case-law.ts:4898
+case_law_citation_authority_sweep.cursor_decision_id  safeUuid     null              case-law.ts:4899
+case_law_citation_authority_sweep.pass_started_at     timestamptz  null              case-law.ts:4900
+case_law_citation_authority_sweep.updated_at          timestamptz  default,not null  case-law.ts:4901
 ```
 
-## case_law_citation_resolution_census_runs · `caseLawCitationResolutionCensusRuns` · case-law.ts:4783 · rls
+## case_law_citation_resolution_census_runs · `caseLawCitationResolutionCensusRuns` · case-law.ts:4922 · rls
 
 One pass of the citation-resolution census: a snapshot of the resolver's populations, taken in bounded steps.
 
 ```text
-case_law_citation_resolution_census_runs.id                         pUuid        pk,not null       case-law.ts:4786
-case_law_citation_resolution_census_runs.status                     text         not null          case-law.ts:4787
-case_law_citation_resolution_census_runs.started_at                 timestamptz  default,not null  case-law.ts:4788
-case_law_citation_resolution_census_runs.finished_at                timestamptz  null              case-law.ts:4789
-case_law_citation_resolution_census_runs.keys_scanned               integer      default,not null  case-law.ts:4791  Ambiguous keys classified so far, over every batch of the run.
-case_law_citation_resolution_census_runs.cursor_citing_decision_id  safeUuid     null              case-law.ts:4797  Where the baseline walk over precedent citations stands: the last `(citing_decision_id, id)` counted, the resolver's own keyset axis.
-case_law_citation_resolution_census_runs.cursor_citation_id         safeUuid     null              case-law.ts:4800
-case_law_citation_resolution_census_runs.cursor_key                 varchar      null              case-law.ts:4802  The last ambiguous key classified; null before the first batch.
-case_law_citation_resolution_census_runs.updated_at                 timestamptz  default,not null  case-law.ts:4803
+case_law_citation_resolution_census_runs.id                         pUuid        pk,not null       case-law.ts:4925
+case_law_citation_resolution_census_runs.status                     text         not null          case-law.ts:4926
+case_law_citation_resolution_census_runs.started_at                 timestamptz  default,not null  case-law.ts:4927
+case_law_citation_resolution_census_runs.finished_at                timestamptz  null              case-law.ts:4928
+case_law_citation_resolution_census_runs.keys_scanned               integer      default,not null  case-law.ts:4930  Ambiguous keys classified so far, over every batch of the run.
+case_law_citation_resolution_census_runs.cursor_citing_decision_id  safeUuid     null              case-law.ts:4936  Where the baseline walk over precedent citations stands: the last `(citing_decision_id, id)` counted, the resolver's own keyset axis.
+case_law_citation_resolution_census_runs.cursor_citation_id         safeUuid     null              case-law.ts:4939
+case_law_citation_resolution_census_runs.cursor_key                 varchar      null              case-law.ts:4941  The last ambiguous key classified; null before the first batch.
+case_law_citation_resolution_census_runs.updated_at                 timestamptz  default,not null  case-law.ts:4942
 ```
 
-## case_law_citation_resolution_census · `caseLawCitationResolutionCensus` · case-law.ts:4845 · rls
+## case_law_citation_resolution_census · `caseLawCitationResolutionCensus` · case-law.ts:4984 · rls
 
 One counted population of one run: precedent citations from decisions of (`country`, `court`), split by `kind` into a status, the rule that resolved them, or t…
 
 ```text
-case_law_citation_resolution_census.run_id     safeUuid  fk,not null       case-law.ts:4848
-case_law_citation_resolution_census.country    varchar   not null          case-law.ts:4849
-case_law_citation_resolution_census.court      text      not null          case-law.ts:4850
-case_law_citation_resolution_census.kind       text      not null          case-law.ts:4851
-case_law_citation_resolution_census.bucket     varchar   not null          case-law.ts:4853  A status, a rule id or a shape, as `kind` says.
-case_law_citation_resolution_census.keys       integer   default,not null  case-law.ts:4854
-case_law_citation_resolution_census.citations  integer   default,not null  case-law.ts:4855
+case_law_citation_resolution_census.run_id     safeUuid  fk,not null       case-law.ts:4987
+case_law_citation_resolution_census.country    varchar   not null          case-law.ts:4988
+case_law_citation_resolution_census.court      text      not null          case-law.ts:4989
+case_law_citation_resolution_census.kind       text      not null          case-law.ts:4990
+case_law_citation_resolution_census.bucket     varchar   not null          case-law.ts:4992  A status, a rule id or a shape, as `kind` says.
+case_law_citation_resolution_census.keys       integer   default,not null  case-law.ts:4993
+case_law_citation_resolution_census.citations  integer   default,not null  case-law.ts:4994
 ```
 
-## case_law_polarity_rules · `caseLawPolarityRules` · case-law.ts:4898 · rls
+## case_law_polarity_rules · `caseLawPolarityRules` · case-law.ts:5037 · rls
 
 ```text
-case_law_polarity_rules.id             pUuid            pk,not null       case-law.ts:4901
-case_law_polarity_rules.pattern        varchar          not null          case-law.ts:4902
-case_law_polarity_rules.kind           text             default,not null  case-law.ts:4903
-case_law_polarity_rules.polarity       varchar          not null          case-law.ts:4907
-case_law_polarity_rules.language       varchar          not null          case-law.ts:4908
-case_law_polarity_rules.source         varchar          default,not null  case-law.ts:4909
-case_law_polarity_rules.confidence     doublePrecision  default,not null  case-law.ts:4914
-case_law_polarity_rules.match_count    integer          default,not null  case-law.ts:4915
-case_law_polarity_rules.surface_forms  jsonb            default,null      case-law.ts:4916
-case_law_polarity_rules.created_at     timestamptz      default,not null  case-law.ts:4917
-case_law_polarity_rules.updated_at     timestamptz      default,not null  case-law.ts:4918
+case_law_polarity_rules.id             pUuid            pk,not null       case-law.ts:5040
+case_law_polarity_rules.pattern        varchar          not null          case-law.ts:5041
+case_law_polarity_rules.kind           text             default,not null  case-law.ts:5042
+case_law_polarity_rules.polarity       varchar          not null          case-law.ts:5046
+case_law_polarity_rules.language       varchar          not null          case-law.ts:5047
+case_law_polarity_rules.source         varchar          default,not null  case-law.ts:5048
+case_law_polarity_rules.confidence     doublePrecision  default,not null  case-law.ts:5053
+case_law_polarity_rules.match_count    integer          default,not null  case-law.ts:5054
+case_law_polarity_rules.surface_forms  jsonb            default,null      case-law.ts:5055
+case_law_polarity_rules.created_at     timestamptz      default,not null  case-law.ts:5056
+case_law_polarity_rules.updated_at     timestamptz      default,not null  case-law.ts:5057
 ```
 
-## case_law_citation_reviews · `caseLawCitationReviews` · case-law.ts:5025 · rls
+## case_law_citation_reviews · `caseLawCitationReviews` · case-law.ts:5164 · rls
 
 A reviewed polarity for one citation of one decision.
 
 ```text
-case_law_citation_reviews.id                                      pUuid     pk,not null  case-law.ts:5028
-case_law_citation_reviews.citing_decision_id                      safeUuid  fk,not null  case-law.ts:5029
-case_law_citation_reviews.citation_key                            varchar   not null     case-law.ts:5032  Same key as `case_law_citations.citation_key`.
-case_law_citation_reviews.polarity                                varchar   not null     case-law.ts:5033
-case_law_citation_reviews.{...citationReviewProvenanceColumns()}  spread                 case-law.ts:5037
+case_law_citation_reviews.id                                      pUuid     pk,not null  case-law.ts:5167
+case_law_citation_reviews.citing_decision_id                      safeUuid  fk,not null  case-law.ts:5168
+case_law_citation_reviews.citation_key                            varchar   not null     case-law.ts:5171  Same key as `case_law_citations.citation_key`.
+case_law_citation_reviews.polarity                                varchar   not null     case-law.ts:5172
+case_law_citation_reviews.{...citationReviewProvenanceColumns()}  spread                 case-law.ts:5176
 ```
 
-## case_law_citation_doctrine_reviews · `caseLawCitationDoctrineReviews` · case-law.ts:5064 · rls
+## case_law_citation_doctrine_reviews · `caseLawCitationDoctrineReviews` · case-law.ts:5203 · rls
 
 Reviewed doctrine keyed to survive citation refreshes.
 
 ```text
-case_law_citation_doctrine_reviews.id                                      pUuid     pk,not null  case-law.ts:5067
-case_law_citation_doctrine_reviews.citing_decision_id                      safeUuid  fk,not null  case-law.ts:5068
-case_law_citation_doctrine_reviews.citation_key                            varchar   not null     case-law.ts:5071  Same key as `case_law_citations.citation_key`.
-case_law_citation_doctrine_reviews.doctrinal_treatment                     varchar   not null     case-law.ts:5072
-case_law_citation_doctrine_reviews.evidence_quote                          text      null         case-law.ts:5079  Verbatim passage supporting a distinguishes or limits finding.
-case_law_citation_doctrine_reviews.{...citationReviewProvenanceColumns()}  spread                 case-law.ts:5080
+case_law_citation_doctrine_reviews.id                                      pUuid     pk,not null  case-law.ts:5206
+case_law_citation_doctrine_reviews.citing_decision_id                      safeUuid  fk,not null  case-law.ts:5207
+case_law_citation_doctrine_reviews.citation_key                            varchar   not null     case-law.ts:5210  Same key as `case_law_citations.citation_key`.
+case_law_citation_doctrine_reviews.doctrinal_treatment                     varchar   not null     case-law.ts:5211
+case_law_citation_doctrine_reviews.evidence_quote                          text      null         case-law.ts:5218  Verbatim passage supporting a distinguishes or limits finding.
+case_law_citation_doctrine_reviews.{...citationReviewProvenanceColumns()}  spread                 case-law.ts:5219
 ```
 
-## case_law_matter_links · `caseLawMatterLinks` · case-law.ts:5121
+## case_law_matter_links · `caseLawMatterLinks` · case-law.ts:5260
 
 --------------------------------------------------------------------------- Case Law — Tenant-scoped tables ---------------------------------------------------…
 
 ```text
-case_law_matter_links.id            pUuid            pk,not null       case-law.ts:5124
-case_law_matter_links.decision_id   safeUuid         fk,not null       case-law.ts:5125
-case_law_matter_links.workspace_id  safeWorkspaceId  fk,not null       case-law.ts:5128
-case_law_matter_links.note          text             null              case-law.ts:5131
-case_law_matter_links.linked_by     text             fk,not null       case-law.ts:5132
-case_law_matter_links.created_at    timestamptz      default,not null  case-law.ts:5136
+case_law_matter_links.id            pUuid            pk,not null       case-law.ts:5263
+case_law_matter_links.decision_id   safeUuid         fk,not null       case-law.ts:5264
+case_law_matter_links.workspace_id  safeWorkspaceId  fk,not null       case-law.ts:5267
+case_law_matter_links.note          text             null              case-law.ts:5270
+case_law_matter_links.linked_by     text             fk,not null       case-law.ts:5271
+case_law_matter_links.created_at    timestamptz      default,not null  case-law.ts:5275
 ```
 
-## case_law_research_columns · `caseLawResearchColumns` · case-law.ts:5169 · rls
+## case_law_research_columns · `caseLawResearchColumns` · case-law.ts:5308 · rls
 
 One question the organization asks of every decision it looks at.
 
 ```text
-case_law_research_columns.id               pUuid               pk,not null       case-law.ts:5172
-case_law_research_columns.organization_id  safeOrganizationId  not null          case-law.ts:5173
-case_law_research_columns.created_by       text                fk,null           case-law.ts:5175  Who asked the question; every member of the organization sees it.
-case_law_research_columns.position         integer             not null          case-law.ts:5176
-case_law_research_columns.question         varchar             not null          case-law.ts:5177
-case_law_research_columns.content          jsonb               not null          case-law.ts:5178
-case_law_research_columns.tool             jsonb               not null          case-law.ts:5179
-case_law_research_columns.created_at       timestamptz         default,not null  case-law.ts:5180
-case_law_research_columns.updated_at       timestamptz         default,not null  case-law.ts:5181
+case_law_research_columns.id               pUuid               pk,not null       case-law.ts:5311
+case_law_research_columns.organization_id  safeOrganizationId  not null          case-law.ts:5312
+case_law_research_columns.created_by       text                fk,null           case-law.ts:5314  Who asked the question; every member of the organization sees it.
+case_law_research_columns.position         integer             not null          case-law.ts:5315
+case_law_research_columns.question         varchar             not null          case-law.ts:5316
+case_law_research_columns.content          jsonb               not null          case-law.ts:5317
+case_law_research_columns.tool             jsonb               not null          case-law.ts:5318
+case_law_research_columns.created_at       timestamptz         default,not null  case-law.ts:5319
+case_law_research_columns.updated_at       timestamptz         default,not null  case-law.ts:5320
 ```
 
-## case_law_research_answers · `caseLawResearchAnswers` · case-law.ts:5215 · rls
+## case_law_research_answers · `caseLawResearchAnswers` · case-law.ts:5354 · rls
 
 One cell: a column's answer for one decision.
 
 ```text
-case_law_research_answers.column_id        safeUuid            fk,not null       case-law.ts:5218
-case_law_research_answers.organization_id  safeOrganizationId  fk,not null       case-law.ts:5219
-case_law_research_answers.decision_id      safeUuid            not null          case-law.ts:5220
-case_law_research_answers.state            text                not null          case-law.ts:5221
-case_law_research_answers.claim_id         safeUuid            null              case-law.ts:5228  Which run owns this cell while it is `pending`.
-case_law_research_answers.answer           jsonb               null              case-law.ts:5230  The same content a workspace field holds, in the column's kind.
-case_law_research_answers.run              jsonb               null              case-law.ts:5231
-case_law_research_answers.failure_reason   varchar             null              case-law.ts:5233  A short reason class for `failed`; never the provider's message.
-case_law_research_answers.created_at       timestamptz         default,not null  case-law.ts:5237
-case_law_research_answers.updated_at       timestamptz         default,not null  case-law.ts:5238
+case_law_research_answers.column_id        safeUuid            fk,not null       case-law.ts:5357
+case_law_research_answers.organization_id  safeOrganizationId  fk,not null       case-law.ts:5358
+case_law_research_answers.decision_id      safeUuid            not null          case-law.ts:5359
+case_law_research_answers.state            text                not null          case-law.ts:5360
+case_law_research_answers.claim_id         safeUuid            null              case-law.ts:5367  Which run owns this cell while it is `pending`.
+case_law_research_answers.answer           jsonb               null              case-law.ts:5369  The same content a workspace field holds, in the column's kind.
+case_law_research_answers.run              jsonb               null              case-law.ts:5370
+case_law_research_answers.failure_reason   varchar             null              case-law.ts:5372  A short reason class for `failed`; never the provider's message.
+case_law_research_answers.created_at       timestamptz         default,not null  case-law.ts:5376
+case_law_research_answers.updated_at       timestamptz         default,not null  case-law.ts:5377
 ```
 
-## case_law_court_weights · `caseLawCourtWeights` · case-law.ts:5286 · rls
+## case_law_court_weights · `caseLawCourtWeights` · case-law.ts:5425 · rls
 
 ```text
-case_law_court_weights.id             pUuid            pk,default,not null  case-law.ts:5291  Seed migrations draw ids from gen_random_uuid(); see 20261004120000_case_law_court_weight_id_default.
-case_law_court_weights.country        varchar          not null             case-law.ts:5294
-case_law_court_weights.court_pattern  varchar          not null             case-law.ts:5295
-case_law_court_weights.instance       varchar          null                 case-law.ts:5298  The decision instance the row ranks; NULL ranks a matching court at any instance, stated or not.
-case_law_court_weights.tier           integer          not null             case-law.ts:5299
-case_law_court_weights.tier_label     varchar          not null             case-law.ts:5300
-case_law_court_weights.weight         doublePrecision  not null             case-law.ts:5301
-case_law_court_weights.created_at     timestamptz      default,not null     case-law.ts:5302
+case_law_court_weights.id             pUuid            pk,default,not null  case-law.ts:5430  Seed migrations draw ids from gen_random_uuid(); see 20261004120000_case_law_court_weight_id_default.
+case_law_court_weights.country        varchar          not null             case-law.ts:5433
+case_law_court_weights.court_pattern  varchar          not null             case-law.ts:5434
+case_law_court_weights.instance       varchar          null                 case-law.ts:5437  The decision instance the row ranks; NULL ranks a matching court at any instance, stated or not.
+case_law_court_weights.tier           integer          not null             case-law.ts:5438
+case_law_court_weights.tier_label     varchar          not null             case-law.ts:5439
+case_law_court_weights.weight         doublePrecision  not null             case-law.ts:5440
+case_law_court_weights.created_at     timestamptz      default,not null     case-law.ts:5441
 ```
 
-## case_law_court_directory_ranks · `caseLawCourtDirectoryRanks` · case-law.ts:5321 · rls
+## case_law_court_directory_ranks · `caseLawCourtDirectoryRanks` · case-law.ts:5460 · rls
 
 ```text
-case_law_court_directory_ranks.country   text      not null  case-law.ts:5324
-case_law_court_directory_ranks.court_id  text      not null  case-law.ts:5325
-case_law_court_directory_ranks.tier      smallint  not null  case-law.ts:5326
-case_law_court_directory_ranks.weight    smallint  not null  case-law.ts:5327
+case_law_court_directory_ranks.country   text      not null  case-law.ts:5463
+case_law_court_directory_ranks.court_id  text      not null  case-law.ts:5464
+case_law_court_directory_ranks.tier      smallint  not null  case-law.ts:5465
+case_law_court_directory_ranks.weight    smallint  not null  case-law.ts:5466
 ```
 
-## case_law_fts_configs · `caseLawFtsConfigs` · case-law.ts:5347 · rls
+## case_law_fts_configs · `caseLawFtsConfigs` · case-law.ts:5486 · rls
 
 ```text
-case_law_fts_configs.language      varchar  pk,not null       case-law.ts:5350
-case_law_fts_configs.regconfig     varchar  not null          case-law.ts:5351
-case_law_fts_configs.use_unaccent  boolean  default,not null  case-law.ts:5352
+case_law_fts_configs.language      varchar  pk,not null       case-law.ts:5489
+case_law_fts_configs.regconfig     varchar  not null          case-law.ts:5490
+case_law_fts_configs.use_unaccent  boolean  default,not null  case-law.ts:5491
 ```
 
-## case_law_search_documents · `caseLawSearchDocuments` · case-law.ts:5357 · rls
+## case_law_search_documents · `caseLawSearchDocuments` · case-law.ts:5496 · rls
 
 ```text
-case_law_search_documents.decision_id         safeUuid     pk,fk,not null    case-law.ts:5360
-case_law_search_documents.title               text         default,not null  case-law.ts:5365
-case_law_search_documents.searchable_text     text         default,not null  case-law.ts:5366
-case_law_search_documents.language            varchar      null              case-law.ts:5367
-case_law_search_documents.regconfig           varchar      default,not null  case-law.ts:5368
-case_law_search_documents.preview_generation  uuid         null              case-law.ts:5369
-case_law_search_documents.tsv                 tsvector     null              case-law.ts:5370
-case_law_search_documents.updated_at          timestamptz  default,not null  case-law.ts:5371
+case_law_search_documents.decision_id         safeUuid     pk,fk,not null    case-law.ts:5499
+case_law_search_documents.title               text         default,not null  case-law.ts:5504
+case_law_search_documents.searchable_text     text         default,not null  case-law.ts:5505
+case_law_search_documents.language            varchar      null              case-law.ts:5506
+case_law_search_documents.regconfig           varchar      default,not null  case-law.ts:5507
+case_law_search_documents.preview_generation  uuid         null              case-law.ts:5508
+case_law_search_documents.tsv                 tsvector     null              case-law.ts:5509
+case_law_search_documents.updated_at          timestamptz  default,not null  case-law.ts:5510
 ```
 
-## case_law_search_backfill_failures · `caseLawSearchBackfillFailures` · case-law.ts:5390 · rls
+## case_law_search_backfill_failures · `caseLawSearchBackfillFailures` · case-law.ts:5529 · rls
 
 ```text
-case_law_search_backfill_failures.decision_id        safeUuid     pk,fk,not null  case-law.ts:5393
-case_law_search_backfill_failures.source_updated_at  timestamptz  not null        case-law.ts:5394
-case_law_search_backfill_failures.attempt_count      integer      not null        case-law.ts:5395
-case_law_search_backfill_failures.last_error_class   varchar      not null        case-law.ts:5396
-case_law_search_backfill_failures.status             varchar      not null        case-law.ts:5397
-case_law_search_backfill_failures.next_eligible_at   timestamptz  null            case-law.ts:5400
-case_law_search_backfill_failures.last_failed_at     timestamptz  not null        case-law.ts:5401
+case_law_search_backfill_failures.decision_id        safeUuid     pk,fk,not null  case-law.ts:5532
+case_law_search_backfill_failures.source_updated_at  timestamptz  not null        case-law.ts:5533
+case_law_search_backfill_failures.attempt_count      integer      not null        case-law.ts:5534
+case_law_search_backfill_failures.last_error_class   varchar      not null        case-law.ts:5535
+case_law_search_backfill_failures.status             varchar      not null        case-law.ts:5536
+case_law_search_backfill_failures.next_eligible_at   timestamptz  null            case-law.ts:5539
+case_law_search_backfill_failures.last_failed_at     timestamptz  not null        case-law.ts:5540
 ```
 
-## case_law_analysis_failures · `caseLawAnalysisFailures` · case-law.ts:5446 · rls
+## case_law_analysis_failures · `caseLawAnalysisFailures` · case-law.ts:5585 · rls
 
 How a reader's last analysis run of a decision failed, one row per decision and reader key.
 
 ```text
-case_law_analysis_failures.decision_id          safeUuid     fk,not null  case-law.ts:5449
-case_law_analysis_failures.key_tag              text         not null     case-law.ts:5450
-case_law_analysis_failures.input_fingerprint    text         not null     case-law.ts:5451
-case_law_analysis_failures.code                 text         not null     case-law.ts:5452
-case_law_analysis_failures.key_source           text         not null     case-law.ts:5453
-case_law_analysis_failures.provider             text         null         case-law.ts:5456
-case_law_analysis_failures.provider_diagnostic  jsonb        null         case-law.ts:5458  Redacted provider reason, visible only to the organization whose run failed.
-case_law_analysis_failures.recorded_at          timestamptz  not null     case-law.ts:5461
-case_law_analysis_failures.retry_after          timestamptz  null         case-law.ts:5463  Time the provider asked not to be called before; no run starts until then.
+case_law_analysis_failures.decision_id          safeUuid     fk,not null  case-law.ts:5588
+case_law_analysis_failures.key_tag              text         not null     case-law.ts:5589
+case_law_analysis_failures.input_fingerprint    text         not null     case-law.ts:5590
+case_law_analysis_failures.code                 text         not null     case-law.ts:5591
+case_law_analysis_failures.key_source           text         not null     case-law.ts:5592
+case_law_analysis_failures.provider             text         null         case-law.ts:5595
+case_law_analysis_failures.provider_diagnostic  jsonb        null         case-law.ts:5597  Redacted provider reason, visible only to the organization whose run failed.
+case_law_analysis_failures.recorded_at          timestamptz  not null     case-law.ts:5600
+case_law_analysis_failures.retry_after          timestamptz  null         case-law.ts:5602  Time the provider asked not to be called before; no run starts until then.
 ```
 
-## case_law_search_document_preview_passages · `caseLawSearchDocumentPreviewPassages` · case-law.ts:5495 · rls
+## case_law_search_document_preview_passages · `caseLawSearchDocumentPreviewPassages` · case-law.ts:5634 · rls
 
 ```text
-case_law_search_document_preview_passages.decision_id  safeUuid  fk,not null  case-law.ts:5498
-case_law_search_document_preview_passages.generation   uuid      not null     case-law.ts:5503
-case_law_search_document_preview_passages.ordinal      integer   not null     case-law.ts:5504
-case_law_search_document_preview_passages.content      text      not null     case-law.ts:5505
-case_law_search_document_preview_passages.tsv          tsvector  not null     case-law.ts:5506
+case_law_search_document_preview_passages.decision_id  safeUuid  fk,not null  case-law.ts:5637
+case_law_search_document_preview_passages.generation   uuid      not null     case-law.ts:5642
+case_law_search_document_preview_passages.ordinal      integer   not null     case-law.ts:5643
+case_law_search_document_preview_passages.content      text      not null     case-law.ts:5644
+case_law_search_document_preview_passages.tsv          tsvector  not null     case-law.ts:5645
 ```
 
-## case_law_ingestion_events · `caseLawIngestionEvents` · case-law.ts:5529 · rls
+## case_law_ingestion_events · `caseLawIngestionEvents` · case-law.ts:5668 · rls
 
 ```text
-case_law_ingestion_events.id                      pUuid        pk,not null       case-law.ts:5532
-case_law_ingestion_events.source_id               safeUuid     fk,not null       case-law.ts:5533
-case_law_ingestion_events.status                  varchar      not null          case-law.ts:5536
-case_law_ingestion_events.pause_reason            varchar      null              case-law.ts:5537
-case_law_ingestion_events.inserted                integer      default,not null  case-law.ts:5544
-case_law_ingestion_events.skipped                 integer      default,not null  case-law.ts:5545
-case_law_ingestion_events.search_vector_failures  integer      default,not null  case-law.ts:5546
-case_law_ingestion_events.pages_processed         integer      default,not null  case-law.ts:5550
-case_law_ingestion_events.cursor_before           text         null              case-law.ts:5551
-case_law_ingestion_events.cursor_after            text         null              case-law.ts:5552
-case_law_ingestion_events.duration_ms             integer      not null          case-law.ts:5553
-case_law_ingestion_events.error_message           varchar      null              case-law.ts:5554
-case_law_ingestion_events.started_at              timestamptz  not null          case-law.ts:5555
-case_law_ingestion_events.finished_at             timestamptz  default,not null  case-law.ts:5556
+case_law_ingestion_events.id                      pUuid        pk,not null       case-law.ts:5671
+case_law_ingestion_events.source_id               safeUuid     fk,not null       case-law.ts:5672
+case_law_ingestion_events.status                  varchar      not null          case-law.ts:5675
+case_law_ingestion_events.pause_reason            varchar      null              case-law.ts:5676
+case_law_ingestion_events.inserted                integer      default,not null  case-law.ts:5683
+case_law_ingestion_events.skipped                 integer      default,not null  case-law.ts:5684
+case_law_ingestion_events.search_vector_failures  integer      default,not null  case-law.ts:5685
+case_law_ingestion_events.pages_processed         integer      default,not null  case-law.ts:5689
+case_law_ingestion_events.cursor_before           text         null              case-law.ts:5690
+case_law_ingestion_events.cursor_after            text         null              case-law.ts:5691
+case_law_ingestion_events.duration_ms             integer      not null          case-law.ts:5692
+case_law_ingestion_events.error_message           varchar      null              case-law.ts:5693
+case_law_ingestion_events.started_at              timestamptz  not null          case-law.ts:5694
+case_law_ingestion_events.finished_at             timestamptz  default,not null  case-law.ts:5695
 ```
 
-## case_law_ingestion_failure_evidence · `caseLawIngestionFailureEvidence` · case-law.ts:5596 · rls
+## case_law_ingestion_failure_evidence · `caseLawIngestionFailureEvidence` · case-law.ts:5735 · rls
 
 Replay inputs for rejected records; never exposed through public failure summaries.
 
 ```text
-case_law_ingestion_failure_evidence.source_id                  safeUuid     fk,not null       case-law.ts:5599
-case_law_ingestion_failure_evidence.record_identity            varchar      not null          case-law.ts:5600
-case_law_ingestion_failure_evidence.identity_kind              varchar      not null          case-law.ts:5601
-case_law_ingestion_failure_evidence.source_document_id         varchar      null              case-law.ts:5607
-case_law_ingestion_failure_evidence.payload_hash               varchar      not null          case-law.ts:5608
-case_law_ingestion_failure_evidence.observation_order          bigint       not null          case-law.ts:5609
-case_law_ingestion_failure_evidence.observed_at                timestamptz  not null          case-law.ts:5612
-case_law_ingestion_failure_evidence.payload                    text         not null          case-law.ts:5614  Versioned JSON text with explicit base64 binary fields; retained verbatim.
-case_law_ingestion_failure_evidence.error_type                 varchar      not null          case-law.ts:5615
-case_law_ingestion_failure_evidence.refused_text_rule          varchar      null              case-law.ts:5616
-case_law_ingestion_failure_evidence.refused_text_rule_version  integer      null              case-law.ts:5619
-case_law_ingestion_failure_evidence.retry_class                text         default,not null  case-law.ts:5621  Legacy evidence remains unclassified until a typed failure identifies it.
-case_law_ingestion_failure_evidence.retry_state                text         default,not null  case-law.ts:5625
-case_law_ingestion_failure_evidence.retry_attempts             integer      default,not null  case-law.ts:5630  Attempts spent within the current admission.
-case_law_ingestion_failure_evidence.retry_readmissions         integer      default,not null  case-law.ts:5632  Additional admissions spent on this logical retry.
-case_law_ingestion_failure_evidence.retry_at                   timestamptz  null              case-law.ts:5634  Earliest eligible claim or recovery time for a deferred retry.
-case_law_ingestion_failure_evidence.retry_rule_version         integer      null              case-law.ts:5636  Target or settled version of a rule-triggered retry.
-case_law_ingestion_failure_evidence.retry_claim_order          bigint       null              case-law.ts:5638  Observation order pinned by the active claim.
-case_law_ingestion_failure_evidence.legacy_refusal_checked_at  timestamptz  null              case-law.ts:5639
-case_law_ingestion_failure_evidence.retry_hold_reason          text         null              case-law.ts:5640
-case_law_ingestion_failure_evidence.created_at                 timestamptz  default,not null  case-law.ts:5643
+case_law_ingestion_failure_evidence.source_id                  safeUuid     fk,not null       case-law.ts:5738
+case_law_ingestion_failure_evidence.record_identity            varchar      not null          case-law.ts:5739
+case_law_ingestion_failure_evidence.identity_kind              varchar      not null          case-law.ts:5740
+case_law_ingestion_failure_evidence.source_document_id         varchar      null              case-law.ts:5746
+case_law_ingestion_failure_evidence.payload_hash               varchar      not null          case-law.ts:5747
+case_law_ingestion_failure_evidence.observation_order          bigint       not null          case-law.ts:5748
+case_law_ingestion_failure_evidence.observed_at                timestamptz  not null          case-law.ts:5751
+case_law_ingestion_failure_evidence.payload                    text         not null          case-law.ts:5753  Versioned JSON text with explicit base64 binary fields; retained verbatim.
+case_law_ingestion_failure_evidence.error_type                 varchar      not null          case-law.ts:5754
+case_law_ingestion_failure_evidence.refused_text_rule          varchar      null              case-law.ts:5755
+case_law_ingestion_failure_evidence.refused_text_rule_version  integer      null              case-law.ts:5758
+case_law_ingestion_failure_evidence.retry_class                text         default,not null  case-law.ts:5760  Legacy evidence remains unclassified until a typed failure identifies it.
+case_law_ingestion_failure_evidence.retry_state                text         default,not null  case-law.ts:5764
+case_law_ingestion_failure_evidence.retry_attempts             integer      default,not null  case-law.ts:5769  Attempts spent within the current admission.
+case_law_ingestion_failure_evidence.retry_readmissions         integer      default,not null  case-law.ts:5771  Additional admissions spent on this logical retry.
+case_law_ingestion_failure_evidence.retry_at                   timestamptz  null              case-law.ts:5773  Earliest eligible claim or recovery time for a deferred retry.
+case_law_ingestion_failure_evidence.retry_rule_version         integer      null              case-law.ts:5775  Target or settled version of a rule-triggered retry.
+case_law_ingestion_failure_evidence.retry_claim_order          bigint       null              case-law.ts:5777  Observation order pinned by the active claim.
+case_law_ingestion_failure_evidence.legacy_refusal_checked_at  timestamptz  null              case-law.ts:5778
+case_law_ingestion_failure_evidence.retry_hold_reason          text         null              case-law.ts:5779
+case_law_ingestion_failure_evidence.created_at                 timestamptz  default,not null  case-law.ts:5782
 ```
 
-## case_law_failure_evidence_retry_records · `caseLawFailureEvidenceRetryRecords` · case-law.ts:5705 · rls
+## case_law_failure_evidence_retry_records · `caseLawFailureEvidenceRetryRecords` · case-law.ts:5844 · rls
 
 Lifetime retry accounting, retained without publisher identifiers or inputs.
 
 ```text
-case_law_failure_evidence_retry_records.source_id          safeUuid  fk,not null       case-law.ts:5708
-case_law_failure_evidence_retry_records.record_key         varchar   not null          case-law.ts:5709
-case_law_failure_evidence_retry_records.observation_order  bigint    not null          case-law.ts:5710
-case_law_failure_evidence_retry_records.payload_hash       varchar   null              case-law.ts:5713
-case_law_failure_evidence_retry_records.total_attempts     integer   default,not null  case-law.ts:5714
-case_law_failure_evidence_retry_records.payload_resets     integer   default,not null  case-law.ts:5715
-case_law_failure_evidence_retry_records.hold_reason        text      null              case-law.ts:5716
+case_law_failure_evidence_retry_records.source_id          safeUuid  fk,not null       case-law.ts:5847
+case_law_failure_evidence_retry_records.record_key         varchar   not null          case-law.ts:5848
+case_law_failure_evidence_retry_records.observation_order  bigint    not null          case-law.ts:5849
+case_law_failure_evidence_retry_records.payload_hash       varchar   null              case-law.ts:5852
+case_law_failure_evidence_retry_records.total_attempts     integer   default,not null  case-law.ts:5853
+case_law_failure_evidence_retry_records.payload_resets     integer   default,not null  case-law.ts:5854
+case_law_failure_evidence_retry_records.hold_reason        text      null              case-law.ts:5855
 ```
 
-## case_law_ingestion_failures · `caseLawIngestionFailures` · case-law.ts:5745 · rls
+## case_law_ingestion_failures · `caseLawIngestionFailures` · case-law.ts:5884 · rls
 
 ```text
-case_law_ingestion_failures.id               pUuid        pk,not null       case-law.ts:5748
-case_law_ingestion_failures.source_id        safeUuid     fk,not null       case-law.ts:5749
-case_law_ingestion_failures.case_number      varchar      not null          case-law.ts:5752
-case_law_ingestion_failures.language         varchar      null              case-law.ts:5753
-case_law_ingestion_failures.error_type       varchar      not null          case-law.ts:5754
-case_law_ingestion_failures.error_message    varchar      not null          case-law.ts:5755
-case_law_ingestion_failures.cursor           text         null              case-law.ts:5756
-case_law_ingestion_failures.record_identity  varchar      null              case-law.ts:5761  The failing record's stable identity where its caller names one; a record written again with the same identity keeps its one row.
-case_law_ingestion_failures.created_at       timestamptz  default,not null  case-law.ts:5762
+case_law_ingestion_failures.id               pUuid        pk,not null       case-law.ts:5887
+case_law_ingestion_failures.source_id        safeUuid     fk,not null       case-law.ts:5888
+case_law_ingestion_failures.case_number      varchar      not null          case-law.ts:5891
+case_law_ingestion_failures.language         varchar      null              case-law.ts:5892
+case_law_ingestion_failures.error_type       varchar      not null          case-law.ts:5893
+case_law_ingestion_failures.error_message    varchar      not null          case-law.ts:5894
+case_law_ingestion_failures.cursor           text         null              case-law.ts:5895
+case_law_ingestion_failures.record_identity  varchar      null              case-law.ts:5900  The failing record's stable identity where its caller names one; a record written again with the same identity keeps its one row.
+case_law_ingestion_failures.created_at       timestamptz  default,not null  case-law.ts:5901
 ```
 
-## case_law_index_jobs · `caseLawIndexJobs` · case-law.ts:5784 · rls
+## case_law_index_jobs · `caseLawIndexJobs` · case-law.ts:5923 · rls
 
 Append-only audit trail for search-index mutations across the object-store + corpus index boundary.
 
 ```text
-case_law_index_jobs.id             pUuid        pk,not null       case-law.ts:5787
-case_law_index_jobs.decision_id    safeUuid     fk,null           case-law.ts:5788
-case_law_index_jobs.generation     varchar      null              case-law.ts:5799  The generation an operation targeted, where it targeted one.
-case_law_index_jobs.operation      varchar      not null          case-law.ts:5800
-case_law_index_jobs.status         varchar      not null          case-law.ts:5804
-case_law_index_jobs.content_hash   varchar      null              case-law.ts:5805
-case_law_index_jobs.error_message  varchar      null              case-law.ts:5806
-case_law_index_jobs.detail         varchar      null              case-law.ts:5813  Why a succeeded operation was performed, in the caller's own words.
-case_law_index_jobs.created_at     timestamptz  default,not null  case-law.ts:5814
+case_law_index_jobs.id             pUuid        pk,not null       case-law.ts:5926
+case_law_index_jobs.decision_id    safeUuid     fk,null           case-law.ts:5927
+case_law_index_jobs.generation     varchar      null              case-law.ts:5938  The generation an operation targeted, where it targeted one.
+case_law_index_jobs.operation      varchar      not null          case-law.ts:5939
+case_law_index_jobs.status         varchar      not null          case-law.ts:5943
+case_law_index_jobs.content_hash   varchar      null              case-law.ts:5944
+case_law_index_jobs.error_message  varchar      null              case-law.ts:5945
+case_law_index_jobs.detail         varchar      null              case-law.ts:5952  Why a succeeded operation was performed, in the caller's own words.
+case_law_index_jobs.created_at     timestamptz  default,not null  case-law.ts:5953
 ```
 
-## case_law_decision_citation_stats · `caseLawDecisionCitationStats` · case-law.ts:5854 · rls
+## case_law_decision_citation_stats · `caseLawDecisionCitationStats` · case-law.ts:5993 · rls
 
 Aggregates retain the far source and country so read policy changes are immediate.
 
 ```text
-case_law_decision_citation_stats.decision_id        safeUuid  fk,not null  case-law.ts:5857
-case_law_decision_citation_stats.direction          text      not null     case-law.ts:5858
-case_law_decision_citation_stats.related_year       integer   not null     case-law.ts:5859
-case_law_decision_citation_stats.related_country    varchar   null         case-law.ts:5860
-case_law_decision_citation_stats.related_source_id  uuid      null         case-law.ts:5861
-case_law_decision_citation_stats.polarity           varchar   not null     case-law.ts:5862
-case_law_decision_citation_stats.count              bigint    not null     case-law.ts:5863
+case_law_decision_citation_stats.decision_id        safeUuid  fk,not null  case-law.ts:5996
+case_law_decision_citation_stats.direction          text      not null     case-law.ts:5997
+case_law_decision_citation_stats.related_year       integer   not null     case-law.ts:5998
+case_law_decision_citation_stats.related_country    varchar   null         case-law.ts:5999
+case_law_decision_citation_stats.related_source_id  uuid      null         case-law.ts:6000
+case_law_decision_citation_stats.polarity           varchar   not null     case-law.ts:6001
+case_law_decision_citation_stats.count              bigint    not null     case-law.ts:6002
 ```
 
-## case_law_decision_citation_stats_state · `caseLawDecisionCitationStatsState` · case-law.ts:5923 · rls
+## case_law_decision_citation_stats_state · `caseLawDecisionCitationStatsState` · case-law.ts:6062 · rls
 
 Missing state means pending; an empty exact projection is a truthful zero.
 
 ```text
-case_law_decision_citation_stats_state.decision_id  safeUuid  pk,fk,not null    case-law.ts:5926
-case_law_decision_citation_stats_state.status       text      default,not null  case-law.ts:5927
+case_law_decision_citation_stats_state.decision_id  safeUuid  pk,fk,not null    case-law.ts:6065
+case_law_decision_citation_stats_state.status       text      default,not null  case-law.ts:6066
 ```
 
-## case_law_sitemap_drain_progress · `caseLawSitemapDrainProgress` · case-law.ts:5959 · rls
+## case_law_sitemap_drain_progress · `caseLawSitemapDrainProgress` · case-law.ts:6098 · rls
 
 A published recount's safe transaction boundary, retained while its log rows drain.
 
 ```text
-case_law_sitemap_drain_progress.country          text  not null          case-law.ts:5962
-case_law_sitemap_drain_progress.year             text  not null          case-law.ts:5963
-case_law_sitemap_drain_progress.month            text  not null          case-law.ts:5964
-case_law_sitemap_drain_progress.covered_before   xid8  not null          case-law.ts:5965
-case_law_sitemap_drain_progress.phase            text  default,not null  case-law.ts:5966
-case_law_sitemap_drain_progress.retired_through  xid8  default,not null  case-law.ts:5967
+case_law_sitemap_drain_progress.country          text  not null          case-law.ts:6101
+case_law_sitemap_drain_progress.year             text  not null          case-law.ts:6102
+case_law_sitemap_drain_progress.month            text  not null          case-law.ts:6103
+case_law_sitemap_drain_progress.covered_before   xid8  not null          case-law.ts:6104
+case_law_sitemap_drain_progress.phase            text  default,not null  case-law.ts:6105
+case_law_sitemap_drain_progress.retired_through  xid8  default,not null  case-law.ts:6106
 ```
 
-## case_law_sitemap_refresh_cursor · `caseLawSitemapRefreshCursor` · case-law.ts:5990 · rls
+## case_law_sitemap_refresh_cursor · `caseLawSitemapRefreshCursor` · case-law.ts:6129 · rls
 
 Singleton strict-lower cursor for bounded sitemap refresh discovery.
 
 ```text
-case_law_sitemap_refresh_cursor.slot          integer  default,not null  case-law.ts:5993
-case_law_sitemap_refresh_cursor.last_country  text     default,not null  case-law.ts:5994
-case_law_sitemap_refresh_cursor.last_year     text     default,not null  case-law.ts:5995
-case_law_sitemap_refresh_cursor.last_month    text     default,not null  case-law.ts:5996
+case_law_sitemap_refresh_cursor.slot          integer  default,not null  case-law.ts:6132
+case_law_sitemap_refresh_cursor.last_country  text     default,not null  case-law.ts:6133
+case_law_sitemap_refresh_cursor.last_year     text     default,not null  case-law.ts:6134
+case_law_sitemap_refresh_cursor.last_month    text     default,not null  case-law.ts:6135
 ```
 
-## case_law_isir_attachment_raw · `caseLawIsirAttachmentRaw` · case-law.ts:6011 · rls
+## case_law_isir_attachment_raw · `caseLawIsirAttachmentRaw` · case-law.ts:6150 · rls
 
 Exact immutable ISIR objects retained under another decision's prefix.
 
 ```text
-case_law_isir_attachment_raw.raw_key             varchar      pk,not null       case-law.ts:6014
-case_law_isir_attachment_raw.source_id           safeUuid     not null          case-law.ts:6015
-case_law_isir_attachment_raw.source_document_id  varchar      not null          case-law.ts:6016
-case_law_isir_attachment_raw.host_decision_id    safeUuid     not null          case-law.ts:6019
-case_law_isir_attachment_raw.file_mark           varchar      not null          case-law.ts:6020
-case_law_isir_attachment_raw.court_code          varchar      null              case-law.ts:6021
-case_law_isir_attachment_raw.settle_after        timestamptz  not null          case-law.ts:6022
-case_law_isir_attachment_raw.next_attempt_at     timestamptz  default,not null  case-law.ts:6023
+case_law_isir_attachment_raw.raw_key             varchar      pk,not null       case-law.ts:6153
+case_law_isir_attachment_raw.source_id           safeUuid     not null          case-law.ts:6154
+case_law_isir_attachment_raw.source_document_id  varchar      not null          case-law.ts:6155
+case_law_isir_attachment_raw.host_decision_id    safeUuid     not null          case-law.ts:6158
+case_law_isir_attachment_raw.file_mark           varchar      not null          case-law.ts:6159
+case_law_isir_attachment_raw.court_code          varchar      null              case-law.ts:6160
+case_law_isir_attachment_raw.settle_after        timestamptz  not null          case-law.ts:6161
+case_law_isir_attachment_raw.next_attempt_at     timestamptz  default,not null  case-law.ts:6162
 ```
 
-## case_law_isir_attachment_raw_scans · `caseLawIsirAttachmentRawScans` · case-law.ts:6038 · rls
+## case_law_isir_attachment_raw_scans · `caseLawIsirAttachmentRawScans` · case-law.ts:6177 · rls
 
 A bounded historical walk resumes at its last fully accounted-for key.
 
 ```text
-case_law_isir_attachment_raw_scans.host_source_id  safeUuid     pk,not null       case-law.ts:6041
-case_law_isir_attachment_raw_scans.after_key       varchar      null              case-law.ts:6042
-case_law_isir_attachment_raw_scans.completed_at    timestamptz  null              case-law.ts:6043
-case_law_isir_attachment_raw_scans.unresolved      integer      default,not null  case-law.ts:6044
-case_law_isir_attachment_raw_scans.revision        bigint       default,not null  case-law.ts:6045
+case_law_isir_attachment_raw_scans.host_source_id  safeUuid     pk,not null       case-law.ts:6180
+case_law_isir_attachment_raw_scans.after_key       varchar      null              case-law.ts:6181
+case_law_isir_attachment_raw_scans.completed_at    timestamptz  null              case-law.ts:6182
+case_law_isir_attachment_raw_scans.unresolved      integer      default,not null  case-law.ts:6183
+case_law_isir_attachment_raw_scans.revision        bigint       default,not null  case-law.ts:6184
 ```

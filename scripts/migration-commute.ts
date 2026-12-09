@@ -23,7 +23,7 @@ import { parseRequiresHeader } from "../apps/api/src/lib/db/migration-ledger";
 import {
   parseMigrationStatements,
   UNIQUE_CONTRACT_MIGRATION_CUTOFF,
-} from "./check-migration-safety";
+} from "./migration-statements";
 
 type Statement = ReturnType<typeof parseMigrationStatements>[number];
 

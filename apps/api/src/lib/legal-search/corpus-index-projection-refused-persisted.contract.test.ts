@@ -26,6 +26,7 @@ import {
   reopenCorpusProjectionCleanupTx,
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   censusCorpusProjectionRevisions,
   corpusIndexAppendPublishDelayMs,
@@ -439,8 +440,7 @@ describe.skipIf(!runEngineTests)(
           panic("Expected the stray cleanup to be claimed");
         const task = await deleteCorpusProjectionRevisions({
           client,
-          indexId: INDEX_ID,
-          revisions: [STRAY],
+          request: coalescedCorpusProjectionDeleteBatch(INDEX_ID, [STRAY]),
         });
         if (task.isErr()) {
           throw task.error;

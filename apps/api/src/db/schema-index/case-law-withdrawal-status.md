@@ -4,12 +4,12 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_withdrawal_status · `caseLawWithdrawalStatus` · case-law-withdrawal-status.ts:11
+## case_law_withdrawal_status · `caseLawWithdrawalStatus` · case-law-withdrawal-status.ts:15
 
-Only the withdrawal state crosses the public reader boundary.
+Only the withdrawal state crosses the public reader boundary: a redacted decision, or one whose document was taken back, from the moment the withdrawal starts.
 
 ```text
-case_law_withdrawal_status.decision_id   safeUuid     not null  case-law-withdrawal-status.ts:12
-case_law_withdrawal_status.status        text         not null  case-law-withdrawal-status.ts:13
-case_law_withdrawal_status.withdrawn_at  timestamptz  not null  case-law-withdrawal-status.ts:14
+case_law_withdrawal_status.decision_id   safeUuid     not null  case-law-withdrawal-status.ts:16
+case_law_withdrawal_status.status        text         not null  case-law-withdrawal-status.ts:17
+case_law_withdrawal_status.withdrawn_at  timestamptz  not null  case-law-withdrawal-status.ts:18
 ```

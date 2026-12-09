@@ -79,6 +79,7 @@ import {
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
+import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { derivedAiCaseLawSourceFor } from "@/api/lib/case-law/derived-ai-source";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import type { PublicDecisionLanguageAlternate } from "@/api/lib/case-law/language-alternates";
@@ -971,12 +972,15 @@ export const lookupDecisionsByIdentity = async ({
           string | null
         >`${publishedCaseLawDecisions.metadata} ->> 'senate'`,
         // The publisher's classification text goes to the model, so a
-        // source that allows showing its text but not AI use returns none.
-        subjectSummary: sql<
-          string | null
-        >`CASE WHEN ${derivedAiCaseLawSourceFor(
-          caseLawSources.descriptor,
-        )} THEN left(split_part(${publisherSummaryMetadataSql(publishedCaseLawDecisions.metadata)}, E'\\n', 1), ${LIMITS.caseLawLookupSubjectMaxChars}) END`,
+        // source that allows showing its text but not AI use returns none,
+        // and neither does a decision whose text is not shown: the summary
+        // is read from the text.
+        subjectSummary: whileDecisionTextShownSql(
+          publishedCaseLawDecisions,
+          sql<string | null>`CASE WHEN ${derivedAiCaseLawSourceFor(
+            caseLawSources.descriptor,
+          )} THEN left(split_part(${publisherSummaryMetadataSql(publishedCaseLawDecisions.metadata)}, E'\\n', 1), ${LIMITS.caseLawLookupSubjectMaxChars}) END`,
+        ),
         ecli: publishedCaseLawDecisions.ecli,
         id: publishedCaseLawDecisions.id,
         language: publishedCaseLawDecisions.language,

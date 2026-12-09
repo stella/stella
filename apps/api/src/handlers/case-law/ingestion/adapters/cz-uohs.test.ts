@@ -40,12 +40,12 @@ import {
   czUohsDecisionIdentifiers,
   czUohsDocumentFormatOf,
   czUohsFileNumber,
-  czUohsInstanceOf,
   czUohsPrintedDecisionType,
   encodeCzUohsCursor,
   parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { czUohsInstanceOf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-instance";
 import {
   czUohsLetterheadDate,
   type CzUohsListedNumbers,
@@ -2196,6 +2196,11 @@ describe("the export as the office serves it", () => {
       [
         "a code with a suffix",
         ["https://uohs.gov.cz/cs/ciselniky/instance/1a.html"],
+      ],
+      // An entry is its IRI, matched as an identifier, not read as an address.
+      [
+        "another spelling of an entry's IRI",
+        ["http://uohs.gov.cz/cs/ciselniky/instance/1.html"],
       ],
     ] as const)("%s states no instance", (_case, instance) => {
       expect(czUohsInstanceOf({ instance: [...instance] })).toBeUndefined();

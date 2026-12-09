@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 
-import { parseMigrationStatements } from "../../../../scripts/check-migration-safety";
+import { parseMigrationStatements } from "../../../../scripts/migration-statements";
 import {
   AGENT_SKILL_BINDING_CONSTRAINT_VALIDATIONS,
   AGENT_SKILL_BINDING_CONSTRAINTS,

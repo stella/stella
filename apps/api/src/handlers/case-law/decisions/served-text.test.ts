@@ -20,6 +20,7 @@ const unreadable = async () =>
 for (const text of [null, "", "Stored row document."]) {
   test(`failed canonical text uses only a readable row fallback: ${JSON.stringify(text)}`, async () => {
     const read = readServedDecisionText({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       textS3Key: "text-key",
       contentHash: "content-hash",
       decisionId,
@@ -40,6 +41,7 @@ for (const text of [null, "", "Stored row document."]) {
 test("an actually read empty object remains distinct from a failed object", async () => {
   expect(
     await readServedDecisionText({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       textS3Key: "text-key",
       contentHash: "content-hash",
       decisionId,
@@ -50,6 +52,7 @@ test("an actually read empty object remains distinct from a failed object", asyn
   ).toBe("");
   expect(
     await readServedDecisionText({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       textS3Key: null,
       contentHash: null,
       decisionId,

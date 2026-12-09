@@ -92,6 +92,7 @@ import { isRecord } from "@/api/lib/type-guards";
 
 import {
   type AnalysisInputResolution,
+  analysisTextShownNow,
   resolveAnalysisInput,
 } from "./analysis-input";
 import {
@@ -786,6 +787,8 @@ const unavailableAnalysisInputResponse = (
         "document_unparseable",
         "Decision has no parseable AST",
       );
+    case "text-withdrawn":
+      return unavailable("text_withdrawn", "The decision's text was withdrawn");
     case "unsupported-language":
       return unavailable(
         "language_unsupported",
@@ -983,6 +986,10 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
+      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+        await store.clear({ decisionId, sentinel });
+        return;
+      }
       await runGeneration({
         admission,
         anchorIds,
