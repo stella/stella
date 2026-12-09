@@ -3,7 +3,8 @@ SET statement_timeout = '5s';--> statement-breakpoint
 
 -- The identity-assertion issuers an organization trusts for auto-connect,
 -- additive: no row means auto-connect is off, which is every organization
--- today. An issuer belongs to one organization at most.
+-- today. Trust is per organization: an assertion names its organization by
+-- its tenant, so several organizations may trust one issuer.
 CREATE TABLE "organization_trusted_issuer" (
   "id" text PRIMARY KEY NOT NULL,
   "organization_id" text NOT NULL,
@@ -13,8 +14,7 @@ CREATE TABLE "organization_trusted_issuer" (
   CONSTRAINT "org_trusted_issuer_org_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
   CONSTRAINT "org_trusted_issuer_created_by_fk" FOREIGN KEY ("created_by") REFERENCES "user"("id") ON DELETE SET NULL
 );--> statement-breakpoint
-CREATE UNIQUE INDEX "organization_trusted_issuer_issuer_uidx" ON "organization_trusted_issuer" USING btree ("issuer");--> statement-breakpoint
-CREATE INDEX "organization_trusted_issuer_organization_id_idx" ON "organization_trusted_issuer" USING btree ("organization_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "organization_trusted_issuer_org_issuer_uidx" ON "organization_trusted_issuer" USING btree ("organization_id","issuer");--> statement-breakpoint
 CREATE INDEX "organization_trusted_issuer_created_by_idx" ON "organization_trusted_issuer" USING btree ("created_by");--> statement-breakpoint
 
 -- Only the owner connection the auth layer uses reaches the issuers; the

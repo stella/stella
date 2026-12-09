@@ -48,6 +48,8 @@ await mock.module("@better-auth/cimd/node", () => ({
 }));
 
 const { AUDIT_ACTION } = await import("@stll/api-contract/audit-log");
+const { TWO_FACTOR_ACCESS_STATUS } =
+  await import("@stll/api-contract/two-factor-policy");
 const {
   AUTO_CONNECT_SETTINGS_REFUSAL_CODE,
   MAX_AUTO_CONNECT_ISSUERS_PER_ORGANIZATION,
@@ -55,6 +57,7 @@ const {
 const { createTestState } = await import("@stll/test-state");
 const {
   member,
+  session,
   organizationSsoDomain,
   organizationSsoPendingMember,
   organizationSsoPolicy,
@@ -71,7 +74,14 @@ const {
 const { auditLogs } = await import("@/api/db/schema");
 const { env } = await import("@/api/env");
 const { createAuditRecorder } = await import("@/api/lib/audit-log");
-const { getAuth } = await import("@/api/lib/auth");
+const { getAuth, resolveCredentialMemberAdmission } =
+  await import("@/api/lib/auth");
+const { extractMcpSession } =
+  await import("@/api/lib/auth/oauth-grant-admission");
+const { AUTO_CONNECT_ISSUER_CLAIM } =
+  await import("@/api/lib/auth/oauth-grant-identity");
+const { admitAutoConnectGrant, organizationGrantRules } =
+  await import("@/api/lib/auth/two-factor-grant-guard");
 const { getAuthEndpointUrl, getAuthIssuerUrl } =
   await import("@/api/lib/auth/auth-paths");
 const { toSafeId } = await import("@/api/lib/branded-types");
@@ -98,6 +108,15 @@ type IssuerKeys = { privateKey: CryptoKey; publicJwk: JWK };
 /** Issuer URL to its key set; the stubbed fetch serves each one's documents. */
 const issuers = new Map<string, IssuerKeys>();
 
+/** Issuers whose discovery document names a key set on another origin. */
+const jwksElsewhere = new Set<string>();
+
+/** Issuers whose discovery document answers a server error. */
+const failingDiscovery = new Set<string>();
+
+/** How often each issuer's discovery document was fetched. */
+const discoveryFetches = new Map<string, number>();
+
 const realFetch = globalThis.fetch;
 const testFetch = createTestFetch();
 testFetch.set(
@@ -109,7 +128,16 @@ testFetch.set(
       const url = input instanceof Request ? input.url : String(input);
       for (const [issuer, keys] of issuers) {
         if (url === `${issuer}/.well-known/openid-configuration`) {
-          return Response.json({ issuer, jwks_uri: `${issuer}/jwks` });
+          discoveryFetches.set(issuer, (discoveryFetches.get(issuer) ?? 0) + 1);
+          if (failingDiscovery.has(issuer)) {
+            return new Response("unavailable", { status: 503 });
+          }
+          return Response.json({
+            issuer,
+            jwks_uri: jwksElsewhere.has(issuer)
+              ? "https://keys.harbrook.example/jwks"
+              : `${issuer}/jwks`,
+          });
         }
         if (url === `${issuer}/jwks`) {
           return Response.json({ keys: [keys.publicJwk] });
@@ -385,6 +413,67 @@ describe("a valid assertion for a member", () => {
     expect(String(claims["scope"]).split(" ")).toEqual(["stella:read"]);
   });
 
+  test("never carries a scope beyond the assertion's, even one the client is offered", async () => {
+    const email = `radek.cerny@${org.domain}`;
+    await addMember(org.organizationId, email);
+
+    const response = await requestToken(
+      await assertion({
+        issuer: org.issuer,
+        claims: claudeClaims(org, email, {
+          scope: "stella:read stella:admin_read",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    const body = v.parse(tokenSchema, await response.json());
+    const verify = await verifyWithLocalJwks();
+    const claims = await verify(body.access_token, {
+      verifyOptions: { audience: getMcpResourceUrl() },
+    });
+    expect(String(claims["scope"]).split(" ")).toEqual(["stella:read"]);
+  });
+
+  test("is refused when nothing the assertion grants is offered to the client", async () => {
+    const email = `iveta.kralova@${org.domain}`;
+    await addMember(org.organizationId, email);
+
+    const body = await readError(
+      await requestToken(
+        await assertion({
+          issuer: org.issuer,
+          claims: claudeClaims(org, email, { scope: "stella:admin_read" }),
+        }),
+      ),
+    );
+
+    expect(body.error).toBe("invalid_scope");
+  });
+
+  test("spends its jti per issuer: another issuer's assertion with the same jti passes", async () => {
+    const email = `zdenek.marek@${org.domain}`;
+    const otherEmail = `zdenek.marek@${otherOrg.domain}`;
+    await addMember(org.organizationId, email);
+    await addMember(otherOrg.organizationId, otherEmail);
+    const jti = Bun.randomUUIDv7();
+
+    const first = await requestToken(
+      await assertion({
+        issuer: org.issuer,
+        claims: claudeClaims(org, email, { jti }),
+      }),
+    );
+    const second = await requestToken(
+      await assertion({
+        issuer: otherOrg.issuer,
+        claims: claudeClaims(otherOrg, otherEmail, { jti }),
+      }),
+    );
+
+    expect([first.status, second.status]).toEqual([200, 200]);
+  });
+
   test("matches the account whatever the address's case", async () => {
     const email = `ondrej.hruby@${org.domain}`;
     await addMember(org.organizationId, email);
@@ -484,6 +573,35 @@ describe("a refused assertion", () => {
       claims: claudeClaims(org, memberEmail(), {
         aud_tenant: otherOrg.organizationId,
       }),
+    });
+  });
+
+  test("living longer than an assertion may", async () => {
+    await refusedWith({
+      issuer: org.issuer,
+      claims: claudeClaims(org, memberEmail(), {
+        iat: nowSeconds(),
+        exp: nowSeconds() + 600,
+      }),
+    });
+  });
+
+  test("whose address the issuer says is not verified", async () => {
+    await refusedWith({
+      issuer: org.issuer,
+      claims: claudeClaims(org, memberEmail(), { email_verified: false }),
+    });
+  });
+
+  test("from an issuer whose key set is on another origin", async () => {
+    const elsewhere = await organizationTrustingIssuer();
+    jwksElsewhere.add(elsewhere.issuer);
+    const email = `petra.urbanova@${elsewhere.domain}`;
+    await addMember(elsewhere.organizationId, email);
+
+    await refusedWith({
+      issuer: elsewhere.issuer,
+      claims: claudeClaims(elsewhere, email),
     });
   });
 
@@ -762,11 +880,118 @@ describe("a valid assertion for someone who is not a member", () => {
         .where(eq(user.id, userId))
     ).at(0);
     expect(account?.emailVerified).toBe(true);
+    expect(await auditActions(open.organizationId)).toEqual(
+      expect.arrayContaining([
+        AUDIT_ACTION.AUTO_CONNECT_ACCOUNT_CREATED,
+        AUDIT_ACTION.AUTO_CONNECT_MEMBER_ACTIVATED,
+        AUDIT_ACTION.AUTO_CONNECT_TOKEN_ISSUED,
+      ]),
+    );
+  });
+
+  test("asserted twice at once for a new address creates one account and connects both", async () => {
+    const open = await organizationTrustingIssuer();
+    await setProvisioningMode(open.organizationId, "jit_active");
+    const email = `bohumil.vesely@${open.domain}`;
+
+    const responses = await Promise.all(
+      [0, 1].map(
+        async () =>
+          await requestToken(
+            await assertion({
+              issuer: open.issuer,
+              claims: claudeClaims(open, email),
+            }),
+          ),
+      ),
+    );
+
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    const accounts = await rootDb
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email));
+    expect(accounts).toHaveLength(1);
+    expect(
+      (await auditActions(open.organizationId)).filter(
+        (action) => action === AUDIT_ACTION.AUTO_CONNECT_ACCOUNT_CREATED,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("whose existing account never confirmed its address is reset before it is connected", async () => {
+    const open = await organizationTrustingIssuer();
+    await setProvisioningMode(open.organizationId, "jit_active");
+    const email = `alena.mala@${open.domain}`;
+    await signInHuman(email);
+    const userId = await userIdOf(email);
+    await rootDb
+      .update(user)
+      .set({ emailVerified: false })
+      .where(eq(user.id, userId));
+    const sessionsOf = async () =>
+      await rootDb
+        .select({ id: session.id })
+        .from(session)
+        .where(eq(session.userId, userId));
+    expect(await sessionsOf()).not.toEqual([]);
+
+    const response = await requestToken(
+      await assertion({
+        issuer: open.issuer,
+        claims: claudeClaims(open, email),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await sessionsOf()).toEqual([]);
+    const account = (
+      await rootDb
+        .select({ emailVerified: user.emailVerified })
+        .from(user)
+        .where(eq(user.id, userId))
+    ).at(0);
+    expect(account?.emailVerified).toBe(true);
+  });
+
+  test("whose existing unconfirmed account the organization would refuse is left as it was", async () => {
+    const invited = await organizationTrustingIssuer();
+    await setProvisioningMode(invited.organizationId, "invite_only");
+    const email = `stanislav.dusek@${invited.domain}`;
+    await signInHuman(email);
+    const userId = await userIdOf(email);
+    await rootDb
+      .update(user)
+      .set({ emailVerified: false })
+      .where(eq(user.id, userId));
+
+    const body = await readError(
+      await requestToken(
+        await assertion({
+          issuer: invited.issuer,
+          claims: claudeClaims(invited, email),
+        }),
+      ),
+    );
+
+    expect(body.error).toBe("access_denied");
+    const sessions = await rootDb
+      .select({ id: session.id })
+      .from(session)
+      .where(eq(session.userId, userId));
+    expect(sessions).not.toEqual([]);
   });
 });
 
-describe("the organization's sign-in rules", () => {
-  test("a two-factor requirement refuses a member without an authenticator", async () => {
+describe("the organization's SSO and two-factor rules", () => {
+  const trustedIssuerIdOf = async (organization: Organization) =>
+    (
+      await readOrgAutoConnectSettings(
+        toSafeId<"organization">(organization.organizationId),
+      )
+    ).issuers.at(0)?.id ?? panic("issuer not trusted");
+
+  test("do not hold back a member the trusted issuer vouches for, while it is trusted", async () => {
     const strict = await organizationTrustingIssuer();
     const email = `simona.horakova@${strict.domain}`;
     await addMember(strict.organizationId, email);
@@ -774,18 +999,179 @@ describe("the organization's sign-in rules", () => {
       organizationId: strict.organizationId,
       requirement: "required",
     });
+    const trustedIssuerId = await trustedIssuerIdOf(strict);
 
-    const body = await readError(
-      await requestToken(
-        await assertion({
-          issuer: strict.issuer,
-          claims: claudeClaims(strict, email),
-        }),
+    const response = await requestToken(
+      await assertion({
+        issuer: strict.issuer,
+        claims: claudeClaims(strict, email),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    const body = v.parse(tokenSchema, await response.json());
+    const verify = await verifyWithLocalJwks();
+    const claims = await verify(body.access_token, {
+      verifyOptions: { audience: getMcpResourceUrl() },
+    });
+    expect(claims[AUTO_CONNECT_ISSUER_CLAIM]).toBe(trustedIssuerId);
+
+    // Each request with the token is decided against the issuer's trust.
+    const tokenSession = extractMcpSession(claims);
+    if (tokenSession.isErr()) {
+      return panic(tokenSession.error.message);
+    }
+    const credential = tokenSession.value.credential;
+    if (credential?.type !== "oauth_client") {
+      return panic("an app token");
+    }
+    const admission = async () =>
+      (
+        await resolveCredentialMemberAdmission({
+          userId: toSafeId<"user">(tokenSession.value.userId),
+          organizationId: toSafeId<"organization">(strict.organizationId),
+          appGrant: {
+            sessionId: credential.grantSessionId ?? null,
+            grantId: credential.grantId ?? null,
+            autoConnectIssuerId: credential.autoConnectIssuerId ?? null,
+          },
+        })
+      )?.twoFactorAccess.status;
+    expect(await admission()).toBe(TWO_FACTOR_ACCESS_STATUS.autoConnect);
+
+    const removed = await removeOrgAutoConnectIssuer({
+      organizationId: toSafeId<"organization">(strict.organizationId),
+      issuerId: trustedIssuerId,
+      recordAuditEvent: createAuditRecorder({
+        organizationId: toSafeId<"organization">(strict.organizationId),
+        workspaceId: null,
+        userId: toSafeId<"user">(strict.adminUserId),
+        request: ADMIN_REQUEST(),
+        server: null,
+      }),
+    });
+    expect(removed.isOk()).toBe(true);
+    expect(await admission()).toBe(TWO_FACTOR_ACCESS_STATUS.setupRequired);
+  });
+
+  test("do not hold back a member of an organization that requires SSO", async () => {
+    const sso = await organizationTrustingIssuer();
+    const email = `vaclav.kubat@${sso.domain}`;
+    await addMember(sso.organizationId, email);
+    await rootDb
+      .insert(organizationSsoPolicy)
+      .values({
+        organizationId: sso.organizationId,
+        requirement: "required",
+        provisioningMode: "invite_only",
+      })
+      .onConflictDoUpdate({
+        target: organizationSsoPolicy.organizationId,
+        set: { requirement: "required" },
+      });
+
+    const response = await requestToken(
+      await assertion({
+        issuer: sso.issuer,
+        claims: claudeClaims(sso, email),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  test("are waived for the auto-connect grant's own admission only", () => {
+    const organizationId = toSafeId<"organization">(org.organizationId);
+    const userId = toSafeId<"user">(org.adminUserId);
+    const admitted = {};
+    admitAutoConnectGrant(admitted, {
+      organizationId,
+      userId,
+      trustedIssuerId: "trusted-issuer",
+    });
+    const rules = (
+      endpoint: object,
+      grantType: string | undefined,
+      who?: { organizationId: typeof organizationId; userId: typeof userId },
+    ) =>
+      organizationGrantRules({
+        endpoint,
+        grantType,
+        organizationId: who?.organizationId ?? organizationId,
+        userId: who?.userId ?? userId,
+      }).kind;
+
+    expect(rules(admitted, JWT_BEARER)).toBe("auto_connect_exempt");
+    // Every other grant on the same admitted request is held to the rules.
+    for (const grantType of [
+      "authorization_code",
+      "refresh_token",
+      "client_credentials",
+      "urn:ietf:params:oauth:grant-type:device_code",
+      undefined,
+    ]) {
+      expect(rules(admitted, grantType)).toBe("enforced");
+    }
+    // The grant itself, on a request it did not admit, or for anyone else.
+    expect(rules({}, JWT_BEARER)).toBe("enforced");
+    expect(
+      rules(admitted, JWT_BEARER, {
+        organizationId: toSafeId<"organization">(otherOrg.organizationId),
+        userId,
+      }),
+    ).toBe("enforced");
+    expect(
+      rules(admitted, JWT_BEARER, {
+        organizationId,
+        userId: toSafeId<"user">(otherOrg.adminUserId),
+      }),
+    ).toBe("enforced");
+  });
+});
+
+describe("an issuer's documents", () => {
+  test("are fetched once however many requests arrive together", async () => {
+    const busy = await organizationTrustingIssuer();
+    const email = `martin.blaha@${busy.domain}`;
+    await addMember(busy.organizationId, email);
+
+    const responses = await Promise.all(
+      Array.from(
+        { length: 5 },
+        async () =>
+          await requestToken(
+            await assertion({
+              issuer: busy.issuer,
+              claims: claudeClaims(busy, email),
+            }),
+          ),
       ),
     );
 
-    expect(body.error).toBe("invalid_grant");
-    expect(body.error_description).toContain("two-factor");
+    expect(responses.map(({ status }) => status)).toEqual([
+      200, 200, 200, 200, 200,
+    ]);
+    expect(discoveryFetches.get(busy.issuer)).toBe(1);
+  });
+
+  test("are not fetched again right after a failure", async () => {
+    const down = await organizationTrustingIssuer();
+    failingDiscovery.add(down.issuer);
+    const email = `renata.kolarova@${down.domain}`;
+    await addMember(down.organizationId, email);
+    const attempt = async () =>
+      await readError(
+        await requestToken(
+          await assertion({
+            issuer: down.issuer,
+            claims: claudeClaims(down, email),
+          }),
+        ),
+      );
+
+    expect(await attempt()).toEqual(ASSERTION_REFUSAL);
+    expect(await attempt()).toEqual(ASSERTION_REFUSAL);
+    expect(discoveryFetches.get(down.issuer)).toBe(1);
   });
 });
 
@@ -799,17 +1185,40 @@ describe("trusting issuers", () => {
       server: null,
     });
 
-  test("an issuer another organization trusts is refused", async () => {
+  test("several organizations may trust one issuer, each reached only through its own tenant", async () => {
+    const sharing = await organizationTrustingIssuer();
     const trusted = await trustOrgAutoConnectIssuer({
-      organizationId: toSafeId<"organization">(org.organizationId),
+      organizationId: toSafeId<"organization">(sharing.organizationId),
       issuer: otherOrg.issuer,
-      actorUserId: toSafeId<"user">(org.adminUserId),
-      recordAuditEvent: recorder(org),
+      actorUserId: toSafeId<"user">(sharing.adminUserId),
+      recordAuditEvent: recorder(sharing),
     });
+    expect(trusted.isOk()).toBe(true);
+    const email = `jiri.pokorny@${sharing.domain}`;
+    await addMember(sharing.organizationId, email);
 
-    expect(trusted.isErr() && trusted.error.reason).toBe(
-      AUTO_CONNECT_SETTINGS_REFUSAL_CODE.issuerInUse,
+    const response = await requestToken(
+      await assertion({
+        issuer: otherOrg.issuer,
+        claims: claudeClaims({ ...sharing, issuer: otherOrg.issuer }, email),
+      }),
     );
+
+    expect(response.status).toBe(200);
+    const body = v.parse(tokenSchema, await response.json());
+    const verify = await verifyWithLocalJwks();
+    const claims = await verify(body.access_token, {
+      verifyOptions: { audience: getMcpResourceUrl() },
+    });
+    expect(claims["org_id"]).toBe(sharing.organizationId);
+    // The organization that first trusted it is not told of the second.
+    expect(
+      (
+        await readOrgAutoConnectSettings(
+          toSafeId<"organization">(otherOrg.organizationId),
+        )
+      ).issuers.map(({ issuer }) => issuer),
+    ).toEqual([otherOrg.issuer]);
   });
 
   test("trusting the same issuer again converges on one row and one record", async () => {
@@ -824,7 +1233,12 @@ describe("trusting issuers", () => {
     const rows = await rootDb
       .select({ id: organizationTrustedIssuer.id })
       .from(organizationTrustedIssuer)
-      .where(eq(organizationTrustedIssuer.issuer, org.issuer));
+      .where(
+        and(
+          eq(organizationTrustedIssuer.organizationId, org.organizationId),
+          eq(organizationTrustedIssuer.issuer, org.issuer),
+        ),
+      );
     expect(rows).toHaveLength(1);
     expect(
       (await auditActions(org.organizationId)).filter(

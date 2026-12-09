@@ -12,6 +12,7 @@ import {
   member,
   oauthConsent,
   organization,
+  organizationTrustedIssuer,
   organizationTwoFactorPolicy,
   session,
   twoFactor,
@@ -45,6 +46,11 @@ import { isRecord } from "@/api/lib/type-guards";
  *   carries no session, an identity the account holds from one of the
  *   organization's providers.
  *
+ * - an app's token came from Claude auto-connect through an issuer the
+ *   organization still trusts (`auto_connect`): its administrators let that
+ *   issuer's members in without the requirement, and no longer trusting the
+ *   issuer ends it for every such token at once.
+ *
  * Every other member is `setup_required`: the organization refuses them
  * until they set up two-factor. Setting it up goes through the account's
  * own security endpoints, which no organization decision gates, so no
@@ -65,6 +71,10 @@ const enrolledFactor = alias(twoFactor, "two_factor_enrolled_factor");
 const ssoAccount = alias(account, "two_factor_sso_account");
 const coveringSession = alias(session, "two_factor_covering_session");
 const grantConsent = alias(oauthConsent, "two_factor_grant_consent");
+const exemptingIssuer = alias(
+  organizationTrustedIssuer,
+  "two_factor_exempting_issuer",
+);
 
 /**
  * The session that granted an app token: the one its signed `sid` names,
@@ -176,14 +186,32 @@ const sessionCreatedByOrganizationProvider = ({
   )`;
 };
 
+/**
+ * Whether the auto-connect issuer an app's token names is still one the
+ * organization trusts; a token that names none is never exempt.
+ */
+const autoConnectIssuerStillTrusted = (
+  trustedIssuerId: string | null,
+  organizationId: SQLWrapper,
+): SQL =>
+  trustedIssuerId === null
+    ? sql`false`
+    : sql`exists (
+        select 1 from ${organizationTrustedIssuer} as ${exemptingIssuer}
+        where ${exemptingIssuer.id} = ${trustedIssuerId}
+          and ${exemptingIssuer.organizationId} = ${organizationId}
+      )`;
+
 const statusCase = ({
   organizationId,
   userId,
   ssoCovered,
+  autoConnect = sql`false`,
 }: {
   organizationId: SQLWrapper | SafeId<"organization">;
   userId: SQLWrapper | SafeId<"user">;
   ssoCovered: SQL;
+  autoConnect?: SQL;
 }): SQL<TwoFactorAccessStatus> =>
   sql<TwoFactorAccessStatus>`case
     when not ${organizationRequiresTwoFactor(organizationId)}
@@ -192,6 +220,8 @@ const statusCase = ({
       then ${TWO_FACTOR_ACCESS_STATUS.enrolled}::text
     when ${ssoCovered}
       then ${TWO_FACTOR_ACCESS_STATUS.ssoCovered}::text
+    when ${autoConnect}
+      then ${TWO_FACTOR_ACCESS_STATUS.autoConnect}::text
     else ${TWO_FACTOR_ACCESS_STATUS.setupRequired}::text
   end`;
 
@@ -227,6 +257,10 @@ export const twoFactorAccessColumn = (
           organizationId: member.organizationId,
           liveness: "recorded",
         }),
+        autoConnect: autoConnectIssuerStillTrusted(
+          authentication.autoConnectIssuerId,
+          member.organizationId,
+        ),
       });
     case "browser_session":
       return statusCase({
@@ -267,6 +301,7 @@ export const twoFactorRefuses = (access: TwoFactorAccess): boolean => {
     case TWO_FACTOR_ACCESS_STATUS.notRequired:
     case TWO_FACTOR_ACCESS_STATUS.enrolled:
     case TWO_FACTOR_ACCESS_STATUS.ssoCovered:
+    case TWO_FACTOR_ACCESS_STATUS.autoConnect:
       return false;
     case TWO_FACTOR_ACCESS_STATUS.setupRequired:
       return true;

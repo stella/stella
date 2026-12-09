@@ -17,6 +17,7 @@ export const ID_JAG_REFUSAL_REASONS = [
   "audience_mismatch",
   "issuer_mismatch",
   "expired",
+  "lifetime_exceeded",
   "not_yet_valid",
   "issued_in_future",
   "claim_missing",

@@ -8,7 +8,11 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { MCP_DEFAULT_RESOURCE_SCOPES } from "@stll/api-contract";
-import { AUTO_CONNECT_MEMBER_REFUSAL } from "@stll/api-contract/auto-connect";
+import {
+  AUTO_CONNECT_ISSUER_ORIGINS,
+  AUTO_CONNECT_MEMBER_REFUSAL,
+  isAutoConnectIssuer,
+} from "@stll/api-contract/auto-connect";
 import type { AutoConnectMemberRefusal } from "@stll/api-contract/auto-connect";
 
 import { JWT_BEARER_GRANT_TYPE } from "@/api/agent-auth/constants";
@@ -20,15 +24,19 @@ import {
 import type { IdJagProfile } from "@/api/agent-auth/id-jag";
 import type { IdJagRefusalReason } from "@/api/agent-auth/id-jag-policy";
 import {
-  readTrustedIssuerOrganization,
+  readOrganizationTrustedIssuer,
   recordAutoConnectToken,
   resolveAutoConnectOrganizationMember,
 } from "@/api/db/root";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
+import { checkConfiguredDemoAccountAccess } from "@/api/lib/auth/demo-account";
 import { offeredScopesRequested } from "@/api/lib/auth/oauth-registration-policy";
 import { OAUTH_TOKEN_OBSERVATION } from "@/api/lib/auth/oauth-token-refusal";
 import type { OAuthTokenRefusalReason } from "@/api/lib/auth/oauth-token-refusal";
+import { checkConfiguredReviewAccountAccess } from "@/api/lib/auth/review-account";
+import { REVIEW_ACCOUNT_OPERATION } from "@/api/lib/auth/review-account-policy";
+import { admitAutoConnectGrant } from "@/api/lib/auth/two-factor-grant-guard";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -43,15 +51,25 @@ import { getMcpResourceUrl } from "@/api/mcp/constants";
  * then answers a short-lived MCP access token, and never a refresh token
  * (Claude asks again with a fresh assertion).
  *
- * The token is the same signed MCP token an interactive grant receives, so
- * every rule an interactive token passes (membership, the organization's
- * SSO and two-factor requirements) runs here too, in the provider's access
- * token claims: a grant with no browser session meets them only where the
- * organization does not require them.
+ * The token is the same signed MCP token an interactive grant receives, and
+ * membership is decided for it exactly as for one. The organization's SSO
+ * and two-factor requirements are the exception: trusting the issuer is the
+ * administrators' choice to let its members in without them, so this grant
+ * records its admission (`admitAutoConnectGrant`) and the access token
+ * claims skip those two rules for this grant alone, stamping the issuer on
+ * the token so every request with it is decided against that trust again.
+ *
+ * Every refusal is decided before anything is written: the assertion, the
+ * client, the scopes, the resource, the `jti`, restricted accounts and
+ * membership. Only then is an account created or a member admitted, and
+ * signing the token cannot refuse.
  */
 
 /** Claude signs its assertions with these only. */
 const AUTO_CONNECT_ALGORITHMS = ["ES256", "RS256"] as const;
+
+/** Claude's assertions are short-lived; a longer one is refused. */
+const AUTO_CONNECT_ASSERTION_MAX_LIFETIME_SECONDS = 300;
 
 /** An assertion is a compact JWS; this bounds what is parsed at all. */
 const ASSERTION_MAX_LENGTH = 8192;
@@ -77,18 +95,29 @@ const requestSchema = v.looseObject({
 });
 
 type TrustedOrganizationIssuer = {
+  /** The trust row: the organization's trust in this issuer. */
+  id: string;
   issuer: string;
   organizationId: SafeId<"organization">;
 };
 
 const autoConnectProfile = (): IdJagProfile<TrustedOrganizationIssuer> => ({
-  findTrustedIssuer: async (issuer) => {
-    const organizationId = await readTrustedIssuerOrganization(issuer);
-    return organizationId === undefined
-      ? undefined
-      : { issuer, organizationId };
+  // The issuer must still be one an organization may trust at all, and the
+  // trust row is the one of the organization the assertion names; that
+  // `aud_tenant` is compared again once the signature verifies.
+  findTrustedIssuer: async (issuer, unverifiedClaims) => {
+    const tenant = unverifiedClaims["aud_tenant"];
+    if (!isAutoConnectIssuer(issuer) || typeof tenant !== "string") {
+      return undefined;
+    }
+    const trusted = await readOrganizationTrustedIssuer({ issuer, tenant });
+    return trusted === undefined ? undefined : { ...trusted, issuer };
   },
-  keySource: "openid_configuration",
+  keySource: {
+    kind: "openid_configuration",
+    jwksOrigins: AUTO_CONNECT_ISSUER_ORIGINS,
+  },
+  maxLifetimeSeconds: AUTO_CONNECT_ASSERTION_MAX_LIFETIME_SECONDS,
   algorithms: AUTO_CONNECT_ALGORITHMS,
   requiredClaims: ["email", "client_id", "aud_tenant"],
   audience: getAuthIssuerUrl(),
@@ -133,6 +162,8 @@ const MEMBER_REFUSAL_DESCRIPTION = {
     "This person is not a member of the stella organization. Ask an organization administrator to invite them in stella.",
   [AUTO_CONNECT_MEMBER_REFUSAL.membershipPending]:
     "This person's request to join the stella organization is waiting for an administrator's approval in stella.",
+  [AUTO_CONNECT_MEMBER_REFUSAL.accountRestricted]:
+    "This account cannot be connected through Claude. Sign in to stella directly instead.",
 } as const satisfies Record<AutoConnectMemberRefusal, string>;
 
 const refuseMember = (
@@ -158,7 +189,8 @@ const refuseScope = (ctx: OAuthExtensionGrantHandlerInput["ctx"]): never => {
   observe(ctx, "scope_mismatch");
   throw new APIError("BAD_REQUEST", {
     error: "invalid_scope",
-    error_description: "The requested scope exceeds what the assertion grants.",
+    error_description:
+      "The requested scope exceeds what the assertion grants or the client is offered.",
   });
 };
 
@@ -233,41 +265,68 @@ const chooseResource = (
 const namedScopes = (
   ctx: OAuthExtensionGrantHandlerInput["ctx"],
   requested: string | undefined,
-  asserted: unknown,
+  asserted: string[] | undefined,
 ): string[] | undefined => {
-  if (asserted !== undefined && typeof asserted !== "string") {
-    return refuseAssertion(ctx, "claim_invalid");
-  }
   const requestedScopes = scopeList(requested);
-  const assertedScopes = scopeList(asserted);
   if (
     requestedScopes !== undefined &&
-    assertedScopes !== undefined &&
-    !requestedScopes.every((scope) => assertedScopes.includes(scope))
+    asserted !== undefined &&
+    !requestedScopes.every((scope) => asserted.includes(scope))
   ) {
     return refuseScope(ctx);
   }
-  return requestedScopes ?? assertedScopes;
+  return requestedScopes ?? asserted;
 };
 
 /**
  * The scopes the token carries: the named ones the client is offered, or
  * every offered one when none is, exactly as an interactive authorization
- * narrows its request. The client's list is the one the scope policy
- * decided when it resolved the client. Never `offline_access`, so no
- * refresh token is issued.
+ * narrows its request, and then never beyond what the assertion grants
+ * when it names any. The client's list is the one the scope policy decided
+ * when it resolved the client. Never `offline_access`, so no refresh token
+ * is issued. Empty: nothing the token could carry is both offered and
+ * granted, and the request is refused.
  */
-const tokenScopes = (
-  named: string[] | undefined,
-  clientScopes: readonly string[] | undefined,
-): string[] => [
+const tokenScopes = ({
+  named,
+  asserted,
+  clientScopes,
+}: {
+  named: string[] | undefined;
+  asserted: string[] | undefined;
+  clientScopes: readonly string[] | undefined;
+}): string[] => [
   ...new Set(
     offeredScopesRequested(
       clientScopes ?? MCP_DEFAULT_RESOURCE_SCOPES,
       named,
-    ).filter((scope) => !REFUSED_SCOPES.has(scope)),
+    ).filter(
+      (scope) =>
+        !REFUSED_SCOPES.has(scope) &&
+        (asserted === undefined || asserted.includes(scope)),
+    ),
   ),
 ];
+
+/**
+ * Accounts stella keeps to its own sign-in (the demo account, the review
+ * account outside its own organization) are refused here, before any write,
+ * by the same checks the token's claims make again.
+ */
+const accountRestricted = (
+  email: NormalizedEmail,
+  organizationId: SafeId<"organization">,
+): boolean =>
+  Result.isError(
+    checkConfiguredDemoAccountAccess({ email, operation: "growth" }),
+  ) ||
+  Result.isError(
+    checkConfiguredReviewAccountAccess({
+      email,
+      operation: REVIEW_ACCOUNT_OPERATION.session,
+      organizationId,
+    }),
+  );
 
 type AutoConnectGrantOptions = {
   /**
@@ -276,6 +335,14 @@ type AutoConnectGrantOptions = {
    */
   createAccount: (email: NormalizedEmail) => Promise<SafeId<"user">>;
 };
+
+const scopeClaim = (
+  ctx: OAuthExtensionGrantHandlerInput["ctx"],
+  value: unknown,
+): string[] | undefined =>
+  value === undefined || typeof value === "string"
+    ? scopeList(value)
+    : refuseAssertion(ctx, "claim_invalid");
 
 const handleJwtBearerGrant =
   ({ createAccount }: AutoConnectGrantOptions) =>
@@ -301,33 +368,78 @@ const handleJwtBearerGrant =
     if (payload["aud_tenant"] !== trusted.organizationId) {
       return refuseAssertion(ctx, "tenant_mismatch");
     }
-    const email = canonicalIdJagEmail(payload["email"]);
-    if (email === null) {
+    const canonical = canonicalIdJagEmail(payload["email"]);
+    if (canonical === null) {
       return refuseAssertion(ctx, "email_invalid");
     }
+    // Claude may omit `email_verified`; when it says the address is not
+    // verified, the address vouches for nobody.
+    if (payload["email_verified"] === false) {
+      return refuseAssertion(ctx, "email_unverified");
+    }
+    const email = normalizeEmail(canonical);
 
-    const named = namedScopes(ctx, scope, payload["scope"]);
+    const asserted = scopeClaim(ctx, payload["scope"]);
+    const named = namedScopes(ctx, scope, asserted);
     // The client authenticates the way it registered (Claude: a public
     // metadata-document client) and must be allowed this grant. A named
     // scope it is not offered is dropped below, not refused.
     const { clientId, client } = await provider.authenticateClient({
       requireCredentials: false,
     });
-    const scopes = tokenScopes(named, client.scopes);
+    const scopes = tokenScopes({
+      named,
+      asserted,
+      clientScopes: client.scopes,
+    });
+    if (scopes.length === 0) {
+      return refuseScope(ctx);
+    }
     if (payload["client_id"] !== clientId) {
       return refuseAssertion(ctx, "client_id_mismatch");
     }
     const tokenResource = chooseResource(ctx, resource, payload["resource"]);
 
-    const spent = await spendIdJagJti(jti, expiresAt);
+    const spent = await spendIdJagJti({
+      issuer: trusted.issuer,
+      jti,
+      expiresAt,
+    });
     if (Result.isError(spent)) {
       return refuseAssertion(ctx, "replayed");
     }
 
+    if (accountRestricted(email, trusted.organizationId)) {
+      return refuseMember(ctx, AUTO_CONNECT_MEMBER_REFUSAL.accountRestricted);
+    }
+
+    const request =
+      ctx.request ?? panic("The token endpoint is reached over HTTP.");
+    const auditAs = (userId: SafeId<"user">) =>
+      createAuditRecorder({
+        organizationId: trusted.organizationId,
+        workspaceId: null,
+        userId,
+        request,
+        server: null,
+      });
     const outcome = await resolveAutoConnectOrganizationMember({
       organizationId: trusted.organizationId,
-      email: normalizeEmail(email),
+      email,
+      issuer: trusted.issuer,
       createAccount,
+      // Confirming the address through the user write runs the access
+      // reset every other confirmation runs, first.
+      confirmAddress: async (
+        userId: SafeId<"user">,
+        address: NormalizedEmail,
+      ) => {
+        await ctx.context.internalAdapter.updateUser(userId, {
+          email: address,
+          emailVerified: true,
+        });
+      },
+      auditAs,
     });
     if (outcome.status === "refused") {
       return refuseMember(ctx, outcome.reason);
@@ -342,9 +454,15 @@ const handleJwtBearerGrant =
       });
     }
 
+    // The organization's SSO and two-factor rules are not asked for this
+    // token: trusting the issuer let its members in without them.
+    admitAutoConnectGrant(ctx, {
+      organizationId: trusted.organizationId,
+      userId: outcome.userId,
+      trustedIssuerId: trusted.id,
+    });
     // A signed access token with no refresh token writes nothing, so one
-    // refused below (by the organization's sign-in rules) or never answered
-    // (its audit record failed) leaves nothing behind.
+    // never answered (its audit record failed) leaves no token behind.
     const issued = await provider.issueTokens({
       client,
       scopes,
@@ -356,14 +474,7 @@ const handleJwtBearerGrant =
       organizationId: trusted.organizationId,
       issuer: trusted.issuer,
       clientId,
-      recordAuditEvent: createAuditRecorder({
-        organizationId: trusted.organizationId,
-        workspaceId: null,
-        userId: outcome.userId,
-        request:
-          ctx.request ?? panic("The token endpoint is reached over HTTP."),
-        server: null,
-      }),
+      recordAuditEvent: auditAs(outcome.userId),
     });
     return issued;
   };

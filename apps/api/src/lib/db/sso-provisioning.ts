@@ -37,7 +37,7 @@ export const SSO_PENDING_MEMBER_TRANSITIONS = defineTransitions(
   { terminal: ["approved"] },
 );
 
-type SsoProvisioningTx = SsoManagementDb & TransitionTransaction;
+export type SsoProvisioningTx = SsoManagementDb & TransitionTransaction;
 const noopTransitionAudit = async () => {
   await Promise.resolve();
 };
@@ -150,13 +150,24 @@ export const readOrganizationProvisioningPolicy = async (
  */
 export const provisionSsoMemberOnSignIn = async (
   db: SsoManagementDb,
-  params: {
+  {
+    recordOutcome,
+    ...params
+  }: {
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     email: string;
     name?: string | null;
     ssoProviderId: string | null;
     now?: Date;
+    /**
+     * A caller that records the outcome itself (auto-connect's audit) does
+     * so here, in the transaction that wrote it.
+     */
+    recordOutcome?: (
+      tx: SsoProvisioningTx,
+      outcome: SsoProvisioningOutcome,
+    ) => Promise<void>;
   },
 ): Promise<SsoProvisioningOutcome> =>
   await withAggregateTransaction(db, async (tx) => {
@@ -166,7 +177,9 @@ export const provisionSsoMemberOnSignIn = async (
       id: params.organizationId,
       mode: "update",
     });
-    return await provisionSsoMemberOnSignInLocked(tx, params);
+    const outcome = await provisionSsoMemberOnSignInLocked(tx, params);
+    await recordOutcome?.(tx, outcome);
+    return outcome;
   });
 
 const provisionSsoMemberOnSignInLocked = async (

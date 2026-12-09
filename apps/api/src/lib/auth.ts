@@ -211,7 +211,10 @@ import {
   createOAuthConsentInfoPlugin,
   getVerifiedOAuthOrigins,
 } from "@/api/lib/auth/oauth-consent-info";
-import { getOAuthGrantIdentityClaims } from "@/api/lib/auth/oauth-grant-identity";
+import {
+  AUTO_CONNECT_ISSUER_CLAIM,
+  getOAuthGrantIdentityClaims,
+} from "@/api/lib/auth/oauth-grant-identity";
 import { withOwnClientDocuments } from "@/api/lib/auth/oauth-own-client-documents";
 import {
   createStellaOAuthProvider,
@@ -328,6 +331,7 @@ import {
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
 import {
+  organizationGrantRules,
   refuseConsentUnlessTwoFactorAdmits,
   refuseGrantUnlessTwoFactorAdmits,
   TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
@@ -3083,6 +3087,7 @@ export const createAuth = (
                   // an opaque token's claims with no grant type.
                   let recorded:
                     { grant: { id: string } | undefined } | undefined;
+                  let autoConnectClaims: Record<string, string> = {};
                   if (
                     input.grantType !== undefined &&
                     input.grantType !== "refresh_token" &&
@@ -3096,11 +3101,35 @@ export const createAuth = (
                       userId: brandPersistedUserId(input.user.id),
                       sessionId: input.sessionId ?? null,
                     };
-                    await refuseSignedAccessTokenUnlessSsoAdmits(grantLookup);
-                    await refuseGrantUnlessTwoFactorAdmits(
-                      grantLookup,
-                      tryGetCurrentAuthEndpointContext()?.request ?? null,
-                    );
+                    // Claude auto-connect is the one grant an organization
+                    // can exempt from these rules, by trusting the issuer;
+                    // its token names that issuer, so each request with it
+                    // is decided against the issuer's trust again.
+                    const rules = organizationGrantRules({
+                      endpoint: input.ctx,
+                      grantType: input.grantType,
+                      organizationId: grantLookup.organizationId,
+                      userId: grantLookup.userId,
+                    });
+                    switch (rules.kind) {
+                      case "enforced":
+                        await refuseSignedAccessTokenUnlessSsoAdmits(
+                          grantLookup,
+                        );
+                        await refuseGrantUnlessTwoFactorAdmits(
+                          grantLookup,
+                          tryGetCurrentAuthEndpointContext()?.request ?? null,
+                        );
+                        break;
+                      case "auto_connect_exempt":
+                        autoConnectClaims = {
+                          [AUTO_CONNECT_ISSUER_CLAIM]: rules.trustedIssuerId,
+                        };
+                        break;
+                      default:
+                        rules satisfies never;
+                        return panic("Unhandled organization grant rules");
+                    }
                     if (input.sessionId !== undefined) {
                       recorded = {
                         grant: await recordOAuthGrantingSession({
@@ -3123,6 +3152,7 @@ export const createAuth = (
                   return {
                     ...claims.value,
                     ...(await getOAuthGrantIdentityClaims(input, recorded)),
+                    ...autoConnectClaims,
                   };
                 },
               },
@@ -4076,11 +4106,7 @@ export const resolveCredentialMemberAuthorization = async (
           authentication:
             appGrant === undefined
               ? { kind: "credential" }
-              : {
-                  kind: "app_grant",
-                  sessionId: appGrant.sessionId,
-                  grantId: appGrant.grantId,
-                },
+              : { kind: "app_grant", ...appGrant },
         },
         rootDb,
       ),
@@ -4599,6 +4625,7 @@ const resolveAccessTokenIdentity = async ({
   const appGrant = {
     sessionId: tokenSession.credential.grantSessionId ?? null,
     grantId: tokenSession.credential.grantId ?? null,
+    autoConnectIssuerId: tokenSession.credential.autoConnectIssuerId ?? null,
   };
   // The two-factor refusal is answered by resolveValidateAuth, with its body.
   const authorizationResult = await Result.tryPromise(

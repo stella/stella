@@ -90,21 +90,28 @@ export type ValidatedIdJag = {
 /** Where an issuer's signing keys are read from. */
 type IdJagKeySource =
   /** `<iss>/.well-known/jwks.json`. */
-  | "issuer_jwks"
+  | { kind: "issuer_jwks" }
   /**
    * `<iss>/.well-known/openid-configuration`, whose `issuer` must equal
-   * `iss`, then its `jwks_uri`.
+   * `iss`, then its `jwks_uri`, which must be on one of `jwksOrigins`.
    */
-  | "openid_configuration";
+  | { kind: "openid_configuration"; jwksOrigins: readonly string[] };
 
 /** What one kind of assertion trusts and requires beyond the shared checks. */
 export type IdJagProfile<TTrusted extends { issuer: string }> = {
   /**
-   * The trust decision for an exact `iss`, made before any key is fetched.
+   * The trust decision for an exact `iss`, made before any key is fetched,
+   * with the assertion's claims as yet unverified (to pick the trust row
+   * only: whatever it is picked by is checked again once they verify).
    * `undefined` refuses the assertion.
    */
-  findTrustedIssuer: (issuer: string) => Promise<TTrusted | undefined>;
+  findTrustedIssuer: (
+    issuer: string,
+    unverifiedClaims: Readonly<Record<string, unknown>>,
+  ) => Promise<TTrusted | undefined>;
   keySource: IdJagKeySource;
+  /** The longest `exp - iat` accepted, in seconds; `null` bounds only `exp`. */
+  maxLifetimeSeconds: number | null;
   algorithms: readonly string[];
   /** Claims beyond `sub`, `jti`, `exp` and `iat` that must be present. */
   requiredClaims: readonly string[];
@@ -140,24 +147,79 @@ const discoveredJwksByIssuer = new Map<
   { resolver: JWTVerifyGetKey; jwksUri: string; refreshAt: number }
 >();
 
+/**
+ * How long a failed fetch of an issuer's discovery document or key set is
+ * not retried. Anyone can present an assertion naming a trusted issuer, so
+ * without it every such request while the issuer is down would be an
+ * outbound fetch of its own.
+ */
+const ISSUER_FETCH_FAILURE_BACKOFF_MS = 15_000;
+
+/** Discovery documents being read now, so concurrent requests share one. */
+const discoveryInFlight = new Map<
+  string,
+  Promise<Result<JWTVerifyGetKey, IdJagValidationError>>
+>();
+
+/** Until when an issuer's discovery document is not fetched again. */
+const discoveryFailedUntil = new Map<string, number>();
+
+/** Until when a key set URL is not fetched again. */
+const jwksFetchFailedUntil = new Map<string, number>();
+
 const nowMs = () => Temporal.Now.instant().epochMilliseconds;
 
+/** The largest discovery document or key set read, in bytes. */
+const ISSUER_DOCUMENT_MAX_BYTES = 64 * 1024;
+
+/** What jose reads as a failed key set fetch, without a fetch behind it. */
+const unavailableKeySet = () => new Response(null, { status: 503 });
+
 /**
- * Fetch the JWKS over HTTPS only. jose passes its own `timeoutDuration`
- * abort signal in `options`; routing through `customFetch` lets us also
- * reject a non-HTTPS JWKS URL defensively (the issuer is already required
- * to be HTTPS, so this is belt-and-braces).
+ * Fetch the JWKS over HTTPS only, its body bounded like the discovery
+ * document's, and not again for a while after it fails. jose passes its own
+ * `timeoutDuration` abort signal in `options` and shares one fetch among
+ * concurrent requests. The issuer and a discovered `jwks_uri` are both
+ * required to be HTTPS before we reach here.
  */
 const httpsOnlyFetch: FetchImplementation = async (url, options) => {
-  // The issuer and a discovered `jwks_uri` are both required to be HTTPS
-  // before we reach here, so a non-HTTPS URL is an impossible invariant.
   if (!isHttpsUrl(url)) {
     panic("JWKS must be served over HTTPS.");
   }
-  // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- JWKS URL of a trusted issuer (exact-match trust decision above), required to be HTTPS
-  return await fetchWithTimeout(url, {
-    ...options,
-    timeoutMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
+  if ((jwksFetchFailedUntil.get(url) ?? 0) > nowMs()) {
+    return unavailableKeySet();
+  }
+  const failed = () => {
+    jwksFetchFailedUntil.set(url, nowMs() + ISSUER_FETCH_FAILURE_BACKOFF_MS);
+    return unavailableKeySet();
+  };
+  const response = await Result.tryPromise(
+    async () =>
+      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- JWKS URL of a trusted issuer (exact-match trust decision above), required to be HTTPS
+      await fetchWithTimeout(url, {
+        ...options,
+        redirect: "error",
+        timeoutMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
+      }),
+  );
+  if (
+    Result.isError(response) ||
+    response.value.status !== 200 ||
+    response.value.body === null
+  ) {
+    return failed();
+  }
+  const body = response.value.body;
+  const bytes = await Result.tryPromise(
+    async () => await readCappedBytes(body, ISSUER_DOCUMENT_MAX_BYTES),
+  );
+  if (Result.isError(bytes) || bytes.value === null) {
+    return failed();
+  }
+  jwksFetchFailedUntil.delete(url);
+  return new Response(bytes.value, {
+    status: 200,
+    headers: { "content-type": "application/json" },
   });
 };
 
@@ -181,8 +243,6 @@ const getIssuerJwks = (issuer: string): JWTVerifyGetKey => {
   jwksByIssuer.set(issuer, resolver);
   return resolver;
 };
-
-const DISCOVERY_DOCUMENT_MAX_BYTES = 64 * 1024;
 
 /**
  * A Claude issuer's discovery document is not a full OpenID Connect
@@ -222,7 +282,7 @@ const fetchDiscoveryDocument = async (
   }
   const body = response.value.body;
   const bytes = await Result.tryPromise(
-    async () => await readCappedBytes(body, DISCOVERY_DOCUMENT_MAX_BYTES),
+    async () => await readCappedBytes(body, ISSUER_DOCUMENT_MAX_BYTES),
   );
   if (Result.isError(bytes) || bytes.value === null) {
     return keysUnavailable();
@@ -234,32 +294,52 @@ const fetchDiscoveryDocument = async (
   return Result.isOk(parsed) ? Result.ok(parsed.value) : keysUnavailable();
 };
 
-const discoverIssuerJwks = async (
+/** Whether `value` is an https URL on one of `origins`. */
+const isUrlOnOrigin = (value: string, origins: readonly string[]): boolean => {
+  const parsed = Result.try(() => new URL(value));
+  return (
+    Result.isOk(parsed) &&
+    parsed.value.protocol === "https:" &&
+    origins.includes(parsed.value.origin)
+  );
+};
+
+/**
+ * Read the issuer's discovery document again. A failure is remembered for
+ * `ISSUER_FETCH_FAILURE_BACKOFF_MS`, during which a cached key set keeps
+ * serving and an issuer with none is refused without a fetch.
+ */
+const refreshIssuerJwks = async (
   issuer: string,
+  jwksOrigins: readonly string[],
 ): Promise<Result<JWTVerifyGetKey, IdJagValidationError>> => {
   const cached = discoveredJwksByIssuer.get(issuer);
-  if (cached && cached.refreshAt > nowMs()) {
-    return Result.ok(cached.resolver);
-  }
+  const failed = (error: Result<never, IdJagValidationError>) => {
+    discoveryFailedUntil.set(issuer, nowMs() + ISSUER_FETCH_FAILURE_BACKOFF_MS);
+    // A cached key set outlives a failed refresh: the issuer stays usable
+    // through a short outage of its discovery document.
+    return cached ? Result.ok(cached.resolver) : error;
+  };
   const document = await fetchDiscoveryDocument(
     wellKnownUrl(issuer, "openid-configuration"),
   );
   if (Result.isError(document)) {
-    // A cached key set outlives a failed refresh: the issuer stays usable
-    // through a short outage of its discovery document.
-    return cached ? Result.ok(cached.resolver) : keysUnavailable();
+    return failed(keysUnavailable());
   }
   const parsed = v.safeParse(discoveryDocumentSchema, document.value);
   if (
     !parsed.success ||
     parsed.output.issuer !== issuer ||
-    !isHttpsUrl(parsed.output.jwks_uri)
+    !isUrlOnOrigin(parsed.output.jwks_uri, jwksOrigins)
   ) {
-    return refuse(
-      "issuer_discovery_failed",
-      "Issuer discovery document does not name this issuer.",
+    return failed(
+      refuse(
+        "issuer_discovery_failed",
+        "Issuer discovery document does not name this issuer or its key set is elsewhere.",
+      ),
     );
   }
+  discoveryFailedUntil.delete(issuer);
   const jwksUri = parsed.output.jwks_uri;
   // An unchanged `jwks_uri` keeps its resolver and so its cached keys.
   const resolver =
@@ -274,18 +354,45 @@ const discoverIssuerJwks = async (
   return Result.ok(resolver);
 };
 
+/**
+ * The issuer's key set through its discovery document: cached for the
+ * cache window, read by one request at a time however many arrive, and not
+ * read again for a while after it fails.
+ */
+const discoverIssuerJwks = async (
+  issuer: string,
+  jwksOrigins: readonly string[],
+): Promise<Result<JWTVerifyGetKey, IdJagValidationError>> => {
+  const cached = discoveredJwksByIssuer.get(issuer);
+  if (cached && cached.refreshAt > nowMs()) {
+    return Result.ok(cached.resolver);
+  }
+  if ((discoveryFailedUntil.get(issuer) ?? 0) > nowMs()) {
+    return cached ? Result.ok(cached.resolver) : keysUnavailable();
+  }
+  const pending = discoveryInFlight.get(issuer);
+  if (pending !== undefined) {
+    return await pending;
+  }
+  const refresh = refreshIssuerJwks(issuer, jwksOrigins).finally(() => {
+    discoveryInFlight.delete(issuer);
+  });
+  discoveryInFlight.set(issuer, refresh);
+  return await refresh;
+};
+
 const keysFor = async (
   issuer: string,
   source: IdJagKeySource,
 ): Promise<Result<JWTVerifyGetKey, IdJagValidationError>> => {
-  switch (source) {
+  switch (source.kind) {
     case "issuer_jwks":
       return Result.ok(getIssuerJwks(issuer));
     case "openid_configuration":
-      return await discoverIssuerJwks(issuer);
+      return await discoverIssuerJwks(issuer, source.jwksOrigins);
     default:
       source satisfies never;
-      return panic(`Unhandled ID-JAG key source: ${String(source)}`);
+      return panic("Unhandled ID-JAG key source");
   }
 };
 
@@ -298,11 +405,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 /**
- * Read the unverified `iss` claim. We must know the issuer before we can
- * pick a JWKS, but the value is only trusted once the signature verifies
- * against that issuer's keys AND the verified `iss` claim equals it.
+ * Read the unverified claims. We must know the issuer before we can pick a
+ * JWKS, but no value is trusted until the signature verifies against that
+ * issuer's keys AND the verified claims say the same.
  */
-const readUnverifiedIssuer = (assertion: string): string | undefined => {
+const readUnverifiedClaims = (
+  assertion: string,
+): Readonly<Record<string, unknown>> | undefined => {
   const segment = assertion.split(".").at(1);
   if (!segment) {
     return undefined;
@@ -310,11 +419,9 @@ const readUnverifiedIssuer = (assertion: string): string | undefined => {
   const decoded = Result.try((): unknown =>
     JSON.parse(Buffer.from(segment, "base64url").toString()),
   );
-  if (Result.isError(decoded) || !isRecord(decoded.value)) {
-    return undefined;
-  }
-  const iss = decoded.value["iss"];
-  return typeof iss === "string" ? iss : undefined;
+  return Result.isOk(decoded) && isRecord(decoded.value)
+    ? decoded.value
+    : undefined;
 };
 
 /** The precise reason a jose verification failure stands for. */
@@ -359,8 +466,12 @@ const joseRefusalReason = (error: unknown): IdJagRefusalReason => {
   ) {
     return "keys_unavailable";
   }
-  // Anything jose did not raise itself failed while fetching the keys.
-  return error instanceof errors.JOSEError ? "malformed" : "keys_unavailable";
+  // jose's own generic error is a failed key set fetch (no 200, no JSON);
+  // anything jose did not raise itself failed while fetching the keys.
+  return error instanceof errors.JOSEError &&
+    error.code !== errors.JOSEError.code
+    ? "malformed"
+    : "keys_unavailable";
 };
 
 const nowSeconds = () => Math.floor(nowMs() / 1000);
@@ -377,12 +488,20 @@ export const verifyIdJagAssertion = async <TTrusted extends { issuer: string }>(
   assertion: string,
   profile: IdJagProfile<TTrusted>,
 ): Promise<Result<VerifiedIdJag<TTrusted>, IdJagValidationError>> => {
-  const unverifiedIssuer = readUnverifiedIssuer(assertion);
-  if (!unverifiedIssuer || !isHttpsUrl(unverifiedIssuer)) {
+  const unverifiedClaims = readUnverifiedClaims(assertion);
+  const unverifiedIssuer = unverifiedClaims?.["iss"];
+  if (
+    unverifiedClaims === undefined ||
+    typeof unverifiedIssuer !== "string" ||
+    !isHttpsUrl(unverifiedIssuer)
+  ) {
     return refuse("issuer_untrusted", "Unknown issuer.", "issuer_not_enabled");
   }
 
-  const trusted = await profile.findTrustedIssuer(unverifiedIssuer);
+  const trusted = await profile.findTrustedIssuer(
+    unverifiedIssuer,
+    unverifiedClaims,
+  );
   if (!trusted) {
     return refuse(
       "issuer_untrusted",
@@ -433,15 +552,18 @@ export const verifyIdJagAssertion = async <TTrusted extends { issuer: string }>(
   if (typeof jti !== "string" || jti.length === 0) {
     return refuse("jti_missing", "Missing jti.");
   }
-  if (typeof exp !== "number") {
-    return refuse("claim_missing", "Missing exp.");
+  if (typeof exp !== "number" || typeof iat !== "number") {
+    return refuse("claim_missing", "Missing exp or iat.");
+  }
+  if (
+    profile.maxLifetimeSeconds !== null &&
+    exp - iat > profile.maxLifetimeSeconds
+  ) {
+    return refuse("lifetime_exceeded", "Assertion lives too long.");
   }
   // `iat` must not be unreasonably in the future (jwtVerify does not gate
   // a future iat on its own).
-  if (
-    typeof iat === "number" &&
-    iat > nowSeconds() + AGENT_AUTH_ID_JAG_CLOCK_SKEW_SECONDS
-  ) {
+  if (iat > nowSeconds() + AGENT_AUTH_ID_JAG_CLOCK_SKEW_SECONDS) {
     return refuse("issued_in_future", "iat is in the future.");
   }
 
@@ -455,21 +577,34 @@ export const verifyIdJagAssertion = async <TTrusted extends { issuer: string }>(
 };
 
 /**
- * Spend an assertion's `jti` once, failing closed on a duplicate (the
- * unique PK makes a second insert of the same jti a conflict) and when the
- * store cannot be written. Expired records are pruned by the registration
- * retention task, `AGENT_AUTH_ID_JAG_CLOCK_SKEW_SECONDS` after `exp`, the
- * last moment the assertion could still verify.
+ * The replay key of an assertion: its issuer and `jti` together, since a
+ * `jti` is unique only within the issuer that minted it. A JSON pair cannot
+ * be spelled by two different (issuer, jti) pairs.
  */
-export const spendIdJagJti = async (
-  jti: string,
-  expiresAt: Date,
-): Promise<Result<void, IdJagValidationError>> => {
+const replayKey = (issuer: string, jti: string): string =>
+  JSON.stringify([issuer, jti]);
+
+/**
+ * Spend an assertion's (`iss`, `jti`) once, failing closed on a duplicate
+ * (the unique PK makes a second insert of the same key a conflict) and when
+ * the store cannot be written. Expired records are pruned by the
+ * registration retention task, `AGENT_AUTH_ID_JAG_CLOCK_SKEW_SECONDS` after
+ * `exp`, the last moment the assertion could still verify.
+ */
+export const spendIdJagJti = async ({
+  issuer,
+  jti,
+  expiresAt,
+}: {
+  issuer: string;
+  jti: string;
+  expiresAt: Date;
+}): Promise<Result<void, IdJagValidationError>> => {
   const inserted = await Result.tryPromise(
     async () =>
       await rootDb
         .insert(agentAssertionReplay)
-        .values({ jti, expiresAt })
+        .values({ jti: replayKey(issuer, jti), expiresAt })
         .onConflictDoNothing()
         .returning({ jti: agentAssertionReplay.jti }),
   );
@@ -558,7 +693,8 @@ export const canonicalIdJagEmail = (value: unknown): string | null => {
 /** The agent-registration profile: the operator's global issuer list. */
 const agentProfile = (): IdJagProfile<TrustedIssuerRow> => ({
   findTrustedIssuer: findAgentTrustedIssuer,
-  keySource: "issuer_jwks",
+  keySource: { kind: "issuer_jwks" },
+  maxLifetimeSeconds: null,
   algorithms: AGENT_AUTH_ID_JAG_ALLOWED_ALGS,
   requiredClaims: ["auth_time", "email"],
   audience: getAuthIssuerUrl(),
@@ -616,7 +752,7 @@ export const validateIdJag = async (
     );
   }
 
-  const spent = await spendIdJagJti(jti, expiresAt);
+  const spent = await spendIdJagJti({ issuer: trusted.issuer, jti, expiresAt });
   if (Result.isError(spent)) {
     return Result.err(spent.error);
   }

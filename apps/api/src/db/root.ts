@@ -112,7 +112,7 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
-  findTrustedIssuerOrganization,
+  findOrganizationTrustedIssuer,
   readOrganizationAutoConnectSettings,
   recordAutoConnectTokenIssue,
   removeOrganizationIssuer,
@@ -501,8 +501,9 @@ export const removeOrgAutoConnectIssuer = async (
 ) => await removeOrganizationIssuer(rootDb, params);
 
 /** The token endpoint resolves an assertion's issuer before any key fetch. */
-export const readTrustedIssuerOrganization = async (issuer: string) =>
-  await findTrustedIssuerOrganization(rootDb, issuer);
+export const readOrganizationTrustedIssuer = async (
+  params: Parameters<typeof findOrganizationTrustedIssuer>[1],
+) => await findOrganizationTrustedIssuer(rootDb, params);
 
 export const recordAutoConnectToken = async (
   params: Parameters<typeof recordAutoConnectTokenIssue>[1],

@@ -623,9 +623,11 @@ export const organizationTrustedIssuer = pgTable(
       columns: [table.createdBy],
       foreignColumns: [user.id],
     }).onDelete("set null"),
-    uniqueIndex("organization_trusted_issuer_issuer_uidx").on(table.issuer),
-    index("organization_trusted_issuer_organization_id_idx").on(
+    // Trust is per organization: an assertion names its organization by its
+    // tenant, so several organizations may trust one issuer.
+    uniqueIndex("organization_trusted_issuer_org_issuer_uidx").on(
       table.organizationId,
+      table.issuer,
     ),
     index("organization_trusted_issuer_created_by_idx").on(table.createdBy),
     tableOwnerAccess("organization_trusted_issuer"),

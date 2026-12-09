@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, asc, count, eq } from "drizzle-orm";
 
 // The constants come from the contract: the owner connection's import graph,
@@ -31,7 +31,10 @@ import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 /**
  * The auto-connect issuers an organization trusts: listing, trusting and
  * removing them for its administrators, and resolving an assertion's issuer
- * to the one organization that trusts it for the token endpoint.
+ * and tenant to the organization's trust for the token endpoint. Trust is
+ * per organization: several organizations may trust one issuer, and an
+ * assertion names its organization by its tenant, so no organization can
+ * claim an issuer away from another or learn that another trusts it.
  */
 
 export class AutoConnectIssuerError extends TaggedError(
@@ -98,15 +101,6 @@ export const readOrganizationAutoConnectSettings = async (
   return { tenantId: organizationId, issuers: rows.map(toSummary) };
 };
 
-const issuerInUse = () =>
-  Result.err(
-    new AutoConnectIssuerError({
-      message:
-        "Another stella organization already trusts this issuer. Check that you copied the issuer of your own Claude organization.",
-      reason: AUTO_CONNECT_SETTINGS_REFUSAL_CODE.issuerInUse,
-    }),
-  );
-
 type TrustIssuerParams = {
   organizationId: SafeId<"organization">;
   /** Already canonical (`canonicalAutoConnectIssuer`). */
@@ -118,10 +112,9 @@ type TrustIssuerParams = {
 /**
  * Trust `issuer` for the organization. Trusting an issuer the organization
  * already trusts answers with that row and records nothing, so a resent
- * request converges. An issuer another organization trusts is refused: an
- * assertion names its organization by its issuer alone. Serialized on the
- * organization, so the per-organization limit holds under concurrent adds;
- * the unique issuer index decides a race between two organizations.
+ * request converges. Whether another organization trusts it is never read.
+ * Serialized on the organization, so the per-organization limit holds under
+ * concurrent adds.
  */
 export const trustOrganizationIssuer = async (
   db: TrustedIssuerDb,
@@ -136,10 +129,7 @@ export const trustOrganizationIssuer = async (
     });
     const existing = (
       await tx
-        .select({
-          ...issuerColumns,
-          organizationId: organizationTrustedIssuer.organizationId,
-        })
+        .select(issuerColumns)
         .from(organizationTrustedIssuer)
         .leftJoin(
           member,
@@ -149,13 +139,16 @@ export const trustOrganizationIssuer = async (
           ),
         )
         .leftJoin(user, eq(user.id, member.userId))
-        .where(eq(organizationTrustedIssuer.issuer, issuer))
+        .where(
+          and(
+            eq(organizationTrustedIssuer.organizationId, organizationId),
+            eq(organizationTrustedIssuer.issuer, issuer),
+          ),
+        )
         .limit(1)
     ).at(0);
     if (existing !== undefined) {
-      return existing.organizationId === organizationId
-        ? Result.ok(toSummary(existing))
-        : issuerInUse();
+      return Result.ok(toSummary(existing));
     }
     const trusted =
       (
@@ -172,27 +165,24 @@ export const trustOrganizationIssuer = async (
         }),
       );
     }
-    const inserted = (
-      await tx
-        .insert(organizationTrustedIssuer)
-        .values({
-          id: Bun.randomUUIDv7(),
-          organizationId,
-          issuer,
-          createdBy: actorUserId,
-        })
-        .onConflictDoNothing({ target: organizationTrustedIssuer.issuer })
-        .returning({
-          id: organizationTrustedIssuer.id,
-          issuer: organizationTrustedIssuer.issuer,
-          createdAt: organizationTrustedIssuer.createdAt,
-        })
-    ).at(0);
-    if (inserted === undefined) {
-      // Another organization trusted it between the read and the insert;
-      // this organization's own adds are serialized by the lock above.
-      return issuerInUse();
-    }
+    // The organization's own adds are serialized by the lock above, so the
+    // read just made decides; the unique index only backs it.
+    const inserted =
+      (
+        await tx
+          .insert(organizationTrustedIssuer)
+          .values({
+            id: Bun.randomUUIDv7(),
+            organizationId,
+            issuer,
+            createdBy: actorUserId,
+          })
+          .returning({
+            id: organizationTrustedIssuer.id,
+            issuer: organizationTrustedIssuer.issuer,
+            createdAt: organizationTrustedIssuer.createdAt,
+          })
+      ).at(0) ?? panic("An insert returns its row.");
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.AUTO_CONNECT_ISSUER_TRUSTED,
       resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -279,24 +269,45 @@ export const removeOrganizationIssuer = async (
     return Result.ok(removed);
   });
 
+/** An organization's trust in one issuer, as the token endpoint reads it. */
+export type TrustedIssuerRow = {
+  id: string;
+  organizationId: SafeId<"organization">;
+};
+
 /**
- * The one organization that trusts `issuer`, compared as the exact string.
- * `undefined`: no organization does, and the assertion is refused.
+ * The trust of the organization `tenant` names in `issuer`, both compared
+ * as exact strings. The tenant is read from the assertion before its
+ * signature is checked, so it only picks the row; the token endpoint
+ * compares the verified `aud_tenant` with the row's organization again.
+ * `undefined`: that organization does not trust the issuer, and the
+ * assertion is refused.
  */
-export const findTrustedIssuerOrganization = async (
+export const findOrganizationTrustedIssuer = async (
   db: Pick<TrustedIssuerDb, "select">,
-  issuer: string,
-): Promise<SafeId<"organization"> | undefined> => {
+  { issuer, tenant }: { issuer: string; tenant: string },
+): Promise<TrustedIssuerRow | undefined> => {
   const row = (
     await db
-      .select({ organizationId: organizationTrustedIssuer.organizationId })
+      .select({
+        id: organizationTrustedIssuer.id,
+        organizationId: organizationTrustedIssuer.organizationId,
+      })
       .from(organizationTrustedIssuer)
-      .where(eq(organizationTrustedIssuer.issuer, issuer))
+      .where(
+        and(
+          eq(organizationTrustedIssuer.organizationId, tenant),
+          eq(organizationTrustedIssuer.issuer, issuer),
+        ),
+      )
       .limit(1)
   ).at(0);
   return row === undefined
     ? undefined
-    : brandPersistedOrganizationId(row.organizationId);
+    : {
+        id: row.id,
+        organizationId: brandPersistedOrganizationId(row.organizationId),
+      };
 };
 
 /**

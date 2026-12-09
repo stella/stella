@@ -2,6 +2,7 @@ import { APIError } from "@better-auth/core/error";
 
 import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
+import { JWT_BEARER_GRANT_TYPE } from "@/api/agent-auth/constants";
 import {
   readGrantTwoFactorAccess,
   readLiveSessionTwoFactorAccess,
@@ -39,6 +40,70 @@ const recordGrantRefusal = async (
     request,
     server: null,
   });
+};
+
+/**
+ * The one exemption from an organization's SSO and two-factor rules an
+ * OAuth grant can carry: Claude auto-connect, through an issuer the
+ * organization's administrators chose to trust, admits that issuer's
+ * members without them (they connect with no browser session at all). The
+ * auto-connect grant records its admission on the token request it serves,
+ * after every check of its own has passed; nothing else records one.
+ */
+export type AutoConnectAdmission = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  /** The trusted issuer row the assertion came through. */
+  trustedIssuerId: string;
+};
+
+/** Keyed by the token request being served, so it ends with that request. */
+const autoConnectAdmissions = new WeakMap<object, AutoConnectAdmission>();
+
+/** Record the auto-connect grant's admission on the token request `endpoint`. */
+export const admitAutoConnectGrant = (
+  endpoint: object,
+  admission: AutoConnectAdmission,
+): void => {
+  autoConnectAdmissions.set(endpoint, admission);
+};
+
+/** Which of the organization's sign-in rules a grant's token is held to. */
+export type OrganizationGrantRules =
+  | { kind: "enforced" }
+  | { kind: "auto_connect_exempt"; trustedIssuerId: string };
+
+const ENFORCED: OrganizationGrantRules = { kind: "enforced" };
+
+/**
+ * The rules for one token: exempt only on the JWT bearer grant (Claude
+ * auto-connect's), only when that grant admitted this very request, and
+ * only for the organization and person it admitted. Every other grant, and
+ * any mismatch, is held to every rule.
+ */
+export const organizationGrantRules = ({
+  endpoint,
+  grantType,
+  organizationId,
+  userId,
+}: {
+  endpoint: object;
+  grantType: string | undefined;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}): OrganizationGrantRules => {
+  if (grantType !== JWT_BEARER_GRANT_TYPE) {
+    return ENFORCED;
+  }
+  const admission = autoConnectAdmissions.get(endpoint);
+  return admission !== undefined &&
+    admission.organizationId === organizationId &&
+    admission.userId === userId
+    ? {
+        kind: "auto_connect_exempt",
+        trustedIssuerId: admission.trustedIssuerId,
+      }
+    : ENFORCED;
 };
 
 /** Consent grants an organization only to a live session it admits. */

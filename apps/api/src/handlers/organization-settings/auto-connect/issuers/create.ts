@@ -11,7 +11,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Trust a Claude organization's issuer, so its members connect Claude to stella without signing in.",
+    "Trust a Claude organization's issuer, so its members connect Claude to stella without signing in and without the organization's SSO and two-factor checks.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
   mcp: { type: "internal", reason: "auth_plumbing" },
@@ -19,7 +19,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Serialized inside rootDb via withAggregateTransaction and withAggregateLock on organization; the unique issuer index decides between organizations.",
+      "Serialized inside rootDb via withAggregateTransaction and withAggregateLock on organization; trust is per organization, so no other organization's row is read or decided.",
   },
 } satisfies HandlerConfig;
 

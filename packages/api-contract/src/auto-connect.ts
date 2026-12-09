@@ -103,8 +103,6 @@ export type OrganizationAutoConnectSettings = {
 
 /** Every refusal the auto-connect settings answer with. */
 export const AUTO_CONNECT_SETTINGS_REFUSAL_CODE = {
-  /** Another stella organization already trusts this issuer. */
-  issuerInUse: "auto_connect_issuer_in_use",
   /** The organization already trusts the most issuers it may. */
   issuerLimitReached: "auto_connect_issuer_limit_reached",
   /** The issuer is not one this organization trusts. */
@@ -124,6 +122,8 @@ export const AUTO_CONNECT_MEMBER_REFUSAL = {
   inviteOnly: "invite_only",
   /** Not a member yet: an administrator must approve the request first. */
   membershipPending: "membership_pending",
+  /** An account stella keeps to its own sign-in (a demo or review account). */
+  accountRestricted: "account_restricted",
 } as const;
 export type AutoConnectMemberRefusal =
   (typeof AUTO_CONNECT_MEMBER_REFUSAL)[keyof typeof AUTO_CONNECT_MEMBER_REFUSAL];

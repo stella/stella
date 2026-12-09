@@ -24,6 +24,10 @@ export const AUDIT_ACTION = {
   AUTO_CONNECT_ISSUER_REMOVED: "auto_connect.issuer_removed",
   /** Claude connected a member through a trusted issuer: a token was issued. */
   AUTO_CONNECT_TOKEN_ISSUED: "auto_connect.token_issued",
+  /** A trusted issuer's assertion created the account of a new member. */
+  AUTO_CONNECT_ACCOUNT_CREATED: "auto_connect.account_created",
+  /** A trusted issuer's assertion made someone a member of the organization. */
+  AUTO_CONNECT_MEMBER_ACTIVATED: "auto_connect.member_activated",
   /**
    * A chat turn on a member's computer was refused because its harness could
    * not keep to the organization's network policy.

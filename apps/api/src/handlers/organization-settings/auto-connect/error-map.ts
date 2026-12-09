@@ -9,7 +9,6 @@ export const mapAutoConnectIssuerError = (
   error: AutoConnectIssuerError,
 ): HandlerError => {
   switch (error.reason) {
-    case AUTO_CONNECT_SETTINGS_REFUSAL_CODE.issuerInUse:
     case AUTO_CONNECT_SETTINGS_REFUSAL_CODE.issuerLimitReached:
       return new HandlerError({
         status: 409,
