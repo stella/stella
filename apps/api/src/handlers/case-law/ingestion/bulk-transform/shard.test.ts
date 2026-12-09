@@ -11,14 +11,19 @@ import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/cou
 import {
   BULK_SHARD_FILES,
   BULK_TRANSFORM_CONTRACT_VERSION,
+  bulkPartRefusal,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
 import {
   bulkPackMemberBytes,
   bulkRawMemberBytes,
+  readBulkPartClaim,
   readBulkShard,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
-import { openBulkShard } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
+import {
+  encodeBulkPartClaim,
+  openBulkShard,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
 import { toSafeId } from "@/api/lib/branded-types";
 import { zstdDecompressToString } from "@/api/lib/compression";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
@@ -56,7 +61,7 @@ const writeRecordedShard = async () => {
     parserVersion: 0,
     sourceFingerprintVersion: 0,
     stellaSha: "test",
-    input: { kind: "recorded-clusters" },
+    input: { kind: "fixture", name: "recorded-clusters" },
   });
   for (const record of records) {
     await shard.add(
@@ -141,7 +146,7 @@ test("an empty raw envelope travels and decodes as the empty bytes it is", async
     parserVersion: 0,
     sourceFingerprintVersion: 0,
     stellaSha: "test",
-    input: { kind: "empty-envelope" },
+    input: { kind: "fixture", name: "empty-envelope" },
   });
   await shard.add({
     type: "quarantined",
@@ -204,7 +209,7 @@ test("a decision naming an id its row does not store is refused", async () => {
     parserVersion: 0,
     sourceFingerprintVersion: 0,
     stellaSha: "test",
-    input: { kind: "recorded-clusters" },
+    input: { kind: "fixture", name: "recorded-clusters" },
   });
   const mismatched = {
     ...admitted,
@@ -234,7 +239,7 @@ test("a row whose docket keys are not its reference's is refused", async () => {
     parserVersion: 0,
     sourceFingerprintVersion: 0,
     stellaSha: "test",
-    input: { kind: "recorded-clusters" },
+    input: { kind: "fixture", name: "recorded-clusters" },
   });
   const staleKey = {
     ...admitted,
@@ -255,4 +260,107 @@ test("a shard without its manifest is not read", async () => {
   const { root, source } = await writeRecordedShard();
   await rm(path.join(root, SHARD_ID, BULK_SHARD_FILES.MANIFEST));
   expect(String(await refusal(readBulkShard(source)))).toContain("ENOENT");
+});
+
+const PART_INPUT = {
+  kind: "scope-extract-part",
+  extract: "plane-v0.4.165-a1",
+  part: "federal-1",
+  manifestVersionId: "version-1",
+  manifestSha256: "a".repeat(64),
+  receiptSha256: "b".repeat(64),
+  edition: "edition-1",
+} as const;
+
+const CLAIM = {
+  contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+  runId: "run-1",
+  input: PART_INPUT,
+  holder: "task-1",
+  state: "done",
+  leaseMs: 1_200_000,
+  seq: 3,
+  nonce: "nonce-1",
+} as const;
+
+const readOutcome = (bytes: Uint8Array) => {
+  try {
+    readBulkPartClaim(bytes);
+  } catch {
+    return "refused";
+  }
+  return "read";
+};
+
+test("a part claim reads back as written", () => {
+  expect(readBulkPartClaim(encodeBulkPartClaim(CLAIM))).toEqual(CLAIM);
+});
+
+test("bytes that are not exactly a claim are refused", () => {
+  const encode = (value: unknown) =>
+    new TextEncoder().encode(JSON.stringify(value));
+  const { nonce: _nonce, ...unfenced } = CLAIM;
+  // Valid JSON whose nonce holds one byte that is not UTF-8.
+  const badByte = encode({ ...CLAIM, nonce: "nonce-~" });
+  // 0x7e is "~", which appears nowhere else in the claim.
+  badByte[badByte.indexOf(0x7e)] = 0xff;
+  const cases = {
+    claim: encode(CLAIM),
+    unfenced: encode(unfenced),
+    unknownState: encode({ ...CLAIM, state: "finished" }),
+    extraKey: encode({ ...CLAIM, part: "federal-1" }),
+    endlessLease: encode({ ...CLAIM, leaseMs: 2 ** 40 }),
+    oversized: encode({ ...CLAIM, nonce: "n".repeat(5000) }),
+    badByte,
+    byteOrderMark: Uint8Array.of(0xef, 0xbb, 0xbf, ...encode(CLAIM)),
+  };
+  expect(
+    Object.fromEntries(
+      Object.entries(cases).map(([name, bytes]) => [name, readOutcome(bytes)]),
+    ),
+  ).toEqual({
+    claim: "read",
+    unfenced: "refused",
+    unknownState: "refused",
+    extraKey: "refused",
+    endlessLease: "refused",
+    oversized: "refused",
+    badByte: "refused",
+    byteOrderMark: "refused",
+  });
+});
+
+test("a part loads only when its claim is done and every shard is the claim's", async () => {
+  const { source } = await writeRecordedShard();
+  const { manifest: written } = await readBulkShard(source);
+  const shard = { ...written, runId: CLAIM.runId, input: PART_INPUT };
+  const refusalOf = (
+    overrides: Partial<Parameters<typeof bulkPartRefusal>[0]>,
+  ) =>
+    bulkPartRefusal({
+      extract: PART_INPUT.extract,
+      part: PART_INPUT.part,
+      claim: CLAIM,
+      manifests: [shard],
+      ...overrides,
+    });
+  expect({
+    loadable: refusalOf({}),
+    otherKey: refusalOf({ part: "federal-2" }),
+    running: refusalOf({ claim: { ...CLAIM, state: "running" } }),
+    noShards: refusalOf({ manifests: [] }),
+    otherRun: refusalOf({ manifests: [shard, { ...shard, runId: "run-2" }] }),
+    otherInput: refusalOf({
+      manifests: [{ ...shard, input: { ...PART_INPUT, edition: "edition-2" } }],
+    }),
+    fixture: refusalOf({ manifests: [written] }),
+  }).toEqual({
+    loadable: null,
+    otherKey: "the claim names another extract or part than its key",
+    running: "the part's claim is running, not done",
+    noShards: "the part has no shards",
+    otherRun: `shard ${SHARD_ID} was not written by run run-1 from the claimed input`,
+    otherInput: `shard ${SHARD_ID} was not written by run run-1 from the claimed input`,
+    fixture: `shard ${SHARD_ID} was not written by run run-1 from the claimed input`,
+  });
 });

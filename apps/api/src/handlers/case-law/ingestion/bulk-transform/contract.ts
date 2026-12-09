@@ -293,6 +293,44 @@ export type BulkQuarantineRecord = v.InferOutput<typeof BULK_QUARANTINE_RECORD>;
 
 const SHARD_FILE = v.strictObject({ sha256: SHA256, bytes: COUNT });
 
+const STATED = v.pipe(v.string(), v.minLength(1));
+
+/** An extract's name: one key segment, dots allowed (release tags name extracts). */
+const EXTRACT_NAME = v.pipe(
+  v.string(),
+  v.regex(
+    /^[a-z0-9][a-z0-9.-]{0,127}$/u,
+    "An extract name is one lowercase key segment",
+  ),
+);
+
+/**
+ * The pinned input of one part of a scope extract: every shard of the part
+ * names it as its `input`, and the part's claim names it too.
+ */
+export const BULK_PART_INPUT = v.strictObject({
+  kind: v.literal("scope-extract-part"),
+  extract: EXTRACT_NAME,
+  part: BULK_NAME,
+  manifestVersionId: STATED,
+  manifestSha256: SHA256,
+  receiptSha256: SHA256,
+  edition: STATED,
+});
+export type BulkPartInput = v.InferOutput<typeof BULK_PART_INPUT>;
+
+/** Where a shard's records came from. */
+const BULK_SHARD_INPUT = v.variant("kind", [
+  BULK_PART_INPUT,
+  /** Stored raw envelopes planned from a local folder. */
+  v.strictObject({
+    kind: v.literal("stored-raw-envelopes"),
+    files: v.array(STATED),
+  }),
+  /** Records a test or sample builds itself, named by what they are. */
+  v.strictObject({ kind: v.literal("fixture"), name: STATED }),
+]);
+
 /** A complete shard's manifest; its presence is what makes the shard complete. */
 export const BULK_SHARD_MANIFEST = v.strictObject({
   contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
@@ -310,7 +348,76 @@ export const BULK_SHARD_MANIFEST = v.strictObject({
     [BULK_SHARD_FILES.QUARANTINE]: SHARD_FILE,
     [BULK_SHARD_FILES.MEMBERS]: SHARD_FILE,
   }),
-  /** Where the shard's input came from, as the run names it. */
-  input: v.record(v.string(), v.unknown()),
+  input: BULK_SHARD_INPUT,
 });
 export type BulkShardManifest = v.InferOutput<typeof BULK_SHARD_MANIFEST>;
+
+/** Longest lease a claim may state: a lease that never ends is no lease. */
+const BULK_PART_LEASE_MAX_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * One part's claim, the single writer's lease on it. The part it claims is
+ * the one its `input` names. Every write carries a fresh `nonce` and the next
+ * `seq`, so no two writes share bytes or an ETag.
+ */
+export const BULK_PART_CLAIM = v.strictObject({
+  contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
+  runId: BULK_NAME,
+  input: BULK_PART_INPUT,
+  holder: STATED,
+  state: v.picklist(["running", "released", "done"]),
+  leaseMs: v.pipe(
+    v.number(),
+    v.safeInteger(),
+    v.minValue(1),
+    v.maxValue(BULK_PART_LEASE_MAX_MS),
+  ),
+  seq: v.pipe(COUNT, v.safeInteger()),
+  nonce: STATED,
+});
+export type BulkPartClaim = v.InferOutput<typeof BULK_PART_CLAIM>;
+
+const sameInput = (left: BulkPartInput, right: BulkPartInput): boolean =>
+  left.extract === right.extract &&
+  left.part === right.part &&
+  left.manifestVersionId === right.manifestVersionId &&
+  left.manifestSha256 === right.manifestSha256 &&
+  left.receiptSha256 === right.receiptSha256 &&
+  left.edition === right.edition;
+
+/**
+ * Why a part may not be loaded, or null when it may. Shards make themselves
+ * complete one by one; a part is complete only when the claim under its key
+ * is `done` and every shard was written by that run from that pinned input.
+ */
+export const bulkPartRefusal = ({
+  extract,
+  part,
+  claim,
+  manifests,
+}: {
+  /** The extract and part the claim's key names. */
+  extract: string;
+  part: string;
+  claim: BulkPartClaim;
+  manifests: readonly BulkShardManifest[];
+}): string | null => {
+  if (claim.input.extract !== extract || claim.input.part !== part) {
+    return "the claim names another extract or part than its key";
+  }
+  if (claim.state !== "done") {
+    return `the part's claim is ${claim.state}, not done`;
+  }
+  if (manifests.length === 0) {
+    return "the part has no shards";
+  }
+  const stray = manifests.find(
+    (manifest) =>
+      manifest.runId !== claim.runId ||
+      manifest.input.kind !== "scope-extract-part" ||
+      !sameInput(manifest.input, claim.input),
+  );
+  return stray === undefined
+    ? null
+    : `shard ${stray.shardId} was not written by run ${claim.runId} from the claimed input`;
+};

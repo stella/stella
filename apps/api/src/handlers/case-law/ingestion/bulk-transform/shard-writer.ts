@@ -8,6 +8,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import type {
   BulkDecisionRecord,
   BulkPackMember,
+  BulkPartClaim,
   BulkQuarantineRecord,
   BulkRawMember,
   BulkShardManifest,
@@ -15,6 +16,7 @@ import type {
 import {
   BULK_DECISION_RECORD,
   BULK_NAME,
+  BULK_PART_CLAIM,
   BULK_QUARANTINE_RECORD,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
@@ -31,6 +33,12 @@ type ShardIdentity = Omit<
   BulkShardManifest,
   "contractVersion" | "decisions" | "quarantined" | "files"
 >;
+
+/** A part's claim object as stored, checked against the claim's schema. */
+export const encodeBulkPartClaim = (claim: BulkPartClaim): Uint8Array =>
+  new TextEncoder().encode(
+    `${JSON.stringify(v.parse(BULK_PART_CLAIM, claim))}\n`,
+  );
 
 /**
  * Collect one shard's planned decisions and write it under `shardsRoot`.

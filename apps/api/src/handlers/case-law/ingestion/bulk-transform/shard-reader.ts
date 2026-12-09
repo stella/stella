@@ -8,12 +8,14 @@ import { sha256Hex } from "@stll/sha256/bun";
 import type {
   BulkDecisionRecord,
   BulkPackMember,
+  BulkPartClaim,
   BulkQuarantineRecord,
   BulkRawMember,
   BulkShardManifest,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
   BULK_DECISION_RECORD,
+  BULK_PART_CLAIM,
   BULK_QUARANTINE_RECORD,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
@@ -55,6 +57,22 @@ const jsonLines = async <T>(
     .filter((line) => line.length > 0)
     .map((line) => v.parse(schema, JSON.parse(line)));
 };
+
+/** Ceiling on a claim object; an honest one is a few hundred bytes. */
+export const BULK_PART_CLAIM_MAX_BYTES = 4096;
+
+/** Read a part's claim object: strict UTF-8 JSON in the claim's schema. */
+export const readBulkPartClaim = (bytes: Uint8Array): BulkPartClaim =>
+  bytes.byteLength > BULK_PART_CLAIM_MAX_BYTES
+    ? panic("A bulk part claim is larger than any claim")
+    : v.parse(
+        BULK_PART_CLAIM,
+        JSON.parse(
+          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+            bytes,
+          ),
+        ),
+      );
 
 /**
  * Read a complete shard: its manifest, then every file checked against it.
