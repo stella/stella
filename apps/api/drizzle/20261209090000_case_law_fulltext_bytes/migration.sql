@@ -63,13 +63,7 @@ EXECUTE FUNCTION derive_case_law_fulltext_bytes();--> statement-breakpoint
 --   settle that trims, a trim or repack) leaves it alone. The old size falls
 --   back to the inline text's for a row written before the size column, so
 --   its first later write is not taken for a change.
--- - Sections and AST by value, read only when their stored sizes differ
---   (`pg_column_size` reads the header). A column the write leaves alone
---   keeps its size and is never read; a clear compares with NULL and reads
---   nothing; only a write that sends a new value, which its writer already
---   compared in full, reads the old one. An equal value rewritten
---   uncompressed is not a change. Kept or cleared under the same hash, or
---   at the settle that records a first hash, they are a storage move.
+-- - Sections and AST by value, in their own trigger below.
 -- - The content hash, which digests the content: a change or a clear is a
 --   content change. A first hash is one only on a row that held no full
 --   text, where a document arrived straight into object storage; on a row
@@ -78,10 +72,6 @@ CREATE OR REPLACE FUNCTION stamp_case_law_content_change()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $function$
-DECLARE
-  sections_changed boolean;
-  document_ast_changed boolean;
-  payload_kept_or_cleared boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.content_changed_at := CASE
@@ -90,23 +80,7 @@ BEGIN
       THEN NEW.created_at
       ELSE clock_timestamp()
     END;
-    RETURN NEW;
-  END IF;
-  -- CASE fixes the order: the value is read only when the sizes differ.
-  sections_changed := CASE
-    WHEN pg_column_size(NEW.sections) IS NOT DISTINCT FROM pg_column_size(OLD.sections)
-    THEN false
-    ELSE NEW.sections IS DISTINCT FROM OLD.sections
-  END;
-  document_ast_changed := CASE
-    WHEN pg_column_size(NEW.document_ast) IS NOT DISTINCT FROM pg_column_size(OLD.document_ast)
-    THEN false
-    ELSE NEW.document_ast IS DISTINCT FROM OLD.document_ast
-  END;
-  payload_kept_or_cleared :=
-    (NEW.sections IS NULL OR NOT sections_changed)
-    AND (NEW.document_ast IS NULL OR NOT document_ast_changed);
-  IF ROW(
+  ELSIF ROW(
       NEW.source_id,
       NEW.redacted_at,
       NEW.country,
@@ -142,19 +116,6 @@ BEGIN
       AND OLD.fulltext IS NULL
       AND NEW.content_hash IS NOT NULL
     )
-    OR (
-      (sections_changed OR document_ast_changed)
-      AND NOT (
-        OLD.content_hash IS NULL
-        AND NEW.content_hash IS NOT NULL
-        AND payload_kept_or_cleared
-      )
-      AND NOT case_law_payload_storage_move(
-        OLD.content_hash,
-        NEW.content_hash,
-        payload_kept_or_cleared
-      )
-    )
   THEN
     NEW.content_changed_at := clock_timestamp();
   ELSE
@@ -162,4 +123,43 @@ BEGIN
   END IF;
   RETURN NEW;
 END
-$function$;
+$function$;--> statement-breakpoint
+
+-- Sections and AST, compared by value. The trigger fires only for a write
+-- that sets either column (UPDATE OF), so a write that leaves them alone
+-- never reads them, and one that sets them already sent the whole value.
+-- Any other value is a change, whatever its size and whatever the content
+-- hash says. The one exemption is a storage move: each column kept or
+-- cleared, under the same content hash or at the settle that records a
+-- first hash. It fires after the stamp above (name order), which has
+-- already discarded a writer's own stamp, so it only ever moves it.
+CREATE FUNCTION stamp_case_law_structure_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  kept_or_cleared boolean :=
+    (NEW.sections IS NULL OR NEW.sections IS NOT DISTINCT FROM OLD.sections)
+    AND (NEW.document_ast IS NULL
+      OR NEW.document_ast IS NOT DISTINCT FROM OLD.document_ast);
+BEGIN
+  IF ROW(NEW.sections, NEW.document_ast)
+      IS DISTINCT FROM ROW(OLD.sections, OLD.document_ast)
+    AND NOT (
+      kept_or_cleared
+      AND (
+        (OLD.content_hash IS NULL AND NEW.content_hash IS NOT NULL)
+        OR case_law_payload_storage_move(OLD.content_hash, NEW.content_hash, true)
+      )
+    )
+  THEN
+    NEW.content_changed_at := clock_timestamp();
+  END IF;
+  RETURN NEW;
+END
+$function$;--> statement-breakpoint
+
+CREATE TRIGGER case_law_decisions_zy_content_changed_at_structure
+BEFORE UPDATE OF "sections", "document_ast" ON "case_law_decisions"
+FOR EACH ROW
+EXECUTE FUNCTION stamp_case_law_structure_change();

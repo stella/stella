@@ -11,6 +11,8 @@ import {
   CASE_LAW_CONTENT_CHANGE_TRIGGER,
   CASE_LAW_CONTENT_COLUMNS,
   CASE_LAW_FULLTEXT_BYTES_TRIGGER,
+  CASE_LAW_STRUCTURE_CHANGE_FUNCTION,
+  CASE_LAW_STRUCTURE_CHANGE_TRIGGER,
   type CaseLawContentColumn,
   caseLawContentColumnSql,
   CONTENT_COMPARISON,
@@ -86,11 +88,14 @@ const contentColumns: CaseLawContentColumn[] = Object.keys(
   CASE_LAW_CONTENT_COLUMNS,
 ).filter((column) => isContentColumn(column));
 
+// Sections and AST are read by value: the stamp compares them so, and a
+// consumer's stored size would hide an edit of the same size.
 const contentProjection = sql.raw(
   contentColumns
-    .map(
-      (column) =>
-        `(${caseLawContentColumnSql(column, "case_law_decisions")})::text AS ${column}`,
+    .map((column) =>
+      CASE_LAW_CONTENT_COLUMNS[column] === CONTENT_COMPARISON.storedSize
+        ? `${column}::text AS ${column}`
+        : `(${caseLawContentColumnSql(column, "case_law_decisions")})::text AS ${column}`,
     )
     .join(", "),
 );
@@ -194,19 +199,21 @@ const CONTENT_WRITES = {
   },
   // The size follows the text: a longer text is a larger size.
   fulltext_bytes: { changed: () => sql`fulltext = fulltext || 'd'` },
-  // A longer value is a larger stored size.
+  // After the first write, each one flips a letter: a new value of the same
+  // size, which the stamp must see whatever the content hash says.
   sections: {
     changed: () =>
       sql`sections = ${unlessRedacted(
-        sql`coalesce(sections, '[]'::jsonb) || '[{"title": "added"}]'::jsonb`,
+        sql`jsonb_build_array(jsonb_build_object('title',
+          CASE sections -> 0 ->> 'title' WHEN 'a' THEN 'b' ELSE 'a' END))`,
         "sections",
       )}`,
   },
   document_ast: {
     changed: () =>
       sql`document_ast = ${unlessRedacted(
-        sql`jsonb_build_object('type', 'doc', 'content',
-          coalesce(document_ast -> 'content', '[]'::jsonb) || '[{"type": "paragraph"}]'::jsonb)`,
+        sql`jsonb_build_object('type', 'doc', 'content', '[]'::jsonb, 'mark',
+          CASE document_ast ->> 'mark' WHEN 'a' THEN 'b' ELSE 'a' END)`,
         "document_ast",
       )}`,
   },
@@ -236,6 +243,9 @@ const UNCHANGED_WRITES = [
   sql`fulltext = repeat('x', octet_length(fulltext))`,
   // Equal JSON written as a new value, with its keys in another order.
   sql`metadata = '{"keywords": ["a"], "title": "first"}'::jsonb`,
+  // Equal sections and AST, as stored and sent again as new values.
+  sql`sections = sections, document_ast = document_ast`,
+  sql`sections = sections::text::jsonb, document_ast = document_ast::text::jsonb`,
   // The stamp is the trigger's: a writer's value is discarded.
   sql`content_changed_at = TIMESTAMPTZ '2001-01-01 00:00:00+00'`,
 ] as const;
@@ -397,7 +407,8 @@ type PayloadStep =
   | { type: "new-hash" }
   | { type: "pending" }
   | { type: "new-payload" }
-  | { type: "new-sections" };
+  | { type: "new-sections" }
+  | { type: "rewrite-structure" };
 
 /**
  * What the test knows of the row: its content hash, whether its full text
@@ -430,9 +441,10 @@ const INITIAL_PAYLOAD_MODEL: PayloadModel = {
  *   straight into object storage.
  * - A changed or cleared hash, or a new payload, is new content: both move.
  * - A trim without a content hash loses the payload: both move.
- * - New sections of a new stored size: both move. Sections or AST cleared by
- *   a move under the same hash, or by the settle recording a first hash, do
- *   not move the stamp.
+ * - New sections move both, whatever their size and whatever the content
+ *   hash (here they keep it). Sections or AST cleared by a move under the
+ *   same hash, or by the settle recording a first hash, do not move the
+ *   stamp, and an equal value written again moves neither.
  *
  * `pass` is unique per step, so each new hash, key and payload differs from
  * every earlier one.
@@ -518,14 +530,29 @@ const planPayloadStep = (
           await update(
             tx,
             id,
-            // A title no other write has the length of (the fixture's is 5
-            // characters, a new payload's 60 and up): a new stored size.
-            sql`sections = ${JSON.stringify([{ title: "s".repeat(20 + pass) }])}::text::jsonb`,
+            // Every pass writes the same size and a value the pass before
+            // did not, so a size check alone would miss it.
+            sql`sections = ${JSON.stringify([{ title: String.fromCodePoint(97 + (pass % 26)).repeat(20) }])}::text::jsonb`,
           );
         },
         stamps: true,
         clearsProof: true,
         next: { ...model, structure: true },
+      };
+    case "rewrite-structure":
+      return {
+        write: async (tx, id) => {
+          // Equal values sent as new ones, as a refresh sends them.
+          await update(
+            tx,
+            id,
+            sql`sections = sections::text::jsonb,
+              document_ast = document_ast::text::jsonb`,
+          );
+        },
+        stamps: false,
+        clearsProof: false,
+        next: model,
       };
     case "new-payload": {
       // Two bytes per character, and a length no earlier text had.
@@ -566,6 +593,7 @@ const payloadStep: fc.Arbitrary<PayloadStep> = fc.oneof(
   fc.constant({ type: "pending" as const }),
   fc.constant({ type: "new-payload" as const }),
   fc.constant({ type: "new-sections" as const }),
+  fc.constant({ type: "rewrite-structure" as const }),
 );
 
 if (!databaseUrl || !runPostgresTests) {
@@ -662,6 +690,88 @@ if (!databaseUrl || !runPostgresTests) {
             expect(after.stamp).toBe(before.stamp);
           }
         });
+      });
+    });
+
+    // A compressed value is stored smaller than it is sent, so its stored
+    // size tells neither an equal rewrite nor an edit of the same length.
+    test("large sections under a settled hash stamp on an edit of the same length, not on an equal rewrite", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        await rolledBack(db, async (tx) => {
+          const id = await insertDecision(tx, await insertSource(tx));
+          await update(
+            tx,
+            id,
+            sql`sections = jsonb_build_array(jsonb_build_object('title', repeat('a', 100000))),
+              corpus_mirror_status = 'settled', content_hash = ${"c".repeat(64)}`,
+          );
+          const stored = await tx.execute<{ compressed: boolean }>(sql`
+            SELECT pg_column_size(sections) < octet_length(sections::text) AS compressed
+            FROM case_law_decisions WHERE id = ${id}`);
+          expect(stored.at(0)?.compressed).toBe(true);
+          const before = await snapshotOf(tx, id);
+          await update(
+            tx,
+            id,
+            sql`sections = sections::text::jsonb, document_ast = document_ast::text::jsonb`,
+          );
+          expect((await snapshotOf(tx, id)).stamp).toBe(before.stamp);
+          await update(
+            tx,
+            id,
+            sql`sections = jsonb_build_array(jsonb_build_object('title', repeat('b', 100000)))`,
+          );
+          const after = await snapshotOf(tx, id);
+          expect(after.content["content_hash"]).toBe(
+            before.content["content_hash"],
+          );
+          expect(after.stamp).not.toBe(before.stamp);
+        });
+      });
+    });
+
+    // The structure stamp fires only for a write that sets sections or AST.
+    // That is sound only while no earlier before-row trigger rewrites either
+    // column, which a statement would then not name.
+    test("the structure stamp fires on updates naming sections or AST, which no other trigger writes", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const declared = await db.execute<{
+          columns: string;
+          type: number;
+        }>(sql`
+          SELECT (
+              SELECT string_agg(attname, ',' ORDER BY attname)
+              FROM pg_attribute
+              WHERE attrelid = t.tgrelid AND attnum = ANY (t.tgattr)
+            ) AS columns,
+            tgtype::int AS type
+          FROM pg_trigger t
+          WHERE tgrelid = 'public.case_law_decisions'::regclass
+            AND tgname = ${CASE_LAW_STRUCTURE_CHANGE_TRIGGER}`);
+        // tgtype 19: row-level (1), before (2), on update (16).
+        expect(declared).toEqual([
+          {
+            columns: contentColumns
+              .filter(
+                (column) =>
+                  CASE_LAW_CONTENT_COLUMNS[column] ===
+                  CONTENT_COMPARISON.storedSize,
+              )
+              .toSorted()
+              .join(","),
+            type: 19,
+          },
+        ]);
+        const writers = await db.execute<{ name: string }>(sql`
+          SELECT t.tgname AS name
+          FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE t.tgrelid = 'public.case_law_decisions'::regclass
+            AND NOT t.tgisinternal
+            AND (p.prosrc ~* 'NEW\\."?(sections|document_ast)"?\\s*:?=[^=]'
+              OR p.prosrc ~* 'NEW\\s*:=')`);
+        expect(writers).toEqual([]);
       });
     });
 
@@ -998,11 +1108,18 @@ if (!databaseUrl || !runPostgresTests) {
     test("the trigger compares exactly the owner list's columns", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
-        const rows = await db.execute<{ source: string }>(sql`
-          SELECT prosrc AS source FROM pg_proc
-          WHERE proname = ${CASE_LAW_CONTENT_CHANGE_FUNCTION}`);
-        const source = rows.at(0)?.source ?? "";
-        const compared = (row: "OLD" | "NEW", besides: readonly string[]) =>
+        const sourceOf = async (name: string) => {
+          const rows = await db.execute<{ source: string }>(sql`
+            SELECT prosrc AS source FROM pg_proc WHERE proname = ${name}`);
+          return rows.at(0)?.source ?? "";
+        };
+        const stamp = await sourceOf(CASE_LAW_CONTENT_CHANGE_FUNCTION);
+        const structure = await sourceOf(CASE_LAW_STRUCTURE_CHANGE_FUNCTION);
+        const compared = (
+          source: string,
+          row: "OLD" | "NEW",
+          besides: readonly string[],
+        ) =>
           new Set(
             [...source.matchAll(new RegExp(String.raw`\b${row}\.(\w+)`, "gu"))]
               .map((match) => match[1] ?? "")
@@ -1011,13 +1128,24 @@ if (!databaseUrl || !runPostgresTests) {
                   column !== "content_changed_at" && !besides.includes(column),
               ),
           );
-        const listed = new Set(Object.keys(CASE_LAW_CONTENT_COLUMNS));
+        const structureColumns = contentColumns.filter(
+          (column) =>
+            CASE_LAW_CONTENT_COLUMNS[column] === CONTENT_COMPARISON.storedSize,
+        );
+        const stampColumns = new Set(
+          contentColumns.filter((column) => !structureColumns.includes(column)),
+        );
         // `NEW.created_at` is read only to stamp an insert.
-        expect(compared("NEW", ["created_at"])).toEqual(listed);
+        expect(compared(stamp, "NEW", ["created_at"])).toEqual(stampColumns);
         // `OLD.fulltext` is read for the size of a row written before the
         // size column, and to tell a document that arrived with no text.
-        expect(compared("OLD", ["fulltext"])).toEqual(listed);
-        // Each column is compared the way a consumer reads it.
+        expect(compared(stamp, "OLD", ["fulltext"])).toEqual(stampColumns);
+        // The structure stamp reads its columns and, for a storage move,
+        // the content hash.
+        const structureRead = new Set([...structureColumns, "content_hash"]);
+        expect(compared(structure, "NEW", [])).toEqual(structureRead);
+        expect(compared(structure, "OLD", [])).toEqual(structureRead);
+        // Each column is compared the way the owner list says.
         for (const column of contentColumns) {
           const comparison: ContentComparison =
             CASE_LAW_CONTENT_COLUMNS[column];
@@ -1026,8 +1154,12 @@ if (!databaseUrl || !runPostgresTests) {
             case CONTENT_COMPARISON.contentHash:
               break;
             case CONTENT_COMPARISON.textSize:
+              // The old size is read the way a consumer reads it.
+              expect(stamp).toContain(caseLawContentColumnSql(column, "OLD"));
+              break;
             case CONTENT_COMPARISON.storedSize:
-              expect(source).toContain(caseLawContentColumnSql(column, "OLD"));
+              // By value, never by its stored size.
+              expect(structure).not.toContain("pg_column_size");
               break;
             default:
               comparison satisfies never;
@@ -1054,6 +1186,8 @@ if (!databaseUrl || !runPostgresTests) {
           names.slice(names.indexOf(CASE_LAW_CONTENT_CHANGE_TRIGGER)),
         ).toEqual([
           CASE_LAW_CONTENT_CHANGE_TRIGGER,
+          // It only ever moves the stamp the one before has settled.
+          CASE_LAW_STRUCTURE_CHANGE_TRIGGER,
           "case_law_decisions_zz_parsed_input_state",
         ]);
       });

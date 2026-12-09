@@ -1827,11 +1827,17 @@ export const installPgliteCaseLawContentChangedAt = async (
       ) ||
       source.startsWith(
         "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+      ) ||
+      source.startsWith("CREATE FUNCTION stamp_case_law_structure_change") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zy_content_changed_at_structure",
       )
     );
   });
-  if (fulltextBytes.length !== 3) {
-    panic("Expected the full-text size function, trigger and stamp");
+  if (fulltextBytes.length !== 5) {
+    panic(
+      "Expected the full-text size function and trigger, the stamp, and the structure stamp's function and trigger",
+    );
   }
   for (const statement of [
     ...statements,

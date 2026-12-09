@@ -27,12 +27,13 @@ export const CONTENT_COMPARISON = {
    */
   textSize: "textSize",
   /**
-   * The value, read only when its stored size (`pg_column_size`, read from
-   * the header) differs, so a write that leaves the column alone never
-   * detoasts it and an equal value rewritten uncompressed is not a change.
-   * Kept or cleared under the same content hash, or at the settle that
-   * records a first hash, it is a storage move and not a change. A consumer
-   * reads the stored size: it may move on an equal rewrite, never the reverse.
+   * The value, compared by {@link CASE_LAW_STRUCTURE_CHANGE_TRIGGER} only on
+   * a write that sets the column, so a write that leaves it alone never reads
+   * it. Any other value is a change, whatever its size or the content hash;
+   * kept or cleared under the same content hash, or at the settle that
+   * records a first hash, it is a storage move. A consumer reads its stored
+   * size from the header, which never reads the value; the stamp, not that
+   * size, says whether it changed.
    */
   storedSize: "storedSize",
   /**
@@ -74,8 +75,8 @@ export type CaseLawContentColumn =
  * 20261209090000_case_law_fulltext_bytes): a reader measures its size, never
  * its text, and the size stays the same when the text moves into object
  * storage, so a settle, trim or repack does not move the stamp. Sections and
- * AST count by stored size, the content hash by {@link CONTENT_COMPARISON}'s
- * `contentHash` rule.
+ * AST count by value in their own trigger, the content hash by
+ * {@link CONTENT_COMPARISON}'s `contentHash` rule.
  */
 export const CASE_LAW_CONTENT_COLUMNS = {
   source_id: CONTENT_COMPARISON.value,
@@ -135,3 +136,12 @@ export const CASE_LAW_CONTENT_CHANGE_TRIGGER =
   "case_law_decisions_zy_content_changed_at";
 
 export const CASE_LAW_CONTENT_CHANGE_FUNCTION = "stamp_case_law_content_change";
+
+/**
+ * The stamp for sections and AST, fired only by a write that sets either
+ * (`BEFORE UPDATE OF`), after {@link CASE_LAW_CONTENT_CHANGE_TRIGGER}.
+ */
+export const CASE_LAW_STRUCTURE_CHANGE_TRIGGER =
+  "case_law_decisions_zy_content_changed_at_structure";
+export const CASE_LAW_STRUCTURE_CHANGE_FUNCTION =
+  "stamp_case_law_structure_change";
