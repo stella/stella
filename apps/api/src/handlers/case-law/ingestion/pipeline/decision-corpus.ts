@@ -32,6 +32,8 @@ import {
   fulltextBytesOf,
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /**
  * Stage a new decision's payloads before its row, where the batch offers a
@@ -97,7 +99,7 @@ export const releaseUnclaimedCorpusStage = async (
   if (claim === undefined || claim.settledAtInsert) {
     return;
   }
-  await Result.tryPromise({
+  const released = await Result.tryPromise({
     try: async () =>
       await enqueueCaseLawCorpusUploadIntentCleanups({
         intentIds: [claim.staged.intentId],
@@ -105,7 +107,20 @@ export const releaseUnclaimedCorpusStage = async (
       }),
     catch: (cause) => cause,
   });
+  if (Result.isError(released)) {
+    // Not lost: the lease expires and the cleanup worker takes it then.
+    observeFailure(released.error, {
+      sink: stagedReservationNotReleased,
+      ctx: { step: "releaseUnclaimedCorpusStage" },
+    });
+  }
 };
+
+/** An unclaimed staged reservation left to its lease instead of released. */
+const stagedReservationNotReleased = failureSink({
+  event: "case_law.ingestion.staged_reservation_not_released",
+  expected: [],
+});
 
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;

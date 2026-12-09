@@ -140,6 +140,7 @@ if (!databaseUrl || !enabled) {
     >,
   ): Promise<{ passes: number; applied: AppliedBatch[] }> => {
     const applied: AppliedBatch[] = [];
+    const holds: string[] = [];
     let fromBatch = 0;
     for (let pass = 1; pass <= 6; pass++) {
       const batches = await applyIngestStream({
@@ -153,8 +154,23 @@ if (!databaseUrl || !enabled) {
         return { passes: pass, applied };
       }
       fromBatch += held;
+      // What held each pass, so a stream that never settles says why.
+      const hold = batches[held] ?? panic("Held batch lost");
+      holds.push(
+        `pass ${pass} batch ${fromBatch}: ${JSON.stringify({
+          halt:
+            hold.halt?.type === "timeout"
+              ? { type: "timeout", error: hold.halt.error.message }
+              : hold.halt,
+          corpusWriteFailures: hold.corpusWriteFailures,
+          inserted: hold.inserted,
+          skipped: hold.skipped,
+        })}`,
+      );
     }
-    return panic("The stream did not settle in six passes");
+    return panic(
+      `The stream did not settle in six passes:\n${holds.join("\n")}`,
+    );
   };
 
   const decisionRows = async (scopedDb: ScopedDb): Promise<number> =>
