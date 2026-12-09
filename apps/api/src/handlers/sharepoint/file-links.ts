@@ -4,11 +4,12 @@ import { panic } from "better-result";
  * the document last took from it: one `sharepoint_file_links` row per
  * imported document, one document per item in a matter.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   entityVersions,
+  SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   sharepointFileLinks,
   type SharepointFileLinkStatus,
@@ -129,6 +130,37 @@ export const linkStatusAuditEvent = ({
     to,
   },
 });
+
+/**
+ * A member who has just granted access again: their synced links that the
+ * check could not read while the grant was refused are due at once, their
+ * missed checks forgiven, instead of waiting out the backoff those misses
+ * built up. Runs in the member's own transaction, so it reaches the links
+ * of the matters they can open, the only ones their check can read.
+ */
+export const resumeMemberLinkChecks = async (
+  tx: Transaction,
+  {
+    organizationId,
+    userId,
+  }: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
+): Promise<void> => {
+  // audit: skip - schedules the member's link checks after their consent, which the callback audits
+  await tx
+    .update(sharepointFileLinks)
+    .set({
+      checkFailures: 0,
+      nextCheckAt: sql`least(${sharepointFileLinks.nextCheckAt}, now())`,
+    })
+    .where(
+      and(
+        eq(sharepointFileLinks.organizationId, organizationId),
+        eq(sharepointFileLinks.syncUserId, userId),
+        eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
+        gt(sharepointFileLinks.checkFailures, 0),
+      ),
+    );
+};
 
 type ReturnLinkToSyncOptions = {
   link: {

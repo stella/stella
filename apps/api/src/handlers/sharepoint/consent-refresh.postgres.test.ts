@@ -7,8 +7,11 @@ import { systemClock } from "@stll/test-kit";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  entities,
   organizationSettings,
+  SHAREPOINT_FILE_LINK_MODE,
   sharepointConnections,
+  sharepointFileLinks,
   sharepointOAuthState,
 } from "@/api/db/schema";
 import { createSharepointOAuthCallback } from "@/api/handlers/sharepoint/oauth-callback";
@@ -343,6 +346,57 @@ const expiredCalendarConnection = async ({
   return row ?? panic("Expected expired connection fixture");
 };
 
+/** A synced link of matter A1 checked for `syncUserId`, after `checkFailures`
+ *  checks in a row that could not read it. */
+const seedBackedOffLink = async ({
+  syncUserId,
+  checkFailures,
+  nextCheckAt,
+}: {
+  syncUserId: SafeId<"user">;
+  checkFailures: number;
+  nextCheckAt: Date;
+}): Promise<SafeId<"sharepointFileLink">> => {
+  const entityId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "Lease agreement.docx",
+    createdBy: ids.userA1,
+  });
+  const linkId = createSafeId<"sharepointFileLink">();
+  await testDb.insert(sharepointFileLinks).values({
+    id: linkId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    entityId,
+    driveId: "drive-reconnect",
+    itemId: `item-${linkId}`,
+    webUrl: "https://contoso.sharepoint.com/lease.docx",
+    remoteEtag: '"{ETAG},1"',
+    remoteCtag: '"c:{ETAG},1"',
+    remoteContentHash: "a".repeat(64),
+    createdBy: ids.userA1,
+    mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    syncUserId,
+    nextCheckAt,
+    checkFailures,
+  });
+  return linkId;
+};
+
+const readSchedule = async (linkId: SafeId<"sharepointFileLink">) =>
+  (
+    await testDb
+      .select({
+        checkFailures: sharepointFileLinks.checkFailures,
+        nextCheckAt: sharepointFileLinks.nextCheckAt,
+      })
+      .from(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.id, linkId))
+  ).at(0) ?? panic(`Link ${linkId} is missing`);
+
 test("fresh consent restores a reconnect-required connection", async () => {
   await testDb
     .delete(sharepointConnections)
@@ -360,6 +414,19 @@ test("fresh consent restores a reconnect-required connection", async () => {
     .update(sharepointConnections)
     .set({ status: "reconnect_required" })
     .where(eq(sharepointConnections.id, previous.id));
+  // Checks that found the grant refused backed the member's link off; a
+  // colleague's backed-off link is not theirs to resume.
+  const backedOffUntil = new Date(systemClock.now() + 60 * 60_000);
+  const backedOff = await seedBackedOffLink({
+    syncUserId: ids.userA1,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+  const colleagues = await seedBackedOffLink({
+    syncUserId: ids.userA2,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
   const state = `restore-calendar-consent-${createSafeId<"sharepointConnection">()}`;
   await testDb.insert(sharepointOAuthState).values({
     state,
@@ -413,6 +480,14 @@ test("fresh consent restores a reconnect-required connection", async () => {
   expect(stored?.accessTokenEncrypted).not.toEqual(
     previous.accessTokenEncrypted,
   );
+  // The member's link is due at once and its missed checks are forgiven.
+  const resumed = await readSchedule(backedOff);
+  expect(resumed.checkFailures).toBe(0);
+  expect(resumed.nextCheckAt?.getTime()).toBeLessThanOrEqual(systemClock.now());
+  expect(await readSchedule(colleagues)).toEqual({
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
 });
 
 test("a committed newer consent invalidates an unexpired calendar token snapshot", async () => {

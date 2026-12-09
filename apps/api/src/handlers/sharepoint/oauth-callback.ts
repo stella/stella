@@ -8,6 +8,7 @@ import { Temporal } from "@stll/time";
 
 import { sharepointConnections, sharepointOAuthState } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { resumeMemberLinkChecks } from "@/api/handlers/sharepoint/file-links";
 import { fetchAccountLabel } from "@/api/handlers/sharepoint/graph-client";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -390,6 +391,10 @@ export const createSharepointOAuthCallback = (
                     updatedAt: new Date(),
                   },
                 });
+              await resumeMemberLinkChecks(innerTx, {
+                organizationId: row.organizationId,
+                userId: rowUserId,
+              });
               await recordAuditEvent(innerTx, {
                 action: AUDIT_ACTION.UPDATE,
                 resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
