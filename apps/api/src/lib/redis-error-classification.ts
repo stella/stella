@@ -84,7 +84,15 @@ const REDIS_REPLY_REASONS: ReadonlyMap<string, FailureReason> = new Map(
 export const redisReplyReasonOf = (
   error: unknown,
 ): FailureReason | undefined => {
-  if (!(error instanceof Error)) {
+  // The grader reads a reply only from an untagged error (failure-evidence.ts
+  // `redisReply`); a tagged error is graded by its tag, so it is not one here.
+  if (
+    !(error instanceof Error) ||
+    ("_tag" in error &&
+      typeof error._tag === "string" &&
+      "toJSON" in error &&
+      typeof error.toJSON === "function")
+  ) {
     return undefined;
   }
   const code = safeErrorCode(error);
