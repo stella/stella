@@ -536,6 +536,40 @@ test("a row whose every slug is taken is declined as such, beside rows that land
   });
 });
 
+test("a slug a chunk row takes at the same attempt counts as taken, so a row left without slugs is declined as exhausted", async () => {
+  const [first, second] = [decisionAt(0), decisionAt(1)].toSorted();
+  if (first === undefined || second === undefined) {
+    throw new Error("Two decisions are needed");
+  }
+  // Both share one base slug: the earlier in id order takes it at the
+  // first attempt, the attempt at which the other asks for it too.
+  const shared = caseNumberOf(0);
+  expect(slugOf(second, shared, 0)).toBe(slugOf(first, shared, 0));
+  await db.insert(caseLawDecisions).values(
+    CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.filter(
+      (attempt) => attempt > 0,
+    ).map((attempt) => ({
+      id: toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+      sourceId: SOURCE_ID,
+      caseNumber: `9 As ${attempt}/2009`,
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      slug: slugOf(second, shared, attempt),
+    })),
+  );
+
+  const result = await write(
+    [inlineRow(first, 0, shared), inlineRow(second, 1, shared)],
+    "canonical",
+  );
+
+  expect(result).toEqual({
+    inserted: [first],
+    declined: [{ decisionId: second, reason: "slugs-exhausted" }],
+  });
+});
+
 test("a row whose publisher document another decision holds is declined as identity-held", async () => {
   const [held, other] = [decisionAt(0), decisionAt(1)];
   await db.insert(caseLawDecisions).values({
