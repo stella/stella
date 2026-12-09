@@ -105,11 +105,6 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    owner: "resolveDecisionIdentityTx",
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
     owner: "describeRowUpdateTx",
     kind: "pending",

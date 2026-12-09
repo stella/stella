@@ -58,6 +58,7 @@ import {
   lockCaseLawDecisionRows,
   lockCaseLawKeys,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
@@ -1053,27 +1054,36 @@ const resolveDecisionIdentityOnceTx = async (
 ) => {
   await lockSourceIdentitiesTx(tx, sourceId, sourceIdentityCandidates);
 
-  const claims =
+  // One row per candidate at most (the identity key is unique), and
+  // `observeDecision` caps the candidates: overflow is a broken invariant.
+  const claimsRead =
     sourceIdentityCandidates.length === 0
-      ? []
-      : await tx
-          .select({
-            decisionId: canonicalDecisionIdSql(
-              caseLawDecisionSourceIdentities.decisionId,
-            ),
-            sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
-          })
-          .from(caseLawDecisionSourceIdentities)
-          .where(
-            and(
-              eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
-              inArray(
+      ? { type: "complete" as const, rows: [] }
+      : await readBounded(
+          tx
+            .select({
+              decisionId: canonicalDecisionIdSql(
+                caseLawDecisionSourceIdentities.decisionId,
+              ),
+              sourceDocumentId:
                 caseLawDecisionSourceIdentities.sourceDocumentId,
-                sourceIdentityCandidates,
+            })
+            .from(caseLawDecisionSourceIdentities)
+            .where(
+              and(
+                eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+                inArray(
+                  caseLawDecisionSourceIdentities.sourceDocumentId,
+                  sourceIdentityCandidates,
+                ),
               ),
             ),
-          )
-          .limit(MAX_SOURCE_IDENTITY_CANDIDATES);
+          MAX_SOURCE_IDENTITY_CANDIDATES,
+        );
+  if (claimsRead.type === "overflow") {
+    return panic("Publisher identity claims exceed their candidate cap");
+  }
+  const claims = claimsRead.rows;
   const exactClaimedDecisionIds = [
     ...new Set(
       claims
