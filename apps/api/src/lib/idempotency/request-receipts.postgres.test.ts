@@ -815,10 +815,11 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
     );
   });
 
-  /** The sweep's database, counting the transactions that completed on it. */
+  /** The sweep's database, counting the transactions started and completed on it. */
   const countingTransactions = (
     db: ReturnType<typeof receiptFixture>["db"],
   ) => {
+    let started = 0;
     let completed = 0;
     const counted = new Proxy(db, {
       get(target, property, receiver) {
@@ -827,6 +828,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
         }
         return new Proxy(target.transaction, {
           async apply(transaction, thisArg, args) {
+            started += 1;
             const pending: unknown = Reflect.apply(transaction, thisArg, args);
             if (!(pending instanceof Promise)) {
               panic("A sweep transaction must return a promise");
@@ -839,7 +841,11 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
         });
       },
     });
-    return { db: counted, completed: () => completed };
+    return {
+      db: counted,
+      started: () => started,
+      completed: () => completed,
+    };
   };
   const STATEMENT_BUDGET_MS = REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS;
 
@@ -861,6 +867,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
             discovery.completed() >= 2 ? STATEMENT_BUDGET_MS : 0,
         }),
       ).toEqual({ deleted: 0, hasMore: true });
+      expect(discovery.started()).toBe(2);
       expect(discovery.completed()).toBe(2);
       expect(await claim()).toEqual({ type: "in_progress" });
       expect(
@@ -889,7 +896,29 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
           elapsedMs: () => 0,
         }),
       ).toEqual({ deleted: 0, hasMore: true });
-      expect(sweep.completed()).toBe(0);
+      expect(sweep.started()).toBe(0);
+      expect(await claim()).toEqual({ type: "in_progress" });
+    });
+  });
+
+  test("retention starts the second discovery only when it fits before the deadline", async () => {
+    await withFixture(async ({ db, claim }) => {
+      expect(
+        (await claim(undefined, new Date("2026-10-15T09:57:59Z"))).type,
+      ).toBe("claimed");
+      const sweep = countingTransactions(db);
+      // The first discovery fits exactly; once it completes, the next one no
+      // longer does.
+      expect(
+        await sweepExpiredRequestReceipts({
+          db: sweep.db,
+          now: new Date("2026-10-15T10:00:00Z"),
+          signal: new AbortController().signal,
+          deadline: STATEMENT_BUDGET_MS,
+          elapsedMs: () => sweep.completed(),
+        }),
+      ).toEqual({ deleted: 0, hasMore: true });
+      expect(sweep.started()).toBe(1);
       expect(await claim()).toEqual({ type: "in_progress" });
     });
   });

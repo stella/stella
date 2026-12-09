@@ -1,11 +1,18 @@
 import { panic } from "better-result";
 
-import { sweepExpiredRequestReceipts } from "@/api/lib/idempotency/request-receipts";
+import {
+  REQUEST_RECEIPT_RETENTION_SWEEP_BUDGET_MS,
+  sweepExpiredRequestReceipts,
+} from "@/api/lib/idempotency/request-receipts";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const SWEEP_REQUEST_RECEIPTS_TASK = "requests.sweepReceipts" as const;
 const MAX_BATCHES_PER_RUN = 4;
-const RUN_BUDGET_MS = 30_000;
+// A run always leaves room for at least one whole sweep.
+const RUN_BUDGET_MS = Math.max(
+  30_000,
+  REQUEST_RECEIPT_RETENTION_SWEEP_BUDGET_MS,
+);
 
 type DrainRequestReceiptsOptions = {
   paused: boolean;

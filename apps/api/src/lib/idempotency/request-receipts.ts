@@ -442,6 +442,13 @@ const RETENTION_LOCK_BUDGET_MS = 1000;
 const DISCOVERY_STATEMENTS = 1;
 /** Statements in the delete transaction: the locking read and the delete. */
 const DELETE_STATEMENTS = 2;
+/**
+ * The time one whole sweep reserves: both discoveries and the delete, each
+ * statement at its full budget. A run shorter than this never deletes.
+ */
+export const REQUEST_RECEIPT_RETENTION_SWEEP_BUDGET_MS =
+  (2 * DISCOVERY_STATEMENTS + DELETE_STATEMENTS) *
+  REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS;
 
 type ReceiptRowLocation = Pick<typeof receipts.$inferSelect, "id"> & {
   tupleId: string;
