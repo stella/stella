@@ -802,7 +802,7 @@ const boundedPayloadProblems = (members: readonly Writer[]): string[] =>
         /^insertedRowValues\(write,\s*slugLadder\((?:attempt|finalAttempt)\)\)$/u;
     } else if (writer.id.includes(":writeSettledDecisions:")) {
       expected =
-        /^writable\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projectionLock !== null\),?\s*\)$/u;
+        /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projectionLock !== null,\s*attempt\),?\s*\)$/u;
     } else if (writer.id.includes(":writeDecisionRow:")) {
       expected = /^set$/u;
     } else if (writer.id.includes(":writeDecisionCitations:")) {
