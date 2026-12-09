@@ -4669,10 +4669,85 @@ export const lockCaseLawReplaySource = async ({
 };
 
 /**
+ * The case-law advisory lock schemes. A scheme's number fills the top byte of
+ * its int8 keys and the key text's `hashtextextended` the low 56 bits, so keys
+ * of two schemes never meet. Numbers stay below 128 so keys stay positive.
+ * Two-integer advisory locks are a separate key space in Postgres.
+ */
+export const CASE_LAW_LOCK_NAMESPACE = {
+  /** A publisher identity (document id or alias) of one source. */
+  sourceIdentity: 1,
+  /** A fallback publication identity of one source. */
+  fallbackIdentity: 2,
+  /** The supplements of one docket of one source. */
+  decisionSupplement: 3,
+  /** The citation authority sweep: one key. */
+  citationAuthority: 4,
+  /** The deferred document fetch of one decision. */
+  documentFetch: 5,
+} as const;
+
+type CaseLawLockNamespace = keyof typeof CASE_LAW_LOCK_NAMESPACE;
+
+const CASE_LAW_LOCK_HASH_MASK = (2n ** 56n - 1n).toString();
+
+const caseLawLockKey = (namespace: CaseLawLockNamespace, key: SQL) =>
+  sql`((${CASE_LAW_LOCK_NAMESPACE[namespace]}::bigint << 56) | (hashtextextended(${key}, 0) & ${CASE_LAW_LOCK_HASH_MASK}::bigint))`;
+
+/**
+ * Take every key of one scheme in one statement: each distinct encoded key
+ * once, in encoded order. Every holder of overlapping sets waits in that one
+ * order, so two key texts that share an encoding cannot deadlock.
+ */
+export const lockCaseLawKeys = async ({
+  tx,
+  namespace,
+  keys,
+}: {
+  tx: ExecuteTransaction;
+  namespace: CaseLawLockNamespace;
+  keys: readonly string[];
+}): Promise<void> => {
+  if (keys.length === 0) {
+    return;
+  }
+  // The volatile lock call runs after the sort: Postgres evaluates volatile
+  // output expressions above ORDER BY.
+  await tx.execute(sql`
+    WITH encoded AS MATERIALIZED (
+      SELECT DISTINCT ${caseLawLockKey(namespace, sql`keys.key`)} AS lock_key
+      FROM unnest(ARRAY[${sql.join(
+        keys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS keys(key)
+    )
+    SELECT pg_advisory_xact_lock(encoded.lock_key)
+    FROM encoded
+    ORDER BY encoded.lock_key
+  `);
+};
+
+/** Take one key of a scheme without waiting: false when another holds it. */
+export const tryLockCaseLawKey = async ({
+  tx,
+  namespace,
+  key,
+}: {
+  tx: ExecuteTransaction;
+  namespace: CaseLawLockNamespace;
+  key: string;
+}): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${caseLawLockKey(namespace, sql`${key}`)}) AS locked`,
+    ),
+  ).at(0);
+  return isRecord(row) && row["locked"] === true;
+};
+
+/**
  * Serialize fallback publication enrichment through the decision row write,
- * including absent rows: several identities of one source in one statement,
- * in the order given. Callers pass them sorted, so overlapping sets never
- * wait on each other in inverse order.
+ * including absent rows: several identities of one source in one statement.
  */
 export const lockCaseLawFallbackIdentities = async ({
   tx,
@@ -4683,15 +4758,11 @@ export const lockCaseLawFallbackIdentities = async ({
   sourceId: SafeId<"caseLawSource">;
   identityKeys: readonly string[];
 }): Promise<void> => {
-  if (identityKeys.length === 0) {
-    return;
-  }
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext('case_law_fallback_identity'), hashtext(keys.key)) FROM unnest(ARRAY[${sql.join(
-      identityKeys.map((identityKey) => sql`${`${sourceId}:${identityKey}`}`),
-      sql`, `,
-    )}]::text[]) WITH ORDINALITY AS keys(key, position) ORDER BY keys.position`,
-  );
+  await lockCaseLawKeys({
+    tx,
+    namespace: "fallbackIdentity",
+    keys: identityKeys.map((identityKey) => `${sourceId}:${identityKey}`),
+  });
 };
 
 type LockBillingCodeOptions = {
