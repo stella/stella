@@ -84,6 +84,7 @@
       },
       "publicNetworking": false,
       "variables": {
+        "CONTENT_ENCRYPTION_KEY": "${{api.CONTENT_ENCRYPTION_KEY}}",
         "DATABASE_URL": "${{Postgres.DATABASE_URL}}",
         "DB_LOAD_GATE_EBS_SIGNAL": "disabled",
         "GOTENBERG_PASSWORD": "${{gotenberg.GOTENBERG_API_BASIC_AUTH_PASSWORD}}",

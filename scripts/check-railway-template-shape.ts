@@ -537,9 +537,13 @@ for (const [key, value] of Object.entries(expectedApiReferenceVariables)) {
   );
 }
 // The worker reads the same database, queue, bucket and converter as the API,
-// and nothing else: no auth, encryption or bootstrap secrets.
+// and decrypts stored content with the API's key; no auth or bootstrap
+// secrets.
 const expectedFileDerivativeWorkerVariables: Record<string, string> = {
   ...expectedApiReferenceVariables,
+  CONTENT_ENCRYPTION_KEY: railwayTemplateReference(
+    "api.CONTENT_ENCRYPTION_KEY",
+  ),
   DB_LOAD_GATE_EBS_SIGNAL: "disabled",
   GOTENBERG_PASSWORD: railwayTemplateReference(
     "gotenberg.GOTENBERG_API_BASIC_AUTH_PASSWORD",
